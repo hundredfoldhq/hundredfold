@@ -1798,11 +1798,15 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-lensic{flex:none;display:inline-flex;justify-content:center;width:28px;color:var(--ink-2)}
 .h-pj-row--lens .h-pj-main{padding-left:0;gap:0}
 .h-pj-row--lens .h-pj-name{margin-left:48px}
-.h-pj-row--lens .h-pj-hint{margin-left:auto}
+.h-pj-row--lens .h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-pj-sheet .h-pj-note{display:none}
+.h-pj-hint{margin-left:auto}
 .h-pj-newbtn{padding-left:0;gap:0}
 .h-pj-plus{flex:none;display:inline-flex;justify-content:center;width:28px}
 .h-pj-newbtn .h-pj-name{margin-left:8px}
 .h-pj-attn{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--warning);color:var(--warning-foreground);font-size:11px;font-weight:600}
+.h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-pj-sheet .h-pj-note{display:none}
 .h-pj-hint{margin-left:auto;font-size:var(--fs-xs);color:var(--ink-2)}
 .h-pj-cur{display:inline-flex;align-items:center;gap:2px;color:var(--accent-soft-foreground);flex:none}
 .h-pj-curt{font-size:11px;font-weight:600;color:var(--accent-soft-foreground)}
@@ -1853,7 +1857,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-msub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 4px}
 .h-m--proj{position:relative}
 .h-pj-sheetwrap{position:absolute;inset:0;z-index:30}
-.h-pj-scrim{position:absolute;inset:0;background:color-mix(in oklab,#000 45%,transparent)}
+.h-pj-scrim{position:absolute;inset:0;background:color-mix(in oklab,var(--foreground) 45%,transparent)}
+[data-theme="dark"] .h-pj-scrim{background:color-mix(in oklab,var(--background) 75%,transparent)}
 .h-pj-sheet{position:absolute;left:0;right:0;bottom:0;max-height:88%;display:flex;flex-direction:column;border-radius:var(--r-xl) var(--r-xl) 0 0;background:var(--overlay);color:var(--foreground);box-shadow:var(--overlay-shadow);overflow:hidden}
 .h-pj-grab{align-self:center;width:36px;height:4px;margin:8px 0 4px;border-radius:2px;background:var(--separator)}
 .h-pj-sheet__h{display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 16px}

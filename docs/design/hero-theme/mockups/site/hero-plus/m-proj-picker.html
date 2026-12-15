@@ -1798,11 +1798,15 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-lensic{flex:none;display:inline-flex;justify-content:center;width:28px;color:var(--ink-2)}
 .h-pj-row--lens .h-pj-main{padding-left:0;gap:0}
 .h-pj-row--lens .h-pj-name{margin-left:48px}
-.h-pj-row--lens .h-pj-hint{margin-left:auto}
+.h-pj-row--lens .h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-pj-sheet .h-pj-note{display:none}
+.h-pj-hint{margin-left:auto}
 .h-pj-newbtn{padding-left:0;gap:0}
 .h-pj-plus{flex:none;display:inline-flex;justify-content:center;width:28px}
 .h-pj-newbtn .h-pj-name{margin-left:8px}
 .h-pj-attn{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--warning);color:var(--warning-foreground);font-size:11px;font-weight:600}
+.h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-pj-sheet .h-pj-note{display:none}
 .h-pj-hint{margin-left:auto;font-size:var(--fs-xs);color:var(--ink-2)}
 .h-pj-cur{display:inline-flex;align-items:center;gap:2px;color:var(--accent-soft-foreground);flex:none}
 .h-pj-curt{font-size:11px;font-weight:600;color:var(--accent-soft-foreground)}
@@ -1853,7 +1857,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-msub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 4px}
 .h-m--proj{position:relative}
 .h-pj-sheetwrap{position:absolute;inset:0;z-index:30}
-.h-pj-scrim{position:absolute;inset:0;background:color-mix(in oklab,#000 45%,transparent)}
+.h-pj-scrim{position:absolute;inset:0;background:color-mix(in oklab,var(--foreground) 45%,transparent)}
+[data-theme="dark"] .h-pj-scrim{background:color-mix(in oklab,var(--background) 75%,transparent)}
 .h-pj-sheet{position:absolute;left:0;right:0;bottom:0;max-height:88%;display:flex;flex-direction:column;border-radius:var(--r-xl) var(--r-xl) 0 0;background:var(--overlay);color:var(--foreground);box-shadow:var(--overlay-shadow);overflow:hidden}
 .h-pj-grab{align-self:center;width:36px;height:4px;margin:8px 0 4px;border-radius:2px;background:var(--separator)}
 .h-pj-sheet__h{display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 16px}
@@ -1921,7 +1926,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 <input class="search-field__input" type="search" placeholder="Find a board or project" value="" aria-label="Find a board or project"></div></div></div>
 <div class="h-pj-scroll"><div class="h-pj-tree" role="tree" aria-label="Boards and projects" aria-multiselectable="true">
 <p class="h-pj-lbl">Your personal board</p>
-<div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept  " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Personal" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select Personal, the whole department"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false"  aria-label="Open Personal board, 6 open"><span class="h-pj-pre h-id">ME</span><span class="h-pj-name">Personal</span><span class="h-pj-priv" role="img" aria-label="Private board: only members can see it"><svg class="ic ic-lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>Private</span></span><span class="h-pj-n h-num">6</span></button></div></div>
+<div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept  " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Personal" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select Personal, the whole department"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false"  aria-label="Open Personal board, 6 open"><span class="h-pj-pre h-id">ME</span><span class="h-pj-name">Personal</span><span class="h-pj-note">Only you</span><span class="h-pj-priv" role="img" aria-label="Private board: only members can see it"><svg class="ic ic-lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>Private</span></span><span class="h-pj-n h-num">6</span></button></div></div>
 <div class="h-pj-sep" role="separator"></div>
 <p class="h-pj-lbl">Boards</p>
 <div class="h-pj-row h-pj-row--lens" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="1"><span class="h-pj-lensic"><svg class="ic ic-bell" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15Z"/><path d="M10 21h4"/></svg></span><span class="h-pj-name">Attention</span><span class="h-pj-attn h-num" aria-label="3 need attention">3</span></button></div>
@@ -1933,6 +1938,6 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 <div class="h-pj-row h-pj-row--lens" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="1"><span class="h-pj-lensic"><svg class="ic ic-plus" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg></span><span class="h-pj-name">New board</span><span class="h-pj-hint">Private by default</span></button></div>
 </div></div>
 <footer class="h-pj-foot"><div class="h-pj-foot__r"><p class="h-pj-foot__t" role="status"><strong>2 projects</strong> ticked</p><span class="h-grow"></span><button class="button button--tertiary button--sm" type="button"><span>Clear</span></button><button class="button button--primary button--sm" type="button"><span>Show 2 projects</span></button></div>
-<p class="h-pj-foot__h">A board shows projects or departments, not both. Ticking a department clears these.</p></footer>
+<p class="h-pj-foot__h">A board shows projects or departments, not both. Ticking the other kind clears the first.</p></footer>
 </section></div>
 </div></body></html>

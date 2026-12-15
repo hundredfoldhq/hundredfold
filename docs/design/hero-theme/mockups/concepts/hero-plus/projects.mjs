@@ -70,7 +70,7 @@ function pickerTree(ctx, { current = null, unfolded = [], ticked = [], manage = 
     const cur = current === place.slug;
     const kids = open ? `<div class="h-pj-kids" role="group" aria-label="${esc(place.name)} projects">${place.projects.map(p => projRow(place, p)).join("")}${projRow(place, null)}${manage ? `<div class="h-pj-row h-pj-row--new" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main h-pj-newbtn" type="button" role="treeitem" aria-level="2"><span class="h-pj-plus">${ic("plus", 14)}</span><span class="h-pj-name">New project in ${esc(place.name)}</span></button></div>` : ""}</div>` : "";
     const pre = `<span class="h-pj-pre h-id">${place.prefix}</span>`;
-    return `<div class="h-pj-dept ${open ? "is-open" : ""}"><div class="h-pj-row h-pj-row--dept ${on ? "is-ticked" : ""} ${cur ? "is-cur" : ""}" role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="${open ? "Fold" : "Unfold"} ${esc(place.name)}" aria-expanded="${open}">${ic(open ? "chevdown" : "chevron", 16)}</button>${tickBox(on, `Select ${place.name}, the whole department`)}<button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="${open}" aria-selected="${on}" ${cur ? 'aria-current="true"' : ""} aria-label="Open ${esc(place.name)} board, ${place.open} open">${pre}<span class="h-pj-name">${esc(place.name)}</span>${cur ? `<span class="h-pj-cur">${ic("check", 14)}<span class="h-pj-curt">Open</span></span>` : ""}${place.private ? priv : ""}${count(place.open)}</button></div>${kids}</div>`;
+    return `<div class="h-pj-dept ${open ? "is-open" : ""}"><div class="h-pj-row h-pj-row--dept ${on ? "is-ticked" : ""} ${cur ? "is-cur" : ""}" role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="${open ? "Fold" : "Unfold"} ${esc(place.name)}" aria-expanded="${open}">${ic(open ? "chevdown" : "chevron", 16)}</button>${tickBox(on, `Select ${place.name}, the whole department`)}<button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="${open}" aria-selected="${on}" ${cur ? 'aria-current="true"' : ""} aria-label="Open ${esc(place.name)} board, ${place.open} open">${pre}<span class="h-pj-name">${esc(place.name)}</span>${cur ? `<span class="h-pj-cur">${ic("check", 14)}<span class="h-pj-curt">Open</span></span>` : ""}${place.note ? `<span class="h-pj-note">${place.note}</span>` : ""}${place.private ? priv : ""}${count(place.open)}</button></div>${kids}</div>`;
   };
   const personal = placeBy("personal");
   return `<div class="h-pj-tree" role="tree" aria-label="Boards and projects" aria-multiselectable="true">
@@ -92,7 +92,7 @@ function pickerFoot(ticked) {
   if (!ticked.length) return "";
   const n = ticked.length;
   return `<footer class="h-pj-foot"><div class="h-pj-foot__r"><p class="h-pj-foot__t" role="status"><strong>${n} ${n === 1 ? "project" : "projects"}</strong> ticked</p><span class="h-grow"></span><button class="button button--tertiary button--sm" type="button"><span>Clear</span></button><button class="button button--primary button--sm" type="button"><span>Show ${n} ${n === 1 ? "project" : "projects"}</span></button></div>
-<p class="h-pj-foot__h">A board shows projects or departments, not both. Ticking a department clears these.</p></footer>`;
+<p class="h-pj-foot__h">A board shows projects or departments, not both. Ticking the other kind clears the first.</p></footer>`;
 }
 
 function pickerMenu(ctx, opts) {
@@ -118,7 +118,7 @@ function cardWithProject(ctx, t, { project = false, dept = false } = {}, { mobil
   return html.replace('<div class="h-card__r1">', `${line}<div class="h-card__r1">`);
 }
 
-function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu = "", own = false, keep = false, filters, expanded = false }) {
+function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu = "", own = false, pmenu = false, keep = false, filters, expanded = false }) {
   const { k, ic } = helpers(ctx);
   const { data } = ctx;
   const { btn, sw, search } = k;
@@ -127,7 +127,7 @@ function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu =
   const header = `<header class="h-boardhead">
 <div class="h-boardhead__t"><h1 class="h-h1"><button class="h-switcher" type="button" aria-haspopup="tree" aria-expanded="${expanded}" aria-label="Board: ${esc(title)}. Switch board or project">${esc(title)}${ic("chevdown", 20)}</button></h1>${chip}
 <p class="h-sub h-num">${sub}</p></div>
-<div class="h-pagehead__a">${btn("Quick capture", { v: "tertiary", icon: ic("inbox", 16) })}${btn("Share", { v: "tertiary", icon: ic("share", 16) })}${own ? btn("Project menu", { v: "tertiary", only: true, icon: ic("more", 16) }) : btn("Open in its own tab", { v: "tertiary", only: true, icon: ic("open", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
+<div class="h-pagehead__a">${btn("Quick capture", { v: "tertiary", icon: ic("inbox", 16) })}${btn("Share", { v: "tertiary", icon: ic("share", 16) })}${pmenu ? btn("Project menu", { v: "tertiary", only: true, icon: ic("more", 16) }) : own ? "" : btn("Open in its own tab", { v: "tertiary", only: true, icon: ic("open", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
 </header>`;
   void keep;
   const bar = `<div class="h-filterbar" role="toolbar" aria-label="Filters">${fparts.map(([a, b]) => filt(a, b)).join("")}<button class="button button--tertiary button--sm h-filter" type="button">${ic("filter", 14)}<span>Filter</span>${ic("chevdown", 14)}</button><span class="h-grow"></span>${search("Search", { kb: "/", label: "Search Todos", cls: "h-filterbar__search" })}${sw(false, "Show sub-Todos", { visible: true })}</div>`;
@@ -179,7 +179,7 @@ export function projPickerSeveralScreen(ctx) {
 export function projBoardScreen(ctx) {
   const { data } = ctx;
   const todos = data.todos.filter(t => PROJECT_OF[t.id] === "integrations");
-  const body1 = boardBody(ctx, { todos, title: "Integrations", chip: deptChip(ctx, "Platform", "PLT"), sub: `4 open · 1 blocked`, wide: "none", own: true });
+  const body1 = boardBody(ctx, { todos, title: "Integrations", chip: deptChip(ctx, "Platform", "PLT"), sub: `4 open · 1 blocked`, wide: "none", own: true, pmenu: true });
   return withScopeTab(ctx, shell(ctx, { rail: "todos", a1: "scope", focus: 1, label1: "Integrations board", body1 }), "Integrations");
 }
 
@@ -298,11 +298,15 @@ const css = px(String.raw`
 .h-pj-lensic{flex:none;display:inline-flex;justify-content:center;width:28px;color:var(--ink-2)}
 .h-pj-row--lens .h-pj-main{padding-left:0;gap:0}
 .h-pj-row--lens .h-pj-name{margin-left:48px}
-.h-pj-row--lens .h-pj-hint{margin-left:auto}
+.h-pj-row--lens .h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-pj-sheet .h-pj-note{display:none}
+.h-pj-hint{margin-left:auto}
 .h-pj-newbtn{padding-left:0;gap:0}
 .h-pj-plus{flex:none;display:inline-flex;justify-content:center;width:28px}
 .h-pj-newbtn .h-pj-name{margin-left:var(--s2)}
 .h-pj-attn{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--warning);color:var(--warning-foreground);font-size:11px;font-weight:600}
+.h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-pj-sheet .h-pj-note{display:none}
 .h-pj-hint{margin-left:auto;font-size:var(--fs-xs);color:var(--ink-2)}
 .h-pj-cur{display:inline-flex;align-items:center;gap:2px;color:var(--accent-soft-foreground);flex:none}
 .h-pj-curt{font-size:11px;font-weight:600;color:var(--accent-soft-foreground)}
@@ -353,7 +357,8 @@ const css = px(String.raw`
 .h-pj-msub{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:0 var(--s1)}
 .h-m--proj{position:relative}
 .h-pj-sheetwrap{position:absolute;inset:0;z-index:30}
-.h-pj-scrim{position:absolute;inset:0;background:color-mix(in oklab,#000 45%,transparent)}
+.h-pj-scrim{position:absolute;inset:0;background:color-mix(in oklab,var(--foreground) 45%,transparent)}
+[data-theme="dark"] .h-pj-scrim{background:color-mix(in oklab,var(--background) 75%,transparent)}
 .h-pj-sheet{position:absolute;left:0;right:0;bottom:0;max-height:88%;display:flex;flex-direction:column;border-radius:var(--r-xl) var(--r-xl) 0 0;background:var(--overlay);color:var(--foreground);box-shadow:var(--overlay-shadow);overflow:hidden}
 .h-pj-grab{align-self:center;width:36px;height:4px;margin:var(--s2) 0 var(--s1);border-radius:2px;background:var(--separator)}
 .h-pj-sheet__h{display:flex;align-items:center;justify-content:space-between;padding:0 var(--s2) 0 var(--s4)}
