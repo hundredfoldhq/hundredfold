@@ -429,16 +429,17 @@ them the start and due dates but not the other schedule fields. To have their pe
 | Who | What they see of your calendar |
 |---|---|
 | You | Everything, except the details of a Todo on a private board you are not on: that is busy time |
-| Another person, the operator included | Not the calendar itself, but see the two notes below |
-| An employee's session | Only the operator's calendar. It sees the titles of busy blocks. Todos on private boards it is not on are busy time, and event titles from Google are left out unless the operator granted the employee on their personal board. See also the two notes below |
+| Another person, the operator included | Nothing, apart from the schedule fields of Todos they can read |
+| An employee's session | Only the operator's calendar, with the titles of its busy blocks. Todos on private boards it is not on are busy time, and event titles from Google are left out unless the operator granted the employee on their personal board |
 | An employee of a scoped department | Nothing |
 | Whoever runs the host | Everything, in the database |
 
-**Who can open a run.** Each scheduler run is a session, and its transcript holds your rules and everything in "What a
-run is shown" below. The operator and employees' sessions can read it, even when the calendar is not theirs. It is
-hidden only when a Todo on your calendar is on a private board, your personal board included: then only people and
-sessions on every such board can read it. Otherwise, keep anything sensitive out of your rules and your busy block
-titles.
+**Who can open a run.** Each scheduler run is a session, and its transcript holds everything listed under "What a run is
+shown" below. A run on a member's calendar can be read only by that member. A run on the operator's calendar can be read
+by the operator and by employees' sessions. If it read a Todo on a private board, only sessions on that board can read it.
+
+**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles. Keep private
+appointments in Google, or give the block a neutral title such as "Appointment".
 
 **Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule
 fields, whoever's calendar it is on.
