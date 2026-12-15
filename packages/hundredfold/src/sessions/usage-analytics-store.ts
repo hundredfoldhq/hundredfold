@@ -199,22 +199,42 @@ function fillSlices(database: Database.Database, slices: Slice[]): void {
   })();
 }
 
+/** Turns read per statement when collecting who ran on an engine or model. */
+const RAN_ON_TURNS = 2000;
+const LATEST_MS = 8_640_000_000_000_000;
+
 /**
- * The sessions the ledger shows ran on the engine or model a filter names, from the range's start on, collected a
- * day of turns at a time.
+ * The statements that collect the sessions a filter's engine or model ran on: the one that finds where a page of
+ * turns ends, and the one that reads it. Both name the ledger's time index, since the planner otherwise walks every
+ * turn of the engine and applies the time bound to each (it picks that index only after an ANALYZE the gateway never runs).
+ */
+function ranOnStatements(table: string, column: "engine" | "model", unnamed: boolean): { end: Statement; insert: Statement } {
+  return {
+    end: { sql: "SELECT at_ms AS at FROM turn_usage INDEXED BY idx_turn_usage_at WHERE at_ms >= ? AND at_ms < ? ORDER BY at_ms LIMIT 1 OFFSET ?", params: [0, 1, 0] },
+    insert: {
+      sql: `INSERT OR IGNORE INTO ${table} SELECT session_id FROM turn_usage INDEXED BY idx_turn_usage_at WHERE at_ms >= ? AND at_ms < ?
+     AND (${column} IN (SELECT value FROM json_each(?))${unnamed ? ` OR ${column} IS NULL` : ""})`,
+      params: [0, 1, "[]"],
+    },
+  };
+}
+
+/**
+ * The sessions the ledger shows ran on the engine or model a filter names, from the range's start on. The ledger is
+ * read in pages of a couple of thousand turns in time order, so the work done is the turns after the range's start,
+ * not the days since, and a page never grows with the length of the engine's history.
  */
 async function fillRanOn(database: Database.Database, target: { table: string; column: "engine" | "model"; values: string[] }, sinceMs: number, pause: Pause): Promise<void> {
   const { table, column, values } = target;
-  const latest = (database.prepare("SELECT MAX(at_ms) AS at FROM turn_usage").get() as { at: number | null }).at;
-  if (latest === null) return;
   const names = values.filter((value) => value !== USAGE_NONE);
-  const unnamed = column === "model" && values.includes(USAGE_NONE);
-  const insert = database.prepare(
-    `INSERT OR IGNORE INTO ${table} SELECT session_id FROM turn_usage WHERE at_ms >= ? AND at_ms < ?
-     AND (${column} IN (SELECT value FROM json_each(?))${unnamed ? ` OR ${column} IS NULL` : ""})`,
-  );
-  for (let from = sinceMs; from <= latest; from += SLICE_MS) {
-    insert.run(from, from + SLICE_MS, json(names));
+  const statements = ranOnStatements(table, column, column === "model" && values.includes(USAGE_NONE));
+  const pageEnd = database.prepare(statements.end.sql);
+  const insert = database.prepare(statements.insert.sql);
+  for (let from = sinceMs; from < LATEST_MS; ) {
+    const last = pageEnd.get(from, LATEST_MS, RAN_ON_TURNS - 1) as { at: number } | undefined;
+    const to = last ? last.at + 1 : LATEST_MS;
+    insert.run(from, to, json(names));
+    from = to;
     await pause();
   }
 }
@@ -278,13 +298,15 @@ interface MessageCounts {
  * The statements a query runs, with parameters where a sample can stand for them: what the plan tests explain. The
  * ledger's takes slices, an engine and a model, the sessions' slices, the messages' a slice's bounds.
  */
-export function usageAnalyticsStatements(query: UsageAnalyticsQuery): { ledger: Statement; sessions: Statement; messages: Statement } {
+export function usageAnalyticsStatements(query: UsageAnalyticsQuery): { ledger: Statement; sessions: Statement; messages: Statement; ranOnPage: Statement; ranOnRead: Statement } {
   const first = query.buckets[0]!;
   const sessionFilter = filterSql(query, SESSION_COLUMNS, RAN_ON);
   return {
     ledger: { sql: ledgerStatement(query), params: [0, CHUNK, "claude", null, ...filterSql(query, LEDGER_COLUMNS).params] },
     sessions: { sql: sessionsStatement(sessionFilter), params: [0, CHUNK, ...sessionFilter.params] },
     messages: { sql: messagesStatement(sessionFilter.where.length > 0), params: [first.lo, first.hi] },
+    ranOnPage: ranOnStatements(RAN_ENGINE, "engine", false).end,
+    ranOnRead: ranOnStatements(RAN_ENGINE, "engine", false).insert,
   };
 }
 

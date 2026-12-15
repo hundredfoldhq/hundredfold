@@ -40,8 +40,8 @@ copied in from `engine_spend`. Sessions and messages have their full history.
 | Tokens, cost, turns | `turn_usage` | By when the turn ended |
 | Active time | `turn_usage.duration_ms` | By when the turn ended |
 | Sessions | `sessions` | Once, on the day it started |
-| Messages to agents | `messages`, role `user` | Everything sent to a session, people and agents alike. System notifications are not counted. |
-| Messages from agents | `messages`, role `assistant` | The turn's reply. Progress text (`seq` set), partial rows and tool calls are not counted. |
+| Messages to agents | `messages`, role `user` | Everything sent to a session, people and agents alike. System notifications and block cards (rows with `blocks`) are not counted. |
+| Messages from agents | `messages`, role `assistant` | The turn's reply. Progress text (`seq` set), partial rows, tool calls and block cards are not counted. |
 
 Deleting a session removes its messages and its session count, and leaves its tokens.
 
@@ -72,7 +72,8 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
 - **Totals reconcile by construction.** The ledger is read once, per bucket for each engine and model that has turns.
   `totals`, `buckets`, `byEngine` and `byModel` are all summed from those rows.
 - **Engine and model filters on sessions and messages** match a session set to that engine or model, or one the ledger
-  shows ran on it. A session often names no model of its own.
+  shows ran on it. A session often names no model of its own. The ledger is read from the range's start in pages of a
+  couple of thousand turns in time order, so the work is the turns since the range began, not the days.
 - **Departments** are resolved to employees through the current org when the query runs.
 - **Bounded cost.** Every query is limited to the date range by an index, and reads no message content. The gateway's
   database calls block it, so a request never holds the gateway for long at a stretch: the range is cut into slices of

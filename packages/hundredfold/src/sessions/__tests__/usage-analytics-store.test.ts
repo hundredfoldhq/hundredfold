@@ -505,6 +505,62 @@ describe("the seed the filters are judged against", () => {
   });
 });
 
+describe("sessions that ran on an engine or model", () => {
+  beforeEach(wipe);
+  const day = at("2025-03-11T00:00:00Z");
+
+  it("leaves out a session whose only turn on the engine came before the range", async () => {
+    seedSession(db, { id: "earlier", engine: "codex", model: "gpt-5", createdAt: day + 1000 });
+    seedMessage(db, { sessionId: "earlier", role: "user", at: day + 2000 });
+    seedTurn(db, { sessionId: "earlier", engine: "claude", model: "sonnet", atMs: at("2025-03-01T00:00:00Z") });
+    seedTurn(db, { sessionId: "earlier", engine: "codex", model: "gpt-5", atMs: day + 3000 });
+    for (const filters of [{ engine: ["claude"] }, { model: ["sonnet"] }]) {
+      expect((await run({ filters })).totals).toMatchObject({ sessions: 0, messages: { toAgents: 0, fromAgents: 0 } });
+    }
+    // It did run on codex and gpt-5 within the range.
+    for (const filters of [{ engine: ["codex"] }, { model: ["gpt-5"] }]) expect((await run({ filters })).totals.sessions).toBe(1);
+  });
+
+  it("finds a turn at the start of the range, and not one a millisecond before", async () => {
+    const from = at("2025-03-10T00:00:00Z");
+    for (const [id, atMs] of [["on-start", from], ["before-start", from - 1]] as const) {
+      seedSession(db, { id, engine: "codex", createdAt: from + 5000 });
+      seedTurn(db, { sessionId: id, engine: "claude", model: "sonnet", atMs });
+    }
+    expect((await run({ filters: { engine: ["claude"] } })).totals.sessions).toBe(1);
+  });
+
+  it("reads across many pages of turns, ties at a page's edge included", async () => {
+    const turn = db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns) VALUES (?, ?, ?, ?, 'web', ?, 1)");
+    const late = ["late-a", "late-b", "late-c", "late-d"];
+    db.transaction(() => {
+      for (const id of late) seedSession(db, { id, engine: "codex", createdAt: day + 1000 });
+      for (let i = 0; i < 4500; i++) turn.run(`filler-${i}`, "filler", "codex", "gpt-5", day + Math.floor(i / 3)); // three turns at every instant
+      for (const [id, i] of [["late-a", 1999], ["late-b", 2000], ["late-c", 2001], ["late-d", 4499]] as const) turn.run(`claude-${id}`, id, "claude", "sonnet", day + Math.floor(i / 3));
+    })();
+    expect((await run({ filters: { engine: ["claude"] } })).totals.sessions).toBe(4);
+    expect((await run({ filters: { model: ["sonnet"] } })).totals.sessions).toBe(4);
+  });
+
+  it("answers a range long before the ledger without reading a turn per day since", async () => {
+    seedSession(db, { id: "old", engine: "codex", createdAt: at("2020-01-02T09:00:00Z") });
+    seedTurn(db, { sessionId: "old", engine: "claude", model: "sonnet", atMs: at("2025-03-11T09:00:00Z") });
+    seedSession(db, { id: "older", engine: "codex", createdAt: at("2020-01-02T10:00:00Z") });
+    const answer = await run({ from: "2020-01-01", to: "2020-01-03", filters: { engine: ["claude"] } });
+    expect(answer.totals.sessions).toBe(1);
+  });
+
+  it("reads the ledger by its time index, whatever the planner knows about the engine", () => {
+    const query = { from: "2025-03-10", to: "2025-03-12", timeZone: "UTC", bucket: "day" as const, buckets: buckets.planUsageBuckets("2025-03-10", "2025-03-12", "UTC", "day") as import("../usage-analytics-buckets.js").UsageBucketPlan[], filters: { engine: ["claude"] }, departments: DEPARTMENTS };
+    const { ranOnPage, ranOnRead } = store.usageAnalyticsStatements(query);
+    // Both name the time index, so no ANALYZE is needed for the at_ms bound to be used.
+    for (const statement of [ranOnPage, ranOnRead]) {
+      const plan = (db.prepare(`EXPLAIN QUERY PLAN ${statement.sql}`).all(...statement.params) as Array<{ detail: string }>).map((row) => row.detail);
+      expect(plan.filter((line) => /turn_usage/.test(line))).toEqual([expect.stringMatching(/idx_turn_usage_at \(at_ms>\? AND at_ms<\?\)$/)]);
+    }
+  });
+});
+
 describe("sharing the gateway", () => {
   beforeEach(wipe);
   const seed = () => {

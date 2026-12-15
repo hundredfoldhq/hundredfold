@@ -135,6 +135,18 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
     expect(result.totalMs).toBeLessThan(1000);
   });
 
+  it.each([
+    ["engine, a day long before the ledger", "2025-01-01", "2025-01-02", { engine: ["claude"] }],
+    ["model, a day long before the ledger", "2025-01-01", "2025-01-02", { model: ["sonnet"] }],
+    ["engine, one recent day", "2026-12-01", "2026-12-01", { engine: ["claude"] }],
+    ["engine and model, a month", "2026-11-15", "2026-12-15", { engine: ["claude"], model: ["sonnet"] }],
+  ])("answers %s without holding the event loop for 50 ms, within a second", async (name, from, to, filters) => {
+    const result = await timed(plan({ from, to }, filters));
+    report(`${name}: ${describeRun(result)}`);
+    expect(result.maxBlockMs).toBeLessThan(50);
+    expect(result.totalMs).toBeLessThan(1000);
+  });
+
   it("prints the query plans", async () => {
     const statements = store.usageAnalyticsStatements(plan({ from: "2026-09-17", to: "2026-12-15" }));
     // The statements name temp tables a request makes: run one first.

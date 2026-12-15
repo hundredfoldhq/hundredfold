@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { GATEWAY_TOKEN } from "../../accounts/__tests__/accounts-harness.js";
 import { startBoardHarness, type BoardHarness, type Member } from "../../accounts/__tests__/board-harness.js";
 import { seedMessage, seedSession, seedTurn } from "../../sessions/__tests__/helpers/usage-analytics-seed.js";
 import { USAGE_FILTERS } from "../../shared/usage-analytics-wire.js";
@@ -165,5 +166,48 @@ describe("every 400", () => {
     expect(reply.status).toBe(400);
     expect(Object.keys(reply.body)).toEqual(["error"]);
     expect(reply.body.error).toMatch(message);
+  });
+});
+
+describe("a client that goes away", () => {
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const get = (query: string, signal?: AbortSignal) => fetch(`${h.baseUrl}${url(query)}`, { headers: { authorization: `Bearer ${GATEWAY_TOKEN}` }, ...(signal ? { signal } : {}) });
+
+  it("is not answered, nor started, when it leaves while it waits its turn", async () => {
+    const { runOneAtATime } = await import("../../sessions/usage-analytics-pace.js");
+    // Something already holds the one place: the requests below queue behind it.
+    let release!: () => void;
+    const held = runOneAtATime(() => new Promise<void>((resolve) => { release = resolve; }));
+    const started = vi.spyOn(h.db, "prepare");
+    const startedRequests = () => started.mock.calls.filter(([sql]) => String(sql).includes("INSERT INTO usage_slices")).length;
+    try {
+      const left = new AbortController();
+      const leaving = get(OK, left.signal).catch((error: Error) => error.name);
+      const staying = get(`${OK}&engine=claude`);
+      await sleep(150); // both have reached the gateway and wait
+      left.abort();
+      await sleep(150); // and the gateway has seen the first one close
+      expect(startedRequests()).toBe(0);
+      release();
+      await held;
+      const answer = await staying;
+      expect(answer.status).toBe(200);
+      expect(await leaving).toBe("AbortError");
+      // Only the one whose client stayed ran.
+      expect(startedRequests()).toBe(1);
+    } finally {
+      started.mockRestore();
+    }
+  });
+
+  it("leaves the gateway answering the next request, and no scratch rows behind", async () => {
+    const left = new AbortController();
+    const leaving = get(OK, left.signal).catch((error: Error) => error.name);
+    left.abort();
+    await leaving;
+    expect((await h.operator("GET", url(OK))).status).toBe(200);
+    for (const table of ["usage_slices", "usage_matching_sessions", "usage_ran_engine", "usage_ran_model"]) {
+      expect((h.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n).toBe(0);
+    }
   });
 });
