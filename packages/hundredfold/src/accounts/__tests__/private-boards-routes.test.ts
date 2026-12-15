@@ -68,6 +68,18 @@ describe("the personal board", () => {
     for (const board of [shared, "ops"]) expect(await toldOn(board), board).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
   });
 
+  it("of a member tells another member nothing of its Todos: not in a list, a page or a tree", async () => {
+    const other = await h.join("other@example.test", "owner", "ops", "Olu Other");
+    const mine = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
+    const { id } = (await h.as(member, "POST", `/api/member/boards/${mine}/todos`, { title: "bittern" })).body.workItem;
+    for (const route of [`boards/${mine}/todos`, `todos/${id}`, `todos/${id}/tree`]) {
+      expect((await h.as(member, "GET", `/api/member/${route}`)).status, route).toBe(200);
+      const refused = await h.as(other, "GET", `/api/member/${route}`);
+      expect(refused.status, route).toBe(404);
+      expect(JSON.stringify(refused.body), route).not.toMatch(/personalBoard|bittern/);
+    }
+  });
+
   it("takes a Todo from its owner alone: nobody else moves one onto it, by the move or the pen", async () => {
     const mine = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
     const theirs = await todoOn("ops");
