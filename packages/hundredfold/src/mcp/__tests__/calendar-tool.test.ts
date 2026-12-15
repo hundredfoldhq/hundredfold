@@ -189,6 +189,58 @@ describe("work_block", () => {
   });
 });
 
+describe("skip", () => {
+  // A board is there once a Todo is on it.
+  beforeAll(() => createTodo({ title: "seed", department: "platform" }));
+
+  /** A repeating Todo from today, and the Todo it has made. */
+  async function repeating(extra: Record<string, unknown> = {}): Promise<string> {
+    for (const table of ["calendar_series", "calendar_occurrences"]) h.db.prepare(`DELETE FROM ${table}`).run();
+    const body = { board: "platform", template: { title: "Water the plants" }, rule: { freq: "daily", interval: 1 }, kind: "must_do", startsOn: MONDAY, leadMin: 0, ...extra };
+    return (await expectStatus(call("POST", "/api/calendar/series", body), 201)).series.occurrences[0].todoId;
+  }
+  const row = (id: string) => h.db.prepare(`SELECT w.status, o.outcome FROM work_items w JOIN calendar_occurrences o ON o.todo_id = w.id WHERE w.id = ?`).get(id);
+
+  it("cancels one Todo of a repeating one, with the reason on the calendar's record", async () => {
+    const id = await repeating();
+    expect(await agent.calendar({ op: "skip", todoId: id, reason: "it rained" }))
+      .toBe(`Skipped ${id}, the one for ${MONDAY}: that Todo is cancelled, and the next one comes as usual.`);
+    expect(row(id)).toEqual({ status: "cancelled", outcome: "skipped_by_person" });
+    expect(h.db.prepare("SELECT actor, reason FROM calendar_changes WHERE entity = 'series' AND json_extract(after, '$.skipped') = ?").get(id))
+      .toEqual({ actor: "employee:route-worker", reason: "it rained" });
+    expect(await agent.calendar({ op: "skip", todoId: id })).toBe(`Error: skipping ${id} conflicted (409): That occurrence is already closed`);
+  });
+
+  it("answers the gateway's own reason for one that may not be skipped (plan call C39)", async () => {
+    const id = await repeating();
+    const says = async (reason: string) => {
+      expect(await agent.calendar({ op: "skip", todoId: id })).toBe(`Error: skipping ${id} conflicted (409): ${reason}`);
+      expect(row(id)).toMatchObject({ outcome: null });
+    };
+    const status = (value: string) => h.db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run(value, id);
+    status("in_review");
+    await says("That occurrence is in review, and closing it is the operator's decision");
+    status("executing");
+    await says("That occurrence is being worked on by somebody else, and skipping it would cancel their work");
+    status("backlog");
+    await createTodo({ title: "fill the can", parentId: id });
+    await says("That occurrence has open sub-Todos: close them first");
+  });
+
+  it("is for a Todo of a repeating one that the session may read, on a calendar open to it", async () => {
+    expect(await agent.calendar({ op: "skip" })).toBe("Error: skip needs todoId");
+    const plain = await createTodo({ title: "once" });
+    expect(await agent.calendar({ op: "skip", todoId: plain })).toContain("(404)");
+    const id = await repeating();
+    const stranger = (await session({ employee: null })).client;
+    expect(await stranger.calendar({ op: "skip", todoId: id })).toContain("refused (403)");
+    expect(row(id)).toMatchObject({ outcome: null });
+    makePrivate(h.db, "platform", { changedBy: "@operator" });
+    const outsider = (await session({ employee: "nobody-there" })).client;
+    expect(await outsider.calendar({ op: "skip", todoId: id })).toContain("(404)");
+  });
+});
+
 describe("link_event", () => {
   const event = { calendarId: WORK, eventId: "m1" };
   beforeEach(async () => {
