@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { call, config, context, startRouteHarness, stopRouteHarness } from "../../gateway/__tests__/todo-route-harness.js";
+import { mcpClient } from "./mcp-client.js";
 
 /** `dueDateOnly` and `startDateOnly` on the Todo payloads, which are read whether or not the calendar is on. */
 
 let db: import("better-sqlite3").Database;
+let registry: typeof import("../../sessions/registry.js");
 const events: Array<{ id: string; value?: Record<string, unknown> }> = [];
 
 /** The requests run with the calendar switched this way. */
@@ -12,7 +14,7 @@ function useCalendar(enabled: boolean) {
 }
 
 beforeAll(async () => {
-  await startRouteHarness();
+  ({ registry } = await startRouteHarness());
   db = (await import("../../shared/db.js")).initDb();
   (context as { emit: (event: string, payload: unknown) => void }).emit = (event, payload) => {
     if (event === "company:changed") events.push(payload as (typeof events)[number]);
@@ -84,6 +86,24 @@ describe.each([["off", false], ["on", true]])("date-only flags with the calendar
     expect(announced.map((event) => flagsOf(event.value!))).toEqual(announced.map(() => [true, false]));
     expect(announced.length).toBeGreaterThan(0);
     await call("PATCH", `/api/work-items/${timed.id}`, { expectedVersion: version + 1, dueAt: timed.dueAt });
+  });
+
+  it("are on the rows of every MCP Todo tool, beside the dates the row carries", async () => {
+    const { id } = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee: "route-worker" } as never);
+    const { tool } = await mcpClient(id, (await import("../../mcp/server.js")).buildTools());
+    const said = async (name: string, args: Record<string, unknown>) => JSON.parse(await tool(name, args));
+    for (const name of ["list_work_items", "search_work_items"]) {
+      const rows = (await said(name, { limit: 100, sprint: "all", status: "backlog" })).workItems as Array<Record<string, any>>;
+      const row = (todo: Record<string, any>) => rows.find((entry) => entry.id === todo.id)!;
+      expect([name, flagsOf(row(whole)), flagsOf(row(timed))]).toEqual([name, [true, true], [false, false]]);
+      // A row says nothing of a date its Todo does not have.
+      expect([name, row(child).dueDateOnly, "startDateOnly" in row(child), "startAt" in row(child)]).toEqual([name, true, false, false]);
+    }
+    expect(flagsOf((await said("get_work_item", { id: whole.id })).workItem)).toEqual([true, true]);
+    const { root } = (await said("get_work_item_tree", { id: whole.id })).tree;
+    expect([flagsOf(root), flagsOf(root.children[0])]).toEqual([[true, true], [true, false]]);
+    expect(flagsOf((await said("edit_work_item", { id: child.id, priority: 1 })).workItem)).toEqual([true, false]);
+    expect(flagsOf((await said("create_work_item", { title: "made by a tool", startAt: "2026-03-02" })).workItem)).toEqual([false, true]);
   });
 
   it("cost a list, an ids read or a set of trees one query, however many Todos", async () => {

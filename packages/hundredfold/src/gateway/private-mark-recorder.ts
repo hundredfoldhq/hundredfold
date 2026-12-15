@@ -1,6 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { ServerResponse } from "node:http";
-import { privateBoardsCarried } from "../calendar/privacy/detect.js";
+import { eventsNamedIn, privateBoardsCarried } from "../calendar/privacy/detect.js";
 import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
 import { privateBoards, type Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
@@ -62,13 +62,6 @@ function namedByPath(named: Named, route: ParsedRoute): void {
   addId(named, matchRoute("/api/sessions/:id", head)?.id);
 }
 
-/** A calendar's external event titles are private content of its owner's personal board. */
-function personalBoardOfTitles(db: DatabaseType, body: unknown): string[] {
-  const { owner, external } = (body ?? {}) as { owner?: unknown; external?: unknown };
-  if (typeof owner !== "string" || !Array.isArray(external) || !external.some((event) => event?.title !== undefined)) return [];
-  return db.prepare("SELECT department FROM board_privacy WHERE private = 1 AND personal_owner = ?").pluck().all(owner) as string[];
-}
-
 /** A repeating Todo carries its title, and every Todo it makes is on its board: a reply naming one hands that board's content over. */
 function boardsOfSeries(db: DatabaseType, body: unknown): string[] {
   const { series } = (body ?? {}) as { series?: unknown };
@@ -86,7 +79,7 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   const marked = privateBoardsCarried(db, { sessions: rows.map(({ id }) => ({ id })) });
   return [
     ...privateBoardsCarried(db, { todos }),
-    ...[...marked, ...personalBoardOfTitles(db, body), ...boardsOfSeries(db, body)].filter((board) => seen.canReadBoard(board)),
+    ...[...marked, ...privateBoardsCarried(db, { eventsOf: eventsNamedIn(body) }), ...boardsOfSeries(db, body)].filter((board) => seen.canReadBoard(board)),
   ];
 }
 

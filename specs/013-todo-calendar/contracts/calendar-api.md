@@ -20,7 +20,7 @@ QA diffs each route below, live, for status and response keys (department rule).
 | `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
 | `GET /api/calendar/config` | `owner?` | `owner, text, version, problems` (the owner's config file, contracts/config-file.md; FR-051) |
-| `GET /api/calendar/changes` | `owner?`, `limit?`, `since?` | `changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`) |
+| `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, and `todoId, title` for a change about a Todo): what anyone but the owner changed, newest first (FR-072) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run |
 
@@ -50,6 +50,20 @@ day-defer reply; deadline warnings to the operator name only what the operator m
 email address); for a linked Todo the viewer cannot read, `title` and `todoId` are absent.
 `deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `unscheduled[]`: auto-scheduled
 Todos with remaining work and no block, with `reason`.
+
+A change about a Todo the reader may not read is left out of `changes[]`, and undoing it answers `404`;
+a run's `reason` is there only for a reader who may read its session; `before` and `after` never carry a
+block's reason. `undoable` says whether it could be put back at the time of reading, so an undo may still be
+refused and the page shows the refusal: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
+calendar_schedule_name_taken`, `400` when a schedule the Todo used is gone, `403` for a session whose Todo is now on a
+calendar closed to it.
+
+A session's `owner` (spec A4) is decided by the gateway from its own records: `@operator` for any
+employee; any owner the session acts for with their full access, or who granted its employee on their
+personal board. A session started for one Todo (call C36: its Dispatcher, the session that handed it to,
+or one a person handed it to) may also `PATCH` that Todo's schedule, whoever's calendar it is on. Any other
+session gets `403 calendar_owner_forbidden` for a Todo on a calendar that is not open to it; a Todo with no
+calendar owner is anyone's to schedule.
 
 ## Feature flag (existing route, one added key)
 
@@ -123,7 +137,7 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | `POST /api/calendar/changes/seen` | `owner?` | `{owner, seenAt}`; a person only (FR-034) |
 | `GET /api/work-items/:id/deadline-fixes` | | `todoId, deadlineState, riskReason, shortfallMin, fixes[], version` (FR-033). A fix is `{kind, state, shortfallMin}` plus what to send back: `move_deadline` `{dueAt, dateOnly}`, `make_hard`, `shorten_estimate` `{estimateMin}`, `free_block` `{busyId, title}` or `{blockId}`, `raise_priority` `{priority}`. Only fixes the placer checks to help are listed |
 | `POST /api/work-items/:id/deadline-fixes` | `kind` and that fix's fields | applies it and plans the calendar again; answers as the `GET`. The owner's choice: a session gets `403 calendar_fix_forbidden` |
-| `POST /api/calendar/changes/:id/undo` | | |
+| `POST /api/calendar/changes/:id/undo` | | `{undone: true, id, entity, entityId}`. Puts back what a person's or an employee's change replaced, while it is still as the change left it and once only, else `409 calendar_change_superseded`. A removed block comes back under its own id. Done time on a block is two changes, the block's and its Todo's progress: undoing either puts both back. The placer's, Google's and a run's are `409 calendar_change_not_undoable`: a run is undone whole. A member needs the collaborator role for a change to the Todo itself |
 
 ## Repeating Todos
 
