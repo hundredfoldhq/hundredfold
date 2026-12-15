@@ -13,6 +13,7 @@ export interface Config {
   engines?: EnginesConfig
   sessions?: {
     interruptOnNewMessage?: boolean
+    archiveOnDone?: boolean
     rateLimitStrategy?: "wait" | "fallback" | null
     fallbackEngine?: string | null
     staleChat?: {

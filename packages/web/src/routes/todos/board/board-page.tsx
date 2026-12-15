@@ -33,7 +33,7 @@ import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
 import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
-import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archive-done-button"
+import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
@@ -114,7 +114,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [showSubTodosChoice, chooseShowSubTodos] = useShowSubTodos()
   const subRoot = useSubBoardRoot(board)
   const gate = useBoardMemberView(board)
-  // "Archive all" on Done is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
+  // The "Archive Done Sessions…" command is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
   const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention
     ? undefined
     : { department: board.kind === "department" ? board.slug : undefined }
@@ -670,6 +670,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           />
         }
       >
+        {archiveDone && <ArchiveDoneCommand scope={archiveDone} />}
         {sprintTools.planner}
         {/* The planner takes the board's body while it is open; the board stays mounted behind it, so its scroll and
             loaded columns are where they were on the way back. */}
@@ -786,7 +787,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                 now={now}
                 onOpen={onOpen}
                 onKeep={gate.member ? undefined : keep.mutate}
-                archiveDone={archiveDone}
                 onQuickAdd={!gate.canCreate ? undefined : startCreate}
               />
             )}
@@ -827,7 +827,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                       hasMore={data.columns[status]?.hasMore ?? false}
                       loadMore={data.columns[status]?.loadMore ?? (() => {})}
                       loadingMore={data.columns[status]?.loadingMore ?? false}
-                      action={status === "done" && archiveDone ? <ArchiveDoneButton scope={archiveDone} /> : undefined}
                     >
                       <div ref={registerColumn(status)} className="flex flex-col gap-2">
                         {renderCards(status)}

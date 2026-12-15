@@ -1053,7 +1053,7 @@ export async function startGateway(
   });
   const stopSessionSchedulers = startSessionSchedulers();
   // A done top-level Todo's session tree is archived, now or once each busy session settles.
-  const stopTodoDoneArchive = startTodoDoneArchive(todoArchiveEnv(emit, sessionManager.getQueue()));
+  const stopTodoDoneArchive = startTodoDoneArchive(todoArchiveEnv(emit, sessionManager.getQueue()), () => currentConfig.sessions?.archiveOnDone !== false);
 
   // Todos ledger truth-keeping: derive status from linked-session evidence so a mid-process settle lands without a boot (GRS-021a), and resume a Todo parked on a provider window that has since reopened.
   const stopWorkItemReconciler = startWorkItemReconciler();
