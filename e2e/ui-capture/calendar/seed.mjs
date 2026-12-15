@@ -16,8 +16,8 @@ const [mode, home, repo, last] = process.argv.slice(2)
 if (!last) throw new Error('usage: seed.mjs config <home> <repo> <claude-bin> | seed.mjs world <home> <repo> <base-url>')
 const requireFrom = createRequire(path.join(repo, 'packages/hundredfold/package.json'))
 
-/** A model the price table has no entry for, which holds the runs of whoever picks it. */
-const UNPRICED = 'fable'
+/** A model no price table will have an entry for, which holds the runs of whoever picks it. */
+const UNPRICED = 'sample-unpriced'
 const ZONE = 'Europe/London'
 
 function writeConfig() {
@@ -26,6 +26,7 @@ function writeConfig() {
   const config = yaml.load(fs.readFileSync(file, 'utf8'))
   config.engines.default = 'claude'
   config.engines.claude = { ...config.engines.claude, bin: last, model: 'opus' }
+  config.models = { ...config.models, claude: { default: 'opus', models: [{ id: UNPRICED, label: 'Sample' }] } }
   // The members sign in with accounts, which need the gateway's own sign-in on.
   config.gateway = { ...config.gateway, notesEnabled: true, authRequired: true }
   config.calendar = {

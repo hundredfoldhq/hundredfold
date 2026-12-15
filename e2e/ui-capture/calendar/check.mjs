@@ -88,6 +88,8 @@ async function look(page, scene, entry, file) {
   await scene.open(page, { world, phone })
   await atRest(page)
   await page.screenshot({ path: `${file}.png` })
+  // A scene whose state has gone looks like any other, and would pass for it.
+  if (scene.shows) await page.locator(scene.root ?? 'body').filter({ hasText: scene.shows }).first().waitFor()
   const { root, touch, ellipsis, allowTargets, allowContrast, floats } = { ...CHECKED, ...scene }
   const found = await inspect(page, { root, touch: phone ? touch : null, ellipsis, allowTargets, allowContrast, floats })
   for (const [rule, items] of Object.entries(found).filter(([, listed]) => listed.length)) (FAILING.includes(rule) ? entry.broken : entry.toJudge)[rule] = items

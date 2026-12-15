@@ -102,8 +102,8 @@ const VIEWS = [
 const over = (name, title, open, rest) => scene(name, title, { root: DIALOG, open, ...rest })
 
 const DETAILS = [
-  over('block-risk', 'A block whose deadline will be missed', openCard('Write the onboarding guide')),
-  over('block-done', 'A block that is done', openCard('Draft the release notes')),
+  over('block-risk', 'A block whose deadline will be missed', openCard('Write the onboarding guide'), { shows: 'will miss' }),
+  over('block-done', 'A block that is done', openCard('Draft the release notes'), { shows: 'Done: 1h counted' }),
   over('block-pinned', 'A pinned block', openCard('Book the venue')),
   over('block-guess', 'A block on a guessed estimate', openCard('Review the pricing page')),
   over('block-fixed', 'A fixed time', openCard('Team interview', () => workday(1))),
@@ -116,8 +116,8 @@ const DETAILS = [
   }),
   over('event', 'A Google event', openCard('Partner call')),
   over('event-linked', 'An event that became a Todo', openCard('Draft the keynote outline', () => dayFrom(1))),
-  over('event-ignored', 'An event on an ignored calendar', openCard('Open day', () => dayFrom(1))),
-  over('event-free', 'An event marked free', openCard('Optional lunch talk', () => dayFrom(2))),
+  over('event-ignored', 'An event on an ignored calendar', openCard('Open day', () => dayFrom(1)), { shows: 'ignored in your calendar settings' }),
+  over('event-free', 'An event marked free', openCard('Optional lunch talk', () => dayFrom(2)), { shows: 'marked free' }),
   over('event-all-day', 'An all-day event', async (page, { phone }) => {
     await calendar(page)
     if (phone) await goToDay(page, dayFrom(2))
@@ -130,7 +130,7 @@ const DETAILS = [
     await press(page, page.getByRole('region', { name: 'At risk' }).getByRole('button', { name: /quarterly report/ }))
     await page.getByTestId('risk-detail').waitFor()
     await page.waitForTimeout(800)
-  }),
+  }, { shows: 'Will miss' }),
   over('place', 'Placing an unscheduled Todo', async (page) => {
     await calendar(page)
     await toList(page, 'Unscheduled')
@@ -188,7 +188,7 @@ const EDITORS = [
   over('day-block', 'Block a time', fromDayMenu('Block a time…')),
   over('series-new', 'New repeating Todo', fromAddMenu('Repeating Todo…')),
   over('series-invalid', 'New repeating Todo, saved with nothing in it', async (page) => { await fromAddMenu('Repeating Todo…')(page); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('alert').first().scrollIntoViewIfNeeded(); await page.mouse.move(2, 2) }),
-  over('series-edit', 'Editing a repeating Todo with its stack full', openSeries('Check the backups')),
+  over('series-edit', 'Editing a repeating Todo with its stack full', openSeries('Check the backups'), { shows: 'waiting for room' }),
   over('series-edit-foot', 'The same, its foot', async (page) => { await openSeries('Check the backups')(page); await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded() }),
   over('series-monthly', 'Editing a paused monthly one', openSeries('Send the newsletter')),
   over('series-delete', 'Deleting a repeating Todo', async (page) => { await openSeries('Check the backups')(page); await page.getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('button', { name: /^Delete and close/ }).scrollIntoViewIfNeeded() }),
@@ -241,6 +241,12 @@ const refusing = (pattern, status, body, method = 'POST') => async (page) => {
 const CALENDAR_READ = /\/api\/calendar\?/
 const lastRun = (run) => answering(CALENDAR_READ, (body) => ({ ...body, changedSinceSeen: [], lastRun: { ...body.lastRun, changeCount: 0, ...run } }))
 
+/** Looked at before the rest: the gateway gives a run that says nothing up as failed some minutes after the seed starts it. */
+const RUN_GOING = [
+  scene('bar-running', 'The scheduler running, and Google to be reconnected', { who: 'ravi', shows: 'Running' }),
+  scene('bar-follow-up', 'Run now while a run is going', { who: 'ravi', open: runNow, shows: 'A run is already going' }),
+]
+
 const SCHEDULER = [
   over('review', 'What changed since you last looked', async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Review' }).click(); await page.getByTestId('changes-review').waitFor(); await page.waitForTimeout(500) }),
   over('runs', 'Calendar history: the runs', history),
@@ -256,7 +262,7 @@ const SCHEDULER = [
   over('changes-member', 'Recent changes, a member', changes, { who: 'mia' }),
   over('runs-member', 'Calendar history, a member', history, { who: 'mia' }),
   over('run-applied', 'A run that changed something', openRun(/2 changes|3 changes|4 changes|1 change/)),
-  over('run-failed', 'A run stopped at its deadline', openRun(/Stopped at its deadline/)),
+  over('run-failed', 'A run stopped at its deadline', openRun(/Stopped at its deadline/), { shows: 'Stopped at its deadline' }),
   over('undo', 'Undoing a run, told before it is done', async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Undo the last run' }).click(); await page.getByTestId('undo-preview').waitFor() }),
   over('undo-refused', 'An undo the gateway refuses', async (page) => {
     await calendar(page)
@@ -264,15 +270,13 @@ const SCHEDULER = [
     await page.getByRole('button', { name: 'Undo run', exact: true }).click()
     await inDialog(page).getByRole('alert').waitFor()
     await page.mouse.move(2, 2)
-  }, { setup: refusing('**/api/calendar/runs/*/undo*', 409, { error: 'A later run has changed the calendar since', code: 'calendar_run_not_latest' }) }),
-  scene('bar-running', 'The scheduler running, and Google to be reconnected', { who: 'ravi' }),
-  scene('bar-follow-up', 'Run now while a run is going', { who: 'ravi', open: runNow }),
-  scene('bar-held', 'Held: the model has no known price', { who: 'hana' }),
-  scene('bar-held-run-now', 'Held, after Run now', { who: 'hana', open: runNow }),
-  scene('bar-problem', 'Held by the config file, and Google failing', { who: 'priya' }),
-  scene('bar-not-run', 'Nothing on the calendar yet', { who: 'vic' }),
-  scene('bar-failed', 'The last run failed', { setup: lastRun({ status: 'failed', failReason: 'no_submit' }) }),
-  scene('bar-interrupted', 'The last run was cut off by a restart', { setup: lastRun({ status: 'interrupted', failReason: null }) }),
+  }, { setup: refusing('**/api/calendar/runs/*/undo*', 409, { error: 'A later run has changed the calendar since', code: 'calendar_run_not_latest' }), shows: 'A later run has changed' }),
+  scene('bar-held', 'Held: the model has no known price', { who: 'hana', shows: 'price is not known' }),
+  scene('bar-held-run-now', 'Held, after Run now', { who: 'hana', open: runNow, shows: 'Not started: it is on hold' }),
+  scene('bar-problem', 'Held by the config file, and Google failing', { who: 'priya', shows: 'config file has a problem' }),
+  scene('bar-not-run', 'Nothing on the calendar yet', { who: 'vic', shows: 'Not run yet' }),
+  scene('bar-failed', 'The last run failed', { setup: lastRun({ status: 'failed', failReason: 'no_submit' }), shows: 'Ended without a plan' }),
+  scene('bar-interrupted', 'The last run was cut off by a restart', { setup: lastRun({ status: 'interrupted', failReason: null }), shows: 'The gateway restarted during it' }),
   over('runs-none', 'Calendar history with no runs', async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Calendar history' }).click(); await inDialog(page).getByText('has not run yet').waitFor() }, { who: 'vic' }),
 ]
 
@@ -304,7 +308,7 @@ const hooks = (name, title, query, rest) => ({
 
 const STATES = [
   hooks('hooks-runs', 'The hook history', ''),
-  hooks('hooks-suppressed', 'The hook history: a run held back from a loop', '?outcome=suppressed'),
+  hooks('hooks-suppressed', 'The hook history: a run held back from a loop', '?outcome=suppressed', { shows: 'suppressed' }),
   hooks('hooks-calendar', 'A hook that only hears calendar events, and has fired', '?hook=watch-busy-time', {
     root: ':has(> [data-testid=run-log])',
     open: async (page) => { await page.getByTestId('hook-row-watch-busy-time').getByText(/^fired /).waitFor(); await page.getByTestId('run-log-empty').waitFor(); await settle(page) },
@@ -348,7 +352,7 @@ const configFile = (page) => page.getByRole('textbox', { name: 'Config file' })
 const notified = answering('**/api/calendar/config', (body) => ({ ...body, settings: { ...body.settings, notify: { blockStart: true, leadMin: 10, dailyPlan: true } } }))
 
 const SETTINGS = [
-  settings('settings', 'Settings → Calendar', section('Google Calendar')),
+  settings('settings', 'Settings → Calendar', section('Google Calendar'), { shows: 'Connected' }),
   settings('settings-rules', 'Events that become Todos', section('Events that become Todos')),
   settings('settings-time', 'Working time', section('Working time')),
   settings('settings-plan', 'Planning', section('Planning')),
@@ -362,12 +366,12 @@ const SETTINGS = [
   settings('settings-no-client', 'No OAuth client yet, the operator', section('Google Calendar'), { setup: status({ ...DISCONNECTED, clientConfigured: false }) }),
   settings('member-connect', 'Connecting Google, a member', connecting, { who: 'vic' }),
   settings('member-no-client', 'No OAuth client yet, a member', section('Google Calendar'), { who: 'vic', setup: status({ ...DISCONNECTED, clientConfigured: false }) }),
-  settings('member-settings', 'A member\'s settings, connected', section('Google Calendar'), { who: 'mia' }),
-  settings('member-sync-failing', 'A member\'s sync failing', section('Google Calendar'), { who: 'priya' }),
-  settings('member-reconnect', 'A member\'s access taken back', section('Google Calendar'), { who: 'ravi' }),
-  settings('member-file-problems', 'A config file with problems', async (page) => { await configFile(page).waitFor(); await configFile(page).evaluate((el) => el.scrollIntoView({ block: 'center' })); await settle(page) }, { who: 'priya' }),
+  settings('member-settings', 'A member\'s settings, connected', section('Google Calendar'), { who: 'mia', shows: 'Connected' }),
+  settings('member-sync-failing', 'A member\'s sync failing', section('Google Calendar'), { who: 'priya', shows: 'Sync failing' }),
+  settings('member-reconnect', 'A member\'s access taken back', section('Google Calendar'), { who: 'ravi', shows: 'Reconnect needed' }),
+  settings('member-file-problems', 'A config file with problems', async (page) => { await configFile(page).waitFor(); await configFile(page).evaluate((el) => el.scrollIntoView({ block: 'center' })); await settle(page) }, { who: 'priya', shows: 'on hold until this is fixed' }),
   settings('member-notify', 'A member\'s notifications, both on', section('Notifications'), { who: 'mia', setup: notified }),
-  settings('member-held', 'Runs held by a model with no price', section('Scheduler'), { who: 'hana' }),
+  settings('member-held', 'Runs held by a model with no price', section('Scheduler'), { who: 'hana', shows: 'Scheduler runs are on hold' }),
   settings('member-off', 'A member\'s settings, calendar off', showing('Turn calendar on'), { who: 'ned' }),
 ]
 
@@ -455,4 +459,4 @@ const PRIVATE = [
   board('private-new', 'A new board', async (page) => { await page.getByTestId('board-switcher').locator('visible=true').first().click(); await page.getByTestId('board-new').click(); await inDialog(page).waitFor() }, { at: ['desktop'] }),
 ]
 
-export const SCENES = [...VIEWS, ...DETAILS, ...EDITORS, ...SCHEDULER, ...STATES, ...SETTINGS, ...TODO, ...PRIVATE]
+export const SCENES = [...RUN_GOING, ...VIEWS, ...DETAILS, ...EDITORS, ...SCHEDULER, ...STATES, ...SETTINGS, ...TODO, ...PRIVATE]
