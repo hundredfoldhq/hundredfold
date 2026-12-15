@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { compactWorkItem, visibleEvents, visibleRelations, workItemTreePayload, type CanSee, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
+import { compactWorkItem, personalBoardOf, visibleEvents, visibleRelations, workItemTreePayload, type CanSee, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listAttachments, type WorkItemAttachment } from "../work-items/attachments.js";
 import { blockReasonOf, type TodoBlockReason } from "../work-items/block-reason.js";
@@ -440,7 +440,7 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
   const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer), viewer.canSeePrivate);
   const comments = memberCommentPage(commentsTail(item.id), viewer, item);
-  const workItem = memberWorkItem(withDateOnly(initDb(), item), viewer);
+  const workItem = { ...memberWorkItem(withDateOnly(initDb(), item), viewer), ...personalBoardOf(item) };
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   const stop = item.status === "blocked" ? readStopCause(initDb(), item.id) ?? {} : {};
   return {

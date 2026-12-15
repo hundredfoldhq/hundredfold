@@ -347,7 +347,9 @@ async function memberStates(call, baseUrl, people) {
   await connectGoogle(people.ravi.as, baseUrl, 'expired-ravi', (status) => status.status === 'auth_expired')
   await startRun(people.ravi.as)
   await quietRun(call, people.mia.as)
-  return { brochure, skipped: await skippedByMember(people.mia.as) }
+  const { department } = await people.mia.as('GET', '/api/member/boards/personal')
+  const { workItem: gift } = await people.mia.as('POST', `/api/member/boards/${department}/todos`, { title: 'Choose a birthday present' })
+  return { brochure, gift: gift.id, skipped: await skippedByMember(people.mia.as) }
 }
 
 /** A repeating Todo on the member's own calendar, its first one skipped, which is the one cancelled Todo they may open again. */

@@ -9,6 +9,7 @@ import { workItemNode } from "./fixtures/task-wire"
 import { cardDispatchRow } from "../board/dispatch-row"
 import { NewTodoDialog } from "../new-todo-dialog"
 import { AssigneePickerContent } from "../pickers/picker-contents"
+import { ChipCluster } from "../task-page/chip-cluster"
 import TaskPage from "../task-page/task-page"
 import "@/test/preload-dialogs"
 
@@ -83,6 +84,20 @@ describe("the page of a Todo on a personal board", () => {
     await userEvent.setup().click(rail.getByTestId("rail-assignee"))
     expect(await rail.findByTestId("assignee-option-unassign")).toBeTruthy()
     expect(rail.queryByTestId("assignee-option-mason")).toBeNull()
+  })
+
+  it("has no agent chip on a phone, unless an agent is there to take off", () => {
+    const rowFor = vi.fn(() => ({ onOpen: vi.fn(), open: false, picker: null, onClear: vi.fn() }))
+    const chips = (over: Partial<WorkItemFullWire>) =>
+      render(<MemoryRouter><ChipCluster detail={detailOf(over)} byName={new Map([["mason", MASON]])} rowFor={rowFor} mobile /></MemoryRouter>)
+    const { unmount } = chips({ personalBoard: true })
+    expect([screen.queryByTestId("chip-assignee"), screen.getByTestId("chip-person") !== null]).toEqual([null, true])
+    unmount()
+    const held = chips({ personalBoard: true, assignee: "mason" })
+    expect(screen.getByTestId("chip-assignee-clear")).toBeTruthy()
+    held.unmount()
+    chips({ department: "personal" })
+    expect(screen.getByTestId("chip-assignee")).toBeTruthy()
   })
 
   it("names no one in a comment's mention list", async () => {

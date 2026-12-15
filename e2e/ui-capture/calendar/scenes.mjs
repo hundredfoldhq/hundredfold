@@ -416,6 +416,7 @@ const TODO = [
   todoPage('todo-dispatch-later', 'Choosing when to dispatch', (world) => world.ids.tidy, { root: '[data-testid=dispatch-picker]', open: async (page, context) => { await dispatchRow('rail-dispatchLater')(page, context); await page.getByTestId('rail-dispatchLater').click(); await page.getByTestId('dispatch-picker').waitFor(); await page.waitForTimeout(500) } }),
   todoPage('todo-dispatch-set', 'A dispatch set for later', (world) => world.ids.survey, { root: '[data-testid=rail-scheduled-dispatch]', open: dispatchRow('rail-scheduled-dispatch') }),
   todoPage('todo-dispatch-personal', 'A Todo on the personal board, which is never dispatched', (world) => world.ids.errand, { open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(900); await offersNobody(page, ['rail-dispatch', 'rail-dispatchLater', 'rail-auto-start', 'rail-assignee']) } }),
+  todoPage('todo-personal-member', 'A Todo on a member\'s own personal board', (world) => world.shared.gift, { who: 'mia', root: '[data-testid=task-props-rail]', allowTargets: ['*'], open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(900); await offersNobody(page, ['rail-dispatch', 'rail-dispatchLater', 'rail-auto-start', 'rail-assignee', 'chip-assignee']) } }),
   todoPage('todo-rail-viewer', 'The same for a viewer', (world) => world.shared.brochure, { who: 'vic' }),
 ]
 

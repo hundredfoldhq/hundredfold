@@ -54,6 +54,20 @@ describe("the personal board", () => {
     expect((await h.operator("GET", `/api/work-items/${todo.id}`)).status).toBe(404);
   });
 
+  it("is named to its member on their Todo, in the list, its page and its tree, and on no other board they are on", async () => {
+    const mine = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
+    const shared = (await h.as(member, "POST", "/api/member/boards", { name: "Mel shares" })).body.department as string;
+    const toldOn = async (board: string) => {
+      const { id } = (await h.as(member, "POST", `/api/member/boards/${board}/todos`, { title: "heron" })).body.workItem;
+      const listed = (await h.as(member, "GET", `/api/member/boards/${board}/todos`)).body.workItems.find((item: any) => item.id === id);
+      const page = (await h.as(member, "GET", `/api/member/todos/${id}`)).body.workItem;
+      const tree = (await h.as(member, "GET", `/api/member/todos/${id}/tree`)).body.tree.root;
+      return [listed, page, tree].map((item) => [item.id === id, item.personalBoard]);
+    };
+    expect(await toldOn(mine)).toEqual([[true, true], [true, true], [true, true]]);
+    for (const board of [shared, "ops"]) expect(await toldOn(board), board).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
+  });
+
   it("takes a Todo from its owner alone: nobody else moves one onto it, by the move or the pen", async () => {
     const mine = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
     const theirs = await todoOn("ops");

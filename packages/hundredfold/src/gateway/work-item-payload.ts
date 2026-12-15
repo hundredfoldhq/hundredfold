@@ -125,6 +125,9 @@ function personalBoardField(personal: boolean): { personalBoard?: true } {
   return personal ? { personalBoard: true } : {};
 }
 
+/** The same field for a Todo on its own, for a payload that is not built here: a member's page. */
+export const personalBoardOf = (item: WorkItem): { personalBoard?: true } => personalBoardField(personalOf(item));
+
 /** The armed dispatch on a Todo: from the page's batch when there is one, else asked of this Todo alone. */
 function scheduledOf(item: WorkItem, extras: { scheduled?: Map<string, ScheduledDispatchView> } | undefined): ScheduledDispatchView | undefined {
   return extras?.scheduled ? extras.scheduled.get(item.id) : scheduledDispatchOf(initDb(), item.id);
