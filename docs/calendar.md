@@ -37,6 +37,8 @@ A new calendar has two schedules, which say when work may be placed:
 | **Work hours** (the default) | Monday to Friday, 09:00 to 17:30 |
 | **Any time** | every day, 07:00 to 22:00 |
 
+The app cannot change these hours yet. To work different hours on one day, see [Change one day](#change-one-day).
+
 ## Plan your week
 
 ### Put a Todo on the calendar
@@ -87,8 +89,9 @@ A block that has passed without being marked done does not count as progress. Th
 
 ### Catch up after a bad day
 
-Press **Re-plan from now**. Unfinished blocks from before now are let go, except pinned ones and fixed times, and the
-work is placed again from now on. What you marked done is kept. This also asks for a [scheduler run](#the-scheduler).
+Press **Re-plan from now** (on a phone, tap a block to find it). Unfinished blocks from before now are let go, except
+pinned ones and fixed times, and the work is placed again from now on. What you marked done is kept. This also asks for
+a [scheduler run](#the-scheduler).
 
 ### Lighten a full day
 
@@ -108,14 +111,14 @@ Deadlines of Todos that have an estimate, a block or a fixed time are checked af
 | Will miss | Some of the work does not fit before the deadline |
 | Missed | The deadline has passed and the Todo is still open |
 
-**Soft or hard.** Work for a **soft** deadline stays inside its schedule and may end late. Work for a **hard** deadline may
-use buffers and any free hour before the deadline, evenings and nights included. It never goes over busy time, time off or
-pinned blocks.
+**Soft or hard.** Work for a **soft** deadline stays inside its schedule and may end late. Work for a **hard** deadline
+may use buffers and any free hour before the deadline, evenings and nights included. It never goes over busy time, time
+off or pinned blocks.
 
 ### When a deadline is at risk
 
-The Todo, its blocks and the **At risk** list all say so. Select it to see how much time it needs, how much is free, and the
-quick fixes that would help:
+The Todo, its blocks and the **At risk** list all say so. Select it to see how much time it needs, how much is free, and
+the quick fixes that would help:
 
 - move the deadline
 - make the deadline hard
@@ -127,9 +130,9 @@ Each fix says where it would leave the deadline. Choosing one applies it and pla
 
 ![Why a deadline will be missed, and the quick fixes](../assets/calendar-at-risk.png)
 
-The operator also sees these Todos under **Attention** on the Todos page, and gets a message when one becomes at risk or
-will miss. It goes to the channel set under `notifications` in `config.yaml`, and `notifications.events.calendar: false`
-stops it.
+For the operator's own calendar, these Todos are also under **Attention** on the Todos page, and the operator gets a
+message when one becomes at risk or will miss. It goes to the channel set under `notifications` in `config.yaml`, and
+`notifications.events.calendar: false` stops it.
 
 The **At risk** list also holds work that found no time, Todos that need an estimate, and blocks that overlap something.
 
@@ -142,14 +145,14 @@ buffers. No work is placed in it. Changing or deleting a repeating block changes
 
 ### Take days off
 
-Press **+**, then **Time off**, and choose the first and last day. Work on those days moves elsewhere within seconds. Pinned
-blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Time off** at the top of the
-day and delete it.
+Press **+**, then **Time off**, and choose the first and last day. Work on those days moves elsewhere within seconds.
+Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Time off** at the
+top of the day and delete it.
 
 ### Change one day
 
-Open the **…** menu on a day and choose **Start later**, **Stop early**, **Block a time** or **No tasks**. It applies to that
-day only and never adds hours. A second change replaces the first. **Reset to normal hours** removes it.
+Open the **…** menu on a day and choose **Start later**, **Stop early**, **Block a time** or **No tasks**. It applies to
+that day only and never adds hours. A second change replaces the first. **Reset to normal hours** removes it.
 
 ## The scheduler
 
@@ -160,10 +163,10 @@ Two things plan your calendar:
 - **A scheduler run** is a short AI session. It guesses missing estimates, puts urgent work first and applies
   [your rules](#your-rules).
 
-A run cannot break the fixed rules. It only touches auto-scheduled Todos. It never moves pinned blocks, fixed times, blocks
-with work marked done, blocks that have started, or blocks starting within the next hour (unless something now overlaps
-them). It never changes an estimate you confirmed. The gateway checks each change, refuses those that break a rule and
-applies the rest.
+A run cannot break the fixed rules. It only touches auto-scheduled Todos. It never moves pinned blocks, fixed times,
+blocks with work marked done, blocks that have started, or blocks starting within the next hour (unless something now
+overlaps them). It never changes an estimate you confirmed. The gateway checks each change, refuses those that break a
+rule and applies the rest.
 
 ### When a run starts
 
@@ -175,14 +178,21 @@ applies the rest.
 
 If nothing has changed since the last run, no session starts and nothing is spent.
 
-To leave your calendar out of the hourly run, set `runs.hourly: false` in [your calendar file](#your-calendar-file). To
-stop it for everyone, switch the job off. Changes still start runs either way. To stop every run, set the
-[monthly limit](#costs-and-limits) to `0`. Placement carries on without runs.
+To leave your calendar out of the hourly run, put this in the settings of [your calendar file](#your-calendar-file):
+
+```yaml
+runs:
+  hourly: false
+```
+
+To stop the hourly run for everyone, switch the job off. Changes still start runs either way. To stop every run, set the
+[monthly limit](#costs-and-limits) to `0`. The operator then gets a message that the $0 limit is reached, up to once a
+day for each person whose run is skipped. Placement carries on without runs.
 
 ### See what changed
 
-When blocks were added, moved or removed by anything but you, the calendar says so above the grid. **Review** lists each one
-with its reason. **Mark reviewed** clears the list.
+When blocks were added, moved or removed by anything but you, the calendar says so above the grid. **Review** lists each
+one with its reason. **Mark reviewed** clears the list.
 
 ### Undo a run
 
@@ -190,15 +200,17 @@ The last applied run can be undone in one step. The app has no button for it, so
 
 ```sh
 TOKEN=$(jq -r .token <HUNDREDFOLD_HOME>/gateway.json)
-# Find the newest run with "status": "applied" and copy its id.
-curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/calendar/runs
+# Print the id of the newest applied run.
+curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7777/api/calendar/runs?limit=200" |
+  jq -r '[.runs[] | select(.status == "applied")][0].id'
 curl -s -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/calendar/runs/<run id>/undo
 ```
 
-Use your own gateway port. Blocks and estimates go back to how they were before the run. Anything changed since then is left
-alone and listed under `notRestored`.
+Use your own gateway port. Blocks and estimates go back to how they were before the run. Anything changed since then is
+left alone and listed under `notRestored`.
 
-The first call also shows each run's summary, cost, changes and refused changes, and why a run was skipped.
+Skipped runs are listed too, so ask for 200, the most it returns: the default of 20 covers less than a day. Without the
+`jq` part, the first call shows each run's summary, cost, changes and refused changes, and why a run was skipped.
 
 ## Your calendar file
 
@@ -209,6 +221,13 @@ upgrade never overwrites it.
 |---|---|
 | The operator's | `calendar/operator.md` |
 | Another account's | `calendar/user-<account id>.md` |
+
+To find an account's id, list the accounts on the gateway's host:
+
+```sh
+TOKEN=$(jq -r .token <HUNDREDFOLD_HOME>/gateway.json)
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/people | jq -r '.people[] | "\(.id)  \(.displayName)"'
+```
 
 Edit it on the host. No restart is needed: placement picks it up within five minutes, and the next run reads it.
 
@@ -234,6 +253,8 @@ The top, between the `---` lines, holds settings. A setting you leave out keeps 
 Only the operator decides which engines, models and employees these files may name; see
 [Costs and limits](#costs-and-limits).
 
+An engine, model or effort set on the **Calendar scheduler** cron job overrides every calendar file's.
+
 ### Your rules
 
 Below the settings, write rules in your own words:
@@ -244,19 +265,24 @@ Below the settings, write rules in your own words:
 - Keep Friday afternoons light.
 ```
 
-A run reads them as guidance. Placement does not read them, so a new block may break a rule until the next run. Pins, fixed
-times, busy time and time off always win. Text inside `<!-- -->` is ignored, so write your rules outside the example comment.
+A run reads them as guidance. Placement does not read them, so a new block may break a rule until the next run. Pins,
+fixed times, busy time and time off always win. Text inside `<!-- -->` is ignored, so write your rules outside the
+example comment.
 
 ### If the file has a mistake
 
-An unknown setting or a value out of range holds that calendar's runs until it is fixed. Placement keeps the last good value.
-To see what is wrong:
+An unknown setting, a value out of range, or an engine, model or employee the operator has not
+[allowed](#costs-and-limits) holds that calendar's runs until it is fixed. Placement keeps the last good value. To check
+the operator's file:
 
 ```sh
 curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/calendar/settings
 ```
 
 `configProblems` names each mistake. It is empty when the file is fine.
+
+This cannot check anyone else's file. They check their own: signed in to Hundredfold, they open `/api/calendar/settings`
+on the instance's address in their browser.
 
 ## Costs and limits
 
@@ -276,8 +302,8 @@ calendar:
       employees: []
 ```
 
-The numbers shown are the defaults. Without `allowed`, a calendar file may name only the instance's default engine and that
-engine's default model, and no employee.
+The numbers shown are the defaults. Without `allowed`, a calendar file may name only the instance's default engine and
+that engine's default model, and no employee.
 
 - **At a limit**, runs are skipped until the next day or month in that person's time zone. The operator is told once a day.
   Placement carries on.
@@ -285,7 +311,7 @@ engine's default model, and no employee.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
 - **Claude runs are counted at API prices**, even when you pay by subscription.
 - **A model Hundredfold has no price for counts as $0**, so the monthly limit never stops it. The `fable` model is one. Check
-  that `costUsd` is filled in on [your runs](#undo-a-run), and rely on the daily limit if it is not.
+  that `costUsd` is above 0 on [an applied run](#undo-a-run), and rely on the daily limit if it is not.
 - **An employee's own budget** also stops runs that work as that employee.
 
 Runs work on the `claude` and `opencode` engines only. If your default engine is another one, name one of these in
@@ -390,12 +416,12 @@ account and your choices are kept.
 A board member has a calendar of their own, at `/calendar` on the instance's address. There is no link to it in their app,
 so send them the address.
 
-There they can turn it on, see their blocks and deadlines, move and pin blocks, mark work done, add busy time and time off,
-change a single day, re-plan and use the quick fixes their board role allows. Their runs have their own daily and monthly
-limits.
+There they can turn it on, see their blocks and deadlines, move and pin blocks, mark work done, add busy time and time
+off, change a single day, re-plan and use the quick fixes their board role allows. Their runs have their own daily and
+monthly limits.
 
-They cannot connect Google, open anyone else's calendar, or edit their calendar file in the app. The Todo page shows them the
-start and due dates but not the other schedule fields. To have their personal Todos planned, set
+They cannot connect Google, open anyone else's calendar, or edit their calendar file in the app. The Todo page shows
+them the start and due dates but not the other schedule fields. To have their personal Todos planned, set
 `autoScheduleNewPersonalTodos: true` in their [calendar file](#your-calendar-file).
 
 ## Privacy
@@ -403,15 +429,26 @@ start and due dates but not the other schedule fields. To have their personal To
 | Who | What they see of your calendar |
 |---|---|
 | You | Everything, except the details of a Todo on a private board you are not on: that is busy time |
-| Another person, the operator included | Nothing in the app |
-| An employee's session | Only the operator's calendar. Todos on private boards it is not on are busy time, and event titles from Google are left out unless you granted the employee on your personal board |
+| Another person, the operator included | Not the calendar itself, but see the two notes below |
+| An employee's session | Only the operator's calendar. It sees the titles of busy blocks. Todos on private boards it is not on are busy time, and event titles from Google are left out unless the operator granted the employee on their personal board. See also the two notes below |
 | An employee of a scoped department | Nothing |
 | Whoever runs the host | Everything, in the database |
 
-**What a run is shown.** A run's session gets the titles, times, deadlines and estimates of the open Todos on your calendar,
-including those on private boards you are on, the titles of your busy blocks, and your rules. These go to the provider of the
-model it uses. It does not get Todo descriptions or comments, or the titles of your Google events: only their times. It has
-two tools, one to read this and one to send its changes, and no files, shell or web.
+**Who can open a run.** Each scheduler run is a session, and its transcript holds your rules and everything in "What a
+run is shown" below. The operator and employees' sessions can read it, even when the calendar is not theirs. It is
+hidden only when a Todo on your calendar is on a private board, your personal board included: then only people and
+sessions on every such board can read it. Otherwise, keep anything sensitive out of your rules and your busy block
+titles.
+
+**Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule
+fields, whoever's calendar it is on.
+
+**What a run is shown.** A run's session gets the titles, times, deadlines and estimates of the open Todos on your
+calendar, including those on private boards you are on, and the titles of your busy blocks. It also gets your schedules,
+one-day changes and rules, and the reason stored on each block, which may be an earlier run's words. These go to the
+provider of the model it uses. It does not get Todo descriptions or comments. Of your Google events it gets only the
+times, except that an event turned into a Todo is shown like any other Todo, with its title. It has two tools, one to
+read this and one to send its changes, and no files, shell or web.
 
 Todos on your personal board are planned on your calendar but never given to an employee, and no
 [board hook](board-hooks.md#private-boards) runs for them. For what a private board hides, and
