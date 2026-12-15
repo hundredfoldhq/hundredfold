@@ -27,7 +27,7 @@ function Moved({ data, owner, sheet, onUndo }: BarProps & { onUndo?: () => void 
   if (changes.length === 0 && !onUndo) return null
   return (
     <div className="flex min-w-0 flex-auto flex-wrap items-center justify-end gap-1.5">
-      {changes.length > 0 && <p className="min-w-0 flex-1 basis-36 text-[12.5px] font-semibold text-[var(--text-primary)]">{changesTitle(changes)}</p>}
+      {changes.length > 0 && <p className={cn("min-w-0 flex-1 text-[12.5px] font-semibold text-[var(--text-primary)]", sheet ? "basis-36" : "basis-48")}>{changesTitle(changes)}</p>}
       {changes.length > 0 && (
         <Anchored sheet={sheet} side="bottom" label="Changes since you last looked" trigger={<Button variant="secondary" size="sm" className={TOUCH}>Review</Button>}>
           {(close) => <Review changes={changes} owner={owner} runId={data.lastRun?.id} onUndo={onUndo} onClose={close} />}
@@ -82,7 +82,7 @@ export function SchedulerBar({ data, owner, sheet }: BarProps) {
       data-testid="scheduler-bar"
       className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-lg)] px-3 py-2", state.warn ? "bg-[var(--danger-soft)]" : "bg-[var(--accent-soft)]")}
     >
-      <div className="flex min-w-0 flex-[1_1_220px] items-center gap-2">
+      <div className={cn("flex min-w-0 items-center gap-2", sheet ? "flex-[1_1_100%]" : "flex-initial")}>
         <Standing state={state} />
         <Button variant="ghost" size="icon-sm" aria-label="Run the scheduler now" title="Run the scheduler now" disabled={now.pending} onClick={now.press} className={TOUCH_ICON}><RefreshCw aria-hidden /></Button>
         <Button variant="ghost" size="icon-sm" aria-label="Scheduler runs" title="Scheduler runs" onClick={() => setView({ at: "list" })} className={TOUCH_ICON}><Clock aria-hidden /></Button>

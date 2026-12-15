@@ -70,7 +70,7 @@ describe("the scheduler's line", () => {
   it("follows the gateway from never run, through a run, to what it did, with no polling", async () => {
     const bar = await show({ nextRunAt: `${TODAY}T13:00:00.000Z` })
     expect(bar.textContent).toContain("Not run yet")
-    expect(bar.textContent).toContain("Next ~13:00")
+    expect(bar.textContent).toContain("Next\u00a0~13:00")
     const reads = calls.getCalendar.mock.calls.length
     frame("run", { lastRun: lastRun({ status: "running", endedAt: null }) })
     await waitFor(() => expect(bar.textContent).toContain("RunningStarted 11:02"))
@@ -104,7 +104,7 @@ describe("the sync's status", () => {
     expect(screen.getByText(/Google Calendar · Synced 11:45/)).toBeTruthy()
     frame("sync", sync({ status: "error", lastError: "Google is unavailable" }))
     const alert = await screen.findByText(/isn't syncing/)
-    expect(alert.parentElement!.textContent).toBe("Google Calendar isn't syncing: Google is unavailable. It is tried again by itself. If it goes on failing, see Settings → Calendar. Synced 11:45.")
+    expect(alert.parentElement!.textContent).toBe("Google Calendar isn't syncing: Google is unavailable. It is tried again by itself. If it goes on failing, see Settings → Calendar. Last synced 11:45.")
     frame("sync", sync({ status: "auth_expired", lastError: "Google access has expired." }))
     await waitFor(() => expect(screen.getByText(/isn't syncing/).parentElement!.textContent).toContain("Google access has expired. Reconnect it in Settings → Calendar."))
     frame("sync", sync({ lastSyncAt: `${TODAY}T11:58:00.000Z` }))
@@ -281,9 +281,9 @@ describe("the scheduler's history", () => {
   it("says why a run failed and why one was skipped", async () => {
     calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable" })] })
     await open()
-    const rows = within(await screen.findByTestId("runs-list")).getAllByRole("button")
+    const rows = within(await screen.findByTestId("runs-list")).getAllByRole("listitem")
     expect(rows.map((row) => row.textContent)).toEqual([
-      "11:02FailedIts session failed · The hourly check", "11:02SkippedIts engine could not be used · The hourly check",
+      "11:02FailedIts session failed · The hourly check", "Skipped 11:02 · Its engine could not be used",
     ])
   })
 })

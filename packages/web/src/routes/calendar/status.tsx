@@ -23,7 +23,7 @@ export function SyncStatus({ sync }: { sync: SyncWire }) {
     return (
       <p role="alert" className="flex items-start gap-1.5 text-[12px] text-[var(--text-primary)]">
         <TriangleAlert size={13} aria-hidden className="mt-0.5 flex-none" />
-        <span className="min-w-0 break-words"><span className="font-semibold">Google Calendar isn&apos;t syncing:</span> {sentence(sync.lastError)} {syncFix(sync)} {at}.</span>
+        <span className="min-w-0 break-words"><span className="font-semibold">Google Calendar isn&apos;t syncing:</span> {sentence(sync.lastError)} {syncFix(sync)} {sync.lastSyncAt ? `Last ${at.toLowerCase()}` : at}.</span>
       </p>
     )
   }

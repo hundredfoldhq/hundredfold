@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { ChevronRight } from "@/components/ui/icon"
 import { whenText } from "../labels"
 import { useToday, writeError } from "../use-calendar"
-import { historyRows, outcomeText, runBadge, TRIGGER, type HistoryRow } from "./run-text"
+import { historyRows, outcomeText, runBadge, skipText, TRIGGER, type HistoryRow } from "./run-text"
 import type { useRuns } from "./use-runs"
 
 function RunRow({ run, onOpen }: { run: RunWire; onOpen: (id: string) => void }) {
@@ -28,14 +28,10 @@ function RunRow({ run, onOpen }: { run: RunWire; onOpen: (id: string) => void })
   )
 }
 
-function QuietRow({ row }: { row: Extract<HistoryRow, { kind: "quiet" }> }) {
+function SkipsRow({ row }: { row: Extract<HistoryRow, { kind: "skips" }> }) {
   const at = useToday()
   const span = row.count === 1 ? whenText(row.to, at) : `${whenText(row.from, at)} to ${whenText(row.to, at)}`
-  return (
-    <p className="px-2.5 py-1 text-[12px] tabular-nums text-[var(--text-secondary)]">
-      {row.count === 1 ? "Checked, nothing had changed" : `Checked ${row.count} times, nothing had changed`} · {span}
-    </p>
-  )
+  return <p className="px-2.5 py-1 text-[12px] tabular-nums text-[var(--text-secondary)]">Skipped {span} · {skipText(row.reason, row.count)}</p>
 }
 
 /** What the scheduler has done, newest first. */
@@ -54,7 +50,7 @@ export function RunsList({ read, onOpen }: { read: ReturnType<typeof useRuns>; o
     <ul className="flex flex-col gap-1" data-testid="runs-list">
       {historyRows(read.data).map((row) => (
         <li key={row.kind === "run" ? row.run.id : row.id}>
-          {row.kind === "run" ? <RunRow run={row.run} onOpen={onOpen} /> : <QuietRow row={row} />}
+          {row.kind === "run" ? <RunRow run={row.run} onOpen={onOpen} /> : <SkipsRow row={row} />}
         </li>
       ))}
     </ul>

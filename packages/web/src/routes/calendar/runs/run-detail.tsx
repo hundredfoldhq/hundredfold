@@ -43,7 +43,7 @@ function Detail({ run, undoable, onUndo }: { run: RunWire; undoable: boolean; on
           <ChangeRow key={`${change.op} ${change.todoId} ${change.blockId}`} todoId={change.todoId} title={change.title} {...changeSpan(change, zone)} why={change.why} />
         ))}
       </ChangeGroup>
-      <ChangeGroup label="Wanted, and refused" count={run.rejected.length}>
+      <ChangeGroup label="Not applied" count={run.rejected.length}>
         {run.rejected.map((item, index) => (
           <ChangeRow key={index} todoId={item.change.todoId} title={item.title} to={askedText(item.change.op)} why={item.reason} />
         ))}

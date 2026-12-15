@@ -22,7 +22,8 @@ export const TRIGGER: Record<RunTriggerWire, string> = {
 }
 
 const SKIPPED: Record<RunSkipWire, string> = {
-  unchanged: "Nothing had changed",
+  // Also a calendar with nothing on it to plan, which may never have run.
+  unchanged: "Nothing new to plan",
   daily_cap: "The day's runs were used up",
   monthly_cost_cap: "The spending limit was reached",
   concurrency: "Too many runs were going at once",
@@ -92,7 +93,7 @@ export function schedulerState({ lastRun, nextRunAt, configProblems }: Scheduler
   if (configProblems.length > 0) {
     return { label: "On hold", tone: "destructive", line: ["Its config file has a problem", last].filter(Boolean).join(" · "), warn: true, held: true }
   }
-  const next = nextRunAt ? `next ~${whenText(nextRunAt, at)}` : "no run scheduled"
+  const next = nextRunAt ? `next\u00a0~${whenText(nextRunAt, at)}` : "no run scheduled"
   if (!lastRun) return { label: "Not run yet", tone: "default", line: next[0]!.toUpperCase() + next.slice(1), warn: false, held: false }
   const { label, tone } = lastRun.status === "applied" ? { label: "Up to date", tone: "success" as const } : runBadge(lastRun)
   return { label, tone, line: `${last} · ${next}`, warn: tone === "destructive", held: false }
@@ -103,7 +104,7 @@ export function schedulerState({ lastRun, nextRunAt, configProblems }: Scheduler
 export const ALREADY_RUNNING = "A run is already going, so another was not started."
 
 const NOT_STARTED: Record<RunSkipWire, string> = {
-  unchanged: "Not started: nothing has changed since the last run.",
+  unchanged: "Not started: there is nothing new to plan.",
   daily_cap: "Not started: this calendar has used its runs for today. The count starts again at midnight.",
   monthly_cost_cap: "Not started: the scheduler's spending limit has been reached.",
   // The gateway owes it a run in this case, so it says so.
@@ -126,7 +127,7 @@ const estimate = (image: { estimateMin: number | null; estimateKind: string | nu
 
 /** A change as where it was and where it went; either may be missing. */
 export function changeSpan(change: RunChangeWire, zone: string): { from?: string; to: string } {
-  if (change.op === "estimate") return { from: estimate(change.before), to: `Estimate ${estimate(change.after)}` }
+  if (change.op === "estimate") return { from: `Estimate ${estimate(change.before).toLowerCase()}`, to: estimate(change.after) }
   const [from, to] = [change.before, change.after].map((span) => (span ? startsAt(span.start, zone) : undefined))
   return { from, to: change.op === "remove" ? "Removed" : to ?? "" }
 }
@@ -162,22 +163,26 @@ export function ranText(run: RunWire, at: Clock): string {
 
 export type HistoryRow =
   | { kind: "run"; run: RunWire }
-  /** Checks in a row that found nothing new: the hour ticks whether or not there is anything to plan. */
-  | { kind: "quiet"; id: string; count: number; from: string; to: string }
+  /** Checks in a row that started nothing for the same reason: the hour ticks whether or not a run can come of it. */
+  | { kind: "skips"; id: string; reason: RunSkipWire; count: number; from: string; to: string }
 
-const isQuiet = (run: RunWire): boolean => run.status === "skipped" && run.skipReason === "unchanged"
+const skipRow = ({ id, startedAt }: RunWire, reason: RunSkipWire): HistoryRow => ({ kind: "skips", id, reason, count: 1, from: startedAt, to: startedAt })
 
-/** The runs, newest first, with a stretch of checks that found nothing new as one row. */
+/** The runs, newest first, with a stretch of skips for one reason as one row. */
 export function historyRows(runs: readonly RunWire[]): HistoryRow[] {
   const rows: HistoryRow[] = []
   for (const run of runs) {
     const last = rows[rows.length - 1]
-    if (isQuiet(run) && last?.kind === "quiet") Object.assign(last, { count: last.count + 1, from: run.startedAt })
-    else if (isQuiet(run)) rows.push({ kind: "quiet", id: run.id, count: 1, from: run.startedAt, to: run.startedAt })
-    else rows.push({ kind: "run", run })
+    const reason = run.status === "skipped" ? run.skipReason : null
+    if (!reason) rows.push({ kind: "run", run })
+    else if (last?.kind === "skips" && last.reason === reason) Object.assign(last, { count: last.count + 1, from: run.startedAt })
+    else rows.push(skipRow(run, reason))
   }
   return rows
 }
+
+/** `Nothing new to plan`, and how many checks in a row said so. */
+export const skipText = (reason: RunSkipWire, count: number): string => (count === 1 ? SKIPPED[reason] : `${SKIPPED[reason]} (${count} checks)`)
 
 /** Undo takes back the last applied run, and not under one that is planning on it. */
 export function undoableRun(runs: readonly RunWire[]): string | null {

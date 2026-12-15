@@ -10,7 +10,7 @@ import { useRuns } from "./use-runs"
 
 export type RunsView = { at: "list" } | { at: "run" | "undo"; runId: string }
 
-const TITLE: Record<RunsView["at"], string> = { list: "Scheduler runs", run: "Scheduler run", undo: "Undo this run?" }
+const TITLE: Record<RunsView["at"], string> = { list: "Scheduler runs", run: "Scheduler run", undo: "Undo run" }
 
 /** The scheduler's history, a run of it and that run's undo: one dialog that steps between them (T063). */
 export function RunsDialog({ owner, sheet, start, onClose }: { owner: string | undefined; sheet: boolean; start: RunsView; onClose: () => void }) {

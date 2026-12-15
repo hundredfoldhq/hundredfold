@@ -58,11 +58,11 @@ export function UndoRun({ owner, runId, onClose }: { owner: string | undefined; 
       <Parts undo={preview.data} done={false} owner={owner} runId={runId} />
       {write.error && <p role="alert" className="text-[12.5px] text-[var(--system-red)]">{write.error}</p>}
       <div className="flex justify-end gap-2 max-[700px]:flex-col-reverse">
-        <Button variant="secondary" onClick={onClose} className="max-[700px]:!h-11">Keep it</Button>
+        <Button variant="secondary" onClick={onClose} className="max-[700px]:!h-11 max-[700px]:w-full">Keep it</Button>
         <Button
           disabled={write.pending || preview.data.restored.length === 0}
           onClick={() => write.run(async () => setUndone(await undoRun(runId)))}
-          className="max-[700px]:!h-11"
+          className="max-[700px]:!h-11 max-[700px]:w-full"
         >
           <RotateCcw aria-hidden />
           {write.pending ? "Undoing…" : "Undo run"}

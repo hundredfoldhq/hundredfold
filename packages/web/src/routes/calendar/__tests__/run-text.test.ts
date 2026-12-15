@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { LastRunWire, RunWire } from "@/lib/calendar-api"
-import { changeSpan, historyRows, outcomeText, schedulerState, startedText, undoableRun, undoText } from "../runs/run-text"
+import { changeSpan, historyRows, schedulerState, startedText, undoableRun, undoText } from "../runs/run-text"
 import { lastRun, run } from "./fixtures"
 
 const NOW = { zone: "UTC", now: Date.parse("2026-03-06T12:00:00.000Z") }
@@ -10,15 +10,15 @@ const state = (patch: Partial<LastRunWire> | null, rest: { nextRunAt?: string | 
 
 describe("the scheduler's line", () => {
   it.each<[string, Partial<LastRunWire> | null, string, string]>([
-    ["never run", null, "Not run yet", "Next ~13:00"],
+    ["never run", null, "Not run yet", "Next\u00a0~13:00"],
     ["running", { status: "running", endedAt: null }, "Running", "Started 11:02"],
-    ["finished with changes", { changeCount: 3 }, "Up to date", "Last run 11:02 · 3 changes · next ~13:00"],
-    ["finished with none", { changeCount: 0 }, "Up to date", "Last run 11:02 · No changes · next ~13:00"],
-    ["failed", { status: "failed", failReason: "no_submit" }, "Failed", "Last run 11:02 · Ended without a plan · next ~13:00"],
-    ["stopped at its deadline", { status: "failed", failReason: "deadline" }, "Stopped", "Last run 11:02 · Stopped at its deadline · next ~13:00"],
-    ["not started", { status: "refused" }, "Not started", "Last run 11:02 · Its session could not be started · next ~13:00"],
-    ["cut off by a restart", { status: "interrupted" }, "Interrupted", "Last run 11:02 · The gateway restarted during it · next ~13:00"],
-    ["undone", { status: "undone" }, "Undone", "Last run 11:02 · Undone · next ~13:00"],
+    ["finished with changes", { changeCount: 3 }, "Up to date", "Last run 11:02 · 3 changes · next\u00a0~13:00"],
+    ["finished with none", { changeCount: 0 }, "Up to date", "Last run 11:02 · No changes · next\u00a0~13:00"],
+    ["failed", { status: "failed", failReason: "no_submit" }, "Failed", "Last run 11:02 · Ended without a plan · next\u00a0~13:00"],
+    ["stopped at its deadline", { status: "failed", failReason: "deadline" }, "Stopped", "Last run 11:02 · Stopped at its deadline · next\u00a0~13:00"],
+    ["not started", { status: "refused" }, "Not started", "Last run 11:02 · Its session could not be started · next\u00a0~13:00"],
+    ["cut off by a restart", { status: "interrupted" }, "Interrupted", "Last run 11:02 · The gateway restarted during it · next\u00a0~13:00"],
+    ["undone", { status: "undone" }, "Undone", "Last run 11:02 · Undone · next\u00a0~13:00"],
   ])("says in words: %s", (_name, patch, label, line) => {
     expect(state(patch)).toMatchObject({ label, line })
   })
@@ -50,10 +50,11 @@ describe("the answer to Run now", () => {
 describe("the history", () => {
   const quiet = (id: string, hour: string): RunWire => run({ id, status: "skipped", skipReason: "unchanged", startedAt: `2026-03-06T${hour}:00:00.000Z` })
 
-  it("folds checks in a row that found nothing new, and only those", () => {
-    const rows = historyRows([quiet("a", "11"), quiet("b", "10"), run({ id: "c" }), quiet("d", "08"), run({ id: "e", status: "skipped", skipReason: "daily_cap" })])
-    expect(rows.map((row) => (row.kind === "run" ? row.run.id : [row.count, row.from.slice(11, 13), row.to.slice(11, 13)]))).toEqual([[2, "10", "11"], "c", [1, "08", "08"], "e"])
-    expect(outcomeText(run({ status: "skipped", skipReason: "daily_cap" }), 0)).toBe("The day's runs were used up")
+  const skipped = (id: string, hour: string): RunWire => ({ ...quiet(id, hour), skipReason: "daily_cap" })
+
+  it("folds skips in a row for one reason, and only those", () => {
+    const rows = historyRows([quiet("a", "11"), quiet("b", "10"), run({ id: "c" }), quiet("d", "08"), skipped("e", "07"), skipped("f", "06")])
+    expect(rows.map((row) => (row.kind === "run" ? row.run.id : [row.reason, row.count, row.from.slice(11, 13), row.to.slice(11, 13)]))).toEqual([["unchanged", 2, "10", "11"], "c", ["unchanged", 1, "08", "08"], ["daily_cap", 2, "06", "07"]])
   })
 
   it("offers undo for the last applied run alone, and for none while one is going", () => {
@@ -73,7 +74,7 @@ describe("a change", () => {
     expect(changeSpan(moved, "UTC")).toEqual({ from: "Fri 6 · 08:00", to: "Fri 6 · 10:00" })
     expect(changeSpan({ ...moved, op: "remove", after: null }, "UTC")).toEqual({ from: "Fri 6 · 08:00", to: "Removed" })
     expect(changeSpan({ ...moved, op: "place", before: null }, "UTC")).toEqual({ from: undefined, to: "Fri 6 · 10:00" })
-    expect(changeSpan(sized, "UTC")).toEqual({ from: "~30m", to: "Estimate ~1h 30m" })
+    expect(changeSpan(sized, "UTC")).toEqual({ from: "Estimate ~30m", to: "~1h 30m" })
     const item = (op: "move" | "estimate" | "place", todoId: string, blockId: string | null) => undoText({ op, todoId, blockId, title: null }, [moved, sized], "UTC")
     expect(item("move", "TSK-1", "b1")).toBe("Back to Fri 6 · 08:00")
     expect(item("estimate", "TSK-2", null)).toBe("Estimate back to ~30m")
