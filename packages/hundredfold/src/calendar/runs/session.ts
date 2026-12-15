@@ -44,11 +44,16 @@ export type Spawn = (input: SpawnSessionInput) => Promise<SpawnSessionOutcome>;
 
 export const gatewaySpawn = (context: ApiContext): Spawn => (input) => spawnSession(context, input);
 
-export function spawnInput(prompt: RunPrompt, runner: Runner): SpawnSessionInput {
+/** `onCreated` ties the session to its run's row, which is what decides who may read it (call C38). */
+export function spawnInput(prompt: RunPrompt, runner: Runner, onCreated: (sessionId: string) => void): SpawnSessionInput {
   const { runId, owner } = prompt;
+  // Neither is made from the prompt, which holds the owner's rules.
+  const title = `Calendar run (${prompt.trigger})`;
   return {
     prompt: runPrompt(prompt),
-    promptExcerpt: `Calendar run (${prompt.trigger})`,
+    title,
+    promptExcerpt: title,
+    onCreated,
     employee: runner.employee?.name ?? null,
     engine: runner.engine,
     ...(runner.model ? { model: runner.model } : {}),

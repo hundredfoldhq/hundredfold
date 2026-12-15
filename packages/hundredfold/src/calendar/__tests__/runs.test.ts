@@ -757,8 +757,9 @@ describe("private boards (FR-073)", () => {
       stopSession: (sessionId) => void stopped.push(sessionId),
       beforeRun: async () => { if (step === "beforeRun") goes(); },
       spawn: async (input) => {
-        const session = h.registry.createSession({ engine: "claude", source: "calendar", sourceRef: input.provenance!.sourceRef, sessionKey: input.provenance!.sourceRef } as never);
         if (step === "spawn") goes();
+        const session = h.registry.createSession({ engine: "claude", source: "calendar", sourceRef: input.provenance!.sourceRef, sessionKey: input.provenance!.sourceRef } as never);
+        input.onCreated?.(session.id);
         return { ok: true, session, dispatched: true };
       },
     });

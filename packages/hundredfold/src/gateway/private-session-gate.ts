@@ -1,9 +1,11 @@
 import { Visibility, type Reader } from "../calendar/privacy/readable.js";
-import { canReadSession } from "../calendar/privacy/session-access.js";
+import { isMemberRun } from "../calendar/privacy/run-sessions.js";
+import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { getSession } from "../sessions/registry.js";
 import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import type { Session } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 
 /**
@@ -11,6 +13,9 @@ import { matchRoute, type ParsedRoute } from "./route-helpers.js";
  * caller who may not read a session is answered as for a session that does not exist, on every route that would hand
  * back anything it holds. Stopping or deleting one hands nothing back and is left to the route. Lists and searches
  * are narrowed where they are queried.
+ *
+ * A scheduler run's session closed to the caller (call C38) is unknown to them on every route, whatever its method. The
+ * operator may still stop one, and the answer says nothing of what it holds.
  */
 
 /** The writes whose answer is the session itself, its messages or a copy of them. */
@@ -30,19 +35,30 @@ const NO_SESSION = "00000000-0000-4000-8000-000000000000";
  * gateway deliver is not a session asking.
  */
 export function mayMessageSession(seen: Visibility, target: Session): boolean {
+  if (isClosedRun(seen, target.id)) return false;
   if (seen.reader.kind !== "session" || canReadSession(seen, target)) return true;
   const asker = seen.reader.sessionId;
   return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
 }
 
+const isPost = ({ method, pathname }: ParsedRoute, route: string): boolean => method === "POST" && matchRoute(route, pathname) !== null;
+
+const isOperator = ({ reader }: Visibility): boolean => reader.kind === "person" && reader.slots.includes(OPERATOR_ASSIGNEE);
+
+function mayUse(route: ParsedRoute, seen: Visibility, session: Session): boolean {
+  if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOperator(seen);
+  // A copy would be no run's session, and so open to everyone.
+  if (isPost(route, "/api/sessions/:id/duplicate") && isMemberRun(initDb(), session.id)) return false;
+  if (isPost(route, "/api/sessions/:id/message")) return mayMessageSession(seen, session);
+  return !answersWithContent(route) || canReadSession(seen, session);
+}
+
 export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility): void {
-  const message = route.method === "POST" && matchRoute("/api/sessions/:id/message", route.pathname) !== null;
-  if (!route.pathname.startsWith("/api/sessions/") || !(message || answersWithContent(route))) return;
+  if (!route.pathname.startsWith("/api/sessions/")) return;
   const id = matchRoute("/api/sessions/:id", route.pathname.split("/").slice(0, 4).join("/"))?.id;
   const session = id ? getSession(id) : undefined;
   if (!session) return;
-  const seen = visibility();
-  if (message ? mayMessageSession(seen, session) : canReadSession(seen, session)) return;
+  if (mayUse(route, visibility(), session)) return;
   const parts = route.url.pathname.split("/");
   parts[3] = NO_SESSION;
   route.url.pathname = parts.join("/");

@@ -66,6 +66,7 @@ export async function startRuns(options: Partial<CalendarRunsOptions> = {}): Pro
       sessionKey: input.provenance!.sourceRef,
       employee: input.employee ?? undefined,
     } as never);
+    input.onCreated?.(session.id);
     spawned.push({ input, session });
     return { ok: true, session, dispatched: settings.spawn === "started" };
   };
