@@ -36,8 +36,13 @@ function handleCompanyChanged(
     pending.add('todos')
     pending.add('todo-details')
   }
-  // A department's definition or scope: the board switcher, the org tree and the panel all read it.
-  if (entity === 'department') pending.add('departments')
+  // A department's definition or scope: the board switcher, the org tree and the panel all read it. Its private
+  // setting and who is on it decide which Todos the viewer reads, so the Todo reads are refetched too.
+  if (entity === 'department') {
+    pending.add('departments')
+    pending.add('todos')
+    pending.add('todo-details')
+  }
   // Loss recovery for the invoking transcript; normal session:delta stays the
   // surgical live path when the session is streaming.
   if (typeof p.sessionId === 'string' && p.sessionId) {

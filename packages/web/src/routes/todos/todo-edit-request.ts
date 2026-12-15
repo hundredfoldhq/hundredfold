@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query"
+import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { api, TodoApiError, type WorkItemDetailWire, type WorkItemEditPatch, type WorkItemEditRequest, type WorkItemFullWire } from "@/lib/api"
 import { TODO_CACHE_ROOTS, refetchTodoPreview } from "@/lib/todo-caches"
 import { isPositiveTodoVersion, isTodoVersionConflictError } from "@/lib/todos"
@@ -155,7 +156,8 @@ export async function saveTodoDetailRemote(
 ) {
   let result: Awaited<ReturnType<typeof api.updateWorkItem>>
   try {
-    result = await api.updateWorkItem(id, request)
+    result = await confirmingPrivateMove((confirm) =>
+      api.updateWorkItem(id, confirm ? { ...request, idempotencyKey: crypto.randomUUID(), confirm } : request))
   } catch (cause) {
     if (isTodoVersionConflictError(cause)) {
       await refreshTodoCachesBestEffort(queryClient, id)

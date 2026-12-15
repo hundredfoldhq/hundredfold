@@ -381,6 +381,10 @@ import { handleWorkItemKeptApi } from "./work-item-kept-api.js";
 import { handleSprintsApi } from "./sprints-api.js";
 import { handleReparentApi } from "./work-item-reparent-api.js";
 import { handleDepartmentMoveApi } from "./work-item-department-move-api.js";
+import { todoBoardMoveRefusal } from "./todo-board-move.js";
+import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { privateNoticePrefix } from "../calendar/privacy/notice.js";
+import { armPrivateNotice } from "./private-notice.js";
 import { handleSessionsListApi } from "./sessions-list-api.js";
 import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
@@ -388,6 +392,7 @@ import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
+import { handlePrivateBoardsApi } from "./private-boards-api.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
 import { workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
@@ -395,7 +400,7 @@ import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
 import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
-import { readerFor, Visibility } from "../calendar/privacy/readable.js";
+import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
@@ -758,9 +763,12 @@ function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRe
 
 /** What the private boards let this request see. */
 function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
-  const db = initDb();
+  return new Visibility(initDb(), () => requestReader(req, context));
+}
+
+function requestReader(req: HttpRequest, context: ApiContext): Reader {
   const account = () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
-  return new Visibility(db, () => readerFor(db, resolveScopedWriteCallerIdentity(req, context), account));
+  return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), account);
 }
 
 function scopedOperatorAuthenticated(
@@ -891,8 +899,13 @@ function commitTodoMetadataPatch(
   context: ApiContext,
   item: WorkItem,
   patch: UpdateWorkItemInput,
-  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin; dateZone?: () => string },
+  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin; dateZone?: () => string; caller: WorkItemCaller; confirmed: boolean },
 ): TodoPatchOutcome {
+  // A root's department is its tree's board (FR-073: the board-change rule); a sub-task's is not.
+  const moved = patch.department !== undefined && item.id === item.rootId
+    ? todoBoardMoveRefusal(req, context, opts.caller, { from: item.department, to: patch.department }, opts.confirmed)
+    : undefined;
+  if (moved) return { ok: false, ...moved };
   const ownership = ownershipEditProblem(initDb(), item, patch);
   if (ownership) return { ok: false, status: 422, body: ownership };
   try {
@@ -1476,6 +1489,8 @@ export async function handleApiRequest(
     }
     // D4: ahead of every handler, a connector anchor reaches only its tool profile's routes.
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
+    // FR-077: what a tool is answered with says so when it carries private-board content (private-notice.ts).
+    if (identifiedCaller) armPrivateNotice(res, { method, pathname, url });
     // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
     if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
     pathname = url.pathname; // that gate and the next show a Todo the caller may not see to the route as an unknown id
@@ -2771,7 +2786,7 @@ export async function handleApiRequest(
       const retired = retiredTodoFieldError(body);
       if (retired) return todoEditValidationError(res, retired);
       const metadataFields = ["title", "body", "assignee", "humanAssignee", "department", "priority", "rank", "dueAt", "startAt"] as const;
-      const allowed = new Set([...metadataFields, "dueDateOnly", "startDateOnly", "expectedVersion", "idempotencyKey"]);
+      const allowed = new Set([...metadataFields, "dueDateOnly", "startDateOnly", "expectedVersion", "idempotencyKey", "confirm"]);
       const unsupported = Object.keys(body).filter((key) => !allowed.has(key));
       if (unsupported.length > 0) {
         return todoEditValidationError(res, "Todo edit request contains unsupported fields.");
@@ -2779,6 +2794,7 @@ export async function handleApiRequest(
       if (!metadataFields.some((key) => Object.prototype.hasOwnProperty.call(body, key))) {
         return todoEditValidationError(res, "Todo edit request must contain at least one editable field.");
       }
+      if (body.confirm !== undefined && typeof body.confirm !== "boolean") return todoEditValidationError(res, "confirm must be a boolean");
 
       let idempotencyKey: string | undefined;
       if (Object.prototype.hasOwnProperty.call(body, "idempotencyKey")) {
@@ -2884,6 +2900,8 @@ export async function handleApiRequest(
         dateZone: zone,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         actor: authority.actor,
+        caller,
+        confirmed: body.confirm === true,
       });
       if (!committed.ok) return json(res, committed.body, committed.status);
       return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), committed.item), replayed: committed.replayed }, committed.activityReceiptId));
@@ -3631,6 +3649,7 @@ export async function handleApiRequest(
     // PUT /api/work-items/:id/parent — make a Todo a sub-task of another, or detach it to a root.
     if (await handleReparentApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      boardMove: (caller, move, confirmed) => todoBoardMoveRefusal(req, context, caller, move, confirmed),
       emitProjection: (id, fromDepartment, fromRootId) => emitTodoProjectionEvent(context, id, "reparented", fromDepartment, fromRootId),
     })) return;
 
@@ -3668,7 +3687,8 @@ export async function handleApiRequest(
     }
 
     // GET /api/departments, GET and PATCH /api/departments/:slug, POST .../archive and .../unarchive.
-    if (await handleDepartmentsApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleDepartmentsApi(req, res, { method, pathname, url }, context, () => requestReader(req, context))) return;
+    if (await handlePrivateBoardsApi(req, res, { method, pathname, url }, context)) return;
 
     // POST /api/labels — create a label (operator or a manager: an employee
     // with direct reports in the org hierarchy).
@@ -3875,8 +3895,9 @@ export async function handleApiRequest(
       // A named engine with no model resolves that engine's default, so the
       // previous engine's model is not carried across.
       const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
-        ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null)
-        : { ok: true as const, preamble: { prefix: "", engine: null, model: null } };
+        ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null, delegatorSession)
+        // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
+        : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { sessions: delegatorSession ? [delegatorSession] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);
       const todoOverride = todoDispatch.preamble;
       const fallbackMode = childFallbackMode(config, delegatorSession, fallbackParam.mode);
@@ -3930,6 +3951,9 @@ export async function handleApiRequest(
           );
           if (!authorized.ok) return json(res, { error: authorized.error }, authorized.status);
         }
+        // FR-070, before anything is claimed or assigned: a private board's Todo goes only to an employee on it.
+        const barred = dispatchRefusal(initDb(), workItem, employeeName ?? null);
+        if (barred) return json(res, { error: barred.message, code: barred.code, workItemId: workItem.id }, 409);
       } else {
         try {
           workItem = createWorkItem({

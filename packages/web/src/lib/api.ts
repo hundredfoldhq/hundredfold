@@ -847,6 +847,7 @@ export const api = {
     try {
       const result = await patch<unknown>(`/api/work-items/${encodeURIComponent(id)}`, {
         ...input.patch,
+        ...(input.confirm ? { confirm: true } : {}),
         expectedVersion: input.expectedVersion,
         idempotencyKey: input.idempotencyKey,
       })
@@ -887,10 +888,10 @@ export const api = {
   assignWorkItem: (id: string, assignee: string) =>
     post<{ workItem: WorkItemFullWire }>(`/api/work-items/${encodeURIComponent(id)}/assign`, { assignee }),
   /** Make a Todo a sub-task of another (`parentId`), or detach it to top level (null). Its own sub-tasks move with it; the gateway refuses cycles and the other unsafe moves with a 4xx whose message says why. */
-  reparentWorkItem: (id: string, parentId: string | null) =>
+  reparentWorkItem: (id: string, parentId: string | null, confirm = false) =>
     put<{ id: string; parentId: string | null; rootId: string; depth: number; version: number; changed: boolean; moved: string[] }>(
       `/api/work-items/${encodeURIComponent(id)}/parent`,
-      { parentId },
+      confirm ? { parentId, confirm } : { parentId },
     ),
   /** Non-deleting archive: the row and its audit survive as `cancelled`. */
   archiveWorkItem: (id: string) =>

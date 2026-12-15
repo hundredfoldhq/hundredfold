@@ -1,3 +1,4 @@
+import { privateNoticePrefix } from '../calendar/privacy/notice.js';
 import { initDb } from '../shared/db.js';
 import { offeredSkillNames, refusedDepartmentSkills, skillAllowListNote, skillsRootFor } from './dispatch-skills.js';
 import { logger } from '../shared/logger.js';
@@ -267,11 +268,13 @@ export interface TodoDispatchPreamble {
  * different: the Todo asked to be worked with skills and none survived, so the
  * attempt would be something other than what was requested.
  */
-export function resolveTodoDispatch(workItemId: string, employee?: string | null):
+export function resolveTodoDispatch(workItemId: string, employee?: string | null, from?: { id: string; workItemId?: string | null }):
   | { ok: true; preamble: TodoDispatchPreamble }
   | { ok: false; error: string } {
   const stored = getTodoDispatchConfig(workItemId);
-  if (!stored) return { ok: true, preamble: { prefix: '', engine: null, model: null } };
+  // FR-077: what the session is told first, when the Todo (or the session handing it over) carries private content.
+  const notice = privateNoticePrefix(initDb(), { todos: [workItemId], sessions: from ? [from] : [] });
+  if (!stored) return { ok: true, preamble: { prefix: notice, engine: null, model: null } };
 
   // An override stored before its Todo's department was scoped (or the Todo moved
   // into one) can never run: say so here, with the way out, instead of letting the
@@ -302,7 +305,7 @@ export function resolveTodoDispatch(workItemId: string, employee?: string | null
     );
   }
 
-  return { ok: true, preamble: { prefix: skillsPromptPrefix(present, skillsRootFor(workItemId, employee)), engine: stored.engine, model: stored.model } };
+  return { ok: true, preamble: { prefix: notice + skillsPromptPrefix(present, skillsRootFor(workItemId, employee)), engine: stored.engine, model: stored.model } };
 }
 
 function skillsPromptPrefix(skills: readonly string[], root: string): string {

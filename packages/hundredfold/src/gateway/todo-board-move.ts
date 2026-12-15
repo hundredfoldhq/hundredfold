@@ -1,0 +1,42 @@
+import type { IncomingMessage as HttpRequest } from "node:http";
+import { requestAccountId } from "../accounts/request-account.js";
+import { boardMoveRefusal, type BoardMove, type BoardMoveRefusal } from "../calendar/privacy/board-move.js";
+import { personSlots } from "../calendar/privacy/readable.js";
+import { requesterOf } from "../calendar/privacy/requesters.js";
+import { initDb } from "../shared/db.js";
+import { HUNDREDFOLD_HOME } from "../shared/paths.js";
+import { memberIdOf } from "../work-items/member-identity.js";
+import { orgRegistry } from "./org-registry.js";
+import { operatorIsAsking } from "./work-item-department-move-api.js";
+import type { WorkItemCaller } from "./work-item-arming.js";
+import type { ApiContext } from "./api.js";
+
+/**
+ * The board-change rule as a route asks it: who the request moves the Todo for. The operator's own surface is whoever
+ * is signed in to it. A session stands for a person only on a turn the operator's own message started, and then for
+ * the person it acts for; any other session acts for nobody here, whatever it sends.
+ */
+function moverSlots(req: HttpRequest, context: ApiContext, caller: WorkItemCaller): string[] {
+  const db = initDb();
+  if (caller.kind === "operator") {
+    return personSlots(db, requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts));
+  }
+  const requester = operatorIsAsking(caller) ? requesterOf(db, caller.callerId) : undefined;
+  return requester ? personSlots(db, memberIdOf(requester.person)) : [];
+}
+
+export function todoBoardMoveRefusal(
+  req: HttpRequest,
+  context: ApiContext,
+  caller: WorkItemCaller,
+  move: BoardMove,
+  confirmed: boolean,
+): BoardMoveRefusal | undefined {
+  return boardMoveRefusal(initDb(), move, {
+    slots: moverSlots(req, context, caller),
+    confirmed,
+    employeesIn: (department) => [...orgRegistry(context.getConfig()).values()]
+      .filter((employee) => employee.department === department)
+      .map((employee) => employee.name),
+  });
+}
