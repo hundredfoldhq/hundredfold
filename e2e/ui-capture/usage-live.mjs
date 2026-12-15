@@ -65,6 +65,28 @@ async function runCommand(page, title, id) {
   await page.getByTestId(`command-row-${id}`).click({ timeout: 10_000 })
 }
 
+/** Every item of the rail can be reached in a window too short for them all, and an item's label is not cut off. */
+async function shortWindow(page) {
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 1366, height: 600 })
+  const rail = page.locator('nav[aria-label="Primary"]')
+  const settings = rail.getByRole('link', { name: 'Settings', exact: true })
+  await rail.getByRole('link', { name: 'Statistics', exact: true }).hover()
+  await page.waitForTimeout(250)
+  const label = await rail.getByRole('link', { name: 'Statistics', exact: true }).locator('.rail-reveal').evaluate((pill) => {
+    const box = pill.getBoundingClientRect()
+    const scroller = pill.closest('[data-testid="rail-items"]').getBoundingClientRect()
+    return { shown: getComputedStyle(pill).opacity === '1', fits: box.right <= scroller.right, beside: document.elementFromPoint(box.right + 4, box.top + 4)?.closest('nav[aria-label="Primary"]') === null }
+  })
+  check('short window: an item\'s label shows whole, and the rail takes no click beside its icons', label.shown && label.fits && label.beside, JSON.stringify(label))
+  await page.mouse.wheel(0, 600)
+  await page.waitForTimeout(400)
+  const box = await settings.boundingBox()
+  check('short window: the wheel brings Settings into view', box.y >= 0 && box.y + box.height <= 600, JSON.stringify(box))
+  await page.screenshot({ path: path.join(outDir, 'live-short-window.png') })
+  await page.setViewportSize(size)
+}
+
 async function opening(page) {
   await page.goto(`${baseUrl}/?session=${fixtures.chatSession}`, { waitUntil: 'networkidle' })
   await page.locator(`[data-chat-pane-session="${fixtures.chatSession}"]`).waitFor({ timeout: 15_000 })
@@ -86,6 +108,7 @@ async function opening(page) {
   check('the command opens the screen from another Settings section', where(page) === '/statistics?range=90d', where(page))
 
   await page.goto(`${baseUrl}/settings/appearance`, { waitUntil: 'networkidle' })
+  await shortWindow(page)
   await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Statistics', exact: true }).click()
   await screenUp(page)
   await figuresUp(page)
@@ -120,6 +143,50 @@ async function filtering(page, requests, sevenDays) {
   check('the legend writes hide= and sends no request', where(page).endsWith('&hide=cacheRead') && requests.length === beforeEngine + 1, where(page))
 }
 
+/** Two ticks quicker than the page can draw both land. */
+async function quickly(page) {
+  if (real) return
+  await page.goto(`${baseUrl}/statistics`, { waitUntil: 'networkidle' })
+  await figuresUp(page)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+  await page.getByRole('button', { name: /^Engine: all/ }).click()
+  await page.getByRole('checkbox', { name: 'Claude' }).waitFor()
+  await page.evaluate(async () => {
+    const boxes = /** @type {HTMLInputElement[]} */ ([...document.querySelectorAll('[role="dialog"] input[type="checkbox"]')].slice(0, 2))
+    boxes[0].click()
+    await new Promise((done) => { setTimeout(done, 60) })
+    boxes[1].click()
+  })
+  await page.waitForTimeout(1_500)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  check('two quick ticks in one filter both land', new URL(page.url()).searchParams.getAll('engine').length === 2, where(page))
+  await page.keyboard.press('Escape')
+  await holdsStill(page, 'desktop')
+}
+
+/** The filters stay where they are while an answer loads, and the note that says so is clear of them and the title. */
+async function holdsStill(page, label) {
+  const slowly = async (route) => {
+    await new Promise((done) => { setTimeout(done, 1_000) })
+    await route.fallback()
+  }
+  await page.route('**/api/usage/analytics*', slowly)
+  const top = () => page.getByTestId('usage-filters').evaluate((filters) => filters.getBoundingClientRect().top)
+  await page.getByTestId('usage-filters').scrollIntoViewIfNeeded()
+  const still = await top()
+  await page.getByRole('radio', { name: 'Month', exact: true }).click()
+  await page.getByTestId('usage-updating').waitFor()
+  const [note, under] = await Promise.all([page.getByTestId('usage-updating').boundingBox(), page.getByText('What agents used, not what is left').boundingBox()])
+  const seen = { still, now: await top(), note: [note.y, note.y + note.height], under: under.y + under.height }
+  check(`${label}: the filters do not move while an answer loads, and the note covers nothing`, seen.now === still && seen.note[1] <= still && seen.note[0] >= seen.under, JSON.stringify(seen))
+  await page.screenshot({ path: path.join(outDir, `live-${label}-updating.png`) })
+  await figuresUp(page)
+  await page.unroute('**/api/usage/analytics*', slowly)
+  await page.getByRole('radio', { name: 'Day', exact: true }).click()
+  await figuresUp(page)
+}
+
 /** Away and back (the tab carries the address's query), Reload, Back, and Clear all. */
 async function persisting(page) {
   const filtered = where(page)
@@ -130,6 +197,11 @@ async function persisting(page) {
   await screenUp(page)
   await figuresUp(page)
   check('switching tabs away and back keeps the filters', where(page) === filtered, where(page))
+  await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Todos', exact: true }).click()
+  await page.waitForFunction(() => !location.pathname.startsWith('/statistics'))
+  await runCommand(page, 'Statistics', 'open-statistics')
+  await screenUp(page)
+  check('the command brings the open tab back with its filters too', where(page) === filtered, where(page))
 
   await page.reload({ waitUntil: 'networkidle' })
   await screenUp(page)
@@ -203,6 +275,7 @@ async function desktop() {
     await persisting(page)
     await commandsKeepTheView(page)
     await accountsByKeyboard(page, requests)
+    await quickly(page)
   } finally {
     await context.close()
   }
@@ -320,6 +393,7 @@ async function phone(width, height, label, scenario = 'data') {
     })
     check(`${label}: no sideways scroll`, overflow.doc <= 1 && overflow.wide.length === 0 && !overflow.scroller, JSON.stringify(overflow))
     await page.screenshot({ path: path.join(outDir, `live-${label}.png`), fullPage: false })
+    if (!real) await holdsStill(page, label)
     if (!real) await customRangeOnPhone(page, label)
     if (!real) await accountsOnPhone(page, label)
     if (!real) await tapping(page, label) // a bare sandbox has nothing recorded to tap

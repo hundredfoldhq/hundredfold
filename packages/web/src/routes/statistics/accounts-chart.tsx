@@ -3,7 +3,7 @@ import type { UsageAccount, UsageAccountGroup, UsageAnalytics, UsageGroup, Usage
 import { USAGE_NONE } from "@hundredfold/usage-analytics-wire"
 import { ChevronDownIcon, ChevronRightIcon, Info } from "@/components/ui/icon"
 import { engineDisplayName } from "@/lib/engine-names"
-import { kindValues, statusOf, type Frame } from "./chart-frame"
+import { emptyTokensText, kindValues, shownTotal, statusOf, type Frame } from "./chart-frame"
 import { ChartCard, ChartTable, type Series } from "./chart-parts"
 import { formatCost, formatExact } from "./format"
 import { accountIndex, accountName, accountWithEngine, ACCOUNT_NOT_RECORDED } from "./names"
@@ -14,10 +14,9 @@ type Namer = (kind: "model", value: string) => string
 
 /** How far a row is set in from the card's edge, in px, per level of the tree: engine, login, model. */
 const INDENT = 16
-/** How far the deepest row, a model of a grouped login, is set in. */
-const DEEPEST = 2 * INDENT + 2
+/** How far the deepest row is set in: a model, which is in two steps and 2px from the login it is under, itself in one. */
+const DEEPEST = 3 * INDENT + 2
 
-const shownTotal = (spend: UsageSpend, shown: Series[]) => shown.reduce((sum, item) => sum + spend.tokens[item.key as TokenKind], 0)
 const rowOf = (key: string, label: string, spend: UsageSpend): RankedRow => ({ key, label, values: kindValues(spend.tokens) })
 
 /** One engine and its logins, largest first, as the answer gives them. */
@@ -34,6 +33,12 @@ export function engineBlocks(data: UsageAnalytics): EngineBlock[] {
   const named = new Set(blocks.map((block) => block.engine))
   const missing = [...new Set(data.byAccount.map((login) => login.engine))].filter((engine) => !named.has(engine))
   return [...blocks, ...missing.map((engine) => ({ engine, total: sumLogins(data.byAccount.filter((login) => login.engine === engine)), logins: data.byAccount.filter((login) => login.engine === engine) }))]
+}
+
+/** The blocks largest first by what is drawn, and the logins in each: a kind switched off in the legend does not count. */
+function rankedBlocks(blocks: EngineBlock[], shown: Series[]): EngineBlock[] {
+  const largest = (a: UsageSpend, b: UsageSpend) => shownTotal(b.tokens, shown) - shownTotal(a.tokens, shown)
+  return blocks.map((block) => ({ ...block, logins: [...block.logins].sort(largest) })).sort((a, b) => largest(a.total, b.total))
 }
 
 function sumLogins(logins: UsageAccountGroup[]): UsageGroup {
@@ -94,7 +99,7 @@ function EngineRow({ label, row, layout }: { label: string; row: RankedRow; layo
 
 /** The models a login ran, under it while it is open. */
 function ModelRows({ id, open, name, login, depth, layout, nameOf }: { id: string; open: boolean; name: string; login: UsageAccountGroup; depth: 0 | 1; layout: Layout; nameOf: Namer }) {
-  const models = [...login.byModel].sort((a, b) => shownTotal(b, layout.shown) - shownTotal(a, layout.shown))
+  const models = [...login.byModel].sort((a, b) => shownTotal(b.tokens, layout.shown) - shownTotal(a.tokens, layout.shown))
   return (
     <ul id={id} hidden={!open} aria-label={`Models on ${name}`} className="flex flex-col gap-[var(--space-2)] pb-1 pt-1">
       {open
@@ -175,14 +180,14 @@ function Tree({ data, blocks, layout, nameOf }: { data: UsageAnalytics; blocks: 
   )
 }
 
-/** One line on what `__none__` is, shown when the answer has any. */
+/** One line on what `__none__` is, shown when the answer has any: both ways a turn comes to have no login (the design's "Accounts"). */
 function NotRecordedNote({ data }: { data: UsageAnalytics }) {
   if (!data.byAccount.some((login) => login.key === USAGE_NONE)) return null
   return (
     <p data-testid="login-not-recorded-note" className="mb-[var(--space-3)] flex items-start gap-2 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
       <Info size={14} aria-hidden className="mt-0.5 shrink-0" />
       <span>
-        &ldquo;{ACCOUNT_NOT_RECORDED}&rdquo;: history from before this version does not say which login it ran on.
+        &ldquo;{ACCOUNT_NOT_RECORDED}&rdquo;: used before this version, or on a model id that does not name its provider.
       </span>
     </p>
   )
@@ -191,7 +196,7 @@ function NotRecordedNote({ data }: { data: UsageAnalytics }) {
 /** What the card holds once there is an answer, which is where the width the bars are drawn to is measured. */
 function AccountsBody({ data, blocks, shown, nameOf }: { data: UsageAnalytics; blocks: EngineBlock[]; shown: Series[]; nameOf: Namer }) {
   const [list, width] = useElementWidth()
-  const biggest = Math.max(0, ...blocks.flatMap((block) => [shownTotal(block.total, shown), ...block.logins.map((login) => shownTotal(login, shown))]))
+  const biggest = Math.max(0, ...blocks.flatMap((block) => [shownTotal(block.total.tokens, shown), ...block.logins.map((login) => shownTotal(login.tokens, shown))]))
   return (
     <>
       <NotRecordedNote data={data} />
@@ -210,18 +215,17 @@ function AccountsBody({ data, blocks, shown, nameOf }: { data: UsageAnalytics; b
 export function AccountsCard({ frame, shown, nameOf }: { frame: Frame; shown: Series[]; nameOf: Namer }) {
   const { data } = frame
   const blocks = data ? engineBlocks(data) : []
-  const emptyText = shown.length === 0 ? "Every token kind is switched off. Turn one back on in the legend." : "No tokens recorded in this range."
   return (
     <ChartCard
       testId="chart-accounts"
       title="Tokens by account"
       subtitle="Each engine's logins, largest first, stacked by kind"
-      status={statusOf(frame, () => blocks.every((block) => shownTotal(block.total, shown) === 0 && block.logins.every((login) => shownTotal(login, shown) === 0)))}
+      status={statusOf(frame, () => blocks.every((block) => shownTotal(block.total.tokens, shown) === 0 && block.logins.every((login) => shownTotal(login.tokens, shown) === 0)))}
       stale={frame.stale}
-      emptyText={emptyText}
+      emptyText={emptyTokensText(shown, data)}
       table={data ? <AccountsTable data={data} blocks={blocks} /> : undefined}
     >
-      {data ? <AccountsBody data={data} blocks={blocks} shown={shown} nameOf={nameOf} /> : null}
+      {data ? <AccountsBody data={data} blocks={rankedBlocks(blocks, shown)} shown={shown} nameOf={nameOf} /> : null}
     </ChartCard>
   )
 }

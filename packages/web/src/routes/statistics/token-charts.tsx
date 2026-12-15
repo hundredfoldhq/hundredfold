@@ -3,7 +3,7 @@ import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
 import { Info } from "@/components/ui/icon"
 import { OptionPills } from "@/components/ui/option-pills"
 import { AccountsCard } from "./accounts-chart"
-import { BUCKET_COLUMN, kindValues, periodOf, statusOf, visibleKinds, type Frame } from "./chart-frame"
+import { BUCKET_COLUMN, emptyTokensText, kindValues, periodOf, shownTotal, statusOf, visibleKinds, type Frame } from "./chart-frame"
 import { ChartCard, ChartTable, KIND_META, KindLegend, type Series } from "./chart-parts"
 import { formatCost, formatExact, formatPercent } from "./format"
 import { RankedBars, type RankedRow } from "./ranked-bars"
@@ -26,18 +26,6 @@ type Group = UsageAnalytics["byEngine"][number]
 function rankedRows(groups: Group[], shown: Series[], nameOf: Namer, kind: "engine" | "model"): RankedRow[] {
   const visible = (group: Group) => shownTotal(group.tokens, shown)
   return [...groups].sort((a, b) => visible(b) - visible(a)).map((group) => ({ key: group.key, label: nameOf(kind, group.key), values: kindValues(group.tokens) }))
-}
-
-/** What the legend leaves on the charts: the tokens of the kinds still shown. */
-function shownTotal(tokens: Record<TokenKind, number>, shown: Series[]): number {
-  return shown.reduce((sum, item) => sum + tokens[item.key as TokenKind], 0)
-}
-
-/** Why a token chart has nothing to draw: the legend has every kind off, the kinds left on have none, or nothing was recorded. */
-function emptyText(shown: Series[], data: UsageAnalytics | undefined): string {
-  if (shown.length === 0) return "Every token kind is switched off. Turn one back on in the legend."
-  if (data && data.totals.tokens.total > 0) return "None of the kinds shown were recorded in this range. Turn another on in the legend."
-  return "No tokens recorded in this range."
 }
 
 function GroupTable({ groups, nameOf, kind, heading }: { groups: Group[]; nameOf: Namer; kind: "engine" | "model"; heading: string }) {
@@ -101,7 +89,7 @@ function TokensOverTime({ frame, shown, split, onSplit, nameOf }: { frame: Frame
       subtitle={`Stacked by ${SPLIT_WORD[split]}, per ${frame.bucket}`}
       status={statusOf(frame, (answer) => shownTotal(answer.totals.tokens, shown) === 0)}
       stale={frame.stale}
-      emptyText={emptyText(shown, frame.data)}
+      emptyText={emptyTokensText(shown, frame.data)}
       table={<OverTimeTable frame={frame} chart={chart} series={series} valueOf={valueOf} />}
       controls={<OptionPills touch label="Split tokens over time by" options={SPLIT_OPTIONS} selected={split} onSelect={(value) => onSplit(value as UsageSplit)} />}
     >
@@ -130,7 +118,7 @@ function GroupCard({ frame, shown, nameOf, kind, title, testId }: { frame: Frame
       subtitle="Largest first, stacked by kind"
       status={statusOf(frame, () => groups.every((group) => shownTotal(group.tokens, shown) === 0))}
       stale={frame.stale}
-      emptyText={emptyText(shown, frame.data)}
+      emptyText={emptyTokensText(shown, frame.data)}
       table={<GroupTable groups={groups} nameOf={nameOf} kind={kind} heading={title.replace("Tokens by ", "").replace(/^./, (c) => c.toUpperCase())} />}
     >
       <RankedBars label={title} rows={rankedRows(groups, shown, nameOf, kind)} series={shown} format={formatExact} unit="tokens" expanded={expanded} onExpand={() => setExpanded(true)} />

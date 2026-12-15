@@ -20,6 +20,10 @@ export interface ChoiceGroup {
   allLabel?: string
 }
 
+/** A change to what is chosen, worked out from what is chosen when it is applied: two quick ticks both count, though the
+ *  second comes before the first is drawn. */
+type Change = (change: (current: string[]) => string[]) => void
+
 /** A list this long gets a search box above it. */
 const SEARCH_FROM = 8
 
@@ -55,7 +59,7 @@ function OptionRow({ option, selected, onToggle }: { option: ChoiceOption; selec
 }
 
 /** The choice that picks every option of a group: ticked when all are, "mixed" when only some are. */
-function GroupChoice({ group, selected, onChange }: { group: ChoiceGroup; selected: string[]; onChange: (values: string[]) => void }) {
+function GroupChoice({ group, selected, onChange }: { group: ChoiceGroup; selected: string[]; onChange: Change }) {
   const box = useRef<HTMLInputElement>(null)
   const values = group.options.map((option) => option.value)
   const chosen = values.filter((value) => selected.includes(value)).length
@@ -63,7 +67,7 @@ function GroupChoice({ group, selected, onChange }: { group: ChoiceGroup; select
   useEffect(() => {
     if (box.current) box.current.indeterminate = chosen > 0 && !all
   }, [chosen, all])
-  const toggle = () => onChange(all ? selected.filter((value) => !values.includes(value)) : [...selected, ...values.filter((value) => !selected.includes(value))])
+  const toggle = () => onChange((current) => (values.every((value) => current.includes(value)) ? current.filter((value) => !values.includes(value)) : [...current, ...values.filter((value) => !current.includes(value))]))
   return (
     <li>
       <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-2 py-2 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] hover:bg-[var(--fill-tertiary)]">
@@ -74,7 +78,7 @@ function GroupChoice({ group, selected, onChange }: { group: ChoiceGroup; select
   )
 }
 
-function GroupedChoices({ groups, searching, selected, onToggle, onChange }: { groups: ChoiceGroup[]; searching: boolean; selected: string[]; onToggle: (value: string) => void; onChange: (values: string[]) => void }) {
+function GroupedChoices({ groups, searching, selected, onToggle, onChange }: { groups: ChoiceGroup[]; searching: boolean; selected: string[]; onToggle: (value: string) => void; onChange: Change }) {
   const prefix = useId()
   return (
     <ul className="flex flex-col gap-1">
@@ -148,7 +152,7 @@ export function MultiSelect({ label, loaded, options, groups, selected, onChange
   /** The same options under headings, each with a choice for the whole group. Without it the list is flat. */
   groups?: ChoiceGroup[]
   selected: string[]
-  onChange: (values: string[]) => void
+  onChange: Change
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
@@ -156,7 +160,7 @@ export function MultiSelect({ label, loaded, options, groups, selected, onChange
   const summary = selected.length < 2 ? (selected[0] === undefined ? "All" : labelOf(selected[0])) : `${selected.length} selected`
   const needle = search.trim().toLowerCase()
   const { shown, shownGroups } = searched(options, groups, needle)
-  const toggle = (value: string) => onChange(selected.includes(value) ? selected.filter((entry) => entry !== value) : [...selected, value])
+  const toggle = (value: string) => onChange((current) => (current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value]))
   return (
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setSearch("") }}>
       <Trigger label={label} selected={selected} summary={summary} labelOf={labelOf} />
@@ -170,7 +174,7 @@ export function MultiSelect({ label, loaded, options, groups, selected, onChange
         {selected.length > 0 ? (
           <button
             type="button"
-            onClick={() => onChange([])}
+            onClick={() => onChange(() => [])}
             className="focus-outline mt-1 min-h-11 w-full rounded-[var(--radius-md)] px-2 text-left text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-tertiary)]"
           >
             Clear {label.toLowerCase()}

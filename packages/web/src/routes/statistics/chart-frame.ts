@@ -25,6 +25,18 @@ export function visibleKinds(hide: readonly TokenKind[]): Series[] {
   return KIND_SERIES.filter((series) => !hide.includes(series.key as TokenKind))
 }
 
+/** What the legend leaves on the charts: the tokens of the kinds still shown. */
+export function shownTotal(tokens: Record<TokenKind, number>, shown: Series[]): number {
+  return shown.reduce((sum, item) => sum + tokens[item.key as TokenKind], 0)
+}
+
+/** Why a token chart has nothing to draw: the legend has every kind off, the kinds left on have none, or nothing was recorded. */
+export function emptyTokensText(shown: Series[], data: UsageAnalytics | undefined): string {
+  if (shown.length === 0) return "Every token kind is switched off. Turn one back on in the legend."
+  if (data && data.totals.tokens.total > 0) return "None of the kinds shown were recorded in this range. Turn another on in the legend."
+  return "No tokens recorded in this range."
+}
+
 /** The kind figures of a spend, by key, for the stacked charts. */
 export function kindValues(tokens: Record<TokenKind, number>): Record<string, number> {
   return Object.fromEntries(TOKEN_KINDS.map((kind) => [kind, tokens[kind]]))

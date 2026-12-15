@@ -25,7 +25,13 @@ function useLocalToday(): string {
 export function useUsageView() {
   const [params, setParams] = useSearchParams()
   const newest = useRef(params)
-  newest.current = params
+  const drawn = useRef(params)
+  // Only an address that has moved replaces the newest: a render for another reason, while a change is on its way, still
+  // has the old one, and the next change would be built without the one before it.
+  if (drawn.current !== params) {
+    drawn.current = params
+    newest.current = params
+  }
   const today = useLocalToday()
   const timeZone = useMemo(browserTimeZone, [])
   const view = useMemo(() => parseUsageView(params), [params])

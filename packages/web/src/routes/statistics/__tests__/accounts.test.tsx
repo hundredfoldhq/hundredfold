@@ -325,7 +325,7 @@ describe("the Accounts chart", () => {
   it("says in one line what a login not recorded is", async () => {
     renderAt("")
     await ready()
-    expect(screen.getByTestId("login-not-recorded-note").textContent).toBe("“Login not recorded”: history from before this version does not say which login it ran on.")
+    expect(screen.getByTestId("login-not-recorded-note").textContent).toBe("“Login not recorded”: used before this version, or on a model id that does not name its provider.")
     cleanup()
     answers(onlyLogins("claude|claude", "codex|codex"))
     renderAt("")
@@ -382,6 +382,37 @@ describe("the Accounts chart", () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it("ranks engines and logins by the kinds still shown, as the other charts do", async () => {
+    // By every kind the gateway's own login leads, and Claude does; without cache reads, Work does, and Codex.
+    const heavy = tokens(1, 1, 9_000_000, 1)
+    answers((data) => {
+      const only = onlyLogins("claude|claude", "claude|claude:work", "codex|codex")(data)
+      const figures: Record<string, ReturnType<typeof tokens>> = { claude: heavy, "claude:work": tokens(500, 0, 10, 0), codex: tokens(9_000, 0, 0, 0) }
+      const byAccount = only.byAccount.map((login) => ({ ...login, tokens: figures[login.key]! }))
+      const total = (engine: string) => tokens(...(["input", "output", "cacheRead", "cacheWrite"] as const).map((kind) => byAccount.filter((login) => login.engine === engine).reduce((sum, login) => sum + login.tokens[kind], 0)) as [number, number, number, number])
+      return { ...only, byAccount, byEngine: data.byEngine.filter(({ key }) => key !== "opencode").map((engine) => ({ ...engine, tokens: total(engine.key) })) }
+    })
+    const order = () => [...screen.getByTestId("chart-accounts").querySelectorAll("[data-row]")].map((row) => row.getAttribute("data-row"))
+    renderAt("")
+    await ready()
+    expect(order()).toEqual(["engine:claude", "login:claude|claude", "login:claude|claude:work", "login:codex|codex"])
+    cleanup()
+    renderAt("?hide=cacheRead")
+    await ready()
+    expect(order()).toEqual(["login:codex|codex", "engine:claude", "login:claude|claude:work", "login:claude|claude"])
+  })
+
+  it("says why it is empty as the other token charts do, when only a hidden kind has tokens", async () => {
+    answers((data) => {
+      const cached = <T extends { tokens: ReturnType<typeof tokens> }>(entry: T): T => ({ ...entry, tokens: tokens(0, 0, entry.tokens.cacheRead, 0) })
+      return { ...data, totals: cached(data.totals), buckets: data.buckets.map(cached), byEngine: data.byEngine.map(cached), byModel: data.byModel.map(cached), byAccount: data.byAccount.map(cached) }
+    })
+    renderAt("?hide=cacheRead")
+    await ready()
+    const why = "None of the kinds shown were recorded in this range. Turn another on in the legend."
+    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-accounts"]) expect(screen.getByTestId(id).textContent).toContain(why)
   })
 
   it("has every figure per login in its table", async () => {

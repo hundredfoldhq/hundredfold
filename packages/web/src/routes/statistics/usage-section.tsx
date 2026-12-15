@@ -64,11 +64,12 @@ function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: 
   )
 }
 
-/** What the screen is waiting for, under the page title, so the figures never change silently. */
+/** What the screen is waiting for, so the figures never change silently. It sits in the space between the page title and the
+ *  filters, taking none of its own: the filter just pressed must not move. */
 function Progress({ progress }: { progress: string | null }) {
   if (!progress) return null
   return (
-    <p role="status" data-testid="usage-updating" className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+    <p role="status" data-testid="usage-updating" className="absolute bottom-full left-0 mb-0.5 text-[length:var(--text-caption1)] leading-4 text-[var(--text-tertiary)]">
       {progress}
     </p>
   )
@@ -129,7 +130,7 @@ export function UsageSection() {
   const toggleKind = (kind: TokenKind) =>
     update((current) => ({ ...current, hide: TOKEN_KINDS.filter((entry) => (entry === kind ? !current.hide.includes(kind) : current.hide.includes(entry))) }))
   return (
-    <section data-testid="usage-section" aria-label="Statistics" className="@container/usage flex flex-col gap-[var(--space-5)] pb-[var(--space-8)]">
+    <section data-testid="usage-section" aria-label="Statistics" className="@container/usage relative flex flex-col gap-[var(--space-5)] pb-[var(--space-8)]">
       <Progress progress={screen.progress} />
       <div className="flex flex-col gap-[var(--space-5)]">
         <UsageFilters view={view} update={update} today={today} request={request} data={frame.data} nameOf={nameOf} />

@@ -57,7 +57,9 @@ function record() {
     for (let m = 0; m <= i % 4; m += 1) message.run(crypto.randomUUID(), id, m % 2 ? 'assistant' : 'user', 'A line of text', at + m)
     // Some turns report no tokens, some do not say which login they ran on, and some rows are tokens that belong to a turn already counted.
     const silent = i % 13 === 5
-    const tokens = silent ? [null, null, null, null] : [400 + i * 3, 900 + i * 7, 60_000 + i * 900, 2_000 + i * 11]
+    // One login has nearly everything, all on one model, so that its bar, its model's and its engine's are all near full.
+    const share = i % RAN.length === 0 ? 40 : 1
+    const tokens = silent ? [null, null, null, null] : [400 + i * 3, 900 + i * 7, 60_000 + i * 900, 2_000 + i * 11].map((count) => count * share)
     turn.run(`usage-${i}`, id, ran.engine, ran.model, ran.employee, ran.ledger, at, i % 17 === 3 ? 0 : 1, 60_000 + i * 2_500, ...tokens, silent ? null : 0.11 + i / 100, i % 19 === 7 ? null : ran.account)
   }
   db.close()
@@ -188,24 +190,29 @@ async function splitting(page, sent) {
   const shown = (await shownOn(page))['chart-tokens']
   check('split by account: every bar is its logins, and its total is the same', drawn.length > 5 && JSON.stringify(shown) === JSON.stringify(expected), `${JSON.stringify(shown).slice(0, 200)} not ${JSON.stringify(expected).slice(0, 200)}`)
   const names = await page.locator('[data-testid="chart-accounts"] tbody th').allTextContents()
-  await comparing(page)
+  for (const [label, width] of [['desktop', 1440], ['phone', 390], ['narrowest', 320]]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.waitForTimeout(300)
+    await comparing(page, label)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   check('every login has a name of its own', names.length > 0 && new Set(names).size === names.length, names.join(' | '))
 }
 
-/** Bars at every level of the accounts tree are drawn to one scale, inside the card, and every total ends at one edge. */
-async function comparing(page) {
+/** Bars at every level of the accounts tree are drawn to one scale, none cut off, and every total ends at one edge. */
+async function comparing(page, label) {
   const rows = page.locator('[data-testid="accounts-tree"] button[aria-expanded="false"]')
   while (await rows.count() > 0) await rows.first().click()
   const drawn = await page.locator('[data-testid="accounts-tree"]').evaluate((tree) => [...tree.querySelectorAll('[data-row]')].map((row) => {
     const bar = row.querySelector('[data-series]').parentElement
     const total = [...row.querySelectorAll('span')].find((span) => /^[\d,]+$/.test(span.textContent) && !span.children.length)
     const parts = [...bar.children].map((part) => part.getBoundingClientRect())
-    return { row: row.dataset.row, drawn: parts.at(-1).right - parts[0].left, tokens: Number(total.textContent.replaceAll(',', '')), right: total.getBoundingClientRect().right, inside: parts.at(-1).right <= tree.getBoundingClientRect().right + 0.5 }
+    return { row: row.dataset.row, drawn: parts.at(-1).right - parts[0].left, tokens: Number(total.textContent.replaceAll(',', '')), right: total.getBoundingClientRect().right, inside: parts.at(-1).right <= bar.getBoundingClientRect().right + 0.5 }
   }))
   const [first] = drawn
   // A kind with any tokens is at least 1px, so a small bar can be a pixel a kind too long.
   const off = drawn.filter((row) => Math.abs(row.drawn - row.tokens * (first.drawn / first.tokens)) > KINDS.length || Math.abs(row.right - first.right) > 1 || !row.inside)
-  check('accounts: bars at every level share one scale, and totals one edge', drawn.length > 10 && off.length === 0, JSON.stringify([first, ...off]).slice(0, 600))
+  check(`${label} accounts: bars at every level share one scale, and totals one edge`, drawn.length > 10 && off.length === 0, JSON.stringify([first, ...off]).slice(0, 600))
 }
 
 /** The gateway takes one request at a time, so a filter change must drop the request it replaces. */

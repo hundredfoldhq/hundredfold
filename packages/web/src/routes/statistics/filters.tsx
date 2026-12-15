@@ -141,7 +141,7 @@ function FilterRow({ view, update, data, nameOf }: { view: UsageView; update: Up
           options={filter === "account" ? accounts.options : choicesFor(filter)}
           groups={filter === "account" ? accounts.groups : undefined}
           selected={view.filters[filter]}
-          onChange={(values) => update((current) => ({ ...current, filters: { ...current.filters, [filter]: values } }))}
+          onChange={(change) => update((current) => ({ ...current, filters: { ...current.filters, [filter]: change(current.filters[filter]) } }))}
         />
       ))}
       {hasActiveFilters(view) ? (

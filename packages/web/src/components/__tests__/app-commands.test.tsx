@@ -6,6 +6,7 @@ import { resetCommandPressMemory } from "@/lib/commands/dispatcher"
 import { resetCommandRegistry, runCommand, useRegisterCommands } from "@/lib/commands/registry"
 import { closeShortcutOverlay } from "@/lib/shortcut-overlay-store"
 import type { HundredfoldNativeBridge } from "@/platform/native-bridge"
+import { ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
 import { AppCommands } from "../app-commands"
 import { CommandDispatcher } from "../command-dispatcher"
 import { SearchOverlayProvider, useSearchOverlay } from "../search-overlay-context"
@@ -167,6 +168,26 @@ describe("the commands any page can run", () => {
     expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&hide=cacheRead")
     act(() => { runCommand("open-statistics") })
     expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&hide=cacheRead")
+  })
+
+  it("from a chat, starts from the open Statistics tab's address, so its filters and split are kept", () => {
+    const address = "/statistics?bucket=week&engine=claude&split=account"
+    const shell: ShellSection = { section: "/", pick: () => {}, addressOf: (href) => (href === "/statistics" ? address : href) }
+    const inWorkspace = () => render(
+      <ShellSectionProvider value={shell}>
+        <MemoryRouter initialEntries={["/"]}>
+          <SearchOverlayProvider><AppCommands /><Probe /></SearchOverlayProvider>
+        </MemoryRouter>
+      </ShellSectionProvider>,
+    )
+    const { unmount } = inWorkspace()
+    act(() => { runCommand("open-statistics") })
+    expect(screen.getByTestId("route").textContent).toBe("/statistics")
+    expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&split=account")
+    unmount()
+    inWorkspace()
+    act(() => { runCommand("statistics-7d") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&split=account&range=7d")
   })
 
   it("a range command replaces a custom range", () => {
