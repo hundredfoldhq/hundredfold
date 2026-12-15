@@ -162,8 +162,8 @@ export function ChartTable({ caption, head, rows }: { caption: string; head: str
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={row[0]} className="border-t border-[var(--separator)]">
+          {rows.map((row, at) => (
+            <tr key={at} className="border-t border-[var(--separator)]">
               {row.map((cell, column) =>
                 column === 0 ? (
                   <th key={column} scope="row" className="px-3 py-1.5 font-[var(--weight-regular)] text-[var(--text-primary)]">

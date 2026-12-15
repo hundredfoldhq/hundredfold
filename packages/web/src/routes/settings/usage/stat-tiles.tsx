@@ -24,9 +24,10 @@ function Tile({ label, value, testId, wide = false, children }: { label: string;
  */
 export function StatTiles({ totals, loading, stale }: { totals: UsageAnalytics["totals"] | undefined; loading: boolean; stale: boolean }) {
   if (!totals) {
+    if (!loading) return null
     return (
       <div data-testid="stat-tiles-loading" role="status" aria-label="Loading totals" className="grid gap-[var(--space-3)] [grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr))]">
-        {Array.from({ length: loading ? 6 : 0 }, (_, index) => (
+        {Array.from({ length: 6 }, (_, index) => (
           <Skeleton key={index} height={88} className={cn("rounded-[var(--radius-lg)]", index === 0 && "col-span-full")} />
         ))}
       </div>

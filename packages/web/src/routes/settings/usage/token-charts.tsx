@@ -13,8 +13,20 @@ type Group = UsageAnalytics["byEngine"][number]
 
 /** Largest first by what is drawn: a kind switched off in the legend is not counted in the ranking either. */
 function rankedRows(groups: Group[], shown: Series[], nameOf: Namer, kind: "engine" | "groupModel"): RankedRow[] {
-  const visible = (group: Group) => shown.reduce((sum, item) => sum + group.tokens[item.key as TokenKind], 0)
+  const visible = (group: Group) => shownTotal(group.tokens, shown)
   return [...groups].sort((a, b) => visible(b) - visible(a)).map((group) => ({ key: group.key, label: nameOf(kind, group.key), values: kindValues(group.tokens) }))
+}
+
+/** What the legend leaves on the charts: the tokens of the kinds still shown. */
+function shownTotal(tokens: Record<TokenKind, number>, shown: Series[]): number {
+  return shown.reduce((sum, item) => sum + tokens[item.key as TokenKind], 0)
+}
+
+/** Why a token chart has nothing to draw: the legend has every kind off, the kinds left on have none, or nothing was recorded. */
+function emptyText(shown: Series[], data: UsageAnalytics | undefined): string {
+  if (shown.length === 0) return "Every token kind is switched off. Turn one back on in the legend."
+  if (data && data.totals.tokens.total > 0) return "None of the kinds shown were recorded in this range. Turn another on in the legend."
+  return "No tokens recorded in this range."
 }
 
 function GroupTable({ groups, nameOf, kind, heading }: { groups: Group[]; nameOf: Namer; kind: "engine" | "groupModel"; heading: string }) {
@@ -44,15 +56,14 @@ function TokensOverTime({ frame, shown }: { frame: Frame; shown: Series[] }) {
       rows={buckets.map((entry) => [period(entry), ...TOKEN_KINDS.map((kind) => formatExact(entry.tokens[kind])), formatExact(entry.tokens.total)])}
     />
   )
-  const allHidden = shown.length === 0
   return (
     <ChartCard
       testId="chart-tokens"
       title="Tokens over time"
       subtitle={`Stacked by kind, per ${frame.bucket}`}
-      status={statusOf(frame, (answer) => answer.totals.tokens.total === 0 || allHidden)}
+      status={statusOf(frame, (answer) => shownTotal(answer.totals.tokens, shown) === 0)}
       stale={frame.stale}
-      emptyText={allHidden ? "Every token kind is switched off. Turn one back on in the legend." : "No tokens recorded in this range."}
+      emptyText={emptyText(shown, frame.data)}
       table={table}
     >
       <TimeChart
@@ -72,15 +83,14 @@ function TokensOverTime({ frame, shown }: { frame: Frame; shown: Series[] }) {
 function GroupCard({ frame, shown, nameOf, kind, title, testId }: { frame: Frame; shown: Series[]; nameOf: Namer; kind: "engine" | "groupModel"; title: string; testId: string }) {
   const [expanded, setExpanded] = useState(false)
   const groups = (kind === "engine" ? frame.data?.byEngine : frame.data?.byModel) ?? []
-  const allHidden = shown.length === 0
   return (
     <ChartCard
       testId={testId}
       title={title}
       subtitle="Largest first, stacked by kind"
-      status={statusOf(frame, () => groups.length === 0 || allHidden)}
+      status={statusOf(frame, () => groups.every((group) => shownTotal(group.tokens, shown) === 0))}
       stale={frame.stale}
-      emptyText={allHidden ? "Every token kind is switched off." : "No tokens recorded in this range."}
+      emptyText={emptyText(shown, frame.data)}
       table={<GroupTable groups={groups} nameOf={nameOf} kind={kind} heading={title.replace("Tokens by ", "").replace(/^./, (c) => c.toUpperCase())} />}
     >
       <RankedBars label={title} rows={rankedRows(groups, shown, nameOf, kind)} series={shown} format={formatExact} unit="tokens" expanded={expanded} onExpand={() => setExpanded(true)} />

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
+import { ApiError } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { formatCount } from "../format"
 import { emptyUsage, usageFixture } from "./fixtures"
@@ -389,5 +390,73 @@ describe("loading, empty and failing", () => {
     await waitFor(() => expect(tile("tile-tokens")).not.toBe(before))
     expect(screen.queryByTestId("usage-updating")).toBeNull()
     expect(screen.getByTestId("chart-tokens").getAttribute("data-stale")).toBeNull()
+  })
+})
+
+describe("what the legend leaves to draw", () => {
+  it("a range whose only tokens are cache reads is empty, in all three cards, once cache reads are off", async () => {
+    getMock.mockImplementation(async (path: string) => {
+      const data = answerFor(path)
+      const strip = (tokens: UsageAnalytics["totals"]["tokens"]) => ({ ...tokens, input: 0, output: 0, cacheWrite: 0, total: tokens.cacheRead })
+      return {
+        ...data,
+        totals: { ...data.totals, tokens: strip(data.totals.tokens) },
+        buckets: data.buckets.map((entry) => ({ ...entry, tokens: strip(entry.tokens) })),
+        byEngine: data.byEngine.map((group) => ({ ...group, tokens: strip(group.tokens) })),
+        byModel: data.byModel.map((group) => ({ ...group, tokens: strip(group.tokens) })),
+      }
+    })
+    renderAt("?hide=cacheRead")
+    await ready()
+    for (const id of ["chart-tokens", "chart-engines", "chart-models"]) expect(screen.getByTestId(`${id}-empty`).textContent).toMatch(/None of the kinds shown/)
+    fireEvent.click(screen.getByRole("button", { name: /Cache read/ }))
+    expect(screen.getByTestId("chart-tokens").getAttribute("data-status")).toBe("ready")
+  })
+
+  it("keeps two models that share a label as two table rows", async () => {
+    const client = renderAt("")
+    await ready()
+    client.unmount()
+    getMock.mockImplementation(async (path: string) => {
+      const data = answerFor(path)
+      return { ...data, byModel: [{ ...data.byModel[0]!, key: "claude-opus-5-5" }, { ...data.byModel[0]!, key: "claude-opus-5-5-preview" }] }
+    })
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    renderAt("")
+    await ready()
+    fireEvent.click(within(screen.getByTestId("chart-models")).getByRole("button", { name: "Show as table" }))
+    expect(within(within(screen.getByTestId("chart-models")).getByRole("table")).getAllByRole("row")).toHaveLength(3)
+    expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false)
+    errors.mockRestore()
+  })
+})
+
+describe("the axis and the refusals", () => {
+  it("counts a quiet range's active time in seconds, so a tick agrees with the tooltip", async () => {
+    getMock.mockImplementation(async (path: string) => {
+      const data = answerFor(path)
+      return { ...data, totals: { ...data.totals, activeMs: 90_000 }, buckets: data.buckets.map((entry) => ({ ...entry, activeMs: 30_000 })) }
+    })
+    renderAt("?range=7d")
+    await ready()
+    const axis = within(screen.getByTestId("chart-active")).getByTestId("time-chart").firstElementChild!
+    expect(axis.textContent).toMatch(/\d+s/)
+    expect(axis.textContent).not.toMatch(/\.\dm/)
+  })
+
+  it("a refused request says so plainly and offers no retry that cannot work", async () => {
+    getMock.mockRejectedValue(new ApiError(403, "Forbidden"))
+    renderAt("")
+    const alert = await screen.findByTestId("usage-error")
+    expect(alert.textContent).toMatch(/is for the operator/)
+    expect(within(alert).queryByRole("button")).toBeNull()
+  })
+
+  it("shows no loading placeholder for the tiles once the request has failed", async () => {
+    getMock.mockRejectedValue(new Error("down"))
+    renderAt("")
+    await screen.findByTestId("usage-error")
+    expect(screen.queryByTestId("stat-tiles-loading")).toBeNull()
+    expect(screen.queryByRole("status", { name: "Loading totals" })).toBeNull()
   })
 })

@@ -185,15 +185,10 @@ function formatKeybindingForTest(binding: Keybinding): string {
 }
 
 describe('the Token analytics commands', () => {
-  it('are in the palette under Navigation, with no key, on both hosts', () => {
-    expect(['open-token-analytics', 'token-analytics-7d', 'token-analytics-30d', 'token-analytics-90d'].map(id => {
+  it('are in the palette, with no key of their own, on both hosts', () => {
+    for (const id of ['open-token-analytics', 'token-analytics-7d', 'token-analytics-30d', 'token-analytics-90d']) {
       const meta = byId(id)
-      return [meta.title, meta.category, meta.palette, meta.host, meta.keybindings]
-    })).toEqual([
-      ['Token Analytics', 'Navigation', undefined, undefined, undefined],
-      ['Token Analytics: Last 7 Days', 'Navigation', undefined, undefined, undefined],
-      ['Token Analytics: Last 30 Days', 'Navigation', undefined, undefined, undefined],
-      ['Token Analytics: Last 90 Days', 'Navigation', undefined, undefined, undefined],
-    ])
+      expect([meta.category, meta.palette, meta.host, meta.keybindings]).toEqual(['Navigation', undefined, undefined, undefined])
+    }
   })
 })

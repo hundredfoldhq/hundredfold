@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react"
-import { useInRouterContext, useNavigate } from "react-router-dom"
+import { useInRouterContext, useLocation, useNavigate } from "react-router-dom"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { openSearchResult } from "@/components/global-search/static-pages"
 import { closeShortcutOverlay, toggleShortcutOverlay, useShortcutOverlayOpen } from "@/lib/shortcut-overlay-store"
@@ -41,18 +41,34 @@ function ShellCommands() {
   return <Suspense fallback={null}><ShortcutOverlay commands={commands} onClose={closeShortcutOverlay} /></Suspense>
 }
 
+const USAGE_PATH = "/settings/usage"
+
+/** Where a Token analytics command goes. Opened from anywhere else it is the screen with that range (the default, 30 days,
+ *  is left out of the address); already on the screen, it changes only the range and keeps the bucket, filters and legend. */
+function usageAddress(at: { pathname: string; search: string }, range: "7d" | "30d" | "90d" | null): string {
+  const params = new URLSearchParams(at.pathname === USAGE_PATH ? at.search : "")
+  if (range) {
+    params.delete("from")
+    params.delete("to")
+    if (range === "30d") params.delete("range")
+    else params.set("range", range)
+  }
+  const query = params.toString()
+  return query ? `${USAGE_PATH}?${query}` : USAGE_PATH
+}
+
 function RoutedCommands() {
   const navigate = useNavigate()
+  const location = useLocation()
   const openTodosTab = useOpenTodosTab()
   useRegisterCommands({
     'open-settings': { run: () => openSearchResult("/settings", { openTodosTab, navigate }) },
     // In the chat page the Todos tab opens in place; elsewhere it is the page.
     'open-todos': { run: () => openSearchResult("/todos", { openTodosTab, navigate }) },
-    // The screen is a Settings section; the range is its address's, and the default (30 days) is left out of it.
-    'open-token-analytics': { run: () => navigate("/settings/usage") },
-    'token-analytics-7d': { run: () => navigate("/settings/usage?range=7d") },
-    'token-analytics-30d': { run: () => navigate("/settings/usage") },
-    'token-analytics-90d': { run: () => navigate("/settings/usage?range=90d") },
+    'open-token-analytics': { run: () => navigate(usageAddress(location, null)) },
+    'token-analytics-7d': { run: () => navigate(usageAddress(location, "7d")) },
+    'token-analytics-30d': { run: () => navigate(usageAddress(location, "30d")) },
+    'token-analytics-90d': { run: () => navigate(usageAddress(location, "90d")) },
   })
   return null
 }

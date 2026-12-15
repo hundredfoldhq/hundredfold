@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { applyUsageView, browserTimeZone, localToday, parseUsageView, usageRequest, type UsageView } from "./usage-view"
 
@@ -19,17 +19,21 @@ function useLocalToday(): string {
 
 /**
  * The screen's filters, held in the address and nowhere else. A change replaces the entry rather than pushing one
- * (the address stays shareable and Back goes where it went before the screen), and is made from the address as it
- * is now, so two changes in one tick both land.
+ * (the address stays shareable and Back goes where it went before the screen). Each change is built from the newest
+ * address written, which the router has not rendered yet when two changes come in one tick, so both land.
  */
 export function useUsageView() {
   const [params, setParams] = useSearchParams()
+  const newest = useRef(params)
+  newest.current = params
   const today = useLocalToday()
   const timeZone = useMemo(browserTimeZone, [])
   const view = useMemo(() => parseUsageView(params), [params])
   const update = useCallback(
     (change: (current: UsageView) => UsageView) => {
-      setParams((current) => applyUsageView(current, change(parseUsageView(current))), { replace: true })
+      const next = applyUsageView(newest.current, change(parseUsageView(newest.current)))
+      newest.current = next
+      setParams(next, { replace: true })
     },
     [setParams],
   )

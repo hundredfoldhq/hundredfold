@@ -10,12 +10,14 @@ const MESSAGES: Series[] = [
   { key: "fromAgents", label: "From agents", color: "var(--viz-from-agents)" },
 ]
 
+const SECOND = 1000
 const MINUTE = 60_000
 const HOUR = 3_600_000
 const DAY = 86_400_000
 
-/** What an axis of milliseconds counts in: minutes up to two hours, hours up to three days, then days. */
+/** What an axis of milliseconds counts in: seconds up to two minutes, minutes up to two hours, hours up to three days, then days. */
 function timeAxis(maxMs: number) {
+  if (maxMs < 2 * MINUTE) return { divisor: SECOND, format: (value: number) => `${value}s` }
   if (maxMs < 2 * HOUR) return { divisor: MINUTE, format: (value: number) => `${value}m` }
   if (maxMs < 3 * DAY) return { divisor: HOUR, format: (value: number) => `${value}h` }
   return { divisor: DAY, format: (value: number) => `${value}d` }

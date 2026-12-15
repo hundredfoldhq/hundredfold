@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom"
+import { ApiError } from "@/lib/api"
 import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
 import { AlertTriangle, Info } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
@@ -44,7 +45,7 @@ function Notices({ notes }: { notes: string[] }) {
   )
 }
 
-function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: () => void; retrying: boolean }) {
+function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: (() => void) | null; retrying: boolean }) {
   return (
     <div
       role="alert"
@@ -53,11 +54,13 @@ function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: 
     >
       <span className="flex min-w-0 items-start gap-2">
         <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0" />
-        <span className="min-w-0 break-words">Couldn&rsquo;t load token analytics: {message}</span>
+        <span className="min-w-0 break-words">{message}</span>
       </span>
-      <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
-        Try again
-      </Button>
+      {onRetry ? (
+        <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
+          Try again
+        </Button>
+      ) : null}
     </div>
   )
 }
@@ -82,9 +85,13 @@ function Heading({ stale }: { stale: boolean }) {
   )
 }
 
+/** The analytics are the operator's (like the cost report): a refusal will not change by asking again. */
+const isRefusal = (error: unknown) => error instanceof ApiError && (error.status === 403 || error.status === 401)
+
 function failureMessage(rangeTooLong: boolean, error: unknown): string {
   if (rangeTooLong) return "That date range is too long to chart."
-  return error instanceof Error ? error.message : "The gateway did not answer."
+  if (isRefusal(error)) return "Token analytics is for the operator of this gateway, and this sign-in cannot read it."
+  return `Couldn\u2019t load token analytics: ${error instanceof Error ? error.message : "The gateway did not answer."}`
 }
 
 /** The screen's one request, and how it stands, as the frame every card is drawn from. */
@@ -101,7 +108,8 @@ function useScreen() {
 function Failure({ screen }: { screen: ReturnType<typeof useScreen> }) {
   const { query, request } = screen
   if (!screen.frame.failed) return null
-  return <ErrorPanel message={failureMessage(request === null, query.error)} onRetry={() => void query.refetch()} retrying={query.isFetching} />
+  const retry = request === null || isRefusal(query.error) ? null : () => void query.refetch()
+  return <ErrorPanel message={failureMessage(request === null, query.error)} onRetry={retry} retrying={query.isFetching} />
 }
 
 /**
