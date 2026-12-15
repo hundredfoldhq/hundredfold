@@ -220,7 +220,7 @@ Changes whose actor is not the owner appear in the owner's "recent changes" with
 | read_calendars | json | `[{id, name, ignore?}]`; an ignored calendar is read but never blocks time (FR-069) |
 | sync_tokens | json | per calendar |
 | hide_titles | int 0/1 | FR-062 |
-| todo_rules | json | calendars or a title tag whose events become Todos (FR-064) |
+| todo_rules | json | `{calendars, titleTag, board}`: calendars or a title tag whose events become Todos (FR-064); no `board` means the owner's personal board |
 | status | text | `ok` \| `auth_expired` \| `error` |
 | last_sync_at, last_error, told_error_at | text null | |
 

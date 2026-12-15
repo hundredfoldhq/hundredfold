@@ -85,9 +85,10 @@ later change wins and the other is noted in the Todo's history.
 ### Events that become Todos
 
 Under **Events that become Todos**, choose calendars or a title match (for example `[todo]`). Matching events in the
-next 14 days become Todos with a fixed time, on the board you choose. Nothing starts them by itself.
+next 14 days become Todos with a fixed time. Nothing starts them by itself.
 
-The Todo takes the event's title, description and guest list, so choose a board whose readers may see them. Changes
+The Todo takes the event's title, description and guest list. It goes to your personal board, which only you (and
+employees you grant) can read, unless you choose another: choose one whose readers may see those. Changes
 follow both ways where you may edit the event. Otherwise the Todo's time follows Google and cannot be changed in
 Hundredfold. If the event is deleted or you decline it, the Todo stays open, loses its fixed time and gets a comment.
 
@@ -99,6 +100,8 @@ All-day events have no time of day and cannot become Todos.
 choose whether the **Hundredfold** calendar is also deleted from Google; if you keep it, its events remain there.
 
 Connecting a **different** Google account also removes the events read from the old one and their links to Todos.
+It does not withdraw the old account's access or remove the **Hundredfold** calendar there: disconnect first to do
+that.
 
 If access expires or you remove it in your Google account, the page says **Reconnect needed**; reconnect the same
 account and your choices are kept.

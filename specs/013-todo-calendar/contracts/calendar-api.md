@@ -150,7 +150,8 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 
 `PATCH /api/calendar/google` answers with the connection's settings. `todoRules` is
 `{calendars?: string[], titleTag?: string|null, board?: string|null}`, `readCalendars` is
-`[{id, ignore?}]`. Refusals: `409 google_not_connected`; `409 google_auth_expired` (connect again);
+`[{id, ignore?}]`. A Todo made from an event with no board named goes to the owner's personal board,
+made on first need. Refusals: `409 google_not_connected`; `409 google_auth_expired` (connect again);
 `502 google_unreachable`; `409 calendar_event_all_day` (no Todo from an all-day event);
 `404 calendar_not_found` (no such event, or no Todo to unlink). `PATCH` of the schedule of a Todo
 linked to an event the user may not edit is `409 calendar_linked_event`. The event routes are for

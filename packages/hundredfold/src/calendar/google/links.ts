@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { logger } from "../../shared/logger.js";
+import { Visibility } from "../privacy/readable.js";
 import { writeAutoStartRow } from "../../work-items/auto-start.js";
 import { notifyTodoChanged } from "../../work-items/live-events.js";
 import { createWorkItem, getWorkItem, type WorkItem } from "../../work-items/store.js";
@@ -60,7 +61,9 @@ export function createLinkedTodo({ db, owner, event, detail, board, context }: N
     const existing = linkRowOf(db, owner, event.calendarId, event.eventId);
     if (existing && !existing.dismissed && existing.todoId && getWorkItem(existing.todoId)) return existing.todoId;
     const item = createWorkItem({
-      title: event.title.trim() || "(No title)", body: bodyOf(detail), department: board, source: "human",
+      title: event.title.trim() || "(No title)", body: bodyOf(detail), source: "human",
+      // The title, description and guests are the owner's to read: never the company board for want of a choice.
+      department: board ?? context.personalBoard(),
     });
     const at = new Date().toISOString();
     // A meeting is not work to hand out: nothing starts it by itself.
@@ -202,12 +205,19 @@ function ruleCandidates(context: SyncContext, rules: TodoRules): StoredEvent[] {
     && !linkRowOf(context.db, context.owner, event.calendarId, event.eventId));
 }
 
+/** The rule's board while the owner can still read it: one made private without them takes nothing more of theirs. */
+const ruleBoard = ({ db, owner }: SyncContext, board: string | null): string | null =>
+  (board && new Visibility(db, { kind: "person", slots: [owner] }).canReadBoard(board) ? board : null);
+
 export async function createRuleTodos(context: SyncContext, stored: Record<string, unknown>): Promise<void> {
   const rules = readTodoRules(stored);
   for (const event of ruleCandidates(context, rules)) {
     const detail = await context.client.eventDetail(event.calendarId, event.eventId);
     const { db, owner } = context;
-    const todoId = createLinkedTodo({ db, owner, event, detail, board: rules.board, context });
-    logger.info(`[calendar] a rule made ${todoId} from a calendar event`);
+    // The account may have gone while Google answered: then this is no longer the owner's event.
+    context.ifStillConnected(() => {
+      const todoId = createLinkedTodo({ db, owner, event, detail, board: ruleBoard(context, rules.board), context });
+      logger.info(`[calendar] a rule made ${todoId} from a calendar event`);
+    });
   }
 }

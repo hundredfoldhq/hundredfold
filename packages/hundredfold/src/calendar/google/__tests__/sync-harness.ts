@@ -65,8 +65,10 @@ export async function freshGoogle(): Promise<void> {
     db: dbOf, home: context.hundredfoldHome ?? process.env.HUNDREDFOLD_HOME!, config: () => context.getConfig(),
     transport: current.fake.transport, sleep: async () => {}, tellOwner: tell,
   });
+  const { ownerPersonalBoard } = await import("../../../gateway/private-boards.js");
   context.googleSync = new GoogleSync({
     db: dbOf, config: () => context.getConfig(), auth: () => context.googleAuth!, repair: () => repair, tell,
+    personalBoard: (owner) => ownerPersonalBoard({ getConfig: context.getConfig }, owner),
   });
   current.sync = () => context.googleSync!.sync(OWNER);
   await connect();
@@ -130,3 +132,38 @@ export const later = async (minutes = 5): Promise<void> => {
   await settle();
   vi.setSystemTime(new Date(Date.now() + minutes * 60_000));
 };
+
+/** Headers of a tool call from a new session of an employee, acting for `requester` when one is named. */
+export async function toolHeaders(requester?: string): Promise<Record<string, string>> {
+  const identity = await import("../../../mcp/identity.js");
+  const session = current.registry.createSession(
+    { engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee: "route-worker" } as never);
+  if (requester) {
+    const { recordRequester } = await import("../../privacy/requesters.js");
+    recordRequester(current.db, session.id, { person: requester, source: "started", scopeBoard: null });
+  }
+  return {
+    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+    [identity.CALLER_SESSION_HEADER]: session.id,
+    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(session.id),
+  };
+}
+
+/** Hold the first request that `matches` until released, so a test can act while a sync awaits Google. */
+export function holdFirst(matches: (sent: FakeCall) => boolean): { reached: Promise<void>; release(): void } {
+  let release!: () => void;
+  let arrived!: () => void;
+  const reached = new Promise<void>((resolve) => { arrived = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const answer = current.fake.handler;
+  let held = false;
+  current.fake.handler = async (sent) => {
+    if (!held && matches(sent)) {
+      held = true;
+      arrived();
+      await gate;
+    }
+    return answer(sent);
+  };
+  return { reached, release };
+}

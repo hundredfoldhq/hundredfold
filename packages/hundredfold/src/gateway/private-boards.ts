@@ -9,6 +9,7 @@ import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { resolveHundredfoldHome } from "../shared/paths.js";
 import type { HundredfoldConfig } from "../shared/types.js";
+import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { ensureDepartmentRegistered, resolveTodoDepartments } from "../work-items/store.js";
 import { departmentSlugsWithFiles } from "./department-registry.js";
@@ -83,6 +84,12 @@ export function personalBoard(host: BoardHost, actor: BoardActor): BoardAnswer {
   }
   const prefix = initDb().prepare("SELECT prefix FROM departments WHERE slug = ?").pluck().get(department) as string;
   return { status: 200, body: { department, prefix, private: true } };
+}
+
+/** The personal board of a calendar's owner: where a Todo made for them goes when no board is named (FR-073). */
+export function ownerPersonalBoard(host: BoardHost, owner: string): string {
+  const actor: BoardActor = { by: owner, userId: memberIdOf(owner), slots: [owner] };
+  return personalBoard(host, actor).body.department as string;
 }
 
 const NAME_MAX = 80;

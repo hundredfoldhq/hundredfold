@@ -393,6 +393,7 @@ import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
+import { ownerPersonalBoard } from "./private-boards.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
 import { workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
@@ -652,6 +653,7 @@ export function calendarServices(context: ApiContext) {
   const google = () => (context.googleAuth ??= new GoogleAuth({ db: initDb, home, config: () => context.getConfig() }));
   const googleSync = () => (context.googleSync ??= new GoogleSync({
     db: initDb, config: () => context.getConfig(), auth: google, repair,
+    personalBoard: (owner) => ownerPersonalBoard({ getConfig: context.getConfig, emit: context.emit }, owner),
   }));
   return { home, repair, google, googleSync };
 }

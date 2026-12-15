@@ -67,7 +67,7 @@ export function saveConnection(db: DatabaseType, owner: string, account: string)
   }).immediate();
 }
 
-/** Everything held about an account: its events, what was written to it, and the Todos linked to its events. */
+/** Everything held about an account: its events, what was written to it, and its events' links to Todos. The Todos stay. */
 export function deleteConnectionData(db: DatabaseType, owner: string): void {
   db.prepare("DELETE FROM calendar_external_events WHERE owner = ?").run(owner);
   db.prepare("DELETE FROM calendar_google_events WHERE owner = ?").run(owner);

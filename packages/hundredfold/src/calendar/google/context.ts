@@ -24,6 +24,8 @@ export interface SyncContext {
   hideTitles: boolean;
   /** Run `write` in a transaction, unless the account was disconnected or swapped while Google was answering. */
   ifStillConnected(write: (db: DatabaseType) => void): void;
+  /** The owner's personal board, made on first need: where an event's Todo goes when no board is named. */
+  personalBoard(): string;
   /** Tell the owner something in their own channel. */
   tell(message: string): void;
 }

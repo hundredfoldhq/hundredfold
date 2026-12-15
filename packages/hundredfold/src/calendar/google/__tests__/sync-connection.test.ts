@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   at, call, choose, connect, expectStatus, freshGoogle, later, MONDAY, OWNER, planned, PRIMARY, readCalendar, settle,
-  startSync, stopSync, timed, WORK, writes, type SyncHarness,
+  holdFirst, startSync, stopSync, timed, toolHeaders, WORK, writes, type SyncHarness,
 } from "./sync-harness.js";
 
 /** Connection life: settings, failures, disconnecting, another account, and who may see an event's title. */
@@ -186,24 +186,44 @@ describe("connecting again", () => {
   });
 });
 
+describe("changing account while a sync is at Google", () => {
+  const links = () => h.db.prepare("SELECT COUNT(*) FROM calendar_google_events WHERE kind = 'link'").pluck().get();
+  const account = () => h.db.prepare("SELECT account FROM calendar_connections").pluck().get();
+
+  it("waits for the sync to finish, then forgets the old account", async () => {
+    await inUse();
+    const held = holdFirst((sent) => sent.url.pathname.endsWith("/calendarList"));
+    const running = h.sync();
+    await held.reached;
+    let connected = false;
+    const swapping = connect("other@example.com").then(() => { connected = true; });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect([connected, account()]).toEqual([false, PRIMARY]);
+    held.release();
+    await Promise.all([running, swapping]);
+    expect(account()).toBe("other@example.com");
+    expect([count("calendar_external_events"), links()]).toEqual([0, 0]);
+  });
+
+  it("writes no Todo or row of an account swapped while Google was answering", async () => {
+    h.google.userAdds(WORK, "m1", timed(MONDAY, "11:00", "12:00", "Prepare slides #todo"));
+    await choose({ id: WORK });
+    const held = holdFirst((sent) => sent.method === "GET" && sent.url.pathname.endsWith("/events/m1"));
+    await expectStatus(patch({ todoRules: { titleTag: "#todo" } }), 200);
+    await held.reached;
+    // Past the queue on purpose: the guard on each write is what stands if anything ever swaps an account beside it.
+    const { saveConnection } = await import("../connections.js");
+    saveConnection(h.db, OWNER, "other@example.com");
+    held.release();
+    await h.sync();
+    expect(h.db.prepare("SELECT COUNT(*) FROM work_items WHERE title = 'Prepare slides #todo'").pluck().get()).toBe(0);
+    expect([count("calendar_external_events"), links()]).toEqual([0, 0]);
+  });
+});
+
 describe("who may read an event's title", () => {
   const external = async (headers: Record<string, string> = {}) =>
     (await expectStatus(call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-10`, undefined, headers), 200)).external;
-
-  async function toolHeaders(requester?: string) {
-    const identity = await import("../../../mcp/identity.js");
-    const session = h.registry.createSession(
-      { engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee: "route-worker" } as never);
-    if (requester) {
-      const { recordRequester } = await import("../../privacy/requesters.js");
-      recordRequester(h.db, session.id, { person: requester, source: "started", scopeBoard: null });
-    }
-    return {
-      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
-      [identity.CALLER_SESSION_HEADER]: session.id,
-      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(session.id),
-    };
-  }
 
   beforeEach(async () => {
     h.google.userAdds(WORK, "m1", timed(MONDAY, "11:00", "12:00", "Doctor"));

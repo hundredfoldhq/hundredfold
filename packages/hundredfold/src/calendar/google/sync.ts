@@ -41,6 +41,8 @@ export interface GoogleSyncDeps {
   config(): CalendarConfigSource;
   auth(): GoogleAuth;
   repair(): CalendarRepair;
+  /** The owner's personal board, made on first need. */
+  personalBoard(owner: string): string;
   now?(): number;
   /** Tell a calendar's owner something; false when it reached nobody. */
   tell?(owner: string, message: string): Promise<boolean>;
@@ -155,6 +157,7 @@ export class GoogleSync {
         if (readConnection(db, owner)?.account !== account) throw new Disconnected();
         write(db);
       }).immediate(),
+      personalBoard: () => this.deps.personalBoard(owner),
       tell: (message) => void (this.deps.tell ?? tellByChannel)(owner, message).catch(() => false),
     };
   }

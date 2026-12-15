@@ -97,7 +97,7 @@ function BoardChoice({ board, save }: { board: string | null; save: Save }) {
         ariaLabel="New Todos go to"
         value={board ?? ""}
         onChange={(value) => void save({ board: value || null })}
-        options={[{ value: "", label: "No board" }, ...shown.map((slug) => ({ value: slug, label: slug }))]}
+        options={[{ value: "", label: "My personal board" }, ...shown.map((slug) => ({ value: slug, label: slug }))]}
       />
     </FieldRow>
   )

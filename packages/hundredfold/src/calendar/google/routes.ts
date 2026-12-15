@@ -240,9 +240,11 @@ export async function googleFinish(call: GoogleCall, body: Record<string, unknow
   }
   // Whose connection the state is, before it is spent. An unknown state names nobody: the caller is still
   // checked here, and `finish` refuses the state.
-  if (!connectingOwner(call, call.auth.pendingOwner(state))) return;
+  const connecting = connectingOwner(call, call.auth.pendingOwner(state));
+  if (!connecting) return;
   try {
-    const { account, owner } = await call.auth.finish(state, redirectedUrl);
+    // Queued behind a running sync, so the account never changes under one.
+    const { account, owner } = await call.sync.exclusive(connecting, () => call.auth.finish(state, redirectedUrl));
     json(call.res, { connected: true, account });
     // Another account starts clean: what the old one kept busy is gone.
     call.sync.announce(owner);

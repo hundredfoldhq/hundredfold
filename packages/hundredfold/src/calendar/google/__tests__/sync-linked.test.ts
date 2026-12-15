@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   at, call, choose, comments, conflicts, expectOnlyMarkedWrites, expectStatus, freshGoogle, later, MONDAY, readCalendar,
-  schedule, settle, startSync, stopSync, timed, WORK, writes, type SyncHarness,
+  schedule, settle, startSync, stopSync, timed, toolHeaders, WORK, writes, type SyncHarness,
 } from "./sync-harness.js";
 
 /** FR-064: external events turned into Todos, by hand and by rule, and FR-069. */
@@ -211,6 +211,39 @@ describe("Todo rules", () => {
     await rules({ calendars: [WORK] });
     await h.sync();
     expect(todos()).toEqual(["Standup"]);
+  });
+
+  // Todos outlive a test's calendar, so each is named by its id, or as the newest of its title.
+  const boardOf = (id: string) => h.db.prepare("SELECT department FROM work_items WHERE id = ?").pluck().get(id);
+  const newest = (title: string) =>
+    h.db.prepare("SELECT id FROM work_items WHERE title = ? ORDER BY rowid DESC LIMIT 1").pluck().get(title) as string;
+  const personalBoard = () => h.db.prepare("SELECT department FROM board_privacy WHERE personal_owner = '@operator'").pluck().get();
+
+  it("puts a Todo made with no board named on the owner's personal board, by hand and by rule", async () => {
+    const byHand = await linked(GUESTS);
+    h.google.userAdds(WORK, "r1", timed(MONDAY, "13:00", "14:00", "Prepare slides #todo"));
+    await rules({ titleTag: "#todo" });
+    await h.sync();
+    const byRule = newest("Prepare slides #todo");
+    expect(personalBoard()).toEqual(expect.any(String));
+    expect([boardOf(byHand), boardOf(byRule)]).toEqual([personalBoard(), personalBoard()]);
+    for (const id of [byHand, byRule]) {
+      expect((await call("GET", `/api/work-items/${id}`, undefined, await toolHeaders())).status).toBe(404);
+    }
+  });
+
+  it("leaves a rule's board that was made private without the owner", async () => {
+    const { ensureDepartmentRegistered } = await import("../../../work-items/store.js");
+    ensureDepartmentRegistered("theirs");
+    await choose({ id: WORK });
+    await rules({ titleTag: "#todo", board: "theirs" });
+    h.db.prepare(
+      `INSERT INTO board_privacy (department, private, personal_owner, changed_by, changed_at, created_by)
+       VALUES ('theirs', 1, 'user:someone', 'user:someone', '2027-01-04T08:00:00.000Z', 'user:someone')`,
+    ).run();
+    h.google.userAdds(WORK, "r1", timed(MONDAY, "13:00", "14:00", "Read the minutes #todo"));
+    await h.sync();
+    expect(boardOf(newest("Read the minutes #todo"))).toBe(personalBoard());
   });
 
   it("refuses rules it cannot read", async () => {
