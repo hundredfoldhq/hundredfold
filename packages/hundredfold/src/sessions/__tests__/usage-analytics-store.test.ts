@@ -77,7 +77,7 @@ describe("an empty database", () => {
     expect(answer.totals).toEqual(zero);
     expect(answer.byEngine).toEqual([]);
     expect(answer.byModel).toEqual([]);
-    expect(answer.options).toEqual({ engine: [], model: [], employee: [], department: [], source: [] });
+    expect(answer.options).toEqual({ engine: [], account: [], model: [], employee: [], department: [], source: [] });
   });
 
   it("answers the same, with every filter set", async () => {
@@ -298,7 +298,7 @@ describe("the seed the filters are judged against", () => {
   beforeEach(wipe);
 
   interface SeedSessionRow { id: string; engine: string; model: string | null; employee: string | null; source: string; createdAt: string; workItemId?: string; parent?: string }
-  interface SeedTurnRow { session: string; engine: string; model: string | null; employee: string | null; source: string; at: string; turns: number; ms: number | null; input: number | null; output: number | null; cacheRead: number | null; cost: number | null }
+  interface SeedTurnRow { session: string; engine: string; account: string | null; model: string | null; employee: string | null; source: string; at: string; turns: number; ms: number | null; input: number | null; output: number | null; cacheRead: number | null; cost: number | null }
   interface SeedMessageRow { session: string; role: string; at: string; seq?: number }
 
   const sessions: SeedSessionRow[] = [
@@ -310,16 +310,16 @@ describe("the seed the filters are judged against", () => {
     { id: "s-ghost", engine: "codex", model: "gpt-5", employee: "ghost", source: "web", createdAt: "2025-03-12T10:00:00Z" },
   ];
   const turns: SeedTurnRow[] = [
-    { session: "s-web", engine: "claude", model: "sonnet", employee: "alice", source: "web", at: "2025-03-10T12:00:00Z", turns: 1, ms: 1000, input: 100, output: 10, cacheRead: 1000, cost: 0.5 },
-    { session: "s-cron", engine: "codex", model: "gpt-5", employee: "bob", source: "cron", at: "2025-03-10T13:00:00Z", turns: 1, ms: 2000, input: 200, output: 20, cacheRead: null, cost: 0.25 },
-    { session: "s-agent", engine: "opencode", model: null, employee: null, source: "agent", at: "2025-03-11T09:30:00Z", turns: 1, ms: 500, input: null, output: null, cacheRead: null, cost: null },
-    { session: "s-chat", engine: "claude", model: "opus", employee: "alice", source: "connector", at: "2025-03-11T10:00:00Z", turns: 1, ms: 100, input: 50, output: 5, cacheRead: 7, cost: 0.1 },
-    { session: "s-chat", engine: "claude", model: "haiku", employee: "alice", source: "connector", at: "2025-03-11T10:00:00Z", turns: 0, ms: null, input: 5, output: 1, cacheRead: null, cost: null },
+    { session: "s-web", engine: "claude", account: "claude", model: "sonnet", employee: "alice", source: "web", at: "2025-03-10T12:00:00Z", turns: 1, ms: 1000, input: 100, output: 10, cacheRead: 1000, cost: 0.5 },
+    { session: "s-cron", engine: "codex", account: "codex", model: "gpt-5", employee: "bob", source: "cron", at: "2025-03-10T13:00:00Z", turns: 1, ms: 2000, input: 200, output: 20, cacheRead: null, cost: 0.25 },
+    { session: "s-agent", engine: "opencode", account: null, model: null, employee: null, source: "agent", at: "2025-03-11T09:30:00Z", turns: 1, ms: 500, input: null, output: null, cacheRead: null, cost: null },
+    { session: "s-chat", engine: "claude", account: "claude:work", model: "opus", employee: "alice", source: "connector", at: "2025-03-11T10:00:00Z", turns: 1, ms: 100, input: 50, output: 5, cacheRead: 7, cost: 0.1 },
+    { session: "s-chat", engine: "claude", account: "claude:work", model: "haiku", employee: "alice", source: "connector", at: "2025-03-11T10:00:00Z", turns: 0, ms: null, input: 5, output: 1, cacheRead: null, cost: null },
     // The codex session s-cron also ran a turn on claude, so it matches an engine filter for claude, and a model one for sonnet.
-    { session: "s-cron", engine: "claude", model: "sonnet", employee: "bob", source: "cron", at: "2025-03-12T08:00:00Z", turns: 1, ms: null, input: 10, output: 1, cacheRead: null, cost: null },
-    { session: "s-todo", engine: "claude", model: "sonnet", employee: "carol", source: "todo", at: "2025-03-12T09:30:00Z", turns: 1, ms: 300, input: 20, output: 2, cacheRead: 3, cost: 0.05 },
+    { session: "s-cron", engine: "claude", account: "claude", model: "sonnet", employee: "bob", source: "cron", at: "2025-03-12T08:00:00Z", turns: 1, ms: null, input: 10, output: 1, cacheRead: null, cost: null },
+    { session: "s-todo", engine: "claude", account: "claude:work", model: "sonnet", employee: "carol", source: "todo", at: "2025-03-12T09:30:00Z", turns: 1, ms: 300, input: 20, output: 2, cacheRead: 3, cost: 0.05 },
     // A turn of a session that is gone, and of an employee the org no longer has.
-    { session: "deleted-session", engine: "codex", model: "gpt-5", employee: "ghost", source: "web", at: "2025-03-12T10:30:00Z", turns: 1, ms: 50, input: 1, output: 1, cacheRead: null, cost: 0.01 },
+    { session: "deleted-session", engine: "codex", account: "codex", model: "gpt-5", employee: "ghost", source: "web", at: "2025-03-12T10:30:00Z", turns: 1, ms: 50, input: 1, output: 1, cacheRead: null, cost: 0.01 },
   ];
   const messages: SeedMessageRow[] = [
     { session: "s-web", role: "user", at: "2025-03-10T10:00:01Z" },
@@ -340,7 +340,7 @@ describe("the seed the filters are judged against", () => {
 
   beforeEach(() => {
     for (const s of sessions) seedSession(db, { id: s.id, engine: s.engine, model: s.model, employee: s.employee, source: s.source === "telegram" ? "telegram" : s.source, createdAt: s.createdAt, workItemId: s.workItemId ?? null });
-    for (const t of turns) seedTurn(db, { sessionId: t.session, engine: t.engine, model: t.model, employee: t.employee, source: t.source, atMs: at(t.at), turns: t.turns, durationMs: t.ms, input: t.input, output: t.output, cacheRead: t.cacheRead, cost: t.cost });
+    for (const t of turns) seedTurn(db, { sessionId: t.session, engine: t.engine, account: t.account, model: t.model, employee: t.employee, source: t.source, atMs: at(t.at), turns: t.turns, durationMs: t.ms, input: t.input, output: t.output, cacheRead: t.cacheRead, cost: t.cost });
     for (const m of messages) seedMessage(db, { sessionId: m.session, role: m.role, at: at(m.at), ...(m.seq ? { seq: m.seq } : {}) });
   });
 
@@ -350,10 +350,12 @@ describe("the seed the filters are judged against", () => {
     const lo = plan[0]!.lo;
     const departmentOf = (employee: string | null) => (employee ? DEPARTMENTS.get(employee) : undefined) ?? USAGE_NONE;
     const sourceOf = (s: SeedSessionRow) => (s.source === "cron" ? "cron" : !["web", "delegation", "talk", "terminal"].includes(s.source) ? "connector" : s.workItemId ? "todo" : s.source === "delegation" ? "agent" : "web");
-    const matches = (filter: UsageFilter, values: string[], row: { engine: string; model: string | null; employee: string | null; source: string }, ranOn: SeedTurnRow[]): boolean => {
+    const matches = (filter: UsageFilter, values: string[], row: { engine: string; account?: string | null; model: string | null; employee: string | null; source: string }, ranOn: SeedTurnRow[]): boolean => {
       const has = (value: string | null, none: boolean) => (value === null || value === "" ? values.includes(USAGE_NONE) && none : values.includes(value));
       switch (filter) {
         case "engine": return values.includes(row.engine) || ranOn.some((t) => values.includes(t.engine));
+        // A session row has no account: only its ledger rows say which login it ran on.
+        case "account": return (row.account !== undefined && has(row.account, true)) || ranOn.some((t) => has(t.account, true));
         case "model": return has(row.model, true) || ranOn.some((t) => has(t.model, true));
         case "employee": return has(row.employee, true);
         case "department": return values.includes(departmentOf(row.employee));
@@ -364,7 +366,7 @@ describe("the seed the filters are judged against", () => {
     const ledgerOk = (t: SeedTurnRow) => active.every((f) => matches(f, filters[f]!, t, []));
     const sessionOk = (s: SeedSessionRow) => {
       const ran = turns.filter((t) => t.session === s.id && at(t.at) >= lo);
-      return active.every((f) => matches(f, filters[f]!, { engine: s.engine, model: s.model, employee: s.employee, source: sourceOf(s) }, f === "engine" || f === "model" ? ran : []));
+      return active.every((f) => matches(f, filters[f]!, { engine: s.engine, model: s.model, employee: s.employee, source: sourceOf(s) }, f === "engine" || f === "account" || f === "model" ? ran : []));
     };
     const bucketOf = (ms: number) => plan.findIndex((b) => ms >= b.lo && ms < b.hi);
     const perBucket = plan.map(() => ({ turns: 0, tokens: 0, input: 0, sessions: 0, to: 0, from: 0, ms: 0 }));
@@ -404,6 +406,7 @@ describe("the seed the filters are judged against", () => {
   it("offers every value seen in the range, whatever the filters say", async () => {
     const expected = {
       engine: ["claude", "codex", "opencode"],
+      account: ["claude", "claude:work", "codex", USAGE_NONE],
       model: ["gpt-5", "haiku", "kimi", "opus", "sonnet", USAGE_NONE],
       employee: ["alice", "bob", "carol", "ghost", USAGE_NONE],
       department: ["design", "ops", USAGE_NONE],
@@ -413,13 +416,20 @@ describe("the seed the filters are judged against", () => {
     expect((await run({ filters: { engine: ["opencode"], source: ["agent"] } })).options).toEqual(expected);
     // A value outside the range is not offered.
     expect((await run({ from: "2025-03-10", to: "2025-03-10" })).options).toEqual({
-      engine: ["claude", "codex"], model: ["gpt-5", "sonnet"], employee: ["alice", "bob"], department: ["design", "ops"], source: ["cron", "web"],
+      engine: ["claude", "codex"], account: ["claude", "codex"], model: ["gpt-5", "sonnet"], employee: ["alice", "bob"], department: ["design", "ops"], source: ["cron", "web"],
     });
   });
 
   const cases: Array<[string, Partial<Record<UsageFilter, string[]>>]> = [
     ["engine", { engine: ["claude"] }],
     ["engine that a session ran on, but did not name", { engine: ["opencode"] }],
+    ["account", { account: ["claude:work"] }],
+    ["account of the gateway's own login", { account: ["claude"] }],
+    ["account a session ran on but its own row does not say", { account: ["codex"] }],
+    ["no account", { account: [USAGE_NONE] }],
+    ["no account or a login", { account: [USAGE_NONE, "claude:work"] }],
+    ["an account that nothing ran on", { account: ["claude:gone"] }],
+    ["account and engine", { account: ["claude", "codex"], engine: ["codex"] }],
     ["model", { model: ["sonnet"] }],
     ["model a session did not name itself", { model: ["opus"] }],
     ["employee", { employee: ["alice"] }],
@@ -500,13 +510,18 @@ describe("the seed the filters are judged against", () => {
     const answer = await run();
     const keys = (value: object) => Object.keys(value).sort();
     const spend = ["cost", "tokens", "turns", "turnsWithoutTokens"];
-    expect(keys(answer)).toEqual(["buckets", "byEngine", "byModel", "options", "range", "tokensSince", "totals"]);
+    expect(keys(answer)).toEqual(["accounts", "buckets", "byAccount", "byEngine", "byModel", "options", "range", "tokensSince", "totals"]);
     expect(keys(answer.range)).toEqual(["bucket", "from", "timeZone", "to"]);
     expect(keys(answer.totals)).toEqual([...spend, "sessions", "activeMs", "messages"].sort());
     expect(keys(answer.totals.messages)).toEqual(["fromAgents", "toAgents"]);
     expect(keys(answer.totals.tokens)).toEqual(["cacheRead", "cacheWrite", "input", "output", "total"]);
     for (const bucket of answer.buckets) expect(keys(bucket)).toEqual([...spend, "sessions", "activeMs", "messages", "start", "end"].sort());
-    for (const group of [...answer.byEngine, ...answer.byModel] as UsageGroup[]) expect(keys(group)).toEqual([...spend, "key"].sort());
+    for (const group of [...answer.byEngine, ...answer.byModel] as UsageGroup[]) expect(keys(group)).toEqual([...spend, "key", "perBucket"].sort());
+    for (const group of answer.byAccount) {
+      expect(keys(group)).toEqual([...spend, "key", "perBucket", "engine", "byModel"].sort());
+      for (const model of group.byModel) expect(keys(model)).toEqual([...spend, "key"].sort());
+    }
+    for (const account of answer.accounts) expect(keys(account)).toEqual(["engine", "host", "key", "name"]);
     expect(keys(answer.options)).toEqual([...USAGE_FILTERS].sort());
     for (const value of Object.values(answer.options)) expect(value.every((entry) => typeof entry === "string")).toBe(true);
   });
@@ -514,7 +529,7 @@ describe("the seed the filters are judged against", () => {
   it("leaves nothing behind on the connection, and answers the same twice", async () => {
     const first = await run({ filters: { engine: ["claude"] } });
     expect(await run({ filters: { engine: ["claude"] } })).toEqual(first);
-    for (const table of ["usage_slices", "usage_matching_sessions", "usage_ran_engine", "usage_ran_model"]) {
+    for (const table of ["usage_slices", "usage_matching_sessions", "usage_ran_engine", "usage_ran_account", "usage_ran_model"]) {
       expect(db.prepare(`SELECT COUNT(*) AS n FROM temp.${table}`).get(), table).toEqual({ n: 0 });
     }
   });
@@ -526,7 +541,7 @@ describe("the seed the filters are judged against", () => {
     try {
       await expect(store.readUsageAnalytics(db, broken)).rejects.toThrow();
     } finally {
-      db.exec(`CREATE TABLE turn_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL, session_id TEXT NOT NULL, engine TEXT NOT NULL, model TEXT, employee TEXT, source TEXT NOT NULL, at_ms INTEGER NOT NULL, turns INTEGER NOT NULL, duration_ms INTEGER, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, cost REAL); CREATE INDEX idx_turn_usage_at ON turn_usage (at_ms)`);
+      db.exec(`CREATE TABLE turn_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL, session_id TEXT NOT NULL, engine TEXT NOT NULL, model TEXT, employee TEXT, source TEXT NOT NULL, at_ms INTEGER NOT NULL, turns INTEGER NOT NULL, duration_ms INTEGER, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, cost REAL, account TEXT); CREATE INDEX idx_turn_usage_at ON turn_usage (at_ms)`);
       store.ensureUsageAnalyticsIndexes(db);
     }
     expect(db.prepare("SELECT COUNT(*) AS n FROM temp.usage_matching_sessions").get()).toEqual({ n: 0 });
@@ -705,13 +720,13 @@ describe("query plans", () => {
     },
   );
 
-  it.each([[{}], [{ engine: ["claude"], employee: ["alice"] }]])("reads the ledger by its engine, model and time range, from the index alone, with filters %j", async (filters) => {
+  it.each([[{}], [{ engine: ["claude"], employee: ["alice"] }], [{ account: ["claude:work", USAGE_NONE] }]])("reads the ledger by its engine, account, model and time range, from the index alone, with filters %j", async (filters) => {
     const plan = details(store.usageAnalyticsStatements(await query(filters)).ledger);
     expect(plan[0]).toBe("SEARCH b USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)");
-    expect(plan.filter((line) => /\btu\b/.test(line))).toEqual(["SEARCH tu USING COVERING INDEX idx_turn_usage_engine_model_at (engine=? AND model=? AND at_ms>? AND at_ms<?)"]);
+    expect(plan.filter((line) => /\btu\b/.test(line))).toEqual(["SEARCH tu USING COVERING INDEX idx_turn_usage_engine_account_model_at (engine=? AND account=? AND model=? AND at_ms>? AND at_ms<?)"]);
   });
 
-  it.each([[{}], [{ source: ["web"] }]])("reads sessions started by index range, with filters %j", async (filters) => {
+  it.each([[{}], [{ source: ["web"] }], [{ account: ["claude:work"] }], [{ account: [USAGE_NONE], engine: ["codex"] }]])("reads sessions started by index range, with filters %j", async (filters) => {
     const plan = details(store.usageAnalyticsStatements(await query(filters)).sessions);
     expect(plan[0]).toBe("SEARCH b USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)");
     expect(plan.join(" | ")).toMatch(/SEARCH s USING (COVERING )?INDEX idx_sessions_created_at \(created_at>\? AND created_at<\?\)/);
@@ -723,11 +738,15 @@ describe("query plans", () => {
       ["SELECT MIN(employee) AS value FROM turn_usage WHERE employee > ?", "idx_turn_usage_employee_at"],
       ["SELECT 1 FROM turn_usage WHERE employee = ? AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_employee_at"],
       ["SELECT MIN(source) AS value FROM turn_usage WHERE source > ?", "idx_turn_usage_source_at"],
-      ["SELECT MIN(model) AS value FROM turn_usage WHERE engine = ? AND model > ?", "idx_turn_usage_engine_model_at"],
+      ["SELECT MIN(account) AS value FROM turn_usage WHERE engine = ? AND account > ?", "idx_turn_usage_engine_account_model_at"],
+      ["SELECT MIN(model) AS value FROM turn_usage WHERE engine = ? AND account IS ? AND model > ?", "idx_turn_usage_engine_account_model_at"],
+      ["SELECT 1 AS found FROM turn_usage WHERE engine = ? AND account IS ? AND model IS NULL AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_engine_account_model_at"],
+      ["SELECT 1 AS found FROM turn_usage WHERE engine = ? AND account IS ? AND model = ? AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_engine_account_model_at"],
       ["SELECT at_ms AS at FROM turn_usage WHERE input_tokens IS NOT NULL OR output_tokens IS NOT NULL OR cache_read_tokens IS NOT NULL OR cache_write_tokens IS NOT NULL ORDER BY at_ms LIMIT 1", "idx_turn_usage_with_tokens"],
     ] as const) {
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.split("?").length - 1).fill("x")) as Array<{ detail: string }>).map((row) => row.detail).join(" | ");
       expect(plan, sql).toContain(index);
+      if (sql.includes("at_ms >= ?")) expect(plan, sql).toMatch(/at_ms>\? AND at_ms<\?/); // A lookup that names the range must seek it, not read the history it has before it.
       expect(plan, sql).not.toMatch(/SCAN turn_usage(?! USING)/); // The first-token lookup scans its own index, and stops at the first entry.
     }
   });

@@ -8,6 +8,7 @@ import { HUNDREDFOLD_HOME, CLAUDE_SETTINGS_DIR } from "../shared/paths.js";
 import { cleanupSessionSettings } from "../shared/claude-settings.js";
 import { assertClaudeProfileDirExists, claudeResetSource, ensureClaudeProfileTrust, writeClaudeSessionSettings } from "./claude-profile-launch.js";
 import type { ClaudeProfile } from "../shared/claude-profile.js";
+import { runAccountOf } from "../sessions/run-account.js";
 import { claudeAutoCompactWindow } from "../shared/claude-auto-compact.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
@@ -93,6 +94,11 @@ interface InteractiveArgsOpts {
    *  KEY is ignored by claude CLI ≥2.1.x, so this flag is the only path that
    *  actually lands it in the request `system` (and thus lets the SSE proxy tee). */
   appendSystemPrompt?: string;
+}
+
+/** The login a process started with these options runs on: what the Claude it spends between turns is recorded under. */
+function launchAccount(opts: Parameters<typeof runAccountOf>[1]): string | undefined {
+  return runAccountOf("claude", opts).account;
 }
 
 /** The profile a local PTY runs as, in the form `spawnParams` records it. */
@@ -2238,11 +2244,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (source) this.betweenTurns.note(source);
   }
 
-  private noteLaunch(hundredfoldSessionId: string, { model, remoteHost, remoteUser }: SessionRemoteTarget & { model?: string }): void {
+  private noteLaunch(hundredfoldSessionId: string, opts: SessionRemoteTarget & { model?: string; claudeProfile?: ClaudeProfile }): void {
+    const { model, remoteHost, remoteUser } = opts;
     const { launch, transcriptPath } = this.spendSources.get(hundredfoldSessionId) ?? {};
     // On another host the path would name nothing, until a hook from there names its own.
     const moved = launch !== undefined && (launch.remoteHost !== remoteHost || launch.remoteUser !== remoteUser);
-    setCapped(this.spendSources, hundredfoldSessionId, { launch: { model, remoteHost, remoteUser }, ...(moved ? {} : { transcriptPath }) });
+    setCapped(this.spendSources, hundredfoldSessionId, { launch: { model, remoteHost, remoteUser, account: launchAccount(opts) }, ...(moved ? {} : { transcriptPath }) });
   }
 
   /** Whether a session with no turn of its own running has more to spend, or a turn whose cost is yet to be recorded. */
@@ -2269,7 +2276,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     const record = (read: TurnTranscriptsRead) => {
       const ended = !this.lifecycle.getWarm(sessionId) || this.spendSources.get(sessionId)?.transcriptPath !== transcriptPath;
       const { cost, inFlight } = betweenTurnsCost(read, launch.model, { turnFrom: since, conversation, stored, ended });
-      if (cost && !ledger.record(sessionId, { ...cost, ...(launch.model ? { model: launch.model } : {}) })) throw new Error("part of it was counted meanwhile");
+      if (cost && !ledger.record(sessionId, { ...cost, ...(launch.model ? { model: launch.model } : {}), ...(launch.account ? { account: launch.account } : {}) })) throw new Error("part of it was counted meanwhile");
       return !inFlight;
     };
     if (isRemoteTarget(launch)) return this.readRemoteTranscripts(launch, transcriptPath, from, () => true).then(record);
@@ -3225,7 +3232,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       const answer = answered && !nativeCommand ? result.result ?? "" : "";
       // What the session spent between turns may be on its way into the mark.
       await this.betweenTurns.settled(hundredfoldSessionId);
-      const source: SpendSource = { sessionId: hundredfoldSessionId, transcriptPath, launch: { model: opts.model, remoteHost: opts.remoteHost, remoteUser: opts.remoteUser } };
+      const source: SpendSource = { sessionId: hundredfoldSessionId, transcriptPath, launch: { model: opts.model, remoteHost: opts.remoteHost, remoteUser: opts.remoteUser, account: launchAccount(opts) } };
       const conversation = conversationOf(transcriptPath);
       const stored = this.ledger?.mark(hundredfoldSessionId, conversation);
       const since = Math.min(turnStartedAt, this.betweenTurns.since(source) ?? turnStartedAt);
