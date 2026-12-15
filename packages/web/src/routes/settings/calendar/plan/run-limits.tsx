@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { TriangleAlert } from "@/components/ui/icon"
 import type { CalendarConfigWire, CapWire } from "@/lib/calendar-config-api"
 import { FieldBlock, Section } from "../../shared"
@@ -34,12 +35,12 @@ function Usage({ label, cap, say, reached, next }: { label: string; cap: CapWire
 }
 
 /** Runs are waiting for something the file cannot put right. The form stays usable. */
-function Held({ why }: { why: string }) {
+function Held({ why }: { why: ReactNode }) {
   return (
     <FieldBlock>
       <div role="alert" className="flex gap-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
         <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
-        <p className="min-w-0 break-words"><span className="font-[var(--weight-semibold)]">Scheduler runs are on hold.</span> {why}</p>
+        <p className="min-w-0 break-words">{why}</p>
       </div>
     </FieldBlock>
   )
@@ -67,12 +68,13 @@ function LimitControls({ caps, limits, holdsUnpriced }: { caps: CalendarConfigWi
 }
 
 /** What the calendar's runs have used of the operator's limits (FR-058), in their units, and what a full one does. */
-export function RunLimits({ config, limits }: { config: Pick<CalendarConfigWire, "caps" | "runsHeld">; limits?: InstanceLimits }) {
-  const { caps, runsHeld } = config
+export function RunLimits({ config, limits }: { config: Pick<CalendarConfigWire, "caps" | "runsHeld" | "warnings">; limits?: InstanceLimits }) {
+  const { caps, runsHeld, warnings } = config
   const { runsPerDay, monthlyUsd } = caps
   return (
     <Section title="Run limits">
-      {runsHeld && <Held why={runsHeld} />}
+      {runsHeld && <Held why={<><span className="font-[var(--weight-semibold)]">Scheduler runs are on hold.</span> {runsHeld}</>} />}
+      {warnings.map((warning) => <Held key={warning} why={`${warning}.`} />)}
       <Usage
         label="Runs today"
         cap={runsPerDay}

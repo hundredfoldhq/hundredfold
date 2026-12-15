@@ -3,12 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Loader2, TriangleAlert } from "@/components/ui/icon"
 import { getCalendar, type CalendarSettingsWire, type ScheduleWire } from "@/lib/calendar-api"
-import type { CalendarConfigWire } from "@/lib/calendar-config-api"
+import type { CalendarConfigWire, PlanChange } from "@/lib/calendar-config-api"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { CALENDAR_KEY, refreshCalendar, useCalendarSettings, useToday } from "@/routes/calendar/use-calendar"
 import { ConfigSaveStatus } from "../../config-save-status"
 import { ConfigEditor } from "./config-editor"
-import { FileChanged } from "./file-changes"
+import { ChangedLines, NotWritten } from "./file-changes"
 import { Notifications, PlanningRules, Scheduler } from "./plan-form"
 import { RunLimits, type InstanceLimits } from "./run-limits"
 import { usePlanConfig, withChange, type PlanForm } from "./use-plan-config"
@@ -43,23 +43,43 @@ function Locked({ problems, onShow }: { problems: boolean; onShow: () => void })
   )
 }
 
-function StaleNotice({ form, text }: { form: PlanForm; text: string }) {
-  if (!form.stale) return null
-  const { set, before } = form.stale
+/** A change as lines of the file, which is how the difference below it and the editor say the same settings. */
+export function changeLines(set: PlanChange): string[] {
+  return Object.entries(set).flatMap(([key, value]) =>
+    typeof value === "object" && value !== null ? Object.entries(value).map(([inner, each]) => `${key}.${inner}: ${each}`) : [`${key}: ${value}`])
+}
+
+/** What the form could not save. It stays until it is answered, and the form waits with it. */
+function UnsavedNotice({ form, config }: { form: PlanForm; config: CalendarConfigWire }) {
+  if (!form.unsaved) return null
+  const { set, reason, before } = form.unsaved
+  const lines = changeLines(set)
   return (
     <div className="mb-[var(--space-6)]">
-      <FileChanged
-        before={before}
-        after={text}
+      <NotWritten
         actions={
           <>
-            <Button size="sm" variant="secondary" onClick={form.dropStale}>Leave it</Button>
-            <Button size="sm" onClick={() => form.change(set)}>Save my change too</Button>
+            <Button size="sm" variant="secondary" disabled={form.settling} onClick={form.leaveUnsaved}>Leave it</Button>
+            <Button size="sm" disabled={form.settling || config.issues.length > 0} onClick={form.saveUnsaved}>
+              {reason === null ? "Save my change too" : "Try again"}
+            </Button>
           </>
         }
       >
-        The config file was changed somewhere else, so your last change was not saved. The settings here now show the newer file. This is what changed in it:
-      </FileChanged>
+        <p>
+          {reason === null ? "The config file was changed somewhere else, so this was not saved:" : `This was not saved (${reason}):`}
+        </p>
+        <ul aria-label="Not saved" className="flex flex-col font-mono text-[length:var(--text-caption1)]">
+          {lines.map((line) => <li key={line} className="break-words">{line}</li>)}
+        </ul>
+        {reason === null && (
+          <>
+            <p>This is what changed in the file:</p>
+            <ChangedLines before={before} after={config.text} />
+          </>
+        )}
+        <p>The settings below show the file as it is now. Choose what to do to go on changing them.</p>
+      </NotWritten>
     </div>
   )
 }
@@ -82,7 +102,8 @@ function Sections({ settings, schedules, config, plan, limits, member = false }:
   const { form, editor } = plan
   const file = useRef<HTMLTextAreaElement>(null)
   const problems = config.issues.length > 0
-  const locked = problems || editor.dirty
+  const editing = editor.dirty || editor.saving
+  const locked = problems || editing || form.unsaved !== null
   const rows = { settings: withChange(config.settings, form.pending), locked, onChange: form.change }
   const showFile = () => {
     file.current?.scrollIntoView({ block: "center" })
@@ -90,8 +111,8 @@ function Sections({ settings, schedules, config, plan, limits, member = false }:
   }
   return (
     <>
-      {locked && <Locked problems={problems} onShow={showFile} />}
-      <StaleNotice form={form} text={config.text} />
+      {(problems || editing) && <Locked problems={problems} onShow={showFile} />}
+      <UnsavedNotice form={form} config={config} />
       <WorkingTime settings={settings} schedules={schedules} zoneRow={!member} />
       <PlanningRules {...rows} />
       <Notifications {...rows} operator={!member} />

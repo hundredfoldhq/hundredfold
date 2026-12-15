@@ -18,6 +18,9 @@ const SETTINGS: Settings = {
 const TEXT = '---\nfreezeWindowMin: 60\nhorizonDays: 14\n---\n- Rules\n'
 
 let file: CalendarConfigWire
+/** Holds writes on the wire until it is let go, and what the gateway does with one that it takes. */
+let wire: Promise<void> | null
+let take: ((body: Record<string, unknown>) => void) | null
 /** The next write's refusal, if it is to be refused. */
 let refuse: { status: number; body: object; also?: () => void } | null
 const writes: { method: string; url: string; body: Record<string, unknown> }[] = []
@@ -34,6 +37,7 @@ function answer(url: string, init?: RequestInit): Response {
       also?.()
       return reply(body, status)
     }
+    take?.(JSON.parse(String(init?.body ?? '{}')))
     return reply({ version: file.version, problems: [] })
   }
   if (url.startsWith('/api/calendar/config')) return reply(file)
@@ -41,26 +45,48 @@ function answer(url: string, init?: RequestInit): Response {
   return reply({ schedules: [{ id: 'sch_a', name: 'Work hours', timeZone: null, weekly: { mon: [['09:00', '17:30']] } }, { id: 'sch_b', name: 'Any time', timeZone: null, weekly: {} }] })
 }
 
-function show(props: PlanSettingsProps = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+/** Writes wait until the returned function is called. */
+function holdWrites(): () => void {
+  let letGo = () => {}
+  wire = new Promise((resolve) => { letGo = resolve })
+  return () => {
+    wire = null
+    letGo()
+  }
+}
+
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+function show(props: PlanSettingsProps = {}, client = newClient()) {
   return render(<QueryClientProvider client={client}><PlanSettings {...props} /></QueryClientProvider>)
 }
 
 const control = (name: string) => screen.findByRole('combobox', { name }) as Promise<HTMLSelectElement>
 const choose = async (name: string, value: string) => fireEvent.change(await control(name), { target: { value } })
 const editor = () => screen.findByRole('textbox', { name: 'Config file' }) as Promise<HTMLTextAreaElement>
+/** Presses a button of the notice, once the file has been read again. */
+async function answerNotice(name: string) {
+  const button = await screen.findByRole('button', { name }) as HTMLButtonElement
+  await waitFor(() => expect(button.disabled).toBe(false))
+  fireEvent.click(button)
+}
 const sent = (method: string) => writes.filter((write) => write.method === method).map((write) => write.body)
 const newer = (text: string) => { file = { ...file, text, version: 'v2' } }
 
 beforeEach(() => {
   writes.length = 0
   refuse = null
+  wire = null
+  take = null
   file = {
-    owner: '@operator', text: TEXT, version: 'v1', problems: [], issues: [], settings: SETTINGS,
+    owner: '@operator', text: TEXT, version: 'v1', problems: [], issues: [], warnings: [], settings: SETTINGS,
     caps: { runsPerDay: { used: 3, limit: 30 }, monthlyUsd: { used: 1.5, limit: 10 } },
     allowed: { engines: ['claude'], models: ['opus'], employees: [] },
   }
-  gateway.handle.mockImplementation((url: string, init?: RequestInit) => Promise.resolve(answer(url, init)))
+  gateway.handle.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method && wire) await wire
+    return answer(url, init)
+  })
 })
 
 describe('the planning form', () => {
@@ -96,14 +122,81 @@ describe('the planning form', () => {
     await choose('Freeze window', '120')
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('your last change was not saved')
+    expect(alert.textContent).toContain('changed somewhere else, so this was not saved:')
+    expect(within(alert).getByRole('list', { name: 'Not saved' }).textContent).toBe('freezeWindowMin: 120')
     const changed = await within(alert).findByLabelText('What changed in the file')
     await waitFor(() => expect(changed.textContent).toContain('added: horizonDays: 21'))
     expect(changed.textContent).toContain('removed: horizonDays: 14')
     expect(sent('PATCH')).toHaveLength(1)
 
-    fireEvent.click(within(alert).getByRole('button', { name: 'Save my change too' }))
+    await answerNotice('Save my change too')
     await waitFor(() => expect(sent('PATCH')[1]).toEqual({ set: { freezeWindowMin: 120 }, expectedVersion: 'v2' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('writes changes made in a row each on the version the last one left, not on one read since', async () => {
+    let version = 1
+    // Someone else's edit lands right after each write, so what is read back is never what was written.
+    take = () => {
+      version += 1
+      file = { ...file, version: `v${version}` }
+      queueMicrotask(() => { file = { ...file, version: 'theirs' } })
+    }
+    show()
+    const letGo = holdWrites()
+    await choose('Freeze window', '120')
+    await choose('Plan ahead', '28')
+    expect([(await control('Freeze window')).value, (await control('Plan ahead')).value]).toEqual(['120', '28'])
+    letGo()
+    await waitFor(() => expect(sent('PATCH')).toEqual([
+      { set: { freezeWindowMin: 120 }, expectedVersion: 'v1' },
+      { set: { horizonDays: 28 }, expectedVersion: 'v2' },
+    ]))
+  })
+
+  it('does not send a change queued behind a refused one over a newer file, and keeps both', async () => {
+    refuse = { status: 409, body: { error: 'changed', code: 'version_conflict' }, also: () => newer(TEXT.replace('14', '21')) }
+    show()
+    const letGo = holdWrites()
+    await choose('Freeze window', '120')
+    await choose('Plan ahead', '28')
+    letGo()
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['freezeWindowMin: 120', 'horizonDays: 28']))
+    await waitFor(() => expect(alert.textContent).toContain('added: horizonDays: 21'))
+    expect(sent('PATCH')).toHaveLength(1)
+    await answerNotice('Save my change too')
+    await waitFor(() => expect(sent('PATCH')[1]).toEqual({ set: { freezeWindowMin: 120, horizonDays: 28 }, expectedVersion: 'v2' }))
+  })
+
+  it('takes no other change until an unsaved one is answered, and then goes on', async () => {
+    refuse = { status: 409, body: { error: 'changed', code: 'version_conflict' }, also: () => newer(TEXT.replace('14', '21')) }
+    show()
+    await choose('Freeze window', '120')
+    await screen.findByRole('alert')
+    expect((await control('Plan ahead')).matches(':disabled')).toBe(true)
+    await answerNotice('Leave it')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect((await control('Plan ahead')).matches(':disabled')).toBe(false)
+    expect(sent('PATCH')).toHaveLength(1)
+  })
+
+  it('keeps a change that failed for another reason, with the ones queued behind it, and tries them again together', async () => {
+    refuse = { status: 500, body: { error: 'The disk is full' } }
+    show()
+    const letGo = holdWrites()
+    await choose('Freeze window', '120')
+    fireEvent.click(await screen.findByRole('switch', { name: 'Before work starts' }))
+    fireEvent.click(await screen.findByRole('switch', { name: 'Today\'s plan' }))
+    letGo()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('This was not saved (The disk is full):')
+    await waitFor(() => expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['freezeWindowMin: 120', 'notify.blockStart: true', 'notify.dailyPlan: true']))
+    expect(screen.queryByText('Saved')).toBeNull()
+    expect(sent('PATCH')).toHaveLength(1)
+    await answerNotice('Try again')
+    await waitFor(() => expect(sent('PATCH')[1]).toEqual({ set: { freezeWindowMin: 120, notify: { blockStart: true, dailyPlan: true } }, expectedVersion: 'v1' }))
+    expect(await screen.findByText('Saved')).toBeTruthy()
   })
 
   it('cannot be used while the file has problems, and says the calendar still works', async () => {
@@ -130,6 +223,33 @@ describe('the file editor', () => {
     expect((await control('Freeze window')).matches(':disabled')).toBe(true)
     press('Save file')
     await waitFor(() => expect(sent('PUT')).toEqual([{ text: '---\nhorizonDays: 7\n---\n', expectedVersion: 'v1' }]))
+  })
+
+  it('keeps what is typed while a save is on its way, as a draft of the file just saved', async () => {
+    take = ({ text }) => { file = { ...file, text: String(text), version: 'v2' } }
+    show()
+    const letGo = holdWrites()
+    await type('- one')
+    press('Save file')
+    await type('- one\n- two')
+    letGo()
+    await waitFor(() => expect(sent('PUT')).toEqual([{ text: '- one', expectedVersion: 'v1' }]))
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save file' }) as HTMLButtonElement).disabled).toBe(false))
+    expect((await editor()).value).toBe('- one\n- two')
+    expect(screen.getByText('Not saved yet')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    press('Save file')
+    await waitFor(() => expect(sent('PUT')[1]).toEqual({ text: '- one\n- two', expectedVersion: 'v2' }))
+  })
+
+  it('still has unsaved text after a visit to another section', async () => {
+    const client = newClient()
+    const { unmount } = show({}, client)
+    await type('- mine')
+    unmount()
+    show({}, client)
+    expect((await editor()).value).toBe('- mine')
+    expect(screen.getByText('Not saved yet')).toBeTruthy()
   })
 
   it('keeps refused text and names the line of each problem', async () => {
@@ -197,6 +317,12 @@ describe('limits and the runner', () => {
     show({ member: true })
     expect((await screen.findByRole('alert')).textContent).toContain('on hold')
     expect(screen.queryByRole('switch', { name: 'Allow models without a known price' })).toBeNull()
+  })
+
+  it('passes on what the gateway warns of', async () => {
+    file = { ...file, warnings: ['claude is not installed here, so runs are skipped until it is'] }
+    show()
+    expect((await screen.findByRole('alert')).textContent).toBe('claude is not installed here, so runs are skipped until it is.')
   })
 
   it('offers no such switch on a gateway that does not hold those runs', async () => {

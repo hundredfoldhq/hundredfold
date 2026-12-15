@@ -37,7 +37,8 @@ A new calendar has two schedules, which say when work may be placed:
 | **Work hours** (the default) | Monday to Friday, 09:00 to 17:30 |
 | **Any time** | every day, 07:00 to 22:00 |
 
-The app cannot change these hours yet. To work different hours on one day, see [Change one day](#change-one-day).
+Change them, add another schedule or choose the default in **Settings → Calendar**; a board member does it in **Calendar
+settings** in their account menu. To work different hours on one day only, see [Change one day](#change-one-day).
 
 ## Plan your week
 
@@ -451,9 +452,8 @@ off, change a single day, re-plan and use the quick fixes their board role allow
 monthly limits.
 
 They can also [connect their own Google account](#board-members-connect-their-own-account). They cannot open anyone else's
-calendar, or edit their calendar file in the app. The Todo page shows them the start and due dates but not the other
-schedule fields. To have their personal Todos planned, set `autoScheduleNewPersonalTodos: true` in their
-[calendar file](#your-calendar-file).
+calendar. The Todo page shows them the start and due dates but not the other schedule fields. To have their personal Todos
+planned, they turn on **Schedule new personal Todos** in **Calendar settings**.
 
 ## Privacy
 

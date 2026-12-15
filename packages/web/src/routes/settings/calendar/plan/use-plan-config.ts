@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api"
 import {
   ConfigProblemsError, getCalendarConfig, patchCalendarConfig, putCalendarConfig,
@@ -20,15 +20,40 @@ const SAVED_SHOWS_MS = 2_500
 /** The text being typed, and the file it was started from. */
 export interface Draft { text: string; base: { text: string; version: string } }
 
-/** A setting that was not saved because the file had changed. */
-export interface StaleChange { set: PlanChange; before: string }
-
-class StaleChangeError extends Error {
-  constructor(readonly before: string) { super("The config file changed since it was read") }
+/** Changes made in the form that are not in the file. The form waits until the person says what to do with them. */
+export interface Unsaved {
+  set: PlanChange
+  /** Why, or null when the file had changed. */
+  reason: string | null
+  /** The file as it was when they were made. */
+  before: string
 }
+
+/** Form changes made one after another. Each is written on the version the one before it left, never on one read since. */
+interface Line { waiting: number; version: string; text: string; stopped: { cause: unknown } | null }
 
 const isStale = (cause: unknown): boolean => cause instanceof ApiError && cause.code === "version_conflict"
 const messageOf = (cause: unknown): string => (cause instanceof Error && cause.message ? cause.message : "Couldn't save that change")
+
+/** What outlives the page: leaving this section and coming back loses nothing that was not saved. */
+function useKept<T>(name: string) {
+  const qc = useQueryClient()
+  const key = ["calendar-config-unsaved", name]
+  const { data } = useQuery<T | null>({ queryKey: key, queryFn: skipToken, initialData: null, staleTime: Infinity, gcTime: Infinity })
+  const set = (next: (now: T | null) => T | null) => { qc.setQueryData<T | null>(key, (now) => next(now ?? null)) }
+  return [data ?? null, set] as const
+}
+
+/** One change after another, as the single change they come to. */
+export function mergeChanges(first: PlanChange | undefined, next: PlanChange): PlanChange {
+  return {
+    ...first,
+    ...next,
+    ...(first?.warnMarginDays && { warnMarginDays: { ...first.warnMarginDays, ...next.warnMarginDays } }),
+    ...(first?.runs && { runs: { ...first.runs, ...next.runs } }),
+    ...(first?.notify && { notify: { ...first.notify, ...next.notify } }),
+  }
+}
 
 /** The settings with a change laid over them, so a control shows what was chosen while it is written. */
 export function withChange(settings: PlanSettings, change: PlanChange | undefined): PlanSettings {
@@ -53,44 +78,67 @@ function useSaveState() {
   return [state, setState] as const
 }
 
+async function writeInLine({ set, at }: { set: PlanChange; at: Line }): Promise<void> {
+  // What was chosen after a change that failed was chosen without knowing that, so it waits with it.
+  if (at.stopped) throw at.stopped.cause
+  try {
+    at.version = (await patchCalendarConfig(set, at.version)).version
+  } catch (cause) {
+    at.stopped = { cause }
+    throw cause
+  }
+}
+
 function useFormWrite(setState: (state: ConfigSaveState) => void) {
   const qc = useQueryClient()
-  const [stale, setStale] = useState<StaleChange | null>(null)
+  const [unsaved, setUnsaved] = useKept<Unsaved>("form")
+  const [pending, setPending] = useState<PlanChange>()
+  const line = useRef<Line>({ waiting: 0, version: "", text: "", stopped: null })
   const mutation = useMutation({
     scope: WRITE_SCOPE,
-    mutationFn: async (set: PlanChange) => {
-      const read = qc.getQueryData<CalendarConfigWire>(CONFIG_KEY)!
-      try {
-        return await patchCalendarConfig(set, read.version)
-      } catch (cause) {
-        throw isStale(cause) ? new StaleChangeError(read.text) : cause
-      }
-    },
-    onMutate: () => {
-      setStale(null)
-      setState({ phase: "saving" })
-    },
+    mutationFn: writeInLine,
     onSuccess: () => setState({ phase: "saved" }),
-    onError: (cause, set) => {
-      if (cause instanceof StaleChangeError) setStale({ set, before: cause.before })
-      setState({ phase: "failed", message: cause instanceof StaleChangeError ? "Not saved: the config file changed. The top of these settings says how" : `Not saved: ${messageOf(cause)}` })
+    onError: (cause, { set, at }) => {
+      setUnsaved((now) => ({ set: mergeChanges(now?.set, set), reason: isStale(cause) ? null : messageOf(cause), before: at.text }))
+      setState({ phase: "failed", message: "Not saved. The top of these settings says why" })
     },
-    onSettled: () => refreshCalendar(qc),
+    onSettled: async (_reply, _cause, { at }) => {
+      await refreshCalendar(qc)
+      const read = qc.getQueryData<CalendarConfigWire>(CONFIG_KEY)
+      if (read?.version === at.version) at.text = read.text
+      at.waiting -= 1
+      if (at.waiting === 0) setPending(undefined)
+    },
   })
+  const change = (set: PlanChange) => {
+    const read = qc.getQueryData<CalendarConfigWire>(CONFIG_KEY)!
+    if (line.current.waiting === 0) line.current = { waiting: 0, version: read.version, text: read.text, stopped: null }
+    line.current.waiting += 1
+    setPending((now) => mergeChanges(now, set))
+    setState({ phase: "saving" })
+    mutation.mutate({ set, at: line.current })
+  }
+  const answer = (then?: (set: PlanChange) => void) => {
+    const set = unsaved?.set
+    setUnsaved(() => null)
+    setState({ phase: "idle" })
+    if (set) then?.(set)
+  }
   return {
-    change: (set: PlanChange) => mutation.mutate(set),
-    pending: mutation.isPending ? mutation.variables : undefined,
-    stale,
-    dropStale: () => {
-      setStale(null)
-      setState({ phase: "idle" })
-    },
+    change,
+    /** Everything chosen and not yet written, for the controls to show. */
+    pending: unsaved ? undefined : pending,
+    unsaved,
+    /** The file is still being read again after a failed write, so there is nothing to answer yet. */
+    settling: pending !== undefined,
+    leaveUnsaved: () => answer(),
+    saveUnsaved: () => answer(change),
   }
 }
 
 function useDraftWrite(data: CalendarConfigWire | undefined, setState: (state: ConfigSaveState) => void) {
   const qc = useQueryClient()
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const [draft, setDraft] = useKept<Draft>("draft")
   const [refused, setRefused] = useState<ConfigIssueWire[]>([])
   const dirty = draft !== null && draft.text !== draft.base.text
   const mutation = useMutation({
@@ -100,8 +148,10 @@ function useDraftWrite(data: CalendarConfigWire | undefined, setState: (state: C
       setRefused([])
       setState({ phase: "saving" })
     },
-    onSuccess: () => {
-      setDraft(null)
+    onSuccess: ({ version }, { text }) => {
+      qc.setQueryData<CalendarConfigWire>(CONFIG_KEY, (now) => now && { ...now, text, version, problems: [], issues: [] })
+      // What was typed while it was being written is the next draft, on the file as it now is.
+      setDraft((now) => (now && now.text !== text ? { text: now.text, base: { text, version } } : null))
       setState({ phase: "saved" })
     },
     onError: (cause) => {
@@ -114,15 +164,15 @@ function useDraftWrite(data: CalendarConfigWire | undefined, setState: (state: C
   })
   return {
     draft, dirty, refused, saving: mutation.isPending,
-    /** The file was changed elsewhere after this draft was started. */
-    outdated: dirty && data !== undefined && data.version !== draft.base.version,
+    /** The file was changed elsewhere after this draft was started. A save's own write is news before its reply is. */
+    outdated: dirty && !mutation.isPending && data !== undefined && data.version !== draft.base.version,
     edit: (text: string) => {
       setRefused([])
       setDraft((now) => ({ text, base: now && now.text !== now.base.text ? now.base : { text: data!.text, version: data!.version } }))
     },
     discard: () => {
       setRefused([])
-      setDraft(null)
+      setDraft(() => null)
       setState({ phase: "idle" })
     },
     /** Save over the file as `version` has it, which the person has been shown. */

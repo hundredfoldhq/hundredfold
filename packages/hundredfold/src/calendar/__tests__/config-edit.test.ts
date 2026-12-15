@@ -20,6 +20,10 @@ const EDITABLE: Record<string, string> = {
   "a quoted key": file("\"freezeWindowMin\": 60\nhorizonDays: 14"),
   "an alias the edited setting uses": file("a: &x 60\nfreezeWindowMin: *x\nhorizonDays: 14"),
   "an aliased mapping elsewhere": file("base: &b {hourly: false} # shared\nruns: *b\nfreezeWindowMin: 60"),
+  "comments ruled with dashes": file("horizonDays: 7\n# ---- Buffers ----\nbufferBetweenBlocksMin: 15\nruns:\n  hourly: false"),
+  "blank lines above the block": `\n  \n${file("# mine\nfreezeWindowMin: 60")}`,
+  "a byte order mark": `\uFEFF${file("# mine\nfreezeWindowMin: 60")}`,
+  "spaces after both fences": `---  \n# mine\nfreezeWindowMin: 60\n--- \n${RULES}`,
   "an empty block": "---\n---\n" + RULES,
   "only a comment": file("# nothing here"),
   "no block at all": "- Rules only.\n# a heading, not a comment\n",
@@ -30,10 +34,12 @@ const REFUSED: Record<string, string> = {
   "a setting given twice": file("freezeWindowMin: 60\nfreezeWindowMin: 30"),
   "an anchor another setting points at": file("freezeWindowMin: &x 60\nhorizonDays: *x"),
   "a block never closed": "---\nfreezeWindowMin: 60\n",
+  "a block never closed, under a blank line": "\n---\nfreezeWindowMin: 60\n",
 };
 
 const edit = (text: string, set: object) => editConfigText(text, readConfigSet(set));
-const commentsOf = (text: string) => (/^---\r?\n[\s\S]*?\n?---/.exec(text)?.[0] ?? "").match(/#[^\r\n]*/g) ?? [];
+/** Every comment, and a heading in the rules, told without the parser under test. */
+const commentsOf = (text: string) => text.match(/#[^\r\n]*/g) ?? [];
 
 describe("editing one setting", () => {
   it.each(Object.entries(EDITABLE))("keeps everything else in a file with %s", (_name, text) => {
@@ -66,8 +72,13 @@ describe("editing one setting", () => {
     expect(edit(EDITABLE["an aliased mapping elsewhere"]!, { runs: { hourly: true } })).toBeUndefined();
   });
 
-  it("is refused when the value itself would close the settings block", () => {
-    expect(edit(file("employee: null"), { employee: "a---" })).toBeUndefined();
+  it.each(["a---", "---", "a\n---\nb"])("takes a value with a fence's dashes in it: %j", (employee) => {
+    const edited = edit(file("employee: null"), { employee })!;
+    expect(inspectConfig(edited)).toMatchObject({ mapping: { employee }, body: RULES });
+  });
+
+  it("never puts a second settings block above the first", () => {
+    for (const text of Object.values(EDITABLE)) expect(edit(text, { freezeWindowMin: 45 })!.match(/^\uFEFF?---[ \t]*\r?$/gm)).toHaveLength(2);
   });
 
   it("fills in one key of a nested setting the file leaves out", () => {

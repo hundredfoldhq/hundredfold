@@ -10,6 +10,9 @@ the last good values.
 
 ## Frontmatter (settings)
 
+The block opens with `---` at the top of the file (blank lines or a byte order mark may come first) and closes at the next
+line that is `---` alone; dashes anywhere else in it, as in a comment, close nothing.
+
 | key | type | default | meaning |
 |---|---|---|---|
 | `employee` | string \| null | null | who runs the session; null = an employee-less session |
@@ -51,6 +54,10 @@ Settings → Calendar shows the same file twice: a form over the settings, and t
 lines of the settings it is used on (`PATCH /api/calendar/config`, call C35). Comments, keys it does not change and the
 rules below stay. It may tidy the spacing of settings laid out by hand (extra spaces, indents, repeated blank lines).
 While the file has a problem the form is read-only, and the problem is shown beside its line in the file.
+
+Changes made one after another are written in turn, each on the version the one before it left. When one is not saved,
+because the file changed or for any other reason, the ones after it are not sent either. All of them stay in a notice
+until the person saves them again or leaves them, and the form takes no other change until then.
 
 The session applies the rules as judgement within the hard rules; the gateway never parses
 the body. A rule the session cannot honour is reported in the run's summary.

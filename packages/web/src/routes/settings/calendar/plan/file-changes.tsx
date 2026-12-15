@@ -20,7 +20,7 @@ const ROW: Partial<Record<DiffLine["sign"], string>> = {
 }
 const SAID: Partial<Record<DiffLine["sign"], string>> = { "+": "added: ", "-": "removed: " }
 
-function ChangedLines({ before, after }: { before: string; after: string }) {
+export function ChangedLines({ before, after }: { before: string; after: string }) {
   const lines = nearChanges(lineDiff(before.split("\n"), after.split("\n")))
   return (
     <pre
@@ -41,16 +41,25 @@ function ChangedLines({ before, after }: { before: string; after: string }) {
   )
 }
 
-/** The file moved under an edit: what changed in it, and the ways on. Nothing has been written. */
-export function FileChanged({ before, after, children, actions }: { before: string; after: string; children: ReactNode; actions: ReactNode }) {
+/** Something was not written: what, and the ways on. */
+export function NotWritten({ children, actions }: { children: ReactNode; actions: ReactNode }) {
   return (
     <div role="alert" className="flex flex-col gap-[var(--space-3)]">
       <div className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-warning-soft p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]">
-        <p>{children}</p>
-        <ChangedLines before={before} after={after} />
+        {children}
       </div>
       {/* On the page's own ground: a button's soft tint loses its contrast over the notice's. */}
       <div className="flex flex-wrap gap-[var(--space-2)]">{actions}</div>
     </div>
+  )
+}
+
+/** The file moved under an edit, and what changed in it. */
+export function FileChanged({ before, after, children, actions }: { before: string; after: string; children: ReactNode; actions: ReactNode }) {
+  return (
+    <NotWritten actions={actions}>
+      <p>{children}</p>
+      <ChangedLines before={before} after={after} />
+    </NotWritten>
   )
 }

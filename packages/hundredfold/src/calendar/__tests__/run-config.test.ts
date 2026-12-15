@@ -105,10 +105,23 @@ describe("GET and PUT /api/calendar/config", () => {
     expect(written.problems).toEqual([]);
     expect(await read()).toMatchObject({ text, version: written.version });
     expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
+    // The same text again is no change, and leaves no record of one.
+    expect((await put({ text, expectedVersion: written.version })).version).toBe(written.version);
+    expect(h.db.prepare("SELECT COUNT(*) FROM calendar_changes WHERE entity = 'config'").pluck().get()).toBe(1);
     const change = h.db.prepare("SELECT actor, after FROM calendar_changes WHERE entity = 'config'").get() as { actor: string; after: string };
     expect(change.actor).toBe("@operator");
     expect(JSON.parse(change.after)).toEqual({ version: written.version });
     expect((await put({ text, expectedVersion: before.version }, 409)).code).toBe("version_conflict");
+  });
+
+  it.each([
+    ["dashes in a comment", "", "# ---- Buffers ----\n"],
+    ["a blank line above the settings", "\n", ""],
+    ["a byte order mark", "\uFEFF", ""],
+  ])("puts the settings of a saved file in force, with %s", async (_name, above, comment) => {
+    const text = `${above}${front(`horizonDays: 7\n${comment}bufferBetweenBlocksMin: 15\nruns:\n  hourly: false`, "- A rule\n")}`;
+    await put({ text, expectedVersion: (await read()).version });
+    expect(await read()).toMatchObject({ text, problems: [], settings: { horizonDays: 7, bufferBetweenBlocksMin: 15, runs: { hourly: false } } });
   });
 
   it("refuses a file with problems, and writes nothing", async () => {
@@ -162,6 +175,15 @@ describe("what a read says beside the text", () => {
     expect((await read()).issues).toEqual([{ message: expect.stringContaining("not closed"), key: null, line: 1 }]);
   });
 
+  it("counts those lines from the top of the file, blank ones too", async () => {
+    write(`\n\n${front("horizonDays: 900")}`);
+    expect((await read()).issues).toMatchObject([{ key: "horizonDays", line: 4 }]);
+    write(`\n\n${front("horizonDays: 7\nrules: }")}`);
+    expect((await read()).issues).toMatchObject([{ key: null, line: 5 }]);
+    write("\n\n---\nhorizonDays: 7\n");
+    expect((await read()).issues).toMatchObject([{ key: null, line: 3 }]);
+  });
+
   it("gives the settings in force, the limits with what is used of them, and what the operator allows", async () => {
     settings.calendar.runs = { monthlyUsdPerUser: 4, allowed: { models: ["opus", "sonnet"] } };
     settings.calendar.maxRunsPerUserPerDay = 3;
@@ -173,6 +195,7 @@ describe("what a read says beside the text", () => {
     expect(reply.settings).toEqual({ ...DEFAULT_RUN_SETTINGS, horizonDays: 7 });
     expect(reply.caps).toEqual({ runsPerDay: { used: 1, limit: 3 }, monthlyUsd: { used: 0.75, limit: 4 } });
     expect(reply.allowed).toEqual({ engines: ["claude"], models: ["opus", "sonnet"], employees: [] });
+    expect(reply.warnings).toEqual([]);
   });
 
   it("does not tell a session what the operator allows", async () => {
@@ -225,6 +248,21 @@ describe("PATCH /api/calendar/config", () => {
     write(front("horizonDays: 7\nsurprise: 1"));
     const reply = await patch({ set: { horizonDays: 9 }, expectedVersion: (await read()).version }, 422);
     expect(reply).toMatchObject({ code: "calendar_config_invalid", issues: [{ key: "surprise", line: 3 }] });
+  });
+
+  it("does not put right a setting that holds runs: that is the file editor's to do", async () => {
+    write(front("horizonDays: 900"));
+    const reply = await patch({ set: { horizonDays: 9 }, expectedVersion: (await read()).version }, 422);
+    expect(reply).toMatchObject({ code: "calendar_config_invalid", issues: [{ key: "horizonDays", line: 2 }] });
+    expect(fs.readFileSync(file(), "utf-8")).toBe(front("horizonDays: 900"));
+  });
+
+  it("refuses a file that is not UTF-8, whose other letters a write would lose", async () => {
+    const bytes = Buffer.from(front("horizonDays: 7 # caf\u00e9", "- Caf\u00e9 at noon\n"), "latin1");
+    write("");
+    fs.writeFileSync(file(), bytes);
+    expect((await patch({ set: { horizonDays: 9 }, expectedVersion: (await read()).version }, 422)).code).toBe("calendar_config_uneditable");
+    expect(fs.readFileSync(file()).equals(bytes)).toBe(true);
   });
 
   it("refuses a change that would reach another setting through an alias", async () => {

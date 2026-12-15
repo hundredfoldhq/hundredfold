@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -93,7 +94,11 @@ export interface ParsedConfig {
   problems: string[];
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n?---[ \t]*(?:\r?\n|$)/;
+/**
+ * The settings block at the top: after blank lines or a byte order mark, if an editor left any (`\s` takes both).
+ * Only a fence that starts a line closes it, so a setting or a comment may hold dashes of its own.
+ */
+const FRONTMATTER = /^(\s*---[ \t]*\r?\n)((?:[\s\S]*?\r?\n)??)(---[ \t]*(?:\r?\n|$))/;
 const COMMENT = /<!--[\s\S]*?-->/g;
 
 /** Something wrong with the file: what, and where when that is known. */
@@ -111,11 +116,11 @@ export interface ConfigParts { open: string; yaml: string; close: string; body: 
 /** Undefined when the file has no settings block. */
 export function splitConfig(text: string): ConfigParts | undefined {
   const match = FRONTMATTER.exec(text);
-  if (!match) return undefined;
-  const open = match[0].slice(0, match[0].indexOf("\n") + 1);
-  const yamlText = match[1]!;
-  return { open, yaml: yamlText, close: match[0].slice(open.length + yamlText.length), body: text.slice(match[0].length) };
+  return match ? { open: match[1]!, yaml: match[2]!, close: match[3]!, body: text.slice(match[0].length) } : undefined;
 }
+
+/** The line of the file, from 1, that the text after `before` starts on. */
+export const lineAfter = (before: string): number => before.split("\n").length;
 
 export interface InspectedConfig {
   /** Every setting in the file as it stands, good or not; empty when the block cannot be read. */
@@ -129,11 +134,11 @@ export interface InspectedConfig {
 
 const unreadable = (message: string, line: number): InspectedConfig => ({ mapping: {}, set: {}, body: "", issues: [{ message, key: null, line }] });
 
-/** The first line of a YAML error, and its line in the file: the block starts on the second. */
-function yamlError(error: unknown): InspectedConfig {
+/** The first line of a YAML error, and its line in the file, where the settings start on `first`. */
+function yamlError(error: unknown, first: number): InspectedConfig {
   const mark = (error as { mark?: { line?: number } }).mark;
   const message = (error instanceof Error ? error.message : String(error)).split("\n")[0];
-  return unreadable(`the settings are not valid YAML: ${message}`, (mark?.line ?? 0) + 2);
+  return unreadable(`the settings are not valid YAML: ${message}`, (mark?.line ?? 0) + first);
 }
 
 function inspectMapping(mapping: Obj, body: string): InspectedConfig {
@@ -155,15 +160,18 @@ function inspectMapping(mapping: Obj, body: string): InspectedConfig {
 export function inspectConfig(text: string): InspectedConfig {
   const parts = splitConfig(text);
   if (!parts) {
-    return text.startsWith("---") ? unreadable("the settings block between the --- lines is not closed", 1) : inspectMapping({}, text);
+    const rest = text.trimStart();
+    const opened = lineAfter(text.slice(0, text.length - rest.length));
+    return rest.startsWith("---") ? unreadable("the settings block between the --- lines is not closed", opened) : inspectMapping({}, text);
   }
+  const first = lineAfter(parts.open);
   let parsed: unknown;
   try {
     parsed = yaml.load(parts.yaml, { schema: yaml.JSON_SCHEMA }) ?? {};
   } catch (error) {
-    return yamlError(error);
+    return yamlError(error, first);
   }
-  return isObject(parsed) ? inspectMapping(parsed, parts.body) : unreadable("the settings must be a mapping of keys to values", 2);
+  return isObject(parsed) ? inspectMapping(parsed, parts.body) : unreadable("the settings must be a mapping of keys to values", first);
 }
 
 export const rulesOf = (body: string): string => body.replace(COMMENT, "").trim();
@@ -192,6 +200,16 @@ export function readConfigText(owner: string, home?: string): string | undefined
     return fs.readFileSync(configFile(owner, home), "utf-8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+/** Whether the file is the text it reads as. One in another encoding has had bytes replaced, which a write would keep. */
+export function readsExactly(owner: string, home?: string): boolean {
+  try {
+    return isUtf8(fs.readFileSync(configFile(owner, home)));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
     throw error;
   }
 }

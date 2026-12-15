@@ -46,6 +46,8 @@ export interface CalendarConfigWire {
   version: string
   problems: string[]
   issues: ConfigIssueWire[]
+  /** Worth telling, and no fault of the file's: an engine that is not installed. */
+  warnings: string[]
   /** What the calendar works with now: the last good values while the file has problems. */
   settings: PlanSettings
   caps: { runsPerDay: CapWire; monthlyUsd: CapWire }

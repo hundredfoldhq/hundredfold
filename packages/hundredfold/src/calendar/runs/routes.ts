@@ -13,7 +13,7 @@ import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
 import { ownerTimeZone } from "../store.js";
-import { configVersion, ownerSettings, readConfigText, writeConfigText, type ConfigIssue } from "./config.js";
+import { configVersion, ownerSettings, readConfigText, readsExactly, writeConfigText, type ConfigIssue } from "./config.js";
 import { editConfigText, locateIssues, readConfigSet } from "./config-edit.js";
 import { allowList, checkConfigText, dailyLimit, monthlyLimit, periodStarts } from "./gates.js";
 import type { SubmitBody } from "./service.js";
@@ -44,9 +44,9 @@ function readConfig(r: CalendarRequest): void {
   if (!owner) return;
   const config = r.deps.getConfig();
   const text = readConfigText(owner) ?? "";
-  const { problems, issues } = checkConfigText(config, text);
+  const { problems, issues, warnings } = checkConfigText(config, text);
   json(r.res, {
-    owner, text, version: configVersion(text), problems, issues: locateIssues(text, issues),
+    owner, text, version: configVersion(text), problems, issues: locateIssues(text, issues), warnings,
     // What the calendar works with now: with problems in the file, the last good values.
     settings: ownerSettings(owner), caps: capsOf(config, owner),
     // What users may run on is the operator's to see, never a member's or a session's.
@@ -108,7 +108,7 @@ async function patchConfig(r: CalendarRequest): Promise<void> {
   refuseStale(write);
   const { issues } = checkConfigText(r.deps.getConfig(), write.text);
   if (issues.length > 0) return answerProblems(r, write.text, issues);
-  const edited = editConfigText(write.text, set);
+  const edited = readsExactly(write.owner) ? editConfigText(write.text, set) : undefined;
   if (edited === undefined || edited.length > MAX_CONFIG_CHARS) {
     throw new CalendarError(422, "calendar_config_uneditable", "The form cannot change this file without touching the rest of it. Make the change in the config file itself");
   }

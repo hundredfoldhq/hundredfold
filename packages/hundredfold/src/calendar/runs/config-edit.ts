@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import YAML from "yaml";
 import { invalid } from "../request.js";
-import { DEFAULT_RUN_SETTINGS, inspectConfig, splitConfig, type ConfigIssue, type ConfigParts } from "./config.js";
+import { DEFAULT_RUN_SETTINGS, inspectConfig, lineAfter, splitConfig, type ConfigIssue, type ConfigParts } from "./config.js";
 
 /**
  * Changing single settings in a config file someone else also edits by hand (call C35): its comments, its unknown
@@ -77,7 +77,7 @@ export function editConfigText(text: string, leaves: readonly Leaf[]): string | 
   const yaml = editYaml(parts.yaml, changed);
   if (yaml === undefined) return undefined;
   const block = parts.open.endsWith("\r\n") ? yaml.replace(/\r?\n/g, "\r\n") : yaml;
-  const edited = `${parts.open}${block}${parts.close.replace(/^\r?\n/, "")}${parts.body}`;
+  const edited = `${parts.open}${block}${parts.close}${parts.body}`;
   const after = inspectConfig(edited);
   const same = after.body === parts.body && isDeepStrictEqual(after.mapping, withLeaves(before.mapping, changed));
   return same ? edited : undefined;
@@ -91,8 +91,7 @@ export function locateIssues(text: string, issues: readonly ConfigIssue[]): Conf
   const { contents } = YAML.parseDocument(parts.yaml, { lineCounter });
   const lines = new Map<string, number>();
   for (const pair of YAML.isMap(contents) ? contents.items : []) {
-    // The block starts on the file's second line.
-    if (YAML.isScalar(pair.key) && pair.key.range) lines.set(String(pair.key.value), lineCounter.linePos(pair.key.range[0]).line + 1);
+    if (YAML.isScalar(pair.key) && pair.key.range) lines.set(String(pair.key.value), lineCounter.linePos(pair.key.range[0]).line + lineAfter(parts.open) - 1);
   }
   return issues.map((issue) => ({ ...issue, line: issue.line ?? (issue.key === null ? null : lines.get(issue.key) ?? null) }));
 }
