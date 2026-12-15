@@ -211,7 +211,9 @@ describe("a calendar event and private boards (FR-073)", () => {
   it("tells nobody what a run on a member's calendar said, private boards or none: it is that member's to read", async () => {
     const open = todo("Open work");
     hookConfig = [spawnHook("to-agent", "calendar.block_changed"), commandHook("out", "calendar.block_changed")];
-    const run = runsStore.insertRun(db, { owner: "user:ada", trigger: "hourly", status: "running", fingerprint: "", startedAt: "2027-01-04T09:00:00.000Z", sessionId: registry.createSession({ engine: "claude", source: "calendar", sourceRef: "member-run", sessionKey: "member-run" } as never).id });
+    const session = registry.createSession({ engine: "claude", source: "calendar", sourceRef: "calendar-run:m" } as never);
+    const run = runsStore.insertRun(db, { owner: "user:ada", trigger: "hourly", status: "running", fingerprint: "", startedAt: "2027-01-04T09:00:00.000Z" });
+    runsStore.updateRun(db, run, { sessionId: session.id });
     write({ owner: "user:ada", actor: `run:${run}`, source: "run", reason: "Before the walrus rule ends" }, "block", "blk_1", block({ todoId: open.id }), block({ todoId: open.id, start: "2027-01-04T12:00:00.000Z", end: "2027-01-04T13:00:00.000Z" }));
     await flush();
     expect(payloadOf().changes[0]).toMatchObject({ todoId: open.id, title: "Open work", reason: null });
