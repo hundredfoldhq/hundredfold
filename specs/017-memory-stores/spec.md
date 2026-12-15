@@ -311,7 +311,7 @@ default, replacing state files read by hand.
 - **FR-020**: Every session, on every engine, scoped or not, MUST get a generated Memory section
   in its instructions that states: its write store and the rule that chose it; the stores it
   recalls by default; the private stores it may name and that reading one marks it; the deposit,
-  when it acts for someone; and what is refused once it is marked.
+  when it acts for someone; and, when either of those applies, what is refused once it is marked.
 - **FR-021**: The section MUST NOT reveal a private store the session may not read.
 - **FR-022**: When a session's memory rules change after it started, its next turn MUST say so
   on every engine. The refusal message MUST repeat the reason. A slash command's turn is left
