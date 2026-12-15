@@ -1849,7 +1849,10 @@ export function ChatSidebar({
           listScrolled && "shadow-[0_1px_0_0_var(--separator)]",
         )}
       >
-        {variant === "mobile" ? <WorkspaceTitle /> : <DesktopWorkspaceSwitcher />}
+        {variant === "mobile" ? <WorkspaceTitle /> : (
+          // Steps over the macOS window buttons' cutout in the panel's corner (window-chrome.css); 0 elsewhere.
+          <div className="pl-[var(--window-controls-notch)]"><DesktopWorkspaceSwitcher /></div>
+        )}
         {/* Selection bar — replaces the resting/search band while a batch is
             being assembled. Archive and Delete are disabled at zero selected
             rather than hidden, so the actions never move under the finger. */}
