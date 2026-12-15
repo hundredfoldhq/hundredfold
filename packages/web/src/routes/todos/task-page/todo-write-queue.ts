@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
-import type { WorkItemDetailWire, WorkItemEditPatch } from "@/lib/api"
+import { api, type WorkItemDetailWire, type WorkItemEditPatch } from "@/lib/api"
 import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
 import { invalidateTodoCaches, newTodoEditRequest, saveTodoDetailRemote } from "../todo-edit-request"
 
@@ -32,4 +32,22 @@ export function useQueuedTodoEdit(id: string | undefined, onRefused: (error: unk
     },
   })
   return useCallback((edit: QueuedTodoEdit) => mutateAsync(edit).then(() => true, () => false), [mutateAsync])
+}
+
+/** Schedule a Todo's dispatch, in the same line as its edits: it writes the start date, so the edit after it must read
+ *  the version it left. The answer names none, so the page's copy is read again before the next one goes. */
+export function useQueuedDispatchLater(id: string | undefined) {
+  const qc = useQueryClient()
+  const { mutateAsync } = useMutation({
+    scope: todoWriteScope(id),
+    mutationFn: async ({ todoId, at }: { todoId: string; at: string }) => {
+      try {
+        await api.scheduleDispatch(todoId, at)
+      } finally {
+        await qc.invalidateQueries({ queryKey: ["work-item", todoId] })
+      }
+    },
+    onSettled: (_done, _error, { todoId }) => void invalidateTodoCaches(qc, todoId),
+  })
+  return mutateAsync
 }

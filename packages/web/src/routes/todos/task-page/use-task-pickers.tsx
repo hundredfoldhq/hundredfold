@@ -18,7 +18,7 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import type { CloseGateCounts } from "@/lib/legal-targets"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { invalidateTodoCaches } from "../todo-edit-request"
-import { useQueuedTodoEdit } from "./todo-write-queue"
+import { useQueuedDispatchLater, useQueuedTodoEdit } from "./todo-write-queue"
 import { useSetWorkItemStatus } from "../use-todos"
 import type { MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerPopover, PickerSheet } from "../pickers/picker-shell"
@@ -169,7 +169,7 @@ export function useTaskPickers({
 
   const zone = useTimeZone()
   const commitDate = useCallback((field: TodoDateField, value: TodoDateValue | null) => {
-    patchField({ [field]: value && wireDate(value) }, shownDate(field, value, zone))
+    void patchField({ [field]: value && wireDate(value) }, shownDate(field, value, zone))
   }, [patchField, zone])
 
   /** Granting ownership is the assign lane's alone — roster check, status unchanged,
@@ -198,17 +198,18 @@ export function useTaskPickers({
       .finally(() => void invalidateTodoCaches(qc, id))
   }, [id, memberMode, qc, announce, patchField, commitAssignee, detail])
 
+  const dispatchLater = useQueuedDispatchLater(id)
+
   /** Dispatch later: the start date and the arm in one write, so the rail and the card show the clock at once. The
    *  gateway's own refusal (a date past the due date, a Todo no longer in the backlog) is announced and the Todo re-read. */
   const commitDispatchLater = useCallback((at: string) => {
     if (!id) return
     qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
       current ? { ...current, scheduledDispatch: { at, by: "operator" }, workItem: { ...current.workItem, startAt: at, startDateOnly: false } } : current)
-    api.scheduleDispatch(id, at)
+    dispatchLater({ todoId: id, at })
       .then(() => announce(`Dispatch scheduled for ${formatWhen(at, new Date(), zone)}`))
       .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")))
-      .finally(() => void invalidateTodoCaches(qc, id))
-  }, [id, qc, announce, zone])
+  }, [id, qc, announce, dispatchLater, zone])
 
   const labelsMutation = useMutation({
     mutationFn: ({ labels }: { labels: string[] }) => api.setWorkItemLabels(id!, labels),

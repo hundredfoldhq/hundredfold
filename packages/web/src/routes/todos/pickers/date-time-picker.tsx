@@ -271,12 +271,16 @@ function ClearRow({ props }: { props: DateTimePickerProps }) {
   )
 }
 
+const settingsOf = (props: DateTimePickerProps) => ({
+  time: props.time === true,
+  max: props.max ?? null,
+  clock: props.now ?? (() => new Date()),
+  zone: props.zone ?? browserTimeZone(),
+})
+
 export function DateTimePicker(props: DateTimePickerProps) {
   const { value, onCommit, onDone, sheet, testPrefix } = props
-  const time = props.time === true
-  const max = props.max ?? null
-  const clock = props.now ?? (() => new Date())
-  const zone = props.zone ?? browserTimeZone()
+  const { time, max, clock, zone } = settingsOf(props)
   const cal = useCalendar(value, time, clock, zone)
   const draft = useTimeDraft({ initial: cal.initial, time, picked: cal.picked, max, clock, zone })
   const today = partsOf(clock(), zone)
