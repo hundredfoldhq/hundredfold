@@ -9,7 +9,6 @@ import {
   revealInspectorSection,
   setInspectorOpen,
   setInspectorTab,
-  toggleInspectorTab,
   takeInspectorReveal,
 } from '../inspector-store'
 
@@ -87,16 +86,6 @@ describe('the inspector tab', () => {
     expect(inspectorTabOf('a')).toBe('sessions')
     revealInspectorSection('a', 'todos')
     expect(inspectorTabOf('a')).toBe('context')
-  })
-
-  it('opens at a tab from the folded strip, switches from another tab, and folds on the tab already shown', () => {
-    setInspectorOpen('a', false)
-    toggleInspectorTab('a', 'sessions')
-    expect([isInspectorOpen('a'), inspectorTabOf('a')]).toEqual([true, 'sessions'])
-    toggleInspectorTab('a', 'context')
-    expect([isInspectorOpen('a'), inspectorTabOf('a')]).toEqual([true, 'context'])
-    toggleInspectorTab('a', 'context')
-    expect(isInspectorOpen('a')).toBe(false)
   })
 
   it('keeps only the most recently set chats', () => {

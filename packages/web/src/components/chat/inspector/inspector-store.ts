@@ -114,16 +114,6 @@ export function revealInspectorSection(sessionId: string, section: InspectorSect
   setInspectorOpen(sessionId, true)
 }
 
-/** The folded strip's buttons: open the inspector at `tab`, or fold it when it already shows that tab. */
-export function toggleInspectorTab(sessionId: string, tab: InspectorTab): void {
-  if (isInspectorOpen(sessionId) && inspectorTabOf(sessionId) === tab) {
-    setInspectorOpen(sessionId, false)
-    return
-  }
-  holdTab(sessionId, tab)
-  setInspectorOpen(sessionId, true)
-}
-
 /** The section a reveal asked for, once: the inspector calls `taken` when it has shown it. */
 export function pendingInspectorReveal(sessionId: string): { section: InspectorSection; seq: number } | null {
   return reveals.get(sessionId) ?? null
