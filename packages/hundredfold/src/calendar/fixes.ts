@@ -28,7 +28,7 @@ export interface Fix {
 type Change = Omit<Fix, "state" | "shortfallMin">;
 
 /** A busy block as a fix names it. */
-export interface NamedBusy { id: string; title: string }
+export interface NamedBusy { id: string; title: string | null }
 
 export interface FixInput {
   snapshot: PlacerSnapshot;
@@ -158,7 +158,7 @@ function freeBusy(search: Search): Fix[] {
   const { snapshot, busyTitles } = search;
   const inTheWay = snapshot.busy.filter((busy) => !busy.repeat && !busy.allDay && beforeDue(search, busy.start, busy.end));
   return inTheWay.slice(0, MAX_BLOCKS_TRIED).map((busy) => {
-    const title = busyTitles.find((named) => named.id === busy.id)?.title;
+    const title = busyTitles.find((named) => named.id === busy.id)?.title ?? undefined;
     const changed = { ...snapshot, busy: snapshot.busy.filter((other) => other.id !== busy.id) };
     return checked(search, { kind: "free_block", busyId: busy.id, title }, changed);
   }).filter((fix) => fix !== undefined);
@@ -193,5 +193,5 @@ export function fixText(fix: Fix, zoneName: string): string {
   if (fix.kind === "make_hard") return "make the deadline hard, so work may go outside the schedule";
   if (fix.kind === "shorten_estimate") return `shorten the estimate to ${formatDuration(fix.estimateMin!)}`;
   if (fix.kind === "raise_priority") return "raise the priority";
-  return fix.busyId ? `free “${fix.title ?? "a busy block"}”` : "unpin a work block";
+  return fix.busyId ? `free “${fix.title ?? "Busy"}”` : "unpin a work block";
 }

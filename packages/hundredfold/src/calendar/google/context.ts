@@ -4,7 +4,7 @@ import { appendWorkItemEvent, getWorkItem, updateWorkItem, type WorkItem } from 
 import { addComment } from "../../work-items/comments.js";
 import { notifyTodoChanged } from "../../work-items/live-events.js";
 import { onBehalfOf } from "../../work-items/origin.js";
-import { writeSchedule } from "../schedule-patch.js";
+import { writeSchedule, type ScheduleWriteContext } from "../schedule-patch.js";
 import { ownerTimeZone, type CalendarConfigSource } from "../store.js";
 import { MINUTE_MS } from "../time.js";
 import { readScheduleFields } from "../todo-schedule.js";
@@ -23,8 +23,6 @@ export interface SyncContext {
   config: CalendarConfigSource;
   client: GoogleCalendarClient;
   hideTitles: boolean;
-  /** The session turning an event into a Todo, when one is. */
-  sessionId?: string;
   /** Run `write` in a transaction, unless the account was disconnected or swapped while Google was answering. */
   ifStillConnected(write: (db: DatabaseType) => void): void;
   /** The owner's personal board, made on first need: where an event's Todo goes when no board is named. */
@@ -43,9 +41,16 @@ export function todoShape(db: DatabaseType, item: WorkItem): EventShape | null {
   return { title: item.title, start: fixedStart, end, allDay: false };
 }
 
-/** Set a Todo's fixed time, or clear it, as a change that came from Google. */
-export function applyTodoTime(context: SyncContext, todoId: string, span: TimeSpan | null, reason: string): void {
-  const { db, owner, config } = context;
+/** How a change that came from Google is written. */
+export const asGoogle = ({ db, owner, config }: SyncContext) => (expectedVersion: number): ScheduleWriteContext => ({
+  expectedVersion, actor: GOOGLE_ACTOR, person: true, source: "sync", onBehalfOf: owner,
+  zone: () => ownerTimeZone(db, owner, config), mayChooseOwner: () => false, self: undefined,
+});
+
+/** Set a Todo's fixed time, or clear it: as a change that came from Google, unless `as` says who is making it. */
+export function applyTodoTime(
+  context: SyncContext, todoId: string, span: TimeSpan | null, reason: string | undefined, as: (expectedVersion: number) => ScheduleWriteContext = asGoogle(context),
+): void {
   const item = getWorkItem(todoId);
   if (!item) return;
   const patch = {
@@ -53,11 +58,7 @@ export function applyTodoTime(context: SyncContext, todoId: string, span: TimeSp
     fixedDurationMin: span ? (Date.parse(span.end) - Date.parse(span.start)) / MINUTE_MS : null,
     reason,
   };
-  const written = writeSchedule(db, todoId, patch, {
-    expectedVersion: item.version, actor: GOOGLE_ACTOR, person: true, source: "sync",
-    sessionId: context.sessionId, onBehalfOf: owner,
-    zone: () => ownerTimeZone(db, owner, config), mayChooseOwner: () => false, self: undefined,
-  });
+  const written = writeSchedule(context.db, todoId, patch, as(item.version));
   if (!written.ok) logger.warn(`[calendar] could not apply a Google change to ${todoId}: ${written.error}`);
   else if (written.updatedFields.length > 0) notifyTodoChanged(written.item, "metadata-updated");
 }

@@ -9,7 +9,7 @@ import { logger } from "../shared/logger.js";
  */
 
 export type ChangeSource = "web" | "tool" | "api" | "sync" | "placer" | "run";
-export type ChangeEntity = "block" | "busy" | "override" | "todo_schedule" | "schedule" | "series" | "config";
+export type ChangeEntity = "block" | "busy" | "override" | "todo_schedule" | "schedule" | "series" | "config" | "event";
 
 export interface ChangeAuthor {
   /** `user:<id>`, `@operator`, `employee:<slug>`, `session:<id>`, `placer`, `run:<id>` or `google`. */

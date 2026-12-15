@@ -99,7 +99,7 @@ async function busy(call: Call): Promise<string> {
     ? await send(call, "adding busy time", "POST", "/api/calendar/busy", body)
     : await send(call, "changing busy time", "PATCH", `/api/calendar/busy/${segment(fields, "id", "busy")}`, body);
   const row = reply.busy as Fields;
-  return `${fields.id === undefined ? "Added" : "Changed"} busy time ${row.id}: ${row.title}, ${spanText(row)}${row.repeat ? ", repeating" : ""}.`;
+  return `${fields.id === undefined ? "Added" : "Changed"} busy time ${row.id}: ${row.title ?? "Busy"}, ${spanText(row)}${row.repeat ? ", repeating" : ""}.`;
 }
 
 async function timeOff(call: Call): Promise<string> {
@@ -163,16 +163,16 @@ async function workBlock(call: Call): Promise<string> {
 async function linkEvent(call: Call): Promise<string> {
   const { fields } = call;
   const path = `/api/calendar/events/${segment(fields, "calendarId", "link_event")}/${segment(fields, "eventId", "link_event")}`;
-  const { owner, board, unlink, ignore } = fields;
+  const { owner, board, unlink, ignore, reason } = fields;
   if (ignore !== undefined) {
-    const { ignored } = await send(call, "ignoring the event", "PATCH", path, { owner, ignored: ignore });
+    const { ignored } = await send(call, "ignoring the event", "PATCH", path, { owner, reason, ignored: ignore });
     return ignored ? "The event no longer takes up time when work is planned." : "The event takes up time again when work is planned.";
   }
   if (unlink === true) {
-    const { todoId } = await send(call, "unlinking the event", "DELETE", `${path}/todo`, { owner });
+    const { todoId } = await send(call, "unlinking the event", "DELETE", `${path}/todo`, { owner, reason });
     return `The event and ${todoId} no longer follow each other.`;
   }
-  const { todoId } = await send(call, "turning the event into a Todo", "POST", `${path}/todo`, { owner, board });
+  const { todoId } = await send(call, "turning the event into a Todo", "POST", `${path}/todo`, { owner, reason, board });
   return `The event is ${todoId}.`;
 }
 
@@ -205,7 +205,7 @@ const OPS: Readonly<Record<string, (call: Call) => Promise<string>>> = {
 export function buildCalendarTools(): HundredfoldMcpTool[] {
   return [{
     name: "calendar",
-    description: "Read or change a user's calendar. op read takes from/to; other ops take args, described in the calendar skill; errors name the fields an op needs.",
+    description: "Read or change a user's calendar. op read takes from/to; other ops take args (see calendar skill); busy needs no title; errors name missing fields.",
     inputSchema: {
       type: "object",
       properties: {

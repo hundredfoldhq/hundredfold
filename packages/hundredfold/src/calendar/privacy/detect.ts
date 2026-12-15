@@ -1,4 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { memberIdOf } from "../../work-items/member-identity.js";
+import { calendarOfReply, givesWords } from "./calendar-words.js";
 import { markedBoards, sessionsMarked } from "./marks.js";
 import { isPrivateBoard } from "./private-board.js";
 import { boardsOfTodos } from "./todo-boards.js";
@@ -26,17 +28,29 @@ export interface CarriedContent {
   relations?: Iterable<{ other: { id: string } }>;
   /** Subtrees: every row in them. */
   trees?: Iterable<TreeRow>;
-  /** Calendars whose external events are named: a title is private content of its owner's personal board. */
+  /** Calendars whose events are named, or a member's whose words are given: content of the owner's personal board. */
   eventsOf?: Iterable<string>;
   /** Boards whose content it carries without naming a Todo: a repeating Todo's title and notes. */
   boards?: Iterable<string>;
 }
 
-/** The calendar a reply names the external events of; none when it carries their times only. */
-export function eventsNamedIn(body: unknown): string[] {
-  const { owner, external } = (body ?? {}) as { owner?: unknown; external?: unknown };
-  const named = typeof owner === "string" && Array.isArray(external) && external.some((event) => event?.title !== undefined);
-  return named ? [owner] : [];
+type Row = Record<string, unknown> | null | undefined;
+
+const some = (rows: unknown, holds: (row: Row) => boolean): boolean => Array.isArray(rows) && rows.some((row) => holds(row as Row));
+
+/** Whether a reply names external events, as they are or in a listed change, and not their times only. */
+const namesEvents = ({ external, changes }: Record<string, unknown>): boolean =>
+  some(external, (event) => event?.title !== undefined) || some(changes, (change) => change?.entity === "event");
+
+/**
+ * The calendar a reply carries private content of: anyone's whose external events it names, and a member's whose words
+ * it gives, since those may be what a session was told on the member's personal board (plan call C44).
+ */
+export function calendarsNamedIn(db: DatabaseType, body: unknown): string[] {
+  const reply = (body ?? {}) as Record<string, unknown>;
+  const owner = calendarOfReply(reply);
+  if (owner === undefined) return [];
+  return namesEvents(reply) || (memberIdOf(owner) !== undefined && givesWords(db, owner, reply)) ? [owner] : [];
 }
 
 /** The boards of the repeating Todos a reply carries: its `series`, and what a listed change to one was before and after. */

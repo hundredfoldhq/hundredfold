@@ -96,7 +96,10 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     hookConfig = [hook("todo.scheduling_changed")];
     await schedule(id, { estimateMin: 45 });
     await settle();
+    h.db.exec("DELETE FROM calendar_causes");
     await scheduleAs(id, { estimateMin: 50 }, await asHookSession());
+    // What the placer then does for it is that session's too.
+    expect(h.db.prepare("SELECT json_extract(cause, '$.sessionId') FROM calendar_causes WHERE scope = 'repair'").pluck().all()).toEqual([expect.any(String), expect.any(String)]);
     await editAs(id, { dueAt: at(MONDAY, "18:00") }, await asHookSession());
     await settle();
     expect(statuses("board_hook_runs")).toEqual(["ok", "suppressed", "suppressed"]);
@@ -138,7 +141,7 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     const event = "/api/calendar/events/work/e1";
     const behind = () => h.db.prepare("SELECT json_extract(cause, '$.sessionId') FROM calendar_causes WHERE scope = 'repair'").pluck().all();
 
-    hookConfig = [hook(["calendar.synced", "todo.created"])];
+    hookConfig = [hook(["calendar.synced", "todo.created", "todo.scheduling_changed"])];
     await expectStatus(call("PATCH", event, { owner: "@operator", ignored: true }), 200);
     await settle();
     // A body that may be left out is read only when its length says there is one.
@@ -150,10 +153,30 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     const { todoId } = await expectStatus(call("POST", `${event}/todo`, { owner: "@operator", board: "ops" }, headers), 201);
     await settle();
     expect(todoId).toBeTruthy();
-    expect(statuses("board_hook_runs")).toEqual(["suppressed"]);
+    // It being made, and given the event's time.
+    expect(statuses("board_hook_runs")).toEqual(["suppressed", "suppressed"]);
     h.db.exec("DELETE FROM calendar_causes");
     await expectStatus(call("DELETE", `${event}/todo`, { owner: "@operator" }, headers), 200);
     expect(behind()).toEqual([sessionId]);
+
+    // Taking one back is its own doer's, and is neither a sync nor a change to the Todo: no hook hears of it.
+    const firings = [statuses("calendar_hook_runs"), statuses("board_hook_runs")];
+    const undoLast = async (who: Record<string, string>) => {
+      const change = h.db.prepare("SELECT id FROM calendar_changes WHERE entity = 'event' AND reason IS NULL ORDER BY rowid DESC LIMIT 1").pluck().get();
+      h.db.exec("DELETE FROM calendar_causes");
+      await expectStatus(call("POST", `/api/calendar/changes/${change}/undo`, {}, who), 200);
+    };
+    hookConfig = [hook(["calendar.synced", "calendar.block_changed", "calendar.busy_changed", "todo.created", "todo.scheduling_changed"])];
+    await undoLast(headers);
+    expect(behind()).toEqual([sessionId]);
+    await settle();
+    await expectStatus(call("PATCH", event, { owner: "@operator", ignored: true }, headers), 200);
+    await settle();
+    expect(statuses("calendar_hook_runs")).toEqual([...firings[0]!, "suppressed"]);
+    await undoLast({});
+    expect(h.db.prepare("SELECT json_extract(cause, '$.kind') FROM calendar_causes WHERE scope = 'repair'").pluck().all()).toEqual(["operator"]);
+    await settle();
+    expect([statuses("calendar_hook_runs"), statuses("board_hook_runs")]).toEqual([[...firings[0]!, "suppressed"], firings[1]]);
     vi.restoreAllMocks();
   });
 

@@ -12,6 +12,7 @@ import { onlyFields, readDay, readInteger, readReason, readText, type Body } fro
 import { ownerSettings } from "./runs/config.js";
 import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
 import { ownerStanding } from "./series-access.js";
+import { boardsFor, isBoard } from "./series-boards.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
@@ -30,7 +31,6 @@ const SERIES_FIELDS = ["owner", "board", "template", "rule", "fixedTime", "kind"
 const TEMPLATE_FIELDS = [
   "title", "body", "priority", "assignee", "estimateMin", "deadlineKind", "minChunkMin", "noChunks", "scheduleId", "dailyCapMin",
 ];
-const BOARD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 const isObject = (value: unknown): value is Body => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -47,11 +47,8 @@ function readOptional<T>(value: unknown, read: (value: unknown) => T): T | null 
 /** The board a series makes Todos on: one that exists, that this caller may read, and that takes new Todos. */
 function readBoard(db: DatabaseType, r: CalendarRequest, value: unknown): string {
   const board = readText(value, "board", 64);
-  const known = BOARD.test(board)
-    && (db.prepare("SELECT 1 FROM departments WHERE slug = ?").get(board) !== undefined
-      || db.prepare("SELECT 1 FROM board_privacy WHERE department = ?").get(board) !== undefined);
   // A board the caller may not read is answered as one that does not exist.
-  if (!known || !r.deps.visibility().canReadBoard(board)) throw missing("board");
+  if (!isBoard(db, r.deps.getConfig(), board) || !r.deps.visibility().canReadBoard(board)) throw missing("board");
   if (isDepartmentArchived(db, board)) throw new CalendarError(409, "todo_department_archived", `The board "${board}" is archived and takes no new Todos`);
   return board;
 }
@@ -336,7 +333,9 @@ function listOwnSeries(r: CalendarRequest): void {
   const series = listSeries(db, owner)
     .filter((row) => !hidden.has(row.board) && (board === null || row.board === board))
     .map((row) => viewFor(r, db, caller, row, now));
-  json(r.res, { owner, series });
+  // For a person's picker: a session names its board.
+  const boards = caller.kind === "person" ? { boards: boardsFor(db, r.deps.getConfig(), owner, visibility) } : {};
+  json(r.res, { owner, series, ...boards });
 }
 
 /** The occurrence a route names and its series, answered as unknown to a caller who may not read it. */

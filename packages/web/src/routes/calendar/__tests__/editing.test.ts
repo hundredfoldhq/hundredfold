@@ -101,7 +101,12 @@ describe("the busy block form", () => {
 
   it("says what is missing", () => {
     const form = busyForm(undefined, "2026-03-05", "UTC")
-    expect(busyInput(form, undefined, "UTC")).toBe("Give it a title")
     expect(typeof busyInput({ ...form, title: "x", end: form.start }, undefined, "UTC")).toBe("string")
+  })
+
+  it("needs no title: none is sent as none, never as the word shown for it", () => {
+    const form = busyForm(undefined, "2026-03-05", "UTC")
+    expect(busyInput({ ...form, title: "  " }, undefined, "UTC")).toMatchObject({ title: null })
+    expect(busyForm({ ...stored, title: null }, "", "UTC").title).toBe("")
   })
 })

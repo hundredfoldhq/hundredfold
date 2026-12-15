@@ -34,7 +34,8 @@ export interface RepeatWire {
 
 export interface BusyWire {
   id: string
-  title: string
+  /** Null when it was given none, and it reads as "Busy". */
+  title: string | null
   start: string
   end: string
   allDay: boolean
@@ -193,7 +194,7 @@ export interface BlockChangeWire {
 }
 
 export type ChangeSourceWire = "web" | "tool" | "api" | "sync" | "placer" | "run"
-export type ChangeEntityWire = "block" | "busy" | "override" | "todo_schedule" | "schedule" | "series" | "config"
+export type ChangeEntityWire = "block" | "busy" | "override" | "todo_schedule" | "schedule" | "series" | "config" | "event"
 /** What a change was about, as it stood: the keys are its entity's own. */
 export type ChangeImageWire = Record<string, unknown>
 
@@ -371,7 +372,7 @@ export const putSchedule = ({ id, ...schedule }: ScheduleWire) => put(`/api/cale
 export const deleteSchedule = (id: string) => del(`/api/calendar/schedules/${encodeURIComponent(id)}`)
 
 export interface BusyInput {
-  title: string
+  title: string | null
   start: string
   end: string
   allDay: boolean
@@ -423,7 +424,10 @@ export function applyDeadlineFix(todoId: string, fix: FixWire): Promise<FixesWir
   return post<FixesWire>(`/api/work-items/${enc(todoId)}/deadline-fixes`, body)
 }
 
-export const getSeries = (owner?: string) => get<{ owner: string; series: SeriesWire[] }>(`/api/calendar/series${query({ owner })}`)
+/** A board a repeating Todo may be made on: one its owner may add Todos to, whether or not it has held one yet. */
+export interface SeriesBoardWire { slug: string; displayName: string | null; personal?: true }
+
+export const getSeries = (owner?: string) => get<{ owner: string; series: SeriesWire[]; boards?: SeriesBoardWire[] }>(`/api/calendar/series${query({ owner })}`)
 export const createSeries = (owner: string | undefined, input: SeriesInput) => post<{ series: SeriesWire }>("/api/calendar/series", owned(owner, input))
 /** A change to a series. One that takes it off a private board is refused until `confirm` is sent with it. */
 export const patchSeries = (id: string, input: Partial<SeriesInput>, confirm = false) =>

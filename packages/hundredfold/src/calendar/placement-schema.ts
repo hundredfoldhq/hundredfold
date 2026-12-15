@@ -23,7 +23,7 @@ export const CALENDAR_BUSY_BLOCKS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS calendar_busy_blocks (
   id                TEXT PRIMARY KEY,
   owner             TEXT NOT NULL,
-  title             TEXT NOT NULL,
+  title             TEXT,
   "start"           TEXT NOT NULL,
   "end"             TEXT NOT NULL,
   all_day           INTEGER NOT NULL DEFAULT 0 CHECK (all_day IN (0, 1)),
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS calendar_changes (
   at        TEXT NOT NULL,
   actor     TEXT NOT NULL,
   source    TEXT NOT NULL CHECK (source IN ('web', 'tool', 'api', 'sync', 'placer', 'run')),
-  entity    TEXT NOT NULL CHECK (entity IN ('block', 'busy', 'override', 'todo_schedule', 'schedule', 'series', 'config')),
+  entity    TEXT NOT NULL CHECK (entity IN ('block', 'busy', 'override', 'todo_schedule', 'schedule', 'series', 'config', 'event')),
   entity_id TEXT NOT NULL,
   before    TEXT CHECK (before IS NULL OR json_valid(before)),
   after     TEXT CHECK (after IS NULL OR json_valid(after)),

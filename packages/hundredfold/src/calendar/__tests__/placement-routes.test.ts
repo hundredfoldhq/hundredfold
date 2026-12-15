@@ -144,7 +144,7 @@ describe("busy time", () => {
   it("refuses what it cannot keep", async () => {
     const ok = { title: "x", start: at(MONDAY, "09:00"), end: at(MONDAY, "10:00") };
     for (const body of [
-      { ...ok, title: " " }, { ...ok, end: at(MONDAY, "09:00") }, { ...ok, start: "2027-01-04" }, { ...ok, colour: "red" },
+      { ...ok, title: "x".repeat(201) }, { ...ok, end: at(MONDAY, "09:00") }, { ...ok, start: "2027-01-04" }, { ...ok, colour: "red" },
       { ...ok, repeat: { freq: "yearly" } }, { ...ok, repeat: { freq: "daily", days: ["mon"] } }, { ...ok, bufferBeforeMin: -1 },
       { ...ok, end: at("2027-03-04", "10:00"), repeat: { freq: "weekly" } }, { title: "no times" },
     ]) {

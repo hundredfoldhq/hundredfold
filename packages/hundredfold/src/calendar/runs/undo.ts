@@ -5,7 +5,7 @@ import { commitChangeSet, type ChangeAuthor, type ChangeSet } from "../changes.j
 import { deleteBlock, insertBlock, listBlocks, readBlock, updateBlock, type WorkBlock } from "../placement-store.js";
 import type { BlockSource } from "../placer/types.js";
 import { readScheduleFields, writeScheduleFields, type EstimateKind } from "../todo-schedule.js";
-import type { AppliedChange, CalendarRun, EstimateImage } from "./store.js";
+import { withItsRun, type AppliedChange, type CalendarRun, type EstimateImage } from "./store.js";
 import type { BlockImage } from "./submit.js";
 
 /**
@@ -24,6 +24,7 @@ interface Undo {
   preview?: boolean;
 }
 
+const UNDONE = "Run undone";
 const CHANGED = "It changed since the run";
 const TAKEN = "Something that stays put is there now";
 
@@ -44,19 +45,19 @@ function clear({ db, set }: Undo, image: BlockImage, keep: ReadonlySet<string>):
 function unplace({ db, set }: Undo, change: AppliedChange): string | null {
   const block = readBlock(db, change.blockId!);
   if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
-  deleteBlock(db, set, block, "Run undone");
+  deleteBlock(db, set, block, UNDONE);
   return null;
 }
 
 function putBack(undo: Undo, change: AppliedChange, keep: ReadonlySet<string>): string | null {
-  const before = change.before as BlockImage;
+  const before = withItsRun(undo.db, change.before as BlockImage, UNDONE);
   const open = getWorkItem(change.todoId)?.status;
   if (!open || open === "done" || open === "cancelled") return "The Todo is closed";
   if (change.op === "move") {
     const block = readBlock(undo.db, change.blockId!);
     if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
     if (!clear(undo, before, keep)) return TAKEN;
-    updateBlock(undo.db, undo.set, block, { ...block, ...before, source: before.source as BlockSource, reason: before.reason }, "Run undone");
+    updateBlock(undo.db, undo.set, block, { ...block, ...before, source: before.source as BlockSource }, UNDONE);
     return null;
   }
   if (!clear(undo, before, keep)) return TAKEN;
@@ -73,10 +74,10 @@ function restoreEstimate({ db, set, preview }: Undo, change: AppliedChange): str
   if (current.estimateMin !== after.estimateMin || current.estimateKind !== after.estimateKind) return CHANGED;
   if (preview) return null;
   writeScheduleFields(db, change.todoId, { ...current, estimateMin: before.estimateMin, estimateKind: before.estimateKind as EstimateKind | null }, set.at);
-  set.record("todo_schedule", change.todoId, after, before, "Run undone");
+  set.record("todo_schedule", change.todoId, after, before, UNDONE);
   appendWorkItemEvent({
     workItemId: change.todoId, kind: "metadata_edited", actor: set.actor,
-    detail: { updatedFields: ["estimateMin", "estimateKind"], ...actorSession(set.sessionId), reason: "Run undone" }, versionEffect: "state",
+    detail: { updatedFields: ["estimateMin", "estimateKind"], ...actorSession(set.sessionId), reason: UNDONE }, versionEffect: "state",
   });
   return null;
 }
@@ -91,7 +92,7 @@ function clearAftermath({ db, set }: Undo, run: CalendarRun): void {
         AND rowid > (SELECT MAX(rowid) FROM calendar_changes WHERE owner = ? AND actor = ?)`,
   ).pluck().all(run.owner, run.owner, `run:${run.id}`) as string[]);
   for (const block of listBlocks(db, run.owner)) {
-    if (todos.has(block.todoId) && added.has(block.id) && movable(block) && block.start > set.at) deleteBlock(db, set, block, "Run undone");
+    if (todos.has(block.todoId) && added.has(block.id) && movable(block) && block.start > set.at) deleteBlock(db, set, block, UNDONE);
   }
 }
 

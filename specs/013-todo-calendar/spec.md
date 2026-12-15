@@ -758,7 +758,8 @@ non-member.
   other than the calendar's owner MUST appear in the owner's "recent changes" list with
   undo, except that changes to a repeating Todo and skips of its Todos are listed without
   undo and say how to put them right by hand. After a skip that is to open the skipped
-  Todo again, which the calendar's owner MUST be able to do (plan call C40).
+  Todo again, which the calendar's owner MUST be able to do (plan call C40). A Todo made
+  from an external event is also listed without undo (plan call C46).
 - **FR-073**: A Todo on a private board MUST be readable only by the board's members: users
   with a role on it, employees that belong to or are granted on it, and the scheduler acting
   for a member, and sessions acting for a member (a session's requester is a member). Everyone

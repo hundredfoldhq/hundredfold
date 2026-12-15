@@ -277,12 +277,13 @@ describe("member request source", () => {
   it("builds departments and org from the member's own boards and people", async () => {
     request.mockImplementation(async (path: string) =>
       path === "/api/member/boards" ? ok({ boards: [{ department: "platform", role: "viewer", prefix: "PLT", displayName: "Platform" }] })
-        : path === "/api/member/people" ? ok({ people: [], employees: [{ name: "ada", displayName: "Ada", emoji: "🧪" }] })
+        : path === "/api/member/people" ? ok({ people: [], employees: [{ name: "ada", displayName: "Ada", emoji: "🧪", department: "platform" }, { name: "todo-dispatcher", displayName: "Todo Dispatcher", system: true }] })
           : ok({}))
     const departments = (await (await source("/api/departments?includeArchived=true", { method: "GET" })).json()) as { departments: { slug: string; prefix: string }[] }
     expect(departments.departments).toMatchObject([{ slug: "platform", prefix: "PLT" }])
     const org = (await (await source("/api/org", { method: "GET" })).json()) as { employees: { name: string; emoji: string }[]; departments: string[] }
-    expect(org.employees).toMatchObject([{ name: "ada", emoji: "🧪" }])
+    expect(org.employees).toMatchObject([{ name: "ada", emoji: "🧪", department: "platform" }, { name: "todo-dispatcher", system: true, department: "" }])
+    expect(org.employees[0]).not.toHaveProperty("system")
     expect(org.departments).toEqual(["platform"])
   })
 
