@@ -85,12 +85,20 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     await expectOneTodo(await start(todos.own), todos);
   });
 
-  it("hands it to a delegate that reads that Todo alone", async () => {
+  it("cannot hand it to an employee who is not on the board, having received it (FR-078)", async () => {
     const todos = family();
     const dispatcher = (await call("POST", `/api/work-items/${todos.own}/dispatch`, {})).body.sessionId as string;
     const reply = await call("POST", "/api/delegations", { workItemId: todos.own, employee: "route-worker", task: "do it" }, as(dispatcher));
+    expect([reply.status, reply.body.code]).toEqual([403, "private_mark"]);
+  });
+
+  it("hands it to an employee on the board", async () => {
+    grantEmployee(db, "household", "insider");
+    const { own } = family();
+    const dispatcher = (await call("POST", `/api/work-items/${own}/dispatch`, {})).body.sessionId as string;
+    const reply = await call("POST", "/api/delegations", { workItemId: own, employee: "insider", task: "do it" }, as(dispatcher));
     expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
-    await expectOneTodo(reply.body.sessionId, todos);
+    expect(await status(reply.body.sessionId, `/api/work-items/${own}`)).toBe(200);
   });
 
   it("hands it to a session already on the Todo, which reads it too", async () => {
