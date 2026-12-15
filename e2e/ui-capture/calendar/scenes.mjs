@@ -5,8 +5,9 @@ import { dayFrom, workday } from './client.mjs'
 
 const DIALOG = '[role=dialog], [role=alertdialog]'
 const MENU = '[role=menu]'
-/** The shell around the page is not the calendar's: its rail, its tabs, the bars of a phone and the member app's header. */
-const PANE = '[data-scrollable]'
+/** The shell around the page is not the calendar's: its rail, its chats, its tabs, the bars of a phone and the member app's
+ *  header. Named, since the chats beside it scroll too. */
+const PANE = '[data-scrollable][aria-label^=Calendar]'
 /** Settings draws its phone rows at this height, everywhere and not only here. */
 const SETTINGS_TOUCH = 40
 
@@ -21,7 +22,7 @@ const inDialog = (page) => page.getByRole('dialog').last()
 
 /** Scrolls what holds the calendar's lists so that the named one is at the top. */
 const toList = async (page, name) => {
-  const list = page.getByRole('region', { name }).or(page.locator('section', { has: page.getByRole('heading', { name }) })).first()
+  const list = page.getByRole('region', { name, exact: true }).first()
   await list.evaluate((el) => el.scrollIntoView({ block: 'start' }))
 }
 const pickView = (page, name) => page.getByRole('radiogroup', { name: 'Calendar view' }).getByText(name, { exact: true }).click()

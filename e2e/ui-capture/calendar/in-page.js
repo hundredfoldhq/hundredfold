@@ -143,13 +143,13 @@ function answersFor(hit, el) {
   return el.contains(hit) || hit.closest('label')?.control === el || hit === el.parentElement?.closest('label')
 }
 
-/** The tab bar and the Todo page's comment box lie over the end of what scrolls under them. */
-const OVER_THE_END = 'nav, [data-testid=task-composer-mobile]'
+/** A phone's title bar, its tab bar and the Todo page's comment box lie over the ends of what scrolls under them. */
+const OVER_THE_ENDS = 'nav, [data-chat-mobile-header], [data-testid=task-composer-mobile]'
 
 function checkCovered(el, found) {
   const { left, top, right, bottom } = visibleRect(el)
   const middle = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
-  if (!middle || middle.closest(OVER_THE_END) || middle.contains(el) || answersFor(middle, el)) return
+  if (!middle || middle.closest(OVER_THE_ENDS) || middle.contains(el) || answersFor(middle, el)) return
   found.covered.push(`${nameOf(el)} is under ${nameOf(middle)}`)
 }
 
@@ -185,7 +185,8 @@ const CONTROLS = 'button,a[href],input,select,textarea,[role=button],[role=switc
  */
 // oxlint-disable-next-line no-unused-vars -- rules.mjs calls it, in the page
 function inspect({ root, touch, ellipsis, allowTargets }) {
-  const scope = document.querySelector(root) ?? document.body
+  const scope = document.querySelector(root)
+  if (!scope) throw new Error(`nothing on the page matches ${root}`)
   const found = { contrast: [], clipped: [], ellipsis: [], overflow: [], covered: [], targets: [], unchecked: [] }
   for (const el of textElements(scope)) checkContrast(el, found)
   for (const el of [...scope.querySelectorAll('*')].filter(isSeen)) {
