@@ -14,6 +14,8 @@ type Namer = (kind: "model", value: string) => string
 
 /** How far a row is set in from the card's edge, in px, per level of the tree: engine, login, model. */
 const INDENT = 16
+/** How far the deepest row, a model of a grouped login, is set in. */
+const DEEPEST = 2 * INDENT + 2
 
 const shownTotal = (spend: UsageSpend, shown: Series[]) => shown.reduce((sum, item) => sum + spend.tokens[item.key as TokenKind], 0)
 const rowOf = (key: string, label: string, spend: UsageSpend): RankedRow => ({ key, label, values: kindValues(spend.tokens) })
@@ -60,6 +62,7 @@ function AccountsTable({ data, blocks }: { data: UsageAnalytics; blocks: EngineB
 interface Layout {
   shown: Series[]
   biggest: number
+  /** What the largest row's bar is wide, in px. One figure for every level, so that bars at different indents compare. */
   width: number
 }
 
@@ -104,7 +107,7 @@ function ModelRows({ id, open, name, login, depth, layout, nameOf }: { id: strin
                   <Figures row={modelRow} shown={layout.shown} />
                 </div>
                 <span className="sr-only">{kindsTextOf(modelRow, layout.shown)}</span>
-                <RowBar row={modelRow} series={layout.shown} biggest={layout.biggest} width={layout.width - (depth + 1) * INDENT - 2} />
+                <RowBar row={modelRow} series={layout.shown} biggest={layout.biggest} width={layout.width} />
               </li>
             )
           })
@@ -131,7 +134,7 @@ function LoginRow({ login, index, depth, layout, nameOf, withEngine }: { login: 
         aria-describedby={`${panel}-kinds`}
         aria-label={`${withEngine ? `${engineDisplayName(login.engine)}: ` : ""}${host ? `${name} on ${host}` : name}, ${formatExact(totalOf(row, layout.shown))} tokens`}
         onClick={() => setOpen((current) => !current)}
-        className="focus-outline -mx-1 block min-h-11 w-full rounded-[var(--radius-sm)] px-1 py-1 text-left outline-none hover:bg-[var(--fill-tertiary)]"
+        className="focus-outline -mx-1 block min-h-11 w-[calc(100%+0.5rem)] rounded-[var(--radius-sm)] px-1 py-1 text-left outline-none hover:bg-[var(--fill-tertiary)]"
       >
         <span className="flex items-baseline justify-between gap-3 text-[length:var(--text-footnote)]">
           <span className="flex min-w-0 items-baseline gap-1">
@@ -144,7 +147,7 @@ function LoginRow({ login, index, depth, layout, nameOf, withEngine }: { login: 
           </span>
           <Figures row={row} shown={layout.shown} />
         </span>
-        <RowBar row={row} series={layout.shown} biggest={layout.biggest} width={layout.width - depth * INDENT - 18} />
+        <RowBar row={row} series={layout.shown} biggest={layout.biggest} width={layout.width} />
       </button>
       <ModelRows id={panel} open={open} name={name} login={login} depth={depth} layout={layout} nameOf={nameOf} />
     </li>
@@ -193,7 +196,7 @@ function AccountsBody({ data, blocks, shown, nameOf }: { data: UsageAnalytics; b
     <>
       <NotRecordedNote data={data} />
       <div ref={list} data-testid="accounts-tree" className="min-w-0">
-        <Tree data={data} blocks={blocks} layout={{ shown, biggest, width }} nameOf={nameOf} />
+        <Tree data={data} blocks={blocks} layout={{ shown, biggest, width: Math.max(0, width - DEEPEST) }} nameOf={nameOf} />
       </div>
     </>
   )

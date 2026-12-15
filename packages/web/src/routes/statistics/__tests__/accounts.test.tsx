@@ -359,6 +359,31 @@ describe("the Accounts chart", () => {
     expect(screen.getByTestId("chart-accounts").querySelector("[data-row^='model:claude|claude:work']")).toBeNull()
   })
 
+  it("draws every level's bars to one scale, so a login that is half of its engine is half as long", async () => {
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private notify: (entries: Array<{ contentRect: { width: number } }>) => void) {}
+      observe() { this.notify([{ contentRect: { width: 330 } }]) }
+      disconnect() {}
+    })
+    try {
+      renderAt("")
+      await ready()
+      fireEvent.click(card().getByRole("button", { name: /^Work/ }))
+      const barOf = (row: string) => {
+        const parts = [...screen.getByTestId("chart-accounts").querySelector(`[data-row='${row}']`)!.querySelectorAll<HTMLElement>("[data-series]")]
+        return parts.slice(0, 4).reduce((sum, part) => sum + Number.parseFloat(part.style.width), 0)
+      }
+      const data = (await getMock.mock.results[0]!.value) as UsageAnalytics
+      const perToken = barOf("engine:claude") / data.byEngine.find(({ key }) => key === "claude")!.tokens.total
+      const work = data.byAccount.find(({ key }) => key === "claude:work")!
+      const opus = work.byModel[0]!
+      expect(Math.abs(barOf("login:claude|claude:work") - work.tokens.total * perToken)).toBeLessThan(4)
+      expect(Math.abs(barOf(`model:claude|claude:work|${opus.key}`) - opus.tokens.total * perToken)).toBeLessThan(4)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("has every figure per login in its table", async () => {
     renderAt("")
     await ready()

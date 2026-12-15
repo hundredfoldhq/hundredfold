@@ -2,7 +2,7 @@
 //
 //   node usage-real.mjs <sandbox-home> <base-url> <out-dir>
 //
-// It writes sessions, messages and ledger rows of every engine, model, employee, department and source into the
+// It writes sessions, messages and ledger rows of every engine, login, model, employee, department and source into the
 // sandbox's database, then sets each filter to each of its values, and each range and bucket, through the screen's own
 // controls. After each, every tile and every chart's table must say what the endpoint answers for the request the
 // screen sent. It also checks that a newer filter drops the request before it, that Clear all resets the screen, and
@@ -32,11 +32,11 @@ const check = (name, ok, detail = '') => {
 // -- what the sandbox has recorded ------------------------------------------------------------------------------------
 
 const RAN = [
-  { engine: 'claude', model: 'claude-opus-5-5', employee: 'eng-web', source: 'cron', ledger: 'cron' },
-  { engine: 'codex', model: 'gpt-codex-latest', employee: 'design-visual', source: 'slack', ledger: 'connector' },
-  { engine: 'claude', model: 'claude-sonnet-5-5', employee: 'research-analyst', source: 'web', todo: true, ledger: 'todo' },
-  { engine: 'claude', model: null, employee: null, source: 'delegation', ledger: 'agent' },
-  { engine: 'codex', model: 'gpt-codex-latest', employee: 'eng-qa', source: 'web', ledger: 'web' },
+  { engine: 'claude', model: 'claude-opus-5-5', employee: 'eng-web', source: 'cron', ledger: 'cron', account: 'claude' },
+  { engine: 'codex', model: 'gpt-codex-latest', employee: 'design-visual', source: 'slack', ledger: 'connector', account: 'codex' },
+  { engine: 'claude', model: 'claude-sonnet-5-5', employee: 'research-analyst', source: 'web', todo: true, ledger: 'todo', account: 'claude@ann@build-host' },
+  { engine: 'claude', model: null, employee: null, source: 'delegation', ledger: 'agent', account: 'claude@bob@build-host' },
+  { engine: 'codex', model: 'gpt-codex-latest', employee: 'eng-qa', source: 'web', ledger: 'web', account: 'codex@ann@build-host' },
 ]
 
 function record() {
@@ -45,8 +45,8 @@ function record() {
   const db = new (require('better-sqlite3'))(path.join(sandboxHome, file))
   const session = db.prepare('INSERT INTO sessions (id, engine, model, source, source_ref, employee, work_item_id, status, created_at, last_activity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
   const message = db.prepare('INSERT INTO messages (id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)')
-  const turn = db.prepare(`INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  const turn = db.prepare(`INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, account)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
   const now = Date.now() - 60_000
   for (let i = 0; i < 160; i += 1) {
     const ran = RAN[i % RAN.length]
@@ -55,10 +55,10 @@ function record() {
     const when = new Date(at).toISOString()
     session.run(id, ran.engine, ran.model, ran.source, `usage:${i}`, ran.employee, ran.todo ? 'fixture-item' : null, 'idle', when, when)
     for (let m = 0; m <= i % 4; m += 1) message.run(crypto.randomUUID(), id, m % 2 ? 'assistant' : 'user', 'A line of text', at + m)
-    // Some turns report no tokens, and some rows are tokens that belong to a turn already counted.
+    // Some turns report no tokens, some do not say which login they ran on, and some rows are tokens that belong to a turn already counted.
     const silent = i % 13 === 5
     const tokens = silent ? [null, null, null, null] : [400 + i * 3, 900 + i * 7, 60_000 + i * 900, 2_000 + i * 11]
-    turn.run(`usage-${i}`, id, ran.engine, ran.model, ran.employee, ran.ledger, at, i % 17 === 3 ? 0 : 1, 60_000 + i * 2_500, ...tokens, silent ? null : 0.11 + i / 100)
+    turn.run(`usage-${i}`, id, ran.engine, ran.model, ran.employee, ran.ledger, at, i % 17 === 3 ? 0 : 1, 60_000 + i * 2_500, ...tokens, silent ? null : 0.11 + i / 100, i % 19 === 7 ? null : ran.account)
   }
   db.close()
 }
@@ -66,16 +66,22 @@ function record() {
 // -- what the screen says, beside what the endpoint says --------------------------------------------------------------
 
 /** Every figure the screen should show for an answer, in the words it shows them in. */
-function expectedOf({ totals, buckets, byEngine, byModel }) {
+function expectedOf({ totals, buckets, byEngine, byModel, byAccount }) {
   const group = ({ tokens, cost, turns }) => [...KINDS.map((kind) => formatExact(tokens[kind])), formatExact(tokens.total), formatCost(cost), formatExact(turns)]
   const has = (pick) => buckets.some((entry) => pick(entry) > 0)
   const table = (filled, rows) => (filled ? rows : 'empty')
+  // Each engine's logins, under a row for all of them when there are several.
+  const accounts = byEngine.flatMap((engine) => {
+    const logins = byAccount.filter((login) => login.engine === engine.key)
+    return [...(logins.length > 1 ? [group(engine)] : []), ...logins.map(group)]
+  })
   return {
     tiles: [totals.tokens.total, ...KINDS.map((kind) => totals.tokens[kind])].map(formatCount)
       .concat(formatCost(totals.cost), formatCount(totals.sessions), formatDuration(totals.activeMs), formatCount(totals.messages.toAgents), formatCount(totals.messages.fromAgents)),
     'chart-tokens': table(has((entry) => entry.tokens.total), buckets.map(({ tokens }) => [...KINDS.map((kind) => formatExact(tokens[kind])), formatExact(tokens.total)])),
     'chart-engines': table(byEngine.some(({ tokens }) => tokens.total > 0), byEngine.map(group)),
     'chart-models': table(byModel.some(({ tokens }) => tokens.total > 0), byModel.map(group)),
+    'chart-accounts': table(byAccount.some(({ tokens }) => tokens.total > 0), accounts),
     'chart-sessions': table(has((entry) => entry.sessions), buckets.map((entry) => [formatExact(entry.sessions)])),
     'chart-active': table(has((entry) => entry.activeMs), buckets.map((entry) => [formatDuration(entry.activeMs)])),
     'chart-messages': table(has((entry) => entry.messages.toAgents + entry.messages.fromAgents), buckets.map(({ messages }) => [formatExact(messages.toAgents), formatExact(messages.fromAgents)])),
@@ -88,7 +94,7 @@ const shownOn = (page) => page.evaluate(() => {
   const total = text('tile-tokens')
   const value = (tile) => tile.querySelector('dd')?.firstChild?.textContent ?? ''
   const out = { tiles: [value(total), ...[...total.querySelectorAll('span[title]')].map((row) => row.lastElementChild.textContent), ...['tile-cost', 'tile-sessions', 'tile-active', 'tile-to-agents', 'tile-from-agents'].map((id) => value(text(id)))] }
-  for (const id of ['chart-tokens', 'chart-engines', 'chart-models', 'chart-sessions', 'chart-active', 'chart-messages']) {
+  for (const id of ['chart-tokens', 'chart-engines', 'chart-models', 'chart-accounts', 'chart-sessions', 'chart-active', 'chart-messages']) {
     const card = /** @type {HTMLElement} */ (text(id))
     out[id] = card.dataset.status === 'ready' ? [...card.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent)) : card.dataset.status
   }
@@ -134,8 +140,8 @@ async function compare(page, sent, name) {
   return shown
 }
 
-const FILTERS = { engine: 'Engine', model: 'Model', employee: 'Employee', department: 'Department', source: 'Source' }
-const PARTS = ['tiles', 'chart-tokens', 'chart-engines', 'chart-models', 'chart-sessions', 'chart-active', 'chart-messages']
+const FILTERS = { engine: 'Engine', account: 'Account', model: 'Model', employee: 'Employee', department: 'Department', source: 'Source' }
+const PARTS = ['tiles', 'chart-tokens', 'chart-engines', 'chart-models', 'chart-accounts', 'chart-sessions', 'chart-active', 'chart-messages']
 
 /** Sets one filter to each of its values in turn, alone. */
 async function eachValue(page, sent, filter, values, base) {
@@ -171,6 +177,37 @@ async function rangesAndBuckets(page, sent) {
   }
 }
 
+/** Split by login, each bar's parts are that login's tokens in the bucket, and the bars' totals do not move. */
+async function splitting(page, sent) {
+  await page.goto(`${baseUrl}/statistics?split=account`, { waitUntil: 'networkidle' })
+  await settled(page)
+  await openTables(page)
+  const { buckets, byAccount } = await ask(sent.at(-1))
+  const drawn = byAccount.filter(({ tokens }) => tokens.total > 0)
+  const expected = buckets.map(({ tokens }, at) => [...drawn.map(({ perBucket }) => formatExact(perBucket[at].total)), formatExact(tokens.total)])
+  const shown = (await shownOn(page))['chart-tokens']
+  check('split by account: every bar is its logins, and its total is the same', drawn.length > 5 && JSON.stringify(shown) === JSON.stringify(expected), `${JSON.stringify(shown).slice(0, 200)} not ${JSON.stringify(expected).slice(0, 200)}`)
+  const names = await page.locator('[data-testid="chart-accounts"] tbody th').allTextContents()
+  await comparing(page)
+  check('every login has a name of its own', names.length > 0 && new Set(names).size === names.length, names.join(' | '))
+}
+
+/** Bars at every level of the accounts tree are drawn to one scale, inside the card, and every total ends at one edge. */
+async function comparing(page) {
+  const rows = page.locator('[data-testid="accounts-tree"] button[aria-expanded="false"]')
+  while (await rows.count() > 0) await rows.first().click()
+  const drawn = await page.locator('[data-testid="accounts-tree"]').evaluate((tree) => [...tree.querySelectorAll('[data-row]')].map((row) => {
+    const bar = row.querySelector('[data-series]').parentElement
+    const total = [...row.querySelectorAll('span')].find((span) => /^[\d,]+$/.test(span.textContent) && !span.children.length)
+    const parts = [...bar.children].map((part) => part.getBoundingClientRect())
+    return { row: row.dataset.row, drawn: parts.at(-1).right - parts[0].left, tokens: Number(total.textContent.replaceAll(',', '')), right: total.getBoundingClientRect().right, inside: parts.at(-1).right <= tree.getBoundingClientRect().right + 0.5 }
+  }))
+  const [first] = drawn
+  // A kind with any tokens is at least 1px, so a small bar can be a pixel a kind too long.
+  const off = drawn.filter((row) => Math.abs(row.drawn - row.tokens * (first.drawn / first.tokens)) > KINDS.length || Math.abs(row.right - first.right) > 1 || !row.inside)
+  check('accounts: bars at every level share one scale, and totals one edge', drawn.length > 10 && off.length === 0, JSON.stringify([first, ...off]).slice(0, 600))
+}
+
 /** The gateway takes one request at a time, so a filter change must drop the request it replaces. */
 async function dropping(page) {
   // A fresh page: an answer it already holds is shown again without a request.
@@ -192,7 +229,7 @@ async function dropping(page) {
 }
 
 async function clearing(page, sent, base) {
-  await page.goto(`${baseUrl}/statistics?range=90d&bucket=week&engine=claude&model=__none__&employee=eng-web&employee=__none__&department=engineering&department=__none__&source=agent`, { waitUntil: 'networkidle' })
+  await page.goto(`${baseUrl}/statistics?range=90d&bucket=week&engine=claude&account=claude%40bob%40build-host&model=__none__&employee=eng-web&employee=__none__&department=engineering&department=__none__&source=agent`, { waitUntil: 'networkidle' })
   const filtered = await compare(page, sent, 'every filter at once')
   check('every filter at once is not the whole answer', JSON.stringify(filtered) !== JSON.stringify(base))
   await page.getByTestId('clear-filters').click()
@@ -210,15 +247,16 @@ async function filtering() {
   const { options } = await ask(sent.at(-1))
   for (const filter of Object.keys(FILTERS)) await eachValue(page, sent, filter, options[filter], base)
   await rangesAndBuckets(page, sent)
+  await splitting(page, sent)
   await dropping(page)
   await clearing(page, sent, base)
   await context.close()
 }
 
 async function pictures() {
-  for (const scheme of ['light', 'dark']) for (const [name, viewport] of [['desktop', { width: 1440, height: 2000 }], ['narrow', { width: 390, height: 3600 }]]) {
+  for (const scheme of ['light', 'dark']) for (const [name, viewport] of [['desktop', { width: 1440, height: 2600 }], ['narrow', { width: 390, height: 4600 }]]) {
     const { context, page } = await openScreen(scheme, viewport)
-    await page.goto(`${baseUrl}/statistics?hide=cacheRead`, { waitUntil: 'networkidle' })
+    await page.goto(`${baseUrl}/statistics?hide=cacheRead&split=account`, { waitUntil: 'networkidle' })
     await settled(page)
     await page.screenshot({ path: path.join(outDir, `real-${scheme}-${name}.png`) })
     await context.close()
