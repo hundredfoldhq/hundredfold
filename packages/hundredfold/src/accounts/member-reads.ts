@@ -9,7 +9,7 @@ import { getAttachment } from "../work-items/attachments.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, listComments } from "../work-items/comments.js";
 import { memberIdentity, memberIdOf } from "../work-items/member-identity.js";
 import { WORK_ITEM_STATUS_VALUES, ensureDepartmentRegistered, getWorkItem, getWorkItemTree, queryWorkItems, type WorkItem, type WorkItemPage, type WorkItemTotals } from "../work-items/store.js";
-import { personSlots, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
+import { personSlots, privateBoards, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
 import { creatorAccess, grantedBoard, grantedTodo } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
@@ -22,6 +22,7 @@ import { initialsOf } from "./initials.js";
 /** `GET /api/member/boards`: the boards the member holds, with the Todo-id prefix the web needs to name a Todo. */
 export function listBoards(ctx: MemberRouteContext): void {
   const db = ctx.deps.accounts.getDb();
+  const privacy = privateBoards(db);
   const boards = listGrantsForUser(db, ctx.principal.userId).map((grant) => {
     const record = departmentRecord(grant.department);
     // A board with no Todos yet has no registry row, and the contract gives every board a prefix, so it is registered on
@@ -30,7 +31,12 @@ export function listBoards(ctx: MemberRouteContext): void {
     if (!record.definitionError) ensureDepartmentRegistered(grant.department);
     const prefix = initDb().prepare("SELECT prefix FROM departments WHERE slug = ?").pluck().get(grant.department) as string | undefined;
     const displayName = record.definition?.displayName;
-    return { department: grant.department, role: grant.role, ...(prefix ? { prefix } : {}), ...(displayName ? { displayName } : {}) };
+    // Flags the switcher reads; a board that is not private carries neither.
+    const board = privacy.get(grant.department);
+    return {
+      department: grant.department, role: grant.role, ...(prefix ? { prefix } : {}), ...(displayName ? { displayName } : {}),
+      ...(board ? { private: true } : {}), ...(board?.personalOwner != null ? { personal: true } : {}),
+    };
   });
   json(ctx.res, { boards });
 }

@@ -392,6 +392,7 @@ import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
+import { handlePrivateBoardsApi } from "./private-boards-api.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
 import { workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
@@ -399,7 +400,7 @@ import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
 import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
-import { readerFor, Visibility } from "../calendar/privacy/readable.js";
+import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
@@ -746,9 +747,12 @@ function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRe
 
 /** What the private boards let this request see. */
 function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
-  const db = initDb();
+  return new Visibility(initDb(), () => requestReader(req, context));
+}
+
+function requestReader(req: HttpRequest, context: ApiContext): Reader {
   const account = () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
-  return new Visibility(db, () => readerFor(db, resolveScopedWriteCallerIdentity(req, context), account));
+  return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), account);
 }
 
 function scopedOperatorAuthenticated(
@@ -3666,7 +3670,8 @@ export async function handleApiRequest(
     }
 
     // GET /api/departments, GET and PATCH /api/departments/:slug, POST .../archive and .../unarchive.
-    if (await handleDepartmentsApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleDepartmentsApi(req, res, { method, pathname, url }, context, () => requestReader(req, context))) return;
+    if (await handlePrivateBoardsApi(req, res, { method, pathname, url }, context)) return;
 
     // POST /api/labels — create a label (operator or a manager: an employee
     // with direct reports in the org hierarchy).

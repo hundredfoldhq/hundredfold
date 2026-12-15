@@ -1,3 +1,4 @@
+import { isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
 import { json, notFound } from "../gateway/route-helpers.js";
 import { initialsOf } from "./initials.js";
 import {
@@ -31,6 +32,13 @@ function ownerMayTouch(ctx: AccountRouteContext, actor: BoardShareActor, target:
   return true;
 }
 
+/** A personal board is its person's alone (FR-075): nobody is added to it, removed or re-roled. True once refused. */
+function refusePersonal(ctx: AccountRouteContext, department: string, what: string): boolean {
+  if (!isPersonalBoard(ctx.rt.getDb(), department)) return false;
+  json(ctx.res, personalBoardRefusal(what), 409);
+  return true;
+}
+
 /** `{ members, invites }`: the shape the web reads for the operator's Share dialog and its member mirror alike. */
 export function membersAndInvites(ctx: AccountRouteContext, department: string): void {
   const db = ctx.rt.getDb();
@@ -43,6 +51,7 @@ export function membersAndInvites(ctx: AccountRouteContext, department: string):
 }
 
 export async function inviteToBoard(ctx: AccountRouteContext, department: string, actor: BoardShareActor = { kind: "operator" }): Promise<void> {
+  if (refusePersonal(ctx, department, "shared")) return;
   const body = await readObjectBody(ctx);
   if (!body) return;
   const email = normalizeEmail(body.email);
@@ -75,6 +84,7 @@ export function revokeBoardInvite(ctx: AccountRouteContext, department: string, 
 }
 
 export async function changeRole(ctx: AccountRouteContext, department: string, userId: string, actor: BoardShareActor = { kind: "operator" }): Promise<void> {
+  if (refusePersonal(ctx, department, "shared")) return;
   const body = await readObjectBody(ctx);
   if (!body) return;
   if (!isBoardRole(body.role)) return json(ctx.res, { error: `role must be one of ${BOARD_ROLES.join(", ")}` }, 400);
@@ -100,6 +110,7 @@ const ROUTES: readonly OperatorRoute[] = [
 ];
 
 export function removeMember(ctx: AccountRouteContext, department: string, userId: string, actor: BoardShareActor = { kind: "operator" }): void {
+  if (refusePersonal(ctx, department, "shared")) return;
   const db = ctx.rt.getDb();
   const current = getGrant(db, userId, department);
   const target = current ? getUserById(db, userId) : undefined;

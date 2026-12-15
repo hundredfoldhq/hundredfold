@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import { isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
+import { isMember, privateBoards, type Reader } from "../calendar/privacy/readable.js";
+import { requestAccountId } from "../accounts/request-account.js";
 import { initDb } from "../shared/db.js";
-import { resolveHundredfoldHome } from "../shared/paths.js";
+import { HUNDREDFOLD_HOME, resolveHundredfoldHome } from "../shared/paths.js";
 import { isBuiltinMcpName } from "../mcp/builtin-name.js";
 import { configuredMcpServerNames } from "../mcp/resolver.js";
 import { skillRefusal } from "../shared/skill-inspection.js";
@@ -16,6 +19,7 @@ import { readJsonBody } from "./http-helpers.js";
 import { strandedByScopeChange, strandingMessage } from "./department-scope/stranding.js";
 import { droppedByScopeChange } from "./department-scope/scope-change.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
+import { operatorActor, setBoardPrivacy } from "./private-boards.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
 
@@ -24,7 +28,8 @@ import type { ApiContext } from "./api.js";
  *
  *   GET   /api/departments        the registry rows, each with its definition
  *   GET   /api/departments/:slug  one department in full
- *   PATCH /api/departments/:slug  rewrite that department's `department.yaml` (operator only)
+ *   PATCH /api/departments/:slug  rewrite that department's `department.yaml` (operator only), or, with
+ *                                 `{private, confirm}` alone, set whether its board is private (private-boards.ts)
  *   POST  /api/departments/:slug/archive    archive it: no new Todos, out of the pickers (operator only)
  *   POST  /api/departments/:slug/unarchive  take it back (operator only)
  *
@@ -44,9 +49,15 @@ export interface DepartmentDefinitionFields {
   definitionError: string | null;
 }
 
-export type DepartmentRow = DepartmentSummary & DepartmentDefinitionFields;
+/** A board's privacy, as every listing shows it (FR-075, FR-076). */
+export interface BoardPrivacyFields {
+  private: boolean;
+  personal: boolean;
+}
 
-export type DepartmentDefinitionWire = DepartmentDefinitionFields & {
+export type DepartmentRow = DepartmentSummary & DepartmentDefinitionFields & BoardPrivacyFields;
+
+export type DepartmentDefinitionWire = DepartmentDefinitionFields & BoardPrivacyFields & {
   slug: string;
   prefix: string | null;
   workdirs: string[];
@@ -87,8 +98,23 @@ function membersByDepartment(context: ApiContext): Map<string, string[]> {
   return byDepartment;
 }
 
+/**
+ * The rows as `reader` may see them (FR-073, FR-075): another person's personal board is not listed, and a private
+ * board the reader is not on gives no count of what is on it.
+ */
+function forReader(rows: DepartmentRow[], reader: Reader | undefined): DepartmentRow[] {
+  const db = initDb();
+  const boards = privateBoards(db);
+  if (!reader || boards.size === 0) return rows;
+  return rows.flatMap((row) => {
+    const board = boards.get(row.slug);
+    if (!board || isMember(db, reader, board)) return [row];
+    return board.personalOwner === null ? [{ ...row, todoCount: 0 }] : [];
+  });
+}
+
 /** The `GET /api/departments` rows; the department-scope gate narrows them to one. */
-export function listDepartmentRows(context: ApiContext, { includeArchived = true }: { includeArchived?: boolean } = {}): DepartmentRow[] {
+export function listDepartmentRows(context: ApiContext, { includeArchived = true, reader }: { includeArchived?: boolean; reader?: Reader } = {}): DepartmentRow[] {
   const policy = resolveTodoDepartments();
   // A department that has been given a scope is on the board before its first Todo,
   // like a department a closed policy allows.
@@ -99,10 +125,16 @@ export function listDepartmentRows(context: ApiContext, { includeArchived = true
     if (record.scope !== "open" && !record.definitionError) ensureDepartmentRegistered(slug);
   }
   const members = membersByDepartment(context);
-  return listDepartmentsWithCounts(initDb(), policy?.allowed).filter((row) => includeArchived || !row.archived).map((row) => ({
+  const boards = privateBoards(initDb());
+  return forReader(listDepartmentsWithCounts(initDb(), policy?.allowed).filter((row) => includeArchived || !row.archived).map((row) => ({
     ...row,
     ...fields(departmentRecord(row.slug), members.get(row.slug) ?? []),
-  }));
+    ...privacyFields(boards.get(row.slug)),
+  })), reader);
+}
+
+function privacyFields(board: { personalOwner: string | null } | undefined): BoardPrivacyFields {
+  return { private: board !== undefined, personal: board?.personalOwner != null };
 }
 
 /** A department exists when it has a registry row, a directory under `org/`, a definition file, or an employee whose `department:` names it. */
@@ -148,6 +180,7 @@ function definitionWire(slug: string, context: ApiContext): DepartmentDefinition
     slug,
     ...registryFields(row),
     ...fields(record, membersByDepartment(context).get(slug) ?? []),
+    ...privacyFields(privateBoards(db).get(slug)),
     workdirs: extras.workdirs,
     skills: extras.skills.filter((skill) => !skillProblems.some((problem) => problem.skill === skill)),
     mcp: extras.mcp.filter((server) => !mcpProblems.some((problem) => problem.server === server)),
@@ -186,6 +219,11 @@ async function patchDepartment(req: HttpRequest, res: ServerResponse, slug: stri
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
   if (!parsed.body || typeof parsed.body !== "object" || Array.isArray(parsed.body)) return badRequest(res, "update body must be a JSON object");
+  if ("private" in parsed.body) {
+    const actor = operatorActor(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts));
+    const answer = setBoardPrivacy({ getConfig: () => context.getConfig(), emit: context.emit }, actor, slug, parsed.body as Record<string, unknown>);
+    return answer.status === 200 ? json(res, { department: definitionWire(slug, context) }) : json(res, answer.body, answer.status);
+  }
   try {
     const patch = readDepartmentPatch(parsed.body as Record<string, unknown>);
     const refused = scopeChangeRefusal(slug, patch.scope, context);
@@ -255,6 +293,7 @@ async function readConfirm(req: HttpRequest, res: ServerResponse): Promise<boole
 }
 
 async function archiveDepartment(req: HttpRequest, res: ServerResponse, slug: string, archived: boolean, context: ApiContext): Promise<void> {
+  if (archived && isPersonalBoard(initDb(), slug)) return json(res, personalBoardRefusal("archived"), 409);
   const confirmed = await readConfirm(req, res);
   if (confirmed === null) return;
   const refused = archived ? archiveRefusal(slug, confirmed, context) : null;
@@ -277,10 +316,10 @@ async function handleArchiveRoutes(req: HttpRequest, res: ServerResponse, { meth
 }
 
 /** Handles the department routes; `false` leaves the request to api.ts. */
-export async function handleDepartmentsApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
+export async function handleDepartmentsApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext, reader: () => Reader): Promise<boolean> {
   const { method, pathname } = route;
   if (method === "GET" && pathname === "/api/departments") {
-    json(res, { departments: listDepartmentRows(context, { includeArchived: route.url.searchParams.get("includeArchived") === "true" }) });
+    json(res, { departments: listDepartmentRows(context, { includeArchived: route.url.searchParams.get("includeArchived") === "true", reader: reader() }) });
     return true;
   }
   if (await handleArchiveRoutes(req, res, route, context)) return true;
@@ -290,7 +329,10 @@ export async function handleDepartmentsApi(req: HttpRequest, res: ServerResponse
     notFound(res);
     return true;
   }
-  if (method === "GET") json(res, { department: definitionWire(params.slug, context) });
+  // Another person's personal board is as unknown to a reader as a department that does not exist (FR-075).
+  const board = method === "GET" ? privateBoards(initDb()).get(params.slug) : undefined;
+  if (board && board.personalOwner !== null && !isMember(initDb(), reader(), board)) notFound(res);
+  else if (method === "GET") json(res, { department: definitionWire(params.slug, context) });
   else await patchDepartment(req, res, params.slug, context);
   return true;
 }

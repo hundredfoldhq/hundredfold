@@ -92,7 +92,8 @@ function sessionIsMember(db: DatabaseType, reader: Extract<Reader, { kind: "sess
   return personSlots(db, memberIdOf(requester.person)).some((slot) => slotIsMember(db, slot, board));
 }
 
-function isMember(db: DatabaseType, reader: Reader, board: PrivateBoard): boolean {
+/** Whether the reader is a member of a private board. */
+export function isMember(db: DatabaseType, reader: Reader, board: PrivateBoard): boolean {
   if (reader.kind === "person") return reader.slots.some((slot) => slotIsMember(db, slot, board));
   return reader.kind === "session" && sessionIsMember(db, reader, board);
 }
