@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPrivacy, grantEmployee, makePrivate } from "../../__tests__/private-boards-fixture.js";
 import {
-  at, call, choose, expectOnlyMarkedWrites, expectStatus, freshGoogle, later, MONDAY, readCalendar, settle, startSync, stopSync, timed,
+  at, call, choose, expectOnlyMarkedWrites, expectStatus, freshGoogle, holdFirst, later, MONDAY, readCalendar, settle, startSync, stopSync, timed,
   toolHeaders, WORK, writes, type SyncHarness,
 } from "./sync-harness.js";
 
@@ -91,6 +91,24 @@ describe("an employee's doing with an external event", () => {
     await expectStatus(call("PATCH", "/api/calendar/google", { todoRules: { calendars: [WORK] } }), 200);
     await h.sync();
     expect((await listed())[0]).toMatchObject({ actor: "google", source: "sync", entity: "todo_schedule", after: { fromEvent: true }, undoable: false });
+  });
+});
+
+describe("an employee taken off the board while Google is answering", () => {
+  it("makes no Todo of the event, and leaves nothing behind", async () => {
+    const count = (table: string) => h.db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get();
+    const before = [count("work_items"), count("calendar_changes")];
+    const held = holdFirst((sent) => sent.method === "GET" && sent.url.pathname.endsWith("/events/m1"));
+    const asked = send("POST", `${EVENT}/todo`, {}, agent);
+    await held.reached;
+    h.db.prepare("DELETE FROM board_employee_grants").run();
+    held.release();
+    const reply = await asked;
+    expect([reply.status, reply.body.code]).toEqual([403, "calendar_owner_forbidden"]);
+    expect([count("work_items"), count("calendar_changes")]).toEqual(before);
+    expect((await event()).todoId ?? null).toBeNull();
+    // Asked by someone who may, it is made as if nobody had tried.
+    expect(await scheduleOf(await makeTodo({}))).toMatchObject({ fixedStart: at(MONDAY, "11:00") });
   });
 });
 

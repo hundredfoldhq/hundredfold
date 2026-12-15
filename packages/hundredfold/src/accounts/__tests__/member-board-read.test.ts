@@ -50,6 +50,14 @@ describe("boards and people", () => {
     expect(JSON.stringify(reply.body)).not.toContain("Dee Designer");
     store.updateWorkItem(rootId, { assignee: null });
   });
+
+  it("says which of those employees are the gateway's own, so a member is not offered one for a board", async () => {
+    const id = store.createWorkItem({ title: "Shaped", department: "ops", createdBy: "todo-shaper" }).id;
+    const { employees } = (await h.as(collab, "GET", "/api/member/people")).body;
+    expect(employees.find((one: any) => one.name === "todo-shaper")).toMatchObject({ system: true });
+    expect(employees.filter((one: any) => one.name !== "todo-shaper").some((one: any) => "system" in one)).toBe(false);
+    (await import("../../shared/db.js")).initDb().prepare("DELETE FROM work_items WHERE id = ?").run(id);
+  });
 });
 
 describe("reads are scoped to the member's boards, and an unheld board is a 404, never a 403", () => {

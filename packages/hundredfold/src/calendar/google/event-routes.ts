@@ -31,6 +31,11 @@ interface EventCall {
   cause: HookActor;
 }
 
+function requireReader(r: CalendarRequest, owner: string): void {
+  if (readsExternalEvents(initDb(), r.deps.visibility().reader, owner)) return;
+  throw new CalendarError(403, "calendar_owner_forbidden", "You may not read that calendar's events");
+}
+
 /** `read` is how the body is taken: `ignored` must be sent, a board for a Todo need not be. */
 async function eventCall(r: CalendarRequest, read = readOptionalBody): Promise<EventCall | undefined> {
   const caller = r.deps.caller();
@@ -39,11 +44,8 @@ async function eventCall(r: CalendarRequest, read = readOptionalBody): Promise<E
   if (!body) return undefined;
   const owner = ownerFor(r, caller, body.owner ?? r.route.url.searchParams.get("owner") ?? undefined);
   if (!owner) return undefined;
-  const db = initDb();
-  if (!readsExternalEvents(db, r.deps.visibility().reader, owner)) {
-    throw new CalendarError(403, "calendar_owner_forbidden", "You may not read that calendar's events");
-  }
-  const event = readEvent(db, owner, r.params.calendarId!, r.params.eventId!);
+  requireReader(r, owner);
+  const event = readEvent(initDb(), owner, r.params.calendarId!, r.params.eventId!);
   if (!event) throw new CalendarError(404, "calendar_not_found", "No such event");
   const reason = readReason(body.reason ?? r.route.url.searchParams.get("reason"));
   return { r, owner, event, body, caller, author: authorOf(caller, owner, reason), cause: causeOf(caller, owner) };
@@ -66,6 +68,8 @@ async function eventToTodo(r: CalendarRequest): Promise<void> {
   try {
     const todoId = await sync.exclusive(owner, async () => {
       const detail = await r.deps.google().calendar(owner).eventDetail(event.calendarId, event.eventId);
+      // Asked again now Google has answered: an employee may have been taken off the board meanwhile.
+      requireReader(r, owner);
       return createLinkedTodo({
         db, owner, event, detail, board: (board as string | undefined) ?? null, context: sync.contextFor(owner), by: cause,
         write: { as: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version), reason: author.reason ?? undefined },

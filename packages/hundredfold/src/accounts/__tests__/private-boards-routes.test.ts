@@ -152,6 +152,19 @@ describe("employees on a private board", () => {
     expect((await h.as(member, "GET", `/api/member/boards/${slug}/employees`)).body).toEqual({ employees: ["alice"] });
   });
 
+  it("are never one of the gateway's own, whoever asks, and one already there can be taken off", async () => {
+    const slug = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
+    const mine = (await h.operator("GET", "/api/boards/personal")).body.department as string;
+    for (const reply of [
+      await h.as(member, "PUT", `/api/member/boards/${slug}/employees/todo-dispatcher`),
+      await h.operator("PUT", `/api/boards/${mine}/employees/todo-dispatcher`),
+    ]) expect([reply.status, reply.body.code]).toEqual([409, "system_employee"]);
+    expect((await h.as(member, "GET", `/api/member/boards/${slug}/employees`)).body).toEqual({ employees: [] });
+    const { initDb } = await import("../../shared/db.js");
+    initDb().prepare("INSERT INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, 'todo-dispatcher', 'x', 'x')").run(slug);
+    expect((await h.as(member, "DELETE", `/api/member/boards/${slug}/employees/todo-dispatcher`)).body).toEqual({ employees: [] });
+  });
+
   it("are never an agent's to change, nor is anything else here", async () => {
     const registry = await import("../../sessions/registry.js");
     const id = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:agent", employee: "alice" } as never).id;

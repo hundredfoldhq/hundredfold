@@ -94,6 +94,24 @@ describe("the boards a person is offered for one", () => {
     }
   });
 
+  it("are those in use while the config file cannot be read, and the list still answers", async () => {
+    const config = path.join(home, "config.yaml");
+    const kept = fs.existsSync(config) ? fs.readFileSync(config) : undefined;
+    fs.mkdirSync(path.join(home, "org", "orchard"), { recursive: true });
+    expect(await slugs()).toContain("orchard");
+    fs.writeFileSync(config, "gateway: [not: closed");
+    try {
+      const now = await slugs();
+      expect(now).toEqual(expect.arrayContaining(["home", "platform"]));
+      expect(now).not.toContain("orchard");
+      expect((await call("POST", "/api/calendar/series", body({ board: "orchard" }))).status).toBe(404);
+    } finally {
+      if (kept) fs.writeFileSync(config, kept);
+      else fs.rmSync(config);
+      fs.rmSync(path.join(home, "org", "orchard"), { recursive: true });
+    }
+  });
+
   it("name the owner's personal board as that, and go to no session", async () => {
     makePrivate(db, "home", { personalOwner: "@operator" });
     expect(await offered()).toContainEqual({ slug: "home", displayName: null, personal: true });

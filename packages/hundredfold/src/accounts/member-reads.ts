@@ -184,8 +184,11 @@ export function listMemberPeople(ctx: MemberRouteContext): void {
   json(ctx.res, { people, employees });
 }
 
+/** `system` marks one of the gateway's own, which a member is shown by name and never offered for a board. */
+interface MemberEmployee { name: string; displayName: string; emoji?: string; system?: true }
+
 /** The employees on the member's boards, and on the open trees they created that have left them. */
-function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[]): Array<{ name: string; displayName: string; emoji?: string }> {
+function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[]): MemberEmployee[] {
   if (boards.length === 0) return [];
   const marks = boards.map(() => "?").join(", ");
   const rootMarks = movedRoots.map(() => "?").join(", ");
@@ -196,11 +199,14 @@ function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots:
      UNION SELECT author FROM work_item_comments WHERE author_kind = 'employee' AND work_item_id IN tree`,
   ).pluck().all(...boards, ...movedRoots) as string[];
   const roster = orgRegistry(ctx.deps.getConfig() as Parameters<typeof orgRegistry>[0]);
-  const out: Array<{ name: string; displayName: string; emoji?: string }> = [];
+  const out: MemberEmployee[] = [];
   for (const name of [...new Set(names)].sort()) {
     const employee = roster.get(name);
     if (!employee) continue;
-    out.push({ name: employee.name, displayName: employee.displayName ?? employee.name, ...(employee.emoji ? { emoji: employee.emoji } : {}) });
+    out.push({
+      name: employee.name, displayName: employee.displayName ?? employee.name,
+      ...(employee.emoji ? { emoji: employee.emoji } : {}), ...(employee.system ? { system: true as const } : {}),
+    });
   }
   return out;
 }

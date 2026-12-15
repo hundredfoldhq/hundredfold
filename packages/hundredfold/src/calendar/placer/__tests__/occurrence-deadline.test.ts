@@ -63,7 +63,7 @@ describe("a repeating Todo's deadline as its period's last day", () => {
     }
   })
 
-  it("still warns when a week that ends on a Sunday has only its last working day left", () => {
+  it("still warns of a weekly one from Monday whose work is placed on Friday, though it is due on Sunday (plan call C42)", () => {
     const friday = block("wb", "weekly", at(8, "09:00"), at(8, "10:00"), { pinned: true })
     const stateOf = (periodStart?: string) => place(snapshot({
       blocks: [friday], todos: [todo("weekly", { periodStart, deadline: { due: { date: "2027-01-10" }, kind: "soft" } })],

@@ -6,6 +6,7 @@ import type { DepartmentSummaryWire } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import type { BoardId } from "../board/board-route"
 
+let role: "owner" | "viewer" = "owner"
 let auth: { authState: { accountsEnabled?: boolean }; principal: { kind: string } | null } | null = null
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => auth }))
 vi.mock("@/components/people/share-board-button", () => ({
@@ -17,7 +18,7 @@ vi.mock("@/hooks/use-principal", async (importActual) => {
   return {
     ...actual,
     useMember: () => (auth?.principal?.kind === "member" ? { user: { id: "usr_me", email: "me@example.test", displayName: "Me" }, boards: [{ department: "design", role: "owner" }] } : null),
-    useBoardAbilities: () => (auth?.principal?.kind === "member" ? actual.abilitiesFor("owner") : null),
+    useBoardAbilities: () => (auth?.principal?.kind === "member" ? actual.abilitiesFor(role) : null),
   }
 })
 
@@ -138,6 +139,16 @@ describe("a private board on the header", () => {
       expect(shows(kind, {})).toBe("people")
     }
     expect(shows("operator", { private: true })).toBeUndefined()
+  })
+
+  it("drops the employees with the role, before the board list says the board is no longer theirs", () => {
+    role = "viewer"
+    try {
+      open("member", { private: true, owned: true })
+      expect(screen.queryByTestId("board-share")).toBeNull()
+    } finally {
+      role = "owner"
+    }
   })
 
   it("shows the operator its employees where there are no accounts to invite", () => {

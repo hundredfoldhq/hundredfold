@@ -593,7 +593,7 @@ Settled while building the web against this contract; the gateway answers exactl
 - `GET /api/member/boards/:department/moved` → the board list wrapper `{ workItems, total, nextOffset: null, totals, limit, offset }`
   with compact rows, each carrying `movedToAnotherBoard: true` and `memberCanComment`; `404` for a board the member does not hold.
 - `GET /api/member/people` → `{ people: [{ id, displayName, initials }], employees: [{ name,
-  displayName, emoji }] }`; `?board=<department>` narrows `people` to that board's (`404` for a board the member does not hold).
+  displayName, emoji, system }] }` (`system: true` only on the gateway's own employees); `?board=<department>` narrows `people` to that board's (`404` for a board the member does not hold).
 - Invite and reset-link POSTs → `{ link, expiresAt }` (`link` is `null` when the gateway cannot
   determine the request's origin; the UI then says so instead of offering a copy box); an invite
   to an existing active account → `{ granted: true }`.

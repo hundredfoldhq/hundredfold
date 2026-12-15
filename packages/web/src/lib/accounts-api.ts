@@ -141,6 +141,8 @@ export interface MemberEmployeeRefWire {
   name: string
   displayName: string
   emoji?: string
+  /** One of the gateway's own employees, never offered for a board. */
+  system?: boolean
 }
 export interface MemberPeopleWire {
   people: PersonRefWire[]

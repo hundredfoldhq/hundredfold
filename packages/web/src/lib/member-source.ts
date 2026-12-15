@@ -105,12 +105,13 @@ async function departmentsStub(): Promise<Response> {
 async function orgStub(): Promise<Response> {
   const [boards, peopleRes] = await Promise.all([memberBoards(), gatewayTransport().request("/api/member/people", { method: "GET" })])
   const employees = peopleRes.ok
-    ? ((await peopleRes.json()) as { employees?: { name: string; displayName?: string; emoji?: string }[] }).employees ?? []
+    ? ((await peopleRes.json()) as { employees?: { name: string; displayName?: string; emoji?: string; system?: boolean }[] }).employees ?? []
     : []
   return json({
     departments: boards.map((board) => board.department),
     employees: employees.map((e) => ({
       name: e.name, displayName: e.displayName ?? e.name, emoji: e.emoji, department: "", rank: "employee", engine: "", model: "", persona: "",
+      ...(e.system ? { system: true } : {}),
     })),
     hierarchy: { root: null, sorted: employees.map((e) => e.name), warnings: [] },
   })
