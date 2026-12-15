@@ -160,12 +160,18 @@ interface ChangeRow extends Omit<CalendarChange, "entityId" | "before" | "after"
   after: string | null;
 }
 
+/** A change as the calendar keeps it, from a row that names its columns as `CalendarChange` does. */
+export function parseChange(row: unknown): CalendarChange {
+  const stored = row as ChangeRow;
+  const parse = (text: string | null) => (text === null ? null : (JSON.parse(text) as Record<string, unknown>));
+  return { ...stored, before: parse(stored.before), after: parse(stored.after) };
+}
+
 /** A calendar's block changes after `since`, oldest first. */
 export function blockChangesSince(db: DatabaseType, owner: string, since: string | null): CalendarChange[] {
   const rows = db.prepare(
     `SELECT id, owner, at, actor, source, entity, entity_id AS entityId, before, after, reason FROM calendar_changes
       WHERE owner = ? AND entity = 'block' AND at > ? ORDER BY at, rowid`,
-  ).all(owner, since ?? "") as ChangeRow[];
-  const parse = (text: string | null) => (text === null ? null : (JSON.parse(text) as Record<string, unknown>));
-  return rows.map((row) => ({ ...row, before: parse(row.before), after: parse(row.after) }));
+  ).all(owner, since ?? "");
+  return rows.map(parseChange);
 }

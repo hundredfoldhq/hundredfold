@@ -8,7 +8,8 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { BLOCK_ROUTES } from "./block-routes.js";
 import { BUSY_ROUTES } from "./busy-routes.js";
-import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import type { CalendarCaller } from "./caller.js";
+import { CHANGE_ROUTES } from "./change-routes.js";
 import { EVENT_ROUTES } from "./google/event-routes.js";
 import { configPathOf } from "./config-path.js";
 import type { GoogleAuth } from "./google/oauth.js";
@@ -21,11 +22,12 @@ import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
-import { CalendarError, causeOf, ownerFor, readCalendarBody, sessionOf, type CalendarRequest, type CalendarRoute } from "./request.js";
+import { CalendarError, causeOf, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
 import { seedConfigFile } from "./runs/config.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
 import type { CalendarRuns } from "./runs/service.js";
+import { scheduleWriteFor } from "./schedule-access.js";
 import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
 import {
   ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
@@ -193,16 +195,7 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   const parsed = parseSchedulePatch(body);
   if (!parsed.ok) return answerRefusal(r.res, parsed);
   const db = initDb();
-  const written = writeSchedule(db, item.id, parsed.patch, {
-    expectedVersion: precondition.expectedVersion,
-    actor: caller.actor,
-    sessionId: sessionOf(caller),
-    person: caller.kind === "person",
-    zone: (owner) => entryTimeZone(db, r.deps.getConfig(), caller, owner),
-    // The operator can put a Todo on anyone's calendar, as they can already name its person.
-    mayChooseOwner: (owner) => (caller.kind === "person" && caller.operator) || resolveCalendarOwner(caller, owner).ok,
-    self: caller.kind === "person" ? caller.slot : undefined,
-  });
+  const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
   json(r.res, scheduleView(db, written.item));
@@ -246,6 +239,7 @@ const ROUTES: readonly CalendarRoute[] = [
   ...BUSY_ROUTES,
   ...BLOCK_ROUTES,
   ...PLAN_ROUTES,
+  ...CHANGE_ROUTES,
   ...RUN_ROUTES,
 ];
 

@@ -50,6 +50,8 @@ Agents are pointed at Hundredfold delegation, not at the engines' native sub-age
 
 
 The calendar's scheduler adds a shipped skill, `skills/calendar-scheduler` (listed in `CLAUDE.md` and `docs/skills.md`), which only the gateway's scheduler runs use. `calendar.md` is the template a user's own `calendar/<owner>.md` is seeded from when they turn their calendar on: its record is informational, so never create it in the instance or merge it into a user's file.
+
+Employees can read and change calendars. While `calendar.enabled` is on, the tools gain `calendar`, and its shipped skill, `skills/calendar`, says what each op takes; `CLAUDE.md` and `docs/skills.md` list the skill, so merge that one line into each of the instance's copies. The skill record is informational because shipped skills are rewritten from the template. With the calendar off the tools are unchanged.
 <!-- END RELEASE RATIONALE -->
 
 This file is generated. The manifest is authoritative; each record below appears exactly once.
@@ -155,6 +157,13 @@ Merge Markdown by heading. When the target adds a section whose heading the inst
 - Base payload: none (file did not exist)
 - Target payload: `files/target/skills/calendar-scheduler/SKILL.md`
 - Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `skills/calendar-scheduler/SKILL.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
+
+## `skills/calendar/SKILL.md`
+
+- Operation: `add`
+- Base payload: none (file did not exist)
+- Target payload: `files/target/skills/calendar/SKILL.md`
+- Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `skills/calendar/SKILL.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
 
 ## `skills/cron-manager/SKILL.md`
 

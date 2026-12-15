@@ -31,13 +31,19 @@ validated by the gateway, whose error names the missing or wrong field:
 |---|---|
 | `set_todo` | `estimateMin, confirm, progressMin, autoSchedule, minChunkMin, noChunks, dailyCapMin, schedule, deadlineKind, fixedStart, fixedDurationMin` |
 | `busy` (busy blocks, not Todo work) | `id?` (omit to add), `title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin, remove` |
-| `override` | `day, kind` (`start_later`, `stop_early`, `block`, `off`, `reset`), `ranges` (`["13:00-15:00"]`) |
+| `override` | `day, kind` (`start_later`, `stop_early`, `block`, `off`, `reset`), `ranges` (`["13:00-15:00"]`): the hours taken out of the day, for every kind. The tool sends the API the hours that stay open |
 | `work_block` (a Todo's placed block) | `id?` (omit to add for `todoId`), `start, end, pinned, doneMin, remove` |
 | `link_event` | `calendarId, eventId, board?, unlink?, ignore?` |
 | `run`, `replan_from_now`, `skip`, `time_off`, `read` | none beyond the top-level fields |
 
-Results are compact text: `read` returns one line per item (`Tue 10:30–11:30 Write report
-[block, pinned]`), deadlines and the at-risk list; titles the caller may not read are
+A field may be given beside `op` or inside `args`; the one beside `op` wins. `set_todo` acts on the
+calendar the Todo is on, and refuses an `owner` that is not it. The remote MCP connector serves the
+tool too, as the account behind its email (call C32); a department-scoped session is not offered it,
+because the gateway refuses it the calendar's routes.
+
+Results are compact text: `read` returns one line per item (`Tue 2027-01-05 10:30–11:30 Write report
+[block blk_…, ACM-4, pinned]`, the ids being those the other ops take), changed hours, deadlines, the
+at-risk list, what is not scheduled and the schedules; titles the caller may not read are
 "Busy". A result containing private content starts with the private-board notice (FR-077).
 Errors are the gateway's error text.
 

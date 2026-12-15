@@ -102,6 +102,26 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     const actors = h.db.prepare("SELECT payload FROM board_hook_runs ORDER BY rowid").pluck().all().map((row) => JSON.parse(row as string).actor);
     expect(actors[1]).toMatchObject({ kind: "employee", employee: "route-worker", sessionId: expect.any(String) });
   });
+
+  it("when it takes a change back, to a block or to a Todo's scheduling", async () => {
+    const id = await guessed();
+    const [block] = await blocksOf(id);
+    const undoLast = async (entity: string) => {
+      const change = h.db.prepare("SELECT id FROM calendar_changes WHERE entity = ? ORDER BY rowid DESC LIMIT 1").pluck().get(entity);
+      await expectStatus(call("POST", `/api/calendar/changes/${change}/undo`, {}, await asHookSession()), 200);
+      await settle();
+    };
+    hookConfig = [hook("calendar.block_changed")];
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { pinned: true }), 200);
+    await settle();
+    await undoLast("block");
+    expect(statuses("calendar_hook_runs")).toEqual(["ok", "suppressed"]);
+    hookConfig = [hook("todo.scheduling_changed")];
+    await schedule(id, { estimateMin: 45 });
+    await settle();
+    await undoLast("todo_schedule");
+    expect(statuses("board_hook_runs")).toEqual(["ok", "suppressed"]);
+  });
 });
 
 describe("what follows by itself from a hook's session is that session's doing", () => {
