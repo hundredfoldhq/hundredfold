@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { home } from "../../gateway/__tests__/todo-route-harness.js";
+import { context, home } from "../../gateway/__tests__/todo-route-harness.js";
+import { writeDepartmentFile, writeEmployeeFile } from "../../gateway/__tests__/department-fixtures.js";
 import { boardsOfSession } from "../privacy/marks.js";
 import { at, call, createTodo, emptyCalendar, expectStatus, MONDAY, startCalendar, stopCalendar } from "./placement-harness.js";
 import { clearPrivacy, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
@@ -192,6 +193,27 @@ describe("a fixed time of a daily series", () => {
     const made = (await expectStatus(call("POST", "/api/calendar/series", daily({ fixedTime: "09:00", template: { title: "Early", estimateMin: 60 } })), 201)).series;
     expect((await call("PATCH", `/api/calendar/series/${made.id}`, { fixedTime: "23:45" })).status).toBe(400);
   });
+
+  it.each([
+    ["weekdays", { freq: "weekly", interval: 1, days: ["mon", "tue", "wed", "thu", "fri"] }, 400],
+    ["every day of the week", { freq: "weekly", interval: 1, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, 400],
+    ["Sunday and Monday", { freq: "weekly", interval: 1, days: ["mon", "sun"] }, 400],
+    ["two days running, every other week", { freq: "weekly", interval: 2, days: ["tue", "wed"] }, 400],
+    ["Sunday and Monday, every other week", { freq: "weekly", interval: 2, days: ["mon", "sun"] }, 201],
+    ["Monday and Wednesday", { freq: "weekly", interval: 1, days: ["mon", "wed"] }, 201],
+    ["every other day", { freq: "daily", interval: 2 }, 201],
+    ["monthly", { freq: "monthly", interval: 1 }, 201],
+  ])("is held to midnight wherever a period lasts one day: %s", async (_, rule, status) => {
+    expect((await call("POST", "/api/calendar/series", body({ rule, fixedTime: "23:30", template: { title: "Late", estimateMin: 60 } }))).status).toBe(status);
+  });
+
+  it("is checked again when a change of days gives it a one-day period", async () => {
+    const late = { fixedTime: "23:30", template: { title: "Late", estimateMin: 60 } };
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body({ ...late, rule: { freq: "weekly", interval: 1, days: ["mon", "wed"] } })), 201)).series;
+    expect((await call("PATCH", `/api/calendar/series/${made.id}`, { rule: { freq: "weekly", interval: 1, days: ["mon", "tue"] } })).status).toBe(400);
+    // With no day named the weekday is the first day's, so moving that can bring two periods together only through the rule.
+    await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { startsOn: "2027-01-05", paused: true }), 200);
+  });
 });
 
 describe("who a series hands its Todos to", () => {
@@ -209,6 +231,52 @@ describe("who a series hands its Todos to", () => {
     const refused = await make("route-worker");
     expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
     expect((await make("insider")).status).toBe(201);
+  });
+
+  it("refuses it new words for a series that already goes to one, unless it hands that on too (FR-078)", async () => {
+    const marked = callerOf("insider");
+    markSession(db, marked.id, "home");
+    const made = (await expectStatus(call("POST", "/api/calendar/series", secret({ template: { title: "x", assignee: "route-worker" } })), 201)).series;
+    const patch = (template: Record<string, unknown>) => call("PATCH", `/api/calendar/series/${made.id}`, { owner: "@operator", template }, marked.headers);
+    const refused = await patch({ title: "zebrafish ledger" });
+    expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
+    expect((await patch({ title: "zebrafish ledger", assignee: "insider" })).status).toBe(200);
+    expect((await patch({ title: "zebrafish ledger 2" })).status).toBe(200);
+  });
+
+  describe("confined to a department since", () => {
+    const template = { title: "x", assignee: "annex-worker" };
+    const annex = async (scope: "open" | "scoped") => {
+      writeDepartmentFile("annex", `name: annex\nscope: ${scope}\n`);
+      (await import("../../gateway/org-registry.js")).refreshOrg(context.getConfig());
+    };
+    const confine = () => annex("scoped");
+    beforeAll(async () => {
+      writeEmployeeFile("annex", "annex-worker", { department: "annex" });
+      for (const department of ["ops", "annex"]) await createTodo({ title: "seed", department });
+    });
+    beforeEach(() => annex("open"));
+
+    it("refuses one who may hold no Todo on its board, when made and when it moves there", async () => {
+      await confine();
+      const made = (await expectStatus(call("POST", "/api/calendar/series", body({ board: "annex", template })), 201)).series;
+      const refused = await call("POST", "/api/calendar/series", body({ board: "ops", template }));
+      expect([refused.status, refused.body.error]).toEqual([400, expect.stringContaining("confined to department")]);
+      expect((await call("PATCH", `/api/calendar/series/${made.id}`, { board: "ops" })).status).toBe(400);
+    });
+
+    it("says that it makes nothing for one who no longer may, until it is handed to nobody", async () => {
+      const made = (await expectStatus(call("POST", "/api/calendar/series", body({ board: "ops", template, rule: { freq: "daily", interval: 1 }, leadMin: 0 })), 201)).series;
+      await confine();
+      vi.setSystemTime(new Date(at("2027-01-07", "08:10")));
+      (await import("../series.js")).sweepSeries(db, { calendar: { enabled: true, timeZone: "Europe/London" } }, Date.now());
+      const [stuck] = (await expectStatus(call("GET", "/api/calendar/series"), 200)).series;
+      expect(stuck).toMatchObject({ id: made.id, openCount: 1, problem: { code: "assignee_refused" } });
+      const freed = (await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { template: { assignee: null } }), 200)).series;
+      expect(freed.problem).toBeNull();
+      // Today's is made; the days it was stuck are not.
+      expect(freed.occurrences.map((row: { periodStart: string }) => row.periodStart)).toEqual([MONDAY, "2027-01-07"]);
+    });
   });
 });
 
@@ -297,6 +365,31 @@ describe("an archived board", () => {
       db.prepare("DELETE FROM department_archives WHERE slug = 'platform'").run();
     }
   });
+
+  it("owes none of the days it was stuck once it is moved to another, and all it can hold if its own comes back", async () => {
+    await createTodo({ title: "seed", department: "ops" });
+    const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
+    const [moved, kept] = [await call("POST", "/api/calendar/series", body(daily)), await call("POST", "/api/calendar/series", body(daily))].map((reply) => reply.body.series.id as string);
+    db.prepare("INSERT INTO department_archives (slug, archived_at) VALUES ('platform', '2027-01-04T09:00:00.000Z')").run();
+    vi.setSystemTime(new Date(at("2027-01-14", "08:10")));
+    const periods = (series: { occurrences: Array<{ periodStart: string }> }) => series.occurrences.map((row) => row.periodStart);
+    try {
+      const reply = (await expectStatus(call("PATCH", `/api/calendar/series/${moved}`, { board: "ops" }), 200)).series;
+      expect([periods(reply), reply.overdueCount, reply.atRisk]).toEqual([[MONDAY, "2027-01-14"], 1, null]);
+    } finally {
+      db.prepare("DELETE FROM department_archives WHERE slug = 'platform'").run();
+    }
+    const back = (await expectStatus(call("PATCH", `/api/calendar/series/${kept}`, { stackLimit: 5 }), 200)).series;
+    expect([periods(back).length, back.atRisk?.waiting]).toEqual([5, 6]);
+  });
+
+  it("moves between boards that both take its Todos without forgetting what it owes", async () => {
+    await createTodo({ title: "seed", department: "ops" });
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body({ rule: { freq: "daily", interval: 1 }, leadMin: 0, stackLimit: 2 })), 201)).series;
+    vi.setSystemTime(new Date(at("2027-01-08", "08:10")));
+    const reply = (await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { board: "ops" }), 200)).series;
+    expect(reply.atRisk).toMatchObject({ open: 2, waiting: 3 });
+  });
 });
 
 describe("an agent session and live work (call C39)", () => {
@@ -331,6 +424,32 @@ describe("an agent session and live work (call C39)", () => {
     setStatus(todoId, "executing");
     expect((await skip(todoId, selfMade.headers)).body.code).toBe("calendar_occurrence_executing");
     await expectStatus(skip(todoId, own.headers), 200);
+  });
+
+  it("counts no link a session can get by itself: landing on the Todo, or handing it on to itself", async () => {
+    const todoId = (await made()).occurrences[0]!.todoId;
+    setStatus(todoId, "executing");
+    const caller = callerOf("route-worker");
+    await expectStatus(call("POST", `/api/work-items/${todoId}/capture-landing`, {}, caller.headers), 200);
+    expect(registry.getSession(caller.id)?.workItemId).toBe(todoId);
+    expect((await skip(todoId, caller.headers)).body.code).toBe("calendar_occurrence_executing");
+    // A brief that lands in the session already linked is recorded like this (delegation-handoff.ts).
+    const landed = (actor: string) => store.appendWorkItemEvent({ workItemId: todoId, kind: "delegation_landed", actor, detail: { sessionId: caller.id, via: "delegation" } });
+    landed(`session:${caller.id}`);
+    expect((await skip(todoId, caller.headers)).body.code).toBe("calendar_occurrence_executing");
+    expect(statusOf(todoId)).toBe("executing");
+    landed("operator");
+    await expectStatus(skip(todoId, caller.headers), 200);
+  });
+
+  it("stops counting a hand-off once the session has landed on another Todo and back", async () => {
+    const todoId = (await made()).occurrences[0]!.todoId;
+    const other = await createTodo({ title: "other", department: "platform" });
+    const caller = callerOf("route-worker");
+    link(caller.id, todoId, { via: "dispatch" });
+    for (const id of [other, todoId]) await expectStatus(call("POST", `/api/work-items/${id}/capture-landing`, {}, caller.headers), 200);
+    setStatus(todoId, "executing");
+    expect((await skip(todoId, caller.headers)).body.code).toBe("calendar_occurrence_executing");
   });
 
   it.each(["executing", "in_review"])("refuses it the parent of a sub-Todo that is %s, at any depth", async (status) => {
@@ -369,5 +488,38 @@ describe("an agent session and live work (call C39)", () => {
     expect(first.todos.map(statusOf)).toEqual(["in_review", "executing", "backlog", "cancelled"]);
     const second = await days();
     expect(await expectStatus(call("DELETE", `/api/calendar/series/${second.id}?closeOpen=true`), 200)).toMatchObject({ closed: 4, left: 0 });
+  });
+
+  it("leaves open, when it deletes a series, a Todo the operator detached it from", async () => {
+    const one = await made();
+    const todoId = one.occurrences[0]!.todoId;
+    const caller = callerOf("route-worker");
+    link(caller.id, todoId, { via: "dispatch" });
+    expect((await import("../../work-items/todo-detachments.js")).detachSessionFromTodo({ todoId, sessionId: caller.id, by: "operator" })).toMatchObject({ ok: true });
+    expect(await expectStatus(call("DELETE", `/api/calendar/series/${one.id}?closeOpen=true`, undefined, caller.headers), 200)).toMatchObject({ closed: 0, left: 1 });
+    expect(statusOf(todoId)).toBe("backlog");
+  });
+});
+
+describe("recent changes (FR-072)", () => {
+  const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
+  const changes = async (headers?: Record<string, string>) =>
+    (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, headers), 200)).changes as Array<{ after: { skipped?: string } | null }>;
+  const skips = (list: Awaited<ReturnType<typeof changes>>) => list.filter((change) => change.after?.skipped !== undefined);
+
+  it("tells the owner of an employee's skip, and nobody who is off the private board it was on", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", secret(daily)), 201)).series;
+    await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
+    expect(skips(await changes())).toHaveLength(1);
+    expect(skips(await changes(callerOf("insider").headers))).toHaveLength(1);
+    expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
+  });
+
+  it("goes by the board the skipped Todo is on, when that is no longer its series'", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body(daily)), 201)).series;
+    db.prepare("UPDATE work_items SET department = 'home' WHERE id = ?").run(made.occurrences[0].todoId);
+    await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
+    expect(skips(await changes())).toHaveLength(1);
+    expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
   });
 });

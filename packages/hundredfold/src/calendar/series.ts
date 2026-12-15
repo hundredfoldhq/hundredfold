@@ -1,8 +1,9 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { logger } from "../shared/logger.js";
 import { writeAutoStartRow } from "../work-items/auto-start.js";
+import { boardOfTodo } from "../work-items/board-of.js";
 import { memberIdOf } from "../work-items/member-identity.js";
-import { createWorkItem } from "../work-items/store.js";
+import { createWorkItem, getWorkItem } from "../work-items/store.js";
 import { writeTodoPerson } from "../work-items/todo-people.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
 import { isPlaced } from "./apply.js";
@@ -172,8 +173,9 @@ const extendedAfterEnd = (before: Series, next: Series, today: string): boolean 
 
 /**
  * The first period a changed series can owe (FR-047, FR-048). New periods or a new kind count from today, so a change
- * never makes Todos for days already gone; a series that has made nothing yet counts as just made. A resumed series,
- * or one whose end date was past and is moved on, starts with the period now running: those that passed are not made.
+ * never makes Todos for days already gone; a series that has made nothing yet counts as just made. A resumed series, one
+ * whose end date was past and is moved on, or one changed so that what stopped it no longer does (moved off an archived
+ * board), starts with the period now running: those that passed are not made.
  */
 export function owedFromAfter(db: DatabaseType, before: Series, next: Series, today: string): string {
   const running = runningPeriodStart(next.rule, next.startsOn, today);
@@ -181,7 +183,8 @@ export function owedFromAfter(db: DatabaseType, before: Series, next: Series, to
     const made = db.prepare("SELECT 1 FROM calendar_occurrences WHERE series_id = ? LIMIT 1").get(next.id) !== undefined;
     return made ? today : running;
   }
-  const resumed = (before.paused && !next.paused) || extendedAfterEnd(before, next, today);
+  const freed = seriesProblem(db, before) !== undefined && seriesProblem(db, next) === undefined;
+  const resumed = (before.paused && !next.paused) || freed || extendedAfterEnd(before, next, today);
   return resumed && running > before.owedFrom ? running : before.owedFrom;
 }
 
@@ -280,8 +283,9 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
 
 /**
  * Make the occurrences a series owes (FR-041): every period that has begun, or begins within its lead time, and has none.
- * A must-do series makes them oldest first until its open occurrences are at its stack limit (FR-044); the rest wait
- * for the stack to shrink, and nothing is dropped. A paused, ended or unreadable-board series makes none.
+ * A must-do series makes them oldest first until its open occurrences are at its stack limit (FR-044). The rest wait for
+ * the stack to shrink, unless the owner changes the series' periods or kind or pauses and resumes it, which gives them up
+ * (`owedFromAfter`). A paused or ended series, or one with a problem, makes none.
  */
 export function materialise(ctx: SweepContext, series: Series): number {
   if (series.paused || series.endedAt !== null || seriesProblem(ctx.db, series)) return 0;
@@ -344,7 +348,10 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
     }
   }
   closeRow(db, occurrence.todoId, outcome, set.at);
-  set.record("series", occurrence.seriesId, null, { skipped: occurrence.todoId, outcome, by: actor }, reason ?? `Skipped ${occurrence.periodStart}`);
+  // With the board the Todo is on, which says who may be told of the skip.
+  const item = getWorkItem(occurrence.todoId);
+  const board = (item && boardOfTodo(item)) ?? readSeries(db, occurrence.seriesId)?.board;
+  set.record("series", occurrence.seriesId, null, { board, skipped: occurrence.todoId, outcome, by: actor }, reason ?? `Skipped ${occurrence.periodStart}`);
   return true;
 }
 

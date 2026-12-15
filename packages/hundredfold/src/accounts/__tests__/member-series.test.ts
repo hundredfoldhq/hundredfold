@@ -46,6 +46,14 @@ describe("a member's repeating Todos", () => {
     expect((await h.as(mia, "POST", "/api/calendar/series", series("ops", { template: { title: "x", assignee: "route-worker" } }))).status).toBe(400);
   });
 
+  it("lets a member take off their series an assignee an agent of theirs put on it, and put none on", async () => {
+    const made = (await h.as(mia, "POST", "/api/calendar/series", series("ops"))).body.series;
+    h.db.prepare("UPDATE calendar_series SET template = json_set(template, '$.assignee', 'route-worker') WHERE id = ?").run(made.id);
+    const patch = (assignee: string | null) => h.as(mia, "PATCH", `/api/calendar/series/${made.id}`, { template: { assignee } });
+    expect((await patch("route-worker")).status).toBe(400);
+    expect((await patch(null)).body.series.template.assignee).toBeNull();
+  });
+
   it("keeps one member's series from another, and refuses a viewer's change to or skip of the collaborator's", async () => {
     const made = (await h.as(mia, "POST", "/api/calendar/series", series("ops", { template: { title: "Stretch" } }))).body.series;
     expect((await h.as(vic, "GET", "/api/calendar/series")).body.series).toEqual([]);
