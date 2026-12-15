@@ -1,5 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { startWindowChrome } from '@/components/shell/window-chrome/window-chrome-state'
+import { fakeWindow, installBridge, removeBridge } from '@/components/shell/window-chrome/__tests__/bridge'
 import { moveHandle } from '../layout/split-layout'
 import { SidebarResizeHandle } from '../sidebar-resize-handle'
 import {
@@ -17,6 +19,33 @@ import {
   sidebarWidthBounds,
 } from '../sidebar-width'
 import { useSidebarWidth } from '../use-sidebar-width'
+
+describe('sidebar width bounds beside the macOS window buttons', () => {
+  let stop: (() => void) | undefined
+  afterEach(() => { stop?.(); stop = undefined; removeBridge() })
+  const startOn = (platform: 'macos' | 'windows', window_ = fakeWindow()) => {
+    installBridge(platform, window_.controls)
+    stop = startWindowChrome()
+    return window_
+  }
+
+  it('charges the rail at the width it is drawn, 16px wider on macOS', () => {
+    const plain = sidebarWidthBounds(900).max
+    startOn('macos')
+    expect(sidebarWidthBounds(900).max).toBe(plain - 16)
+    expect(sidebarHandle(280, 900, 600).extent).toBe(900 - 72)
+    stop?.(); removeBridge()
+    startOn('windows')
+    expect(sidebarWidthBounds(900).max).toBe(plain)
+  })
+
+  it('goes back to the plain rail in native fullscreen, where the buttons are gone', async () => {
+    const window_ = startOn('macos')
+    window_.resizeTo({ maximized: false, fullscreen: true })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(sidebarWidthBounds(900).max).toBe(900 - 56 - 420)
+  })
+})
 
 describe('sidebar width bounds', () => {
   it('holds the configured range in a wide window', () => {

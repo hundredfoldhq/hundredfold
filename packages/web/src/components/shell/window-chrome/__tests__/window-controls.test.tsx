@@ -160,7 +160,7 @@ describe('WindowControls', () => {
     expect(narrow.getAttribute('class')).toMatch(/lg:hidden/)
     expect(narrow.getAttribute('data-tauri-drag-region')).toBe('')
     // Below 64rem the phone layout clears the row through its top inset; above it the cutout shows.
-    expect(chromeCss).toMatch(/@media \(max-width: 63\.999rem\) \{\s*html\[data-window-chrome="custom-controls"\] \{\s*--safe-top: var\(--window-top-row-height\);/)
+    expect(chromeCss).toMatch(/@media \(max-width: 63\.999rem\) \{\s*html\[data-window-chrome="custom-controls"\],\s*html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--safe-top: var\(--window-top-row-height\);/)
     expect(chromeCss).toMatch(/@media \(min-width: 64rem\) \{[^@]*\[data-window-controls-cutout\] \{\s*display: block;/)
   })
 
@@ -176,8 +176,15 @@ describe('WindowControls', () => {
     expect(z).toBeLessThan(50)
   })
 
-  it('gives a narrow macOS window no strip: its headers start at the top, under the native buttons', async () => {
+  it('gives a narrow macOS window the strip too, over the row it keeps clear of the native buttons', async () => {
     await mount('macos')
+    const narrow = render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')!
+    expect(narrow.getAttribute('class')).toMatch(/lg:hidden/)
+    expect(narrow.getAttribute('data-tauri-drag-region')).toBe('')
+  })
+
+  it('leaves a narrow macOS window in native fullscreen no strip: its headers start at the top again', async () => {
+    await mount('macos', fakeWindow({ maximized: false, fullscreen: true }))
     expect(render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')).toBeNull()
     expect(render(<WindowDragStrip />).container.querySelector('[data-window-drag-strip]')).not.toBeNull()
   })
