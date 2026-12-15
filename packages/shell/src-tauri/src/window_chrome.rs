@@ -23,8 +23,8 @@ pub const TOP_ROW_MIDDLE: f64 = 25.0;
 
 /// Where the macOS window buttons go: the close button's left edge (the three buttons then end 54px
 /// further right, a little past the page's 56px icon rail, into the first pane's corner, which the page
-/// notches out for them: `--window-controls-inset-left` in `window-chrome.css`), and the vertical middle of the buttons
-/// measured from the top of the window (tao's `traffic_light_position` takes that as its y).
+/// notches out for them: `--window-controls-notch` in `window-chrome.css`), and the vertical middle of the
+/// buttons measured from the top of the window (tao's `traffic_light_position` takes that as its y).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const TRAFFIC_LIGHT_X: f64 = 10.0;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
