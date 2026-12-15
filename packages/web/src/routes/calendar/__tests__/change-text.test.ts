@@ -26,6 +26,8 @@ describe("a change in words", () => {
     ["an estimate's mark alone", { entity: "todo_schedule", before: { estimateKind: "suggested" }, after: { estimateKind: "confirmed" } }, { title: "Write the plan", to: "Estimate confirmed" }],
     ["the config file", { entity: "config", before: { version: "a" }, after: { version: "b" } }, { title: "The scheduler's config file", to: "Edited" }],
     ["a repeating Todo", { entity: "series", before: null, after: { template: { title: "Water the plants" } } }, { title: "Water the plants", to: "Added" }],
+    ["a deleted repeating Todo", { entity: "series", before: { template: { title: "Water the plants" }, ended: false }, after: { template: { title: "Water the plants" }, ended: true } }, { title: "Water the plants", to: "Deleted" }],
+    ["a skip", { entity: "series", todoId: "OPS-7", title: "Water the plants", before: null, after: { skipped: "OPS-7", outcome: "skipped", by: "agent" } }, { title: "Water the plants", to: "Skipped" }],
   ])("says %s", (_name, patch, said) => expect(words(patch)).toEqual(said))
 })
 
@@ -41,4 +43,11 @@ it("says why a change has no Undo without claiming an edit that may not have hap
   expect(why({})).toContain("undone already, or its Todo is closed")
   expect(why({ entity: "busy" })).toBe("Can't be undone: it has changed since or was undone already.")
   for (const patch of [{ entity: "config" }, { entity: "todo_schedule", before: { seriesId: null } }] as const) expect(why(patch)).toContain("This kind of change")
+})
+
+it("says how to put a repeating Todo's change right by hand, for a skip, a deletion and an edit", () => {
+  const why = (after: Record<string, unknown>) => whyNotUndoable(recentChange({ undoable: false, entity: "series", after }))
+  expect(why({ skipped: "OPS-7", outcome: "skipped" })).toContain("reopen the Todo")
+  expect(why({ template: { title: "x" }, ended: true })).toContain("Make it again")
+  expect(why({ template: { title: "x" }, ended: false })).toContain("Edit the repeating Todo")
 })

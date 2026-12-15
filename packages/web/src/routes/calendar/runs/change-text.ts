@@ -125,9 +125,13 @@ function fieldsText(images: Images, zone: string): string {
 
 /* ── A row ──────────────────────────────────────────────────────────────────── */
 
-function seriesWords({ before, after }: Images): ChangeWords {
-  const template = (after ?? before)?.template as { title?: string } | undefined
-  return { title: template?.title ?? "A repeating Todo", to: !before ? "Added" : after ? "Changed" : "Removed" }
+/** A repeating Todo made, edited or deleted, or one of its Todos skipped, which is then the Todo the change names. */
+function seriesWords({ before, after, title }: Images & Pick<RecentChangeWire, "title">): ChangeWords {
+  const { template, skipped, ended } = (after ?? before ?? {}) as { template?: { title: string }; skipped?: string; ended?: boolean }
+  const said = template?.title ?? title ?? "A repeating Todo"
+  if (skipped) return { title: said, to: "Skipped" }
+  if (ended) return { title: said, to: "Deleted" }
+  return { title: said, to: before ? "Changed" : "Added" }
 }
 
 export function changeWords(change: RecentChangeWire, zones: Zones): ChangeWords {
@@ -148,14 +152,21 @@ const AUTOMATIC = { placer: "The planner", run: "The scheduler", sync: "Google C
 /** Who changed it, when that was no person or employee. */
 export const automaticWho = ({ source }: RecentChangeWire): string | null => (source in AUTOMATIC ? AUTOMATIC[source as keyof typeof AUTOMATIC] : null)
 
-/** Nothing here puts these back: a file is edited by hand, and a repeating Todo makes its own occurrences. */
+/** Nothing here puts these back: a file is edited by hand, and a Todo's link to its repeating one is the gateway's. */
 function isOtherKind({ entity, before }: RecentChangeWire): boolean {
-  if (entity === "todo_schedule") return !before || "seriesId" in before
-  return entity === "config" || entity === "series"
+  return entity === "config" || (entity === "todo_schedule" && (!before || "seriesId" in before))
+}
+
+/** Undoing one could make or remove real Todos, so it is put right by hand. */
+function seriesWayBack({ after }: RecentChangeWire): string {
+  if (after?.skipped) return "A skip can't be undone here. To bring it back, reopen the Todo."
+  if (after?.ended) return "A deleted repeating Todo can't be brought back. Make it again."
+  return "Can't be undone here. Edit the repeating Todo instead."
 }
 
 /** Why a person's or an employee's change has no Undo. */
 export function whyNotUndoable(change: RecentChangeWire): string {
+  if (change.entity === "series") return seriesWayBack(change)
   if (isOtherKind(change)) return "This kind of change can't be undone here."
   return change.entity === "block"
     ? "Can't be undone: it has changed since or was undone already, or its Todo is closed or on another calendar."
