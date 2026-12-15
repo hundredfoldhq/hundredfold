@@ -251,6 +251,32 @@ describe("a member's run", () => {
     expect(await refused()).toBe(404);
   });
 
+  it("is opened to nobody by the deletion of an account with a run in progress", async () => {
+    const { createUser, deleteUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const leaver = createUser(h.db, { email: "kit@example.test", displayName: "kit", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    upsertGrant(h.db, { userId: leaver.id, department: "platform", role: "collaborator", grantedBy: "@operator" });
+    const owner = `user:${leaver.id}`;
+    await setUp(owner);
+    const id = await start(owner);
+    deleteUser(h.db, leaver.id);
+    h.runs.forget(owner);
+    expect(h.stopped).toEqual([id]);
+    expect(h.db.prepare("SELECT owner, status FROM calendar_runs WHERE session_id = ?").get(id)).toEqual({ owner, status: "interrupted" });
+    for (const headers of [{}, employee]) {
+      for (const route of ABOUT_ONE) {
+        const [run, unknown] = [await call("GET", fill(route, id), undefined, headers), await call("GET", fill(route, UNKNOWN), undefined, headers)];
+        expect.soft([route, run.status, run.body]).toEqual([route, unknown.status, unknown.body]);
+      }
+      for (const url of listsOf(id)) {
+        const { body } = await call("GET", url, undefined, headers);
+        expect.soft([url, JSON.stringify(body ?? null).includes(id), leaked({ ...body, query: null })]).toEqual([url, false, []]);
+      }
+    }
+    expect(frames.filter((frame) => frame.includes(id))).toEqual([]);
+    expect([await canRead(person("@operator"), id), await canRead(person(other), id)]).toEqual([false, false]);
+  });
+
   it("is copied by nobody: a copy would be no run's session, and open to all", async () => {
     await setUp(member);
     const id = await start(member);
