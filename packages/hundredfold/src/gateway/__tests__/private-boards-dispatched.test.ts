@@ -1,11 +1,17 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { call, context, startRouteHarness, stopRouteHarness } from "./todo-route-harness.js";
-import { clearPrivacy, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
+import { call, context, home, startRouteHarness, stopRouteHarness } from "./todo-route-harness.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
 
 /**
  * Plan call C31: a session the gateway started for a Todo, and the session that one delegates it to, read and act on
- * that one Todo of a private board, and nothing else on the board. `route-worker` and the Dispatcher are not on it.
+ * that one Todo of a private board, and nothing else on the board. `route-worker` and the Dispatcher are not on it;
+ * `insider` is granted on it.
  */
+
+fs.writeFileSync(path.join(home, "org", "insider.yaml"),
+  "name: insider\ndisplayName: Insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
 
 let registry: Awaited<ReturnType<typeof startRouteHarness>>["registry"];
 let store: Awaited<ReturnType<typeof startRouteHarness>>["workItems"];
@@ -112,6 +118,29 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     // And were such a link there all the same, it is not a delegation.
     store.linkSession(own, spawned, `session:${spawned}`);
     expect(await status(spawned, `/api/work-items/${own}`)).toBe(404);
+  });
+
+  it("grants nothing to a new delegate of a member who is no Dispatcher", async () => {
+    grantEmployee(db, "household", "insider");
+    const { own } = family();
+    expect((await call("POST", `/api/work-items/${own}/assign`, { assignee: "insider" })).status).toBe(200);
+    const member = session("insider");
+    const reply = await call("POST", "/api/delegations", { workItemId: own, employee: "route-worker", task: "do it" }, as(member));
+    expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
+    const delegate = reply.body.sessionId as string;
+    const { delegatorsOf } = await import("../../work-items/employee-session-delegation.js");
+    expect(delegatorsOf(own, delegate)).toEqual([member]);
+    expect(await status(delegate, `/api/work-items/${own}`)).toBe(404);
+  });
+
+  it("grants nothing for a brief such a member lands in a session already on the Todo", async () => {
+    const { own } = family();
+    const live = session("route-worker");
+    store.linkSession(own, live, null);
+    const { delegatorsOf, recordLandedBrief } = await import("../../work-items/employee-session-delegation.js");
+    recordLandedBrief({ briefKey: `delegation:${live}`, workItemId: own, employee: "route-worker", sessionId: live, delegatorSessionId: session("insider") });
+    expect(delegatorsOf(own, live)).toHaveLength(1);
+    expect(await status(live, `/api/work-items/${own}`)).toBe(404);
   });
 
   it("grants nothing for a link anything else made", async () => {
