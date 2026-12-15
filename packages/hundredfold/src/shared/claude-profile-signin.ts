@@ -31,19 +31,21 @@ const signedIn = new Set<string>();
  * elsewhere it is `<profile>/.credentials.json`. Checked by existence only —
  * the secret is never read.
  *
- * Only successes are cached, as the remote profile check does: a profile that
- * is signed in stays signed in for this check's purposes (an expired login
- * surfaces as an auth failure on the turn instead), while a refusal is
- * re-checked on the next turn, so signing in takes effect without a restart.
+ * Only a Keychain success is cached, since asking costs a process: that profile
+ * stays signed in for this check's purposes (an expired login surfaces as an
+ * auth failure on the turn instead). The file is one stat, so it is asked every
+ * turn and a sign-out is seen on the next one. A refusal is always re-checked,
+ * so signing in takes effect without a restart.
  */
 export function verifyLocalClaudeProfile(
   profile: ClaudeProfile,
   deps: LocalProfileCheckDeps = {},
 ): string | undefined {
-  if (!profile || signedIn.has(profile.dir)) return undefined;
+  if (!profile) return undefined;
+  const platform = deps.platform ?? process.platform;
+  if (platform === "darwin" && signedIn.has(profile.dir)) return undefined;
   const hint = `To sign it in on this machine, ${claudeLoginHint(profile)}.`;
   if (!claudeProfileDirExists(profile)) return claudeProfileMissingMessage(profile);
-  const platform = deps.platform ?? process.platform;
   const hasLogin = platform === "darwin"
     ? (deps.keychain ?? securityKeychainProbe)(claudeKeychainService(profile))
     : fileHasContent(path.join(profile.dir, ".credentials.json"));

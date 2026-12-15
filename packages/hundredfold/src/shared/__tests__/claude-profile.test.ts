@@ -168,6 +168,9 @@ describe("verifyLocalClaudeProfile (FR-054)", () => {
     expect(verifyLocalClaudeProfile(profile, { platform: "linux" })).toMatch(/is not signed in/);
     fs.writeFileSync(path.join(dir, ".credentials.json"), "{}");
     expect(verifyLocalClaudeProfile(profile, { platform: "linux" })).toBeUndefined();
+    // Signed out again: seen on the next turn, not after a restart.
+    fs.rmSync(path.join(dir, ".credentials.json"));
+    expect(verifyLocalClaudeProfile(profile, { platform: "linux" })).toMatch(/is not signed in/);
   });
 
   it("passes the default profile without looking", () => {

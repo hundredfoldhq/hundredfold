@@ -201,22 +201,21 @@ describe('closing every tab from the tab bar', () => {
   it('carries the close in a document pane\'s bar when that pane has focus', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
-    // A chat beside a file opened into a pane of its own: the chat's bar is not the focused one and
-    // draws no strip, and the document's pane draws a title bar instead. Focusing it is the click a
-    // person makes on a document's pane.
+    // A chat beside a file opened into a pane of its own: each pane draws its group's strip, and only
+    // the focused one carries the close. Focusing the file is the click a person makes on its pane.
     seedLayout([['a'], ['file:path=README.md']])
     renderRoute('/?session=a')
-    await waitFor(() => expect(document.querySelector('[data-testid="doc-pane-title"]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-doc-pane-kind="file"] [data-testid="pane-tab-strip"]')).not.toBeNull())
     fireEvent.click(document.querySelector('[data-testid="file-pane"]')!)
-    await waitFor(() => expect(document.querySelector('[data-testid="doc-pane-title"]')?.closest('[data-doc-pane-active="true"]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-doc-pane-kind="file"][data-doc-pane-active="true"]')).not.toBeNull())
 
     const buttons = document.querySelectorAll('[data-close-all-tabs]')
     expect(buttons).toHaveLength(1)
-    expect(buttons[0].closest('[data-testid="doc-pane-title"]')).not.toBeNull()
+    expect(buttons[0].closest('[data-doc-pane-kind="file"]')).not.toBeNull()
 
     await pressCloseAll()
     await waitFor(() => expect(sessionPanes()).toHaveLength(0))
-    expect(document.querySelector('[data-testid="doc-pane-title"]')).toBeNull()
+    expect(document.querySelector('[data-doc-pane-kind="file"]')).toBeNull()
     expect(screen.getByTestId('route-location').textContent).toBe('/')
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
   })

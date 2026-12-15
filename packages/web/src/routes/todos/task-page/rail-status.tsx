@@ -1,4 +1,5 @@
 import { STATUS_LABEL, reviewAddresseeEmployee } from "@/lib/todos"
+import { blockedStatusText, DecisionStatusRow } from "@/components/decisions/decision-status"
 import type { Employee, WorkItemDetailWire } from "@/lib/api"
 import { StatusCircle } from "../state-glyph"
 import { StopCauseLead } from "../board/stop-cause"
@@ -18,12 +19,13 @@ export function RailStatus({ detail, byName, pick, working, waiting }: {
   waiting?: boolean
 }) {
   const item = detail.workItem
+  const openDecision = detail.openDecision
   const reviewFor = reviewAddresseeEmployee({ status: item.status, reviewAddressee: detail.reviewAddressee })
   return (
     <div className="relative">
       <RailRow testId="rail-status" label="Status" onOpen={pick?.onOpen} open={pick?.open}>
         <StatusCircle status={item.status} size={18} decorative />
-        {STATUS_LABEL[item.status]}
+        {(item.status === "blocked" && blockedStatusText(openDecision)) || STATUS_LABEL[item.status]}
       </RailRow>
       {pick?.picker}
       {/* On its own line: the rail is 260px, and a reviewer's full display name beside the label would push past its edge. */}
@@ -37,14 +39,22 @@ export function RailStatus({ detail, byName, pick, working, waiting }: {
           <ElapsedChip working={working} waiting={!!waiting} />
         </div>
       )}
-      {/* What a blocked Todo waits on and whose move it is, quiet under the status. The reason is a comment in the thread. */}
-      {item.status === "blocked" && (
-        <StopCauseLead
-          item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint, waitingOn: detail.waitingOn }}
-          className="mb-1 ml-[26px]"
-          wrapHint
-        />
-      )}
+      {item.status === "blocked" && <BlockedLead detail={detail} />}
     </div>
+  )
+}
+
+/** Under a blocked Todo's status: a waiting decision (its question and whose move it is, with the card itself in the thread),
+ *  or else what the Todo waits on and whose move it is. The reason is a comment in the thread. The gateway files a decision's
+ *  question as the unblock hint too, so a decision's Todo leaves that line to the decision row. */
+function BlockedLead({ detail }: { detail: WorkItemDetailWire }) {
+  const item = detail.workItem
+  if (detail.openDecision) return <DecisionStatusRow decision={detail.openDecision} chip={false} className="mb-1 ml-[26px]" />
+  return (
+    <StopCauseLead
+      item={{ id: item.id, parkedUntil: detail.parkedUntil, unblockHint: detail.unblockHint, waitingOn: detail.waitingOn }}
+      className="mb-1 ml-[26px]"
+      wrapHint
+    />
   )
 }

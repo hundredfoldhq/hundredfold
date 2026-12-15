@@ -28,13 +28,12 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closeOtherUnpinned, closedTabs, loadsEmptyWorkspace, loneComposerTabId, focusedGroupTabs, hasTabbedGroup, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closeOtherUnpinned, closedTabs, loadsEmptyWorkspace, focusedGroupTabs, hasPaneGroup, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
 import { TODOS_TAB_TITLE, parseNewChatTabId } from './layout/tab-kind'
-import { LoneComposerClose } from './layout/lone-composer-close'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
 import { usePaneSessionActions } from './use-pane-session-actions'
@@ -815,8 +814,8 @@ function ChatPage() {
     if (!layoutLeft && !viewport.mobile) { enterEmptyWorkspace(); return }
     if (workingSet.state.focusedId !== sessionId) return
     if (next.focusedId) handleSelect(next.focusedId, { replace: true, navigateMobile: false })
-    else if (layoutLeft || ownsWindowTitleBar) leaveRoute() // only standalone tabs remain, or a narrow shell window's title bar closed the last chat: the route has no chat to stay on
-  }, [enterEmptyWorkspace, handleSelect, leaveRoute, ownsWindowTitleBar, viewport.mobile, workingSet])
+    else leaveRoute() // only standalone tabs remain, or a narrow window closed the last chat: the route has no chat to stay on
+  }, [enterEmptyWorkspace, handleSelect, leaveRoute, viewport.mobile, workingSet])
 
   // A new chat's tab closing is the user's close like any other: the last one left is the empty workspace.
   const newChatTabs = useNewChatTabHandlers(workingSet, handleSessionCreated, viewport.mobile ? undefined : enterEmptyWorkspace)
@@ -895,9 +894,12 @@ function ChatPage() {
     'close-overlay': { run: () => { if (isShortcutOverlayOpen()) closeShortcutOverlay(); else if (showMoreMenu) setShowMoreMenu(false) } },
     'focus-chat': { run: () => document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus() },
     'close-tab': { run: () => {
-      // The tab in front of the focused pane, a lone one included (a wide window); the phone and a layout with no pane use the open-chats list.
-      const shown = groupTabs ? groupShownTab(groupTabs.tabs, groupTabs.active) : viewport.mobile ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
-      if (shown) { if (canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
+      // The tab in front of the focused pane, a lone one included; a layout with no pane uses the open-chats list.
+      const shown = groupTabs ? groupShownTab(groupTabs.tabs, groupTabs.active) : null
+      // On a phone a pane's only tab closes from here when it is a chat, which lands on the chat list. A page, a document
+      // or a new chat stays: it is all the one pane has to show, and the address would still name it.
+      const stays = viewport.mobile && groupTabs?.tabs.length === 1 && shown !== null && !isChatTabId(shown)
+      if (shown) { if (!stays && canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
       else if (closeRouteComposer) closeRouteComposer()
       else if (!emptyWorkspace.active && chatTabs.activeIndex >= 0) chatTabs.closeTab(chatTabs.activeIndex)
     } },
@@ -1051,12 +1053,6 @@ function ChatPage() {
     closeOthers: closeOtherWorkspace, canCloseOthers: hasOtherUnpinnedTabs(workingSet.split.layout), focusChat: handlePaneFocus,
   })
 
-  // A lone pane draws no title bar, so its tab closes from the header's menu (a wide window; a phone closes from its strip).
-  const loneTabId = viewport.mobile || emptyWorkspace.active ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
-  const loneTabClose = loneTabId && canCloseTab(workingSet.split.layout, loneTabId) ? () => { setShowMoreMenu(false); handleRemovePane(loneTabId) } : undefined
-  // A new chat's composer, alone in the window, has neither a title bar nor the page header's menu to close from.
-  const loneComposerClose = loneTabClose && loneTabId !== null && loneTabId === loneComposerTabId(workingSet.split.layout) ? loneTabClose : undefined
-
   const moreMenu = (
     <ChatHeaderMenu
       open={showMoreMenu}
@@ -1078,7 +1074,6 @@ function ChatPage() {
       onClearDebugLog={clearDebugLog}
       onDeleteSession={handleDeleteSession}
       onOpenChatBeside={gridPicker.open}
-      onCloseTab={loneTabClose}
     />
   )
   // The conversation title — slim inline (desktop) / centered nav bar (mobile).
@@ -1105,7 +1100,9 @@ function ChatPage() {
   // The chat a console opened from the Consoles list is linked to, on the desktop's sidebar and the phone's list alike. The phone's list
   // stands in front of its pane, so the tab behind it (not `frontIsDoc`, which is false while the list shows) says what is in front.
   const consoleParent = consoleParentChat({ frontIsDoc, onComposerPane, frontTabId: viewport.mobile ? phone.frontId : focusedTabId, focusedSessionId, selectedId })
-  const desktopMultiPane = !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasTabbedGroup(workingSet.split.layout) || ownsWindowTitleBar)
+  const desktopMultiPane = !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasPaneGroup(workingSet.split.layout) || ownsWindowTitleBar)
+  // A wide window waiting to open its newest chat draws no header either: that chat's pane brings its own bar.
+  const hidesPageHeader = desktopMultiPane || emptyWorkspace.active || (awaitingOpen && !viewport.mobile)
   return (
     <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={openTodoBoard}>
     <ShellSectionProvider value={shellSection}>
@@ -1147,11 +1144,11 @@ function ChatPage() {
           className="chat-pills-layout relative min-w-0 flex-1 flex-col overflow-hidden bg-background flex"
           // Set exactly where the pills + scrim are drawn, so a CLI or terminal
           // view clears them there and nowhere else (JIN-2; rule at the foot).
-          data-floating-header={desktopMultiPane || emptyWorkspace.active ? undefined : ''}
+          data-floating-header={hidesPageHeader ? undefined : ''}
         >
           {/* Single-pane content scrolls beneath the header scrim: a solid fade in the
               sheet's colour (globals.css, [data-chat-top-scrim]). */}
-          {!desktopMultiPane && !emptyWorkspace.active && <div
+          {!hidesPageHeader && <div
             aria-hidden data-chat-top-scrim data-chat-scrim-flat={effectiveViewMode === 'cli' ? '' : undefined}
             className={cn(
               "pointer-events-none absolute inset-x-0 top-0 z-[5] h-[var(--chat-top-scrim)]",
@@ -1169,7 +1166,7 @@ function ChatPage() {
             moreMenu={moreMenu}
             mobileWorkingSet={phone.strip}
             copiedField={desktopMultiPane ? null : copiedField}
-            hideDesktop={desktopMultiPane || emptyWorkspace.active}
+            hideDesktop={hidesPageHeader}
           />
 
           {viewport.mobile && <div className={onMobileList ? 'flex-1 overflow-hidden lg:hidden' : 'hidden'}>
@@ -1256,8 +1253,6 @@ function ChatPage() {
               </SplitGridContext.Provider>
             )}
             <SplitDropOverlay placement={gridAdd.drop.placement} />
-            {/* Where the panes draw the window's title bar, the composer's own bar carries its close: no second X by the window controls. */}
-            {loneComposerClose && !ownsWindowTitleBar && !emptyWorkspace.active && !awaitingOpen ? <LoneComposerClose onClose={loneComposerClose} /> : null}
           </div>
 
         </div>

@@ -67,6 +67,7 @@ describe("preflight refuses a turn on a profile that cannot sign in (FR-054)", (
     expect(result).toEqual({
       ok: false,
       error: `The Claude profile \`${profileDir}\` does not exist. To sign it in on this machine, run \`CLAUDE_CONFIG_DIR=${profileDir} claude\`, then \`/login\`.`,
+      signedOut: true,
     });
   });
 

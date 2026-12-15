@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
-import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding, type PaneTitleDrag } from '@/components/chat/pane-tabs-context'
+import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 import { useOrg } from '@/hooks/use-employees'
 import { useRenamedTitles, useSessions } from '@/hooks/use-sessions'
 import { useGateway } from '@/hooks/use-gateway'
@@ -9,11 +9,10 @@ import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { paneTabHandlers, paneTabItems, selectTab, type PaneTabSession } from './pane-tab-ops'
 import { PaneTabStrip } from './pane-tab-strip'
-import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasTabbedGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
+import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasPaneGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
 import { isChatTabId, parseDocTabId } from './tab-kind'
-import { DocPane, DocPaneTitle } from './doc-pane'
+import { DocPane } from './doc-pane'
 import { canCloseTab, isPinned } from './pinned-tabs'
-import { paneTabDragProps } from './pane-tab-dnd'
 import type { SplitLayoutControls } from './use-split-working-set'
 import { tabStatusOf } from './tab-status'
 import { LayoutMenu } from './layout-menu'
@@ -118,7 +117,7 @@ function useEmployeeNames(): ReadonlyMap<string, string> {
 }
 
 
-/** What a tab's menu and a lone title bar's pin glyph act on, by tab id; null for a tab not in the layout. With no
+/** What a tab's menu acts on, by tab id; null for a tab not in the layout. With no
  *  `closeTab` the tab cannot be closed from there (Close tab is not offered). */
 function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTab: ((tabId: string) => void) | undefined, renameChat: (sessionId: string, title: string) => Promise<void>) {
   return (tabId: string): PaneTabActions | null => (groupOfSession(layout, tabId) ? {
@@ -133,7 +132,7 @@ function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTa
 }
 
 /**
- * The layout's tab actions by tab id, as the strips and title bars offer them. `close` is how a tab closes from
+ * The layout's tab actions by tab id, as the strips offer them. `close` is how a tab closes from
  * there; without it the actions offer no close, as for what names a tab from outside the panes (the consoles list).
  */
 export function useLayoutTabActionsOf(split: SplitLayoutControls, close?: (tabId: string) => void): (tabId: string) => PaneTabActions | null {
@@ -232,28 +231,13 @@ function useSelectTab(split: SplitLayoutControls, onSelect: (sessionId: string) 
   return useCallback((tabId: string, after: SplitLayout = layout) => selectTab(after, tabId, show, onSelect), [layout, onSelect, show])
 }
 
-/** The drag a lone pane's title bar carries: its tab's, as the strip would start it. A drag that
- *  starts in something portaled out of the bar (a menu) bubbles here through React, and is not one. */
-function titleDragFor(group: LayoutGroup, tabId: string): PaneTitleDrag {
-  const { onDragStart, onDragEnd } = paneTabDragProps({ groupId: group.id, tabId })
-  return {
-    draggable: true,
-    onDragStart: (event) => { if (event.currentTarget.contains(event.target as Node)) onDragStart(event) },
-    onDragEnd,
-  }
-}
-
-/** A document-only pane, by its pane key: under its strip, or alone under a title bar that drags it. */
-function docPane(layout: SplitLayout, paneKey: string, groupStrip: (group: LayoutGroup) => ReactNode, closeTab: (tabId: string) => void, tabActions: (tabId: string) => PaneTabActions | null) {
+/** A document-only pane, by its pane key: under its strip, whether it holds one tab or several. */
+function docPane(layout: SplitLayout, paneKey: string, groupStrip: (group: LayoutGroup) => ReactNode) {
   const group = findGroup(layout, groupIdsByPaneKey(layout).get(paneKey) ?? '')
   const doc = group ? parseDocTabId(group.activeTab) : null
   if (!group || !doc) return null
   const active = layout.focusedGroupId === group.id
-  const drag = titleDragFor(group, group.activeTab)
-  const header = group.tabs.length >= 2
-    ? groupStrip(group)
-    : <DocPaneTitle doc={doc} active={active} drag={drag} actions={tabActions(group.activeTab)} onClose={() => closeTab(group.activeTab)} />
-  return <DocPane doc={doc} header={header} active={active} />
+  return <DocPane doc={doc} header={groupStrip(group)} active={active} />
 }
 
 /** Draws the strip of a group: its tabs as the strip shows them, its handlers, and the layout menu. A snap moves
@@ -292,9 +276,9 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat, onClose
 }
 
 /**
- * Mounts a PaneTabStrip in the title bar of every pane whose group holds more than one tab, and only
- * those: a pane holding one tab (a chat, a new chat, a document) shows its plain title bar instead,
- * which drags that tab as a strip would.
+ * Mounts a PaneTabStrip in the title bar of every pane that belongs to a group, whether the group holds
+ * one tab (a chat, a new chat, a document) or several, so a lone tab is dragged, closed and menu'd like
+ * any other. A pane outside the layout (the "Open chat" picker) has no group and no strip.
  */
 export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
   const { layout } = split
@@ -310,31 +294,26 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, on
 
   const lookup = useCallback((id: string) => tabSession(byId.get(id), employeeNames, unread), [byId, employeeNames, unread])
   const groupStrip = useGroupStrip({ split, lookup, closeTab, selectTab: selectChosenTab, renameChat, onCloseAll })
-  const tabActions = useLayoutTabActionsOf(split, closeTab)
 
-  const binding = useMemo<PaneTabsBinding>(() => ({
-    hasStrips: hasTabbedGroup(layout),
-    closeAll: onCloseAll,
-    keep,
-    closable: (sessionId) => canCloseTab(layout, sessionId),
-    pin: split.pin,
-    unpin: split.unpin,
-    tabActions,
-    shownDoc: (paneTabId) => {
-      const group = groupOfSession(layout, paneTabId)
-      if (!group || paneSessionOf(group, layout.focusHistory) !== paneTabId) return null
-      return parseDocTabId(group.activeTab)
-    },
-    renderStrip: (paneTabId) => {
-      const group = groupOfSession(layout, paneTabId)
-      return group && group.tabs.length >= 2 ? groupStrip(group) : null
-    },
-    titleDrag: (paneTabId) => {
-      const group = groupOfSession(layout, paneTabId)
-      return group && group.tabs.length === 1 ? titleDragFor(group, paneTabId) : null
-    },
-    renderDocPane: (paneKey) => docPane(layout, paneKey, groupStrip, closeTab, tabActions),
-  }), [closeTab, groupStrip, keep, layout, onCloseAll, split, tabActions])
+  const binding = useMemo<PaneTabsBinding>(() => {
+    return {
+      hasStrips: hasPaneGroup(layout),
+      closeAll: onCloseAll,
+      keep,
+      pin: split.pin,
+      unpin: split.unpin,
+      shownDoc: (paneTabId) => {
+        const group = groupOfSession(layout, paneTabId)
+        if (!group || paneSessionOf(group, layout.focusHistory) !== paneTabId) return null
+        return parseDocTabId(group.activeTab)
+      },
+      renderStrip: (paneTabId) => {
+        const group = groupOfSession(layout, paneTabId)
+        return group ? groupStrip(group) : null
+      },
+      renderDocPane: (paneKey) => docPane(layout, paneKey, groupStrip),
+    }
+  }, [groupStrip, keep, layout, onCloseAll, split])
 
   return <PaneTabsContext.Provider value={binding}>{children}</PaneTabsContext.Provider>
 }

@@ -545,6 +545,14 @@ pub struct VoicePttInput {
     pub down: bool,
 }
 
+/// The input of `voice_decision_reply`: a tap on the decision confirmation's Yes, No or Cancel.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceDecisionReplyInput {
+    pub decision_id: String,
+    pub reply: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct VoiceAck {
     pub ok: bool,
@@ -951,6 +959,27 @@ pub async fn voice_ptt<R: Runtime>(
 ) -> Result<VoiceAck, NativeError> {
     confine(&window)?;
     platform_event(Input::Ptt { down: input.down });
+    Ok(VoiceAck { ok: true })
+}
+
+/// A tap on the decision confirmation's Yes, No or Cancel, sent to the gateway as a `decision_reply` frame. The
+/// gateway handles it exactly as the spoken word, and ignores one that is not for the decision it is waiting on.
+/// Nothing but the three words and a plain id crosses: anything else is refused here and never reaches the socket.
+#[tauri::command]
+pub async fn voice_decision_reply<R: Runtime>(
+    window: WebviewWindow<R>,
+    input: VoiceDecisionReplyInput,
+) -> Result<VoiceAck, NativeError> {
+    confine(&window)?;
+    if hundredfold_voice_core::protocol::decision_reply_word(&input.reply).is_none()
+        || !hundredfold_voice_core::protocol::valid_decision_id(&input.decision_id)
+    {
+        return Err(NativeError::invalid_request());
+    }
+    platform_event(Input::DecisionReply {
+        decision_id: input.decision_id,
+        reply: input.reply,
+    });
     Ok(VoiceAck { ok: true })
 }
 
@@ -1370,10 +1399,13 @@ async fn run_session(
 mod tests {
     use super::{
         claim_slot, claim_slot_between, deliver, give_back, lock_status, mark_stopping, try_claim,
-        user_stop, valid_session_id, voice_path, voice_ptt, voice_start, voice_status, voice_stop,
+        user_stop, valid_session_id, voice_decision_reply, voice_path, voice_ptt, voice_start,
+        voice_status, voice_stop,
         Active, Refusal, Status, Stops, STOPPED_TOKENS_MAX, STOPPED_TOKEN_TTL,
     };
-    use super::{parse_token, VoicePttInput, VoiceStartInput, VoiceStopInput};
+    use super::{
+        parse_token, VoiceDecisionReplyInput, VoicePttInput, VoiceStartInput, VoiceStopInput,
+    };
     use crate::{commands::NativeState, origin::GatewayTarget};
     use hundredfold_voice_core::session::Input;
     use std::{
@@ -1483,9 +1515,59 @@ mod tests {
                 assert!(denied(
                     voice_ptt(window.clone(), VoicePttInput { down: true }).await
                 ));
+                assert!(denied(
+                    voice_decision_reply(window.clone(), tap("dec_000000000001", "yes")).await
+                ));
                 assert!(denied(voice_status(window.clone()).await));
             });
         }
+    }
+
+    fn tap(decision_id: &str, reply: &str) -> VoiceDecisionReplyInput {
+        VoiceDecisionReplyInput {
+            decision_id: decision_id.into(),
+            reply: reply.into(),
+        }
+    }
+
+    #[test]
+    fn a_decision_tap_is_refused_unless_it_is_one_of_three_words_for_a_plain_id() {
+        let app = app();
+        let main = window(&app, "main", "tauri://localhost/");
+        tauri::async_runtime::block_on(async {
+            for reply in ["yes", "no", "cancel"] {
+                assert!(
+                    voice_decision_reply(main.clone(), tap("dec_000000000001", reply))
+                        .await
+                        .expect("tap")
+                        .ok
+                );
+            }
+            for (id, reply) in [
+                ("dec_000000000001", "send it now"),
+                ("dec_000000000001", "YES"),
+                ("dec_000000000001", ""),
+                ("", "yes"),
+                ("dec 1", "yes"),
+                ("dec_1\"}", "yes"),
+            ] {
+                assert_eq!(
+                    voice_decision_reply(main.clone(), tap(id, reply))
+                        .await
+                        .unwrap_err()
+                        .code,
+                    "invalid-request"
+                );
+            }
+            let long = "d".repeat(65);
+            assert_eq!(
+                voice_decision_reply(main.clone(), tap(&long, "yes"))
+                    .await
+                    .unwrap_err()
+                    .code,
+                "invalid-request"
+            );
+        });
     }
 
     #[test]

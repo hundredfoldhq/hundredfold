@@ -159,13 +159,13 @@ function CommandForm({ verb, mode, workbench, onCreateTodo }: CommandPaneProps &
   return workbench ? <TodoForm verb={verb} workbench={workbench} /> : null
 }
 
-/** The pane beside the command list, before any verb is picked. */
+/** The pane beside a command, before any verb is picked. */
 export function CommandHint() {
   return (
     <Notice>
       <p data-testid="command-hint">
-        Pick a command and press Enter. The ones ending in … open a form here, and act on the row you
-        last had selected in search.
+        Press Enter to run the selected command. The ones ending in … open a form here, and act on the row
+        you last had selected in search.
       </p>
     </Notice>
   )

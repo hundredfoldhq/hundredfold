@@ -2,6 +2,7 @@ import { authFetch, isMemberSession } from "@/lib/auth"
 import { toolDetailFromWire, type ToolDetailView } from "@/lib/tool-summary"
 import { memberAttachmentPath } from "@/lib/member-source"
 import type { TodoStopCauseWire } from "@/lib/parked"
+import type { DecisionWire } from "@/lib/decision-wire"
 import type {
   CreateNoteInput,
   NoteDocumentResponse,
@@ -14,7 +15,7 @@ import { createVoiceApi } from "@/lib/api-voice"
 import { createTodoCaptureApi } from "@/lib/api-todo-capture"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
-export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, ProviderUsage } from "@/lib/api-engine-limits"
+export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, LoginRetry, ProviderUsage, StoppedSession } from "@/lib/api-engine-limits"
 export type { TodoCaptureWire, TodoCaptureStageWire, TodoCaptureRouteWire } from "@/lib/api-todo-capture"
 import type { StaleChatPolicy } from "@/lib/stale-chat"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
@@ -462,6 +463,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   updatedAt: string
   /** Manual sort rank (design-todos §7.3). Null until the operator reorders. */
   rank?: number | null
+  /** While a decision is open on this Todo: the whole decision, with what this reader may do. Absent otherwise. */
+  openDecision?: DecisionWire
 }
 
 /** GET /api/work-items and /api/search/work-items page payload
@@ -623,6 +626,8 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   runs?: WorkItemRunWire[]
   /** Why it is blocked; null unless the Todo is blocked (optional: older gateways omit it). */
   blockReason?: WorkItemBlockReasonWire | null
+  /** As on the compact row: present while a decision is open on this Todo. */
+  openDecision?: DecisionWire
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */
@@ -676,6 +681,8 @@ export const api = {
     get<EngineLimitsResponse>(`/api/engine-limits${engine ? `?engine=${encodeURIComponent(engine)}` : ""}`, init),
   refreshEngineLimits: (engine?: string) =>
     post<EngineLimitsResponse>(`/api/engine-limits/refresh${engine ? `?engine=${encodeURIComponent(engine)}` : ""}`, {}),
+  /** Read a login again and restart the sessions its sign-out stopped. Answers at once; the login's `retry` carries the run. */
+  retryLogin: (key: string) => post<{ key: string; retry: unknown }>("/api/engine-limits/logins/retry", { key }),
   getSessions: () => get<SessionsResponse>("/api/sessions"),
   getPinnedSessions: async () => {
     const payload = await get<unknown>("/api/sessions?pinned=1")

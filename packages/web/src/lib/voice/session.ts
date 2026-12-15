@@ -356,6 +356,10 @@ export class BrowserVoiceSession implements VoiceController {
     this.apply({ type: "dismiss-notice" })
   }
 
+  decisionReply(decisionId: string, reply: "yes" | "no" | "cancel"): void {
+    this.socket?.send({ type: "decision_reply", decisionId, reply })
+  }
+
   clearBackground(): void {
     this.apply({ type: "background-cleared" })
   }

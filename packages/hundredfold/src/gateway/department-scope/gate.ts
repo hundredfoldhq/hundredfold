@@ -238,6 +238,15 @@ async function delegateInDepartment(g: GateRequest): Promise<boolean> {
   return false;
 }
 
+/** A decision asked on a Todo outside D reads as an unknown Todo, as every other per-Todo route does. */
+async function askInDepartment(g: GateRequest): Promise<boolean> {
+  const body = await peekJsonObject(g.req, g.res);
+  if (body === null) return true;
+  if (!body) return false;
+  const outside = namedTodoOutside(body.workItemId, g.caller.department);
+  return outside ? (json(g.res, { error: `Todo ${outside} not found`, code: "not_found" }, 404), true) : false;
+}
+
 type KindHandler = (g: GateRequest) => boolean | Promise<boolean>;
 
 const TODO_KINDS: Partial<Record<ScopedRouteKind, KindHandler>> = {
@@ -254,6 +263,7 @@ const TODO_KINDS: Partial<Record<ScopedRouteKind, KindHandler>> = {
   "todo-dispatch": dispatchInDepartment,
   "dispatch-config": dispatchConfigInDepartment,
   "delegation": delegateInDepartment,
+  "decision-ask": askInDepartment,
   "knowledge": handleKnowledgeRoute,
   "pass": () => false,
 };

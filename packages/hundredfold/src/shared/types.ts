@@ -17,7 +17,8 @@ export type ChatBlockType =
   | "dispatch"
   | "todo-activity"
   | "workflow-definition"
-  | "workflow-run";
+  | "workflow-run"
+  | "decision";
 export type ChatBlockStatus = "queued" | "dispatched" | "running" | "waiting" | "done" | "completed" | "error";
 export type ChatBlockOp = "put" | "patch" | "remove";
 
@@ -157,6 +158,17 @@ export interface InterruptibleEngine extends Engine {
 
 export function isInterruptibleEngine(engine: Engine): engine is InterruptibleEngine {
   return "kill" in engine && "isAlive" in engine && "killAll" in engine;
+}
+
+/** An engine whose process can be running a turn the operator typed into its terminal, which no gateway turn owns. */
+export interface TypedTurnEngine extends Engine {
+  /** Whether the session's process is up with such a turn open in it, however long that turn has been silent. Ending the
+   *  process forgets the turn, so asked after a stop this says whether the stop left the process up. */
+  hasOpenTypedTurn(sessionId: string): boolean;
+}
+
+export function mayHaveTypedTurn(engine: Engine): engine is TypedTurnEngine {
+  return typeof (engine as Partial<TypedTurnEngine>).hasOpenTypedTurn === "function";
 }
 
 /** Observable progress of an in-flight engine turn. Reported by engines that can
@@ -363,7 +375,8 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   source?: string;
   /** Interactive engines only: called when a turn that already settled as
    *  failed (API-error StopFailure) later produces a real Stop — the CLI
-   *  retried past the grace window and finished. The gateway should persist
+   *  retried past the grace window and finished. The Stop can land before
+   *  run() has returned the failure. The gateway should persist
    *  `result` as a follow-up assistant message and restore idle status.
    *  `sessionId` is the engine-native session id ("" if unknown). */
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;

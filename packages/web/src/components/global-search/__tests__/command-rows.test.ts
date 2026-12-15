@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { AvailableCommand, CommandId, CommandMeta } from "@/lib/commands"
-import { commandRows, MATCH_GROUP, OTHER_GROUP, RECENT_GROUP } from "../command-rows"
+import { COMMAND_CATALOG } from "@/lib/commands/catalog"
+import { commandRows, MATCH_GROUP, OTHER_GROUP, RECENT_GROUP, SEARCH_COMMANDS_SHOWN, searchCommandRows } from "../command-rows"
 
 function command(id: string, category: string, title: string, over: Partial<CommandMeta> = {}): AvailableCommand {
   return { meta: { id: id as CommandId, category, title, ...over }, keybindings: [], run: () => {} }
@@ -74,5 +75,62 @@ describe("commandRows", () => {
 
   it("lists nothing the filter does not reach", () => {
     expect(commandRows(COMMANDS, "zzzz", [])).toEqual([])
+  })
+})
+
+describe("searchCommandRows", () => {
+  const all = [...COMMANDS, command("split-right", "View", "Split Right", { aliases: ["split pane"] })]
+
+  it("finds a command when each word typed begins a word of its name, in any order and case", () => {
+    expect(ids(searchCommandRows(all, "sett", []))).toEqual(["open-settings"])
+    expect(ids(searchCommandRows(all, "SIDE tog", []))).toEqual(["toggle-sidebar"])
+    expect(ids(searchCommandRows(all, "chat: new", []))).toEqual(["new-chat"])
+  })
+
+  it("leaves out what only the command list's looser match would take", () => {
+    expect(ids(commandRows(all, "bar", []))).toContain("toggle-sidebar")
+    expect(searchCommandRows(all, "bar", [])).toEqual([])
+    expect(searchCommandRows(all, "new chat about billing", [])).toEqual([])
+  })
+
+  it("finds one by its alias", () => {
+    expect(ids(searchCommandRows(all, "hotk", []))).toEqual(["keyboard-shortcuts"])
+    expect(ids(searchCommandRows(all, "pane", []))).toEqual(["split-right"])
+  })
+
+  it("lists nothing for an empty search, however much was run before", () => {
+    expect(searchCommandRows(all, "  ", ["new-chat"])).toEqual([])
+  })
+
+  it("leaves out Quick Open, which is the search already on screen", () => {
+    const quickOpen = command("quick-open", "Navigation", "Quick Open", { aliases: ["search"] })
+    expect(searchCommandRows([quickOpen], "search", [])).toEqual([])
+  })
+
+  it("shows only the closest few", () => {
+    const many = Array.from({ length: 9 }, (_, at) => command(`tab-${at}`, "View", `Tab ${at}`))
+    expect(searchCommandRows(many, "tab", [])).toHaveLength(SEARCH_COMMANDS_SHOWN)
+  })
+})
+
+describe("searchCommandRows over the real catalogue", () => {
+  const catalogue: AvailableCommand[] = COMMAND_CATALOG.map(meta => ({ meta, keybindings: [], run: () => {} }))
+  const search = (query: string) => ids(searchCommandRows(catalogue, query, []))
+
+  it.each(["actions", "action", "navigation", "github actions"])("lists no command for %j, which only names where the command list files them", query => {
+    expect(search(query)).toEqual([])
+  })
+
+  it("still finds commands by the thing they act on", () => {
+    expect(search("todo")).toEqual(expect.arrayContaining(["todo-assign", "todo-move", "todo-new"]))
+    expect(search("todo: assign")).toEqual(["todo-assign"])
+    expect(search("cron")).toEqual(["cron-run"])
+    expect(search("help")).toEqual(["keyboard-shortcuts"])
+  })
+
+  it("puts Delete Session below the other matches, and finds it by its own name", () => {
+    expect(search("session").at(-1)).toBe("delete-session")
+    expect(search("session").length).toBeGreaterThan(1)
+    expect(search("delete")).toEqual(["delete-session"])
   })
 })

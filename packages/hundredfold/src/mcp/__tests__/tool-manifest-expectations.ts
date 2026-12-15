@@ -5,6 +5,7 @@
 export const EXPECTED_TOOL_NAMES = [
   "archive_work_item",
   "arm_heartbeat",
+  "ask_decision",
   "assign_work_item",
   "attach_to_work_item",
   "comment_work_item",
@@ -67,6 +68,7 @@ export const EXPECTED_REQUIRED = {
   compact_session: ["goal", "done", "next"],
   cost_report: [],
   end_voice_call: [],
+  ask_decision: [],
   create_label: ["name"],
   create_note: ["title"],
   create_work_item: ["title"],

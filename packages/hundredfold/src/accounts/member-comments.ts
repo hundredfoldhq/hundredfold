@@ -43,6 +43,7 @@ function commentFailure(ctx: MemberRouteContext, err: unknown): void {
   if (answerWriteError(ctx, err)) return;
   if (err instanceof WorkItemCommentError) {
     if (err.code === "comment-not-found") return notFound(ctx.res);
+    if (err.code === "decision-open" || err.code === "decision-comment") return json(ctx.res, { error: err.message, code: err.code.replace("-", "_") }, 409);
     return json(ctx.res, { error: err.message }, err.code === "comment-forbidden" ? 403 : 409);
   }
   badRequest(ctx.res, err instanceof Error ? err.message : String(err));

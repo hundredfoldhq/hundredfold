@@ -83,7 +83,8 @@ async function pointIn(locator: Locator, fx: number, fy: number): Promise<{ x: n
 
 test('sidebar clicks preview, double-click keeps, and the strip re-orders and closes', async ({ browser }) => {
   const { context, page, ids: [a, b, c, d], dialogs } = await openWithChat(browser, { video: true })
-  await expect(strip(page)).toHaveCount(0)
+  // A lone chat has its strip too, with the one tab.
+  await expect.poll(() => tabIds(strip(page))).toEqual([a])
 
   await openFromSidebar(page, b)
   await expect(strip(page)).toHaveCount(1)
@@ -114,9 +115,9 @@ test('sidebar clicks preview, double-click keeps, and the strip re-orders and cl
   await page.keyboard.press('Delete')
   await expect.poll(() => tabIds(strip(page))).toEqual([c, d])
 
-  // Middle-click closes an inactive tab; × closes the last but one and the strip goes away.
+  // Middle-click closes an inactive tab; the one left keeps the strip.
   await tab(page, c).click({ button: 'middle' })
-  await expect(strip(page)).toHaveCount(0)
+  await expect.poll(() => tabIds(strip(page))).toEqual([d])
   await expect(pane(page, d)).toBeVisible()
   // Delete and Backspace on a tab close the tab; they must not also reach the delete-session shortcut.
   expect(dialogs).toEqual([])
@@ -290,16 +291,15 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
-test('browsing the sidebar replaces the preview chat instead of growing a strip', async ({ browser }) => {
+test('browsing the sidebar replaces the preview chat instead of adding a tab', async ({ browser }) => {
   const { context, page } = await openGridPage(browser, { clearWorkingSet: true, reducedMotion: true })
   const [a, b] = await seededSessionIds(page)
 
   // A bare visit opens the newest chat by itself; that chat is a preview, so choosing another
-  // replaces it and the pane keeps its single-chat chrome.
+  // replaces it and the strip keeps its one tab.
   await openFromSidebar(page, a)
   await openFromSidebar(page, b)
-  await expect(strip(page)).toHaveCount(0)
+  await expect.poll(() => tabIds(strip(page))).toEqual([b])
   await expect(page.locator('[data-chat-grid-pane]')).toHaveCount(1)
-  await expect(page.locator('[data-more-menu]:visible').first()).toBeVisible()
   await context.close()
 })

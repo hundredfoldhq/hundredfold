@@ -1,6 +1,8 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { CornerDownRight } from "@/components/ui/icon"
+import { DecisionCard } from "@/components/decisions/decision-card"
 import type { Employee, WorkItemAttachmentWire, WorkItemCommentWire } from "@/lib/api"
+import { parseDecisionWire } from "@/lib/decision-wire"
 import { CommentAuthor, CommentAvatar } from "../attribution"
 import { CommentActions } from "./comment-actions"
 import { AttachmentChips } from "./comment-attachments"
@@ -11,8 +13,9 @@ import { BUBBLE_TINT, CommentHeader, OPERATOR_TINT } from "./comment-header"
 
 /* One comment or reply as a speech bubble. The avatar hangs to its left, outside it. Inside, in
  * order: author name, role chip and time; the text; then that comment's own files, so a file is
- * never separated from the message that carried it. The actions sit directly under the bubble. The
- * operator's bubble is tinted (OPERATOR_TINT), everyone else's is --fill-tertiary. */
+ * never separated from the message that carried it. The actions sit directly under the bubble. The operator's bubble is tinted (OPERATOR_TINT), everyone else's
+ * is --fill-tertiary. A decision comment's body is the decision card, drawn flush in the bubble:
+ * the bubble's header is the card's header, and it brings no frame of its own. */
 
 export interface CommentEntryProps {
   comment: WorkItemCommentWire
@@ -50,16 +53,24 @@ function useEdit(workItemId: string, comment: WorkItemCommentWire) {
   }
 }
 
-function Actions({ comment, busy, onReply, onEdit, onDelete, edit }: CommentEntryProps & { edit: ReturnType<typeof useEdit> }) {
+/** Edit and Delete as the gateway will take them: it refuses to edit a decision comment, and to delete one while its decision is open. The controls are absent rather than offered and refused. */
+function powersOf({ comment, onEdit, onDelete }: CommentEntryProps) {
+  return {
+    onEdit: comment.decision ? undefined : onEdit,
+    onDelete: comment.decision?.state === "open" ? undefined : onDelete,
+  }
+}
+
+function Actions(props: CommentEntryProps & { edit: ReturnType<typeof useEdit> }) {
+  const { comment, busy, onReply, edit } = props
   if (comment.deletedAt !== null || edit.editing) return null
-  return <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={onEdit ? edit.start : undefined} onDelete={onDelete} />
+  const powers = powersOf(props)
+  return <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={powers.onEdit ? edit.start : undefined} onDelete={powers.onDelete} />
 }
 
 export function CommentEntry(props: CommentEntryProps) {
-  const { comment, byName, attachments, workItemId, repliedTo, showRepliedTo = false, flash = false } = props
+  const { comment, byName, attachments, workItemId, flash = false } = props
   const edit = useEdit(workItemId, comment)
-  // Held here, not in Text, so a long comment stays open across an edit.
-  const [expanded, setExpanded] = useState(false)
   const operator = comment.authorKind === "operator"
   return (
     <section className="flex min-w-0 items-start gap-2" data-testid={`activity-comment-${comment.id}`} data-flash={flash ? "" : undefined}>
@@ -71,15 +82,39 @@ export function CommentEntry(props: CommentEntryProps) {
           className={`min-w-0 rounded-[14px] rounded-tl-[4px] px-3.5 pb-2.5 pt-2 transition-shadow duration-500 ${operator ? OPERATOR_TINT : BUBBLE_TINT} ${flash ? "shadow-[0_0_0_2px_var(--accent)]" : ""}`}
         >
           <CommentHeader comment={comment} byName={byName} />
-          <div className="min-w-0 pt-1 text-[14.5px] leading-[1.5]">
-            {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} shown={showRepliedTo} />}
-            {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
-          </div>
+          <EntryBody {...props} edit={edit} />
           <AttachmentChips attachments={attachments} workItemId={workItemId} />
         </div>
         <Actions {...props} edit={edit} />
       </div>
     </section>
+  )
+}
+
+/** A decision comment's body is the decision card, drawn flush to the bubble's edges; any other, its text. A decision the card cannot read, or a deleted comment, is drawn as its text. */
+function EntryBody(props: CommentEntryProps & { edit: ReturnType<typeof useEdit> }) {
+  const { comment, byName, repliedTo, showRepliedTo = false, edit } = props
+  // One parsed object per wire object, so the card tells a newer page from its own state.
+  const decision = useMemo(() => parseDecisionWire(comment.decision), [comment.decision])
+  // Held here, not in Text, so a long comment stays open across an edit.
+  const [expanded, setExpanded] = useState(false)
+  const replied = repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} shown={showRepliedTo} />
+  if (decision && comment.deletedAt === null) {
+    return (
+      <>
+        {replied && <div className="pt-1 text-[14.5px]">{replied}</div>}
+        {/* The card pads its own rows by the bubble's padding, so it takes that padding back here. */}
+        <div data-testid={`activity-decision-${comment.id}`} className="-mx-3.5 min-w-0">
+          <DecisionCard decision={decision} surface="todo" bare inset="gutter" />
+        </div>
+      </>
+    )
+  }
+  return (
+    <div className="min-w-0 pt-1 text-[14.5px] leading-[1.5]">
+      {replied}
+      {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
+    </div>
   )
 }
 

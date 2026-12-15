@@ -131,6 +131,18 @@ export interface VoicePingFrame {
   id: number
 }
 
+/**
+ * The client's tap on one of the buttons shown while a spoken decision awaits its confirmation. The gateway
+ * handles it exactly as the spoken word. A reply for a decision that is not in the `confirm` phase, or is not the
+ * pending one, is ignored (a tap can race an answer from elsewhere), and is never an error frame. Additive: a
+ * gateway that predates it ignores the frame, so the spoken yes still works.
+ */
+export interface VoiceDecisionReplyFrame {
+  type: "decision_reply"
+  decisionId: string
+  reply: "yes" | "no" | "cancel"
+}
+
 export type VoiceClientFrame =
   | VoiceHelloFrame
   | VoicePttFrame
@@ -140,6 +152,7 @@ export type VoiceClientFrame =
   | VoiceResumeFrame
   | VoiceByeFrame
   | VoicePingFrame
+  | VoiceDecisionReplyFrame
 
 // ── gateway → client ─────────────────────────────────────────────────────────
 
@@ -286,6 +299,34 @@ export interface VoiceDetachedFrame {
   reason: VoiceDetachReason
 }
 
+/** What a spoken decision is waiting for. */
+export type VoiceDecisionPhase = "listening" | "confirm" | "idle"
+
+/** The choice a confirmation asks about: an option (number and label), or the operator's own words. */
+export interface VoiceDecisionChoice {
+  option: number | null
+  label: string | null
+  text: string | null
+}
+
+/**
+ * A decision asked by the attached session is being answered by voice (`specs/012-decision-prompts/contracts/voice.md`).
+ * `listening`: the options were read out and the next utterance is taken as the answer. `confirm`: `choice` awaits a
+ * yes, a no or a cancel, spoken or tapped. `idle`: nothing is pending (it was sent, cancelled, answered elsewhere or
+ * withdrawn; `resolved` and `by` say which when the decision was resolved). Additive: a client that does not know
+ * the frame ignores it and the spoken words still work.
+ */
+export interface VoiceDecisionFrame {
+  type: "decision"
+  decisionId: string
+  phase: VoiceDecisionPhase
+  question: string
+  choice?: VoiceDecisionChoice
+  resolved?: "answered" | "withdrawn"
+  /** Who answered, when `resolved` is `answered`: `operator`, or a member's name. */
+  by?: string
+}
+
 export type VoiceServerFrame =
   | VoiceReadyFrame
   | VoiceVadFrame
@@ -302,6 +343,7 @@ export type VoiceServerFrame =
   | VoiceDetachedFrame
   | VoiceKeepaliveFrame
   | VoicePongFrame
+  | VoiceDecisionFrame
 
 /** WebSocket close codes the gateway uses on `/ws/voice`. */
 export const VOICE_CLOSE = {

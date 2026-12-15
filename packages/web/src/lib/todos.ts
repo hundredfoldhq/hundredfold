@@ -52,6 +52,8 @@ const SAFE_TODO_ERROR_BY_CODE: Readonly<Record<string, string>> = {
   TODO_INVALID_VERSION: "This Todo version is invalid. Reload it and try again.",
   TODO_INVALID_PATCH: "This Todo edit is invalid. Review the changed fields and try again.",
   WORK_ITEM_NOT_FOUND: "This Todo no longer exists.",
+  DECISION_OPEN: "This comment holds an open decision. Answer or withdraw the decision first.",
+  DECISION_COMMENT: "A decision comment can't be edited. Its text comes from the decision.",
   TODO_ALREADY_EXECUTING: "Someone is already working this Todo. Message their session instead of dispatching it again.",
 }
 

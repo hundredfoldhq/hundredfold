@@ -3,11 +3,10 @@ import {
   EMPTY_WORKSPACE_STORAGE_KEY,
   isEmptyLayout,
   loadsEmptyWorkspace,
-  loneComposerTabId,
   readEmptyWorkspace,
   writeEmptyWorkspace,
 } from '../empty-workspace'
-import { closeSession, createSplitLayout, emptySplitLayout, groupsOf, openNewChatTab, openStandaloneTab } from '../split-layout'
+import { closeSession, createSplitLayout, emptySplitLayout, groupsOf, openNewChatTab } from '../split-layout'
 import { newChatTabId } from '../tab-kind'
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
@@ -100,27 +99,5 @@ describe('an emptied layout', () => {
   it('opens an employee\'s new chat from the empty workspace once, not once per press', () => {
     const first = openNewChatTab(emptySplitLayout(), 'writer', { fromEmpty: true })
     expect(groupsOf(openNewChatTab(first, 'writer', { fromEmpty: true })).flatMap((group) => group.tabs)).toHaveLength(1)
-  })
-})
-
-describe('the lone composer', () => {
-  it('is the one tab of a layout that holds a single new chat', () => {
-    const layout = openNewChatTab(emptySplitLayout(), null, { fromEmpty: true })
-    expect(loneComposerTabId(layout)).toBe(groupsOf(layout)[0].tabs[0])
-  })
-
-  it('is no tab of an empty layout, a chat, or any other single tab', () => {
-    expect(loneComposerTabId(emptySplitLayout())).toBeNull()
-    expect(loneComposerTabId(createSplitLayout(['a'], 'a'))).toBeNull()
-    expect(loneComposerTabId(openStandaloneTab(emptySplitLayout(), 'todos:'))).toBeNull()
-  })
-
-  it('is no tab once the composer has company: a title bar and a strip carry the close then', () => {
-    const alone = openNewChatTab(emptySplitLayout(), null, { fromEmpty: true })
-    // Another tab in the same pane.
-    expect(loneComposerTabId(openStandaloneTab(alone, 'todos:'))).toBeNull()
-    // A second pane.
-    const beside = createSplitLayout(['a', newChatTabId({ serial: 1, employee: null })], 'a')
-    expect(loneComposerTabId(beside)).toBeNull()
   })
 })

@@ -17,7 +17,10 @@ import { readStopCause } from "../work-items/stop-cause.js";
 import { initDb } from "../shared/db.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { boardOfTodo, creatorAccess, isClosedStatus } from "./member-access.js";
+import { boardOfTodo, creatorAccess, isClosedStatus, roleAtLeast } from "./member-access.js";
+import { openDecisionField } from "../gateway/work-item-payload.js";
+import { withComments } from "../decisions/readers.js";
+import type { DecisionReader, DecisionWire } from "../decisions/types.js";
 import type { MemberRouteContext } from "./member-context.js";
 import { getGrant } from "./board-members.js";
 
@@ -123,6 +126,13 @@ export class Viewer {
 /** The reader a member route serves. */
 export const viewerOf = (ctx: MemberRouteContext): Viewer => new Viewer(ctx.deps.accounts.getDb(), ctx.principal.userId);
 
+/** How this member reads a Todo's decision: whether they may answer it is decided by their role on the Todo's board. */
+export function decisionReaderOf(viewer: Viewer, item: Pick<WorkItem, "id" | "rootId" | "department">): DecisionReader {
+  const board = boardOfTodo(item);
+  const grant = board ? getGrant(viewer.db, viewer.userId, board) : undefined;
+  return { kind: "member", userId: viewer.userId, boardOwner: !!grant && roleAtLeast(grant.role, "owner") };
+}
+
 /** The generic actors: `member` stands for a person the reader may not be told about (the web shows "Former member"). */
 const ALLOWED_ACTORS: ReadonlySet<string> = new Set(["operator", "agent", "system", "member"]);
 
@@ -201,7 +211,7 @@ function memberWaitingOn(waitingOn: readonly string[] | undefined, viewer: Viewe
 function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): Record<string, unknown> {
   // `sessionRef` is a session field: removed, not nulled.
   // `scheduledDispatch` names who armed it (an operator's or a session's identity), which a member never reads: removed too.
-  const { sessionRef: _sessionRef, scheduledDispatch: _scheduledDispatch, waitingOn, ...row } = compactWorkItem(item, extras);
+  const { sessionRef: _sessionRef, scheduledDispatch: _scheduledDispatch, waitingOn, ...row } = compactWorkItem(item, extras, () => decisionReaderOf(viewer, item));
   return {
     ...row,
     ...memberWaitingOn(waitingOn as string[] | undefined, viewer),
@@ -258,8 +268,11 @@ export function memberComment(comment: WorkItemComment, viewer: Viewer): ReturnT
   return { ...outwardComment(rest as WorkItemComment), author: memberWho(comment.author, viewer) };
 }
 
-export function memberCommentPage(page: { comments: WorkItemComment[]; total: number }, viewer: Viewer): { comments: Array<ReturnType<typeof memberComment>>; total: number } {
-  return { ...page, comments: page.comments.map((comment) => memberComment(comment, viewer)) };
+export function memberCommentPage(page: { comments: WorkItemComment[]; total: number }, viewer: Viewer, item?: Pick<WorkItem, "id" | "rootId" | "department">): { comments: Array<ReturnType<typeof memberComment> & { decision?: DecisionWire }>; total: number } {
+  const comments = page.comments.map((comment) => memberComment(comment, viewer));
+  // A comment that is a decision carries it, read as this member (the Todo's board decides whether they may answer).
+  const reader = item ? decisionReaderOf(viewer, item) : undefined;
+  return { ...page, comments: reader ? withComments(viewer.db, comments, reader) : comments };
 }
 
 /** Event kinds that are the operator's own machinery: a member's timeline does not show them. */
@@ -411,7 +424,7 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 /** `GET /api/member/todos/:id`: the operator's detail shape (comments and events included) minus the session fields. */
 export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
   const events = memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer);
-  const comments = memberCommentPage(commentsTail(item.id), viewer);
+  const comments = memberCommentPage(commentsTail(item.id), viewer, item);
   const workItem = memberWorkItem(item, viewer);
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   const stop = item.status === "blocked" ? readStopCause(initDb(), item.id) ?? {} : {};
@@ -430,6 +443,7 @@ export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<stri
     // The reason a blocked Todo states. A member who reads this Todo reads its comments above, so the blocker comment's
     // text is theirs too; who stated it goes through the same actor rule as every other author.
     blockReason: memberBlockReason(item, viewer),
+    ...openDecisionField(item, () => decisionReaderOf(viewer, item)),
     ...stop,
     ...memberWaitingOn(dependencyWaitOn(item.id), viewer),
   };

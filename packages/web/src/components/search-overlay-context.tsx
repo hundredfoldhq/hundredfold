@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react"
 import type { SearchKind } from "@/lib/search-api"
 
-/** `quick`: search everything (Quick Open). `commands`: the command list, the field seeded with `>`. */
+/** `quick`: search everything, commands included (Quick Open). `commands`: the commands alone. */
 export type SearchMode = "commands" | "quick"
 
 export interface SearchOverlayOptions {
@@ -15,7 +15,7 @@ export interface SearchOverlayRequest {
   id: number
   mode: SearchMode
   scope?: SearchKind
-  /** What seeds the field: the caller's text, or `>` for the command list. */
+  /** What seeds the palette: the caller's text, marked with `>` (shown as a pill) for the commands alone. */
   query?: string
 }
 
@@ -36,7 +36,7 @@ const NOOP_OVERLAY: SearchOverlay = { request: null, isOpen: false, openSearch: 
  *  default opener is a no-op — unit-rendering a filter row is not a bug. */
 const SearchOverlayContext = createContext<SearchOverlay>(NOOP_OVERLAY)
 
-/** The command list is a `>` in the field; a caller's own text keeps it. */
+/** The commands alone are a query marked with `>`; a caller's own text keeps it. */
 function seedFor(mode: SearchMode, query: string | undefined): string | undefined {
   if (mode !== "commands") return query
   if (query === undefined) return ">"
