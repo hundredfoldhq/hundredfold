@@ -48,12 +48,17 @@ export interface FireOptions {
   emitProjectionEvent?: (workItemId: string, action: string) => void;
 }
 
+/** How late a time was started. Never said of a whole day: less that, the event's own time is when the day began, which tells what
+ *  time zone its calendar keeps (call C43). */
+const lateness = (row: DueDispatchSchedule, now: Date): { lateMs?: number } =>
+  row.named === row.at ? { lateMs: Math.max(0, now.getTime() - Date.parse(row.at)) } : {};
+
 function record(item: WorkItem, kind: WorkItemEventKind, row: DueDispatchSchedule, extra: Record<string, unknown>, now: Date): void {
   appendWorkItemEvent({
     workItemId: item.id,
     kind,
     actor: DISPATCH_SCHEDULE_ACTOR,
-    detail: { at: row.named, by: row.armedBy, lateMs: Math.max(0, now.getTime() - Date.parse(row.at)), ...extra },
+    detail: { at: row.named, by: row.armedBy, ...lateness(row, now), ...extra },
     versionEffect: "state",
   });
 }

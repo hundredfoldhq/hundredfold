@@ -95,9 +95,12 @@ describe("a message a marked session schedules", () => {
     const [sender, outsider] = [newSession("insider"), newSession("route-worker")];
     const id = (await schedules(sender, outsider, "hello")).body.scheduledMessage.id as string;
     markSession(db, sender, "home");
-    for (const [method, suffix, body] of [["PATCH", "", { message: "the quote is in" }], ["POST", "/send", {}]] as const) {
-      const reply = await call(method, `/api/scheduled-messages/${id}${suffix}`, body, asSession(sender));
-      expect([reply.status, reply.body.code], method).toEqual([403, "private_mark"]);
+    // The route reads an encoded id as the same message, so the rule must too.
+    for (const named of [id, `%73${id.slice(1)}`]) {
+      for (const [method, suffix, body] of [["PATCH", "", { message: "the quote is in" }], ["POST", "/send", {}]] as const) {
+        const reply = await call(method, `/api/scheduled-messages/${named}${suffix}`, body, asSession(sender));
+        expect([reply.status, reply.body.code], `${method} ${named}`).toEqual([403, "private_mark"]);
+      }
     }
     expect(messages.getScheduledMessage(id)).toMatchObject({ message: "hello", status: "pending" });
     expect((await call("DELETE", `/api/scheduled-messages/${id}`, undefined, asSession(sender))).status).toBe(200);

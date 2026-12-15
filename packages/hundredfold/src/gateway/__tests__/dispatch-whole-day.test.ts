@@ -85,6 +85,31 @@ describe("a dispatch armed on a whole day", () => {
     ]);
   });
 
+  it("says it is late for a time alone: for a day that would give away when the day began", async () => {
+    const late = async (when: string, start?: () => never): Promise<Record<string, unknown>> => {
+      at("2026-07-10T12:00:00.000Z");
+      const id = todo();
+      await arm(id, when);
+      at(LONDON, 9 * 60);
+      fire.fireDueDispatchSchedules(context, start ? { start } : {});
+      return workItems.listWorkItemEvents(id).at(-1)!.detail!;
+    };
+    const skipped = async (): Promise<Record<string, unknown>> => {
+      at("2026-07-10T12:00:00.000Z");
+      const id = todo();
+      await arm(id, "2026-07-20");
+      db.prepare("UPDATE work_items SET status = 'blocked' WHERE id = ?").run(id);
+      at(LONDON, 9 * 60);
+      fire.fireDueDispatchSchedules(context);
+      return workItems.listWorkItemEvents(id).at(-1)!.detail!;
+    };
+    const broken = () => { throw new Error("no engine"); };
+    expect(await late("2026-07-20", broken)).toEqual({ at: "2026-07-20", by: "operator", error: "no engine" });
+    expect(await skipped()).toEqual({ at: "2026-07-20", by: "operator", status: "blocked", reason: expect.any(String) });
+    expect(await late("2026-07-20")).toEqual({ at: "2026-07-20", by: "operator", sessionId: expect.any(String) });
+    expect(await late(LONDON)).toMatchObject({ at: LONDON, lateMs: 9 * 60 * MINUTE });
+  });
+
   it("begins at the first minute of a day whose midnight a clock change skips", async () => {
     at("2026-08-20T12:00:00.000Z");
     zone("America/Santiago");
@@ -170,7 +195,7 @@ describe("arming, moving and clearing", () => {
     await arm(id, "2026-07-20");
     expect((await edit(id, { startAt: null })).body).not.toHaveProperty("scheduledDispatch");
     expect(armedAt(id)).toBeUndefined();
-    expect(workItems.listWorkItemEvents(id).some((event) => event.kind === "dispatch_schedule_cancelled")).toBe(true);
+    expect(workItems.listWorkItemEvents(id).find((event) => event.kind === "dispatch_schedule_cancelled")?.detail).toEqual({ at: "2026-07-20", reason: "start date cleared" });
   });
 
   it("moving it to a whole day that has begun starts it at once", async () => {

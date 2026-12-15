@@ -122,8 +122,9 @@ type TodoDateEdit = { startAt?: string | null; dueAt?: string | null; startDateO
 export interface StartAtEditResult {
   /** The edit named a start date (a date or null) and it was written. */
   edited: boolean;
-  /** Clearing the date took an armed dispatch with it (the start date is the dispatch's time, so none is left to fire). */
-  disarmed: boolean;
+  /** The date, as it is named, when clearing it took an armed dispatch with it (the start date is the dispatch's time, so
+   *  none is left to fire). */
+  disarmed?: string;
 }
 
 /** The metadata pen's half for the start date, inside its transaction: refuse
@@ -136,13 +137,14 @@ export function applyStartAtEdit(
   input: TodoDateEdit,
   zone?: () => string,
 ): StartAtEditResult {
-  if (input.startAt === undefined && input.dueAt === undefined) return { edited: false, disarmed: false };
+  if (input.startAt === undefined && input.dueAt === undefined) return { edited: false };
   const startAt = startAtInstant(input.startAt);
   assertTodoDateOrder(editedDates(db, current, input, startAt), zone?.());
-  if (startAt === undefined) return { edited: false, disarmed: false };
+  if (startAt === undefined) return { edited: false };
   writeWorkItemStartAt(db, current.id, startAt);
-  const disarmed = startAt === null && disarmDispatchSchedule(db, current.id);
-  return { edited: true, disarmed };
+  const named = startDateName(current);
+  const disarmed = startAt === null && named !== null && disarmDispatchSchedule(db, current.id);
+  return { edited: true, ...(disarmed ? { disarmed: named } : {}) };
 }
 
 /** A Todo's start date as the hold and the board walk name it, or null without one. */

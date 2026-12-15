@@ -914,7 +914,7 @@ export function updateWorkItemConditional(
           workItemId: id,
           kind: 'dispatch_schedule_cancelled',
           actor: opts.actor ?? null,
-          detail: { at: current.startAt, reason: 'start date cleared' },
+          detail: { at: startDateEdit.disarmed, reason: 'start date cleared' },
           versionEffect: 'companion',
         });
       }
