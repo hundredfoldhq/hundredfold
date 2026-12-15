@@ -264,3 +264,30 @@ describe("member request source", () => {
     expect(lost).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("the calendar for a member", () => {
+  it("asks the gateway whether the calendar is on, and takes anything else as off", async () => {
+    request.mockImplementation(async () => ok({ notesEnabled: false, calendarEnabled: true, staleChat: { enabled: false } }))
+    expect(await (await source("/api/features")).json()).toMatchObject({ calendarEnabled: true })
+    request.mockImplementation(async () => ok({ error: "nope" }, 403))
+    expect(await (await source("/api/features")).json()).toMatchObject({ calendarEnabled: false })
+  })
+
+  it("forwards the calendar's routes as they are, and the per-Todo ones to the member's", async () => {
+    await source("/api/calendar?from=2027-01-04&to=2027-01-10")
+    await source("/api/calendar/blocks/b1", { method: "PATCH", body: "{}" })
+    await source("/api/work-items/A-1/deadline-fixes", { method: "POST", body: "{}" })
+    await source("/api/work-items/A-1/schedule")
+    expect(calls().map((call) => `${call.method} ${call.path}`)).toEqual([
+      "GET /api/calendar?from=2027-01-04&to=2027-01-10",
+      "PATCH /api/calendar/blocks/b1",
+      "POST /api/member/todos/A-1/deadline-fixes",
+      "GET /api/member/todos/A-1/schedule",
+    ])
+  })
+
+  it("leaves the Google connection to the operator", async () => {
+    expect((await source("/api/calendar/google/start", { method: "POST", body: "{}" })).status).toBe(403)
+    expect(request).not.toHaveBeenCalled()
+  })
+})

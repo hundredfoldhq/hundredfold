@@ -4,6 +4,7 @@ import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
 import { createRemoteMcpHandler, type RemoteMcpHandler } from "./remote-mcp/http.js";
 import { adoptLegacyHeaders, wireHeaderDisplayAliases } from "../shared/wire-names.js";
+import { CalendarRepair } from "../calendar/repair-service.js";
 import { handleMemberRequest, isApiTarget } from "../accounts/member-router.js";
 import { requestUserToken } from "../accounts/cookie.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
@@ -84,6 +85,7 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
   return handleMemberRequest(req, res, principal, {
     accounts, getConfig: deps.apiContext.getConfig, gatewayAuthToken: deps.gatewayAuthToken, home: deps.home,
     emit: deps.apiContext.emit,
+    calendarRepair: () => (deps.apiContext.calendarRepair ??= new CalendarRepair({ config: () => deps.apiContext.getConfig() })),
   });
 }
 

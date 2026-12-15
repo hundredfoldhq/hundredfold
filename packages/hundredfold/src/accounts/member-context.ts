@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { CalendarRepair } from "../calendar/repair-service.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import type { ParsedRoute } from "../gateway/route-helpers.js";
@@ -12,6 +13,8 @@ export interface MemberRouterDeps {
   home: string;
   /** The gateway broadcast: member writes announce themselves on it like any other write, and the operator's browsers hear them. */
   emit?: GatewayEmit;
+  /** The gateway's repair service, which keeps each calendar placed. */
+  calendarRepair?: () => CalendarRepair;
 }
 
 /** What a member route is given: the request, who is asking, and the path's parameters. */

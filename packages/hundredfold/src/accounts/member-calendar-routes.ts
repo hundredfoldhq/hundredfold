@@ -1,0 +1,132 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { Visibility, personSlots } from "../calendar/privacy/readable.js";
+import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
+import { readBlock } from "../calendar/placement-store.js";
+import { peekJsonObject } from "../gateway/department-scope/body.js";
+import { json, matchRoute } from "../gateway/route-helpers.js";
+import { tapSuccess } from "../gateway/response-tap.js";
+import { initDb } from "../shared/db.js";
+import { memberIdentity } from "../work-items/member-identity.js";
+import { getWorkItem } from "../work-items/store.js";
+import {
+  answerNotMemberEditable, assertWritableTodo, grantedTodo, NotVisibleError, requireBoardRole, roleAtLeast, RoleRefusedError,
+  ROLE_REFUSAL, todoAccess,
+} from "./member-access.js";
+import type { MemberRouteContext } from "./member-context.js";
+import { memberWho, viewerOf } from "./member-serialise.js";
+import { announce } from "./member-writes.js";
+
+/**
+ * A board member's calendar: the calendar routes the operator's views call, run for the member's own calendar with
+ * the Todos they may read, as for any caller who is not the operator. A Todo they may not read is busy time. The
+ * Google connection routes stay the operator's.
+ */
+
+const PREFIX = "/api/calendar";
+const GOOGLE_PREFIX = "/api/calendar/google";
+
+/** Whether the path is one a member's calendar views call outside `/api/member/`. */
+export const isMemberCalendarPath = (method: string, pathname: string): boolean =>
+  (method === "GET" && pathname === "/api/features")
+  || ((pathname === PREFIX || pathname.startsWith(`${PREFIX}/`)) && !pathname.startsWith(GOOGLE_PREFIX));
+
+/** What the member may read is what their boards and their own roots give them; everything else is busy time. */
+class MemberVisibility extends Visibility {
+  constructor(private readonly registry: DatabaseType, private readonly userId: string) {
+    super(registry, () => ({ kind: "person", slots: personSlots(registry, userId) }));
+  }
+
+  /** Always narrowing: a member never reads every Todo, private boards or none. */
+  override get active(): boolean {
+    return true;
+  }
+
+  override canReadTodo(id: string): boolean {
+    const item = getWorkItem(id);
+    return !!item && todoAccess(this.registry, this.userId, item) !== undefined;
+  }
+}
+
+function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
+  const identity = memberIdentity(ctx.principal.userId);
+  return {
+    getConfig: ctx.deps.getConfig,
+    caller: () => ({ kind: "person", slot: identity, operator: false, actor: identity }),
+    visibility: () => new MemberVisibility(ctx.deps.accounts.getDb(), ctx.principal.userId),
+    refuseDetached: () => false,
+    announce: (item) => announce(ctx, item.id, "metadata-updated", true),
+    repair: () => ctx.deps.calendarRepair!(),
+    google: () => { throw new Error("Google connection routes are not open to members"); },
+  };
+}
+
+/** A change's author, named as the rest of the member API names one. */
+function memberChanges(ctx: MemberRouteContext, body: Buffer | string): string {
+  const reply = JSON.parse(String(body)) as { changedSinceSeen?: Array<{ actor: string }> };
+  if (!reply.changedSinceSeen) return String(body);
+  const viewer = viewerOf(ctx);
+  return JSON.stringify({ ...reply, changedSinceSeen: reply.changedSinceSeen.map((entry) => ({ ...entry, actor: memberWho(entry.actor, viewer) })) });
+}
+
+/** Recording done time changes the Todo, so it takes the role a scheduling change does. */
+async function mayRecordProgress(ctx: MemberRouteContext): Promise<boolean> {
+  const block = matchRoute("/api/calendar/blocks/:id", ctx.route.pathname);
+  if (ctx.route.method !== "PATCH" || !block) return true;
+  const body = await peekJsonObject(ctx.req, ctx.res);
+  if (body === null) return false;
+  if (body?.doneMin === undefined) return true;
+  const db = ctx.deps.accounts.getDb();
+  const todoId = readBlock(initDb(), block.id!)?.todoId;
+  const item = todoId ? getWorkItem(todoId) : undefined;
+  const access = item ? todoAccess(db, ctx.principal.userId, item) : undefined;
+  // A block they cannot read is left for the route to answer as unknown.
+  if (!access || (access.via === "board" && roleAtLeast(access.grant.role, "collaborator"))) return true;
+  json(ctx.res, { error: ROLE_REFUSAL }, 403);
+  return false;
+}
+
+/** The one switch a member's pages ask about; notes and chat are not theirs. */
+function features(ctx: MemberRouteContext): void {
+  json(ctx.res, { notesEnabled: false, calendarEnabled: ctx.deps.getConfig().calendar?.enabled === true, staleChat: { enabled: false } });
+}
+
+export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolean> {
+  if (ctx.route.pathname === "/api/features") {
+    features(ctx);
+    return true;
+  }
+  if (!(await mayRecordProgress(ctx))) return true;
+  if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? memberChanges(ctx, body) : body));
+  return handleCalendarApi(ctx.req, ctx.res, ctx.route, memberDeps(ctx));
+}
+
+type FixBody = { kind?: unknown };
+
+/** A fix that changes the Todo's own fields takes what editing them takes; one that changes its scheduling, the role for that. */
+function mayApplyFix(ctx: MemberRouteContext, body: FixBody, granted: NonNullable<ReturnType<typeof grantedTodo>>): boolean {
+  if (body.kind === "make_hard" || body.kind === "shorten_estimate") return requireBoardRole(ctx, granted, "collaborator");
+  if (body.kind !== "move_deadline" && body.kind !== "raise_priority") return true;
+  try {
+    assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, granted.item.id);
+    return true;
+  } catch (err) {
+    if (answerNotMemberEditable(ctx, err)) return false;
+    if (!(err instanceof RoleRefusedError || err instanceof NotVisibleError)) throw err;
+    json(ctx.res, { error: err.message }, err instanceof RoleRefusedError ? 403 : 404);
+    return false;
+  }
+}
+
+/** `/api/member/todos/:id/deadline-fixes`: the calendar's own routes, for a Todo the member reads. */
+export async function deadlineFixes(ctx: MemberRouteContext): Promise<void> {
+  const granted = grantedTodo(ctx, ctx.params.id);
+  if (!granted) return;
+  if (ctx.route.method === "POST") {
+    const body = await peekJsonObject(ctx.req, ctx.res);
+    if (body === null || !mayApplyFix(ctx, body ?? {}, granted)) return;
+  }
+  const pathname = `/api/work-items/${granted.item.id}/deadline-fixes`;
+  const url = new URL(ctx.route.url);
+  url.pathname = pathname;
+  await handleCalendarApi(ctx.req, ctx.res, { method: ctx.route.method, pathname, url }, memberDeps(ctx));
+}
