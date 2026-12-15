@@ -98,7 +98,7 @@ describe('the rail\'s Calendar item', () => {
     expect(item.tagName).toBe('BUTTON')
     expect(document.querySelector('nav[aria-label="Primary"] a[href="/calendar"]')).toBeNull()
     const labels = [...nav().querySelectorAll('[data-rail-row]')].map((row) => row.getAttribute('aria-label'))
-    expect(labels.slice(0, 4)).toEqual(['Chat', 'Consoles', 'Calendar', 'Todos'])
+    expect(labels.slice(0, 5)).toEqual(['Search or run a command', 'Chat', 'Consoles', 'Calendar', 'Todos'])
 
     fireEvent.click(item)
 
@@ -198,7 +198,7 @@ describe('a failed feature read', () => {
     await waitFor(() => expect(features.reads).toBeGreaterThan(0))
     await settled()
     const labels = [...nav().querySelectorAll('[data-rail-row]')].map((row) => row.getAttribute('aria-label'))
-    expect(labels.slice(0, 3)).toEqual(['Chat', 'Consoles', 'Todos'])
+    expect(labels.slice(0, 4)).toEqual(['Search or run a command', 'Chat', 'Consoles', 'Todos'])
   })
 
   it('leaves the phone bar as it is', async () => {
