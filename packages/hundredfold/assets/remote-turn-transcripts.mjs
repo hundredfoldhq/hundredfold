@@ -1,10 +1,11 @@
-// Reads what one turn of a remote Claude session spent, on the host that holds its transcripts.
+// Reads what a remote Claude session spent, on the host that holds its transcripts.
 // The gateway pipes this file to `node --input-type=module -` over ssh (src/engines/claude-turn-transcripts.ts), so it is
 // never staged and uses nothing but Node. Arguments: <transcript.jsonl> <since, ms since the epoch>.
 //
 // A transcript runs to hundreds of megabytes, nearly all of it tool output, so it is read here, whole, and only the
 // entries that record a model request at or after <since> are printed, cut down to what pricing and the context meter
-// read. One per line, as transcript JSONL behind a tag: "main" for the session's own, "sub" for its sub-agents'.
+// read. One per line, as transcript JSONL behind a tag: "main" for the session's own, "sub" for its sub-agents', "call"
+// for the log of requests that are in neither. "main" also has the entry that ends each compaction.
 //
 // The last line is "end" with this host's clock. It is printed only when every file was read to its end, so output
 // without it is a partial read, whatever the exit code says.
@@ -38,33 +39,53 @@ function* linesOf(file) {
   }
 }
 
-function printRequests(tag, file) {
+/** Print what `pick` takes from each entry of a file written at or after <since>. `mentions` spares parsing the rest. */
+function printEntries(tag, file, mentions, pick) {
   for (const line of linesOf(file)) {
-    if (!line.includes('"usage"')) continue;
+    if (!mentions.some((text) => line.includes(text))) continue;
     let entry;
     try { entry = JSON.parse(line.toString("utf-8")); } catch { continue; }
-    if (entry?.type !== "assistant" || !entry.message?.usage) continue;
-    const at = typeof entry.timestamp === "number" ? entry.timestamp : Date.parse(entry.timestamp);
+    const at = typeof entry?.timestamp === "number" ? entry.timestamp : Date.parse(entry?.timestamp);
     if (!(at >= since)) continue;
-    const { id, model, usage, content } = entry.message;
-    const text = tag === "main" && Array.isArray(content) ? content.filter((block) => block?.type === "text") : [];
-    process.stdout.write(`${tag} ${JSON.stringify({ type: "assistant", timestamp: entry.timestamp, message: { id, model, usage, content: text } })}\n`);
+    const picked = pick(entry);
+    if (picked) process.stdout.write(`${tag} ${JSON.stringify({ type: entry.type, timestamp: entry.timestamp, ...picked })}\n`);
   }
 }
 
-/** Sub-agent transcripts written to since <since>, at any depth. None when the session ran no sub-agent. */
-function subagentFiles() {
+function request(entry, withText) {
+  if (entry.type !== "assistant" || !entry.message?.usage) return undefined;
+  const { id, model, usage, content } = entry.message;
+  const text = withText && Array.isArray(content) ? content.filter((block) => block?.type === "text") : [];
+  return { requestId: entry.requestId, message: { id, model, usage, content: text } };
+}
+
+function compaction(entry) {
+  return entry.type === "system" && entry.subtype === "compact_boundary" ? { subtype: entry.subtype } : undefined;
+}
+
+/** An entry of the request log: one request is a chain of them, so each keeps its place in the chain. */
+function loggedCall({ uuid, parentUuid, attachment }) {
+  const { source, sent, came } = attachment ?? {};
+  return {
+    uuid, parentUuid,
+    attachment: { source, ...(sent ? { sent: { model: sent.model } } : {}), ...(came ? { came: { requestId: came.requestId, usage: came.usage } } : {}) },
+  };
+}
+
+/** The files beside the transcript whose name ends in `suffix`, written to since <since>, at any depth. */
+function sessionFiles(suffix) {
   const dir = path.join(transcript.slice(0, -".jsonl".length), "subagents");
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { recursive: true })
-    .filter((name) => name.endsWith(".jsonl"))
+    .filter((name) => name.endsWith(suffix))
     .map((name) => path.join(dir, name))
     .filter((file) => fs.statSync(file).mtimeMs >= since);
 }
 
 const found = fs.existsSync(transcript);
 if (found) {
-  printRequests("main", transcript);
-  for (const file of subagentFiles()) printRequests("sub", file);
+  printEntries("main", transcript, ['"usage"', '"compact_boundary"'], (entry) => request(entry, true) ?? compaction(entry));
+  for (const file of sessionFiles(".jsonl")) printEntries("sub", file, ['"usage"'], (entry) => request(entry, false));
+  for (const file of sessionFiles(".jsonl.record")) printEntries("call", file, ["uuid"], loggedCall);
 }
 process.stdout.write(`end ${JSON.stringify({ now: Date.now(), found })}\n`);
