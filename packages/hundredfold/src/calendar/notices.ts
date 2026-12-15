@@ -8,10 +8,12 @@ import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { onCalendarChanges } from "./changes.js";
 import { personSlots, Visibility } from "./privacy/readable.js";
-import { readOverride } from "./placement-store.js";
+import { listBusy, readOverride } from "./placement-store.js";
+import { intersect, merge, subtract, type Span } from "./placer/intervals.js";
+import { expandBusy } from "./placer/repeat.js";
 import { ownerSettings } from "./runs/config.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
-import { MINUTE_MS, addDays, formatClock, localDate, wallTime, weekdayOf, zonedInstant } from "./time.js";
+import { MINUTE_MS, addDays, clockMin, formatClock, localDate, wallTime, weekdayOf, zonedInstant, zoneOf } from "./time.js";
 
 /**
  * Block-start notifications and the daily plan (FR-037, call C13). Both are off by default, per calendar, in the
@@ -70,6 +72,10 @@ interface Candidate {
 
 /** A key without the Todo in it: its owner may not be one who can read that Todo. */
 const opaque = (key: string): string => createHash("sha256").update(key).digest("hex").slice(0, 16);
+
+/** A day's clock ranges in `zone`, in minutes since the epoch. */
+const spansOn = (date: string, ranges: ReadonlyArray<readonly [string, string]>, zone: string): Span[] =>
+  ranges.map(([from, to]) => ({ start: zoneOf(zone).at(date, clockMin(from)), end: zoneOf(zone).at(date, clockMin(to)) }));
 
 const clockIn = (instant: number, zone: string): string => {
   const wall = wallTime(instant, zone);
@@ -164,14 +170,21 @@ export class CalendarNotices {
     };
   }
 
-  /** When a calendar's working day starts on `date`, or undefined for a day with no hours. */
+  /**
+   * When a calendar's working day starts on `date`, or undefined for a day with no hours. As for the placer, an
+   * override is what is left open of the day's hours and adds none, and an all-day busy block is a day off.
+   */
   private workdayStart(db: DatabaseType, owner: string, date: string, zone: string): number | undefined {
-    const override = readOverride(db, owner, date);
-    if (override) return override.ranges[0] ? zonedInstant(date, override.ranges[0][0], zone) : undefined;
     const defaultId = readCalendarOwner(db, owner)?.defaultScheduleId;
     const schedule = listSchedules(db, owner).find((entry) => entry.id === defaultId);
-    const first = schedule?.weekly[weekdayOf(date)]?.[0];
-    return schedule && first ? zonedInstant(date, first[0], schedule.timeZone ?? zone) : undefined;
+    if (!schedule) return undefined;
+    const hours = spansOn(date, schedule.weekly[weekdayOf(date)] ?? [], schedule.timeZone ?? zone);
+    const override = readOverride(db, owner, date);
+    const open = override ? intersect(hours, spansOn(date, override.ranges, zone)) : hours;
+    const day = { start: zoneOf(zone).startOfDay(date), end: zoneOf(zone).startOfDay(addDays(date, 1)) };
+    const off = expandBusy(listBusy(db, owner).filter((busy) => busy.allDay), zoneOf(zone), day);
+    const first = subtract(open, merge(off))[0];
+    return first && first.start * MINUTE_MS;
   }
 
   private planCandidates(db: DatabaseType, owner: string, zone: string, now: number): Candidate[] {

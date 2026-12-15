@@ -292,6 +292,35 @@ describe("the daily plan", () => {
     expect(told).toEqual([]);
   });
 
+  it("starts where the day's hours do once an override has taken some, and not on a day off", () => {
+    calendarOf("@operator", "UTC", PLAN);
+    const wait = () => {
+      timers.length = 0;
+      const notice = make();
+      notice.plan();
+      return armed().map((timer) => timer.ms / 60_000);
+    };
+    const override = (kind: string, ranges: string[][]) => {
+      db.exec("DELETE FROM calendar_day_overrides");
+      db.prepare("INSERT INTO calendar_day_overrides (owner, date, kind, ranges, reason, created_by, created_at) VALUES ('@operator', ?, ?, ?, NULL, '@operator', '2027-01-01T00:00:00.000Z')").run(MONDAY, kind, JSON.stringify(ranges));
+    };
+    clock = at("00:00");
+    expect(wait()).toEqual([9 * 60]);
+    // What an override stores is the hours it leaves open, midnight included: it adds none.
+    override("stop_early", [["00:00", "15:00"]]);
+    expect(wait()).toEqual([9 * 60]);
+    override("block", [["00:00", "08:00"], ["10:30", "24:00"]]);
+    expect(wait()).toEqual([10.5 * 60]);
+    override("start_later", [["11:00", "24:00"]]);
+    expect(wait()).toEqual([11 * 60]);
+    db.exec("DELETE FROM calendar_day_overrides");
+    db.prepare(`INSERT INTO calendar_busy_blocks (id, owner, title, "start", "end", all_day, created_by, created_at, updated_at)
+      VALUES ('bz_off', '@operator', 'Away', '2027-01-04T00:00:00.000Z', '2027-01-05T00:00:00.000Z', 1, '@operator', '2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z')`).run();
+    // Monday is off, so the next plan is Tuesday's.
+    expect(wait()).toEqual([33 * 60]);
+    db.exec("DELETE FROM calendar_busy_blocks");
+  });
+
   it("goes to a member only in the app", () => {
     calendarOf("user:ada", "UTC", PLAN);
     db.prepare("INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at) VALUES ('ada', 'ada@example.com', 'Ada', 'member', 'active', ?, '@operator', ?)").run("2027-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z");
