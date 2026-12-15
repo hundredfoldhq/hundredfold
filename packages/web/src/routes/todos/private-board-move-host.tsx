@@ -16,7 +16,8 @@ export function PrivateBoardMoveHost() {
     <Dialog open={!!request} onOpenChange={(next) => { if (!next) settle(false) }}>
       <DialogContent
         className="max-w-[420px] border-0"
-        overlayClassName="bg-[var(--scrim)]"
+        // Over the phone's parent picker, which stays open while the move is asked about (overlay-layers.ts).
+        overlayClassName="z-[120] bg-[var(--scrim)]"
         showCloseButton={false}
         role="alertdialog"
         dismissable={false}
@@ -31,7 +32,7 @@ export function PrivateBoardMoveHost() {
           <Button variant="ghost" size="sm" autoFocus onClick={() => settle(false)} data-testid="private-move-cancel">
             Keep it private
           </Button>
-          <Button variant="destructive" size="sm" onClick={() => settle(true)} data-testid="private-move-confirm">
+          <Button variant="destructive-soft" size="sm" onClick={() => settle(true)} data-testid="private-move-confirm">
             Move anyway
           </Button>
         </div>

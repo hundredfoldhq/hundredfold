@@ -61,7 +61,7 @@ export function BoardPrivacySwitch({ department }: { department: DepartmentRowWi
           disabled={change.isPending}
           onCheckedChange={(next) => (next ? change.mutate({ isPrivate: true }) : setAsking(true))}
         />
-        <label htmlFor={id} className="hidden text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] sm:block">
+        <label htmlFor={id} className="text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)]">
           Private
         </label>
       </span>
@@ -83,7 +83,7 @@ export function BoardPrivacySwitch({ department }: { department: DepartmentRowWi
             <Button variant="secondary" size="sm" autoFocus onClick={() => setAsking(false)} data-testid="board-public-cancel">
               Keep private
             </Button>
-            <Button variant="destructive" size="sm" disabled={change.isPending} onClick={() => change.mutate({ isPrivate: false })} data-testid="board-public-confirm">
+            <Button variant="destructive-soft" size="sm" disabled={change.isPending} onClick={() => change.mutate({ isPrivate: false })} data-testid="board-public-confirm">
               Make not private
             </Button>
           </div>

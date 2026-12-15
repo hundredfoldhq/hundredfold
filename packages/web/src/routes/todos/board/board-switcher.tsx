@@ -36,7 +36,7 @@ const NewBoardDialog = lazy(() => import("./new-board-dialog").then((module) => 
  * "Show archived" asks for them; their boards and Todos are unchanged. */
 
 const MENU_CLASS =
-  "w-[min(300px,calc(100vw-24px))] rounded-[var(--radius-xl)] p-1.5"
+  "w-[min(340px,calc(100vw-24px))] rounded-[var(--radius-xl)] p-1.5"
 const ROW_CLASS =
   "min-h-10 cursor-pointer gap-2.5 rounded-[9px] px-2.5 text-[length:var(--text-subheadline)] text-[var(--text-primary)] focus:bg-[var(--fill-tertiary)]"
 
@@ -113,7 +113,7 @@ function PersonalRow({ personal, count, onPick }: { personal: DepartmentRowWire 
       <DropdownMenuItem className={ROW_CLASS} data-testid="board-personal" onClick={onPick}>
         <Prefix of={personal?.prefix} />
         <span className="truncate">Personal</span>
-        <span className="flex-none text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Only you</span>
+        <span className="hidden flex-none text-[length:var(--text-caption1)] text-[var(--text-tertiary)] sm:inline">Only you</span>
         <PrivateBadge />
         <Count of={count} />
       </DropdownMenuItem>
