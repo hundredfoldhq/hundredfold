@@ -45,13 +45,24 @@ export interface BusyWire {
   seriesEnd: string
 }
 
-/** A meeting from the external calendar; `title` only for its owner and granted employees. */
+/** A meeting from the external calendar; what it is and where it came from only for its owner and granted employees. */
 export interface ExternalWire {
   id: string
   start: string
   end: string
   allDay?: boolean
   title?: string
+  calendarId?: string
+  eventId?: string
+  /** False for an event Google shows as free. */
+  busy?: boolean
+  /** Its time is free for work, by its own setting or its calendar's. */
+  ignored?: boolean
+  calendarIgnored?: boolean
+  /** Whether its owner may change it in Google. */
+  editable?: boolean
+  /** The Todo it was turned into. */
+  todoId?: string
 }
 
 export type BlockSourceWire = "placer" | "run" | "person" | "fixed" | "google"
