@@ -109,20 +109,30 @@ function BoardSubtitle({
 const isUnshareable = (department: DepartmentRowWire, asMember: boolean): boolean =>
   department.personal === true || (!asMember && department.private === true && department.owned !== true)
 
-/** Who may share this board and in which mode. Sharing needs accounts, which exist only where gateway auth is on;
- *  the operator shares as the operator, and a member who owns the board shares in member mode. */
-function BoardShare({ department }: { department: DepartmentRowWire }) {
+/** What the viewer may change of who is on this board. Sharing it with people needs accounts, which exist only where
+ *  gateway auth is on: the operator does, and a member who owns the board. Whoever owns a private board, a personal one
+ *  included, also says which employees are on it. */
+function useBoardShares(department: DepartmentRowWire): { people: boolean; employees: boolean } {
   const auth = useAuthOptional()
+  const asMember = useMember() !== null
+  const abilities = useBoardAbilities(department.slug)
+  const mayShare = asMember ? abilities?.canShare : auth?.authState?.accountsEnabled
+  return {
+    people: mayShare === true && !isUnshareable(department, asMember),
+    employees: department.private === true && department.owned === true,
+  }
+}
+
+function BoardShare({ department }: { department: DepartmentRowWire }) {
   const member = useMember()
   const abilities = useBoardAbilities(department.slug)
   const navigate = useNavigate()
-  if (isUnshareable(department, !!member)) return null
-  if (member) {
-    return abilities?.canShare
-      ? <ShareBoardButton department={department.slug} mode="member" ownRole={abilities.role ?? undefined} selfUserId={member.user.id} isCreator={department.created === true} onLeft={() => navigate("/", { replace: true })} />
-      : null
-  }
-  return auth?.authState?.accountsEnabled === true ? <ShareBoardButton department={department.slug} mode="operator" /> : null
+  const { people, employees } = useBoardShares(department)
+  if (!people && !employees) return null
+  const shown = { department: department.slug, people, employees, personal: department.personal === true }
+  return member
+    ? <ShareBoardButton {...shown} mode="member" ownRole={abilities?.role ?? undefined} selfUserId={member.user.id} isCreator={department.created === true} onLeft={() => navigate("/", { replace: true })} />
+    : <ShareBoardButton {...shown} mode="operator" />
 }
 
 /** The private switch and where it goes: a phone's title has no room beside it, so there it sits with the

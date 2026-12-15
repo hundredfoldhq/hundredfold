@@ -196,6 +196,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 const enc = encodeURIComponent
+const employeesOf = async (method: string, path: string) => (await send<{ employees: string[] }>(method, path)).employees
 
 // ── Unauthenticated ────────────────────────────────────────────────────────
 export const accountsApi = {
@@ -236,6 +237,10 @@ export const accountsApi = {
     send<void>("PATCH", `/api/boards/${enc(department)}/members/${enc(userId)}`, { role }),
   removeBoardMember: (department: string, userId: string) =>
     send<void>("DELETE", `/api/boards/${enc(department)}/members/${enc(userId)}`),
+  /** The employees granted on a private board, by name. A change answers with them as they then are. */
+  getBoardEmployees: (department: string) => employeesOf("GET", `/api/boards/${enc(department)}/employees`),
+  addBoardEmployee: (department: string, employee: string) => employeesOf("PUT", `/api/boards/${enc(department)}/employees/${enc(employee)}`),
+  removeBoardEmployee: (department: string, employee: string) => employeesOf("DELETE", `/api/boards/${enc(department)}/employees/${enc(employee)}`),
 
   // ── Member ───────────────────────────────────────────────────────────────
   changeMemberPassword: (currentPassword: string, newPassword: string) =>
@@ -256,6 +261,9 @@ export const accountsApi = {
     send<void>("PATCH", `/api/member/boards/${enc(department)}/members/${enc(userId)}`, { role }),
   memberRemoveBoardMember: (department: string, userId: string) =>
     send<void>("DELETE", `/api/member/boards/${enc(department)}/members/${enc(userId)}`),
+  getMemberBoardEmployees: (department: string) => employeesOf("GET", `/api/member/boards/${enc(department)}/employees`),
+  memberAddBoardEmployee: (department: string, employee: string) => employeesOf("PUT", `/api/member/boards/${enc(department)}/employees/${enc(employee)}`),
+  memberRemoveBoardEmployee: (department: string, employee: string) => employeesOf("DELETE", `/api/member/boards/${enc(department)}/employees/${enc(employee)}`),
 }
 
 export type AccountsApi = typeof accountsApi
