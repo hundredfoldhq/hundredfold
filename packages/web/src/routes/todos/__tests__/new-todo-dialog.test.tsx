@@ -152,12 +152,39 @@ describe("NewTodoDialog", () => {
     expect(createWorkItem).toHaveBeenCalledWith({ title: "Pick the column types", parentId: "TSK-1" })
   })
 
-  it("uses command-enter to create and close", async () => {
+  it("uses command-enter to create and close on a Mac", async () => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel")
     const user = userEvent.setup()
     const { onCreated } = renderDialog()
     const title = screen.getByTestId("todo-new-title")
     await user.type(title, "Keyboard task")
     await user.keyboard("{Meta>}{Enter}{/Meta}")
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+  })
+
+  it.each([
+    ["MacIntel", "⇧⌘↵"],
+    ["Win32", "Ctrl+Shift+Enter"],
+    ["Linux x86_64", "Ctrl+Shift+Enter"],
+  ])("shows the create-more hint for %s as %s", (nav, hint) => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue(nav)
+    renderDialog()
+    expect(screen.getByTestId("todo-new-create-more-hint").textContent).toBe(hint)
+  })
+
+  it.each([
+    ["Win32", "{Control>}{Enter}{/Control}", "{Meta>}{Enter}{/Meta}"],
+    ["Linux x86_64", "{Control>}{Enter}{/Control}", "{Meta>}{Enter}{/Meta}"],
+    ["MacIntel", "{Meta>}{Enter}{/Meta}", "{Control>}{Enter}{/Control}"],
+  ])("on %s the shown modifier submits and the other one does not", async (nav, shown, other) => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue(nav)
+    const user = userEvent.setup()
+    const { onCreated } = renderDialog()
+    await user.type(screen.getByTestId("todo-new-title"), "Keyboard task")
+    await user.keyboard(other)
+    expect(createWorkItem).not.toHaveBeenCalled()
+    await user.keyboard(shown)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(createWorkItem).toHaveBeenCalledTimes(1)
   })
 })
