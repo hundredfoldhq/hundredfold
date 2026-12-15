@@ -1497,6 +1497,12 @@ body { background: var(--background); }
 .composer-card:not(.composer-card-active) {
   box-shadow: 0 0 0 1px var(--separator);
 }
+/* The composer card (chat, Todo comments and replies): the resting shadow and a soft accent ring while it holds
+   focus. Not a 1px border: a 4px --accent-fill wash. The streaming ring, brighter than the wash, takes precedence. */
+.composer-card-active { box-shadow: var(--shadow-card); }
+.composer-card-active:focus-within { box-shadow: var(--shadow-card), 0 0 0 4px var(--accent-fill); }
+.composer-card-active.composer-card-loading,
+.composer-card-active.composer-card-loading:focus-within { box-shadow: var(--shadow-card), 0 0 0 1.5px color-mix(in srgb, var(--accent) 38%, transparent); }
 /* The context meter and whatever joins it in the composer toolbar read as one chip. */
 .session-status-cluster:not(:empty) {
   border-radius: 999px;
