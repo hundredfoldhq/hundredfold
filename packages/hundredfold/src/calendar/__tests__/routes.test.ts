@@ -11,7 +11,7 @@ let db: import("better-sqlite3").Database;
 const calendar = { enabled: true, timeZone: "Europe/London" };
 
 /** Run `fn` with the calendar switched as given; it is on by default in this file. */
-function useCalendar(block: typeof calendar | { enabled: boolean; timeZone?: string } | undefined) {
+function useCalendar(block: typeof calendar | { enabled?: boolean; timeZone?: string } | undefined) {
   (context as { getConfig: typeof config }).getConfig = () => ({ ...config(), ...(block ? { calendar: block } : {}) });
 }
 
@@ -364,7 +364,7 @@ describe("GET /api/calendar", () => {
 
   it("has every key of the contract", async () => {
     expect(Object.keys(await read("2026-03-02", "2026-03-08"))).toEqual(["owner", "timeZone", "from", "to", "schedules", "overrides",
-      "busy", "external", "blocks", "deadlines", "unscheduled", "atRisk", "days", "lastRun", "sync", "changedSinceSeen", "nextRunAt"]);
+      "busy", "external", "blocks", "deadlines", "unscheduled", "atRisk", "days", "lastRun", "sync", "changedSinceSeen", "enabled", "nextRunAt"]);
   });
 
   it("takes whole days in the owner's zone, across both clock changes", async () => {

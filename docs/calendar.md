@@ -24,8 +24,8 @@ your work blocks in Google beside them.
 
 ## Turn it on
 
-Open **Calendar** and press **Turn on calendar**. Each person turns on their own. Until somebody does, nothing is placed
-and no AI model is used.
+Open **Calendar** and press **Turn on calendar**. Each person turns on their own, and no agent can do it for
+them. Until somebody does, nothing is placed and no AI model is used.
 
 A new calendar takes the instance's time zone, which is the host's unless `config.yaml` names another, so set that first:
 
@@ -355,6 +355,9 @@ Friday afternoon free and move what was there." Board members have no chats; the
 **What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add busy
 time and time off, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
 it, start a scheduler run, and re-plan from now. It cannot make or change a repeating Todo with this tool.
+
+**On a calendar that is not turned on,** an agent can only read it and set a Todo's scheduling, and is told that nothing
+will be planned. It cannot turn one on.
 
 **Whose calendar:**
 

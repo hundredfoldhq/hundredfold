@@ -10,6 +10,9 @@ below; a second case in `tool-manifest-budget.test.ts` builds the belt with the 
 and pins the ceiling to the measured total (research R4). `buildTools` takes
 `calendarEnabled`, defaulting to **false**, so the existing case is unchanged.
 
+On a calendar its owner has not turned on, `read` and `set_todo` answer and say so; every other op is refused
+(`409 calendar_not_enabled`, call C51).
+
 Schema (all fields optional except `op`):
 
 | field | type | notes |

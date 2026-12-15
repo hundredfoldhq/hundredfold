@@ -100,7 +100,7 @@ function readCalendar(r: CalendarRequest): void {
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
   const reply = calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config));
-  json(r.res, { ...reply, nextRunAt: r.deps.runs().nextRunAt(owner) });
+  json(r.res, { ...reply, enabled: readCalendarOwner(db, owner)?.enabled === true, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 
 function settingsBody(owner: string, deps: CalendarApiDeps) {
@@ -166,6 +166,10 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
   if (!owner) return;
   const patch = parseSettings(body);
   if (typeof patch === "string") return badRequest(r.res, patch);
+  // Turning one on is its owner's consent to the hourly runs, which spend (call C51).
+  if (patch.enabled !== undefined && caller.kind === "session") {
+    throw new CalendarError(403, "calendar_owner_forbidden", "Only its owner turns a calendar on or off, in the app");
+  }
   const config = r.deps.getConfig();
   try {
     updateOwnerSettings(initDb(), owner, patch, config);
@@ -212,7 +216,9 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
-  json(r.res, scheduleView(db, written.item));
+  const view = scheduleView(db, written.item);
+  // An agent says what it did to whoever asked, so it is told when nothing will come of it.
+  json(r.res, caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view);
 }
 
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */

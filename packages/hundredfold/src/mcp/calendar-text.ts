@@ -4,6 +4,8 @@ type Row = Record<string, unknown>;
 
 export interface CalendarReply {
   owner: string;
+  /** Whether its owner has turned it on. */
+  enabled: boolean;
   timeZone: string;
   from: string;
   to: string;
@@ -132,6 +134,9 @@ function syncText(clock: Clock, sync: Row): string[] {
   return [`Google Calendar is not syncing${last ? `, last read ${dayText(last)} ${last.time}` : ""}: ${oneLine(sync.lastError)}`];
 }
 
+/** What an agent must pass on about a calendar its owner has not turned on. */
+const NOT_ON = "This calendar is not turned on, so nothing is planned on it until its owner turns it on in the app, under Calendar.";
+
 export function calendarText(view: CalendarReply): string {
   const clock = clockOf(view.timeZone);
   const items = [
@@ -143,6 +148,7 @@ export function calendarText(view: CalendarReply): string {
   const last = dayText(lastDay(clock, view.to));
   return [
     `Calendar of ${view.owner}, ${first === last ? first : `${first} to ${last}`}, times in ${view.timeZone}`,
+    ...(view.enabled ? [] : [NOT_ON]),
     ...(items.length > 0 ? items.map(([row, text]) => `${whenText(clock, row)} ${text}`) : ["Nothing on it in this range."]),
     ...section("Changed hours:", view.overrides.map(overrideText)),
     ...section("Deadlines:", view.deadlines.map((row) => deadlineText(clock, row))),
@@ -173,5 +179,5 @@ export function scheduleText(view: Row): string {
     !!view.scheduleId && `schedule ${view.scheduleId}`,
     `${view.deadlineKind} deadline`,
     !!view.deadlineState && stateText(view.deadlineState),
-  ].filter(Boolean).join(", ")}`;
+  ].filter(Boolean).join(", ")}${view.calendarEnabled === false ? `. ${NOT_ON}` : ""}`;
 }

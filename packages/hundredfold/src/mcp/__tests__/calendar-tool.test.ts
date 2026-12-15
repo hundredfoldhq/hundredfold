@@ -303,6 +303,8 @@ describe("whose calendar", () => {
 
   it("is the requester's unless another is named, and the arguments open none", async () => {
     const person = await bob();
+    const { updateOwnerSettings } = await import("../../calendar/store.js");
+    updateOwnerSettings(h.db, person, { enabled: true }, h.services().config);
     const acting = (await session({ actsFor: person })).client;
     expect(await acting.calendar({ op: "busy", args: { title: "Gym", start: "2027-01-05T07:00", end: "2027-01-05T08:00" } })).toMatch(/^Added/);
     expect(await read(acting)).toMatch(/^Calendar of user:/);
@@ -387,5 +389,58 @@ describe("the remote connector", () => {
     expect(await remote.calendar({ op: "override", args: { day: TUESDAY, kind: "off" } })).toBe(`${TUESDAY} is a day off.`);
     vi.setSystemTime(new Date(at(MONDAY, "09:01")));
     expect(await remote.calendar(write)).toMatch(/^Added/);
+  });
+});
+
+describe("a calendar its owner has not turned on", () => {
+  const turn = (enabled: boolean) => expectStatus(call("PATCH", "/api/calendar/settings", { enabled }), 200);
+  const OFF = "not turned on";
+
+  it("is said to be off by every op, and nothing is booked on it", async () => {
+    const id = await createTodo({ title: "Plan" });
+    const changes = () => h.db.prepare("SELECT COUNT(*) FROM calendar_changes WHERE entity != 'todo_schedule'").pluck().get();
+    await turn(false);
+    try {
+      const before = changes();
+      const refused: Array<Record<string, unknown>> = [
+        { op: "work_block", todoId: id, args: { start: "2027-01-05T09:00", end: "2027-01-05T10:00" } },
+        { op: "busy", args: { start: "2027-01-05T09:00", end: "2027-01-05T10:00" } },
+        { op: "time_off", from: TUESDAY, to: TUESDAY },
+        { op: "override", args: { day: TUESDAY, kind: "off" } },
+        { op: "link_event", args: { calendarId: "primary", eventId: "none" } },
+        { op: "run" },
+        { op: "replan_from_now" },
+      ];
+      for (const args of refused) expect(await agent.calendar(args)).toMatch(/^Error: .+ \(409\): The calendar of @operator is not turned on/);
+      expect(changes()).toBe(before);
+      expect(await read()).toContain(OFF);
+      // A Todo's own fields are kept for when it is turned on.
+      expect(await agent.calendar({ op: "set_todo", todoId: id, args: { estimateMin: 30, autoSchedule: true } })).toMatch(/auto-scheduled, .*not turned on/);
+    } finally {
+      await turn(true);
+    }
+    expect(await read()).not.toContain(OFF);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { estimateMin: 45 } })).not.toContain(OFF);
+  });
+
+  it("is turned on by a person, never by a session", async () => {
+    const identity = await import("../identity.js");
+    const { id } = await session({ actsFor: "@operator" });
+    const asSession = {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE, [identity.CALLER_SESSION_HEADER]: id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+    };
+    const set = (body: Record<string, unknown>) => call("PATCH", "/api/calendar/settings", { owner: "@operator", ...body }, asSession);
+    const enabled = async () => (await call("GET", "/api/calendar/settings")).body.enabled;
+    expect(await set({ enabled: false })).toMatchObject({ status: 403, body: { code: "calendar_owner_forbidden" } });
+    expect(await enabled()).toBe(true);
+    expect((await set({ timeZone: "Europe/London" })).status).toBe(200);
+    await turn(false);
+    try {
+      expect((await set({ enabled: true })).status).toBe(409);
+      expect(await enabled()).toBe(false);
+    } finally {
+      await turn(true);
+    }
   });
 });
