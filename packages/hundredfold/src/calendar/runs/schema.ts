@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS calendar_runs (
   owner       TEXT NOT NULL,
   "trigger"   TEXT NOT NULL CHECK ("trigger" IN ('hourly', 'time_off', 'busy', 'override', 'sync', 'edit', 'manual', 'hook')),
   status      TEXT NOT NULL CHECK (status IN ('skipped', 'refused', 'running', 'applied', 'failed', 'interrupted', 'undone')),
-  skip_reason TEXT CHECK (skip_reason IN ('unchanged', 'daily_cap', 'monthly_cost_cap', 'concurrency', 'engine_unavailable', 'disabled', 'config_problem')),
+  skip_reason TEXT CHECK (skip_reason IN ('unchanged', 'daily_cap', 'monthly_cost_cap', 'concurrency', 'engine_unavailable', 'disabled', 'config_problem', 'unpriced_model')),
   fail_reason TEXT CHECK (fail_reason IN ('deadline', 'no_submit', 'session_error')),
   deadline_at TEXT,
   fingerprint TEXT NOT NULL,

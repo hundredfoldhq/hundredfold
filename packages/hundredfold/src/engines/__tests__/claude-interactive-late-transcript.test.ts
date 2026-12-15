@@ -141,6 +141,23 @@ describe("InteractiveClaudeEngine — a Stop that beats the transcript", () => {
     expect(result.cost).toBeUndefined();
   });
 
+  it.each([[true, 0.0535225], [undefined, undefined]])("with costWhenStopped %s, costs a stopped turn at %s", async (costWhenStopped, cost) => {
+    const transcript = writeTranscript([assistantLine(Date.now() - 3_600_000, "msg-earlier", 94_000, "earlier answer")]);
+    const turn = engine.run({ sessionId: "s-stopped", prompt: "plan", cwd: "/tmp", model: "claude-opus-5", costWhenStopped } as any);
+    await vi.advanceTimersByTimeAsync(20);
+    hookCb!({ hook_event_name: "SessionStart", session_id: "c1", transcript_path: transcript });
+    await vi.advanceTimersByTimeAsync(500);
+    fs.appendFileSync(transcript, assistantLine(Date.now(), "msg-now", 105_000, "reading the calendar") + "\n");
+    engine.kill("s-stopped", "Interrupted: past its deadline");
+    await vi.advanceTimersByTimeAsync(400);
+
+    const result = await turn;
+    expect(result.error).toBe("Interrupted: past its deadline");
+    // This turn's response only: not the earlier turn's.
+    if (cost === undefined) expect(result.cost).toBeUndefined();
+    else expect(result.cost).toBeCloseTo(cost, 9);
+  });
+
   // A mode-000 file is still readable on Windows and to root.
   it.runIf(process.platform !== "win32" && process.getuid?.() !== 0)("does not wait on a transcript it cannot read", async () => {
     const { transcript, turn } = await turnWithEarlierAnswer("s-unreadable");

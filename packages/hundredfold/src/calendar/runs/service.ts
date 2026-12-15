@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
 import { getSession } from "../../sessions/registry.js";
-import { addSessionSettledListener } from "../../sessions/settled-listeners.js";
+import { addLateTurnCostListener, addSessionSettledListener } from "../../sessions/settled-listeners.js";
 import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
 import { initDb } from "../../shared/db.js";
 import { logger } from "../../shared/logger.js";
@@ -26,7 +26,7 @@ import { runContext, runReader } from "./context.js";
 import { fingerprintOf } from "./fingerprint.js";
 import {
   checkConfig, dailyLimit, DEFAULT_CONCURRENCY, DEFAULT_DEADLINE_MIN, monthlyLimit, overCap, periodStarts, resolveRunner,
-  runnerRefusal, type ConfigCheck, type JobOverrides, type Runner,
+  runnerRefusal, unpricedProblem, type ConfigCheck, type JobOverrides, type Runner,
 } from "./gates.js";
 import { scheduleNewPersonalTodo } from "./new-todo.js";
 import { spawnInput, type Spawn } from "./session.js";
@@ -157,6 +157,7 @@ export class CalendarRuns {
       onCalendarChanges((set) => this.quietly("a calendar change", () => this.changed(set))),
       addWorkItemEventFollower((event) => this.quietly("a Todo change", () => this.todoChanged(event))),
       addSessionSettledListener((session) => this.quietly("a settled session", () => this.settled(session))),
+      addLateTurnCostListener((sessionId) => this.quietly("a late cost", () => this.costed(sessionId))),
     ];
     if (this.enabled()) for (const owner of requestedOwners(db)) this.arm(owner);
   }
@@ -344,11 +345,22 @@ export class CalendarRuns {
     return held ?? this.begin(owner, trigger, runner, check, fingerprint);
   }
 
-  /** The cap or engine that holds this run, recorded; undefined when nothing does. */
+  /** Why this calendar's runs are held although its config file has no problem, or null: the operator's to put right. */
+  heldProblem(owner: string): string | null {
+    const config = this.options.config();
+    return unpricedProblem(config, resolveRunner(config, checkConfig(config, owner).settings, this.options.job?.()));
+  }
+
+  /** The cap, model or engine that holds this run, recorded; undefined when nothing does. */
   private holds(owner: string, trigger: RunTrigger, runner: Runner, fingerprint: string): FireResult | undefined {
     const db = initDb();
     const config = this.options.config();
     const timeZone = ownerTimeZone(db, owner, config);
+    const unpriced = unpricedProblem(config, runner);
+    if (unpriced) {
+      this.tellDaily(owner, "unpriced_model", timeZone, (whose) => `${whose} is not being planned by the scheduler. ${unpriced}`);
+      return this.skip(owner, trigger, "unpriced_model", fingerprint);
+    }
     const cap = overCap({ db, config, owner, runner, now: this.now(), timeZone });
     if (cap === "concurrency") {
       // It waits its turn: a run that closes takes it up.
@@ -368,18 +380,22 @@ export class CalendarRuns {
     return { skipped: reason };
   }
 
-  /** The operator hears of a cap once a day for each user (FR-058). */
-  private tellOverCap(owner: string, cap: SkipReason, timeZone: string): void {
+  /** The operator hears once a day for each user of what holds their runs (FR-058). Told before the skip is recorded. */
+  private tellDaily(owner: string, reason: SkipReason, timeZone: string, say: (whose: string) => string): void {
     const db = initDb();
-    if (skippedSince(db, owner, cap, periodStarts(this.now(), timeZone).day)) return;
-    const config = this.options.config();
+    if (skippedSince(db, owner, reason, periodStarts(this.now(), timeZone).day)) return;
     const id = memberIdOf(owner);
     const whose = owner === OPERATOR_ASSIGNEE ? "your calendar" : `${(id && getUserById(db, id)?.displayName) || owner}'s calendar`;
+    const notify = this.options.notify ?? notifyOperatorChannel;
+    notify(`⚠️ Calendar: ${say(whose)}`, undefined, "calendar");
+  }
+
+  private tellOverCap(owner: string, cap: SkipReason, timeZone: string): void {
+    const config = this.options.config();
     const limit = cap === "daily_cap"
       ? `its ${dailyLimit(config)} scheduler runs for today`
       : `the month's scheduler spend limit ($${monthlyLimit(config)})`;
-    const notify = this.options.notify ?? notifyOperatorChannel;
-    notify(`⚠️ Calendar: ${whose} has reached ${limit}. Further runs are skipped until it resets.`, undefined, "calendar");
+    this.tellDaily(owner, cap, timeZone, (whose) => `${whose} has reached ${limit}. Further runs are skipped until it resets.`);
   }
 
   /** The row that locks the calendar for this run, with its deadline running. */
@@ -471,6 +487,11 @@ export class CalendarRuns {
       if (atRest) this.close(run.id, { status: "failed", failReason });
       if (run.status !== "running") this.tell(run.owner);
     }
+  }
+
+  /** What a stopped run had spent is known only now. It is read from its session, so there is nothing to write. */
+  private costed(sessionId: string): void {
+    for (const run of runsOfSession(initDb(), sessionId)) this.tell(run.owner);
   }
 
   /* ── The run's own two tools ──────────────────────────────────────────────── */

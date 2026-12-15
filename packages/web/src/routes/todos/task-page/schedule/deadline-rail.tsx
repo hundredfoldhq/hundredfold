@@ -2,7 +2,7 @@ import { Link, useNavigate } from "react-router-dom"
 import { openTabFromLink } from "@/components/nav-surface"
 import { Button } from "@/components/ui/button"
 import { CalendarClock, CheckCircle, TriangleAlert } from "@/components/ui/icon"
-import type { BlockWire } from "@/lib/calendar-api"
+import type { BlockWire, FixWire } from "@/lib/calendar-api"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { CALENDAR_TAB_HREF } from "@/lib/todos-tab-entry"
 import { setCalendarUi } from "@/routes/calendar/calendar-store"
@@ -10,18 +10,19 @@ import { QuickFixes } from "@/routes/calendar/detail/quick-fixes"
 import { DEADLINE_STATE } from "@/routes/calendar/labels"
 import { zoned } from "@/routes/calendar/time"
 import { useCalendar, useToday } from "@/routes/calendar/use-calendar"
+import { useReadsCalendar } from "./use-reads-calendar"
 
 /** The next block of the Todo still to come on its calendar, else one of today's already gone. */
 function useFirstBlock(view: TodoScheduleWire): BlockWire | undefined {
   const { today, now, zone } = useToday()
-  const read = useCalendar(view.owner, today)
+  const read = useCalendar(view.owner, today, useReadsCalendar(view.owner))
   const own = (read.data?.blocks ?? []).filter((block) => block.todoId === view.todoId).sort((a, b) => a.start.localeCompare(b.start))
   // The read reaches a week back, and a block from before today is history.
   return own.find((block) => Date.parse(block.end) > now) ?? own.find((block) => zoned(block.start, zone).day === today)
 }
 
-/** The deadline's state in words, why it is at risk, and the placer's ways out (FR-032, FR-033). */
-export function DeadlineState({ view }: { view: TodoScheduleWire }) {
+/** The deadline's state in words, why it is at risk, and those of the placer's ways out this person may take (FR-032, FR-033). */
+export function DeadlineState({ view, mayFix }: { view: TodoScheduleWire; mayFix: (fix: FixWire) => boolean }) {
   if (!view.deadlineState) return null
   const late = view.deadlineState !== "on_track"
   const Icon = late ? TriangleAlert : CheckCircle
@@ -35,21 +36,22 @@ export function DeadlineState({ view }: { view: TodoScheduleWire }) {
         </span>
       </p>
       {late && view.riskReason && <p className="text-[12px] text-[var(--text-secondary)]">{view.riskReason}</p>}
-      {late && <QuickFixes todoId={view.todoId} />}
+      {late && <QuickFixes todoId={view.todoId} allow={mayFix} />}
     </div>
   )
 }
 
 /**
  * Once the Todo holds a block, its rail opens the calendar on it (call C25); until then it offers to add it, which
- * turns auto-scheduling on and nothing else: the gateway owns the default estimate (FR-013).
+ * turns auto-scheduling on and nothing else: the gateway owns the default estimate (FR-013). With no `onAdd` it is not
+ * this person's to add.
  */
-export function CalendarAction({ view, saving, onAdd }: { view: TodoScheduleWire; saving: boolean; onAdd: () => void }) {
+export function CalendarAction({ view, saving, onAdd }: { view: TodoScheduleWire; saving: boolean; onAdd?: () => void }) {
   const block = useFirstBlock(view)
   const navigate = useNavigate()
   const { zone } = useToday()
   if (!block) {
-    if (view.autoSchedule) return null
+    if (view.autoSchedule || !onAdd) return null
     return (
       <Button variant="secondary" size="sm" disabled={saving} onClick={onAdd} data-testid="rail-add-to-calendar" className="mt-1.5 w-full max-[700px]:!h-11">
         <CalendarClock aria-hidden />

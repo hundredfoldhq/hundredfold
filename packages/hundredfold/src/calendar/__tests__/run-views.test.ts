@@ -312,6 +312,25 @@ describe("a run's state, as it changes", () => {
     stop();
   });
 
+  it("is told again when what a stopped run had spent is recorded, after it closed", async () => {
+    const { interruptSessionTurn } = await import("../../gateway/session-interrupt.js");
+    const { settleTurn } = await import("../../sessions/turn/completion.js");
+    await placedTodo("x");
+    const run = await fireRun(h);
+    const attemptToken = h.registry.getSession(run.sessionId)!.attemptToken!;
+    const told: unknown[] = [];
+    const stop = h.runs.onRuns((owner) => told.push([owner, ...Object.values(h.db.prepare(
+      "SELECT r.status, s.total_cost FROM calendar_runs r JOIN sessions s ON s.id = r.session_id").get() as object)]));
+    interruptSessionTurn(h.context, h.registry.getSession(run.sessionId)!, "Interrupted: deadline", "deadline");
+    expect(told.at(-1)).toEqual(["@operator", "failed", 0]);
+    const before = told.length;
+    // The engine's turn ends after the stop, which has already settled the session.
+    const late = { sessionId: run.sessionId, attemptToken, outcome: "interrupted" as const, surface: {} as never };
+    expect(await settleTurn({ ...late, accounting: { cost: 0.5, numTurns: 1 } })).toBeUndefined();
+    expect(told.slice(before)).toEqual([["@operator", "failed", 0.5]]);
+    stop();
+  });
+
   it("is told to a calendar that was waiting for a place, when a run that closes gives it one", async () => {
     await placedTodo("x");
     const run = await fireRun(h);

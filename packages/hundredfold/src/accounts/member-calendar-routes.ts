@@ -116,8 +116,6 @@ function memberRecentChanges(ctx: MemberRouteContext, body: Buffer | string): st
   const image = (value: RecentChange["before"]) => value && {
     ...value,
     ...(typeof value.owner === "string" ? { owner: memberHuman(value.owner, viewer) } : {}),
-    // Who skipped or closed an occurrence of a repeating Todo.
-    ...(typeof value.by === "string" ? { by: changeAuthor(value.by, viewer) } : {}),
   };
   const changes = reply.changes.map((row) => ({ ...row, actor: changeAuthor(row.actor, viewer), before: image(row.before), after: image(row.after) }));
   return JSON.stringify({ ...reply, changes });

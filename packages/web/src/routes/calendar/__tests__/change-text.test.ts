@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { RecentChangeWire } from "@/lib/calendar-api"
-import { changeWords, recentRows, setText, whyNotUndoable } from "../runs/change-text"
+import { changeWords, namedWho, recentRows, setText, whyNotUndoable } from "../runs/change-text"
 import { recentChange } from "./fixtures"
 
 /** FR-072: what somebody else changed, in words, whichever part of the calendar it was. */
@@ -26,10 +26,18 @@ describe("a change in words", () => {
     ["an estimate's mark alone", { entity: "todo_schedule", before: { estimateKind: "suggested" }, after: { estimateKind: "confirmed" } }, { title: "Write the plan", to: "Estimate confirmed" }],
     ["the config file", { entity: "config", before: { version: "a" }, after: { version: "b" } }, { title: "The scheduler's config file", to: "Edited" }],
     ["a repeating Todo", { entity: "series", before: null, after: { template: { title: "Water the plants" } } }, { title: "Water the plants", to: "Added" }],
-    ["a deleted repeating Todo", { entity: "series", before: { template: { title: "Water the plants" }, ended: false }, after: { template: { title: "Water the plants" }, ended: true } }, { title: "Water the plants", to: "Deleted" }],
-    ["a skip", { entity: "series", todoId: "OPS-7", title: "Water the plants", before: null, after: { skipped: "OPS-7", outcome: "skipped", by: "agent" } }, { title: "Water the plants", to: "Skipped" }],
-    ["a Todo closed with its repeating one", { entity: "series", todoId: "OPS-7", title: "Water the plants", before: null, after: { closedWithSeries: "OPS-7", outcome: "skipped_by_person", by: "agent" } }, { title: "Water the plants", to: "Closed with its repeating Todo" }],
+    ["a repeating Todo edited", { entity: "series", before: { template: { title: "Water the plants" }, ended: false }, after: { template: { title: "Water the garden" }, ended: false } }, { title: "Water the garden", to: "Changed" }],
+    ["a repeating Todo deleted", { entity: "series", before: { template: { title: "Water the plants" }, ended: false }, after: { template: { title: "Water the plants" }, ended: true } }, { title: "Water the plants", to: "Deleted" }],
+    ["a skipped Todo of one", { entity: "series", before: null, after: { board: "home", skipped: "TSK-1", outcome: "skipped" } }, { title: "Write the plan", to: "Skipped" }],
+    ["a skipped Todo since deleted", { entity: "series", title: null, before: null, after: { board: "home", skipped: "TSK-1", outcome: "skipped" } }, { title: "A repeating Todo", to: "Skipped" }],
+    ["a Todo closed with its repeating one", { entity: "series", todoId: "OPS-7", title: "Water the plants", before: null, after: { closedWithSeries: "OPS-7", outcome: "skipped_by_person" } }, { title: "Water the plants", to: "Closed with its repeating Todo" }],
   ])("says %s", (_name, patch, said) => expect(words(patch)).toEqual(said))
+})
+
+it("names the calendar for what it did with a repeating Todo, and leaves a person or employee to be named", () => {
+  expect(namedWho(recentChange({ actor: "calendar", source: "api" }))).toBe("The calendar")
+  expect(namedWho(recentChange({ actor: "placer", source: "placer" }))).toBe("The planner")
+  expect(namedWho(recentChange())).toBeNull()
 })
 
 it("takes one automatic pass as one row, and each person's change as its own", () => {

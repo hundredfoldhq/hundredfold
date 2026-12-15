@@ -66,8 +66,19 @@ describe("a member's repeating Todos", () => {
   });
 });
 
+it("tells a member of a session's skip by the Todo skipped, and nowhere by the session's id", async () => {
+  const made = (await h.as(mia, "POST", "/api/calendar/series", series("ops", { template: { title: "Feed the cat" } }))).body.series;
+  const { todoId } = made.occurrences[0];
+  (await import("../../calendar/series.js")).skipByHand(h.db, { actor: "session:5e55-10a", source: "tool" }, todoId);
+  const reply = await h.as(mia, "GET", "/api/calendar/changes");
+  expect(reply.body.changes.filter((change: { after: { skipped?: string } | null }) => change.after?.skipped)).toEqual([
+    expect.objectContaining({ actor: "agent", todoId, title: "Feed the cat", undoable: false }),
+  ]);
+  expect(reply.text).not.toContain("5e55-10a");
+});
+
 describe("a member's list of what others changed", () => {
-  interface Listed { entity: string; todoId?: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }
+  interface Listed { entity: string; actor: string; todoId?: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }
   const changesOf = async (member: Member) => (await h.as(member, "GET", "/api/calendar/changes?source=tool"));
 
   it("says who skipped one without a session's id, and shows a series only while they are on its board", async () => {
@@ -82,8 +93,8 @@ describe("a member's list of what others changed", () => {
     commitChangeSet(h.db, `user:${kay.userId}`, author, (set) => writeSeries(h.db, set, { ...readSeries(h.db, id)!, template: { title: "walrus feed" } }));
     const shown = await changesOf(kay);
     expect(shown.text).not.toContain(session);
-    expect((shown.body.changes as Listed[]).map(({ entity, todoId, after }) => [entity, todoId, after!.by ?? (after!.template as { title: string }).title])).toEqual([
-      ["series", undefined, "walrus feed"], ["series", first.todoId, "agent"],
+    expect((shown.body.changes as Listed[]).map(({ entity, todoId, actor, after }) => [entity, todoId, actor, (after!.template as { title: string } | undefined)?.title])).toEqual([
+      ["series", undefined, "agent", "walrus feed"], ["series", first.todoId, "agent", undefined],
     ]);
     expect((await h.operator("DELETE", `/api/boards/ops/members/${kay.userId}`)).status).toBe(200);
     const after = await changesOf(kay);

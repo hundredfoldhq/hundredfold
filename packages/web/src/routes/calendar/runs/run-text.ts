@@ -75,7 +75,7 @@ export interface SchedulerState {
   line: string
   /** Something a person should see to, so the whole bar takes the warning colour. */
   warn: boolean
-  /** Its config file keeps it from running. */
+  /** It does not run until somebody puts something right. */
   held: boolean
 }
 
@@ -83,16 +83,25 @@ export interface SchedulerFacts {
   lastRun: LastRunWire | null
   nextRunAt: string | null
   configProblems: readonly string[]
+  runsHeld: string | null
 }
 
-/** Held by its config file, running, or how the last run went and when the next one is. */
-export function schedulerState({ lastRun, nextRunAt, configProblems }: SchedulerFacts, at: Clock): SchedulerState {
+/** What holds it, in a few words; its file first, since that is the owner's own to put right. */
+function holdOf({ configProblems, runsHeld }: SchedulerFacts): string | null {
+  if (configProblems.length > 0) return "Its config file has a problem"
+  return runsHeld ? "Its model's price is not known" : null
+}
+
+/** Held, running, or how the last run went and when the next one is. */
+export function schedulerState(facts: SchedulerFacts, at: Clock): SchedulerState {
+  const { lastRun, nextRunAt } = facts
   if (lastRun?.status === "running") {
     return { label: "Running", tone: "default", line: `Started ${whenText(lastRun.startedAt, at)}`, warn: false, held: false }
   }
   const last = lastRun && `Last run ${whenText(lastRun.startedAt, at)} · ${outcomeText(lastRun, lastRun.changeCount)}`
-  if (configProblems.length > 0) {
-    return { label: "On hold", tone: "destructive", line: ["Its config file has a problem", last].filter(Boolean).join(" · "), warn: true, held: true }
+  const hold = holdOf(facts)
+  if (hold) {
+    return { label: "On hold", tone: "destructive", line: [hold, last].filter(Boolean).join(" · "), warn: true, held: true }
   }
   const next = nextRunAt ? `next\u00a0~${whenText(nextRunAt, at)}` : "no run scheduled"
   if (!lastRun) return { label: "Not run yet", tone: "default", line: next[0]!.toUpperCase() + next.slice(1), warn: false, held: false }

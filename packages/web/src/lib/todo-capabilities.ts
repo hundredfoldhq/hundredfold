@@ -21,6 +21,8 @@ export interface TodoCapabilities {
   close: boolean
   /** Name or clear the person responsible, on any Todo on the board, an agent's included: a label of responsibility, not steering. */
   person: boolean
+  /** Change the scheduling fields, on any Todo on the board (call C9). The start and due dates are the operator's. */
+  schedule: boolean
   /** Everything else on the page: pickers, assignment, dispatch, sessions, keep, runs. */
   operatorControls: boolean
 }
@@ -33,6 +35,7 @@ export const OPERATOR_CAPABILITIES: TodoCapabilities = {
   edit: true,
   close: true,
   person: true,
+  schedule: true,
   operatorControls: true,
 }
 
@@ -61,6 +64,7 @@ export function memberCapabilities(role: BoardRole | null | undefined, memberOnl
     edit: contributes && memberOnly,
     close: contributes && memberOnly,
     person: contributes,
+    schedule: contributes,
     operatorControls: false,
   }
 }
@@ -68,7 +72,7 @@ export function memberCapabilities(role: BoardRole | null | undefined, memberOnl
 /** A tree the member created that has left their boards: they read it, and comment where a role of theirs allows comments, and
  *  that is all. Never an edit, a status change or a sub-task. */
 export function movedCapabilities(canComment: boolean): TodoCapabilities {
-  return { memberMode: true, comment: canComment, attach: canComment, create: false, edit: false, close: false, person: false, operatorControls: false }
+  return { memberMode: true, comment: canComment, attach: canComment, create: false, edit: false, close: false, person: false, schedule: false, operatorControls: false }
 }
 
 export interface CommentPowers {

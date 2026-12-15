@@ -193,12 +193,12 @@ day for each person whose run is skipped. Placement carries on without runs.
 ### See how it stands
 
 The **Scheduler** line above the grid says whether the scheduler is up to date, running, on hold or in trouble, when it
-last ran and roughly when it runs next. It is on hold while [your calendar file](#your-calendar-file) has a problem, which
-it names.
+last ran and roughly when it runs next. It is on hold while [your calendar file](#your-calendar-file) has a problem, or the
+model runs use has [no known price](#costs-and-limits), and it says which.
 
 The round arrow runs the scheduler now. If no run starts, the line says why: there is nothing new to plan, a limit is
-reached, the file has a problem or a run is already going. When other calendars are using every run allowed at once, yours
-starts shortly after one of them finishes.
+reached, the file has a problem, the model has no known price or a run is already going. When other calendars are using
+every run allowed at once, yours starts shortly after one of them finishes.
 
 The clock opens the calendar's history. **Scheduler runs** has each run with what set it off, what it cost, what it changed and why, what it decided
 against and what was not applied. Skipped checks are listed too. A run's reasons are hidden from anyone who cannot read
@@ -313,6 +313,7 @@ calendar:
   maxRunsPerUserPerDay: 30      # runs started per person per day
   runs:
     monthlyUsdPerUser: 10       # US dollars per person per month; 0 stops every run
+    allowUnpricedModels: false  # true lets runs use a model whose price is not known
     concurrency: 2              # runs at once on the whole instance
     deadlineMin: 15             # a run taking longer is stopped, and changes nothing
     allowed:                    # what people's calendar files may name
@@ -329,8 +330,12 @@ that engine's default model, and no employee.
 - **Failed runs count** towards the daily limit. Skipped ones do not.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
 - **Claude runs are counted at API prices**, even when you pay by subscription.
-- **A model Hundredfold has no price for counts as $0**, so the monthly limit never stops it. The `fable` model is one. Check
-  that [an applied run](#see-how-it-stands) shows a cost above $0, and rely on the daily limit if it is not.
+- **A run stopped early counts** what it had spent by then. A reply cut off partway is not counted, nor is what a run had
+  spent when a usage limit paused it.
+- **A model with no known price holds the runs**, because the monthly limit cannot be applied to it. The `fable` model is
+  one. The **Scheduler** line names the model, and the operator is told once a day. Choose a model with a price, or turn on
+  **Allow models without a known price** in **Settings → Calendar** (`allowUnpricedModels: true`): the monthly limit then
+  does nothing for such runs, and the daily limit still applies. Runs on `opencode` report their own cost, and local `ollama/` models are free, so neither is held.
 - **An employee's own budget** also stops runs that work as that employee.
 
 Runs work on the `claude` and `opencode` engines only. If your default engine is another one, name one of these in
@@ -371,6 +376,7 @@ The OAuth client is set up once, by the operator, and is the instance's. A board
 Google account from **Calendar settings** in their account menu: the same steps as above, for their own calendar. Their
 tokens, chosen calendars, events and sync state are theirs alone, and the operator's flow is unchanged.
 
+- Google's unverified-app warning is about the instance's app, set up by its owner, and a member's page says so.
 - A member sees whether the client is set up, never its ID or secret. If it is not, their page says the operator has to
   do it first.
 - A member's requests are always about their own calendar. One that names anyone else's is refused, never answered for
@@ -381,9 +387,9 @@ tokens, chosen calendars, events and sync state are theirs alone, and the operat
 - If a member's sync fails, it shows on their own Calendar settings page. Nothing of a member's events, calendar names or
   account is sent to the operator's message channel, which is told only about the operator's own calendar.
 - Deleting a member's account turns their calendar off, stops a scheduler run in progress, deletes their stored access,
-  the events read from Google and their links to Todos, and stops their sync. Their access is withdrawn at Google as far
-  as Google answers. Todos made from their events stay, and so does the **Hundredfold** calendar in their Google account:
-  it is theirs to delete there.
+  the events read from Google, their links to Todos and their scheduler settings, and stops their sync. Their access is
+  withdrawn at Google as far as Google answers. Todos made from their events stay, and so does the **Hundredfold**
+  calendar in their Google account: it is theirs to delete there.
 - While an account is **disabled**, nothing is read from or written to Google for it and no scheduler run is made. Its
   stored access and events are kept, and syncing goes on from where it was when the account is enabled again.
 - If an account is disabled or deleted while Google is still answering, nothing from that answer is stored. A connection
@@ -430,6 +436,18 @@ to events elsewhere.
 A change made on one side only never overwrites the other side's edits. When both sides changed the same thing, the
 later change wins and the other is noted in the Todo's history.
 
+### Use one event
+
+Select an event on the calendar:
+
+- **Make a Todo** puts a Todo with the event's title and time on your personal board, linked to the event.
+- **Unlink** stops the two following each other. Both stay.
+- **Ignore** keeps the event on the calendar and frees its time for work. **Stop ignoring** takes it back.
+
+Only what fits the event is offered. An all-day event, shown above the day's hours, can be ignored but not made a Todo. A
+linked event is not ignored as well, because its Todo holds its time. To bring back an event whose whole calendar is
+ignored, set that calendar to **Read** in the settings.
+
 ### Events that become Todos
 
 Under **Events that become Todos**, choose calendars or a title match (for example `[todo]`). Matching events in the
@@ -456,16 +474,19 @@ account and your choices are kept.
 
 ## Board members
 
-A board member has a calendar of their own, at `/calendar` on the instance's address. In their app, open the account menu,
-choose **Calendar settings**, then **Calendar**.
+A board member has a calendar of their own: **Calendar** at the top of their app, or `/calendar` on the instance's
+address. **Calendar settings** is in the account menu.
 
 There they can turn it on, see their blocks and deadlines, move and pin blocks, mark work done, add busy time and time
 off, change a single day, re-plan and use the quick fixes their board role allows. Their runs have their own daily and
 monthly limits.
 
 They can also [connect their own Google account](#board-members-connect-their-own-account). They cannot open anyone else's
-calendar. The Todo page shows them the start and due dates but not the other schedule fields. To have their personal Todos
-planned, they turn on **Schedule new personal Todos** in **Calendar settings**.
+calendar. To have their personal Todos planned without setting each one, they turn on **Schedule new personal Todos** in
+**Calendar settings**.
+
+On a Todo's page they see the same **Schedule** fields as the operator. A collaborator or owner of the board can change
+them; a viewer can only read them. The start and due dates stay the operator's to set.
 
 ## Privacy
 

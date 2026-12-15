@@ -28,7 +28,14 @@ function Problem({ status }: { status: GoogleStatusWire }) {
   )
 }
 
-function Connected({ status, actions }: { status: GoogleStatusWire; actions: GoogleCalendarActions }) {
+interface CardProps {
+  status: GoogleStatusWire
+  actions: GoogleCalendarActions
+  /** True where the page also holds the OAuth client's own settings: the operator's. */
+  canSetUpClient: boolean
+}
+
+function Connected({ status, actions, canSetUpClient }: CardProps) {
   const state = STATES[status.status ?? "ok"]
   const sync = async () => {
     if (await actions.run(syncGoogle)) actions.awaitSync(status)
@@ -53,7 +60,7 @@ function Connected({ status, actions }: { status: GoogleStatusWire; actions: Goo
       <Problem status={status} />
       {status.status === "auth_expired" && (
         <FieldBlock>
-          <ConnectSteps label="Reconnect Google" actions={actions} />
+          <ConnectSteps label="Reconnect Google" actions={actions} ownApp={canSetUpClient} />
         </FieldBlock>
       )}
       <FieldBlock className="flex-row flex-wrap items-center justify-between">
@@ -72,7 +79,7 @@ const NO_CLIENT = {
   member: "The operator of this instance needs to set up Google first. It is done once, for everyone, and then you can connect your own account here.",
 }
 
-function NotConnected({ status, actions, canSetUpClient }: { status: GoogleStatusWire; actions: GoogleCalendarActions; canSetUpClient: boolean }) {
+function NotConnected({ status, actions, canSetUpClient }: CardProps) {
   return (
     <FieldBlock>
       <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
@@ -80,22 +87,15 @@ function NotConnected({ status, actions, canSetUpClient }: { status: GoogleStatu
           ? "Your meetings then keep work out of their time, and your work blocks show in a calendar of their own."
           : NO_CLIENT[canSetUpClient ? "operator" : "member"]}
       </p>
-      {status.clientConfigured && <ConnectSteps label="Connect Google" actions={actions} />}
+      {status.clientConfigured && <ConnectSteps label="Connect Google" actions={actions} ownApp={canSetUpClient} />}
     </FieldBlock>
   )
 }
 
-export function ConnectionCard({ status, actions, canSetUpClient = true }: {
-  status: GoogleStatusWire
-  actions: GoogleCalendarActions
-  /** True where the page also holds the OAuth client's own settings: the operator's. */
-  canSetUpClient?: boolean
-}) {
+export function ConnectionCard(props: CardProps) {
   return (
     <Section title="Google Calendar">
-      {status.connected
-        ? <Connected status={status} actions={actions} />
-        : <NotConnected status={status} actions={actions} canSetUpClient={canSetUpClient} />}
+      {props.status.connected ? <Connected {...props} /> : <NotConnected {...props} />}
     </Section>
   )
 }

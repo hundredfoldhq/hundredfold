@@ -244,6 +244,20 @@ describe("who a series hands its Todos to", () => {
     expect((await patch({ title: "zebrafish ledger 2" })).status).toBe(200);
   });
 
+  it("lets it pause or delete such a series with a reason, which hands that assignee nothing, though not one off the board (FR-078)", async () => {
+    const marked = callerOf("insider");
+    markSession(db, marked.id, "home");
+    const made = async (of: typeof secret) => (await expectStatus(call("POST", "/api/calendar/series", of({ template: { title: "x", assignee: "route-worker" } })), 201)).series.id as string;
+    const pause = (id: string) => call("PATCH", `/api/calendar/series/${id}`, { owner: "@operator", paused: true, reason: "holiday" }, marked.headers);
+    const remove = (id: string) => call("DELETE", `/api/calendar/series/${id}?reason=holiday`, undefined, marked.headers);
+    const [inside, outside] = [await made(secret), await made(body)];
+    for (const write of [pause, remove]) {
+      const refused = await write(outside);
+      expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
+      await expectStatus(write(inside), 200);
+    }
+  });
+
   describe("confined to a department since", () => {
     const template = { title: "x", assignee: "annex-worker" };
     const annex = async (scope: "open" | "scoped") => {
@@ -504,13 +518,18 @@ describe("an agent session and live work (call C39)", () => {
 describe("recent changes (FR-072)", () => {
   const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
   const changes = async (headers?: Record<string, string>) =>
-    (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, headers), 200)).changes as Array<{ after: { skipped?: string } | null }>;
+    (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, headers), 200)).changes as Array<{ todoId?: string; title?: string; undoable: boolean; after: { skipped?: string } | null }>;
   const skips = (list: Awaited<ReturnType<typeof changes>>) => list.filter((change) => change.after?.skipped !== undefined);
 
   it("tells the owner of an employee's skip, and nobody who is off the private board it was on", async () => {
     const made = (await expectStatus(call("POST", "/api/calendar/series", secret(daily)), 201)).series;
     await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
-    expect(skips(await changes())).toHaveLength(1);
+    // Named as the Todo it skipped, and by who did it in the change's actor alone, which is what a member's reply rewords.
+    expect(skips(await changes())).toEqual([expect.objectContaining({
+      todoId: made.occurrences[0].todoId, title: made.template.title, undoable: false,
+      // Without the board on record: the Todo may have left it, for one whose readers are not on it.
+      after: { skipped: made.occurrences[0].todoId, outcome: expect.stringMatching(/^skipped/) },
+    })]);
     expect(skips(await changes(callerOf("insider").headers))).toHaveLength(1);
     expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
   });
@@ -521,5 +540,14 @@ describe("recent changes (FR-072)", () => {
     await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
     expect(skips(await changes())).toHaveLength(1);
     expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
+  });
+
+  it("keeps a skip from whoever is off the private board its Todo went to since", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body(daily)), 201)).series;
+    await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
+    expect(skips(await changes(callerOf("route-worker").headers))).toHaveLength(1);
+    db.prepare("UPDATE work_items SET department = 'home' WHERE id = ?").run(made.occurrences[0].todoId);
+    expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
+    expect(skips(await changes())).toHaveLength(1);
   });
 });

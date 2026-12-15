@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  asSession, contextOf, emptyRuns, fireRun, home, proposedChanges, readRuns, settings, sized, startRuns, stopRuns, submitAs, type RunsHarness,
+  asSession, contextOf, emptyRuns, fireRun, home, proposedChanges, readRuns, runConfig, settings, sized, startRuns, stopRuns, submitAs, type RunsHarness,
 } from "./runs-harness.js";
 import {
   at, blocksOf, call, readCalendar, createTodo, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle, spans,
@@ -338,6 +338,79 @@ describe("what holds one", () => {
     expect((await readRuns())[0]).toMatchObject({ id: run.runId, status: "applied", costUsd: 0.5 });
     await change();
     expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "monthly_cost_cap" });
+  });
+
+  it("counts what a stopped run's last turn cost, recorded after the run closed, and keeps it when the session is deleted", async () => {
+    settings.calendar.runs = { monthlyUsdPerUser: 0.4 };
+    await placedTodo("x");
+    const run = await fireRun(h);
+    const { notifySessionSettled } = await import("../../sessions/settled-listeners.js");
+    // A stop tells its listeners at once; the engine's turn ends, and is priced, after that.
+    notifySessionSettled({ ...h.registry.getSession(run.sessionId)!, status: "interrupted" });
+    expect((await readRuns())[0]).toMatchObject({ id: run.runId, status: "failed", costUsd: 0 });
+    h.registry.recordTurnAccounting(run.sessionId, { cost: 0.5, numTurns: 1 });
+    expect((await readRuns())[0]).toMatchObject({ id: run.runId, costUsd: 0.5 });
+    await change();
+    expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "monthly_cost_cap" });
+    h.db.prepare("DELETE FROM sessions WHERE id = ?").run(run.sessionId);
+    expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "monthly_cost_cap" });
+  });
+
+  it("counts a run once, though its record, its session and the ledger all have its cost", async () => {
+    settings.calendar.runs = { monthlyUsdPerUser: 0.75 };
+    await placedTodo("x");
+    const run = await fireRun(h);
+    h.registry.recordTurnAccounting(run.sessionId, { cost: 0.5, numTurns: 1 });
+    const { notifySessionSettled } = await import("../../sessions/settled-listeners.js");
+    notifySessionSettled({ ...h.registry.getSession(run.sessionId)!, status: "idle" });
+    expect((await readRuns())[0]).toMatchObject({ id: run.runId, costUsd: 0.5 });
+    await change();
+    expect(await h.runs.fire("@operator", "hourly")).toHaveProperty("runId");
+  });
+
+  it("is a model whose price is not known, named to the owner and, once a day, to the operator", async () => {
+    settings.model = "fable";
+    await placedTodo("x");
+    expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "unpriced_model" });
+    expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "unpriced_model" });
+    expect(h.spawned).toEqual([]);
+    expect(h.told).toHaveLength(1);
+    expect(h.told[0]).toContain("The price of the model fable is not known");
+    const read = (url: string) => expectStatus(call("GET", url), 200);
+    // The file is not at fault, so it has no problem and can still be changed.
+    expect(await read("/api/calendar/settings")).toMatchObject({ configProblems: [], runsHeld: expect.stringContaining("fable") });
+    const file = await read("/api/calendar/config");
+    expect(file).toMatchObject({ problems: [], runsHeld: expect.stringContaining("monthly limit can't be applied") });
+    await expectStatus(call("PUT", "/api/calendar/config", { text: "---\nhorizonDays: 7\n---\n", expectedVersion: file.version }), 200);
+  });
+
+  it("is not an unpriced model the operator allows, and the daily limit still applies to it", async () => {
+    settings.model = "fable";
+    settings.calendar = { ...settings.calendar, maxRunsPerUserPerDay: 1, runs: { allowUnpricedModels: true } };
+    await placedTodo("x");
+    const run = await fireRun(h);
+    await submitAs(run.sessionId, report());
+    // Null and not left out: the settings page offers the operator's switch only where the gateway says this.
+    for (const url of ["/api/calendar/settings", "/api/calendar/config"]) {
+      expect(await expectStatus(call("GET", url), 200), url).toHaveProperty("runsHeld", null);
+    }
+    await change();
+    expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "daily_cap" });
+  });
+
+  it.each([
+    [{ engine: "claude", model: "opus" }, null],
+    [{ engine: "claude", model: "ollama/qwen3" }, null],
+    [{ engine: "opencode", model: "some-provider/new-model" }, null],
+    [{ engine: "claude", model: "claude-unheard-of" }, "claude-unheard-of"],
+    // With no model of its own, a turn is on the engine's.
+    [{ engine: "claude", model: undefined }, "fable"],
+  ])("counts the cost of %j, or names what it cannot", async (runner, named) => {
+    const { unpricedProblem } = await import("../runs/gates.js");
+    settings.model = "fable";
+    const problem = unpricedProblem(runConfig(), { employee: undefined, effort: undefined, ...runner });
+    if (named) expect(problem).toContain(`the model ${named} is not known`);
+    else expect(problem).toBeNull();
   });
 
   it("is the instance's concurrency, which keeps the run owed", async () => {
