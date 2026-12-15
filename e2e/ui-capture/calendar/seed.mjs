@@ -184,10 +184,10 @@ async function appliedRun(call, ids) {
   return id
 }
 
-/** A run with nothing to change. Only the operator can stop its session. */
+/** A run with nothing to change. Its session is the gateway's own, so it is answered and stopped with the operator's token. */
 async function quietRun(operator, call) {
   const { sessionId } = await startRun(call)
-  await call('POST', '/api/calendar/run-turn/submit', { summary: 'The plan holds.', changes: [] }, await sessionHeaders(sessionId))
+  await operator('POST', '/api/calendar/run-turn/submit', { summary: 'The plan holds.', changes: [] }, await sessionHeaders(sessionId))
   await operator('POST', `/api/sessions/${sessionId}/stop`, {}).catch(() => {})
 }
 
