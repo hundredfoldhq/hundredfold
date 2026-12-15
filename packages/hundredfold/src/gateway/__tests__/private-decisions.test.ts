@@ -160,6 +160,17 @@ describe("a session with a private board's content", () => {
     expect((await answer(id, { option: 1, surface: "chat" })).status).toBe(200);
   });
 
+  it("may ask there once an instance owner who is on the board can answer, though the operator alone could not", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const owner = createUser(db, { email: "boss@example.test", displayName: "Boss", passwordHash: null, createdBy: "@operator", instanceRole: "owner" }).id;
+    const session = newSession("insider");
+    markSession(db, session, "home");
+    expect((await ask(session)).body.code).toBe("decision_operator_only");
+    upsertGrant(db, { userId: owner, department: "home", role: "viewer", grantedBy: "@operator" });
+    expect((await ask(session)).status).toBe(201);
+  });
+
   it("takes its open question out of the operator's sight with its chat", async () => {
     const session = newSession("insider");
     const id = await asked(session);
@@ -203,6 +214,36 @@ describe("an asker that has left the board", () => {
       expect(db.prepare("SELECT delivered_to FROM decisions WHERE id = ?").pluck().get(id)).toBe(gone ? null : second);
     }
     service.setDecisionContextProvider(undefined);
+  });
+});
+
+describe("an answer that reaches nobody at once", () => {
+  it("marks an asker whose chat shows it, when the board closed after the question and nothing is delivered there", async () => {
+    clearPrivacy(db);
+    const { todo, session } = executing("home");
+    const id = await asked(session, { workItemId: todo });
+    expect(marksOf(session)).toEqual([]);
+    makePrivate(db, "home", { changedBy: `user:${member}` });
+    grantEmployee(db, "home", "insider");
+    registry.updateSession(session, { archivedAt: new Date().toISOString() });
+    db.prepare("DELETE FROM session_private_marks").run();
+    answerAsMember(id);
+    expect(deliveriesTo(session)).toEqual([]);
+    expect(transcript(session)).toContain("Ask for more");
+    expect(marksOf(session)).toEqual(["home"]);
+  });
+
+  it("is still owed when the owner's session is cut off from the Todo, so it was told nothing", async () => {
+    const { todo, session } = executing("home");
+    const id = await asked(session, { workItemId: todo });
+    registry.updateSession(session, { archivedAt: new Date().toISOString() });
+    const row = answerAsMember(id);
+    const second = newSession("insider");
+    workItems.linkSession(todo, second, null);
+    db.prepare("INSERT INTO work_item_session_detachments (id, work_item_id, session_id, role, created_at, created_by) VALUES (?, ?, ?, 'execute', '', 'operator')").run(`cut-${second}`, todo, second);
+    expect(service.deliverAnswerToOwner(context as never, row)).toBeUndefined();
+    expect(transcript(second)).not.toContain("Ask for more");
+    expect(db.prepare("SELECT delivered_to FROM decisions WHERE id = ?").pluck().get(id)).toBeNull();
   });
 });
 

@@ -35,7 +35,7 @@ function baseConfig(voice: HundredfoldConfig["voice"]): HundredfoldConfig {
 }
 
 /** With `realProviders`, the runtime builds its providers from the registry as the gateway does; the fakes are then unused. */
-export async function startRoute(voice: HundredfoldConfig["voice"] = { enabled: true, limits: { maxConcurrentAttachments: 4 } }, options: { realProviders?: boolean } = {}): Promise<Route> {
+export async function startRoute(voice: HundredfoldConfig["voice"] = { enabled: true, limits: { maxConcurrentAttachments: 4 } }, options: { realProviders?: boolean; readerOf?: import("../runtime.js").VoiceRuntimeOptions["readerOf"] } = {}): Promise<Route> {
   const { createVoiceRuntime } = await import("../runtime.js");
   const config = { current: baseConfig(voice) };
   const stt = new FakeStt();
@@ -46,6 +46,7 @@ export async function startRoute(voice: HundredfoldConfig["voice"] = { enabled: 
     getConfig: () => config.current,
     getContext: () => ({ sessionManager: { getEngine: () => engine } }) as never,
     operatorAuthenticated: (req) => req.headers.authorization === `Bearer ${OPERATOR_TOKEN}`,
+    readerOf: options.readerOf,
     ...(options.realProviders ? {} : { providers: () => ({ stt, tts, createVad: () => { const vad = new FakeVad(); vads.push(vad); return vad; } }) }),
   });
   if (!runtime) throw new Error("voice runtime was not created for an enabled config");

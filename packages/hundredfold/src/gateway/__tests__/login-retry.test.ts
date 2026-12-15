@@ -933,6 +933,43 @@ describe("the Limits route", () => {
     expect(rowIn(await read(() => true)).retry).not.toHaveProperty("hidden");
   }, 30_000);
 
+  it("names no session the reader may not open among those a retry passed over", async () => {
+    const context = gateway();
+    signOut(claudeDir);
+    accepts.default = false;
+    const [secret, shown, open] = [await stopped(context), await stopped(context), await stopped(context)];
+    for (const { id } of [secret, shown]) registry.updateSession(id, { archivedAt: new Date().toISOString() });
+    signIn(claudeDir);
+    accepts.default = true;
+    const reads = ({ id }: { id: string }) => id !== secret.id;
+    await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" }, reads);
+    const retryTo = async (may?: typeof reads) => ((await call(context, "GET", "/api/engine-limits", undefined, may)).body.logins as Row[]).find((row) => row.key === "claude")?.retry;
+    await vi.waitFor(async () => expect(await retryTo()).toMatchObject({ phase: "done", skipped: [{ id: secret.id }, { id: shown.id }] }), { timeout: 5_000 });
+    expect(await retryTo(reads)).toMatchObject({ skipped: [{ id: shown.id }], hidden: true });
+    await idle(open);
+  });
+
+  it("names none in its answer to a press that joins a retry somebody else started", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const secret = await stopped(context);
+    accepts.default = true;
+    let release = (): void => {};
+    hold[secret.id] = new Promise((resolve) => { release = resolve; });
+    try {
+      await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" });
+      await vi.waitFor(() => expect(runsOf(secret)).toBe(2));
+      const joined = async (may?: () => boolean) => (await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" }, may)).body;
+      expect(JSON.stringify(await joined())).toContain(secret.id);
+      const told = await joined(() => false);
+      expect(JSON.stringify(told)).not.toContain(secret.id);
+      expect(told.retry).toMatchObject({ hidden: true });
+    } finally {
+      release();
+    }
+    await idle(secret);
+  });
+
   it("refuses a key that names no login", async () => {
     const context = gateway();
     expect((await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude:nobody" })).status).toBe(404);

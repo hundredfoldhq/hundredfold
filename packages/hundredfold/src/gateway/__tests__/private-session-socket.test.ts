@@ -32,7 +32,7 @@ beforeAll(async () => {
     gateway: { port, host: "127.0.0.1" },
     engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } },
     portal: { portalName: "Private sockets", setupComplete: true },
-    connectors: {}, mcp: {}, sessions: {}, logging: { level: "error", stdout: false },
+    connectors: {}, mcp: {}, sessions: {}, voice: { enabled: true }, logging: { level: "error", stdout: false },
   }));
   const registry = await import("../../sessions/registry.js");
   const { startGateway } = await import("../server.js");
@@ -62,6 +62,21 @@ function opens(url: string): Promise<boolean> {
     socket.on("error", () => resolve(false));
   });
 }
+
+describe("the voice socket", () => {
+  it("is held to the boards of the operator behind it", async () => {
+    const registry = await import("../../sessions/registry.js");
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:call" }).id;
+    markMore(session, "study");
+    expect([await opens(`/ws/voice/${session}`), await opens(`/ws/voice/${marked}`)]).toEqual([true, false]);
+    // A first frame that is no hello is answered as such to somebody who may read the session; anybody else is told they have no access.
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/voice/${session}`, { origin: `http://127.0.0.1:${port}` });
+    const answered = new Promise<string>((resolve) => socket.on("message", (data) => resolve(String(data))));
+    socket.on("open", () => socket.send(JSON.stringify({ type: "ping", id: 1 })));
+    expect(JSON.parse(await answered)).toMatchObject({ type: "error", code: "bad_frame" });
+    socket.close();
+  });
+});
 
 describe("the terminal socket", () => {
   it("opens for a session that holds nothing private, and not for one that does", async () => {
