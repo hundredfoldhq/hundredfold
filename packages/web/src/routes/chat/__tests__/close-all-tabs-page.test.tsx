@@ -1,6 +1,7 @@
 import "@/test/preload-menus"
 import { beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { runCommand } from '@/lib/commands'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
 import { apiMocks, chatTabsMock, gateway, openChatBeside, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
@@ -33,19 +34,13 @@ function seedLayout(groups: string[][], focused = 0) {
   }))
 }
 
-/**
- * Presses the close-all the tab bars carry. Exactly one is on screen at a time: the focused pane's
- * strip when it shows tabs, that pane's title bar when it shows one, and the phone's strip.
- */
+/** Runs Close All Tabs as the command palette runs it. */
 async function pressCloseAll() {
-  // The composer takes focus a frame after a chat opens, which can move the button between bars.
   await new Promise((resolve) => setTimeout(resolve, 60))
-  const buttons = await screen.findAllByRole('button', { name: 'Close all tabs' })
-  expect(buttons).toHaveLength(1)
-  fireEvent.click(buttons[0])
+  act(() => { expect(runCommand('close-all-tabs')).toBe(true) })
 }
 
-describe('closing every tab from the tab bar', () => {
+describe('closing every tab from the palette', () => {
   beforeEach(() => {
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()
@@ -113,7 +108,7 @@ describe('closing every tab from the tab bar', () => {
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).not.toBeNull()
   })
 
-  it('closes every tab from the phone strip, leaving the chat list and an empty stored layout', async () => {
+  it('closes every tab on a phone from the palette, leaving the chat list and an empty stored layout', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 })
     chatTabsMock.tabs = []
@@ -147,7 +142,7 @@ describe('closing every tab from the tab bar', () => {
     expect(document.querySelectorAll('[data-chat-pane-session="new"]')).toHaveLength(0)
   })
 
-  it('offers the close in the phone strip while it holds only pages, and closes them', async () => {
+  it('shows no close-all button in the phone strip, and the palette closes the pages it holds', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 })
     chatTabsMock.tabs = []
@@ -155,41 +150,35 @@ describe('closing every tab from the tab bar', () => {
     renderRoute('/settings')
     await waitFor(() => expect(document.querySelectorAll('[data-mobile-session-tab]')).toHaveLength(2))
 
-    const closeAll = document.querySelector('[data-close-all-tabs]')
-    expect(closeAll).not.toBeNull()
-    expect(closeAll!.closest('[data-mobile-session-tabs]')).not.toBeNull()
+    expect(document.querySelector('[data-close-all-tabs]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
 
-    fireEvent.click(closeAll!)
+    await pressCloseAll()
     await waitFor(() => expect(document.querySelector('[data-mobile-session-tabs]')).toBeNull())
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
   })
 
-  it('carries the close once, in the focused pane\'s bar rather than in every pane', async () => {
+  it('shows no close-all button in the bars when the panes each hold one tab', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
     seedWorkingSet()
     renderRoute()
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(4))
 
-    // Four panes, each holding one tab, so no strip is drawn: the focused pane's title bar is the
-    // tab bar in that state, and it is the only one that carries the action.
-    const buttons = document.querySelectorAll('[data-close-all-tabs]')
-    expect(buttons).toHaveLength(1)
-    expect(buttons[0].closest('[data-chat-pane-titlebar="true"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-close-all-tabs]')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
   })
 
-  it('closes every tab from the strip when one pane is holding them all', async () => {
+  it('shows no close-all button in a strip holding every tab, and the palette closes them all', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
     seedLayout([['a', 'b']])
     renderRoute('/?session=a')
     await waitFor(() => expect(document.querySelector('[data-testid="pane-tab-strip"]')).not.toBeNull())
 
-    // The button is a sibling of the tablist, at the end of the bar, not a tab inside it.
-    const buttons = document.querySelectorAll('[data-close-all-tabs]')
-    expect(buttons).toHaveLength(1)
-    expect(buttons[0].closest('[data-testid="pane-tab-strip"]')).toBeNull()
-    expect(buttons[0].parentElement!.querySelector('[data-testid="pane-tab-strip"]')).not.toBeNull()
+    const strip = document.querySelector('[data-testid="pane-tab-strip"]')!
+    expect(strip.parentElement!.querySelector('[data-close-all-tabs]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
 
     await pressCloseAll()
     await waitFor(() => expect(sessionPanes()).toHaveLength(0))
@@ -198,20 +187,18 @@ describe('closing every tab from the tab bar', () => {
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
   })
 
-  it('carries the close in a document pane\'s bar when that pane has focus', async () => {
+  it('shows no close-all button in a focused document pane\'s bar, and the palette closes every tab', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
-    // A chat beside a file opened into a pane of its own: each pane draws its group's strip, and only
-    // the focused one carries the close. Focusing the file is the click a person makes on its pane.
+    // A chat beside a file opened into a pane of its own: each pane draws its group's strip.
     seedLayout([['a'], ['file:path=README.md']])
     renderRoute('/?session=a')
     await waitFor(() => expect(document.querySelector('[data-doc-pane-kind="file"] [data-testid="pane-tab-strip"]')).not.toBeNull())
     fireEvent.click(document.querySelector('[data-testid="file-pane"]')!)
     await waitFor(() => expect(document.querySelector('[data-doc-pane-kind="file"][data-doc-pane-active="true"]')).not.toBeNull())
 
-    const buttons = document.querySelectorAll('[data-close-all-tabs]')
-    expect(buttons).toHaveLength(1)
-    expect(buttons[0].closest('[data-doc-pane-kind="file"]')).not.toBeNull()
+    expect(document.querySelector('[data-close-all-tabs]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
 
     await pressCloseAll()
     await waitFor(() => expect(sessionPanes()).toHaveLength(0))

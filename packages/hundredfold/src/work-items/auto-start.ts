@@ -23,3 +23,15 @@ export function writeAutoStartRow(db: DatabaseType, workItemId: string, autoStar
      ON CONFLICT(work_item_id) DO UPDATE SET auto_start = excluded.auto_start, updated_at = excluded.updated_at`,
   ).run(workItemId, autoStart ? 1 : 0, updatedAt);
 }
+
+/** Batch form for list payloads: the Todos among `workItemIds` that opted out of automatic starts, in ONE query for the
+ *  whole page. A Todo with no row has the default (on), so only the "off" rows matter. */
+export function autoStartOffSet(db: DatabaseType, workItemIds: string[]): Set<string> {
+  if (workItemIds.length === 0) return new Set();
+  const placeholders = workItemIds.map(() => '?').join(', ');
+  const rows = db
+    .prepare(`SELECT work_item_id FROM work_item_auto_start WHERE auto_start = 0 AND work_item_id IN (${placeholders})`)
+    .pluck()
+    .all(...workItemIds) as string[];
+  return new Set(rows);
+}

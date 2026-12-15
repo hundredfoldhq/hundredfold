@@ -8,7 +8,7 @@ import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import { cleanupOpencodeSessionConfig, type OpencodeConfigHandle } from "./opencode-mcp.js";
 import { fallbackPluginAbortsTurns, hostHasInternalFallback } from "./opencode-internal-fallback.js";
 import { OpencodeTurn } from "./opencode-turn.js";
-import { readRecordedTurnCost } from "./opencode-v2-run-cost.js";
+import { readRecordedTurn } from "./opencode-v2-run-cost.js";
 import { RemoteKills, type RemoteRun } from "./remote-stage.js";
 import {
   localOpencodeLaunch,
@@ -685,8 +685,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     const from = live.turn.firstTurnMessageId;
     if (!live.runOpencode || !sessionId || !from) return;
     live.readingCost = true;
-    const cost = await readRecordedTurnCost(live.runOpencode, sessionId, from);
-    if (cost !== undefined) live.turn.adoptRecordedCost(cost);
+    const recorded = await readRecordedTurn(live.runOpencode, sessionId, from);
+    if (recorded) live.turn.adoptRecordedCost(recorded);
   }
 
   private clearTimers(live: LiveProcess): void {

@@ -1,7 +1,6 @@
 import { ChevronLeft, X } from '@/components/ui/icon'
 import { useEffect, useState } from 'react'
-import { usePaneCloseAll, usePaneTabsStrip } from '@/components/chat/pane-tabs-context'
-import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
+import { usePaneTabsStrip } from '@/components/chat/pane-tabs-context'
 import { ChatPaneSessionMenu } from '@/components/chat/chat-pane-session-menu'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { splitTitleId } from '@/components/chat/chat-tabs'
@@ -12,7 +11,6 @@ import { engineDisplayName } from '@/lib/engine-names'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import type { ViewMode } from '@/lib/view-mode'
-import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
 import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
 import { WindowDragSpace, loneLabelGrowClass } from '@/components/shell/window-chrome/drag-space'
 
@@ -118,23 +116,11 @@ interface ChatPaneTitleBarProps {
   cliTitle?: string
 }
 
-/**
- * The close-all a pane with no strip carries (one outside the layout, such as the "Open chat" picker):
- * its title bar is that pane's whole tab bar, so the action rides there. Only the focused pane offers
- * it — a strip would have been that pane's bar — so one bar carries it rather than every pane's.
- */
-function PaneCloseAll({ active, hasStrip }: { active: boolean; hasStrip: boolean }) {
-  const closeAll = usePaneCloseAll()
-  if (hasStrip || !active || !closeAll) return null
-  return <CloseAllTabsButton onClick={closeAll} />
-}
-
-function PaneTitleActions({ title, session, onClose, sessionActions, onRenamed, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle, active, hasStrip }: Pick<ChatPaneTitleBarProps, 'title' | 'session' | 'onClose' | 'sessionActions' | 'viewMode' | 'cliModeAvailable' | 'viewSwitchLocked' | 'cliTitle'> & { onRenamed: (title: string) => void; active: boolean; hasStrip: boolean }) {
+function PaneTitleActions({ title, session, onClose, sessionActions, onRenamed, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle }: Pick<ChatPaneTitleBarProps, 'title' | 'session' | 'onClose' | 'sessionActions' | 'viewMode' | 'cliModeAvailable' | 'viewSwitchLocked' | 'cliTitle'> & { onRenamed: (title: string) => void }) {
   const stallNow = useStallClock(session.status === 'running')
   const status = getStatusDot(session, new Set([session.id]), false, stallNow)
   return (
     <>
-      <PaneCloseAll active={active} hasStrip={hasStrip} />
       <span data-testid="chat-pane-title-actions" className="group/title-actions relative flex h-full w-[52px] shrink-0 items-center justify-end">
         {sessionActions ? (
           <ChatPaneSessionMenu
@@ -225,8 +211,7 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
         </button>
       ) : null}
       {tabs ?? <LonePaneLabel active={active} employee={employee} title={visibleTitle} />}
-      <SessionTodoLinks sessionId={session.id} />
-      <PaneTitleActions title={visibleTitle} session={session} onClose={tabs === null ? onClose : undefined} sessionActions={sessionActions} onRenamed={setRenamedTitle} viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} active={active} hasStrip={tabs !== null} />
+      <PaneTitleActions title={visibleTitle} session={session} onClose={tabs === null ? onClose : undefined} sessionActions={sessionActions} onRenamed={setRenamedTitle} viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} />
     </div>
   )
 }

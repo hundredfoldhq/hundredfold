@@ -438,9 +438,9 @@ describe("right-clicking a card on the board", () => {
       await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
       rightClick(card)
       const menu = await menuOf()
-      // Next to Open, before the moves.
+      // Next to Open (and the auto-dispatch row), before the moves.
       const labels = menu.getAllByRole("menuitem").map((row) => row.textContent)
-      expect(labels.slice(0, 2)).toEqual(["Open", "View as board"])
+      expect(labels.slice(0, 3)).toEqual(["Open", "Turn auto-dispatch off", "View as board"])
 
       fireEvent.click(menu.getByTestId("board-card-view-board"))
 
@@ -527,7 +527,7 @@ describe("Dispatch on a card's menu", () => {
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     const menu = await menuOf()
     const labels = menu.getAllByRole("menuitem").map((row) => row.textContent)
-    expect(labels.slice(0, 3)).toEqual(["Open", "Dispatch", "Keep on Home"])
+    expect(labels.slice(0, 4)).toEqual(["Open", "Dispatch", "Turn auto-dispatch off", "Keep on Home"])
 
     fireEvent.click(menu.getByTestId("board-card-dispatch"))
 

@@ -1,3 +1,4 @@
+import { settleHundredfoldAttachGate } from "../mcp/attachment.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { nextDispatchScheduleAt, onDispatchScheduleChanged } from "../work-items/dispatch-schedule.js";
@@ -15,6 +16,26 @@ const MIN_SLEEP_MS = 250;
 export interface DispatchTickerOptions extends FireOptions {
   tickMs?: number;
   bootDelayMs?: number;
+}
+
+/**
+ * Due dispatches were left armed because the company toolset's check had not answered. Looking again at the next 250 ms
+ * floor would spin for as long as the check takes, so the ticker waits for its verdict (the 30-second pass is the backstop).
+ */
+function lookAgainWhenToolsetAnswers(now: () => void, soon: () => void): { whenToolsetAnswers(): void } {
+  let waiting = false;
+  return {
+    whenToolsetAnswers() {
+      if (waiting) return;
+      const settling = settleHundredfoldAttachGate({ includeBoot: true });
+      if (!settling) { soon(); return; }
+      waiting = true;
+      void settling.then(() => {
+        waiting = false;
+        now();
+      });
+    },
+  };
 }
 
 /**
@@ -41,23 +62,28 @@ export function startDispatchScheduleTicker(context: ApiContext, opts: DispatchT
 
   function pass(): void {
     if (stopped) return;
+    let deferredTally = false;
     try {
       const tally = fireDueDispatchSchedules(context, {
         emitProjectionEvent: (id, action) => emitTodoProjectionEvent(context, id, action),
         ...opts,
       });
+      deferredTally = tally.deferred > 0;
+      if (deferredTally) logger.info(`Scheduled dispatches: ${tally.deferred} held until the hundredfold toolset check answers`);
       const fired = tally.fired + tally.skipped + tally.failed;
       if (fired > 0) logger.info(`Scheduled dispatches: ${tally.fired} started, ${tally.skipped} skipped, ${tally.failed} failed`);
     } catch (error) {
       logger.error(`Scheduled dispatch pass failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     try {
-      arm(nextDelay());
+      arm(deferredTally ? tickMs : nextDelay());
     } catch {
       arm(tickMs);
     }
+    if (deferredTally) lookAgain.whenToolsetAnswers();
   }
 
+  const lookAgain = lookAgainWhenToolsetAnswers(() => arm(0), () => arm(MIN_SLEEP_MS));
   const unsubscribe = onDispatchScheduleChanged(() => arm(0));
   arm(opts.bootDelayMs ?? DISPATCH_BOOT_DELAY_MS);
   return () => {

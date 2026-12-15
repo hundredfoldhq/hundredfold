@@ -1,5 +1,5 @@
-import { extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
-export { extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
+import { codexTurnSpend, extractCodexContextTokens, extractCodexTokenUsage, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
+export { extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, codexTurnSpend, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,7 +9,6 @@ import { logger } from "../shared/logger.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { CODEX_HOMES_DIR } from "../shared/paths.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
-import { costOfUsage } from "../shared/model-pricing.js";
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { CodexNativeAgents } from "./codex-native-agents.js";
@@ -597,10 +596,10 @@ export class CodexEngine implements InterruptibleEngine {
         if (nativeAgentTimer) { clearInterval(nativeAgentTimer); nativeAgentTimer = undefined; }
       };
       const resetTextBlockRun = () => { lastStreamedTextBlock = null; };
-      const turnCost = (): number | undefined => {
-        if (!latestTotalUsage) return undefined;
+      const turnSpend = (): Pick<EngineResult, "cost" | "usage"> => {
+        if (!latestTotalUsage) return {};
         this.totalUsage.set(sessionId, latestTotalUsage);
-        return costOfUsage(opts.model, codexUsageDelta(usageAtTurnStart, latestTotalUsage));
+        return codexTurnSpend(opts.model, usageAtTurnStart, latestTotalUsage);
       };
       const streamTextBlock = (delta: StreamDelta) => {
         if (!onStream) return;
@@ -643,7 +642,7 @@ export class CodexEngine implements InterruptibleEngine {
         }
 
         logger.info(`Codex turn settled on terminal event (thread: ${threadId || "none"}, turns: ${numTurns})`);
-        const cost = turnCost();
+        const spend = turnSpend();
         const settledError = terminationReason || (nativeInterrupted ? "Native agent work stopped before completion" : resultText.trim() ? undefined : (turnError ?? undefined));
         resolve({
           sessionId: resolvedThreadId,
@@ -651,7 +650,7 @@ export class CodexEngine implements InterruptibleEngine {
           error: settledError,
           numTurns: numTurns || undefined,
           ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
-          ...(cost === undefined ? {} : { cost }),
+          ...spend,
           ...codexRateLimitFor(settledError, resolvedThreadId, transcriptSessionsDir),
         });
       };
@@ -833,7 +832,7 @@ export class CodexEngine implements InterruptibleEngine {
           // A non-empty agent message means the turn genuinely succeeded — don't
           // surface a transient/benign error item (e.g. the `web_search_request`
           // deprecation notice that codex emits before the answer) as a failure.
-          const cost = turnCost();
+          const spend = turnSpend();
           const settledError = nativeInterrupted ? "Native agent work stopped before completion" : resultText.trim() ? undefined : (turnError ?? undefined);
           resolve({
             sessionId: resolvedThreadId,
@@ -841,7 +840,7 @@ export class CodexEngine implements InterruptibleEngine {
             error: settledError,
             numTurns: numTurns || undefined,
             ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
-            ...(cost === undefined ? {} : { cost }),
+            ...spend,
             ...codexRateLimitFor(settledError, resolvedThreadId, transcriptSessionsDir),
           });
           return;

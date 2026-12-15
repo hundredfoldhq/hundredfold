@@ -1,6 +1,7 @@
 import "@/test/preload-menus"
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { runCommand } from '@/lib/commands'
 import { apiMocks, chatTabsMock, gateway, renderDataRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { chatPanes, railLink, seedLayout, settled, setViewport, storedGroups, todosPanes } from './todos-tab-page-support'
 
@@ -63,7 +64,7 @@ describe('the Todos tab on a data router', () => {
       await waitFor(() => expect(boardInFront()).toBe(true))
       await waitFor(() => expect(routeLocation()).toBe('/todos'))
 
-      fireEvent.click(within(document.querySelector<HTMLElement>('[data-mobile-session-tabs]')!).getByRole('button', { name: 'Close all tabs' }))
+      act(() => { expect(runCommand('close-all-tabs')).toBe(true) })
 
       await waitFor(() => expect(storedGroups().flatMap((group) => group.tabs).sort()).toEqual(['a', 'todos:']))
       await settled()

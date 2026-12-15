@@ -18,7 +18,7 @@ function card(wire: ReturnType<typeof decision>, at: number): Message {
 const commentary = (id: string, at: number): Message => ({ id, role: 'assistant', content: 'Looking into it.', timestamp: at, meta: { assistantPhase: 'commentary' } })
 const final = (id: string, content: string, at: number): Message => ({ id, role: 'assistant', content, timestamp: at, meta: { assistantPhase: 'final' } })
 const folded = (messages: Message[]) =>
-  partitionForFold(groupMessages(messages), messages, new Set(), null, new Set()).flatMap((group) => (group.kind === 'fold' ? group.items : []))
+  partitionForFold(groupMessages(messages), messages, new Set(), null).flatMap((group) => (group.kind === 'fold' ? group.items : []))
 
 describe('a decision card in the thread', () => {
   it('is not folded behind the turn it was asked in, open or answered', () => {

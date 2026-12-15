@@ -12,13 +12,14 @@ import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
 import { STATUS_LABEL } from "@/lib/todos"
 import { MENU_ITEM_CLASS, MENU_LABEL_CLASS, SprintCardItems, type CardSprints } from "../sprints/sprint-card-menu"
 import { StatusCircle } from "../state-glyph"
+import { autoDispatchApplies, autoDispatchOff } from "../auto-dispatch-mark"
 import { cardDispatchRow } from "./dispatch-row"
 import { preloadSubBoardDialog } from "./sub-board-dialog-lazy"
 import { moveOptionsOf, moveRows, type MoveOptions } from "./move-menu"
 
 /* Right-click a board card for the actions the board has, without dragging it
  * or opening it: Open, Dispatch (the Todo page's own button, for a Todo that can
- * start), View as board (its sub-Todos in a pop-up, when it has any), a move to
+ * start), Turn auto-dispatch on/off (for a Todo the board walk could start), View as board (its sub-Todos in a pop-up, when it has any), a move to
  * any column the card can legally go to, keep on Home, and, on a desktop, a move
  * between sprints.
  *
@@ -40,6 +41,8 @@ export interface CardAnchors {
   open: string
 }
 const BOARD_ANCHORS: CardAnchors = { card: "data-board-card", open: "data-board-card-open" }
+/** A row of the Todo list (list/list-row.tsx): the same two anchors under their own names, so a list row is never taken for a board card. */
+export const LIST_ROW_ANCHORS: CardAnchors = { card: "data-todo-row", open: "data-todo-row-open" }
 
 const MENU_CLASS = "min-w-[220px] rounded-[var(--radius-xl)] p-1.5"
 
@@ -70,6 +73,8 @@ export interface BoardCardMenuOptions {
   onKeep?: (vars: { id: string; kept: boolean }) => void
   /** Dispatch the Todo, as the Todo page's button does. Absent = no Dispatch row. `pending` lists the Todos being dispatched. */
   dispatch?: { run: (id: string, opts?: { refocus?: boolean; scope?: () => ParentNode | null }) => void; pending: ReadonlySet<string> }
+  /** Turn the Todo's auto-dispatch on or off (one row that reads its current state). Absent = no row. */
+  autoDispatch?: (vars: { id: string; autoStart: boolean }) => void
   /** Sprints to offer, when the board has them in reach (not on a phone). */
   sprints?: CardSprints
 }
@@ -167,6 +172,7 @@ function BoardCardMenu({ target, options, onClose }: { target: MenuTarget; optio
           Open
         </ContextMenuItem>
         {dispatch && <DispatchItem item={item} dispatch={dispatch} keyboard={target.point.keyboard === true} scope={options.scope} />}
+        <AutoDispatchItem item={item} onToggle={options.autoDispatch} />
         {onViewAsBoard && (options.subTodosOf?.(item.id) ?? 0) > 0 && <ViewAsBoardRow onSelect={() => onViewAsBoard(item.id)} />}
         {onKeep && (
           <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-keep" onSelect={() => onKeep({ id: item.id, kept: item.kept !== true })}>
@@ -220,6 +226,18 @@ function DispatchItem({ item, dispatch, keyboard, scope }: { scope?: () => Paren
         {row.label ?? "Dispatch"}
         {row.reason && <span className="text-[11px] font-normal text-[var(--text-tertiary)]">{row.reason}</span>}
       </span>
+    </ContextMenuItem>
+  )
+}
+
+/** Auto-dispatch on or off, from the card's or the list row's menu: one row that reads the Todo's state, shown only for a
+ *  Todo the board walk could start (auto-dispatch-mark.tsx). */
+function AutoDispatchItem({ item, onToggle }: { item: WorkItemCompactWire; onToggle: BoardCardMenuOptions["autoDispatch"] }) {
+  if (!onToggle || !autoDispatchApplies(item)) return null
+  const off = autoDispatchOff(item)
+  return (
+    <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-auto-dispatch" onSelect={() => onToggle({ id: item.id, autoStart: off })}>
+      {off ? "Turn auto-dispatch on" : "Turn auto-dispatch off"}
     </ContextMenuItem>
   )
 }

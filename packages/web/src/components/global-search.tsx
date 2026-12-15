@@ -78,28 +78,34 @@ const FOCUS_RETURN_WAIT_MS = 150
 
 /** Runs `run` once the dialog's return of focus has happened, if one is coming. React Aria hands focus back to what had
  *  it before, a frame or two after the box is gone (a frame, not a callback, so it cannot be waited on directly), and
- *  only when focus has fallen to the body. So: focus already somewhere is nothing to wait for; otherwise the first
- *  focus that lands is the return, and a timer covers the one that never comes (nothing had focus before). */
-function afterFocusReturn(run: () => void): void {
-  if (document.activeElement && document.activeElement !== document.body) {
+ *  only when focus has fallen to the body. So: nothing held focus before the dialog, or focus is already somewhere, is
+ *  nothing to wait for; otherwise the first focus that lands is the return, and the timer covers one that never comes. */
+function afterFocusReturn(run: () => void, returnExpected: boolean): void {
+  if (!returnExpected || (document.activeElement && document.activeElement !== document.body)) {
     run()
     return
   }
   let ran = false
+  let focusTimer: ReturnType<typeof setTimeout> | undefined
   const finish = () => {
     if (ran) return
     ran = true
     clearTimeout(timer)
+    clearTimeout(focusTimer)
     document.removeEventListener("focusin", onFocusIn, true)
     run()
   }
   // After the handlers of that focus: a pane selecting its chat on focus has done so by the time this runs.
-  const onFocusIn = () => { setTimeout(finish, 0) }
+  const onFocusIn = () => {
+    if (focusTimer === undefined) focusTimer = setTimeout(finish, 0)
+  }
   const timer = setTimeout(finish, FOCUS_RETURN_WAIT_MS)
   document.addEventListener("focusin", onFocusIn, true)
 }
 
 export function GlobalSearch({ initialOpen = false, initialMode, initialScope, initialQuery, onClosed }: GlobalSearchProps) {
+  // Only a dialog that took focus from somewhere hands it back on close; otherwise no focus return is coming.
+  const returnFocusExpected = useRef(document.activeElement !== null && document.activeElement !== document.body)
   const { settings } = useSettings()
   const portalName = settings.portalName ?? PRODUCT_NAME
   const [open, setOpen] = useState(initialOpen)
@@ -225,7 +231,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const activate = useCallback((target: SearchRow) => {
     const recent = rowTarget(target)
     saveRecent(recent)
-    afterClose(() => afterFocusReturn(() => openSearchResult(recent.href, { openTodosTab, navigate: goTo })))
+    afterClose(() => afterFocusReturn(() => openSearchResult(recent.href, { openTodosTab, navigate: goTo }), returnFocusExpected.current))
   }, [afterClose, goTo, openTodosTab])
 
   const runCommandRow = useCallback((target: CommandRow) => {

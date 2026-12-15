@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query"
+import type { QueryClient, QueryKey } from "@tanstack/react-query"
 import { api, TodoApiError, type WorkItemDetailWire, type WorkItemEditPatch, type WorkItemEditRequest, type WorkItemFullWire } from "@/lib/api"
 import { TODO_CACHE_ROOTS, refetchTodoPreview } from "@/lib/todo-caches"
 import { isPositiveTodoVersion, isTodoVersionConflictError } from "@/lib/todos"
@@ -49,6 +49,30 @@ function mergeTodoValue(value: unknown, workItem: UnknownRecord & { id: string; 
   return changed ? next : value
 }
 
+function patchTodoValue(value: unknown, id: string, patch: UnknownRecord): unknown {
+  if (Array.isArray(value)) {
+    let changed = false
+    const next = value.map((entry) => {
+      const patched = patchTodoValue(entry, id, patch)
+      if (patched !== entry) changed = true
+      return patched
+    })
+    return changed ? next : value
+  }
+  if (!isRecord(value)) return value
+  if (value.id === id) return { ...value, ...patch }
+  let changed = false
+  const next: UnknownRecord = { ...value }
+  for (const [key, nested] of Object.entries(value)) {
+    const patched = patchTodoValue(nested, id, patch)
+    if (patched !== nested) {
+      next[key] = patched
+      changed = true
+    }
+  }
+  return changed ? next : value
+}
+
 /** Mint the immutable metadata envelope once per logical Todo edit. */
 export function newTodoEditRequest(patch: WorkItemEditPatch, expectedVersion: number): WorkItemEditRequest {
   if (!isPositiveTodoVersion(expectedVersion)) {
@@ -78,6 +102,17 @@ export function mergeTodoIntoCaches<T extends { id: string; version?: number }>(
   const versioned = workItem as UnknownRecord & { id: string; version: number }
   for (const root of TODO_CACHE_ROOTS) {
     queryClient.setQueriesData({ queryKey: root }, (current) => mergeTodoValue(current, versioned))
+  }
+}
+
+/** Show a change on one Todo in every cached list/search projection before the gateway has answered. Returns a
+ *  function that puts the lists back as they were, for a write that is refused. The next refetch settles the rest. */
+export function patchTodoInListCaches(queryClient: QueryClient, id: string, patch: UnknownRecord): () => void {
+  const root: QueryKey = ["work-items"]
+  const before = queryClient.getQueriesData({ queryKey: root })
+  queryClient.setQueriesData({ queryKey: root }, (current) => patchTodoValue(current, id, patch))
+  return () => {
+    for (const [key, data] of before) queryClient.setQueryData(key, data)
   }
 }
 

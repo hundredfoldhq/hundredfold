@@ -1,4 +1,3 @@
-import { windowControlsInsetLeft } from '@/components/shell/window-chrome/window-chrome-state'
 import type { SplitHandle } from './layout/split-geometry'
 
 /** The desktop chat list's width: how wide, what it may be dragged to, and where it is kept. */
@@ -14,13 +13,8 @@ export const MAX_SIDEBAR_WIDTH = 480
  * zone, and a release inside it resolves up to MIN_SIDEBAR_WIDTH, so the not-quite-wide-enough
  * value never persists. Measured in the browser against the old 268px floor. */
 export const COLLAPSE_SIDEBAR_WIDTH = 120
-/** The nav ribbon's own width beside the list (pill-nav.tsx, w-14). */
+/** The nav ribbon beside the list (pill-nav.tsx, w-14). */
 export const NAV_RIBBON_WIDTH = 56
-
-/** The ribbon's width as drawn: it widens past the macOS window buttons (pill-nav.tsx, window-chrome.css). */
-export function navRibbonWidth(): number {
-  return Math.max(NAV_RIBBON_WIDTH, windowControlsInsetLeft())
-}
 /** What the thread keeps however wide the list is dragged: above the panes' own floor
  * (MIN_PANE_WIDTH) so a single pane's composer never clips. */
 export const MIN_THREAD_WIDTH = 420
@@ -30,7 +24,7 @@ type WidthStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 /** The range the list may take in a window `viewportWidth` wide. The thread's floor wins over
  * the maximum, and the minimum over both, so a narrow window never yields an empty range. */
 export function sidebarWidthBounds(viewportWidth: number): { min: number; max: number } {
-  const room = viewportWidth - navRibbonWidth() - MIN_THREAD_WIDTH
+  const room = viewportWidth - NAV_RIBBON_WIDTH - MIN_THREAD_WIDTH
   return { min: MIN_SIDEBAR_WIDTH, max: Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, room)) }
 }
 
@@ -87,7 +81,7 @@ export function saveSidebarWidth(width: number | null, storage: WidthStorage = l
  */
 export function sidebarHandle(width: number, viewportWidth: number, height: number): SplitHandle {
   const { max } = sidebarWidthBounds(viewportWidth)
-  const extent = Math.max(1, viewportWidth - navRibbonWidth())
+  const extent = Math.max(1, viewportWidth - NAV_RIBBON_WIDTH)
   const list = Math.min(Math.max(width, 0), max) / extent
   return {
     splitId: 'sidebar',
@@ -106,6 +100,6 @@ export function sidebarHandle(width: number, viewportWidth: number, height: numb
  * floored at zero; garbage degrades to the default. */
 export function rawWidthFromSizes(sizes: readonly number[], viewportWidth: number): number {
   const { max } = sidebarWidthBounds(viewportWidth)
-  const width = (sizes[0] ?? 0) * Math.max(1, viewportWidth - navRibbonWidth())
+  const width = (sizes[0] ?? 0) * Math.max(1, viewportWidth - NAV_RIBBON_WIDTH)
   return Number.isFinite(width) ? Math.round(Math.min(Math.max(0, width), max)) : DEFAULT_SIDEBAR_WIDTH
 }

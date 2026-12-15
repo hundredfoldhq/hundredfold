@@ -27,11 +27,44 @@ copied in from `engine_spend`. Sessions and messages have their full history.
   token count. An engine never estimates one.
 - The four kinds never overlap. Engines that count cached tokens inside their input subtract them.
 - `EngineResult.usage` covers exactly the requests `cost` covers. If a cost is refused because its requests were counted
-  meanwhile, so are its tokens.
+  meanwhile, so are its tokens. A request whose cost is unknown (a model with no known price) is covered with its tokens
+  and no cost: its cost is NULL, which is not free, and the tokens are still counted.
 - An entry's `cost` goes on its own row. When no entry has one, the turn's cost goes on the first row.
 - A turn with no usage is still one row, with NULL tokens, so the screen can say how many turns are missing.
-- `duration_ms` is the time the engine's `run()` took. Waiting in a queue or for a usage limit to lift is not in it.
+- `turns` counts gateway turns, because the screen shows it to a person as "turns". The receipt `settleTurn` writes
+  records `turns = 1` on its first row, whatever the engine's own turn count (Claude's model requests, say) is.
+  Everything else that records writes `turns = 0`: what a turn spent before a usage limit cut it off, a compaction
+  run ahead of a turn, and what a Claude session spent between turns. Their tokens, cost and any engine time still
+  count. A record with `turns = 0` and no tokens, cost or duration writes no row, and a turn a usage limit refused
+  outright spent nothing and records nothing, so its time is not kept either. A turn a usage limit cut off and
+  another engine finished, or the same engine finished once the limit lifted, is one turn in all, with each engine's tokens on its own rows. A turn a usage limit stopped that then ends
+  with no answer (the wait timed out, or the account has no balance) has no receipt with accounting, so what it spent
+  is in the ledger and the turn is not counted. `sessions.total_turns` and `unpriced_turns` keep their own counts and
+  do not follow this one.
+- `duration_ms` is the time the engine's `run()` took, measured by the gateway where it calls the engine
+  (`EngineResult.runMs`; an engine's own `durationMs` is not used). Waiting in a queue or for a usage limit to lift is
+  not in it, and a turn that ran on a fallback engine has its time on that engine's row. Work recorded between turns
+  (what a Claude session spends while no turn runs) has no duration.
 - `at_ms` is when the turn was recorded, which is when it ended.
+- A receipt whose cost is refused (its requests were counted meanwhile by another record, which holds their tokens and
+  cost) still counts its turn and its engine time, in a row with NULL tokens and cost. Such a turn shows among those
+  with no token count although its tokens are in the other record.
+- A turn that failed, or was interrupted, after spending tokens is recorded with them, as far as its engine reports
+  them: Codex reports neither tokens nor cost for a turn it interrupts or that ends with an error before its terminal
+  event, as it never has.
+- The rows copied from `engine_spend` when the table is created have `turns = 1` each, so history from before then
+  counts one turn per recorded cost, not one per turn.
+
+### What each engine reports
+
+| Engine | Entries | Notes |
+|---|---|---|
+| Claude | One per model, from the transcripts | Sub-agents and compactions included. A request counted while still being answered adds only the output tokens it has gained since (`CostMark.counted` already holds what each was counted with, so the mark is unchanged). A request counted as unknown never adds tokens. |
+| Codex | One, the model the turn ran | The growth of the thread's counters over the turn, less its cached tokens, which Codex counts inside its input. Both `codex.ts` and `codex-interactive.ts`. A turn interrupted or failed before its terminal event reports none, as it reports no cost. |
+| opencode | One, the model the turn ran | The steps' `tokens`, or the 2.x recorded messages' when they replace the stream's cost. `reasoning` is added to the output. A compaction is its summary message's. |
+| Muse Code | One | `cachedTokens`, the figure the cost bills, is inside `inputTokens` and is taken out of it. `cacheWriteTokens` is outside it. `cacheReadTokens` is not used (see `engines-musecode.md`). Not verified against a real cached turn. |
+| Mock | One, fixed | `MOCK_USAGE`, so e2e has data. |
+| Grok, Hermes, Antigravity, Pi | None | They report only a context size, or nothing. |
 
 ## What each figure means
 
@@ -40,8 +73,8 @@ copied in from `engine_spend`. Sessions and messages have their full history.
 | Tokens, cost, turns | `turn_usage` | By when the turn ended |
 | Active time | `turn_usage.duration_ms` | By when the turn ended |
 | Sessions | `sessions` | Once, on the day it started |
-| Messages to agents | `messages`, role `user` | Everything sent to a session, people and agents alike. System notifications are not counted. |
-| Messages from agents | `messages`, role `assistant` | The turn's reply. Progress text (`seq` set), partial rows and tool calls are not counted. |
+| Messages to agents | `messages`, role `user` | Everything sent to a session, people and agents alike. System notifications and block cards (rows with `blocks`) are not counted. |
+| Messages from agents | `messages`, role `assistant` | The turn's reply. Progress text (`seq` set), partial rows, tool calls and block cards are not counted. |
 
 Deleting a session removes its messages and its session count, and leaves its tokens.
 
@@ -58,16 +91,44 @@ Deleting a session removes its messages and its session count, and leaves its to
 
 It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` after `to`, or more than 400 buckets.
 
-- **Totals reconcile by construction.** One query groups the ledger by bucket, engine and model. `totals`, `buckets`,
-  `byEngine` and `byModel` are all summed from its rows.
+- **Parameters.** `from`, `to`, `tz` and `bucket` are given once; a repeat, an empty value or an unknown `bucket` is a
+  400. `from` and `to` are real days from 1970 to 9999. `tz` is a zone name `Intl` knows, not an offset such as
+  `+01:00`. A filter value is trimmed, is not empty, holds no control character and is at most 200 characters, and a
+  filter takes at most 50 values. A parameter nobody knows is ignored.
+- **`__none__`** selects no employee, no department, or, for `model`, turns whose model was never named. A department
+  is none when there is no employee or the current org puts the employee in none, which covers one who has left.
+- **Options** are sorted, `__none__` last. They are what the ledger has in the range, plus what sessions that started in
+  it say, so a range before the ledger began still offers its engines and employees. A session that names no model
+  adds none: `__none__` among the models comes from turns only.
+- **Sessions and messages by engine or model** count a session as set to it, or as having a ledger row on it at or after
+  the first instant of the range.
+- **Totals reconcile by construction.** The ledger is read once, per bucket for each engine and model that has turns.
+  `totals`, `buckets`, `byEngine` and `byModel` are all summed from those rows.
 - **Engine and model filters on sessions and messages** match a session set to that engine or model, or one the ledger
-  shows ran on it. A session often names no model of its own.
+  shows ran on it. A session often names no model of its own. The ledger is read from the range's start in pages of a
+  couple of thousand turns in time order, so the work is the turns since the range began, not the days.
 - **Departments** are resolved to employees through the current org when the query runs.
 - **Bounded cost.** Every query is limited to the date range by an index, and reads no message content. The gateway's
-  database calls block it, so a 90-day query over 500,000 messages and 100,000 turns must take under 250 ms.
+  database calls block it, so a request never holds the gateway for long at a stretch: the range is cut into slices of
+  at most a day, each statement reads a few of them, and between statements, once about 10 ms have passed, the request
+  waits one turn of the event loop. Requests run one at a time (they share temp tables), and one whose client has gone
+  is dropped, queued or running. On a database of 500,000 messages and 100,000 turns, a 90-day request, unfiltered or
+  filtered, holds the event loop no more than 50 ms at a stretch and answers within a second.
 - **Access.** Operator only, like `/api/cost/report`: refused to board members, department-scoped sessions and the
   remote MCP connector. The answer holds counts, durations, costs and the names in `options`. Never message text,
   titles or session ids.
+
+### Indexes
+
+Made once at boot (`ensureUsageAnalyticsIndexes`, called from `initDb`), and what the query plans rely on:
+
+| Index | Holds | Answers |
+|---|---|---|
+| `idx_messages_counted` on `messages (timestamp, role, session_id, seq, tool_call, blocks)` | Only the rows counted: role `user` or `assistant`, `seq`, `tool_call` and `blocks` all NULL. | Both message counts, from the index alone. `seq` is set on every streamed row, partial or settled, so it also excludes partial rows. The last three columns are always NULL there and are in the key only so the index covers the query. |
+| `idx_sessions_created_at` on `sessions (created_at)` | Every session. | Sessions started, per bucket. |
+| `idx_turn_usage_engine_model_at` on `turn_usage`, led by `engine, model, at_ms` and holding every column read | Every turn. | The ledger figures, one seek per bucket for each engine and model, in order, with nothing to sort. |
+| `idx_turn_usage_employee_at`, `idx_turn_usage_source_at` | Every turn. | The employees and sources of the range, found by hopping from one value to the next. |
+| `idx_turn_usage_with_tokens` on `turn_usage (at_ms)` where a token count is set | Turns with tokens. | `tokensSince`. |
 
 ## Screen
 

@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
-import type { Engine, EngineRunOpts, EngineResult } from "../shared/types.js";
+import type { Engine, EngineRunOpts, EngineResult, TurnTokenUsage } from "../shared/types.js";
 
 const CANNED_RESPONSES = [
   "This is a mock engine response for testing purposes.",
   "The mock engine returns canned responses to simulate real engine behavior.",
   "Mock response: task completed successfully.",
 ];
+
+/** What every mock run reports having used, so that e2e has token data to chart. */
+export const MOCK_USAGE: readonly TurnTokenUsage[] = [{ inputTokens: 120, outputTokens: 30, cacheReadTokens: 400, cacheWriteTokens: 50, cost: 0.001 }];
 
 /**
  * MockEngine — a zero-cost engine for E2E and integration tests.
@@ -50,6 +53,7 @@ export class MockEngine implements Engine {
       sessionId,
       result: response,
       cost: 0.001,
+      usage: MOCK_USAGE.map((entry) => ({ ...entry })),
       durationMs,
       numTurns: 1,
     };

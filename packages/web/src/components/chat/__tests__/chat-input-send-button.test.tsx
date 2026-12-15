@@ -1,4 +1,6 @@
+import '@/test/preload-dialogs'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatInput } from '../chat-input'
 import { SEND_DELIVERY_STORAGE_KEY } from '../send-delivery'
@@ -8,6 +10,11 @@ vi.mock('@/hooks/use-employees', () => { const data = { employees: [] }; return 
 vi.mock('@/hooks/use-skills', () => { const data: never[] = []; const refetch = vi.fn(); return { useSkills: () => ({ data, refetch }) } })
 
 const base = { disabled: false, onNewSession: vi.fn(), onStatusRequest: vi.fn() }
+
+async function chooseDelivery(label: 'Queue' | 'Send now') {
+  await userEvent.click(screen.getByRole('combobox', { name: 'Delivery for the next message' }))
+  await userEvent.click(await screen.findByRole('option', { name: label }))
+}
 
 function draft(text: string) {
   fireEvent.change(screen.getByRole('textbox'), { target: { value: text } })
@@ -128,13 +135,13 @@ describe('composer send button', () => {
     expect(new Set(seen.values()).size).toBe(4)
   })
 
-  it('switching the delivery toggle changes the icon live, with no stale state', () => {
+  it('switching the delivery select changes the icon live, with no stale state', async () => {
     render(<ChatInput {...base} loading onSend={vi.fn()} onInterrupt={vi.fn()} sessionId="s1" />)
     draft('hello')
     expect(button().dataset.sendMode).toBe('queue')
-    fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+    await chooseDelivery('Send now')
     expect(button().dataset.sendMode).toBe('interrupt')
-    fireEvent.click(screen.getByRole('button', { name: 'Queue' }))
+    await chooseDelivery('Queue')
     expect(button().dataset.sendMode).toBe('queue')
   })
 

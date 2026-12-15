@@ -1,10 +1,9 @@
 import { useMemo } from "react"
-import { skipToken, useQuery } from "@tanstack/react-query"
-import { api, type Employee, type LinkedSessionWire, type WorkItemDetailWire } from "@/lib/api"
+import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
 import { useViewer, withCreatorActor } from "../attribution"
 import { buildActivity, groupByDay, type ActivityItem } from "./activity-feed"
-import { commentHeadRequest, mergeCommentPages } from "./comment-window"
 import { FeedRow } from "./feed-rows"
+import { useTodoComments } from "./use-todo-comments"
 
 /* The Activity tab: one feed cut into days, oldest first, with no filter bar or
  * sub-tabs: Todo detail has one tab row (spec 014 FR-042). The model is
@@ -16,21 +15,9 @@ export interface ActivityModel {
   count: number
 }
 
-/** Every comment the Comments tab would show: the detail's page, completed by the same read for a long thread. */
-function useAllComments(detail: WorkItemDetailWire | undefined) {
-  const id = detail?.workItem.id ?? ""
-  const head = detail ? commentHeadRequest(detail.comments) : null
-  const { data } = useQuery({
-    queryKey: ["work-item-comments", id],
-    queryFn: head ? () => api.listWorkItemComments(id, head) : skipToken,
-    staleTime: 10_000,
-  })
-  return useMemo(() => (detail ? mergeCommentPages(data, detail.comments) : []), [data, detail])
-}
-
 export function useHistory(detail: WorkItemDetailWire | undefined, sessions?: LinkedSessionWire[]): ActivityModel {
   const viewer = useViewer()
-  const comments = useAllComments(detail)
+  const { comments } = useTodoComments(detail)
   const items = useMemo(
     () => (detail ? buildActivity({
       events: withCreatorActor(detail.events, detail.workItem.createdBy, viewer),
