@@ -35,7 +35,7 @@ Weighed against a setting on both:
 
 | | Department only | Department and project |
 |---|---|---|
-| Work to 013's built code | None | 20 gateway modules read or write the setting by department; `board_privacy`, `board_employee_grants` and `session_private_marks` are keyed on it (*calendar*) |
+| Work to 013's built code | The modules listed in changes-to-other-specs.md learn that projects exist. No rule changes | Every check that asks about a department must ask about a project too; `board_privacy`, `board_employee_grants` and `session_private_marks` are keyed on the department (*calendar*) |
 | When it goes wrong | A project shows to its department, who could see its Todos already | A missed check shows private Todos to the department |
 | Moving a Todo between projects | Never a privacy change | Can be one, so each move needs 013's owner and confirmation rules |
 | Counts on a department board | True for every reader | Differ by reader, or reveal that something is hidden |
@@ -47,32 +47,41 @@ moving the Todos there.
 **Can it be added later?** Yes. Membership and privacy are separate tables, and every read already
 goes through one visibility check. Nothing here makes it harder.
 
-## R4. One `department.project` form everywhere, and no new tool parameter
+## R4. One `department:project` form everywhere, and no new tool parameter
 
 The tool manifest is at its ceiling: 4,760 of 4,760 tokens for the Pi wrapper
 (`mcp/__tests__/tool-manifest-budget.test.ts:11` and `:367`). A `project` string on the four Todo
 tools that need it would have to be paid for by cutting something else.
 
-**Decision**: the existing `department` values also accept a ref, `platform.website` or
-`platform.-`. That is rung 1 of the Footprint Ladder: no new tool, no new parameter, no token.
+**Decision**: the existing `department` values also accept a ref, `platform:website` or
+`platform:-`. That is rung 1 of the Footprint Ladder: no new tool, no new parameter, no token.
 `list_departments` returns each department's projects with their refs, so the form is taught by an
 answer the agent already reads. The same form is the board's link, so there is one grammar.
+
+**The separator is a colon** because a department slug cannot hold one: the gateway's pattern allows
+letters, digits, `.`, `_` and `-` (`gateway/departments-api.ts`, `SLUG`).
+
+**Rejected**: a dot. Departments may have dots in their names, so a department `platform.website` and
+a project Website in Platform would share a ref, and one registered later from an org file would
+change what existing links mean.
 
 **Rejected**: `platform/website`. A slash is encoded in a path segment, and some proxies refuse
 the encoded form.
 
 **Rejected**: a new `list_projects` tool (rung 5).
 
-**The cost**: a department slug may hold a dot today, because an open instance accepts any text as
-a department. So an existing department always wins, and a ref is read only when the part before
-the last dot is an existing department. Then an unknown project is an error and never a new
-department. This also means an open instance can no longer mint `platform.x` as a department while
-`platform` exists. That is stated in the docs.
+**The cost**: an open instance accepts any text as a new department today, a colon included. It no
+longer does. A name that already has one keeps working. This also means a mistyped ref is always an
+error, where a mistyped department still makes one, as today.
+
+**Refs never reach the checks.** Privacy, private marks and department scoping compare department
+text. A ref that got that far would be refused on a private board, or skip a check on a personal
+one. So one function splits refs before any of them runs.
 
 ## R5. A scope is projects or departments, never a mix
 
 **Decision**: as the operator put it: "exactly one of". It also keeps the title and picker simple.
-A several-project scope may cross departments (open question 2), because the query is the same.
+A several-project scope may cross departments (spec A3), because the query is the same.
 
 **Rejected**: treating projects as a filter on a department board. It cannot show projects from
 two departments, and filters are remembered per browser and follow the reader from board to board
@@ -101,6 +110,17 @@ filing each time work is delegated across departments.
 
 **Decision**: a Todo in a project stays in its department when assigned, as one in a scoped
 department already does. A Todo in no project follows its assignee as today.
+
+## R8a. Boards match through the root
+
+Today a department board with "Show sub-Todos" on matches each sub-Todo's own department, while
+privacy, members' boards and scoped sessions all go by the root's. A project can only go by the root.
+With both rules on one board, a Website sub-Todo assigned to Growth would be on Website's board and
+missing from Platform's.
+
+**Decision**: every board goes by the root. A sub-Todo in another department than its root therefore
+moves from that department's board to its root's when "Show sub-Todos" is on. The `department` filter
+that tools use keeps its meaning.
 
 ## R9. Older builds and rollback
 

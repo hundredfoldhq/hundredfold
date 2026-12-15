@@ -4,11 +4,14 @@ Read against spec 013 on `feat/todo-calendar` at 57709c0f9, spec 017 on `spec/me
 ecef27d91, and spec 005 on `main`. At that point spec 013's privacy work (its streams B1, B2, B2a
 and B3) was already merged into `feat/todo-calendar`, but not into `main`.
 
-## Spec 013 (calendar): wording only, no code
+## Spec 013 (calendar): no change to its rules, tables or release
 
 The private setting, personal boards, employee grants, session marks and the write refusals are
-all keyed on a department, through the Todo's root. That stays right, because a project never
-leaves its department and has no privacy of its own (spec FR-042).
+all keyed on a department, through the Todo's root. Those rules stay right, because a project never
+leaves its department and has no privacy of its own (spec FR-042). 013 changes some wording now. The
+projects build extends some of its modules later.
+
+### Wording, now
 
 | Where in 013 | Today | Becomes |
 |---|---|---|
@@ -17,9 +20,27 @@ leaves its department and has no privacy of its own (spec FR-042).
 | spec.md, **FR-073** | Lists what a non-member never finds | Add: "or of its projects: their names, descriptions and existence" |
 | spec.md, **FR-076** | "Users MUST be able to create boards of their own for their projects" | "Users MUST be able to create boards of their own for work they share with chosen people". The rest of FR-076 is unchanged |
 | spec.md, Clarifications, follow-up Q7 | The answer stands alone | Keep it as the record, and add: "Superseded on 2026-12-14: the operator asked for projects inside departments (spec 018). Any board can still be private; a project cannot be, on its own." |
-| plan.md, Call C16 | "users may create boards for their projects" | "users may create boards of their own" |
+| research.md, Call C16 (line 162) | "users may create boards for their projects" | "users may create boards of their own" |
 
-**Checked, and not changed:**
+### Code, as part of the projects build
+
+One rule keeps this small: a ref is split into a department and a project before any of these checks
+runs (contracts/http.md, "One place splits refs"). They go on comparing plain departments.
+
+| Module (on `feat/todo-calendar`) | What the build does |
+|---|---|
+| `gateway/private-mark-rules.ts:62`, `:73` | No edit, but a test: a marked session may file into a project of its own private board, and nowhere wider |
+| `gateway/api.ts:950` (the board-change rule) | No edit, but a test: a move between two projects of one private board is not a board move, and a personal board's "only its owner" check still runs |
+| `calendar/privacy/readable.ts:201`, `namedBoards` | Reads the new `board` filter too, so naming a board there counts as naming it |
+| `calendar/privacy/feed.ts`, `todosNamed` | Learns `project` frames |
+| `gateway/private-read-rules.ts:55` | `/api/departments` stops being `no-content`; the project routes are classified |
+| `gateway/private-mark-rules.ts`, the table of refused writes | The project write routes are added |
+| `gateway/private-mark-recorder.ts:130` | Learns project ids |
+| `gateway/work-item-payload.ts:47`, `visibleEvents` | Looks up project names for the reader |
+| `accounts/member-serialise.ts:350` | Lists `project_changed` |
+| `calendar/series.ts` (repeating Todos, in review) | Occurrences take the series' project (FR-015) |
+
+### Checked, and not changed
 
 - **FR-070** (a personal board's Todos are never dispatched): projects on it inherit this.
 - **FR-075** (one personal board per user): it stays a department, with projects inside it.
@@ -28,7 +49,7 @@ leaves its department and has no privacy of its own (spec FR-042).
   all departments leaves them out, as FR-073 has it for Todos, so nothing is marked by accident.
 - **Calls C29, C30, C33**, the `board_privacy`, `board_employee_grants`, `session_requesters` and
   `session_private_marks` tables, and the private board mock-up.
-- The calendar's screens, scheduler and Google sync. None of them reads a project.
+- The calendar's views, scheduler and Google sync. None of them reads a project.
 
 **The answers the request asked for:**
 
@@ -38,8 +59,9 @@ leaves its department and has no privacy of its own (spec FR-042).
 - *Must 013 wait?* No. Its release does not depend on this spec, and this spec builds on it.
 
 **If the operator chooses a private setting per project** (open question 1), 013 changes a lot:
-20 gateway modules on that branch read or write the private setting by department, and three of
-its tables are keyed on it. The 013 release should then be held until the change is designed.
+every module in the table above, and each check that asks `isPrivateBoard` or `Visibility` about a
+department, would have to ask about a project too, and three of its tables are keyed on the
+department. The 013 release should then be held until the change is designed.
 
 ## Spec 017 (memory stores): nothing changes
 
@@ -52,10 +74,15 @@ Why not per project: a store separates who may read. Projects do not, so a store
 what a department knows without protecting anything, and moving a Todo between projects would
 strand its memories.
 
-## Spec 005 (department scoping): nothing changes
+## Spec 005 (department scoping): no rule changes
 
 D1 says "Departments, not a new project concept" for confining employees. That holds: projects
 confine nobody (FR-041).
+
+Its gate changes in one place. `gateway/department-scope/gate.ts:124` replaces whatever department a scoped
+session names with its own, which would drop a project without a word. It keeps the project when the
+ref is into the session's department, and refuses any other project ref as unknown. The new routes are
+classified in `department-scope/rules.ts`.
 
 From the earlier projects work that 005 replaced (closed pull request 95, branch
 `feat/projects-grouping`):

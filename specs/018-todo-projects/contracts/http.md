@@ -2,14 +2,28 @@
 
 ## Refs
 
-`<ref>` is `<department>`, `<department>.<project slug>` or `<department>.-` (no project).
+`<ref>` is `<department>`, `<department>:<project slug>` or `<department>:-` (no project). A department
+slug cannot hold a colon by the gateway's own pattern (`gateway/departments-api.ts`, `SLUG`), so the
+two parts cannot be confused. The one exception is an open instance where somebody once typed such
+a name. *Existing department* below means a row in `departments`.
 
-Reading a ref, in order:
+**Reading**, in this order:
 
-1. An existing department with exactly that text: that department.
-2. Otherwise, when the text before its last dot is an existing department: the project with that
-   slug there, or no project for `-`. An unknown slug is an error and never makes a department.
-3. Otherwise: a department's name, as today.
+1. The whole text is an existing department: that department.
+2. The text has no colon: a department's name, as today. On an open instance a new one is made.
+3. The text has a colon: split at the last one. The left part must be an existing department that the
+   caller may read, and the right part a project in it or `-`. Anything else is refused with
+   `project_unknown`, and makes nothing.
+
+**No shadowing.** Making a project is refused when its ref is an existing department's name; the slug
+takes the next free suffix instead. The reverse cannot happen: no new department may have a colon in
+its name, from a request, the config, an org file or an employee. `resolveDepartmentPrefix` refuses
+it, and an assignment to an employee with such a department leaves the Todo where it is.
+
+**One place splits refs.** `gateway/project-ref-request.ts` runs before every gate (privacy, private
+marks, department scope) on the routes that take a ref. It turns the value into a plain department and
+a separate project, and everything after it sees only those. No later check parses a ref. A `project`
+key sent by a client is refused as an unsupported field.
 
 ## Projects
 
@@ -22,7 +36,7 @@ Reading a ref, in order:
 | `POST /api/projects/:id/unarchive` | Operator | `Project` |
 
 ```json
-{ "id": "prj_…", "ref": "platform.website", "department": "platform", "slug": "website",
+{ "id": "prj_…", "ref": "platform:website", "department": "platform", "slug": "website",
   "name": "Website", "description": null, "archived": false, "archivedAt": null,
   "openTodos": 12, "todos": 40 }
 ```
@@ -52,22 +66,25 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 - `POST /api/work-items`: `department` takes a ref. With `parentId`, a project ref is refused:
   400 `project_on_subtask`, naming the root.
 - `PATCH /api/work-items/:id`: `department` takes a ref. A ref into the Todo's own department changes
-  only the project, and needs only the rights of a label edit. `<department>` alone, for the
-  department it is already in, changes nothing. To leave a project, send `<department>.-`.
-- `POST /api/work-items/:id/department`: the same. A ref into the Todo's own department is open to
-  whoever may edit the Todo. Any other is the operator's, as today. The answer gains
+  only the project, and needs the rights to change labels (`mayRetagTodo`,
+  `gateway/work-item-standing.ts`). `<department>` alone, for the
+  department it is already in, changes nothing. To leave a project, send `<department>:-`.
+- `POST /api/work-items/:id/department`: the same. A ref into the Todo's own department is also open
+  to whoever may change its labels. Any other is the operator's, as today. The answer gains
   `project: { from, to }`.
-- A project ref that does not resolve: 400 `project_unknown`, with the department's projects in
-  `projects`. On a private department a session gets no names, and is told to list the department
-  first: marks are recorded on successful answers only, so an error must not carry private content.
-  On a department the caller may not read, the answer is the one an
-  unknown department gives.
-- `GET /api/work-items` and `GET /api/search/work-items`: `department` takes a ref and may repeat, up
-  to 20 times. Entries combine as OR. More than 20 is 400.
-  - `department=platform` keeps its meaning: the Todo's own department.
-  - A project ref matches through the root, so sub-Todos are included unless `rootsOnly`.
-  - Entries that do not resolve, or that the caller may not read, match nothing and are counted
-    together in `unavailable: <n>` on the page. The two cases are not told apart.
+- A project ref that does not resolve: 400 `project_unknown`, always with the same text: "No project
+  <ref>. List the department to see its projects". It is the same for an unknown project, an unknown
+  department and a department the caller may not read. Only on a department that is not private and
+  that the caller may read does the answer also carry `projects`. It never carries a private
+  department's: marks are recorded on successful answers only.
+- `GET /api/work-items` and `GET /api/search/work-items`:
+  - `department` takes one ref. A plain department keeps its meaning, the Todo's own department. A
+    project ref matches through the root, so sub-Todos are included unless `rootsOnly`.
+  - `board` is new, takes refs and may repeat up to 20 times; more is 400. Entries combine as OR, and
+    all match through the root, departments too (FR-021). The web's boards use it.
+  - `board` entries that do not resolve, or that the caller may not read, match nothing and are
+    counted together in `unavailable: <n>` on the page. The two cases are not told apart.
+  - For spec 013, naming a board in `department` or `board` is naming it.
 
 ## Members
 
@@ -75,18 +92,20 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 |---|---|
 | `GET /api/member/projects` | Any member: projects of the departments they hold |
 | `POST /api/member/boards/:department/projects`, `PATCH /api/member/projects/:id`, `POST /api/member/projects/:id/archive`, `…/unarchive` | A member with the owner role on it |
-| `GET` and `POST /api/member/boards/:department/todos` | Today's roles. `department` takes refs into that department only; another department's is 404 |
+| `GET` and `POST /api/member/boards/:department/todos` | Today's roles. The list takes `board` refs, several of them, into that department only. A create takes one in `department`. A ref into another department is 404 |
 | `PUT /api/member/todos/:id/project { project: <ref> }` | A member who may edit the Todo, within its department |
 
 ## Scoped sessions
 
 `GET /api/projects` is listed in `gateway/department-scope/rules.ts` as kind `departments`: only the
-session's own. The write routes are listed as refused. On Todo routes the gate holds refs to the
-session's department: a ref into another one reads as unknown.
+session's own. The write routes are listed as refused. A create is put in the session's department
+whatever it names, as today (`department-scope/gate.ts:124`), and keeps its project when the ref is into
+that department. A project ref into any other is refused as unknown, so a project is never dropped
+in silence.
 
 ## Privacy (spec 013)
 
 Reads go through the same visibility check as Todos. `GET /api/projects` without a `department` leaves
 private ones out for a session. A successful answer that gives a session a project of a private
 department is recorded as received private content, like a Todo of that department. The recorder finds
-Todos and sessions by their ids today, so it learns `prj_` ids and refs.
+Todos and sessions by their ids today, so it learns `prj_` ids.

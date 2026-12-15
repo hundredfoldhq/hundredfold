@@ -21,7 +21,9 @@ not on `main` yet. Re-pin all of them when the build starts. Paths are under `pa
 | `hundredfold/src/work-items/department-archive.ts:13` | Archived: no new Todos, nothing else changes | The same meaning for a project |
 | `hundredfold/src/work-items/assignment.ts:89` | `departmentAfterAssignment` | One more case: in a project, stay (R8) |
 | `hundredfold/src/work-items/reparent.ts:316` | `reparentWorkItem` | Settles the project |
-| `hundredfold/src/work-items/store.ts:352`, `:591`, `:641`, `:821` | Create, the root-department condition, list, edit | Extended |
+| `hundredfold/src/work-items/store.ts:352`, `:591`, `:641`, `:821`, `:911` | Create, the root-department condition, list, and the two edits | Extended |
+| `hundredfold/src/gateway/work-item-standing.ts:20` | `mayRetagTodo`: operator, creator or assignee | Who may change a project (P8) |
+| `hundredfold/src/gateway/department-scope/gate.ts:124` *calendar* | Puts a scoped session's create in its own department | Keeps the project |
 | `hundredfold/src/gateway/work-item-department-move-api.ts:59`, `:184` | Who counts as the operator asking; the move route | Takes refs; a move within the department opens to editors |
 | `hundredfold/src/gateway/work-item-query.ts:124` | Reads `department`, one value | Reads several refs |
 | `hundredfold/src/gateway/work-item-payload.ts:67`, `:185` | Compact and full payloads | Gain `project` |
@@ -50,7 +52,7 @@ files and its Projects page. What carries over is in
 
 Two additive tables hold projects and which root Todo is in which. One module owns the rule that a
 Todo's project is in its root's department, and every write that could break it calls that module in
-its own transaction. A `department.project` ref extends the `department` values that tools, routes
+its own transaction. A `department:project` ref extends the `department` values that tools, routes
 and links take already. The board's id gains two kinds, and its title menu becomes the scope picker.
 Roles, privacy, confinement, memory, sprints, ids and dispatch stay where they are.
 
@@ -87,13 +89,15 @@ new modules; `api.ts` and `store.ts` gain only calls).
 | P1 | A project belongs to one department for good | The rule in data-model.md stays checkable in one query |
 | P2 | The root holds the project | R2 |
 | P3 | Privacy, roles, confinement and memory stay on the department | R3, FR-040 to FR-045 |
-| P4 | Refs, not a `project` parameter | R4 |
+| P4 | Refs, not a `project` parameter; a colon between the parts; split in one place before every gate | R4 |
 | P5 | Projects or departments in one board, not both | R5 |
 | P6 | Scopes live in links and tabs | R6 |
 | P7 | Assignment does not move a Todo out of its project | R8 |
-| P8 | Moving a Todo between projects needs the rights of a label edit. Moving it between departments is unchanged | Within a department nothing changes about who can read or run it |
+| P8 | Moving a Todo between projects needs the rights to change its labels (`mayRetagTodo`). Moving it between departments is unchanged | Within a department nothing changes about who can read or run it |
 | P9 | A broken or mixed link is an error page, and never Everything | Showing other Todos than asked looks like data loss |
 | P10 | Members get boards inside one department in this version | The member list route is per department, and a wider one is a new surface to secure |
+| P11 | Boards match through the root, sub-Todos included | R8a |
+| P12 | Events hold project ids, never names | A Todo's history moves with it, off private boards too |
 
 ## Design notes
 
@@ -101,7 +105,11 @@ new modules; `api.ts` and `store.ts` gain only calls).
 assign and reparent. SC-003's test drives each of those writes over random trees and checks the rule
 after each one.
 
-**Reads.** `project-filter.ts` turns a list of refs into one SQL condition. The web asks the list
+**Refs.** `gateway/project-ref-request.ts` runs first on the routes that take refs and leaves a plain
+department and a project behind it (contracts/http.md). 013's and 005's gates stay as they are, apart
+from the modules named in [changes-to-other-specs.md](changes-to-other-specs.md).
+
+**Reads.** `project-filter.ts` turns the `board` list into one SQL condition. The web asks the list
 route once per column, as now.
 
 **Privacy.** Each place a project's name can appear is on a list the privacy test walks: the project
@@ -140,7 +148,7 @@ and the privacy half of this spec has nothing to test against on `main`.
 |---|---|
 | A private project's name leaks through a surface nobody listed | SC-004's test uses a distinctive name and walks every route in the gateway's route table, so a new route fails it until it is classified |
 | A write path forgets the project | One module owns the rule; SC-003 drives every writer; boot repairs and logs |
-| An open instance has departments with dots in their names | An existing department always wins (contracts/http.md) |
+| A ref reaches a privacy or scope check unsplit | One function splits refs before every gate; a test sends a ref to each route that takes one, as a marked, a scoped and an open session |
 | The picker is slower to use than today's menu | Pressing a row still switches at once; ticking is optional. The journeys count clicks (SC-001) |
 | The calendar branch changes again before the build | The references are re-pinned in the first task |
 
@@ -149,7 +157,7 @@ and the privacy half of this spec has nothing to test against on `main`.
 ```text
 packages/hundredfold/src/work-items/
   projects-schema.ts  projects.ts  project-membership.ts  project-filter.ts  project-ref.ts
-packages/hundredfold/src/gateway/projects-api.ts
+packages/hundredfold/src/gateway/projects-api.ts  project-ref-request.ts
 packages/hundredfold/src/accounts/member-projects.ts
 packages/web/src/lib/project-api.ts
 packages/web/src/lib/board-scope.ts

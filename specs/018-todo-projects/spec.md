@@ -38,7 +38,7 @@ b5320883d, and on the calendar's integration branch at 57709c0f9:
 - **Scope**: which Todos a board shows: one project, several projects, one department, several
   departments, or everything.
 - **Ref**: the written form of a scope's part: `platform` for a department,
-  `platform.website` for a project in it, `platform.-` for its Todos in no project.
+  `platform:website` for a project in it, `platform:-` for its Todos in no project.
 - **Department board**: the board whose scope is one department.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -179,8 +179,10 @@ brief and error message.
   departments. It is in its root's project.
 - **Two projects with the same name**: refused within a department, ignoring case. Allowed in
   different departments; wherever both show, the department's name is shown too.
-- **A department's name contains a dot**: an existing department always wins over reading the
-  text as department and project.
+- **A department already registered with a colon in its name**: it keeps working, and wins over
+  reading the text as department and project. No new one can be made.
+- **A repeating Todo's project is archived, or the series moves to another board**: later
+  occurrences land in no project.
 - **A scope part is archived**: it still shows. Links to finished work keep working.
 - **A scope part no longer resolves**: the rest shows, with a note that part of the board is not
   available. When nothing resolves, the board says so instead of showing everything.
@@ -208,7 +210,8 @@ brief and error message.
 - **FR-005**: Moving a Todo to another department MUST take it out of its project, and MAY put
   it in a named project of the destination in the same request. The screen that moves it MUST
   say which project it leaves.
-- **FR-006**: Assigning a Todo that is in a project MUST NOT change its department.
+- **FR-006**: Assigning a top-level Todo that is in a project MUST NOT change its department. A
+  sub-Todo's own department may follow its assignee as today. Its project is still its root's.
 - **FR-007**: Archiving a project MUST stop new Todos entering it and take it out of pickers,
   and MUST change nothing else. It can be undone. An archive with open Todos MUST ask first and
   give the count. Projects are not deleted in this version.
@@ -217,9 +220,11 @@ brief and error message.
 - **FR-009**: The operator, and a person with the owner role on the department, MUST be able to
   create, rename, describe, archive and un-archive its projects. Employees MUST NOT, in this
   version.
-- **FR-010**: Whoever may edit a Todo's labels MUST be able to set its project within its
-  department: the operator, an employee under today's rules for editing a Todo, and a member in
-  the trees they may edit. A person who may create a Todo MAY file it in a project.
+- **FR-010**: Whoever may change a Todo's labels or sprint MUST be able to set its project within
+  its department, and nobody else: the operator, the Todo's creator and its assignee, and a member
+  in the trees they may edit. Whoever may create a Todo MAY file it in a project.
+- **FR-015**: A repeating Todo (spec 013) MUST be able to have a project of its board, and each
+  occurrence MUST be created in it while it is open and in that department.
 
 **Ids, sprints and dispatch**
 
@@ -239,7 +244,9 @@ brief and error message.
   department; several departments; everything. Several projects MAY come from different
   departments. Projects and departments MUST NOT be mixed in one board. A department's "No
   project" group counts as a project here.
-- **FR-021**: A department's board MUST show the Todos of all its projects and those in none.
+- **FR-021**: A department's board MUST show the Todos of all its projects and those in none. A
+  Todo is on the board of its root's department and project, whatever its own department says. So
+  a sub-Todo shown by "Show sub-Todos" is always on the same boards as its root.
 - **FR-022**: Each column MUST give the true count for the whole scope and page as today.
 - **FR-023**: The scope MUST be chosen from the board's title, in one menu: a row opens that
   scope, and a tick box on the row adds it to a selection. Departments MUST be listed as today,
@@ -289,8 +296,10 @@ brief and error message.
 **Existing data**
 
 - **FR-060**: Every existing Todo MUST start in no project, and nothing existing is rewritten.
-  With no projects, every screen, link, tool and API answer MUST read as today apart from the
-  ways to make a project and to tick several departments.
+  With no projects, every screen, link, tool and API answer MUST read as today, with three
+  exceptions: the ways to make a project and to tick several departments; a sub-Todo in another
+  department than its root, which "Show sub-Todos" now shows on its root's board (FR-021); and
+  text with a colon, which can no longer make a new department.
 - **FR-061**: An older build MUST start on a database that has projects and ignore them.
 
 **Look**
@@ -310,7 +319,8 @@ brief and error message.
 
 ## Success Criteria *(mandatory)*
 
-- **SC-001**: The operator can go from any board to a two-project board in four clicks or fewer.
+- **SC-001**: From any board, opening one project takes at most three clicks, and a two-project
+  board at most six when the projects are in two folded departments.
 - **SC-002**: In a test over two departments, four projects and every scope kind, each column's
   Todos and count equal what the database holds.
 - **SC-003**: In a test that applies every write which can change a Todo's department or parent,
@@ -327,12 +337,13 @@ brief and error message.
 
 The full list is in [changes-to-other-specs.md](changes-to-other-specs.md). In short:
 
-- **Spec 013 (calendar)**: wording only. The private setting stays on the department, so nothing
-  already built for private and personal boards changes. "A board is a project" is withdrawn.
-  "House move" becomes a project on the personal board, or a private board when it is shared.
+- **Spec 013 (calendar)**: its rules, tables and release do not change, only some wording. "A board
+  is a project" is withdrawn. "House move" becomes a project on the personal board, or a private
+  board when it is shared. This build, later, extends some of 013's modules so that they know
+  about projects.
 - **Spec 017 (memory)**: nothing. It already leaves per-project stores out.
-- **Spec 005 (department scoping)**: nothing. "Departments, not a new project concept" was about
-  confining employees, and stands. This spec is about organising work.
+- **Spec 005 (department scoping)**: no rule changes. "Departments, not a new project concept" was
+  about confining employees, and stands. Its gate learns refs.
 
 ## Open questions for the operator
 
@@ -340,23 +351,23 @@ Each has a recommendation, which the spec already follows. An answer that differ
 sections named.
 
 1. **Is the private setting on departments enough?** Recommended: yes. A private project inside a
-   shared department would be a second privacy boundary running through code that has just been
-   built and reviewed with one. Work that fewer people may see goes on a private board.
+   shared department would be a second privacy boundary through every check that now asks about a
+   department, and a check that missed it would show private Todos to colleagues. Work that fewer people may see goes on a private board.
    (FR-042, research R3)
-2. **May one board hold projects from different departments?** Recommended: yes, for example
-   Website in Platform with Launch in Growth. (FR-020)
-3. **Should projects have their own members, or confine an employee?** Recommended: not in the
+2. **Should projects have their own members, or confine an employee?** Recommended: not in the
    first version. A role on the department covers its projects. (FR-040, FR-041)
-4. **May employees create projects?** Recommended: not yet. They can use the ones you make. A
+3. **May employees create projects?** Recommended: not yet. They can use the ones you make. A
    later version can allow it in a chat where you asked for it. (FR-009)
-5. **When is it built?** Recommended: after the calendar release reaches `main`, because both
+4. **When is it built?** Recommended: after the calendar release reaches `main`, because both
    change the board switcher and the code that decides who may read a Todo. (plan, Order)
 
 ## Assumptions
 
 - **A1.** Departments number in the tens and projects in the low hundreds.
 - **A2.** A Todo in two projects at once is not needed. Labels cover cross-cutting groups.
-- **A3.** A slug in a link is acceptable to show to whoever is given the link, as a department's
+- **A3.** "Several projects" may come from different departments, for example Website in Platform
+  with Launch in Growth. The request does not limit it. (FR-020)
+- **A4.** A slug in a link is acceptable to show to whoever is given the link, as a department's
   slug is today.
 
 ## Out of scope (first version)
@@ -366,6 +377,8 @@ sections named.
 - Moving a whole project to another department; deleting or merging projects.
 - Boards saved by name on the gateway. A tab or a link keeps a board.
 - A page per project with files, notes or a timeline; project status and dates.
+- Changing a Todo's project from the remote MCP connector. It can file a new Todo in one and list
+  one; its route list has no department move today, and this version does not add it.
 - Employees creating projects; a hook or auto-start rule that matches on project.
 - A board over several departments for a member (a person who is not an owner of the instance).
   Members get one project, several projects of one department, and the department.

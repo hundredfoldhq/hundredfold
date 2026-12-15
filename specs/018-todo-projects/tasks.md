@@ -27,12 +27,16 @@ suite once at the end, with workers capped; screenshots of every changed screen 
   (data-model.md). Register them in `work-items/migrate.ts`. Test: a database an older build has
   changed boots, and the repair logs its count.
 - [ ] T003 `work-items/projects.ts`: create (slug making included), rename, describe, archive,
-  un-archive, list with counts. Tests for slugs, name clashes and case.
+  un-archive, list with counts. Tests: a 40-character name with a clash, "!Urgent", "Été" against
+  "été", and a slug whose ref is an existing department.
 - [ ] T004 `work-items/project-ref.ts`: read a ref as contracts/http.md orders it. Tests: a department
-  with a dot in its name, an unknown project, `-`, an archived project.
+  already registered with a colon, an unknown project, an unknown department, `-`, an archived
+  project. `resolveDepartmentPrefix` refuses a new name with a colon, from every caller it has.
 - [ ] T005 `work-items/project-membership.ts`: `settleProject` and the `project_changed` event.
-- [ ] T006 Call it from create and edit (`store.ts`), assignment (`assignment.ts`, FR-006) and
+- [ ] T006 Call it from create and both edits (`store.ts`), assignment (`assignment.ts`, FR-006) and
   `reparent.ts`. One red test per row of data-model.md's table.
+- [ ] T006a The project in the create and edit fingerprints. Test: same key, other project, conflict;
+  a receipt from before the change still replays.
 - [ ] T007 SC-003: a property test that applies random creates, edits, assignments, moves, reparents
   and detaches, and checks the rule after each.
 - [ ] T008 [P] `work-items/project-filter.ts`: several refs as one condition. Tests for each scope
@@ -44,19 +48,30 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 - [ ] T010 `gateway/projects-api.ts` with the routes, roles and errors of contracts/http.md. Add the
   writes to `control-plane-routes.ts`.
-- [ ] T011 Refs on `POST` and `PATCH /api/work-items`, the department move route and both list routes,
-  with `unavailable`. Tests: a label editor moves a Todo between projects and not between
-  departments; 21 parts are refused.
+- [ ] T011 `gateway/project-ref-request.ts`, before every gate, on `POST` and `PATCH /api/work-items`, the
+  department move route and both list routes. The `board` filter with `unavailable`. Tests: whoever may
+  change labels moves a Todo between projects and not between departments, and an employee who may
+  not is refused; 21 parts are refused; `platfrom:website` makes no department; `project_unknown` is
+  word for word the same for an unknown project, an unknown department and an unreadable one.
 - [ ] T012 `project` on compact, full and tree payloads; `projects` on department rows, and on a Todo
   list that names one department.
-- [ ] T013 Classify every new route in `department-scope/rules.ts`, and hold refs to the session's
-  department. Test: a scoped session's answers for another department's project, an unknown project
+- [ ] T013 Classify every new route in `department-scope/rules.ts`, and keep the project in
+  `department-scope/gate.ts`. Tests: a scoped session's create with its own department's ref lands in the
+  project; a scoped session's answers for another department's project, an unknown project
   and an unknown department are identical.
 - [ ] T014 [P] `accounts/member-projects.ts` and refs on the member board routes. Tests per role.
 - [ ] T015 Project reads and errors go through spec 013's visibility check, and the mark recorder
   learns the project answers. Tests: FR-042, US5 scenarios 2 and 3, and that neither listing
   departments nor a `project_unknown` error gives a session a private project or marks it.
-- [ ] T016 [P] Live frames for projects, sent only to those who may read the department.
+- [ ] T015a One test per row of the code table in changes-to-other-specs.md, spec 013. Among them: a
+  session marked by its own private board files a Todo into a project there; a move between two
+  projects of one private board needs no confirmation; a personal board still takes Todos from its
+  owner only.
+- [ ] T015b Event reads look up project names for the reader, for the operator, members and sessions.
+  Tests: a Todo moved off a private board, and a board made private afterwards.
+- [ ] T016 [P] Live frames for projects, sent only to those who may read the department
+  (`calendar/privacy/feed.ts`).
+- [ ] T017 Repeating Todos keep a project (FR-015): the series' template, its routes and its occurrences.
 
 **Checkpoint**: everything in quickstart.md's API section works with curl.
 
@@ -64,8 +79,8 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 - [ ] T020 `lib/board-scope.ts`: key, link, canonical order, limits and the three link errors
   (contracts/board-link.md). Tests for every row of its table and for today's links.
-- [ ] T021 `BoardId`'s new kinds through `board-route.ts`, `use-board.ts`, scroll memory and the
-  optimistic move. Correct the comments this makes false.
+- [ ] T021 Every board queries by `board` refs, through the root (R8a), and `BoardId`'s new kinds go
+  through `board-route.ts`, `use-board.ts`, scroll memory and the optimistic move. Correct the comments this makes false.
 - [ ] T022 `hooks/use-projects.ts` and `lib/project-api.ts`.
 - [ ] T023 `board/scope-picker/`: the tree with check boxes, search, counts, footer and keyboard, as in
   mock-ups `proj-picker` and `proj-picker-several`. Personal, Yours, archived, Attention, Everything
@@ -85,6 +100,7 @@ suite once at the end, with workers capped; screenshots of every changed screen 
   (FR-005).
 - [ ] T035 [P] `project_changed` in the activity feed; the project on sub-Todo board headers (FR-031).
 - [ ] T036 The same for members, by role.
+- [ ] T037 [P] The project in the repeating Todo's form (FR-015).
 
 ## Unit E: agents (US4)
 
@@ -104,7 +120,8 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 - [ ] T060 SC-004: a private project with a distinctive name, looked for by a non-member user, an
   open employee and a scoped one, on every route in the gateway's table and in frames, briefs, hook
-  payloads and the board walk's view.
+  payloads and the board walk's view. Repeat it after one of the project's Todos has moved to an open
+  department, and for a board made private after its project was used.
 - [ ] T061 SC-002 and the journeys of US1 to US5 in a sandbox instance, desktop and phone, with
   SC-001's clicks counted.
 - [ ] T062 [P] SC-007's benchmark on 10,000 Todos.
@@ -119,17 +136,18 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 |---|---|
 | FR-001 to FR-004 | T002 to T007 |
 | FR-005, FR-006 | T006, T011, T034 |
+| FR-015 | T017, T037 |
 | FR-007, FR-009 | T003, T010, T014, T033 |
 | FR-008 | T005, T035 |
 | FR-010 | T011, T014, T031, T036 |
 | FR-011, FR-012 | T006, T008, T061 (no id changes; the sprint filter inside each scope) |
 | FR-013, FR-014 | T041, T042 |
-| FR-020 to FR-023, FR-030 | T008, T011, T020 to T024 |
+| FR-020 to FR-023, FR-030 | T008, T011, T020 to T024, T061 |
 | FR-024 to FR-026 | T025, T026, T030 |
 | FR-027, FR-028 | T020, T050 to T052 |
 | FR-029 | T011, T015, T025 |
 | FR-031 | T035, T061 |
-| FR-040 to FR-044 | T010, T013 to T016, T060 |
+| FR-040 to FR-044 | T010, T011, T013 to T016, T060 |
 | FR-045 | T063 (and the memory build's own store tests) |
 | FR-050, FR-051 | T012, T040, T043 |
 | FR-060, FR-061 | T002, T020, T064 |

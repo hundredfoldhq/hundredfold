@@ -5,10 +5,10 @@ No tool and no parameter is added. `department` takes a ref wherever it is taken
 | Tool | Change |
 |---|---|
 | `list_departments` | Each row carries `projects: [{ ref, name, description, openTodos }]`. A private department's row says only that its projects are hidden until it is named |
-| `create_work_item` | `department: "platform.website"` files it there. An unknown project is refused, with the department's projects |
+| `create_work_item` | `department: "platform:website"` files it there. An unknown project is refused, with the department's projects |
 | `list_work_items`, `search_work_items` | `department` takes a ref. Rows carry `project` (its ref) when there is one. A list naming one department also carries its `projects` |
 | `get_work_item` | Carries `project` |
-| `move_work_item_department` | A ref into the Todo's own department is open to whoever may edit the Todo. Description below |
+| `move_work_item_department` | A ref into the Todo's own department is open to whoever may change the Todo's labels. Description below |
 | `edit_work_item` | Unchanged. It takes no department today |
 
 ## Token arithmetic
@@ -20,7 +20,7 @@ exactly 4,760 (`:367`). One description changes, counted with the test's own tok
 | | Text | Tokens |
 |---|---|---|
 | Now | Move a Todo to another department; includeSubtasks takes sub-tasks too. Operator chat only. | 21 |
-| Then | Move a Todo to a department, or department.project in its own (others: operator chat only). | 21 |
+| Then | Move a Todo to a department (operator chat only), or to department:project in its own. | 21 |
 
 The clause about `includeSubtasks` goes because the parameter's name says it. The build re-measures
 the whole manifest; if it is over, this wording gives way and the ceiling does not.

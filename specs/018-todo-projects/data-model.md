@@ -9,14 +9,15 @@ CREATE TABLE IF NOT EXISTS projects (
   id          TEXT PRIMARY KEY CHECK (id GLOB 'prj_[0-9a-f]*' AND length(id) = 16),
   department  TEXT NOT NULL REFERENCES departments(slug),
   slug        TEXT NOT NULL CHECK (slug GLOB '[a-z0-9]*' AND slug NOT GLOB '*[^a-z0-9-]*' AND length(slug) <= 40),
-  name        TEXT NOT NULL COLLATE NOCASE CHECK (length(name) BETWEEN 1 AND 80),
+  name        TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  name_key    TEXT NOT NULL,          -- the name, trimmed, NFKC-normalised and lower-cased by the gateway
   description TEXT CHECK (description IS NULL OR length(description) <= 2000),
   created_by  TEXT NOT NULL,          -- '@operator' or 'user:<id>'
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL,
   archived_at TEXT,
   UNIQUE (department, slug),
-  UNIQUE (department, name)
+  UNIQUE (department, name_key)
 );
 
 CREATE TABLE IF NOT EXISTS work_item_projects (
@@ -27,9 +28,11 @@ CREATE TABLE IF NOT EXISTS work_item_projects (
 CREATE INDEX IF NOT EXISTS idx_wi_projects_project ON work_item_projects(project_id);
 ```
 
-`department` never changes. `slug` is made once from the first name: lowercased, runs of other
-characters become one hyphen, cut to 40 characters, `-2`, `-3` and so on when taken, and `project`
-when nothing is left. An archived project keeps its name and slug, so neither can be reused.
+`department` never changes. `name_key` exists because SQLite's `NOCASE` folds ASCII letters only, so
+"Été" and "été" would both be accepted. `slug` is made once from the first name: lower-cased, runs of
+other characters become one hyphen, cut to 34 characters, hyphens trimmed from both ends, `project`
+when nothing is left, then `-2`, `-3` and so on while it is taken or its ref is an existing
+department's name. "!Urgent" gives `urgent`. An archived project keeps its name and slug, so neither can be reused.
 
 ## The rule
 
@@ -41,7 +44,7 @@ the transaction of each write that can break the rule:
 |---|---|---|
 | Create a root | `work-items/store.ts:352` | The named project, checked against the department and for archive |
 | Create a sub-Todo | same | Naming a project is refused, with the root's id |
-| Edit `department` | `work-items/store.ts:821` | The named project of the new department, else none. Reason `department_moved` |
+| Edit `department` | `work-items/store.ts:821`, and `updateWorkItem` at `:911`, which can write it though nothing on `main` does: it calls the module too | The named project of the new department, else none. Reason `department_moved` |
 | Department move, sub-Todos included | `gateway/work-item-department-move-api.ts:184` (uses the edit above) | As above, for the root |
 | Assign | `work-items/assignment.ts:89` | Unchanged: a root in a project keeps its department |
 | Assign a sub-Todo | same | Its own department may change as today. Its project is its root's |
@@ -49,8 +52,16 @@ the transaction of each write that can break the rule:
 | Detach to a root | same | The old root's project when the departments match, else none. Reason `reparented` |
 | Reparent under another root | same | No row to write. It reads its new root's |
 | Set the project | new | Within the department. Archived projects refused |
+| An occurrence of a repeating Todo | `calendar/series.ts` (013) | The series' project when it is open and in the board's department, else none. Reason `series_project_unavailable` |
 
 Writing a project the Todo already has changes nothing and records nothing.
+
+**Retries.** The project joins the fingerprints of a create (`work-items/create-idempotency.ts`) and an
+edit (`work-items/update-fields.ts`), appended last and only when named, so older receipts keep
+theirs. A retry with the same key and another project is then a conflict and not a false success.
+
+**Repeating Todos.** A series keeps the project's id in its `template`, which is JSON, so 013's table
+does not change. Changing the series' board clears it.
 
 ## Boot
 
@@ -62,19 +73,26 @@ department, so a stale row written while two builds share a database is never sh
 ## Events
 
 `project_changed` joins the kinds in `work-items/event-log.ts:30`, with detail
-`{ project, from, reason?, origin? }`. `project` and `from` hold `{ id, ref, name }` or null.
-`reason` is `department_moved` or `reparented`, and is absent when a person or session set it.
-It bumps the Todo's version, so boards refetch as they do for a sprint change.
+`{ project, from, reason?, origin? }`. `project` and `from` hold a **project id only**, or null. `reason`
+is `department_moved`, `reparented` or `series_project_unavailable`, and is absent when a person or
+session set it. It bumps the Todo's version, so boards refetch as they do for a sprint change.
+
+A Todo takes its history with it when it moves, off a private board too, and a board can be made
+private later. So a name is never stored in an event: each reader of events looks it up, and gives
+`{ id, ref, name }` to whoever may read the project's department now and `{ hidden: true }` to anyone
+else. The member serialiser lists the kind (`accounts/member-serialise.ts`, `MEMBER_DETAIL_KEYS`).
 
 A project's own changes emit `company:changed` with `{ entity: "project", action, id, department }`
-and no name. Its department decides who receives the frame.
+and no name. Its department decides who receives the frame: the privacy filter for frames
+(`calendar/privacy/feed.ts`, 013) knows `todo` and `sprint` frames only, and would send this one to every
+operator socket until it is taught.
 
 ## Read shapes
 
 Compact and full Todo payloads gain one key, always the root's project:
 
 ```json
-"project": { "id": "prj_…", "ref": "platform.website", "name": "Website", "archived": false }
+"project": { "id": "prj_…", "ref": "platform:website", "name": "Website", "archived": false }
 ```
 
 `null` when there is none.
@@ -87,7 +105,7 @@ type BoardId =
   | { kind: "everything" }
   | { kind: "department"; slug: string }                         // unchanged
   | { kind: "departments"; slugs: readonly string[] }            // two to 20, sorted
-  | { kind: "projects"; refs: readonly string[] }                // one to 20, sorted: "platform.website", "platform.-"
+  | { kind: "projects"; refs: readonly string[] }                // one to 20, sorted: "platform:website", "platform:-"
   | { kind: "subtree"; rootId: string; depth: SubBoardDepth }    // unchanged
 ```
 

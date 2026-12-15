@@ -7,12 +7,12 @@ operator token. Make departments `platform` and `growth`, each with a few Todos.
 
 ```bash
 api() { curl -s -H "authorization: Bearer $T" -H 'content-type: application/json' "$@"; }
-api -X POST "$G/api/departments/platform/projects" -d '{"name":"Website"}'      # ref platform.website
-api -X POST "$G/api/work-items" -d '{"title":"Fix the menu","department":"platform.website"}'
-api "$G/api/work-items?department=platform.website&rootsOnly=true"
-api "$G/api/work-items?department=platform.website&department=growth.launch"    # several projects
-api "$G/api/work-items?department=platform.-"                                   # in no project
-api -X POST "$G/api/work-items" -d '{"title":"x","department":"platform.nope"}' # 400 project_unknown
+api -X POST "$G/api/departments/platform/projects" -d '{"name":"Website"}'      # ref platform:website
+api -X POST "$G/api/work-items" -d '{"title":"Fix the menu","department":"platform:website"}'
+api "$G/api/work-items?department=platform:website&rootsOnly=true"
+api "$G/api/work-items?board=platform:website&board=growth:launch"    # several projects
+api "$G/api/work-items?department=platform:-"                                   # in no project
+api -X POST "$G/api/work-items" -d '{"title":"x","department":"platform:nope"}' # 400 project_unknown
 ```
 
 Then check:
@@ -24,7 +24,7 @@ Then check:
 
 ## Web
 
-1. Open the Platform board and its title menu. Press Website. The link ends `platform.website`.
+1. Open the Platform board and its title menu. Press Website. The link ends `platform:website`.
 2. Open the menu, tick Website and Launch, press "Show 2 projects". Reload.
 3. "Open in its own tab", then reload the app: the tab is there with its filters.
 4. Repeat at 390×844, in light and dark.
