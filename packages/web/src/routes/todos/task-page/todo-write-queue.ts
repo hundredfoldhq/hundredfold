@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import type { WorkItemDetailWire, WorkItemEditPatch } from "@/lib/api"
+import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
 import { invalidateTodoCaches, newTodoEditRequest, saveTodoDetailRemote } from "../todo-edit-request"
 
 /* Every write that names the version of a Todo it edits (its dates and fields, and its scheduling fields) waits
@@ -21,7 +22,8 @@ export function useQueuedTodoEdit(id: string | undefined, onRefused: (error: unk
     mutationFn: (edit: { todoId: string; patch: WorkItemEditPatch; version: number }) =>
       saveTodoDetailRemote(qc, edit.todoId, newTodoEditRequest(edit.patch, latestTodoVersion(qc, edit.todoId, edit.version))),
     onError: (error, { todoId }) => {
-      onRefused(error)
+      // A move the person declined is not a failure to report; the page just goes back to what is saved.
+      if (!(error instanceof BoardMoveCancelled)) onRefused(error)
       void invalidateTodoCaches(qc, todoId)
     },
   }).mutate

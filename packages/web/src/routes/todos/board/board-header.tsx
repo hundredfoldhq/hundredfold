@@ -11,6 +11,8 @@ import { useAuthOptional } from "@/routes/auth-provider"
 import { useBoardAbilities, useMember } from "@/hooks/use-principal"
 import { ArchivedTag, BoardSwitcher } from "./board-switcher"
 import { DepartmentArchiveMenu } from "./department-archive-menu"
+import { BoardPrivacySwitch } from "./board-privacy"
+import { PrivateBadge } from "@/components/private-badge"
 
 type BoardCounts = {
   isAttention: boolean
@@ -107,6 +109,8 @@ function BoardShare({ department }: { department: DepartmentRowWire }) {
   const member = useMember()
   const abilities = useBoardAbilities(department.slug)
   const navigate = useNavigate()
+  // A personal board takes no invites.
+  if (department.personal) return null
   if (member) {
     return abilities?.canShare
       ? <ShareBoardButton department={department.slug} mode="member" ownRole={abilities.role ?? undefined} selfUserId={member.user.id} onLeft={() => navigate("/", { replace: true })} />
@@ -120,12 +124,18 @@ export function BoardHeader({ board, title, departments, deptPrefix, onQuickCapt
   const member = useMember()
   return (
     <LargeTitleHeader
-      title={<BoardSwitcher board={board} title={title} departments={departments} attentionCount={counts.attentionCount} />}
+      title={
+        <div className="flex min-w-0 items-center gap-2">
+          <BoardSwitcher board={board} title={title} departments={departments} attentionCount={counts.attentionCount} />
+          {department?.private && <PrivateBadge />}
+        </div>
+      }
       subtitle={<BoardSubtitle deptPrefix={deptPrefix} archived={department?.archived === true} {...counts} />}
       trailing={
         <div className="flex items-center gap-2">
+          {department && <BoardPrivacySwitch department={department} />}
           {department && <BoardShare department={department} />}
-          {department && !member && <DepartmentArchiveMenu slug={department.slug} title={departmentTitleOf(department, department.slug)} prefix={department.prefix} archived={department.archived === true} />}
+          {department && !member && !department.personal && <DepartmentArchiveMenu slug={department.slug} title={departmentTitleOf(department, department.slug)} prefix={department.prefix} archived={department.archived === true} />}
           {!member && <QuickCaptureButton onClick={onQuickCapture} />}
         </div>
       }

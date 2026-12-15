@@ -68,7 +68,7 @@ const EMPTY_SESSION_TREE = { roots: [], directory: {}, truncated: { depth: false
 
 const EMPTY_LIST = { workItems: [], total: 0, nextOffset: null, totals: {} }
 
-interface BoardRow { department: string; role?: string; prefix?: string; displayName?: string }
+interface BoardRow { department: string; role?: string; prefix?: string; displayName?: string; private?: boolean; personal?: boolean }
 
 async function memberBoards(): Promise<BoardRow[]> {
   const res = await gatewayTransport().request("/api/member/boards", { method: "GET" })
@@ -88,6 +88,7 @@ async function departmentsStub(): Promise<Response> {
   return json({
     departments: boards.map((board) => ({
       slug: board.department, prefix: board.prefix ?? "", displayName: board.displayName ?? null, createdAt: "", todoCount: 0,
+      private: board.private === true, personal: board.personal === true, owned: board.private === true && board.role === "owner",
     })),
   })
 }
@@ -235,7 +236,15 @@ async function createTodo(init: RequestInit): Promise<Response> {
   return forward(`/api/member/boards/${enc(department)}/todos`, init, { body: rest })
 }
 
+// A member's own boards: their personal board, a new one, and the private setting on one they own.
+const PERSONAL_BOARD = /^\/api\/boards\/personal$/
+const NEW_BOARD = /^\/api\/boards$/
+const BOARD_SETTING = new RegExp(`^/api/departments/${ID}$`)
+
 const RULES: Rule[] = [
+  { pattern: PERSONAL_BOARD, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/boards/personal", init) },
+  { pattern: NEW_BOARD, verbs: ["POST"], handle: (_m, _p, init) => forward("/api/member/boards", init) },
+  { pattern: BOARD_SETTING, verbs: ["PATCH"], handle: (m, _p, init) => forward(`/api/member/boards/${m[1]}/privacy`, init) },
   { pattern: TIME_ZONE, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/time-zone", init) },
   { pattern: TREES, verbs: ["GET"], handle: (_m, path) => readTrees(path) },
   { pattern: TREE, verbs: ["GET"], handle: (m, path, init) => forward(mine(m[1], `/tree${withQuery(path)}`), init) },
