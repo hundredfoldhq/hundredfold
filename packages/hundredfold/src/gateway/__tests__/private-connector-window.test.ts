@@ -75,6 +75,8 @@ describe("a connector anchor that has read a private board", () => {
     expect(await get(`/api/work-items/${openTodo}`)).toBe(200);
     expect(await get("/api/sessions")).toBe(200);
     expect(await get(`/api/sessions/${anchor}/children`)).toBe(200);
+    const found = await call("GET", "/api/search/sessions?text=connector", undefined, asSession(anchor));
+    expect(JSON.stringify(found.body)).toContain(anchor);
     at(61);
     expect((await write()).status).toBe(201);
   });

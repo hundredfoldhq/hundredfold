@@ -7,7 +7,7 @@ import type { CalendarCaller } from "./caller.js";
 import { commitChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
-import { blockReason, isPrivateTodo } from "./privacy/calendar-replies.js";
+import { blockReason, isPrivateTodo, runNotice } from "./privacy/calendar-replies.js";
 import { addProgress } from "./progress.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
@@ -36,15 +36,22 @@ async function writeOf(r: CalendarRequest, optional = false): Promise<Write | un
   return body && { r, db: initDb(), caller, body };
 }
 
-function blockView({ db, r }: Write, block: WorkBlock) {
+function blockView({ db, r }: Write, block: WorkBlock, heard: Set<string>) {
   const { id, todoId, start, end, source, pinned, doneMin, reason } = block;
   const state = db.prepare("SELECT state FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(todoId) as string | undefined;
   const title = getWorkItem(todoId)?.title ?? null;
   const visibility = r.deps.visibility();
   return {
     id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null,
-    private: isPrivateTodo(db, visibility, todoId), reason: blockReason(db, visibility, id, reason),
+    private: isPrivateTodo(db, visibility, todoId), reason: blockReason(db, visibility, id, reason, heard),
   };
+}
+
+/** What a write of a block answers. */
+function written(write: Write, block: WorkBlock) {
+  const heard = new Set<string>();
+  const view = blockView(write, block, heard);
+  return { ...runNotice(write.db, heard), block: view, version: block.version };
 }
 
 /** A block's times, checked: on the 5-minute grid, in order and no longer than a day. */
@@ -89,7 +96,7 @@ async function createBlock(r: CalendarRequest): Promise<void> {
   const author = authorOf(write.caller, owner, readReason(write.body.reason));
   const block = commitChangeSet(write.db, owner, author, (set) => insertBlock(write.db, set,
     { todoId: item.id, start, end, source: "person", pinned: true, doneMin: 0, runId: null, reason: "Placed by hand" }));
-  json(r.res, { block: blockView(write, block), version: block.version }, 201);
+  json(r.res, written(write, block), 201);
 }
 
 /** The stored block a route names, if this caller may use its calendar and was not detached from its Todo. */
@@ -145,7 +152,7 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   });
   const item = delta === 0 ? undefined : getWorkItem(block.todoId);
   if (item) r.deps.announce(item);
-  json(r.res, { block: blockView(write, stored), version: stored.version });
+  json(r.res, written(write, stored));
 }
 
 async function removeBlock(r: CalendarRequest): Promise<void> {

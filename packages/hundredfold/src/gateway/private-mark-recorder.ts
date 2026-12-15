@@ -46,12 +46,12 @@ function holdsSessionContent(pathname: string): boolean {
 }
 
 /**
- * A session's own row in a list of sessions hands it nothing. Reading itself does, which is how a connector's client
- * reads results back, so that restarts its window (C34).
+ * Whether the request is about the caller's own session, which alone makes its own id a read: a row of its own in a
+ * list or a search hands it nothing. A connector's client reads delivered results back this way (C34).
  */
-function readsItself(route: ParsedRoute): boolean {
-  return route.method === "GET" && route.pathname !== "/api/sessions"
-    && matchRoute("/api/sessions/:id/children", route.pathname) === null;
+function readsItself(route: ParsedRoute, sessionId: string): boolean {
+  const own = `/api/sessions/${sessionId}`;
+  return route.method === "GET" && route.pathname !== `${own}/children` && `${route.pathname}/`.startsWith(`${own}/`);
 }
 
 /** A read is about what its path names: a file or a log of a Todo or session names neither in its body. */
@@ -107,7 +107,7 @@ function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: u
     const named: Named = { todos: new Set(), sessions: new Set() };
     namedByPath(named, route);
     collect(named, body, holdsSessionContent(route.pathname));
-    if (!readsItself(route)) named.sessions.delete(sessionId);
+    if (!readsItself(route, sessionId)) named.sessions.delete(sessionId);
     recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
   }
   const target = handedTo(route, body);
@@ -118,7 +118,7 @@ function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: u
 function recordOnHead(res: ServerResponse, sessionId: string, route: ParsedRoute, seen: Visibility): void {
   const named: Named = { todos: new Set(), sessions: new Set() };
   namedByPath(named, route);
-  if (!readsItself(route)) named.sessions.delete(sessionId);
+  if (!readsItself(route, sessionId)) named.sessions.delete(sessionId);
   if (named.todos.size + named.sessions.size === 0) return;
   const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => ServerResponse;
   res.writeHead = ((status: number, ...rest: unknown[]) => {

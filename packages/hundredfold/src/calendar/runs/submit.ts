@@ -20,9 +20,12 @@ export interface BlockImage {
   source: string;
   pinned: boolean;
   reason: string;
+  /** The run whose words `reason` is, which decides who may read it. */
+  runId: string | null;
 }
 
-const imageOf = ({ start, end, source, pinned, reason }: BlockImage): BlockImage => ({ start, end, source, pinned, reason });
+const imageOf = ({ start, end, source, pinned, reason, runId }: BlockImage): BlockImage =>
+  ({ start, end, source, pinned, reason, runId });
 
 const instant = (value: string): string => toInstant(toMin(value));
 

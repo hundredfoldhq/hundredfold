@@ -7,7 +7,7 @@ import {
 import {
   at, blocksOf, call, readCalendar, createTodo, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle, spans,
 } from "./placement-harness.js";
-import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 
@@ -541,6 +541,72 @@ describe("private boards (FR-073)", () => {
     const theirs = await expectStatus(call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-17`, undefined, headers), 200);
     expect(JSON.stringify(theirs)).toContain(open);
     expect(JSON.stringify(theirs)).not.toContain(words);
+  });
+
+  /**
+   * A run, shown a private board `route-worker` is granted, moves an open block and says why. The private Todo then
+   * leaves the calendar, so nothing but the run's words carries it.
+   */
+  async function wordedRun() {
+    const open = await placedTodo("open work");
+    const secret = await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
+    makePrivate(h.db, "home", { personalOwner: "@operator" });
+    grantEmployee(h.db, "home", "route-worker");
+    const [a] = await blocksOf(open);
+    const run = await fireRun(h);
+    await contextOf(run.sessionId);
+    const words = "After the zebrafish plan";
+    await submitAs(run.sessionId, report([{ ...move(open, a!.id, "14:00", "15:00"), why: words }]));
+    h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(secret);
+    h.db.prepare("DELETE FROM calendar_changes WHERE entity_id <> ?").run(a!.id);
+    h.db.prepare("UPDATE work_items SET status = 'cancelled' WHERE id = ?").run(secret);
+    expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).not.toContain(secret);
+    return { open, blockId: a!.id as string, runId: run.runId as string, words };
+  }
+
+  const reader = async (name: string) => {
+    const session = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${name}`, employee: "route-worker" } as never);
+    return { id: session.id, headers: await asSession(session.id) };
+  };
+  const calendarAs = (headers: Record<string, string>) =>
+    expectStatus(call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-17`, undefined, headers), 200);
+
+  it("marks a session, and tells it, whichever way it is given a run's words", async () => {
+    const { blockId, runId, words } = await wordedRun();
+    const ways: Array<[string, (headers: Record<string, string>) => Promise<unknown>]> = [
+      ["the calendar", calendarAs],
+      ["a write of the block", (headers) => expectStatus(call("PATCH", `/api/calendar/blocks/${blockId}`, { pinned: false }, { ...headers, ...sized }), 200)],
+      ["the list of runs", (headers) => expectStatus(call("GET", "/api/calendar/runs?owner=@operator", undefined, headers), 200)],
+      ["one run", (headers) => expectStatus(call("GET", `/api/calendar/runs/${runId}`, undefined, headers), 200)],
+    ];
+    for (const [way, ask] of ways) {
+      const who = await reader(way);
+      const reply = await ask(who.headers) as { privateNotice?: string };
+      expect(JSON.stringify(reply), way).toContain(words);
+      expect(marks(who.id), way).toEqual(["home"]);
+      expect(reply.privateNotice, way).toContain('"home"');
+    }
+  });
+
+  it("marks a session given a run's words by the list of what changed alone", async () => {
+    const { blockId, words } = await wordedRun();
+    h.db.prepare("UPDATE calendar_work_blocks SET run_id = NULL, reason = '' WHERE id = ?").run(blockId);
+    const who = await reader("changes");
+    const reply = await calendarAs(who.headers);
+    expect(JSON.stringify(reply.changedSinceSeen)).toContain(words);
+    expect(marks(who.id)).toEqual(["home"]);
+  });
+
+  it("keeps a run's words to their readers when undoing a later run puts them back", async () => {
+    const { open, blockId, words } = await wordedRun();
+    await change();
+    const second = await fireRun(h);
+    await submitAs(second.sessionId, report([{ op: "remove", todoId: open, blockId, why: "Not today" }]));
+    await expectStatus(call("POST", `/api/calendar/runs/${second.runId}/undo`, {}, sized), 200);
+    expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).toContain(words);
+    h.db.prepare("DELETE FROM board_employee_grants").run();
+    const outsider = await reader("outsider");
+    expect(JSON.stringify((await calendarAs(outsider.headers)).blocks)).not.toContain(words);
   });
 
   it("keeps a run's reason out of the history of a Todo outside the boards it was shown", async () => {

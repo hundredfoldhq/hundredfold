@@ -5,6 +5,7 @@ import { badRequest, json } from "../../gateway/route-helpers.js";
 import { initDb } from "../../shared/db.js";
 import { commitChangeSet } from "../changes.js";
 import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
+import { hearRunSession, runNotice } from "../privacy/calendar-replies.js";
 import type { Visibility } from "../privacy/readable.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
@@ -59,25 +60,26 @@ async function writeConfig(r: CalendarRequest): Promise<void> {
 
 /* ── Runs (FR-057) ──────────────────────────────────────────────────────────── */
 
+/** A block's image carries the reason written on it, which is a run's words again. */
+const unworded = <T>(image: T): T => (image && typeof image === "object" && "reason" in image ? { ...image, reason: "" } : image);
+
 /**
  * A run record for a viewer (FR-073): what it did to a Todo they may not read is left out, and if its session read
  * anything they may not, so are its words, which can name it.
  */
-/** A block's image carries the reason written on it, which is a run's words again. */
-const unworded = <T>(image: T): T => (image && typeof image === "object" && "reason" in image ? { ...image, reason: "" } : image);
-
-export function runView(visibility: Visibility, run: CalendarRun): CalendarRun {
+export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>): CalendarRun {
   if (!visibility.active) return run;
   const readable = (todoId: string) => visibility.canReadTodo(todoId);
   const changes = run.changes.filter((change) => readable(change.todoId));
   const rejected = run.rejected.filter((item) => readable(item.change.todoId));
   const atRisk = run.atRisk.filter((item) => readable(item.todoId));
   const narrowed = changes.length !== run.changes.length || rejected.length !== run.rejected.length
-    || !visibility.canReadContent({ sessions: run.sessionId ? [{ id: run.sessionId }] : [] });
+    || !hearRunSession(initDb(), visibility, run.sessionId, heard);
   if (!narrowed) {
-    // What a block said before this run may be an earlier run's words, which this run's record does not vouch for.
-    const outsideABoard = visibility.hiddenBoards().length > 0;
-    return outsideABoard ? { ...run, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : run;
+    // What a block said before this run may be an earlier run's words, which this run's record does not vouch for, so
+    // neither someone off a board nor a session, which would have to be marked with them, is given it.
+    const unvouched = visibility.reader.kind === "session" || visibility.hiddenBoards().length > 0;
+    return unvouched ? { ...run, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : run;
   }
   return {
     ...run, summary: null, atRisk,
@@ -94,7 +96,9 @@ function readRuns(r: CalendarRequest): void {
   const raw = r.route.url.searchParams.get("limit");
   const limit = raw === null ? 20 : readInteger(Number(raw), "limit", 1, 200);
   const visibility = r.deps.visibility();
-  json(r.res, { runs: listRuns(initDb(), owner, limit).map((run) => runView(visibility, run)) });
+  const heard = new Set<string>();
+  const runs = listRuns(initDb(), owner, limit).map((run) => runView(visibility, run, heard));
+  json(r.res, { ...runNotice(initDb(), heard), runs });
 }
 
 /** The run a route names, if this caller may use its calendar. */
@@ -108,7 +112,10 @@ function namedRun(r: CalendarRequest, db: DatabaseType) {
 
 function readOneRun(r: CalendarRequest): void {
   const named = namedRun(r, initDb());
-  if (named) json(r.res, runView(r.deps.visibility(), named.run));
+  if (!named) return;
+  const heard = new Set<string>();
+  const run = runView(r.deps.visibility(), named.run, heard);
+  json(r.res, { ...runNotice(initDb(), heard), ...run });
 }
 
 async function startRun(r: CalendarRequest): Promise<void> {
