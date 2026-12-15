@@ -9,6 +9,7 @@ import { useMember } from "@/hooks/use-principal"
 import { api } from "@/lib/api"
 import { answerText, type DecisionWire, type DecisionWithdrawReasonWire } from "@/lib/decision-wire"
 import { queryKeys } from "@/lib/query-keys"
+import { ThreadCardBand, threadCardClass } from "@/components/chat/thread-card-frame"
 import { formatRelativeTime } from "@/routes/todos/util"
 import { useAnswerDecision, type AnswerDecisionState, type DecisionNotice } from "./use-answer-decision"
 
@@ -21,6 +22,17 @@ import { useAnswerDecision, type AnswerDecisionState, type DecisionNotice } from
  */
 
 export type DecisionCardSurface = "chat" | "todo" | "needs-you"
+
+/**
+ * Where the card's content sits in what holds it. A card of its own (Needs-you's row) pads by 16px; a chat card and a
+ * Todo comment pad by 14px, the thread's own gutter, so the option rows reach the edges of whatever holds them.
+ */
+export type DecisionCardInset = "card" | "gutter"
+
+const INSETS: Record<DecisionCardInset, { row: string; bleed: string; pad: string }> = {
+  card: { row: "px-4", bleed: "-mx-4", pad: "p-4" },
+  gutter: { row: "px-3.5", bleed: "-mx-3.5", pad: "px-3.5" },
+}
 
 function clock(iso: string): string {
   const at = new Date(iso)
@@ -209,9 +221,10 @@ function OtherBox({ disabled, onSend }: { disabled: boolean; onSend: (text: stri
   )
 }
 
-function OptionRows({ decision, pending, onPick }: { decision: DecisionWire; pending: boolean; onPick: (n: number) => void }) {
+function OptionRows({ decision, pending, onPick, inset }: { decision: DecisionWire; pending: boolean; onPick: (n: number) => void; inset: DecisionCardInset }) {
+  const { row, bleed } = INSETS[inset]
   return (
-    <ul aria-label="Options" className="-mx-4 flex flex-col">
+    <ul aria-label="Options" className={`${bleed} flex flex-col`}>
       {decision.options.map((option) => {
         const recommended = option.n === decision.recommended
         return (
@@ -222,7 +235,7 @@ function OptionRows({ decision, pending, onPick }: { decision: DecisionWire; pen
               disabled={pending}
               onClick={() => onPick(option.n)}
               aria-label={`Choose option ${option.n}: ${option.label}${recommended ? ", recommended" : ""}`}
-              className="focus-outline grid min-h-14 w-full grid-cols-[24px_minmax(0,1fr)_auto_auto] items-center gap-x-3 px-4 py-2.5 text-left outline-none transition-colors duration-150 hover:bg-[var(--fill-tertiary)] disabled:cursor-default disabled:opacity-60"
+              className={`focus-outline grid min-h-14 w-full grid-cols-[24px_minmax(0,1fr)_auto_auto] items-center gap-x-3 ${row} py-2.5 text-left outline-none transition-colors duration-150 hover:bg-[var(--fill-tertiary)] disabled:cursor-default disabled:opacity-60`}
             >
               <NumberMark n={option.n} />
               <OptionText label={option.label} detail={option.detail} strong={recommended} />
@@ -242,6 +255,36 @@ function todoHint(decision: DecisionWire, todoId: string): string | null {
   if (decision.state === "open") return `Blocks ${todoId} until answered`
   const reason = decision.withdrawn?.reason
   return decision.state === "withdrawn" && reason !== "asker" ? null : `${todoId} is back in progress`
+}
+
+/** In chat the asker, the state and the time are the card's header band, as on an exchange card. A decision never collapses, so there is no chevron. */
+function ChatBand({ decision }: { decision: DecisionWire }) {
+  const name = useAskerName(decision.asker.employee)
+  const when = clock(decision.createdAt)
+  return (
+    <ThreadCardBand data-decision-band>
+      <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5 pl-1.5">
+        {decision.asker.employee ? (
+          <EmployeeAvatar name={decision.asker.employee} size={20} fontSize={12} className="flex-none bg-[var(--fill-secondary)]" />
+        ) : (
+          <span aria-hidden className="inline-flex size-5 flex-none items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-soft-foreground)]">
+            <MessageCircle size={12} />
+          </span>
+        )}
+        <p className="min-w-0 truncate text-[length:var(--text-footnote)] leading-5 text-[var(--text-secondary)]">
+          <strong className="font-[var(--weight-semibold)] text-[var(--text-primary)]">{name}</strong>
+          {" asked"}
+          <span className="max-[460px]:hidden"> for a decision</span>
+        </p>
+        <StateChip decision={decision} />
+        {when && (
+          <time dateTime={decision.createdAt} className="ml-auto flex-none pr-1.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)] [font-variant-numeric:tabular-nums]">
+            {when}
+          </time>
+        )}
+      </div>
+    </ThreadCardBand>
+  )
 }
 
 function Head({ decision, surface }: { decision: DecisionWire; surface: DecisionCardSurface }) {
@@ -290,10 +333,10 @@ function ReminderLine({ footer }: { footer?: React.ReactNode }) {
 }
 
 /** Open and answerable: the rows are buttons, then Other, then the reminder. */
-function OpenBody({ decision, answer, footer }: { decision: DecisionWire; answer: AnswerDecisionState; footer?: React.ReactNode }) {
+function OpenBody({ decision, answer, footer, inset }: { decision: DecisionWire; answer: AnswerDecisionState; footer?: React.ReactNode; inset: DecisionCardInset }) {
   return (
     <>
-      <OptionRows decision={decision} pending={answer.pending} onPick={answer.answerOption} />
+      <OptionRows decision={decision} pending={answer.pending} onPick={answer.answerOption} inset={inset} />
       {decision.allowOther && <OtherBox disabled={answer.pending} onSend={answer.answerText} />}
       <ReminderLine footer={footer} />
     </>
@@ -349,13 +392,16 @@ export function DecisionCard({
   decision: base,
   surface,
   bare = false,
+  inset = "card",
   headingLevel = 2,
   footer,
 }: {
   decision: DecisionWire
   surface: DecisionCardSurface
-  /** Drawn inside a card that is already there (Needs-you), so it brings no ground, radius or outer padding of its own to nest. */
+  /** Drawn inside a card that is already there (Needs-you, a Todo comment), so it brings no ground or radius of its own to nest. Chat never is: its card is the thread's own frame. */
   bare?: boolean
+  /** How far the content sits from the edge of what holds it; see `DecisionCardInset`. Chat is always the gutter. */
+  inset?: DecisionCardInset
   headingLevel?: 2 | 3
   /** Beside the reminder line: Needs-you's "Open Todo" link. */
   footer?: React.ReactNode
@@ -363,24 +409,38 @@ export function DecisionCard({
   const answer = useAnswerDecision(base, surface)
   const { decision, notice } = answer
   const open = decision.state === "open"
-  const ground = bare ? "" : "rounded-[var(--radius-lg)] bg-[var(--surface-secondary)]"
-
-  return (
-    <article
-      role="group"
-      aria-label={cardLabel(decision)}
-      data-testid={`decision-card-${decision.id}`}
-      data-decision-state={decision.state}
-      data-can-answer={String(decision.viewer.canAnswer)}
-      data-surface={surface}
-      className={`flex w-full min-w-0 flex-col gap-3 p-4 text-left ${ground}`}
-    >
-      <Head decision={decision} surface={surface} />
+  const framed = surface === "chat"
+  const spacing = framed ? "gutter" : inset
+  const ground = bare || framed ? "" : "rounded-[var(--radius-lg)] bg-[var(--surface-secondary)]"
+  const identity = {
+    role: "group",
+    "aria-label": cardLabel(decision),
+    "data-testid": `decision-card-${decision.id}`,
+    "data-decision-state": decision.state,
+    "data-can-answer": String(decision.viewer.canAnswer),
+    "data-surface": surface,
+  } as const
+  const content = (
+    <>
+      {!framed && <Head decision={decision} surface={surface} />}
       <Question decision={decision} level={headingLevel} />
       {notice && <NoticeLine notice={notice} decision={decision} />}
-      {open && decision.viewer.canAnswer && <OpenBody decision={decision} answer={answer} footer={footer} />}
+      {open && decision.viewer.canAnswer && <OpenBody decision={decision} answer={answer} footer={footer} inset={spacing} />}
       {open && !decision.viewer.canAnswer && <ReadOnlyBody decision={decision} footer={footer} />}
       {!open && <ResolvedBody decision={decision} footer={footer} />}
+    </>
+  )
+  if (framed) {
+    return (
+      <article {...identity} className={`${threadCardClass()} flex w-full flex-col text-left`}>
+        <ChatBand decision={decision} />
+        <div className={`flex min-w-0 flex-col gap-3 ${INSETS.gutter.pad} py-3`}>{content}</div>
+      </article>
+    )
+  }
+  return (
+    <article {...identity} className={`flex w-full min-w-0 flex-col gap-3 text-left ${INSETS[spacing].pad} ${spacing === "gutter" ? "py-2.5" : ""} ${ground}`}>
+      {content}
     </article>
   )
 }

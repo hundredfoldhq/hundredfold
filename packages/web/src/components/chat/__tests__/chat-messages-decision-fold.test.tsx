@@ -53,6 +53,30 @@ describe('a decision card in the thread', () => {
     expect(items.some((item) => item.kind === 'message' && item.msg.id === 'think-2')).toBe(true)
   })
 
+  it('stays out of the fold beside an exchange card, which is exempt on its own rule', () => {
+    const asked: Message = {
+      id: 'asked', role: 'assistant', content: 'Used send_to_session', timestamp: T0 + 1, toolCall: 'send_to_session',
+      meta: { tool: { input: { sessionId: 'peer', message: 'Is the endpoint up?' } } },
+    }
+    const reply: Message = {
+      id: 'reply', role: 'notification', content: '📨 From dev: It is up.', timestamp: T0 + 2,
+      meta: { kind: 'agent-relay', fromSessionId: 'peer', fromLabel: 'dev', hops: 1, maxHops: 12, fullMessage: 'It is up.' },
+    }
+    const messages: Message[] = [
+      { id: 'ask', role: 'user', content: 'Plan the export.', timestamp: T0 },
+      commentary('think', T0 + 1),
+      asked,
+      reply,
+      card(decision(), T0 + 3),
+      commentary('think-2', T0 + 4),
+      final('answer', 'Asked.', T0 + 5),
+    ]
+    const items = folded(messages)
+    expect(items.some((item) => item.kind === 'exchange')).toBe(false)
+    expect(items.some((item) => item.kind === 'message' && item.msg.id === 'card')).toBe(false)
+    expect(items.some((item) => item.kind === 'message' && item.msg.id === 'think-2')).toBe(true)
+  })
+
   it('renders outside every fold region in the transcript', () => {
     const messages: Message[] = [
       { id: 'ask', role: 'user', content: 'Plan the export.', timestamp: T0 },

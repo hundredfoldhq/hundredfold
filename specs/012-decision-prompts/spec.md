@@ -350,6 +350,16 @@ withdrawn everywhere, and the Todo is `executing` again.
   Hero tokens and the shared primitives only (the one dialog, popover, menu and tab system;
   any new destination is a tab), no raw colours and no `.glass-*` classes, and MUST show state
   (open, answered, withdrawn, recommended) in text as well as colour.
+  The card MUST also follow the Threads rules in `specs/016-threads-conversations/spec.md`: no
+  box inside a box, no side stripe, header bands, hairline rows. Concept A is the content; the
+  frame around it is the thread's own. In chat the card takes the exchange card's frame (same
+  border, surface, radius, shadow, header band, column width and edges), with the asker, state
+  and time in the band and no chevron, since a decision never collapses. On a Todo the decision
+  is the body of its comment card, not a card within it: the comment's header band is its
+  header, the state chip and the "Blocks <Todo> until answered" line are the first line of the
+  body, the option rows run edge to edge with hairlines, and it has no ground, border or radius
+  of its own. Attachments, actions and the replies footer work as on any comment. Wording,
+  states, option order and the wire format are unchanged.
 - **FR-017**: In a voice call attached to session S, an open decision asked by S MUST be read
   out briefly (question, numbered options, the recommended one named as "I'd go with option N,
   <label>.", "Or say something else." when allowed), when it is asked and again on request

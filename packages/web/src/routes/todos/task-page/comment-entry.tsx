@@ -1,6 +1,8 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { CornerDownRight } from "@/components/ui/icon"
+import { DecisionCard } from "@/components/decisions/decision-card"
 import type { Employee, WorkItemAttachmentWire, WorkItemCommentWire } from "@/lib/api"
+import { parseDecisionWire } from "@/lib/decision-wire"
 import { CommentAuthor } from "../attribution"
 import { CommentActions } from "./comment-actions"
 import { AttachmentChips } from "./comment-attachments"
@@ -9,7 +11,8 @@ import { useCommentDraft } from "./comment-draft"
 import { CommentHeader } from "./comment-header"
 
 /* One comment or reply inside a card: header, body, its files, then its actions, so a file is
- * never separated from the message that carried it. */
+ * never separated from the message that carried it. A decision comment's body is the decision card,
+ * drawn flush in the entry: the header band is the card's header, and it brings no frame of its own. */
 
 export interface CommentEntryProps {
   comment: WorkItemCommentWire
@@ -53,6 +56,11 @@ export function CommentEntry(props: CommentEntryProps) {
   // Held here, not in Text, so a long comment stays open across an edit.
   const [expanded, setExpanded] = useState(false)
   const tombstoned = comment.deletedAt !== null
+  // One parsed object per wire object, so the card tells a newer page from its own state. A decision the card cannot read, or a deleted comment, is drawn as its text.
+  const decision = useMemo(() => parseDecisionWire(comment.decision), [comment.decision])
+  // The gateway refuses to edit a decision comment, and to delete one while its decision is open: the controls are absent rather than offered and refused.
+  const mayEdit = comment.decision ? undefined : onEdit
+  const mayDelete = comment.decision?.state === "open" ? undefined : onDelete
   return (
     <section
       className={`min-w-0 pb-1.5 transition-colors duration-500 ${flash ? "bg-[var(--fill-tertiary)]" : ""}`}
@@ -60,13 +68,26 @@ export function CommentEntry(props: CommentEntryProps) {
       data-flash={flash ? "" : undefined}
     >
       <CommentHeader comment={comment} byName={byName} reply={reply} />
-      <div className="min-w-0 px-3.5 pt-2.5 text-[14.5px] leading-[1.5]">
-        {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
-        {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
-      </div>
+      {decision && !tombstoned ? (
+        <>
+          {repliedTo && (
+            <div className="px-3.5 pt-2.5 text-[14.5px]">
+              <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />
+            </div>
+          )}
+          <div data-testid={`activity-decision-${comment.id}`} className="min-w-0">
+            <DecisionCard decision={decision} surface="todo" bare inset="gutter" />
+          </div>
+        </>
+      ) : (
+        <div className="min-w-0 px-3.5 pt-2.5 text-[14.5px] leading-[1.5]">
+          {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
+          {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
+        </div>
+      )}
       <AttachmentChips attachments={attachments} workItemId={workItemId} />
       {!tombstoned && !edit.editing && (
-        <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={onEdit ? edit.start : undefined} onDelete={onDelete} />
+        <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={mayEdit ? edit.start : undefined} onDelete={mayDelete} />
       )}
     </section>
   )
