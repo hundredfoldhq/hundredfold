@@ -14,6 +14,8 @@ interface Props {
   onSaveClient?: (next: GoogleClient) => void
   /** Changes when the gateway config has been written, so what depends on it is read again. */
   savedKey: unknown
+  /** The planning settings, shown once the calendar is on. */
+  children?: React.ReactNode
   /** The boards new Todos may go to, when the caller has its own list of them (a member's boards). */
   boards?: BoardOption[]
 }
@@ -25,7 +27,7 @@ const Note = ({ children }: { children: React.ReactNode }) => (
 )
 
 /** Settings → Calendar: the Google connection and what it reads and writes. */
-export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards }: Props) {
+export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards, children }: Props) {
   const { data, loadError, actionError, busy, reload, run, awaitSync } = useGoogleCalendar(savedKey)
   const actions = { busy, run, awaitSync }
 
@@ -70,6 +72,7 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
           <TodoRules status={status} actions={actions} boards={boards} />
         </>
       )}
+      {settings.enabled && children}
       {canSetUpClient && <ClientSettings key={client.clientId ?? ""} client={client} onSave={onSaveClient} />}
     </>
   )
