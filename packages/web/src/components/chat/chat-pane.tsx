@@ -179,7 +179,6 @@ export function ChatPane({
     loadingOlderMessages,
     olderMessagesError,
     blockArrivals,
-    liveTerminalDelegationIds,
     blockAnnouncement,
     loadOlderMessages,
     beginSend,
@@ -751,7 +750,6 @@ export function ChatPane({
             onPeek={onPeek}
             onOpenSubagent={subagentView.open}
             blockArrivals={blockArrivals}
-            liveTerminalDelegationIds={liveTerminalDelegationIds}
             blockAnnouncement={blockAnnouncement}
             footer={staleChatNotice}
             backgroundActivity={backgroundActivity}

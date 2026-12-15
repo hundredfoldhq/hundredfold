@@ -94,10 +94,6 @@ export function isActiveDelegationStatus(status: ChatBlockStatus | undefined): b
     || status === 'waiting'
 }
 
-export function isTerminalDelegationStatus(status: ChatBlockStatus | undefined): boolean {
-  return status === 'done' || status === 'completed' || status === 'error'
-}
-
 const SUPPORTED_BLOCK_TYPES = new Set<ChatBlockType>([
   'task-list',
   'delegation',
