@@ -176,6 +176,14 @@ async function linkEvent(call: Call): Promise<string> {
   return `The event is ${todoId}.`;
 }
 
+/** The gateway decides what may not be skipped, and its reason is the agent's answer (plan call C39). */
+async function skip(call: Call): Promise<string> {
+  const todo = segment(call.fields, "todoId", "skip");
+  const what = `skipping ${decodeURIComponent(todo)}`;
+  const { todoId, periodStart } = await send(call, what, "POST", `/api/calendar/occurrences/${todo}/skip`, { reason: call.fields.reason });
+  return `Skipped ${todoId}, the one for ${periodStart}: that Todo is cancelled, and the next one comes as usual.`;
+}
+
 async function run(call: Call): Promise<string> {
   const { timeoutMs } = call.ctx;
   const patient = { ...call, ctx: { ...call.ctx, timeoutMs: timeoutMs ?? RUN_TIMEOUT_MS } };
@@ -190,7 +198,7 @@ async function replanFromNow(call: Call): Promise<string> {
 }
 
 const OPS: Readonly<Record<string, (call: Call) => Promise<string>>> = {
-  read, set_todo: setTodo, busy, time_off: timeOff, override, work_block: workBlock, link_event: linkEvent, run,
+  read, set_todo: setTodo, busy, time_off: timeOff, override, work_block: workBlock, skip, link_event: linkEvent, run,
   replan_from_now: replanFromNow,
 };
 

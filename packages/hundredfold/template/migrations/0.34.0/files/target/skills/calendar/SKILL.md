@@ -42,6 +42,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | `op: "time_off"` | `from`, `to`: whole days off, both included. To unmark, remove it with `op: "busy"` by its id |
 | `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
 | `op: "work_block"` | `todoId` and `args` `start`, `end` to place a block, which is pinned. With `id`: `start`, `end`, `pinned`, `doneMin`, or `remove: true` |
+| `op: "skip"` | `todoId` of one Todo of a repeating series. It is cancelled and the next one comes as usual; see below |
 | `op: "link_event"` | `args`: `calendarId`, `eventId`. Makes the event a Todo, on `board` or the owner's personal board. `unlink: true` parts them; `ignore: true` or `false` says whether the event takes up time |
 | `op: "run"` | Starts a scheduler run, which reconsiders estimates and order. It says so when none is needed |
 | `op: "replan_from_now"` | Lets go of unfinished blocks in the past and places that work again from now |
@@ -52,6 +53,9 @@ fixed times are on 5-minute steps. Lengths are in minutes.
   when they told you it is right.
 - **Pins.** Nothing but a person or an employee moves a pinned block. Unpin it with `pinned: false`
   to let it be planned again. Moving a block pins it.
+- **Skipping** cancels that one Todo, so skip only what you were asked to. You are refused one that is
+  in review, that somebody else is working on, or that has open sub-Todos, its own or further down.
+  The answer says which: leave it, and tell whoever asked.
 - **A fixed time** is the Todo's, not its block's: change `fixedStart`.
 - **`repeat`** is `{ freq: "daily" | "weekly" | "monthly", interval, days: ["mon"], until: "2027-06-30" }`.
 

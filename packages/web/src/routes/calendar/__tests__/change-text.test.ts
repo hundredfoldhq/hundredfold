@@ -23,6 +23,8 @@ describe("a change in words", () => {
     ["a schedule's hours", { entity: "schedule", before: { name: "Work", timeZone: null, weekly: {} }, after: { name: "Work", timeZone: null, weekly: { mon: [["09:00", "10:00"]] } } }, { title: "Schedule “Work”", to: "Hours changed" }],
     ["a Todo's fields", { entity: "todo_schedule", before: { estimateMin: 30, estimateKind: "default", fixedStart: null }, after: { estimateMin: 90, estimateKind: "confirmed", fixedStart: "2026-03-09T09:00:00.000Z" } },
       { title: "Write the plan", to: "Estimate ~30m → 1h 30m · Fixed time none → Mon 9 Mar, 09:00" }],
+    ["a Todo a repeating one made", { entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true, fixedStart: null } }, { title: "Write the plan", to: "Added by its repeating Todo" }],
+    ["one made at a fixed time", { entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true, fixedStart: "2026-03-09T09:00:00.000Z" } }, { title: "Write the plan", to: "Added by its repeating Todo · Fixed time Mon 9 Mar, 09:00" }],
     ["an estimate's mark alone", { entity: "todo_schedule", before: { estimateKind: "suggested" }, after: { estimateKind: "confirmed" } }, { title: "Write the plan", to: "Estimate confirmed" }],
     ["the config file", { entity: "config", before: { version: "a" }, after: { version: "b" } }, { title: "The scheduler's config file", to: "Edited" }],
     ["a repeating Todo", { entity: "series", before: null, after: { template: { title: "Water the plants" } } }, { title: "Water the plants", to: "Added" }],
@@ -30,6 +32,7 @@ describe("a change in words", () => {
     ["a repeating Todo deleted", { entity: "series", before: { template: { title: "Water the plants" }, ended: false }, after: { template: { title: "Water the plants" }, ended: true } }, { title: "Water the plants", to: "Deleted" }],
     ["a skipped Todo of one", { entity: "series", before: null, after: { board: "home", skipped: "TSK-1", outcome: "skipped" } }, { title: "Write the plan", to: "Skipped" }],
     ["a skipped Todo since deleted", { entity: "series", title: null, before: null, after: { board: "home", skipped: "TSK-1", outcome: "skipped" } }, { title: "A repeating Todo", to: "Skipped" }],
+    ["a Todo closed with its repeating one", { entity: "series", todoId: "OPS-7", title: "Water the plants", before: null, after: { closedWithSeries: "OPS-7", outcome: "skipped_by_person" } }, { title: "Water the plants", to: "Closed with its repeating Todo" }],
   ])("says %s", (_name, patch, said) => expect(words(patch)).toEqual(said))
 })
 
@@ -46,9 +49,28 @@ it("takes one automatic pass as one row, and each person's change as its own", (
   expect(setText([placer("c"), placer("d", { before: null }), placer("f", { entity: "todo_schedule" })])).toBe("1 block added, 1 moved, 1 other change")
 })
 
+it("folds the Todos repeating ones made one after another, and nothing else with them", () => {
+  const made = (id: string, patch: Partial<RecentChangeWire> = {}) => recentChange({ id, at: `2026-03-0${id}T00:00:00.000Z`, entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true }, undoable: false, ...patch })
+  const skip = made("7", { entity: "series", after: { skipped: "TSK-1", outcome: "skipped" } })
+  const byHand = made("5", { source: "tool", actor: "alice" })
+  const rows = recentRows([made("9"), made("8"), skip, made("6"), byHand, made("4"), made("3"), made("2")])
+  expect(rows.map((row) => (row.kind === "one" ? row.change.id : row.changes.map(({ id }) => id)))).toEqual([["9", "8"], "7", "6", "5", ["4", "3", "2"]])
+  expect(setText([made("4"), made("3"), made("2")])).toBe("3 Todos added by repeating Todos")
+})
+
 it("says why a change has no Undo without claiming an edit that may not have happened", () => {
-  const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }))
+  const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }), "operator")
   expect(why({})).toContain("undone already, or its Todo is closed")
   expect(why({ entity: "busy" })).toBe("Can't be undone: it has changed since or was undone already.")
   for (const patch of [{ entity: "config" }, { entity: "todo_schedule", before: { seriesId: null } }] as const) expect(why(patch)).toContain("This kind of change")
+})
+
+it("says how to put a repeating Todo's change right by hand, for a skip, a deletion and an edit", () => {
+  const why = (after: Record<string, unknown>, viewer: "operator" | "member" = "operator") => whyNotUndoable(recentChange({ undoable: false, entity: "series", after }), viewer)
+  expect(why({ skipped: "OPS-7", outcome: "skipped" })).toContain("reopen the Todo")
+  expect(why({ template: { title: "x" }, ended: true })).toContain("Make it again")
+  expect(why({ template: { title: "x" }, ended: false })).toContain("Edit the repeating Todo")
+  expect(why({ closedWithSeries: "OPS-7" })).toBe("Can't be undone here. Make the repeating Todo again, or reopen just this Todo.")
+  // Opening that one again is the operator's alone.
+  expect(why({ closedWithSeries: "OPS-7" }, "member")).toBe("Can't be undone here. Make the repeating Todo again.")
 })

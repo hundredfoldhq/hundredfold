@@ -123,7 +123,7 @@
       "path": "skills/calendar/SKILL.md",
       "operation": "add",
       "baseSha256": null,
-      "targetSha256": "836959538e83e254d9453d11d95ccc6cc5f3e9e8e12d3ffe931df9c42c62eedc",
+      "targetSha256": "b9026d0fa99ed4009468bdd34119243f38de067f7230f4821415396101845184",
       "basePayload": null,
       "targetPayload": "files/target/skills/calendar/SKILL.md"
     },

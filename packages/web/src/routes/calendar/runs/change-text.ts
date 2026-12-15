@@ -1,5 +1,6 @@
 import type { BlockWire, BusyWire, ChangeImageWire, OverrideWire, RecentChangeWire, ScheduleWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import type { Viewer } from "@/routes/todos/util"
 import { overrideText } from "../editors/override"
 import { clock, clockRange, DAY_MIN, dayMonth, weekdayShort, zoned } from "../time"
 import { countOf } from "./run-text"
@@ -117,7 +118,17 @@ function fieldText(key: string, { before, after }: Images, zone: string): string
   return before ? `${field.label} ${field.show(before[key], before, zone)} → ${is}` : `${field.label} ${is}`
 }
 
+/** Whether it says a repeating Todo made this one. */
+const isMade = ({ entity, source, before, after }: RecentChangeWire): boolean =>
+  entity === "todo_schedule" && source === "api" && !before && Boolean(after?.seriesId)
+
+/** A Todo made by a repeating one, with the time it is fixed at: one a period, so no more than that. */
+function madeText(images: Images, zone: string): string {
+  return ["Added by its repeating Todo", images.after?.fixedStart ? fieldText("fixedStart", images, zone) : null].filter(Boolean).join(" · ")
+}
+
 function fieldsText(images: Images, zone: string): string {
+  if (!images.before && images.after?.seriesId) return madeText(images, zone)
   const texts = Object.keys(images.after ?? images.before ?? {}).map((key) => fieldText(key, images, zone)).filter(Boolean)
   if (texts.length > 0) return texts.join(" · ")
   return images.after && "estimateKind" in images.after ? `Estimate ${String(images.after.estimateKind ?? "cleared")}` : "Scheduling changed"
@@ -125,11 +136,12 @@ function fieldsText(images: Images, zone: string): string {
 
 /* ── A row ──────────────────────────────────────────────────────────────────── */
 
-/** A repeating Todo made, edited or deleted, or one of its Todos skipped, which is then the Todo the change names. */
+/** A repeating Todo made, edited or deleted, or one of its Todos skipped or closed with it, which is then the Todo the change names. */
 function seriesWords({ before, after, title }: Images & Pick<RecentChangeWire, "title">): ChangeWords {
-  const { template, skipped, ended } = (after ?? before ?? {}) as { template?: { title: string }; skipped?: string; ended?: boolean }
+  const { template, skipped, closedWithSeries, ended } = (after ?? before ?? {}) as { template?: { title: string }; skipped?: string; closedWithSeries?: string; ended?: boolean }
   const said = template?.title ?? title ?? "A repeating Todo"
   if (skipped) return { title: said, to: "Skipped" }
+  if (closedWithSeries) return { title: said, to: "Closed with its repeating Todo" }
   if (ended) return { title: said, to: "Deleted" }
   return { title: said, to: before ? "Changed" : "Added" }
 }
@@ -153,17 +165,26 @@ const AUTOMATIC = { placer: "The planner", run: "The scheduler", sync: "Google C
 export const automaticWho = ({ source }: RecentChangeWire): string | null => (source in AUTOMATIC ? AUTOMATIC[source as keyof typeof AUTOMATIC] : null)
 
 /** Who to name when that was no person or employee: those, and the calendar itself, which makes and skips the Todos of a
- *  repeating one. Its rows stand alone, as a person's do. */
+ *  repeating one. Its rows stand alone and say how to put them right, as a person's do. */
 export const namedWho = (change: RecentChangeWire): string | null => automaticWho(change) ?? (change.source === "api" ? "The calendar" : null)
 
-/** Nothing here puts these back: a file is edited by hand, and a repeating Todo makes its own occurrences. */
+/** Nothing here puts these back: a file is edited by hand, and a Todo's link to its repeating one is the gateway's. */
 function isOtherKind({ entity, before }: RecentChangeWire): boolean {
-  if (entity === "todo_schedule") return !before || "seriesId" in before
-  return entity === "config" || entity === "series"
+  return entity === "config" || (entity === "todo_schedule" && (!before || "seriesId" in before))
+}
+
+/** Undoing one could make or remove real Todos, so it is put right by hand. */
+function seriesWayBack({ after }: RecentChangeWire, viewer: Viewer): string {
+  if (after?.skipped) return "A skip can't be undone here. To bring it back, reopen the Todo."
+  // A member may open a skipped Todo again, and not one closed with its repeating one.
+  if (after?.closedWithSeries) return `Can't be undone here. Make the repeating Todo again${viewer === "operator" ? ", or reopen just this Todo" : ""}.`
+  if (after?.ended) return "A deleted repeating Todo can't be brought back. Make it again."
+  return "Can't be undone here. Edit the repeating Todo instead."
 }
 
 /** Why a person's or an employee's change has no Undo. */
-export function whyNotUndoable(change: RecentChangeWire): string {
+export function whyNotUndoable(change: RecentChangeWire, viewer: Viewer): string {
+  if (change.entity === "series") return seriesWayBack(change, viewer)
   if (isOtherKind(change)) return "This kind of change can't be undone here."
   return change.entity === "block"
     ? "Can't be undone: it has changed since or was undone already, or its Todo is closed or on another calendar."
@@ -172,24 +193,32 @@ export function whyNotUndoable(change: RecentChangeWire): string {
 
 export type RecentRow =
   | { kind: "one"; change: RecentChangeWire }
-  /** What the planner, a run or the sync did in one go. */
+  /** What the planner, a run or the sync did in one go, or the Todos repeating ones made one after another. */
   | { kind: "set"; changes: RecentChangeWire[] }
 
 const sameSet = (a: RecentChangeWire, b: RecentChangeWire): boolean => a.at === b.at && a.actor === b.actor && a.source === b.source
 
-/** The changes, newest first, with what one automatic pass did as one row: it may move every block there is. */
+/** Whether a change goes in the row of the one before it. */
+const folds = (last: RecentChangeWire, change: RecentChangeWire): boolean =>
+  (isMade(last) && isMade(change)) || (automaticWho(change) !== null && sameSet(last, change))
+
+/**
+ * The changes, newest first, with what one automatic pass did as one row: it may move every block there is. So are the
+ * Todos repeating ones made with nothing else in between, whenever each was made: there is one a period for every one.
+ */
 export function recentRows(changes: readonly RecentChangeWire[]): RecentRow[] {
   const sets: RecentChangeWire[][] = []
   for (const change of changes) {
     const last = sets[sets.length - 1]
-    if (last && automaticWho(change) && sameSet(last[0]!, change)) last.push(change)
+    if (last && folds(last[0]!, change)) last.push(change)
     else sets.push([change])
   }
   return sets.map((set) => (set.length === 1 ? { kind: "one", change: set[0]! } : { kind: "set", changes: set }))
 }
 
-/** `2 blocks added, 1 moved, 1 other change` */
+/** `2 blocks added, 1 moved, 1 other change`, or `3 Todos added by repeating Todos` */
 export function setText(changes: readonly RecentChangeWire[]): string {
+  if (changes.every(isMade)) return `${countOf(changes.length, "Todo")} added by repeating Todos`
   const blocks = changes.filter((change) => change.entity === "block")
   const counts = [
     ["added", blocks.filter((change) => !change.before).length],

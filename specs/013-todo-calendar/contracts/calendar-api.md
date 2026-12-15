@@ -70,9 +70,12 @@ email address); for a linked Todo the viewer cannot read, `title` and `todoId` a
 Todos with remaining work and no block, with `reason`.
 
 A change about a Todo the reader may not read is left out of `changes[]`, and undoing it answers `404`;
-a run's `reason` is there only for a reader who may read its session; `before` and `after` never carry a
+a run's `reason` is there only for a reader who is on every private board its session carries; `before` and `after` never carry a
 block's reason. `undoable` says whether it could be put back at the time of reading, so an undo may still be
-refused and the page shows the refusal: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
+refused and the page shows the refusal. A change to a repeating Todo, or a skip of one of its Todos (listed with that
+Todo's `todoId` and `title`), is never undoable from here (`409
+calendar_change_not_undoable`, whose message says what to do instead; call C40). A skip has `after.skipped` (the Todo's id), a Todo closed with its deleted series `after.closedWithSeries` (its id), and the deletion itself `after.ended: true`. A Todo a
+series made is listed once, by its own `todo_schedule` change. The refusals: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
 calendar_schedule_name_taken`, `400` when a schedule the Todo used is gone, `403` for a session whose Todo is now on a
 calendar closed to it.
 
@@ -171,6 +174,11 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 `template`: `title` and, optionally, `body, priority, assignee` (the operator's to set; a member may take one off with `null`), `estimateMin, deadlineKind, minChunkMin, noChunks, scheduleId, dailyCapMin`; without `estimateMin` each occurrence takes the owner's configured default estimate, marked `default` (FR-013). `rule`: `{freq: daily|weekly|monthly, interval: 1..99, days?: weekdays (weekly), monthDay?: 1..31 (monthly)}`.
 `series`: the series' fields plus `openCount`, `overdueCount` (open occurrences past their deadline: the "×2 overdue" of a stack), `atRisk` (`null`, or `{kind: "stack_full", open, limit, waiting}` for a must-do series with periods owed and no room, FR-044), `problem` (`null`, or `{code, message}` with code `board_unreadable`, `board_read_only` or `board_archived` when its owner can no longer read its board or add to it, or it is archived, and `assignee_refused` when the employee its Todos go to may no longer hold one on that board: it then makes nothing and never moves to another board by itself, and a change that clears the problem starts it from the period now running), `private` (true for a series whose owner lost its board: `template.title` is then empty and `occurrences` empty), `nextPeriod`, `occurrences[]` (`seriesId, periodStart, todoId, dueAt, outcome, closedAt, status`: the open ones and those closed in the last 14 days) and `version`.
 An occurrence is an ordinary Todo on the series' board with `seriesId` on its schedule; a skipped one is `cancelled` with outcome `skipped` (the calendar's own skip, which waits while the Todo is `executing` or `in_review` or has open sub-Todos, or a skippable occurrence skipped by hand) or `skipped_by_person` (a must-do skipped by hand, or closed with its series).
+
+A skipped occurrence is opened again through its Todo's status (call C40): by the operator with `PUT /api/work-items/:id/status`, and by
+the member whose series made it with `POST /api/member/todos/:id/status` `{status: "backlog"}`, else `409` for a cancelled Todo.
+`GET /api/member/todos/:id` then has `workItem.memberCanReopen: true`, and lacks the key otherwise. The calendar neither skips it again nor makes
+a second one for its period.
 
 ## Google
 
