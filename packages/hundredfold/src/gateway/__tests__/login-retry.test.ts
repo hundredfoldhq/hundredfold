@@ -49,8 +49,9 @@ for (const [name, rest] of Object.entries({
 const db = await import("../../shared/db.js");
 const registry = await import("../../sessions/registry.js");
 const queueItems = await import("../../sessions/queue-item-registry.js");
+const { SessionManager } = await import("../../sessions/manager.js");
 const { SessionQueue } = await import("../../sessions/queue.js");
-const { listLoginStops, recordLoginStop } = await import("../../sessions/login-stops.js");
+const { listLoginStops, recordLoginStop, settleLoginStops } = await import("../../sessions/login-stops.js");
 const { markSessionStopped } = await import("../../sessions/stopped-marker.js");
 const { orgRegistry } = await import("../org-registry.js");
 const { registerAccountRoster } = await import("../../shared/engine-limits-accounts.js");
@@ -84,6 +85,8 @@ const runs: Array<{ engine: string; sessionId: string; prompt: string; attachmen
 let failAnyway: Record<string, string> = {};
 /** Logins at their usage limit: accepted, and not answered. */
 let limited: Partial<typeof accepts> = {};
+/** What a session's turn spends before it fails. */
+let spends: Record<string, number> = {};
 /** The default login stops being accepted after this many more turns. */
 let diesAfter = Infinity;
 let hold: Record<string, Promise<void> | undefined> = {};
@@ -111,13 +114,27 @@ function engine(name: string): Engine {
         opts.onStream?.({ type: "tool_use", content: "Bash", toolName: "Bash", toolId: "t1" });
         await hold[sessionId];
       }
-      return failAnyway[sessionId] ? { sessionId: "", result: "", error: failAnyway[sessionId], numTurns: 1 } : { sessionId: `native-${sessionId}`, result: "done", cost: 0.01 };
+      return failAnyway[sessionId] ? { sessionId: "", result: "", error: failAnyway[sessionId], numTurns: 1, ...(spends[sessionId] ? { cost: spends[sessionId] } : {}) } : { sessionId: `native-${sessionId}`, result: "done", cost: 0.01 };
     },
   };
 }
 const engines = new Map(["claude", "opencode", "grok", "codex"].map((name) => [name, engine(name)]));
 
 type ApiContext = import("../api.js").ApiContext;
+/** While `work` runs, a turn cannot write its MCP config file: it throws before its engine starts, as on a full disk. */
+async function withUnwritableFiles(work: () => Promise<void>): Promise<void> {
+  const tmp = path.join(home, "tmp");
+  Object.assign(config.mcp!, { custom: { thing: { command: "/bin/true", enabled: true } } });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.writeFileSync(tmp, "");
+  try {
+    await work();
+  } finally {
+    fs.rmSync(tmp, { force: true });
+    delete (config.mcp as { custom?: unknown }).custom;
+  }
+}
+
 /** A gateway process: a fresh queue over the same database. */
 function gateway(): ApiContext {
   const queue = new SessionQueue();
@@ -177,6 +194,7 @@ beforeEach(() => {
   limited = {};
   runs.length = 0;
   failAnyway = {};
+  spends = {};
   hold = {};
   diesAfter = Infinity;
   hoisted.remote = { ok: true };
@@ -361,6 +379,49 @@ describe("the sessions a signed-out login stopped", () => {
     failAnyway = {};
     expect((await press(context, CLAUDE)).restarted).toHaveLength(5);
     for (const session of sessions) await idle(session);
+  });
+
+  it("stay listed when their turns throw before the engine starts", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const sessions: Session[] = [];
+    for (let i = 0; i < 4; i += 1) sessions.push(await stopped(context));
+    accepts.default = true;
+    await withUnwritableFiles(async () => {
+      for (const listed of [[3, 0, 1, 2], [2, 3, 0, 1]]) {
+        const run = await press(context, CLAUDE);
+        expect(run).toMatchObject({ outcome: "unproven", restarted: [] });
+        expect(run.skipped).toHaveLength(3);
+        expect(ids(stoppedSessionsByLogin(context).get("claude")!)).toEqual(listed.map((index) => sessions[index]!.id));
+      }
+    });
+    expect(sessions.map(runsOf)).toEqual([1, 1, 1, 1]);
+    expect((await press(context, CLAUDE)).restarted).toHaveLength(4);
+    for (const session of sessions) await idle(session);
+  });
+
+  it("stay listed when their turns cannot even be handed to the runner", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const session = await stopped(context);
+    accepts.default = true;
+    const broken = { ...context, emit: (event: string) => { if (event === "session:started") throw new Error("no listener"); } } as ApiContext;
+    expect(await press(broken, CLAUDE)).toMatchObject({ outcome: "unproven", restarted: [], skipped: [{ id: session.id }] });
+    expect(ids(stoppedSessionsByLogin(context).get("claude")!)).toEqual([session.id]);
+    expect(ids((await press(context, CLAUDE)).restarted)).toEqual([session.id]);
+    await idle(session);
+  });
+
+  it("are not asked again for a turn that was charged for, however it ended", async () => {
+    const context = gateway();
+    accepts.acme = false;
+    const session = await stopped(context, "open-dev");
+    accepts.acme = true;
+    failAnyway = { [session.id]: "the engine crashed" };
+    spends = { [session.id]: 0.02 };
+    expect(await press(context, { key: "opencode/acme", engine: "opencode" })).toMatchObject({ outcome: "restarted", restarted: [{ id: session.id }] });
+    await vi.waitFor(() => expect(registry.getSession(session.id)?.status).toBe("error"));
+    expect(listLoginStops()).toEqual([]);
   });
 
   it("stay listed when the provider cannot be reached, and only one of them finds out", async () => {
@@ -576,6 +637,19 @@ describe("a session that has moved on since", () => {
     expect(listLoginStops()).toHaveLength(1);
   });
 
+  it("is still owed its message after a turn that a newer one displaced, which decides", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const session = await stopped(context);
+    const displaced = registry.beginSessionAttempt(session.id)!;
+    const newer = registry.beginSessionAttempt(session.id)!;
+    settleLoginStops({ sessionId: session.id, attemptToken: displaced.attemptToken!, answered: false });
+    expect(listLoginStops()).toHaveLength(1);
+    registry.completeSessionAttempt(session.id, newer.attemptToken!, { status: "error", attemptOutcome: "failed" });
+    settleLoginStops({ sessionId: session.id, attemptToken: newer.attemptToken!, answered: false });
+    expect(ids(stoppedSessionsByLogin(context).get("claude")!)).toEqual([session.id]);
+  });
+
   it("is not recorded by a turn that a newer one has displaced", () => {
     const session = chat();
     const displaced = registry.beginSessionAttempt(session.id)!;
@@ -638,6 +712,44 @@ describe("a turn with no queue row", () => {
       expect(db.initDb().prepare("SELECT COUNT(*) AS n FROM login_stops").get()).toEqual({ n: 0 });
     });
   }
+
+  it("is replayed at boot when the gateway dies after the one ahead of it was answered", async () => {
+    const context = gateway();
+    const session = chat(undefined, { source: "telegram", connector: "telegram" });
+    refusedTurn(session, "first");
+    refusedTurn(session, "second");
+    const real = engines.get("claude")!;
+    engines.set("claude", { ...real, run: async (opts: EngineRunOpts) => {
+      const result = await real.run(opts);
+      return opts.prompt === "second" ? new Promise<never>(() => {}) : result;
+    } } as Engine);
+    await press(context, CLAUDE);
+    await vi.waitFor(() => expect(runs.map((entry) => entry.prompt)).toEqual(["first", "second"]));
+    engines.set("claude", real);
+    db.__closeDbForTest();
+    registry.recoverStaleSessions();
+    registry.recoverStaleQueueItems();
+    resumePendingWebQueueItems(gateway());
+    await idle(session);
+    expect(runs.map((entry) => entry.prompt)).toEqual(["first", "second", "second"]);
+  });
+
+  it("is still owed when a later message on its connector throws before the engine starts", async () => {
+    const context = gateway();
+    const session = chat(undefined, { source: "telegram", connector: "telegram" });
+    refusedTurn(session, "from a phone");
+    const manager = new SessionManager(config, engines, "boot");
+    const connector = { name: "telegram", getCapabilities: () => ({}), reconstructTarget: () => ({ channel: "42" }), replyMessage: async () => undefined, sendMessage: async () => undefined, addReaction: async () => {}, removeReaction: async () => {} };
+    await withUnwritableFiles(async () => {
+      const message = { connector: "telegram", source: "telegram", sessionKey: session.sessionKey, replyContext: { channel: "42" }, channel: "42", user: "me", userId: "me", text: "Hello?", attachments: [], raw: {} };
+      await manager.route(message, connector as never).catch(() => {});
+    });
+    expect(runs).toEqual([]);
+    expect(registry.getSession(session.id)).toMatchObject({ status: "error", attemptOutcome: "failed" });
+    expect(ids((await press(context, CLAUDE)).restarted)).toEqual([session.id]);
+    await idle(session);
+    expect(runs.map((entry) => entry.prompt)).toEqual(["from a phone"]);
+  });
 
   it("sends a scheduled job's answer where the job delivers, and no later message's", async () => {
     const context = gateway();

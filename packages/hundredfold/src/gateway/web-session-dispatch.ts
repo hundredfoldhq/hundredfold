@@ -217,13 +217,14 @@ export function dispatchWebSessionRun(
     try {
       await context.sessionManager.getQueue().enqueue(sessionKey, async () => {
         if (await wasSteeredIn(session, opts?.queueItemId)) return;
+        // Settled while the turn still holds its queue slot, so that nobody sees the slot free and the failure not yet written.
         await runQueuedTurn(session, context, requestForTurn({ prompt, engine, attachments: opts?.attachments }, opts?.queueItemId), {
           sessionKey,
           queueItemId: opts?.queueItemId,
           operatorTurn: opts?.operatorTurn,
           userTurn: opts?.userTurn,
           onAttempt: (token) => { dispatchedAttemptToken = token; },
-        });
+        }).catch((err: unknown) => settleDispatchFailure(session, context, dispatchedAttemptToken, opts?.queueItemId, err));
       }, opts?.queueItemId);
     } finally {
       // Item settled (completed/cancelled/errored): refresh so the "N queued"

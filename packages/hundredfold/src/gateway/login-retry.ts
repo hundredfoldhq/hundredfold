@@ -220,12 +220,12 @@ export class LoginRetries {
    * restarted, with the reason. Answers how the run ends when this login was refused or could not be reached by one of them.
    */
   private review(run: LoginRetry, { login, tried }: RetryWork): "refused" | "unreachable" | undefined {
-    const failed = tried.filter(({ ref, watch }) => watch.answer && watch.answer.verdict !== "accepted" && run.restarted.includes(ref));
-    for (const { ref, watch } of failed) {
-      const ended = endsRun(watch.answer!, login);
+    const unanswered = tried.filter(({ ref, watch }) => watch.answer?.verdict !== "accepted" && run.restarted.includes(ref));
+    for (const { ref, watch } of unanswered) {
+      const ended = watch.answer && endsRun(watch.answer, login);
       if (!ended && !owedAgain(ref.id)) continue;
       run.restarted = run.restarted.filter((session) => session !== ref);
-      if (!ended) run.skipped.push({ ...ref, reason: notAnswered(watch.answer!, login) });
+      if (!ended) run.skipped.push({ ...ref, reason: notAnswered(watch.answer, login) });
       else {
         run.proof = ref;
         return ended;
@@ -258,8 +258,8 @@ function endsRun({ verdict, loginKey }: LoginAnswer, login: LoginRef): "refused"
 }
 
 /** Why a restarted session is waiting again, when it says nothing of the login being retried. */
-function notAnswered({ verdict, loginKey }: LoginAnswer, login: LoginRef): string {
-  if (loginKey !== login.key && verdict === "refused") return "it went back to another login, which refused it";
+function notAnswered(answer: LoginAnswer | undefined, login: LoginRef): string {
+  if (answer?.verdict === "refused" && answer.loginKey !== login.key) return "it went back to another login, which refused it";
   return "it failed again before it got an answer, so it is still waiting; open it to see why";
 }
 
