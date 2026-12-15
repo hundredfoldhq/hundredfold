@@ -146,6 +146,11 @@ export function openDecisionField(item: Pick<WorkItem, "id" | "status">, reader:
   return open ? { openDecision: open } : {};
 }
 
+/** Why a stopped Todo stopped, and what it waits for: other Todos, or an answer. */
+function whatItWaitsFor(item: WorkItem, waitingOn: string[] | undefined, reader: ReaderSource | undefined): Record<string, unknown> {
+  return { ...stopCause(item), ...waitingOnField(waitingOn), ...openDecisionField(item, reader) };
+}
+
 export function compactWorkItem(
   item: WorkItem,
   extras?: PageLanes & {
@@ -190,10 +195,8 @@ export function compactWorkItem(
     sessionRef: sessionRef(item),
     attentionLane: attentionLaneFor(item, extras, waitingOn),
     reviewAddressee: reviewAddressee(item),
-    ...stopCause(item),
-    ...waitingOnField(waitingOn),
+    ...whatItWaitsFor(item, waitingOn, reader),
     ...scheduledDispatchField(scheduledOf(item, extras)),
-    ...openDecisionField(item, reader),
     updatedAt: item.updatedAt,
   };
 }

@@ -94,7 +94,7 @@ import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralS
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
-import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopSession } from "./session-stop.js";
+import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
 export { interruptSessionTurn };
@@ -1595,7 +1595,7 @@ export async function handleApiRequest(
     if (await handleTtsApi(req, res, pathname, context.getConfig())) return;
     if (!identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) return;
     if (await handleHeartbeatApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
-    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
+    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context), visibility: () => requestVisibility(req, context) })) return;
     if (await handleSelfCompactionApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       opencodeMode: () => context.getConfig().engines.opencode?.mode,
@@ -2479,10 +2479,7 @@ export async function handleApiRequest(
       const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
       // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
-      return json(res, {
-        status: "stopped", sessionId: params.id, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
-        endingBackgroundTasks: stopped.endingTasks, runningBackgroundTasks: stopped.runningTasks, processLeftRunning: stopped.processLeftRunning,
-      });
+      return json(res, stopReply(params.id, stopped, sessionReader(requestVisibility(req, context))(session)));
     }
 
     // POST /api/sessions/:id/reset — clear stuck session state (stale engine IDs, errors)
@@ -5109,7 +5106,7 @@ export async function handleApiRequest(
       return json(res, enginesPayload(config));
     }
 
-    if (await handleEngineLimitsApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleEngineLimitsApi(req, res, { method, pathname, url }, context, () => sessionReader(requestVisibility(req, context)))) return;
     if (await handleBoardWalkApi(req, res, { method, pathname, url }, context)) return;
     if (await handleBoardHooksApi(req, res, { method, pathname, url }, context)) return;
 

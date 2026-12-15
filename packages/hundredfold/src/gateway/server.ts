@@ -872,6 +872,7 @@ export async function startGateway(
     getContext: () => apiContext,
     operatorAuthenticated: (req) =>
       verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || (!authRequiredNow() && isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true })),
+    readerOf: (req) => readerOfUpgrade(req),
   });
   const emit = voice ? voice.wrapEmit(broadcast) : broadcast;
   sessionManager.setGatewayEmitter(emit);

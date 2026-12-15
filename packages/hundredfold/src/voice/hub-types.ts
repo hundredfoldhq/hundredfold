@@ -3,6 +3,7 @@
  * the hub is exercised with fakes (provider, VAD, engine, clock) and the
  * gateway supplies the real ones in one place (`runtime.ts`).
  */
+import type { Reader } from "../calendar/privacy/readable.js";
 import type { Engine, JsonObject } from "../shared/types.js";
 import type { VoiceDecisionView } from "./decision-voice.js";
 import type { SttProvider, TtsProvider, VadStream } from "./provider.js";
@@ -27,8 +28,14 @@ export const systemClock: VoiceClock = {
 
 /** Who opened an attachment. Another principal never takes one over. */
 export type VoicePrincipal =
-  | { kind: "operator" }
+  /** `reader`: who is behind the socket, under private boards; nobody when it is not said. */
+  | { kind: "operator"; reader?: () => Reader }
   | { kind: "member"; userId: string; userSessionId: string };
+
+/** Who a call's decisions are read and answered as, asked again each time: boards and accounts change during a call. */
+export function readerOfPrincipal(principal: VoicePrincipal): Reader {
+  return (principal.kind === "operator" ? principal.reader?.() : undefined) ?? { kind: "nobody" };
+}
 
 export function samePrincipal(a: VoicePrincipal, b: VoicePrincipal): boolean {
   if (a.kind !== b.kind) return false;
@@ -101,9 +108,9 @@ export type DecisionAnswerResult =
 /** Answering the decisions the attached session asked, for the operator on the call. */
 export interface VoiceDecisionPort {
   /** Record the operator's spoken answer (surface `voice`) exactly as a click is. Never throws. */
-  answer(decisionId: string, body: { option: number } | { text: string }): DecisionAnswerResult;
-  /** The decision the session already has open, as the call reads it; null when there is none. Never throws. */
-  openFor(sessionId: string): VoiceDecisionView | null;
+  answer(decisionId: string, body: { option: number } | { text: string }, reader: Reader): DecisionAnswerResult;
+  /** The decision the session already has open, as the call reads it; null when there is none this reader may hear. Never throws. */
+  openFor(sessionId: string, reader: Reader): VoiceDecisionView | null;
 }
 
 export interface VoiceHubDeps {

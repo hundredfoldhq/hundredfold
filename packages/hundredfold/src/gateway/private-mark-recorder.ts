@@ -41,7 +41,7 @@ function collect(named: Named, value: unknown, sessions: boolean): void {
 
 /** Replies that carry what sessions hold. A session id in any other (a cron job's last run) hands over nothing of it. */
 function holdsSessionContent(pathname: string): boolean {
-  return ["/api/sessions", "/api/search/", "/api/calendar/runs"].some((prefix) => pathname.startsWith(prefix))
+  return ["/api/sessions", "/api/search/", "/api/calendar/runs", "/api/engine-limits"].some((prefix) => pathname.startsWith(prefix))
     || matchRoute("/api/work-items/:id/sessions", pathname) !== null || isPrunedRoute(pathname);
 }
 

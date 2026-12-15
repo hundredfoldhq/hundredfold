@@ -13,7 +13,7 @@ import { isBackgroundTasksSource } from "../shared/session-waits.js";
 import { BargeIn, type BargeInState } from "./barge-in.js";
 import { askedBy, DecisionCall, resolutionOfCard, viewOfCard } from "./decision-voice.js";
 import { Dispatcher } from "./dispatcher.js";
-import type { CancelTimer, VoiceHubDeps, VoicePrincipal, VoiceProviderSet, VoiceSocket } from "./hub-types.js";
+import { readerOfPrincipal, type CancelTimer, type VoiceHubDeps, type VoicePrincipal, type VoiceProviderSet, type VoiceSocket } from "./hub-types.js";
 import { phantomReason } from "./phantom-filter.js";
 import { ReplyVoice } from "./reply-voice.js";
 import { SpeakableSplitter } from "./speakable-splitter.js";
@@ -140,7 +140,7 @@ export class VoiceAttachment {
     this.bargeIn = new BargeIn({ voice: this.voice, clock: init.deps.clock, enabled: init.config.bargeIn.enabled, trace: this.trace });
     const port = init.deps.decisions;
     this.decisions = port && init.principal.kind === "operator"
-      ? new DecisionCall({ say: (text) => this.say(text), send: (frame) => this.send(frame), answer: (id, body) => port.answer(id, body), trace: this.trace })
+      ? new DecisionCall({ say: (text) => this.say(text), send: (frame) => this.send(frame), answer: (id, body) => port.answer(id, body, readerOfPrincipal(this.principal)), trace: this.trace })
       : null;
     this.dispatcher = new Dispatcher({
       trace: this.trace,
@@ -474,7 +474,7 @@ export class VoiceAttachment {
    */
   private adoptOpenDecision(): void {
     const decisions = this.decisions;
-    const view = this.deps.decisions?.openFor(this.sessionId);
+    const view = this.deps.decisions?.openFor(this.sessionId, readerOfPrincipal(this.principal));
     if (!decisions || !view) return;
     const session = this.deps.getSession(this.sessionId);
     const engine = session ? this.deps.getEngine(session.engine) : undefined;
