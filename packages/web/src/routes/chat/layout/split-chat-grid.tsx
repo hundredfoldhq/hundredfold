@@ -20,6 +20,8 @@ export interface SplitGridBinding {
   onCloseAll?: () => void
   /** The route's chat closed with only standalone tabs left: the page leaves the route, which names no chat now. */
   onLeaveRoute?: () => void
+  /** The last tab of the last pane closed: the page shows the empty workspace (use-empty-workspace.ts). */
+  onEmptied?: () => void
 }
 
 /** How the page hands the layout to the grid MultiChatGrid mounts, which only passes
@@ -31,6 +33,8 @@ interface PaneFrameProps {
   active: boolean
   singlePane: boolean
   rect: Rect
+  /** The pane's top row reaches the window's top-right corner (see touchesTopRight): where the desktop shell's window controls sit. */
+  topRight: boolean
   folded: boolean
   /** The pane mounts because its group switched to a tab it already held. */
   byTabSwitch: boolean
@@ -40,7 +44,7 @@ interface PaneFrameProps {
 }
 
 /** chat-grid.tsx's PaneFrame, placed by geometry instead of by CSS grid flow. */
-function PaneFrame({ paneKey, active, singlePane, rect, folded, byTabSwitch, onFocus, paneRef, children }: PaneFrameProps) {
+function PaneFrame({ paneKey, active, singlePane, rect, topRight, folded, byTabSwitch, onFocus, paneRef, children }: PaneFrameProps) {
   // Latched at mount: how the pane arrived does not change while it is showing.
   const [arrival] = useState(byTabSwitch ? 'tab-switch' : undefined)
   return (
@@ -52,6 +56,7 @@ function PaneFrame({ paneKey, active, singlePane, rect, folded, byTabSwitch, onF
       data-grid-active={String(active)}
       data-grid-motion="idle"
       data-chat-grid-folded={folded ? '' : undefined}
+      data-pane-top-right={topRight ? '' : undefined}
       hidden={folded}
       aria-current={!singlePane && active ? 'true' : undefined}
       onClick={() => onFocus(paneKey)}
@@ -88,6 +93,19 @@ function useBox(node: HTMLDivElement | null): { box: Rect; spacing: number; meas
   return { box, spacing: measured?.spacing ?? 0, measured: measured !== null }
 }
 
+/**
+ * Whether a placed pane's top row reaches the grid's top-right corner. The desktop shell draws the window's controls
+ * there, so that pane's bar leaves room for them (window-chrome.css). Outer panes sit flush with the grid's edges
+ * (split-geometry.ts has no inset); a pane up to `spacing` in from them still counts, as an inset grid places its
+ * corner pane there. A lone pane fills the grid.
+ */
+export function touchesTopRight(rect: Rect, box: Rect, spacing: number, singlePane: boolean): boolean {
+  if (singlePane) return true
+  const edge = 1.5
+  const within = (offset: number) => offset >= -edge && offset <= spacing + edge
+  return within(rect.top - box.top) && within(box.left + box.width - (rect.left + rect.width))
+}
+
 interface DragOverride {
   splitId: string
   childIds: string[]
@@ -105,7 +123,7 @@ export function SplitChatGrid(props: ChatGridProps) {
   const binding = useContext(SplitGridContext)
   if (!binding) throw new Error('SplitChatGrid needs a SplitGridContext provider (routes/chat/page.tsx)')
   return (
-    <PaneTabsProvider split={binding.split} onSelect={props.onFocus} onCloseAll={binding.onCloseAll} onLeaveRoute={binding.onLeaveRoute}>
+    <PaneTabsProvider split={binding.split} onSelect={props.onFocus} onCloseAll={binding.onCloseAll} onLeaveRoute={binding.onLeaveRoute} onEmptied={binding.onEmptied}>
       <SplitLayoutGrid {...props} {...binding} />
     </PaneTabsProvider>
   )
@@ -227,6 +245,7 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
           active={paneKey === focusedId}
           singlePane={singlePane}
           rect={paneFor.get(paneKey)?.rect ?? grid.box}
+          topRight={touchesTopRight(paneFor.get(paneKey)?.rect ?? grid.box, grid.box, grid.spacing, singlePane) && !(paneFor.get(paneKey)?.folded ?? false)}
           folded={paneFor.get(paneKey)?.folded ?? false}
           byTabSwitch={switchedIn.has(paneKey)}
           onFocus={onFocus}

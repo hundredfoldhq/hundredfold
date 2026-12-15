@@ -4,7 +4,7 @@ import {
   type GatewaySocketConnection,
   type GatewayTransport,
 } from "./gateway-transport"
-import { GuardedSocket, StaleGatewayGenerationError } from "./native-gateway-socket"
+import { GuardedSocket, StaleGatewayGenerationError, quietSocket } from "./native-gateway-socket"
 import { nativeErrorMessage } from "./native-error"
 import { createNativeGatewayTransport, pairNativeGateway } from "./native-gateway-transport"
 import {
@@ -19,9 +19,19 @@ import {
 const DURABLE_WRITE_TIMEOUT_MS = 1500
 /** The longest one write to the shell may take before the next is let through behind it. */
 const DURABLE_WRITE_ABANDON_MS = 5000
+/**
+ * A notice the app owes the person, carried across the page starting again after a switch (one read, then
+ * gone): removing the gateway in use moves the app to another, and the page that opens on it says why.
+ */
+const NOTICE_HANDOFF_KEY = "hundredfold.native.gateway-notice"
+/** How long the menu waits for a paired gateway to answer its online check. */
+const PROBE_TIMEOUT_MS = 4000
 
 export type { NativeGatewayProfile } from "./native-gateway-profile-storage"
 export { StaleGatewayGenerationError } from "./native-gateway-socket"
+
+/** What asking a paired gateway whether it answers found. `unpaired`: it answers but no longer accepts this app. */
+export type NativeGatewayProbe = "online" | "offline" | "unpaired"
 
 export type NativeGatewayStatus = "ready" | "checking" | "switching" | "unreachable"
 
@@ -48,9 +58,19 @@ export interface NativeGatewayProfilesSnapshot {
 interface NativeGatewayProfilesOptions {
   bridge: HundredfoldNativeBridge
   storage: Storage
-  beforeCommit?: () => void | Promise<void>
+  /** Runs before the active gateway changes, with the gateway being left and the one being opened. */
+  beforeCommit?: (change: { from?: string; to?: string }) => void | Promise<void>
+  /** Runs once a gateway has been removed, so what is held for it can go too. */
+  forgetProfile?: (id: string) => void
   /** Where a second copy of the record goes, to a place that survives the app being killed. */
   durable?: (document: string) => Promise<void>
+  /**
+   * Runs once the app has moved off the gateway the page was opened for and everything the person asked
+   * for has finished (a removal included: its credential is gone by then). The page starts again on the
+   * new gateway, so nothing the old one left in memory (a plugin's code, a cached transcript, a socket)
+   * outlives the switch. Not run for the first gateway paired, which has nothing to leave behind.
+   */
+  afterSwitch?: () => void
 }
 
 /** Settles with `work`, or rejects once `ms` have passed; the work is left to finish on its own. */
@@ -81,6 +101,14 @@ export class NativeGatewayProfiles {
   /** What the last write held, so a status change that leaves the record alone writes nothing. */
   #written: string
   #durable: Promise<void> = Promise.resolve()
+  /** Changes of the active gateway wait for the one before, so each hands over the layout of the gateway that is open by then. */
+  #changes: Promise<unknown> = Promise.resolve()
+  /** Changes queued and not yet settled, and the gateway the latest of them makes active. */
+  #queued = 0
+  #queuedTarget: string | undefined
+  /** Operations the person started that have not finished, and the gateway the page was opened for. */
+  #running = 0
+  #pageActive: string | undefined
 
   constructor(private readonly options: NativeGatewayProfilesOptions) {
     const stored = loadNativeGatewayProfiles(options.storage)
@@ -95,6 +123,9 @@ export class NativeGatewayProfiles {
         : undefined,
     }
     this.#revision = stored.revision
+    this.#pageActive = stored.activeId
+    const handedOver = takeNoticeHandoff(options.storage, stored.activeId)
+    if (handedOver && !this.#snapshot.notice) this.#snapshot = { ...this.#snapshot, notice: handedOver }
     // A record read from the old key is not yet written under the new one.
     this.#written = stored.migrated ? "" : recordKey(stored.activeId, stored.profiles)
     this.transport = this.#createTransport()
@@ -110,7 +141,53 @@ export class NativeGatewayProfiles {
     return () => this.#listeners.delete(listener)
   }
 
-  async pair(rawOrigin: string, code: string, options: { activate?: boolean } = {}): Promise<NativeGatewayProfile> {
+  pair(rawOrigin: string, code: string, options: { activate?: boolean } = {}): Promise<NativeGatewayProfile> {
+    return this.#operation(() => this.#pair(rawOrigin, code, options))
+  }
+
+  select(id: string): Promise<void> {
+    return this.#operation(() => this.#select(id))
+  }
+
+  remove(id: string): Promise<void> {
+    return this.#operation(() => this.#remove(id))
+  }
+
+  async #operation<T>(work: () => Promise<T>): Promise<T> {
+    this.#running += 1
+    try {
+      return await work()
+    } finally {
+      this.#running -= 1
+      if (this.#running === 0) this.#settleSwitch()
+    }
+  }
+
+  /**
+   * Whether the active gateway is no longer the one the page was opened for. The page then shows nothing of
+   * either until it starts again: what it holds in memory, and anything it would write, is the old one's.
+   */
+  leavingPage = (): boolean => this.#pageActive !== undefined && this.#snapshot.activeId !== this.#pageActive
+
+  /** Whether this page will start again on another gateway: it shows nothing, and reaches no gateway, until then. */
+  #restarting(): boolean {
+    return this.options.afterSwitch !== undefined && this.leavingPage()
+  }
+
+  /** Once nothing the person asked for is still running: if the page's gateway is no longer the active one, say so. */
+  #settleSwitch(): void {
+    if (!this.leavingPage() || !this.options.afterSwitch) {
+      // The first gateway paired, or nobody to start the page again: this page is the active gateway's now.
+      this.#pageActive = this.#snapshot.activeId
+      return
+    }
+    // The page is left as the old gateway's until it starts again, so it keeps showing the switch. What it
+    // still has to tell the person goes over to the page that starts on the new gateway.
+    if (this.#snapshot.notice) handNoticeOver(this.options.storage, this.#snapshot.activeId, this.#snapshot.notice)
+    this.options.afterSwitch()
+  }
+
+  async #pair(rawOrigin: string, code: string, options: { activate?: boolean }): Promise<NativeGatewayProfile> {
     const origin = canonicalNativeGatewayOrigin(rawOrigin)
     const receipt = await pairNativeGateway(origin, code, this.options.bridge)
     const transport = createNativeGatewayTransport(receipt.origin, this.options.bridge)
@@ -129,13 +206,17 @@ export class NativeGatewayProfiles {
     return profile
   }
 
-  async select(id: string): Promise<void> {
-    if (id === this.#snapshot.activeId) return
+  async #select(id: string): Promise<void> {
+    // Already where the queue ends. Compared with the last change queued rather than the active
+    // gateway: picking A again while a switch to B is still running has to come back to A.
+    if (id === this.#endOfQueue()) return
     const profile = this.#profile(id)
     this.#update({ ...this.#snapshot, status: "switching", switchingProfileId: id, failedProfileId: undefined, error: undefined, notice: undefined })
     // The generation this selection created, taken before any await: a later
     // selection that commits meanwhile must not be mistaken for this one.
     const generation = await this.#commit(id, false)
+    // The page starts again on this gateway once the switch has finished, and checks that it answers then.
+    if (this.options.afterSwitch && this.leavingPage()) return
     try {
       await this.#authState(createNativeGatewayTransport(profile.origin, this.options.bridge))
       // Validation is asynchronous: removal wins if it landed while the candidate answered.
@@ -174,14 +255,14 @@ export class NativeGatewayProfiles {
     }
   }
 
-  async remove(id: string): Promise<void> {
+  async #remove(id: string): Promise<void> {
     const profile = this.#profile(id)
     const remaining = this.#snapshot.profiles.filter((entry) => entry.id !== id)
     const wasActive = id === this.#snapshot.activeId
     let fallback: NativeGatewayProfile | undefined
     if (wasActive) {
       fallback = remaining[0]
-      if (fallback) await this.select(fallback.id)
+      if (fallback) await this.#select(fallback.id)
       else await this.#commit(undefined)
     }
     const failed = this.#snapshot.failedProfileId === id ? undefined : this.#snapshot.failedProfileId
@@ -195,6 +276,7 @@ export class NativeGatewayProfiles {
       notice: fallback ? `Switched to ${fallback.name} because ${profile.name} was removed.` : this.#snapshot.notice,
     })
     await this.#flushDurable()
+    this.options.forgetProfile?.(id)
     await this.options.bridge.forget({ target: { origin: profile.origin } })
   }
 
@@ -208,6 +290,34 @@ export class NativeGatewayProfiles {
     const profile = this.#profile(id)
     await this.#authState(createNativeGatewayTransport(profile.origin, this.options.bridge))
     this.#update({ ...this.#snapshot, status: "ready", failedProfileId: undefined, error: undefined, activeReachable: true })
+  }
+
+  /**
+   * Ask a paired gateway whether it answers, for the menu's online state. Changes nothing.
+   * It sends one `GET /api/auth/state` to that gateway's own origin, through the shell, which
+   * attaches only that origin's stored credential: the token stays in the shell and never goes
+   * to another origin. It gives up after `PROBE_TIMEOUT_MS` and reads as offline, so a gateway that
+   * does not answer cannot hold the menu on "checking".
+   */
+  async probe(id: string): Promise<NativeGatewayProbe> {
+    const transport = createNativeGatewayTransport(this.#profile(id).origin, this.options.bridge)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<NativeGatewayProbe>((resolve) => {
+      timer = setTimeout(() => resolve("offline"), PROBE_TIMEOUT_MS)
+    })
+    const answer = this.#authState(transport).then(
+      (): NativeGatewayProbe => "online",
+      (error): NativeGatewayProbe => {
+        const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
+        const message = nativeErrorMessage(error, "")
+        return code === "not-paired" || message === "Gateway is not paired" || message.endsWith("(401)") ? "unpaired" : "offline"
+      },
+    )
+    try {
+      return await Promise.race([answer, timeout])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   dismissNotice(): void {
@@ -226,6 +336,7 @@ export class NativeGatewayProfiles {
       httpUrl(path) { return manager.#activeTransport().httpUrl(path) },
       socketUrl(path) { return manager.#activeTransport().socketUrl(path) },
       openSocket(path) {
+        if (manager.#restarting()) return quietSocket()
         const generation = manager.#snapshot.generation
         const inner = manager.#activeTransport().openSocket(path)
         let socket!: GuardedSocket
@@ -238,6 +349,8 @@ export class NativeGatewayProfiles {
         return socket
       },
       async request(path, init) {
+        // A page about to start again on another gateway reaches neither: its ids are the old gateway's.
+        if (manager.#restarting()) throw new StaleGatewayGenerationError()
         const generation = manager.#snapshot.generation
         const response = await manager.#activeTransport().request(path, init)
         if (stale(manager, generation)) throw new StaleGatewayGenerationError()
@@ -283,10 +396,43 @@ export class NativeGatewayProfiles {
     return instance?.trim() || new URL(transport.profile.origin).host
   }
 
-  /** Makes `activeId` the active workspace and resolves with the generation that made it so. */
-  async #commit(activeId: string | undefined, activeReachable = activeId !== undefined): Promise<number> {
-    await this.options.beforeCommit?.()
-    if (activeId) this.#profile(activeId)
+  /**
+   * Lets the host move what belongs to the gateway being left out of the way of the one being
+   * opened. If the gateway being opened was removed meanwhile, the host puts it all back.
+   */
+  async #prepareChange(to: string | undefined): Promise<void> {
+    const from = this.#snapshot.activeId
+    await this.options.beforeCommit?.({ from, to })
+    if (!to) return
+    try {
+      this.#profile(to)
+    } catch (error) {
+      await this.options.beforeCommit?.({ from: to, to: from })
+      this.options.forgetProfile?.(to)
+      throw error
+    }
+  }
+
+  /** Makes `activeId` the active workspace and resolves with the generation that made it so. Changes run one at a time. */
+  #commit(activeId: string | undefined, activeReachable = activeId !== undefined): Promise<number> {
+    this.#queued += 1
+    this.#queuedTarget = activeId
+    const run = this.#changes
+      .then(() => this.#commitNow(activeId, activeReachable))
+      .finally(() => {
+        this.#queued -= 1
+      })
+    this.#changes = run.catch(() => {})
+    return run
+  }
+
+  /** The gateway that will be active once every queued change has run. */
+  #endOfQueue(): string | undefined {
+    return this.#queued > 0 ? this.#queuedTarget : this.#snapshot.activeId
+  }
+
+  async #commitNow(activeId: string | undefined, activeReachable: boolean): Promise<number> {
+    await this.#prepareChange(activeId)
     const generation = this.#snapshot.generation + 1
     this.#snapshot = {
       ...this.#snapshot,
@@ -305,6 +451,10 @@ export class NativeGatewayProfiles {
     }
     this.#sockets.clear()
     this.#persist()
+    // A page that will start again is told at once, so it stops showing the app before the old tree can act
+    // on the new gateway. The record still reaches disk before the page starts again: that waits for the
+    // whole operation.
+    if (this.#restarting()) this.#emit()
     // The selection is what the person will find on the next launch, so it is on
     // disk before the app shows it as made.
     await this.#flushDurable()
@@ -347,4 +497,27 @@ export class NativeGatewayProfiles {
 
 export function createNativeGatewayProfiles(options: NativeGatewayProfilesOptions): NativeGatewayProfiles {
   return new NativeGatewayProfiles(options)
+}
+
+function handNoticeOver(storage: Storage, activeId: string | undefined, notice: string): void {
+  try {
+    storage.setItem(NOTICE_HANDOFF_KEY, JSON.stringify({ activeId, notice }))
+  } catch {
+    // Storage that cannot be written loses the notice, never the switch.
+  }
+}
+
+/** The notice handed over for the gateway now active, if any. Read once: it is removed whatever it says. */
+function takeNoticeHandoff(storage: Storage, activeId: string | undefined): string | undefined {
+  try {
+    const raw = storage.getItem(NOTICE_HANDOFF_KEY)
+    if (raw === null) return undefined
+    storage.removeItem(NOTICE_HANDOFF_KEY)
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== "object" || parsed === null) return undefined
+    const { activeId: target, notice } = parsed as { activeId?: unknown; notice?: unknown }
+    return target === activeId && typeof notice === "string" ? notice : undefined
+  } catch {
+    return undefined
+  }
 }

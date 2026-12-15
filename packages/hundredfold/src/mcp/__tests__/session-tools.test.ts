@@ -104,7 +104,7 @@ describe("session tools — registry + schemas", () => {
       "compact_session",
     ]);
     expect(tool("spawn_session").inputSchema.required).toEqual(["prompt"]);
-    expect(tool("send_to_session").inputSchema.required).toEqual(["sessionId", "message"]);
+    expect(tool("send_to_session").inputSchema.required).toEqual(["sessionId"]);
     expect(tool("read_session").inputSchema.required).toEqual(["sessionId"]);
     expect(tool("list_sessions").inputSchema.required).toBeUndefined();
     expect(tool("stop_session").inputSchema.required).toEqual(["sessionId"]);
@@ -300,9 +300,11 @@ describe("session tools — unit (stub gateway)", () => {
   it("read_session forwards last=200 and last=0 without clamping", async () => {
     const { calls, ctx } = stub(() => ({ status: 200, body: { id: "s", status: "idle", messages: [] } }), "reader");
     await tool("read_session").handler({ sessionId: "s", last: 200 }, ctx);
-    expect(calls[0].url).toBe(`${ctx.gatewayUrl}/api/sessions/s?last=200&thinking=0`);
+    // The read also looks up the caller's own scheduled sends to that session: a separate, ignorable GET.
+    const reads = () => calls.filter((call) => !call.url.includes("/scheduled-messages"));
+    expect(reads()[0].url).toBe(`${ctx.gatewayUrl}/api/sessions/s?last=200&thinking=0`);
     await tool("read_session").handler({ sessionId: "s", last: 0 }, ctx);
-    expect(calls[1].url).toBe(`${ctx.gatewayUrl}/api/sessions/s?last=0&thinking=0`);
+    expect(reads()[1].url).toBe(`${ctx.gatewayUrl}/api/sessions/s?last=0&thinking=0`);
   });
 
   it.each([-1, 1.5])("read_session rejects invalid last=%s as a non-negative integer before the gateway call", async (last) => {

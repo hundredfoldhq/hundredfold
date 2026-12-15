@@ -1,4 +1,16 @@
 import { initDb } from '../shared/db.js';
+import { logger } from '../shared/logger.js';
+
+/** The employee-months already warned about, so a capped employee is named once a month and not on every turn. */
+const warnedUnpriced = new Set<string>();
+
+/** A cap can only count spend that is known. Say so, or an employee on an unpriced model looks safely under it. */
+function warnUnpricedTurns(employee: string, monthStart: string, unpricedTurns: number): void {
+  const key = `${employee} ${monthStart}`;
+  if (unpricedTurns <= 0 || warnedUnpriced.has(key)) return;
+  warnedUnpriced.add(key);
+  logger.warn(`Budget for employee "${employee}": ${unpricedTurns} turn(s) since ${monthStart} have no known cost and do not count towards the cap.`);
+}
 
 /** True when the employee has spent at or above their calendar-month cap.
  *  This is the only budget question any caller asks — block the turn or not.
@@ -11,8 +23,10 @@ export function isBudgetExhausted(employee: string, budgetConfig: Record<string,
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 
   const row = initDb().prepare(
-    `SELECT COALESCE(SUM(total_cost), 0) as spend FROM sessions WHERE employee = ? AND created_at >= ?`
-  ).get(employee, monthStart) as { spend: number };
+    `SELECT COALESCE(SUM(total_cost), 0) as spend, COALESCE(SUM(unpriced_turns), 0) AS unpricedTurns
+     FROM sessions WHERE employee = ? AND created_at >= ?`
+  ).get(employee, monthStart) as { spend: number; unpricedTurns: number };
 
+  warnUnpricedTurns(employee, monthStart, row.unpricedTurns);
   return row.spend >= limit;
 }

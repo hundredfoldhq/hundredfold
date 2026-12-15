@@ -4,6 +4,7 @@ import {
   nextEngineSessionFields,
   recordTurnAccounting,
   updateSessionForAttempt,
+  type TurnAccounting,
   type UpdateSessionFields,
 } from "../registry.js";
 import { notifyParentSessionAndWait } from "../callbacks.js";
@@ -36,7 +37,7 @@ export interface SettleTurnInput {
    * the model the engine actually ran on, so the spend ledger names it even
    * when the session row carries no pin.
    */
-  accounting?: { cost?: number; numTurns?: number; model?: string };
+  accounting?: TurnAccounting;
   /** Native engine-session id, filed inside the receipt's own fenced write so a
    * resume finds it and a losing turn never overwrites a newer turn's. */
   engineSession?: { engine: string; nativeId: string; meta?: Omit<EngineSessionRef, "id"> };

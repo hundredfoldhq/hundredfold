@@ -11,6 +11,8 @@ import { PaneKindTabLabel } from './pane-kind-tab-label'
 import { PaneTitleTabButton, useTabPointMenu } from './pane-tab-controls'
 import { TODOS_TAB_TITLE, type DocTabRef } from './tab-kind'
 import { tabTitle } from '@/components/shell/tabs/registry'
+import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
+import { WindowDragSpace } from '@/components/shell/window-chrome/drag-space'
 
 /**
  * A pane that holds only documents: a file, a Todo or a sub-agent's conversation dragged out of a chat's strip to its own side of
@@ -22,7 +24,7 @@ export function DocPane({ doc, header, active }: { doc: DocTabRef; header: React
   return (
     <FileLinkSessionContext.Provider value={doc.kind === 'file' ? doc.file.sessionId : null}>
       <div data-testid={doc.kind === 'file' ? 'file-pane' : 'doc-pane'} data-doc-pane-kind={doc.kind} data-doc-pane-active={String(active)} className="group/doc-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg)]">
-        <div className={`flex h-[34px] shrink-0 items-stretch transition-colors duration-[var(--duration-fast)] ${active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'}`}>{header}</div>
+        <div data-window-top-row="" {...dragRegionProps()} className={`flex h-[34px] shrink-0 items-stretch transition-colors duration-[var(--duration-fast)] ${active ? 'bg-[var(--fill-secondary)]' : 'bg-transparent'}`}>{header}</div>
         <div data-testid={docViewTestId(doc)} className="relative flex min-h-0 flex-1 flex-col">
           <DocView doc={doc} />
         </div>
@@ -57,6 +59,8 @@ export function DocPaneTitle({ doc, active, drag, actions = null, onClose }: { d
         className={`flex min-w-0 flex-1 items-center gap-1.5 px-[8px] pl-[12px] text-[length:var(--text-subheadline)] ${active ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]'}`}
       >
         <PaneKindTabLabel kind={doc.kind} title={title} active={active} />
+        {/* The bar is the tab, and draggable as one: where the page draws the window's title bar, the space after the label moves the window. */}
+        <WindowDragSpace />
         {active && closeAll ? <CloseAllTabsButton onClick={closeAll} /> : null}
         <PaneTitleTabButton title={title} actions={actions} onClose={onClose} />
       </div>

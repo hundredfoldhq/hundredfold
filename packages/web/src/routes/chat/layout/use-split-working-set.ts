@@ -404,9 +404,9 @@ function useTabOpeners(
   /** A new chat (addressed to `employee`, if given) as a tab of the focused pane, or a pane of its own
    *  beside standalone tabs. False when the layout holds nothing to open it beside, or has yet to load,
    *  so the caller falls back to the route's own composer. */
-  const openNewChat = useCallback((employee: string | null) => {
-    if (!hydrated || !canOpenNewChatTab(shown)) return false
-    setLayout((current) => openNewChatTab(project(current), employee))
+  const openNewChat = useCallback((employee: string | null, fromEmpty = false) => {
+    if (!hydrated || (!fromEmpty && !canOpenNewChatTab(shown))) return false
+    setLayout((current) => openNewChatTab(project(current), employee, { fromEmpty }))
     return true
   }, [hydrated, project, shown])
   const openTodosTab = useTodosTabOpener(hydrated, project, setLayout)

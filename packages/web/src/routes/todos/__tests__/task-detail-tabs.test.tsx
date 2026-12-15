@@ -318,17 +318,18 @@ describe("Todo detail: a send that settles after its tab has gone", () => {
   })
 })
 
-describe("Todo detail: Activity is the history", () => {
-  it("shows field changes old → new and each run as one plain line with its handoff", async () => {
+describe("Todo detail: Activity", () => {
+  it("shows field changes old → new and each run as one card with its handoff", async () => {
     renderTask()
     await screen.findByTestId("task-props-rail")
     await openTab(/^Activity/)
     const activity = await screen.findByTestId("task-activity")
-    await waitFor(() => expect(within(activity).getByTestId("run-r1").textContent).toMatch(/Mason worked on this · Completed/))
+    await waitFor(() => expect(within(activity).getByTestId("run-r1").textContent).toMatch(/Mason worked on this.*Completed/))
     expect(within(activity).getByTestId("run-handoff-r1").textContent).toContain("Peak memory down")
     expect(within(activity).getByTestId("whisper-e2").textContent).toMatch(/changed status To do → In progress/)
     expect(activity.textContent).not.toMatch(/Run \d|Run started/)
-    // Comments have their own tab; no filter bar or second tab row under Activity.
+    // History leaves comments out, and the filter is not a second tab row.
+    fireEvent.click(within(activity).getByRole("button", { name: "History" }))
     expect(within(activity).queryByText("A comment body")).toBeNull()
     expect(within(activity).queryByRole("tablist")).toBeNull()
   })
@@ -339,7 +340,7 @@ describe("Todo detail: Activity is the history", () => {
     renderTask()
     await screen.findByTestId("task-props-rail")
     await openTab(/^Activity/)
-    await waitFor(() => expect(screen.getByTestId("run-r2").textContent).toMatch(/is working on this · Running/))
+    await waitFor(() => expect(screen.getByTestId("run-r2").textContent).toMatch(/is working on this.*Running/))
   })
 })
 

@@ -38,6 +38,9 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["DELETE", "/api/work-items/:id/relations"], ["POST", "/api/notes"], ["PUT", "/api/notes"],
   // Session control.
   ["GET", "/api/sessions/:id"], ["POST", "/api/sessions/:id/message"], ["POST", "/api/delegations"],
+  // Send later: schedule, list, edit, cancel and send now.
+  ["GET", "/api/sessions/:id/scheduled-messages"], ["POST", "/api/sessions/:id/scheduled-messages"],
+  ["PATCH", "/api/scheduled-messages/:id"], ["DELETE", "/api/scheduled-messages/:id"], ["POST", "/api/scheduled-messages/:id/send"],
   ["POST", "/api/work-items/:id/assign"],
   // The operator lane: close, cancel, reopen and archive.
   ["POST", "/api/work-items/:id/status"], ["POST", "/api/work-items/:id/archive"],

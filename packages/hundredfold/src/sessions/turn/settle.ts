@@ -253,7 +253,7 @@ function answeredReceipt(
     ...interruptionOf(result, quietPreempted),
     cost: result.cost,
     durationMs: result.durationMs,
-    accounting: { cost: result.cost, numTurns: result.numTurns, ...(model ? { model } : {}) },
+    accounting: { cost: result.cost, numTurns: result.numTurns, unpricedTurns: result.unpricedTurns, ...(model ? { model } : {}) },
     ...filed,
     ...confirmedCompaction(run, result, quietPreempted),
     fields: servedFields(run.input, buildTerminalFields(run, meteredContextTokens(run, result), verdict, { stillLost: !resumesAfter(run, filed), result }), !result.error && !quietPreempted),
