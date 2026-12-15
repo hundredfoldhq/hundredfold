@@ -124,7 +124,7 @@ describe("a cron job that runs a built-in action", () => {
   it("refuses an unknown action, and a second job for the same action", async () => {
     const unknown = await call("POST", "/api/cron", { ...WALK, action: "self-destruct" });
     expect(unknown.status).toBe(400);
-    expect(unknown.body).toEqual({ error: "action must be one of board-walk" });
+    expect(unknown.body).toEqual({ error: "action must be one of board-walk, calendar" });
 
     expect((await call("POST", "/api/cron", WALK)).status).toBe(201);
     const twin = await call("POST", "/api/cron", { ...WALK, id: "walk-2" });

@@ -22,15 +22,21 @@ export const DEFAULT_MONTHLY_USD = 10;
 export const DEFAULT_CONCURRENCY = 2;
 export const DEFAULT_DEADLINE_MIN = 15;
 
-/** What a user's config may name. With nothing listed: the instance's default engine and model, and no employee. */
-function allowList(config: HundredfoldConfig): { engines: string[]; models: string[]; employees: string[] } {
-  const allowed = config.calendar?.runs?.allowed;
+type Allowed = NonNullable<NonNullable<NonNullable<HundredfoldConfig["calendar"]>["runs"]>["allowed"]>;
+
+function defaultModels(config: HundredfoldConfig): string[] {
   const engines = config.engines as unknown as Record<string, { model?: string } | undefined>;
-  const defaultModel = engines[config.engines.default]?.model;
+  const model = engines[config.engines.default]?.model;
+  return model ? [model] : [];
+}
+
+/** What a user's config may name. With nothing listed: the instance's default engine and model, and no employee. */
+function allowList(config: HundredfoldConfig): Required<Allowed> {
+  const allowed: Allowed = config.calendar?.runs?.allowed ?? {};
   return {
-    engines: allowed?.engines ?? [config.engines.default],
-    models: allowed?.models ?? (defaultModel ? [defaultModel] : []),
-    employees: allowed?.employees ?? [],
+    engines: allowed.engines ?? [config.engines.default],
+    models: allowed.models ?? defaultModels(config),
+    employees: allowed.employees ?? [],
   };
 }
 
@@ -76,15 +82,15 @@ export interface JobOverrides {
   effortLevel?: string;
 }
 
+/** The job's model, else the config's, else the employee's own on the engine they are on. */
+function runnerModel(settings: RunSettings, job: JobOverrides, employee: Employee | undefined, engine: string): string | undefined {
+  return job.model || settings.model || (employee?.engine === engine ? employee.model : undefined);
+}
+
 export function resolveRunner(config: HundredfoldConfig, settings: RunSettings, job: JobOverrides = {}): Runner {
   const employee = settings.employee === null ? undefined : orgRegistry(config).get(settings.employee);
   const engine = job.engine || settings.engine || employee?.engine || config.engines.default;
-  return {
-    employee,
-    engine,
-    model: job.model || settings.model || (employee?.engine === engine ? employee.model : undefined),
-    effort: job.effortLevel || settings.effort || undefined,
-  };
+  return { employee, engine, model: runnerModel(settings, job, employee, engine), effort: job.effortLevel || settings.effort || undefined };
 }
 
 export interface ConfigCheck {

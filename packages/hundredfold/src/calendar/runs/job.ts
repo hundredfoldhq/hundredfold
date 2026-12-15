@@ -66,6 +66,39 @@ export interface EnsureOptions {
   now?: () => Date;
 }
 
+/** A new job beside what is there, never over another of its name. */
+function seeded(jobs: readonly CronJob[], enabled: boolean): CronJob[] {
+  if (jobs.some((job) => canonicalCronJobId(job.id) === CALENDAR_JOB_ID)) {
+    throw new Error(`a cron job with id "${CALENDAR_JOB_ID}" already exists and is not the calendar's; rename it to let the calendar have its job`);
+  }
+  return [...jobs, { ...calendarJob(), enabled }];
+}
+
+const switched = (jobs: CronJob[], job: CronJob, on: boolean): CronJob[] =>
+  on ? jobs.map((other) => (other === job ? { ...job, enabled: true } : other)) : jobs;
+
+interface JobChange {
+  /** The jobs as they should be: the same list when the file needs no write. */
+  next: CronJob[];
+  jobId: string;
+  switchOn: boolean;
+}
+
+/** What to do about the job, or null to leave it and its marker as they are: a job once deleted stays deleted. */
+function plannedChange(jobs: CronJob[], marker: Marker | undefined, turnedOn: boolean): JobChange | null {
+  const existing = findCalendarJob(jobs);
+  const switchOn = turnedOn && marker?.enabledAt === undefined;
+  if (marker && (!existing || !switchOn)) return null;
+  return existing
+    ? { next: switched(jobs, existing, switchOn), jobId: existing.id, switchOn }
+    : { next: seeded(jobs, switchOn), jobId: CALENDAR_JOB_ID, switchOn };
+}
+
+function markerAfter(before: Marker | undefined, { jobId, switchOn }: JobChange, at: string): Marker {
+  const enabledAt = before?.enabledAt ?? (switchOn ? at : undefined);
+  return { seededAt: before?.seededAt ?? at, jobId, ...(enabledAt === undefined ? {} : { enabledAt }) };
+}
+
 /**
  * Seed the job if it never was, and switch it on the first time a calendar is turned on. Returns the jobs as written
  * when something changed, for the scheduler to take up. Called only with the instance switch on.
@@ -75,22 +108,12 @@ export function ensureCalendarJob({ turnedOn, home = HUNDREDFOLD_HOME, now = () 
   const markerFile = path.join(home, MARKER_FILE);
   const jobs = readJobs(jobsFile);
   const marker = readMarker(markerFile);
-  const existing = findCalendarJob(jobs);
-  if (!existing && marker) return undefined;
-  if (!existing && jobs.some((job) => canonicalCronJobId(job.id) === CALENDAR_JOB_ID)) {
-    throw new Error(`a cron job with id "${CALENDAR_JOB_ID}" already exists and is not the calendar's; rename it to let the calendar have its job`);
-  }
-  const switchOn = turnedOn && marker?.enabledAt === undefined;
-  if (existing && marker && !switchOn) return undefined;
-  const job = existing ?? calendarJob();
-  const next = existing ? jobs.map((other) => (other === job && switchOn ? { ...job, enabled: true } : other)) : [...jobs, { ...job, enabled: switchOn }];
-  if (!existing || switchOn) writeAtomic(jobsFile, next);
-  const at = now().toISOString();
-  writeAtomic(markerFile, {
-    seededAt: marker?.seededAt ?? at, jobId: job.id,
-    ...(switchOn || marker?.enabledAt !== undefined ? { enabledAt: marker?.enabledAt ?? at } : {}),
-  } satisfies Marker);
-  return !existing || switchOn ? next : undefined;
+  const change = plannedChange(jobs, marker, turnedOn);
+  if (!change) return undefined;
+  const written = change.next !== jobs;
+  if (written) writeAtomic(jobsFile, change.next);
+  writeAtomic(markerFile, markerAfter(marker, change, now().toISOString()));
+  return written ? change.next : undefined;
 }
 
 /** The job's own engine, model and effort, which win over a user's config (plan §3). */

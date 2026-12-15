@@ -23,11 +23,9 @@ const CHANGE_SCHEMA = {
   required: ["op", "todoId", "why"],
 };
 
-function runTool(name: string, path: string, description: string, inputSchema: HundredfoldMcpTool["inputSchema"]): HundredfoldMcpTool {
+function runTool(path: string, tool: Omit<HundredfoldMcpTool, "handler">): HundredfoldMcpTool {
   return {
-    name,
-    description,
-    inputSchema,
+    ...tool,
     handler: async (args, ctx) => {
       assertBoundCaller(ctx);
       const { status, body } = await gatewayRequest(ctx, "POST", `${RUN_TOOL_PATH}/${path}`, args);
@@ -42,17 +40,15 @@ function runTool(name: string, path: string, description: string, inputSchema: H
 
 export function buildCalendarRunTools(): HundredfoldMcpTool[] {
   return [
-    runTool(
-      "calendar_run_context",
-      "context",
-      "The calendar this run plans: its Todos, blocks, busy time, the placer's re-plan proposal and the rules your changes are checked against.",
-      { type: "object", properties: {} },
-    ),
-    runTool(
-      "calendar_run_submit",
-      "submit",
-      "Once, last: your changes and a one-paragraph summary. The gateway checks each change and applies those that hold.",
-      {
+    runTool("context", {
+      name: "calendar_run_context",
+      description: "The calendar this run plans: its Todos, blocks, busy time, the placer's re-plan proposal and the rules your changes are checked against.",
+      inputSchema: { type: "object", properties: {} },
+    }),
+    runTool("submit", {
+      name: "calendar_run_submit",
+      description: "Once, last: your changes and a one-paragraph summary. The gateway checks each change and applies those that hold.",
+      inputSchema: {
         type: "object",
         properties: {
           changes: { type: "array", items: CHANGE_SCHEMA },
@@ -61,6 +57,6 @@ export function buildCalendarRunTools(): HundredfoldMcpTool[] {
         },
         required: ["changes", "summary"],
       },
-    ),
+    }),
   ];
 }

@@ -89,17 +89,30 @@ function triggerOf(set: CommittedSet): RunTrigger | null {
   return null;
 }
 
-function triggerOfChange(change: CalendarChange): RunTrigger | null {
-  if (change.entity === "busy") return (change.after ?? change.before)?.allDay ? "time_off" : "busy";
-  if (change.entity === "override") return "override";
-  if (change.entity === "schedule") return "edit";
-  if (change.entity !== "todo_schedule") return null;
-  // A scheduling edit counts on a Todo that is auto-scheduled, or has just stopped being.
+/** A scheduling edit counts on a Todo that is auto-scheduled, or has just stopped being. */
+function editTrigger(change: CalendarChange): RunTrigger | null {
   const touches = change.before?.autoSchedule === true || change.after?.autoSchedule === true;
   return touches || readScheduleFields(initDb(), change.entityId).autoSchedule ? "edit" : null;
 }
 
+function triggerOfChange(change: CalendarChange): RunTrigger | null {
+  switch (change.entity) {
+    case "busy": return (change.after ?? change.before)?.allDay ? "time_off" : "busy";
+    case "override": return "override";
+    case "schedule": return "edit";
+    case "todo_schedule": return editTrigger(change);
+    default: return null;
+  }
+}
+
 const PLAN_EVENTS: ReadonlySet<string> = new Set(["created", "status_change", "metadata_edited", "person_changed"]);
+
+/** The run a session's key names. */
+function runKeyedBy(sessionId: string): CalendarRun | undefined {
+  const session = getSession(sessionId);
+  const key = session?.sessionKey ?? session?.sourceRef ?? "";
+  return key.startsWith(RUN_SESSION_KEY_PREFIX) ? readRun(initDb(), key.slice(RUN_SESSION_KEY_PREFIX.length)) : undefined;
+}
 
 export class CalendarRuns {
   /** Calendars waiting out their quiet period, or their place in the hour. */
@@ -290,7 +303,8 @@ export class CalendarRuns {
     notify(`⚠️ Calendar: ${whose} has reached ${limit}. Further runs are skipped until it resets.`, undefined, "calendar");
   }
 
-  private async begin(owner: string, trigger: RunTrigger, runner: Runner, check: ConfigCheck, fingerprint: string): Promise<FireResult> {
+  /** The row that locks the calendar for this run, with its deadline running. */
+  private open(owner: string, trigger: RunTrigger, runner: Runner, fingerprint: string): string {
     const db = initDb();
     const minutes = this.options.config().calendar?.runs?.deadlineMin ?? DEFAULT_DEADLINE_MIN;
     const runId = insertRun(db, {
@@ -300,11 +314,16 @@ export class CalendarRuns {
     });
     this.versions.set(runId, new Map(listBlocks(db, owner).map((block) => [block.id, block.version])));
     this.expireAfter(runId, minutes * 60_000);
+    return runId;
+  }
+
+  private async begin(owner: string, trigger: RunTrigger, runner: Runner, check: ConfigCheck, fingerprint: string): Promise<FireResult> {
+    const runId = this.open(owner, trigger, runner, fingerprint);
     try {
       const outcome = await this.options.spawn(spawnInput({ runId, owner, trigger, rules: check.rules }, runner));
       if (!outcome.ok) return this.refused(runId, outcome.error);
       const { session, dispatched } = outcome;
-      updateRun(db, runId, { sessionId: session.id, engine: session.engine, model: session.model ?? runner.model ?? null });
+      updateRun(initDb(), runId, { sessionId: session.id, engine: session.engine, model: session.model ?? runner.model ?? null });
       if (!dispatched) this.close(runId, { status: "failed", failReason: "session_error" });
     } catch (error) {
       return this.refused(runId, message(error));
@@ -368,9 +387,7 @@ export class CalendarRuns {
 
   /** The open run of the calling session, else a `409 run_closed`. */
   private openRun(sessionId: string): CalendarRun {
-    const session = getSession(sessionId);
-    const key = session?.sessionKey ?? session?.sourceRef ?? "";
-    const run = key.startsWith(RUN_SESSION_KEY_PREFIX) ? readRun(initDb(), key.slice(RUN_SESSION_KEY_PREFIX.length)) : undefined;
+    const run = runKeyedBy(sessionId);
     if (run?.status !== "running" || run.sessionId !== sessionId || !this.versions.has(run.id)) {
       throw new CalendarError(409, "run_closed", CLOSED);
     }
