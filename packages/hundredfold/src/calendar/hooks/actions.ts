@@ -7,7 +7,7 @@ import { spawnSession } from "../../gateway/spawn-session.js";
 import type { BoardHookConfig, BoardHookSpawn } from "../../shared/board-hooks-config.js";
 import { initDb } from "../../shared/db.js";
 import { redactText } from "../../shared/redact.js";
-import { privateNoticePrefix } from "../privacy/notice.js";
+import { carrying } from "../privacy/notice.js";
 import type { CalendarHookPayload } from "./payload.js";
 
 /** The actions of a calendar hook: the Todo hooks' own, handed a calendar's payload. */
@@ -27,8 +27,8 @@ export function calendarSpawnPrompt(template: string | undefined, payload: Calen
 
 async function spawn(context: ApiContext, action: BoardHookSpawn, payload: CalendarHookPayload, named: readonly string[]): Promise<ActionOutcome> {
   const outcome = await spawnSession(context, {
-    // FR-077: a session given a private Todo is told so; only an employee on its board is ever given one.
-    prompt: privateNoticePrefix(initDb(), { todos: [...named] }) + calendarSpawnPrompt(action.prompt, payload),
+    // Only an employee on its board is ever given a private Todo.
+    ...carrying(initDb(), named, calendarSpawnPrompt(action.prompt, payload)),
     employee: action.employee,
     ...(action.engine ? { engine: action.engine } : {}),
     ...(action.model ? { model: action.model } : {}),
