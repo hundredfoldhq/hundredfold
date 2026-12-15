@@ -8,6 +8,10 @@ import { call, config, context, startRouteHarness, stopRouteHarness } from "../.
  * Only `Date` is faked, so the repair service's own debounce runs on real timers.
  */
 
+// Compiling the gateway's module graph is nearly all a suite's setup takes: ten seconds and more on a busy machine, a
+// fifth of a second for the rest. It is loaded here, as a test file is imported, and not in a hook with a time limit.
+await import("../../gateway/api.js");
+
 export const MONDAY = "2027-01-04";
 export const at = (day: string, time: string): string => `${day}T${time}:00.000Z`;
 export const calendar = { enabled: true, timeZone: "Europe/London" };
