@@ -57,11 +57,12 @@ describe("the file", () => {
   it.each([
     ["---\nhorizonDays: 7\n", "not closed"],
     [front("horizonDays: [7"), "not valid YAML"],
-    [front("- 1"), "must be a mapping"],
+    [front("- 1"), "the settings must be lines of a name, a colon and a value"],
     [front("colour: red"), "unknown setting: colour"],
     [front("horizonDays: 900"), "horizonDays must be a whole number from 1 to 60"],
-    [front("runs: { hourly: sometimes }"), "runs must be a mapping"],
-    [front("warnMarginDays: { soft: 1, firm: 2 }"), "warnMarginDays must be a mapping"],
+    [front("runs: { hourly: sometimes }"), "runs.hourly must be true or false"],
+    [front("runs: hourly"), "runs must be a list of its own settings, indented under it: hourly"],
+    [front("warnMarginDays: { soft: 1, firm: 2 }"), "unknown setting: warnMarginDays.firm"],
   ])("reports %j", (text, problem) => {
     expect(parseRunConfig(text).problems.join(" ")).toContain(problem);
   });
@@ -178,6 +179,9 @@ describe("what a read says beside the text", () => {
   it("counts those lines from the top of the file, blank ones too", async () => {
     write(`\n\n${front("horizonDays: 900")}`);
     expect((await read()).issues).toMatchObject([{ key: "horizonDays", line: 4 }]);
+    // One setting inside another is found on its own line.
+    write(front("horizonDays: 7\nruns:\n  hourly: sometimes"));
+    expect((await read()).issues).toEqual([{ message: "runs.hourly must be true or false", key: "runs.hourly", line: 4 }]);
     write(`\n\n${front("horizonDays: 7\nrules: }")}`);
     expect((await read()).issues).toMatchObject([{ key: null, line: 5 }]);
     write("\n\n---\nhorizonDays: 7\n");

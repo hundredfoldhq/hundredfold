@@ -165,6 +165,6 @@ describe("daylight-saving changes", () => {
   })
 
   it("formats durations in hours and minutes", () => {
-    expect([formatDuration(45), formatDuration(240), formatDuration(150)]).toEqual(["45 min", "4 h", "2 h 30 min"])
+    expect([formatDuration(45), formatDuration(240), formatDuration(150)]).toEqual(["45m", "4h", "2h 30m"])
   })
 })

@@ -90,8 +90,14 @@ export function locateIssues(text: string, issues: readonly ConfigIssue[]): Conf
   const lineCounter = new YAML.LineCounter();
   const { contents } = YAML.parseDocument(parts.yaml, { lineCounter });
   const lines = new Map<string, number>();
-  for (const pair of YAML.isMap(contents) ? contents.items : []) {
-    if (YAML.isScalar(pair.key) && pair.key.range) lines.set(String(pair.key.value), lineCounter.linePos(pair.key.range[0]).line + lineAfter(parts.open) - 1);
-  }
+  // Two deep is as far as a setting goes: `runs`, and `runs.hourly` inside it.
+  const note = (node: unknown, within: string): void => {
+    for (const { key, value } of YAML.isMap(node) ? node.items : []) {
+      if (!YAML.isScalar(key) || !key.range) continue;
+      lines.set(`${within}${String(key.value)}`, lineCounter.linePos(key.range[0]).line + lineAfter(parts.open) - 1);
+      if (!within) note(value, `${String(key.value)}.`);
+    }
+  };
+  note(contents, "");
   return issues.map((issue) => ({ ...issue, line: issue.line ?? (issue.key === null ? null : lines.get(issue.key) ?? null) }));
 }

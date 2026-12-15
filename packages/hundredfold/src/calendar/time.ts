@@ -354,9 +354,10 @@ export function formatDay(date: string): string {
 
 export const formatClock = (minute: number): string => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
 
+/** `45m`, `2h`, `2h 30m`: as the calendar's screens write a length, since these words are shown on them. */
 export function formatDuration(min: number): string {
   const hours = Math.floor(min / 60);
   const rest = min % 60;
-  if (hours === 0) return `${rest} min`;
-  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+  if (hours === 0) return `${rest}m`;
+  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 }

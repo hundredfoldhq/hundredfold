@@ -49,7 +49,8 @@ export const DEFAULT_RUN_SETTINGS: RunSettings = {
 };
 
 type Obj = Record<string, unknown>;
-type Rule = readonly [ok: (value: unknown) => boolean, wanted: string];
+/** `parts` are the settings inside one that holds others. */
+type Rule = readonly [ok: (value: unknown) => boolean, wanted: string, parts?: Readonly<Record<string, Rule>>];
 
 const isObject = (value: unknown): value is Obj => typeof value === "object" && value !== null && !Array.isArray(value);
 const whole = (min: number, max: number): Rule =>
@@ -57,10 +58,11 @@ const whole = (min: number, max: number): Rule =>
 const orNull = ([ok, wanted]: Rule): Rule => [(value) => value === null || ok(value), `${wanted}, or null`];
 const bool: Rule = [(value) => typeof value === "boolean", "true or false"];
 const name: Rule = orNull([(value) => typeof value === "string" && value.trim() !== "" && value.length <= 200, "a name"]);
-/** A mapping of exactly these keys, each passing its rule. */
+/** A setting that holds exactly these others, each passing its rule. */
 const shape = (keys: Record<string, Rule>): Rule => [
   (value) => isObject(value) && Object.keys(value).every((key) => Object.hasOwn(keys, key) && keys[key]![0](value[key])),
-  `a mapping of ${Object.entries(keys).map(([key, [, wanted]]) => `${key} (${wanted})`).join(", ")}`,
+  `a list of its own settings, indented under it: ${Object.keys(keys).join(", ")}`,
+  keys,
 ];
 
 const RULES: Readonly<Record<keyof RunSettings, Rule>> = {
@@ -104,7 +106,7 @@ const COMMENT = /<!--[\s\S]*?-->/g;
 /** Something wrong with the file: what, and where when that is known. */
 export interface ConfigIssue {
   message: string;
-  /** The setting it is about; null when it is about the block as a whole. */
+  /** The setting it is about, `runs.hourly` for one inside another; null when it is about the block as a whole. */
   key: string | null;
   /** The line of the file, from 1. */
   line: number | null;
@@ -141,17 +143,23 @@ function yamlError(error: unknown, first: number): InspectedConfig {
   return unreadable(`the settings are not valid YAML: ${message}`, (mark?.line ?? 0) + first);
 }
 
+/** What is wrong with one setting: of one that holds others, each of those that is wrong, by its own name. */
+function issuesOf(rules: Readonly<Record<string, Rule>>, key: string, value: unknown, within = ""): ConfigIssue[] {
+  const name = `${within}${key}`;
+  if (!Object.hasOwn(rules, key)) return [{ message: `unknown setting: ${name}`, key: name, line: null }];
+  const [ok, wanted, parts] = rules[key]!;
+  if (ok(value)) return [];
+  if (parts && isObject(value)) return Object.entries(value).flatMap(([inner, innerValue]) => issuesOf(parts, inner, innerValue, `${name}.`));
+  return [{ message: `${name} must be ${wanted}`, key: name, line: null }];
+}
+
 function inspectMapping(mapping: Obj, body: string): InspectedConfig {
   const set: Obj = {};
   const issues: ConfigIssue[] = [];
   for (const [key, value] of Object.entries(mapping)) {
-    if (!Object.hasOwn(RULES, key)) {
-      issues.push({ message: `unknown setting: ${key}`, key, line: null });
-      continue;
-    }
-    const [ok, wanted] = RULES[key as keyof RunSettings];
-    if (ok(value)) set[key] = value;
-    else issues.push({ message: `${key} must be ${wanted}`, key, line: null });
+    const wrong = issuesOf(RULES, key, value);
+    if (wrong.length === 0) set[key] = value;
+    issues.push(...wrong);
   }
   return { mapping, set: set as Partial<RunSettings>, body, issues };
 }
@@ -171,7 +179,7 @@ export function inspectConfig(text: string): InspectedConfig {
   } catch (error) {
     return yamlError(error, first);
   }
-  return isObject(parsed) ? inspectMapping(parsed, parts.body) : unreadable("the settings must be a mapping of keys to values", first);
+  return isObject(parsed) ? inspectMapping(parsed, parts.body) : unreadable("the settings must be lines of a name, a colon and a value", first);
 }
 
 export const rulesOf = (body: string): string => body.replace(COMMENT, "").trim();
