@@ -213,7 +213,8 @@ function memberWaitingOn(waitingOn: readonly string[] | undefined, viewer: Viewe
 /** One compact board row for a member. */
 function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): Record<string, unknown> {
   // `sessionRef` is a session field: removed, not nulled.
-  const { sessionRef: _sessionRef, waitingOn, ...row } = compactWorkItem(item, extras);
+  // `scheduledDispatch` names who armed it (an operator's or a session's identity), which a member never reads: removed too.
+  const { sessionRef: _sessionRef, scheduledDispatch: _scheduledDispatch, waitingOn, ...row } = compactWorkItem(item, extras);
   return {
     ...row,
     ...memberWaitingOn(waitingOn as string[] | undefined, viewer),
@@ -280,6 +281,7 @@ const INTERNAL_EVENT_KINDS: ReadonlySet<string> = new Set([
   "session_linked", "session_detached", "session_reattached", "delegation_landed", "approval_requested", "approval_decided", "verify_result", "claim_rejected", "claim_expired",
   "respawn_guard_held", "availability_resumed", "kept_changed", "recovery_classified", "recovery_attempted",
   "recovery_exhausted", "anomaly_observed", "quiet_nudged", "quiet_escalated",
+  "dispatch_scheduled", "dispatch_schedule_cancelled", "dispatch_schedule_fired", "dispatch_schedule_skipped", "dispatch_schedule_failed",
 ]);
 
 /** Detail keys that name a session, a run or the surface a write came from. */

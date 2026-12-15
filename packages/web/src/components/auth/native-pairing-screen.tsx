@@ -17,6 +17,7 @@ import {
 import { BrandMark } from "@/components/brand-mark-image"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { nativeErrorMessage } from "@/lib/native-error"
+import { useCredentialStorageNotice } from "@/lib/native-credential-storage"
 import { detectRuntime } from "@/platform/runtime"
 
 const INPUT_SHELL =
@@ -87,6 +88,17 @@ function ErrorNote({ message }: { message?: string }) {
   )
 }
 
+/** Where this pairing will be kept, when that is something the person should know. */
+function CredentialStorageNote() {
+  const notice = useCredentialStorageNotice()
+  if (!notice) return null
+  return (
+    <p role="note" data-testid="credential-storage-notice" className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+      {notice}
+    </p>
+  )
+}
+
 export function NativePairingDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [origin, setOrigin] = useState(initialOrigin)
   const [code, setCode] = useState("")
@@ -119,6 +131,7 @@ export function NativePairingDialog({ open, onOpenChange }: { open: boolean; onO
             </DialogHeader>
             <div className="mt-[var(--space-5)] flex flex-col gap-[var(--space-3)]">
               <PairingFields origin={origin} code={code} onOrigin={setOrigin} onCode={setCode} />
+              <CredentialStorageNote />
               <ErrorNote message={error} />
             </div>
           </div>
@@ -218,6 +231,7 @@ function PairForm({ titled, busy, error, onSubmit, ...fields }: FieldsProps & {
     <form onSubmit={onSubmit} className={`flex flex-col gap-[var(--space-3)] ${PANEL}`}>
       {titled && <div className={LABEL}>Pair another gateway</div>}
       <PairingFields {...fields} />
+      <CredentialStorageNote />
       <ErrorNote message={error} />
       <button type="submit" disabled={Boolean(busy) || !fields.origin.trim() || !fields.code.trim()} className={`mt-[var(--space-1)] ${ACCENT_BUTTON}`}>
         {pairing && <LoaderCircle size={16} className="animate-spin" aria-hidden />}
@@ -250,6 +264,12 @@ function useGatewayScreen() {
   // is what answers that: failedProfileId names the latest failure of any kind.
   const unreachable = activeReachable ? undefined : active
   return { manager, profiles, activeId, active, unreachable, checking: status === "checking", gatewayError: error, notice }
+}
+
+/** Shown from the moment a switch commits until the page starts again on the gateway switched to. */
+export function NativeSwitchingScreen() {
+  const { active } = useGatewayScreen()
+  return <ConnectingScreen name={active?.name ?? "the gateway"} />
 }
 
 /** Busy key plus error, shared by every action this screen can start. */

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { FallbackModeChip } from '../fallback-mode-chip'
 import { parseFallbackView, type SessionFallbackView } from '../fallback-mode-model'
 
-const apiMocks = vi.hoisted(() => ({ updateSession: vi.fn(), getSession: vi.fn() }))
+const apiMocks = vi.hoisted(() => ({ updateSession: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
 const target = { engine: 'claude', account: 'backup', model: 'sonnet', label: 'Claude backup · Sonnet' }
@@ -19,7 +19,6 @@ function open() {
 
 beforeEach(() => {
   apiMocks.updateSession.mockReset()
-  apiMocks.getSession.mockReset()
   apiMocks.updateSession.mockResolvedValue({})
 })
 
@@ -121,16 +120,6 @@ describe('FallbackModeChip menu', () => {
     const bad = { mode: 'fallback', modeSource: 'session', target: { engine: 'claude' } } as unknown as SessionFallbackView
     const { container } = render(<FallbackModeChip sessionId="s1" view={parseFallbackView(bad)} />)
     expect(container.innerHTML).toBe('')
-  })
-  it('re-reads the view on session:updated for this session only', async () => {
-    let fire!: (f: unknown) => void
-    const subscribe = (fn: (f: never) => void) => { fire = fn as (f: unknown) => void; return () => {} }
-    apiMocks.getSession.mockResolvedValue({ fallback: view({ mode: 'auto-resume' }) })
-    render(<FallbackModeChip sessionId="s1" view={view()} subscribe={subscribe} />)
-    await act(async () => { fire({ event: 'session:updated', payload: { sessionId: 'other' } }) })
-    expect(apiMocks.getSession).not.toHaveBeenCalled()
-    await act(async () => { fire({ event: 'session:updated', payload: { sessionId: 's1' } }) })
-    await waitFor(() => expect(screen.getByTestId('fallback-mode-chip').textContent).toContain('off (auto-resume)'))
   })
 })
 

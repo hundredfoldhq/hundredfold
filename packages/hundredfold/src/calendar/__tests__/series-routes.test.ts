@@ -240,6 +240,10 @@ describe("who a series hands its Todos to", () => {
     const patch = (template: Record<string, unknown>) => call("PATCH", `/api/calendar/series/${made.id}`, { owner: "@operator", template }, marked.headers);
     const refused = await patch({ title: "zebrafish ledger" });
     expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
+    // Nor by writing the id another way: the route reads an encoded one as the same series.
+    const encoded = `%${made.id.charCodeAt(0).toString(16)}${made.id.slice(1)}`;
+    const sly = await call("PATCH", `/api/calendar/series/${encoded}`, { owner: "@operator", board: made.board, template: { title: "zebrafish ledger" } }, marked.headers);
+    expect([sly.status, sly.body.code]).toEqual([403, "private_mark"]);
     expect((await patch({ title: "zebrafish ledger", assignee: "insider" })).status).toBe(200);
     expect((await patch({ title: "zebrafish ledger 2" })).status).toBe(200);
   });

@@ -1,13 +1,16 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
+import { writesReopenAt } from "../calendar/privacy/marks.js";
 import { getSession } from "../sessions/registry.js";
+import { getScheduledMessage } from "../sessions/scheduled-messages.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem } from "../work-items/store.js";
 import type { ScopedRouteKind } from "./department-scope/rules.js";
+import { matchRoute } from "./route-helpers.js";
 
 /**
  * What each write is to a session carrying private content (FR-078): a rule answers what the session may not do, or
@@ -43,6 +46,15 @@ const boardOf = (todoId: unknown): string | null | undefined => {
 
 const OTHER_BOARD = "write to a board whose readers are not all members of the private board";
 const NON_MEMBER = "hand work or messages to someone who is not a member of the private board";
+
+/**
+ * The one id a path gives on one of these routes, read as the routes read it, so that an encoded one is not a way round a
+ * rule. Undefined on any other path; `{ id: undefined }` on a route that has none.
+ */
+function idOn(pathname: string, ...routes: string[]): { id: string | undefined } | undefined {
+  const params = routes.map((route) => matchRoute(route, pathname)).find((match) => match !== null);
+  return params && { id: Object.values(params)[0] };
+}
 
 const pass: WriteRule = () => undefined;
 const refuse = (what: string): WriteRule => () => what;
@@ -110,12 +122,32 @@ const spawn: WriteRule = async (write) => {
 };
 
 /** Itself, a reply (to its parent, or to whoever sent what it is answering), or a session of a member. */
-const message: WriteRule = ({ marked, id }) => {
+function messageTo(marked: MarkedSession, id: string | undefined): string | undefined {
   const target = id ? getSession(id) : undefined;
   if (!target || target.id === marked.sessionId) return undefined;
   const self = getSession(marked.sessionId);
   if (self && (target.id === self.parentSessionId || target.id === noticeTargetSessionId(self))) return undefined;
   return marked.isMember({ kind: "session", sessionId: target.id, employee: target.employee ?? null }) ? undefined : NON_MEMBER;
+}
+
+/**
+ * The same for words that wait to be sent. A connector anchor's marks lapse (C34), so its words could go out after they
+ * had, with nothing left to mark who receives them: while they hold, it schedules nothing.
+ */
+const messageLater = ({ db, marked }: MarkedWrite, id: string | undefined): string | undefined =>
+  messageTo(marked, id) ?? (writesReopenAt(db, marked.sessionId) ? "schedule a message" : undefined);
+
+const message: WriteRule = (write) => {
+  const later = idOn(write.pathname, "/api/sessions/:id/scheduled-messages");
+  return later ? messageLater(write, later.id) : messageTo(write.marked, write.id);
+};
+
+/** A message already scheduled: to change or send it is to write to the session it is for. Cancelling it says nothing. */
+const scheduledMessage: WriteRule = (write) => {
+  if (write.method === "DELETE") return undefined;
+  const scheduled = idOn(write.pathname, "/api/scheduled-messages/:id", "/api/scheduled-messages/:id/send");
+  const target = getScheduledMessage(scheduled?.id ?? "")?.targetSessionId;
+  return write.method === "PATCH" ? messageLater(write, target) : messageTo(write.marked, target);
 };
 
 const EVENT_TODO = /^\/api\/calendar\/events\/[^/]+\/[^/]+\/todo$/;
@@ -126,8 +158,6 @@ function eventTodo(write: MarkedWrite, board: string | undefined): string | unde
   return board === undefined || write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
 }
 
-const SERIES_PATH = /^\/api\/calendar\/series(?:\/([^/]+))?$/;
-const SKIP_PATH = /^\/api\/calendar\/occurrences\/([^/]+)\/skip$/;
 const SERIES_SQL = "SELECT board, template FROM calendar_series WHERE id = ?";
 const SERIES_WORDS = "put a repeating Todo's words on a board whose readers are not all members of the private board; make it on that board, or send the change without them";
 
@@ -173,8 +203,8 @@ function skipWrite(write: MarkedWrite, body: Record<string, unknown>, todoId: st
 function blockWrite(write: MarkedWrite, body: Record<string, unknown>): string | undefined {
   const written = [body.title, body.reason, body.name, write.query.get("reason")].some((value) => text(value));
   if (!written) return undefined;
-  const block = write.pathname.match(/^\/api\/calendar\/blocks(?:\/([^/]+))?$/);
-  const todoId = block?.[1] ? write.db.prepare(BLOCK_TODO_SQL).pluck().get(block[1]) : block && text(body.todoId);
+  const block = idOn(write.pathname, "/api/calendar/blocks", "/api/calendar/blocks/:id");
+  const todoId = block?.id ? write.db.prepare(BLOCK_TODO_SQL).pluck().get(block.id) : block && text(body.todoId);
   return write.marked.mayWrite(boardOf(todoId))
     ? undefined
     : "put a title, reason or name on a calendar, which people off the private board read; send the change without it";
@@ -184,10 +214,10 @@ function blockWrite(write: MarkedWrite, body: Record<string, unknown>): string |
 const calendar: WriteRule = async (write) => {
   if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
   const body = await write.body();
-  const series = write.pathname.match(SERIES_PATH);
-  if (series) return seriesWrite(write, body, series[1]);
-  const skipped = write.pathname.match(SKIP_PATH);
-  if (skipped) return skipWrite(write, body, skipped[1]);
+  const series = idOn(write.pathname, "/api/calendar/series", "/api/calendar/series/:id");
+  if (series) return seriesWrite(write, body, series.id);
+  const skipped = idOn(write.pathname, "/api/calendar/occurrences/:todoId/skip");
+  if (skipped) return skipWrite(write, body, skipped.id);
   if (write.method === "POST" && EVENT_TODO.test(write.pathname)) return eventTodo(write, text(body.board));
   return blockWrite(write, body);
 };
@@ -205,6 +235,7 @@ export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {
   "spawn": spawn,
   "session-message": message,
   "own-session": message,
+  "own-scheduled-message": scheduledMessage,
   // Stop, compact, detach and reattach carry no content.
   "session": pass,
   "knowledge": refuse("write to shared notes"),

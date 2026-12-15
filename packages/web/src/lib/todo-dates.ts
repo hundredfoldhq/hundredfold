@@ -101,3 +101,17 @@ export function isOverdue(at: string, dateOnly: boolean, zone: string, now: numb
   const value = todoDateValue(at, true, zone)
   return value !== undefined && value.day < wallClockIn(now, zone).day
 }
+
+/** Whether a start date is still to come: a whole day, until it begins in the user's zone; a time, until it passes. */
+export function startsLater(at: string, dateOnly: boolean, zone: string, now: number): boolean {
+  if (!dateOnly) return Date.parse(at) > now
+  const value = todoDateValue(at, true, zone)
+  return value !== undefined && value.day > wallClockIn(now, zone).day
+}
+
+/** The last instant a Todo's deadline allows: a time's own, or the end of a whole day in the user's zone. */
+export function deadlineLimit(item: DatedTodo, zone: string): string | null {
+  if (!item.dueAt || !item.dueDateOnly) return item.dueAt ?? null
+  const next = new Date(Date.parse(item.dueAt.slice(0, 10)) + 86_400_000).toISOString().slice(0, 10)
+  return new Date(Date.parse(instantOf({ day: next, time: "00:00" }, zone)) - 60_000).toISOString()
+}

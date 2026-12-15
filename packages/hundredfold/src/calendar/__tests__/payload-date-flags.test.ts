@@ -39,12 +39,14 @@ const create = async (body: Record<string, unknown>) => {
 const flagsOf = (row: { dueDateOnly?: boolean; startDateOnly?: boolean }) => [row.dueDateOnly, row.startDateOnly];
 const listed = async () => (await call("GET", "/api/work-items?limit=200")).body.workItems as Array<Record<string, any>>;
 
-/** How many times `run` reads the flag table. */
-async function flagQueries(run: () => Promise<unknown>): Promise<number> {
+/** How many times `run` reads the flag table: for the rows' own flags, and for when the dispatches armed on them fire. */
+async function flagQueries(run: () => Promise<unknown>): Promise<{ rows: number; armed: number }> {
   const prepare = vi.spyOn(db, "prepare");
   try {
     await run();
-    return prepare.mock.calls.filter(([sql]) => String(sql).includes("todo_time_precision")).length;
+    const reads = prepare.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.includes("todo_time_precision"));
+    const armed = reads.filter((sql) => sql.includes("work_item_dispatch_schedules")).length;
+    return { rows: reads.length - armed, armed };
   } finally {
     prepare.mockRestore();
   }
@@ -111,8 +113,8 @@ describe.each([["off", false], ["on", true]])("date-only flags with the calendar
 
   it("cost a list, an ids read or a set of trees one query, however many Todos", async () => {
     expect((await listed()).length).toBeGreaterThan(2);
-    expect(await flagQueries(listed)).toBe(1);
-    expect(await flagQueries(() => call("GET", `/api/work-items?ids=${whole.id},${timed.id},${child.id}`))).toBe(1);
-    expect(await flagQueries(() => call("GET", `/api/work-items/trees?ids=${whole.id},${timed.id}`))).toBe(1);
+    expect(await flagQueries(listed)).toEqual({ rows: 1, armed: 1 });
+    expect(await flagQueries(() => call("GET", `/api/work-items?ids=${whole.id},${timed.id},${child.id}`))).toEqual({ rows: 1, armed: 0 });
+    expect(await flagQueries(() => call("GET", `/api/work-items/trees?ids=${whole.id},${timed.id}`))).toEqual({ rows: 1, armed: 0 });
   });
 });

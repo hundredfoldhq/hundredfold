@@ -19,10 +19,14 @@ import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
 import type { NativeGatewayProfiles, NativeGatewayProfilesSnapshot } from './lib/native-gateway-profiles'
 import { nativeBridge } from './platform/native-bridge'
 import './routes/app.css'
+import './components/shell/window-chrome/window-chrome.css'
+import { startWindowChrome } from './components/shell/window-chrome/window-chrome-state'
+import { WindowControls, WindowDragStrip } from './components/shell/window-chrome/window-controls'
 
 let profiles: NativeGatewayProfiles | undefined
 let initialNativeOrigin: string | undefined
 let PairingScreen: ComponentType<Record<string, never>> | undefined
+let SwitchingScreen: ComponentType<Record<string, never>> | undefined
 
 const ChatPage = lazyRoute(() => import('./routes/chat/page'), 'chat')
 const InvitePage = lazyRoute(() => import('./routes/auth/invite-page'), 'invite')
@@ -145,18 +149,35 @@ function nativeGatewayBlocked(snapshot: NativeGatewayProfilesSnapshot | undefine
   return snapshot ? !snapshot.activeReachable : false
 }
 
+/** The native window's own screen to show in place of the app, if any. */
+function nativeGateScreen(snapshot: NativeGatewayProfilesSnapshot | undefined): ComponentType<Record<string, never>> | undefined {
+  if (!nativeBridge()) return undefined
+  // A switch away from this page's gateway is finished by starting the page again; until then nothing of
+  // the app is shown, so nothing of the old gateway runs against the new one.
+  if (profiles?.leavingPage()) return SwitchingScreen
+  const nativeOrigin = snapshot?.profiles.find((profile) => profile.id === snapshot.activeId)?.origin ?? initialNativeOrigin
+  return nativeGatewayBlocked(snapshot, nativeOrigin) ? PairingScreen : undefined
+}
+
 function App() {
   const snapshot = useSyncExternalStore(
     profiles?.subscribe ?? (() => () => {}),
     () => profiles?.snapshot(),
     () => undefined,
   )
-  const nativeOrigin = snapshot?.profiles.find((profile) => profile.id === snapshot.activeId)?.origin ?? initialNativeOrigin
-  if (nativeBridge() && PairingScreen && nativeGatewayBlocked(snapshot, nativeOrigin)) return <PairingScreen />
+  const Gate = nativeGateScreen(snapshot)
+  // Where the desktop shell has no OS title bar the window controls are the page's, on every screen. The
+  // pairing and switching screens have no top row to move the window by, so they get a strip; so does a narrow
+  // workspace, whose phone layout leaves the top row to the controls. A wide workspace's rows are the strips.
+  if (Gate) return <><WindowDragStrip /><Gate /><WindowControls /></>
   return (
-    <AppErrorBoundary>
-      <RouterProvider router={router} />
-    </AppErrorBoundary>
+    <>
+      <AppErrorBoundary>
+        <RouterProvider router={router} />
+      </AppErrorBoundary>
+      <WindowDragStrip narrowOnly />
+      <WindowControls />
+    </>
   )
 }
 
@@ -180,6 +201,8 @@ const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('Root element #root not found')
 
 async function mount(): Promise<void> {
+  // Before the first render: the insets the stylesheet reads from <html> must be there for the first paint.
+  startWindowChrome()
   if (nativeBridge()) {
     const [bootstrap, pairing] = await Promise.all([
       import('./lib/native-gateway-bootstrap'),
@@ -191,6 +214,7 @@ async function mount(): Promise<void> {
     initialNativeOrigin = bootstrap.installSavedNativeGateway()
     profiles = bootstrap.nativeGatewayProfiles()
     PairingScreen = pairing.NativePairingScreen
+    SwitchingScreen = pairing.NativeSwitchingScreen
     // Synchronous up to its first await, so the first paint is already the
     // connecting state rather than a router mounted on an origin nobody proved.
     void profiles?.verifyActive()

@@ -77,6 +77,12 @@ photographs the closed and open states and the settings page's native selects.
 four departments, one scoped, managers with reports). `capture-ui.sh` writes it only when one of those
 screens is named, or no screen is, so the other screens' fixtures and baselines do not move.
 
+## The inspector's fallback chain
+
+`chat-fallback-chain`, `-serving`, `-override`, `-none` and `-auto-resume` (`screens-fallback.mjs`) show the chat
+inspector's Model section in each state of a session's fallback chain. The chain is written into the gateway's answers
+in the browser, so they need no engine installed.
+
 ## Settings-family screens
 
 `settings`, `settings-engines`, `settings-connectors`, `settings-plugins`, `skills`, `skill-detail`, `cron`,

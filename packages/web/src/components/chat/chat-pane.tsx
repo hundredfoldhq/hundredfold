@@ -24,12 +24,14 @@ import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
 import { VoiceControl } from '@/components/chat/voice-control'
 import { QueuedBar } from '@/components/chat/queued-bar'
+import { useReloadOnDelivery, useScheduledMessages } from '@/components/chat/use-scheduled-messages'
 import { CHAT_COMPOSER_MEASURE } from '@/components/chat/chat-composer-presentation'
 import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
 import { useSubagentView } from '@/components/chat/use-subagent-view'
 import { TerminalWaitStatus } from '@/components/chat/terminal-wait-status'
 import { FallbackModeChip } from './fallback-mode-chip'
+import { SessionFallback } from './inspector/session-fallback'
 import { parseFallbackView, servedByInfoLine } from './fallback-mode-model'
 import { newChatFallbackParams, useNewChatFallback } from './use-new-chat-fallback'
 import { ModelSelectorRow, type SelectorValue } from '@/components/chat/model-selector-row'
@@ -47,9 +49,11 @@ import { ChatCopyToast } from '@/components/chat/chat-copy-toast'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useOnboardingSeed } from '@/components/chat/use-onboarding-seed'
 
+// The strip carries the calendar for editing a time: it loads when something is scheduled.
+const ScheduledBar = lazy(() => import('@/components/chat/scheduled-bar').then(m => ({ default: m.ScheduledBar })))
 const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ default: m.CliTerminal })))
 import type { CliTerminalHandle } from '@/components/cli-terminal'
-import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
+import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, UNKNOWN_SESSION_PROFILE, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '@/components/chat/new-session-selector'
 import { ParentDetachedNotice, TodoDetachedNotice, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { Slot } from '@/contrib/slot'
@@ -116,6 +120,8 @@ interface ChatPaneProps {
   /** Warm list/meta fallback while the pane's authoritative session detail loads. */
   paneTitle?: string
   paneEmployee?: string
+  /** False when closing this pane would do nothing (a lone composer with nothing behind it): its title bar offers no close. */
+  closeOffered?: boolean
   onClose?: () => void; sessionActions?: PaneSessionActions; paneBackTo?: { label: string; onClick: () => void }; copyNotice?: boolean
 }
 export type { FreshChatSourceSession }
@@ -144,7 +150,7 @@ export function ChatPane({
   multiPane = false,
   terminal = false,
   paneTitle, paneEmployee,
-  onClose, sessionActions, paneBackTo, copyNotice,
+  onClose, closeOffered = true, sessionActions, paneBackTo, copyNotice,
 }: ChatPaneProps) {
   const seedFromOnboarding = useOnboardingSeed(sessionId, pendingUserMessage)
   // Sending from a pane is the operator working in that chat: a preview tab for it becomes a kept one.
@@ -185,6 +191,10 @@ export function ChatPane({
     loadRetrying,
   } = live
   const sessionQueue = useSessionQueue(sessionId, subscribe)
+  const principal = usePrincipal()
+  // A board member cannot schedule (the composer offers nothing) and the gateway refuses them the list: they do not ask for it.
+  const scheduled = useScheduledMessages(principal?.kind === 'member' ? null : sessionId, subscribe)
+  useReloadOnDelivery(scheduled.items, sessionId, () => { if (sessionId) void reloadSession(sessionId) })
   // A new chat can start voice: the first tap creates the chat. The starter is stable; what it reads is kept current below.
   const voiceStarterRef = useRef<VoiceSessionStarter | null>(null)
   const voiceStarter = useMemo<VoiceSessionStarter>(() => ({
@@ -192,7 +202,6 @@ export function ChatPane({
     bind: (id, controller) => voiceStarterRef.current?.bind(id, controller),
     discard: (id) => voiceStarterRef.current?.discard(id),
   }), [])
-  const principal = usePrincipal()
   const voice = useVoice(
     sessionId, backgroundActivity, () => { if (sessionId) void reloadSession(sessionId) },
     !sessionId && principal?.kind !== 'member' ? voiceStarter : null,
@@ -471,6 +480,17 @@ export function ChatPane({
     [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, adoptSent, failSend, answerStaleChatBySending, sessionQueue, keepPaneTab]
   )
 
+  // Send later: the files go up first, as a send's do, then the message is scheduled. Nothing is added to the thread: it
+  // arrives through the ordinary message route when its time comes. Rejects with the gateway's words.
+  const handleSchedule = useCallback(async (message: string, media: MediaAttachment[] | undefined, at: string) => {
+    if (!sessionId) throw new Error('Start the chat before scheduling a message.')
+    let attachments: string[] | undefined
+    const files = (media ?? []).filter((att) => att.file)
+    if (files.length > 0) attachments = (await Promise.all(files.map((att) => api.uploadFile(att.file!, sessionId)))).map((uploaded) => uploaded.id)
+    await api.scheduleMessage(sessionId, { message, sendAt: at, ...(attachments ? { attachments } : {}) })
+    await scheduled.reload()
+  }, [sessionId, scheduled])
+
   // Voice on a new chat: the chat is created with the composer's own choices and no first message, the pane is bound to it
   // as a sent first message binds it, and the first thing said becomes that message. One creation per run, however it is tapped.
   // The controller binds the pane only once it knows the run is still live: a run stopped mid-create discards the chat
@@ -576,7 +596,7 @@ export function ChatPane({
   const titleBar = multiPane && onClose
   const paneTabId = usePaneTabId(sessionId)
   const shownFile = usePaneShownDoc(titleBar ? paneTabId : null)
-  const closable = usePaneClosable(sessionId)
+  const closable = usePaneClosable(sessionId) && closeOffered
   const detachState = useSessionChildren(sessionId && !terminalPane ? sessionId : null)
   const { parentDetached, todoDetachment } = detachState
   // A lone chat's page header floats over the pane's top; the transcript clears it with a padded band.
@@ -595,6 +615,7 @@ export function ChatPane({
       pendingNote={effortPendingNote}
       errorNote={selectorError ?? undefined}
       disabled={loading}
+      twoLine={Boolean(sessionId)}
       contextTokens={liveContextTokens ?? (currentSession?.lastContextTokens as number | null | undefined) ?? undefined}
       allowProfiles
       onEffectiveProfile={setEffectiveProfile}
@@ -604,12 +625,19 @@ export function ChatPane({
     />
   )
   // Never locked by a running turn: a change reaches the gateway at once and applies from the next usage limit.
-  const fallbackControl = (
+  const fallbackControl = sessionId ? (
+    <SessionFallback
+      sessionId={sessionId}
+      view={parseFallbackView(currentSession?.fallback)}
+      employee={sessionEmployeeName ? { name: sessionEmployeeName, displayName: employeeDisplayNames[sessionEmployeeName] ?? sessionEmployeeName } : null}
+      undeclaredProfile={sessionProfileValue(currentSession?.claudeProfile as Session['claudeProfile']) === UNKNOWN_SESSION_PROFILE}
+      onEditChain={() => setInspectorTransient(false)}
+    />
+  ) : (
     <FallbackModeChip
-      sessionId={sessionId ?? NEW_CHAT_FALLBACK_KEY}
-      view={sessionId ? parseFallbackView(currentSession?.fallback) : newChatFallback.view}
-      subscribe={sessionId ? subscribe : undefined}
-      save={sessionId ? undefined : newChatFallback.save}
+      sessionId={NEW_CHAT_FALLBACK_KEY}
+      view={newChatFallback.view}
+      save={newChatFallback.save}
     />
   )
   // The context inspector (US4) belongs to an existing session: a chat's holds its context, a console's its details
@@ -754,6 +782,7 @@ export function ChatPane({
       {/* Queued messages wait above the composer too: force-send them all,
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
+      {sessionId && scheduled.items.length > 0 ? <Suspense fallback={null}><ScheduledBar scheduled={scheduled} sessionId={sessionId} /></Suspense> : null}
       <VoiceCaption voice={voice} />
       {/* The phone's context line, above the composer; the sheet it opens portals itself. */}
       {phoneInspector ? (
@@ -774,6 +803,7 @@ export function ChatPane({
         disabled={false}
         loading={loading}
         onSend={handleSend}
+        onSchedule={sessionId && principal?.kind !== 'member' ? handleSchedule : undefined}
         onInterrupt={handleInterrupt}
         onNewSession={handleNewSession}
         onStatusRequest={handleStatusRequest}

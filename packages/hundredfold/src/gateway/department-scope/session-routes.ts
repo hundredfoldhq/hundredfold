@@ -10,6 +10,7 @@ import {
   searchSessionsFiltered,
 } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
+import { getScheduledMessage } from "../../sessions/scheduled-messages.js";
 import type { Session } from "../../shared/types.js";
 import { departmentScopeOf } from "../department-registry.js";
 import { listDepartmentRows } from "../departments-api.js";
@@ -121,6 +122,14 @@ function sendInDepartment(g: GateRequest): boolean {
   return refuseSessionOutside(g, g.rule.params.id);
 }
 
+/** A scheduled message is the scheduling session's own: another sender's reads as unknown (an unknown id is left to the route). */
+function ownScheduledMessage(g: GateRequest): boolean {
+  const sender = getScheduledMessage(g.rule.params.id)?.sender;
+  if (!sender || (sender.kind === "session" && sender.sessionId === g.caller.session.id)) return false;
+  notFound(g.res);
+  return true;
+}
+
 async function spawnInDepartment(g: GateRequest): Promise<boolean> {
   const body = await peekJsonObject(g.req, g.res);
   if (body === null) return true;
@@ -181,6 +190,7 @@ const HANDLERS: Partial<Record<ScopedRouteKind, (g: GateRequest) => boolean | Pr
   session: (g) => refuseSessionOutside(g, g.rule.params.id),
   "session-children": serveChildren,
   "session-message": sendInDepartment,
+  "own-scheduled-message": ownScheduledMessage,
   "own-session": (g) => (g.rule.params.id === g.caller.session.id ? false : forbid(g, "a department-scoped session can publish attachments only to its own session")),
   spawn: spawnInDepartment,
   org: serveOrg,

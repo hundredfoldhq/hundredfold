@@ -14,7 +14,7 @@ import { readBlockRecord } from "../work-items/blocks.js";
 import { listWorkItemEvents } from "../work-items/event-log.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/assignment.js";
 import { findLinks, type LinkResolver, type LinkState } from "./pr-state.js";
-import { startDateHold } from "../work-items/start-date.js";
+import { startDateHold, startDateName } from "../work-items/start-date.js";
 
 /**
  * The board as the walk reads it: every open Todo with what its gates could
@@ -54,6 +54,7 @@ export interface BoardTodo {
   updatedAt: string;
   dueAt: string | null;
   /** Nothing starts it before this; the Dispatcher refuses until then. */
+  /** As it is named: an instant, or a whole day's date. */
   startAt: string | null;
   /** The start date holds it now (a backlog Todo whose date is still ahead). */
   startHeld?: boolean;
@@ -158,7 +159,7 @@ export async function digestTodo(item: WorkItem, opts: DigestOptions): Promise<B
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     dueAt: item.dueAt,
-    startAt: item.startAt,
+    startAt: startDateName(item),
     comments,
     commentsTotal: tail.total,
     relations: listRelations(item.id).filter((relation) => walkableTodo(relation.other.id) !== undefined)

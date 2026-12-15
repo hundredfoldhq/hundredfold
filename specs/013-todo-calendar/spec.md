@@ -540,7 +540,9 @@ non-member.
   the estimate minus the progress, and never less than zero.
 - **FR-015**: The start date MUST also mean "not before" for placement: the scheduler places
   no work on a Todo before its start date. Its existing meaning, holding back dispatch, is
-  unchanged.
+  unchanged, except that a whole-day start begins at 00:00 of that day in the time zone of the
+  calendar the Todo is on, whether calendars are switched on or off, and a dispatch scheduled
+  for that day fires then (plan call C43).
 - **FR-016**: A deadline MUST be either hard or soft, soft by default.
 
 **Scheduling rules** (the deterministic rules every run obeys, whatever the session decides)

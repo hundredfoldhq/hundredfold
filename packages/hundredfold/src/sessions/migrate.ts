@@ -377,6 +377,9 @@ export function migrateSessionsSchema(database: Database.Database): void {
     ['engine_sessions', 'TEXT'],
     ['total_cost', 'REAL', '0'],
     ['total_turns', 'INTEGER', '0'],
+    // Of total_turns, those whose cost is unknown and so missing from total_cost. No backfill: an older row
+    // cannot say whether its zero cost was free or unknown, so counting starts with this column.
+    ['unpriced_turns', 'INTEGER', '0'],
     ['effort_level', 'TEXT'],
     ['last_context_tokens', 'INTEGER'],
     // NULL follows `sessions.fallbackMode` (shared/session-fallback-config.ts).
