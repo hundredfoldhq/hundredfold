@@ -11,3 +11,4 @@ export type {
 export { COMMAND_CATALOG, COMMAND_CATEGORY_ORDER, catalogFor, commandMeta, currentHost, keybindingsFor } from './catalog'
 export { runCommand, useAvailableCommands, useRegisterCommands } from './registry'
 export { formatKeybinding, formatKeyStroke } from './format'
+export { commandKeyLabel } from './key-label'

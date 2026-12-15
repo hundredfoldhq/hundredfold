@@ -10,8 +10,7 @@ import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { currentWindowChromeKind, dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import { PRODUCT_NAME } from "@/lib/brand"
-import { isNativeShell } from "@/lib/app-shell"
-import { COMMAND_CATALOG, formatKeybinding } from "@/lib/commands"
+import { commandKeyLabel } from "@/lib/commands"
 import { useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
 import { CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
@@ -205,14 +204,6 @@ function ConsolesRailRow({ shell }: { shell: ShellSection | null }) {
   return <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
 }
 
-/** The key that opens quick open in this host, as it is written there: Mod+K in a browser, Mod+P in the desktop app. */
-function quickOpenHint(): string | undefined {
-  const native = isNativeShell()
-  const binding = COMMAND_CATALOG.find(meta => meta.id === "quick-open")?.keybindings?.find(
-    kb => kb.host === undefined || kb.host === "both" || (kb.host === "desktop") === native,
-  )
-  return binding ? formatKeybinding(binding) : undefined
-}
 
 /** The palette's visible opener, at the head of the rail and on every route that has one. It only asks the shell
  *  to open the palette: nothing of the palette loads with the rail. */
@@ -222,7 +213,7 @@ function SearchRailRow() {
     <RibbonRow
       Icon={Search}
       label="Search or run a command"
-      hint={quickOpenHint()}
+      hint={commandKeyLabel("quick-open")}
       onClick={() => openSearch({ mode: "quick" })}
     />
   )

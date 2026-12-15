@@ -147,8 +147,8 @@ vi.mock('@/components/chat/chat-sidebar', async () => {
             <WorkspaceLauncher
               trigger="title"
               workspaces={[
-                { id: 'main', name: 'main', displayName: 'Main gateway', port: 7777, running: true, current: true, switchUrl: 'http://main.test/' },
-                { id: 'team', name: 'team', displayName: 'Team gateway', port: 7778, running: true, current: false, switchUrl: 'http://team.test/' },
+                { id: 'main', name: 'main', displayName: 'Main gateway', port: 45101, running: true, current: true, switchUrl: 'http://main.test/' },
+                { id: 'team', name: 'team', displayName: 'Team gateway', port: 45102, running: true, current: false, switchUrl: 'http://team.test/' },
               ]}
               onAdd={() => {}}
               onStart={() => {}}
