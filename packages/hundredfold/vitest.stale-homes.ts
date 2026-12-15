@@ -38,7 +38,7 @@ export function processStartToken(pid: number): string | null {
       return fields[19] ?? null;
     }
     if (process.platform === 'win32') return null;
-    const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' });
+    const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const token = out.status === 0 ? out.stdout.trim() : '';
     return token === '' ? null : token;
   } catch {
