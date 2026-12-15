@@ -79,10 +79,19 @@ async function shortWindow(page) {
     return { shown: getComputedStyle(pill).opacity === '1', fits: box.right <= scroller.right, beside: document.elementFromPoint(box.right + 4, box.top + 4)?.closest('nav[aria-label="Primary"]') === null }
   })
   check('short window: an item\'s label shows whole, and the rail takes no click beside its icons', label.shown && label.fits && label.beside, JSON.stringify(label))
+  const above = await rail.getByTestId('rail-items').evaluate((scroller) => {
+    scroller.scrollTop = 0
+    return scroller.querySelector('a, button').getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  })
   await page.mouse.wheel(0, 600)
   await page.waitForTimeout(400)
   const box = await settings.boundingBox()
   check('short window: the wheel brings Settings into view', box.y >= 0 && box.y + box.height <= 600, JSON.stringify(box))
+  const below = await rail.getByTestId('rail-items').evaluate((scroller) => {
+    scroller.scrollTop = scroller.scrollHeight
+    return scroller.getBoundingClientRect().bottom - [...scroller.querySelectorAll('a, button')].at(-1).getBoundingClientRect().bottom
+  })
+  check('short window: the first and the last item keep the 4px their focus ring takes', above >= 4 && below >= 4, `${above}px above, ${below}px below`)
   await page.screenshot({ path: path.join(outDir, 'live-short-window.png') })
   await page.setViewportSize(size)
 }
