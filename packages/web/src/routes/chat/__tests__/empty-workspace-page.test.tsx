@@ -6,6 +6,7 @@ import { loadSplitLayout, persistSplitLayout } from '../layout/split-layout-stor
 import { EMPTY_WORKSPACE_STORAGE_KEY } from '../layout/empty-workspace'
 import { createSplitLayout, groupsOf, type SplitLayout } from '../layout/split-layout'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
+import type { HundredfoldNativeBridge } from '@/platform/native-bridge'
 import { apiMocks, chatTabsMock, gateway, renderDataRoute, renderRoute, seededChatTabs, sessionIds, testNavigate } from './multi-pane-page-harness'
 
 vi.mock('@/components/chat/doc-view', () => ({
@@ -19,7 +20,12 @@ const emptyScreen = () => document.querySelector<HTMLElement>('[data-empty-works
 const chatPanes = () => [...document.querySelectorAll<HTMLElement>('[data-chat-pane-session]')].map((node) => node.dataset.chatPaneSession)
 const address = () => screen.getByTestId('route-location').textContent
 const mark = () => localStorage.getItem(EMPTY_WORKSPACE_STORAGE_KEY)
-const modW = () => fireEvent.keyDown(window, { key: 'w', metaKey: true })
+// Mod+W is the desktop app's key (a browser keeps it), so the press is made as the app: the shell's bridge is there for it only.
+const modW = () => {
+  window.__HUNDREDFOLD_NATIVE__ = { runtime: 'tauri', platform: 'macos' } as HundredfoldNativeBridge
+  fireEvent.keyDown(window, { key: 'w', metaKey: true })
+  delete window.__HUNDREDFOLD_NATIVE__
+}
 const go = (to: string) => act(() => { void testNavigate.current!(to) })
 const settle = () => new Promise((resolve) => setTimeout(resolve, 80))
 
