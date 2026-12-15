@@ -313,7 +313,7 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, on
       },
       renderDocPane: (paneKey) => docPane(layout, paneKey, groupStrip),
     }
-  }, [closeTab, groupStrip, keep, layout, onCloseAll, split])
+  }, [groupStrip, keep, layout, onCloseAll, split])
 
   return <PaneTabsContext.Provider value={binding}>{children}</PaneTabsContext.Provider>
 }

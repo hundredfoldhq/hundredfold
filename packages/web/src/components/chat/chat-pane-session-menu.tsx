@@ -29,6 +29,7 @@ interface ChatPaneSessionMenuProps {
   cliTitle?: string
 }
 
+/** Out of sight until the pane is hovered or the button focused on a mouse; always there on touch, which has no hover to show it by. */
 function PaneMenuTrigger({ title }: Pick<ChatPaneSessionMenuProps, 'title'>) {
   return (
     <DropdownMenuTrigger asChild>
@@ -38,7 +39,7 @@ function PaneMenuTrigger({ title }: Pick<ChatPaneSessionMenuProps, 'title'>) {
         data-chat-pane-menu-trigger
         aria-label={`Actions for ${title}`}
         onClick={(event) => event.stopPropagation()}
-        className="absolute left-0 grid size-[26px] place-items-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] opacity-0 transition-[color,opacity] duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] focus-visible:opacity-100 data-[menu-open]:opacity-100 group-hover/chat-pane:opacity-100 group-focus-within/title-actions:opacity-100"
+        className="absolute left-0 grid size-[26px] place-items-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] transition-[color,opacity] duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] hoverable:opacity-0 focus-visible:opacity-100 data-[menu-open]:opacity-100 group-hover/chat-pane:opacity-100 group-focus-within/title-actions:opacity-100"
       >
         <Ellipsis size={14} aria-hidden />
       </button>
@@ -52,9 +53,9 @@ function PaneViewControls({ session, actions, viewMode, cliModeAvailable, viewSw
     <>
       <ViewModeItems viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} onChange={onChange} />
       {/* Same labels and same slots as the header's More menu: the view toggle, then Open
-          beside, then Open in new tab, then everything else. The pane title bar is the
-          multi-pane home of actions the header owns in single-pane, so the two have to read
-          alike. */}
+          beside, then Open in new tab, then everything else. The pane title bar is the home of
+          these actions on a wide window, as the header is on a phone, so the two have to
+          read alike. */}
       <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.openBeside}>
         <PanelRightOpen aria-hidden />
         Open beside

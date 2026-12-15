@@ -241,7 +241,9 @@ test('Open beside follows the view toggle and opens the picker in both themes', 
     const [sessionId] = await seededSessionIds(page)
     await page.locator(`[data-chat-session-row="${sessionId}"]`).first().click()
     // A lone chat draws the same pane bar as a split one, so its menu is the pane's.
-    await page.locator('[data-chat-pane-menu-trigger]').first().click({ force: true })
+    const pane = page.locator(`[data-chat-grid-pane]:has([data-chat-pane-session="${sessionId}"])`)
+    await pane.hover()
+    await pane.locator('[data-chat-pane-menu-trigger]').click()
     const menu = page.getByRole('menu')
     await expect(menu).toBeVisible()
     const labels = await menu.evaluate((element) => (

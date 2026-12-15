@@ -887,7 +887,10 @@ function ChatPage() {
     'close-tab': { run: () => {
       // The tab in front of the focused pane, a lone one included; a layout with no pane uses the open-chats list.
       const shown = groupTabs ? groupShownTab(groupTabs.tabs, groupTabs.active) : null
-      if (shown) { if (canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
+      // On a phone a pane's only tab closes from here when it is a chat, which lands on the chat list. A page, a document
+      // or a new chat stays: it is all the one pane has to show, and the address would still name it.
+      const stays = viewport.mobile && groupTabs?.tabs.length === 1 && shown !== null && !isChatTabId(shown)
+      if (shown) { if (!stays && canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
       else if (closeRouteComposer) closeRouteComposer()
       else if (!emptyWorkspace.active && chatTabs.activeIndex >= 0) chatTabs.closeTab(chatTabs.activeIndex)
     } },
