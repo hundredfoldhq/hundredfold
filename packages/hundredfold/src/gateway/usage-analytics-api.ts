@@ -46,7 +46,6 @@ function parseFilters(url: URL): { filters: Partial<Record<UsageFilter, string[]
     const values = new Set<string>();
     for (const entry of raw) {
       const value = entry.trim();
-      // eslint-disable-next-line no-control-regex
       if (value === "" || /[\x00-\x1f\x7f]/.test(value)) return { error: `${name} must not be empty or hold control characters` };
       if (value.length > MAX_VALUE_LENGTH) return { error: `${name} values are at most ${MAX_VALUE_LENGTH} characters` };
       values.add(value);

@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { logger } from "../shared/logger.js";
 import {
-    USAGE_NONE,
+  USAGE_NONE,
   type UsageActivity,
   type UsageAnalytics,
   type UsageBucket,
