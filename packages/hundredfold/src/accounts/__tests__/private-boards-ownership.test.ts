@@ -110,6 +110,28 @@ describe("a member's private board", () => {
   });
 });
 
+describe("an invite to a member's private board, on the people routes", () => {
+  const listed = async () => (await h.operator("GET", "/api/people/invites")).body.invites.map((open: any) => open.id) as string[];
+
+  it("is left out of the operator's list, which keeps the ones that are theirs to see", async () => {
+    const hidden = await pendingInvite(await made(mel, "Unlisted"));
+    const theirs = (await h.operator("POST", "/api/boards", { name: "Listed" })).body.department as string;
+    const shown = (await h.operator("POST", `/api/boards/${theirs}/invites`, { email: "listed@example.test", role: "viewer" })).body.invite.id;
+    const whole = (await h.operator("POST", "/api/people/invites", { email: "instance@example.test" })).body.invite.id;
+    const ids = await listed();
+    expect(ids).toEqual(expect.arrayContaining([shown, whole]));
+    expect(ids).not.toContain(hidden);
+  });
+
+  it("cannot be revoked by the operator, and stays open", async () => {
+    const slug = await made(mel, "Unrevoked");
+    const hidden = await pendingInvite(slug);
+    expect((await h.operator("DELETE", `/api/people/invites/${hidden}`)).status).toBe(404);
+    const after = (await h.as(mel, "GET", `/api/member/boards/${slug}/members`)).body;
+    expect(after.invites.map((open: any) => open.id)).toEqual([hidden]);
+  });
+});
+
 describe("the last owner of a private board", () => {
   it("cannot demote or remove themselves, by any of the share routes", async () => {
     const slug = await made(mel, "Sole owner");

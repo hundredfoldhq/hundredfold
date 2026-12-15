@@ -118,7 +118,7 @@ export async function changeRole(ctx: AccountRouteContext, department: string, u
 }
 
 /** A private board the operator is not a member of: its sharing is as unknown to them as its Todos (C33). */
-function closedToOperator(ctx: AccountRouteContext, department: string): boolean {
+export function closedToOperator(ctx: AccountRouteContext, department: string): boolean {
   const db = ctx.rt.getDb();
   const board = privateBoards(db).get(department);
   return board !== undefined && !slotIsMember(db, OPERATOR_ASSIGNEE, board);
