@@ -3,7 +3,7 @@ import type { DeadlineWire } from "@/lib/calendar-api"
 import { Flag } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { Strip } from "../grid/deadline-strip"
-import { deadlineDay, type DayModel } from "../model"
+import { deadlineDay, hasAllDay, type DayModel } from "../model"
 import { dayShort } from "../time"
 
 /** The day's deadlines at the top, or when the next one is. */
@@ -16,7 +16,7 @@ export function DeadlineCard({ day, upcoming, calendarZone, owner, sheet }: {
 }) {
   const zone = useTimeZone()
   const navigate = useNavigate()
-  if (day.deadlines.length > 0 || day.timeOff.length > 0) {
+  if (day.deadlines.length > 0 || hasAllDay(day)) {
     return <div className="flex flex-col gap-1"><Strip day={day} calendarZone={calendarZone} owner={owner} sheet={sheet} /></div>
   }
   const next = upcoming

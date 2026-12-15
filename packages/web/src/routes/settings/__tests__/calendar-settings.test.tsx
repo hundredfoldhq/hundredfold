@@ -75,6 +75,7 @@ describe('Settings, the Google calendar', () => {
     await press('Connect Google')
     const link = await screen.findByRole('link', { name: 'Open Google' })
     expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['https://accounts.example/consent', '_blank'])
+    expect(screen.getByText(/app is unverified/).textContent).toMatch(/it is your own app\.$/)
     fireEvent.change(screen.getByRole('textbox', { name: 'Address from the browser bar' }), {
       target: { value: ' http://127.0.0.1:8123/cb?code=c&state=s-1 ' },
     })

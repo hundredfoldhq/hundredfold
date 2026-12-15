@@ -180,7 +180,7 @@ describe("external events, one viewer kind at a time (T039a)", () => {
   const [start, end] = [at("2027-01-05", "09:00"), at("2027-01-05", "10:00")];
   /** The contract's times-only row: an opaque id, when it is, and nothing of what it is. */
   const TIMES = { id: expect.stringMatching(/^gev_/), start, end, allDay: false, busy: true, ignored: false, editable: true };
-  const TITLED = { ...TIMES, calendarId: "primary", eventId: "evt", title: "zebrafish dentist" };
+  const TITLED = { ...TIMES, calendarId: "primary", eventId: "evt", calendarIgnored: false, title: "zebrafish dentist" };
 
   async function actingFor(person: string, scopeBoard: string | null = null) {
     const headers = toolCaller("route-worker");

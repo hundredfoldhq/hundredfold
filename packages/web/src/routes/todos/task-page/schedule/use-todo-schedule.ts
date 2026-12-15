@@ -5,6 +5,7 @@ import { operatorSafeTodoError } from "@/lib/todos"
 import { getCalendarSchedules, getTodoSchedule, patchTodoSchedule, type SchedulePatchWire, type TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { invalidateTodoCaches } from "../../todo-edit-request"
 import { latestTodoVersion, todoWriteScope } from "../todo-write-queue"
+import { useReadsCalendar } from "./use-reads-calendar"
 
 /** A Todo's scheduling fields, their calendar's schedules, and the one way to write them. */
 export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
@@ -22,7 +23,7 @@ export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
   const schedules = useQuery({
     queryKey: ["calendar-schedules", owner],
     queryFn: () => getCalendarSchedules(owner!, new Date().toISOString().slice(0, 10)),
-    enabled: enabled && owner !== undefined,
+    enabled: useReadsCalendar(owner) && enabled,
     retry: false,
   })
   const save = useMutation({

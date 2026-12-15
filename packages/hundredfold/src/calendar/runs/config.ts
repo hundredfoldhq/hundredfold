@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -93,36 +94,91 @@ export interface ParsedConfig {
   problems: string[];
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n?---[ \t]*(?:\r?\n|$)/;
+/**
+ * The settings block at the top: after blank lines or a byte order mark, if an editor left any (`\s` takes both).
+ * Only a fence that starts a line closes it, so a setting or a comment may hold dashes of its own.
+ */
+const FRONTMATTER = /^(\s*---[ \t]*\r?\n)((?:[\s\S]*?\r?\n)??)(---[ \t]*(?:\r?\n|$))/;
 const COMMENT = /<!--[\s\S]*?-->/g;
 
-function frontmatterOf(text: string): { mapping: Obj; body: string } | string {
-  const match = FRONTMATTER.exec(text);
-  if (!match) return text.startsWith("---") ? "the settings block between the --- lines is not closed" : { mapping: {}, body: text };
-  let parsed: unknown;
-  try {
-    parsed = yaml.load(match[1]!, { schema: yaml.JSON_SCHEMA }) ?? {};
-  } catch (error) {
-    return `the settings are not valid YAML: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}`;
-  }
-  return isObject(parsed) ? { mapping: parsed, body: text.slice(match[0].length) } : "the settings must be a mapping of keys to values";
+/** Something wrong with the file: what, and where when that is known. */
+export interface ConfigIssue {
+  message: string;
+  /** The setting it is about; null when it is about the block as a whole. */
+  key: string | null;
+  /** The line of the file, from 1. */
+  line: number | null;
 }
 
-export function parseRunConfig(text: string): ParsedConfig {
-  const read = frontmatterOf(text);
-  if (typeof read === "string") return { set: {}, rules: "", problems: [read] };
+/** The file taken apart: joined in this order, its parts are the file again. */
+export interface ConfigParts { open: string; yaml: string; close: string; body: string }
+
+/** Undefined when the file has no settings block. */
+export function splitConfig(text: string): ConfigParts | undefined {
+  const match = FRONTMATTER.exec(text);
+  return match ? { open: match[1]!, yaml: match[2]!, close: match[3]!, body: text.slice(match[0].length) } : undefined;
+}
+
+/** The line of the file, from 1, that the text after `before` starts on. */
+export const lineAfter = (before: string): number => before.split("\n").length;
+
+export interface InspectedConfig {
+  /** Every setting in the file as it stands, good or not; empty when the block cannot be read. */
+  mapping: Obj;
+  /** The keys set to a usable value, and no others. */
+  set: Partial<RunSettings>;
+  /** The text below the settings block, untouched. */
+  body: string;
+  issues: ConfigIssue[];
+}
+
+const unreadable = (message: string, line: number): InspectedConfig => ({ mapping: {}, set: {}, body: "", issues: [{ message, key: null, line }] });
+
+/** The first line of a YAML error, and its line in the file, where the settings start on `first`. */
+function yamlError(error: unknown, first: number): InspectedConfig {
+  const mark = (error as { mark?: { line?: number } }).mark;
+  const message = (error instanceof Error ? error.message : String(error)).split("\n")[0];
+  return unreadable(`the settings are not valid YAML: ${message}`, (mark?.line ?? 0) + first);
+}
+
+function inspectMapping(mapping: Obj, body: string): InspectedConfig {
   const set: Obj = {};
-  const problems: string[] = [];
-  for (const [key, value] of Object.entries(read.mapping)) {
+  const issues: ConfigIssue[] = [];
+  for (const [key, value] of Object.entries(mapping)) {
     if (!Object.hasOwn(RULES, key)) {
-      problems.push(`unknown setting: ${key}`);
+      issues.push({ message: `unknown setting: ${key}`, key, line: null });
       continue;
     }
     const [ok, wanted] = RULES[key as keyof RunSettings];
     if (ok(value)) set[key] = value;
-    else problems.push(`${key} must be ${wanted}`);
+    else issues.push({ message: `${key} must be ${wanted}`, key, line: null });
   }
-  return { set: set as Partial<RunSettings>, rules: read.body.replace(COMMENT, "").trim(), problems };
+  return { mapping, set: set as Partial<RunSettings>, body, issues };
+}
+
+/** Read the file. An issue about one setting has no line yet: `locateIssues` finds it (config-edit.ts). */
+export function inspectConfig(text: string): InspectedConfig {
+  const parts = splitConfig(text);
+  if (!parts) {
+    const rest = text.trimStart();
+    const opened = lineAfter(text.slice(0, text.length - rest.length));
+    return rest.startsWith("---") ? unreadable("the settings block between the --- lines is not closed", opened) : inspectMapping({}, text);
+  }
+  const first = lineAfter(parts.open);
+  let parsed: unknown;
+  try {
+    parsed = yaml.load(parts.yaml, { schema: yaml.JSON_SCHEMA }) ?? {};
+  } catch (error) {
+    return yamlError(error, first);
+  }
+  return isObject(parsed) ? inspectMapping(parsed, parts.body) : unreadable("the settings must be a mapping of keys to values", first);
+}
+
+export const rulesOf = (body: string): string => body.replace(COMMENT, "").trim();
+
+export function parseRunConfig(text: string): ParsedConfig {
+  const { set, body, issues } = inspectConfig(text);
+  return { set, rules: rulesOf(body), problems: issues.map((issue) => issue.message) };
 }
 
 /** A whole set of settings: what is given over the defaults, with the nested mappings filled key by key. */
@@ -144,6 +200,16 @@ export function readConfigText(owner: string, home?: string): string | undefined
     return fs.readFileSync(configFile(owner, home), "utf-8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+/** Whether the file is the text it reads as. One in another encoding has had bytes replaced, which a write would keep. */
+export function readsExactly(owner: string, home?: string): boolean {
+  try {
+    return isUtf8(fs.readFileSync(configFile(owner, home)));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
     throw error;
   }
 }
@@ -205,6 +271,21 @@ function remember(file: string, good: Partial<RunSettings>): void {
   } catch {
     // Only a restart would miss them, and it then has the defaults.
   }
+}
+
+/** A file, and what a write of it that never finished left beside it. None of them being there is no error. */
+function removeWritten(file: string): void {
+  const folder = path.dirname(file);
+  const unfinished = fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => name.startsWith(`${path.basename(file)}.tmp-`)) : [];
+  for (const each of [file, ...unfinished.map((name) => path.join(folder, name))]) fs.rmSync(each, { force: true });
+}
+
+/** The owner's account is gone, and with it their config file and the last good values read from it. */
+export function forgetConfig(owner: string, home: string = HUNDREDFOLD_HOME): void {
+  const lastGood = lastGoodFile(owner, home);
+  removeWritten(configFile(owner, home));
+  remembered.delete(lastGood);
+  removeWritten(lastGood);
 }
 
 /** A file with no problems is the whole truth; one with problems is read over what was good before. */

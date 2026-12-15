@@ -10,7 +10,12 @@ import type { GoogleCalendarActions } from "./use-google-calendar"
  * Connecting, in the two steps it takes: Google sends the browser to a `127.0.0.1` address that nothing serves, and
  * the address itself is what the gateway needs, so it is pasted back.
  */
-export function ConnectSteps({ label, actions }: { label: string; actions: GoogleCalendarActions }) {
+export function ConnectSteps({ label, actions, ownApp }: {
+  label: string
+  actions: GoogleCalendarActions
+  /** True for whoever set up the Google app; to anyone else it is the instance's. */
+  ownApp: boolean
+}) {
   const [attempt, setAttempt] = useState<{ authUrl: string; state: string }>()
   const [pasted, setPasted] = useState("")
 
@@ -39,7 +44,7 @@ export function ConnectSteps({ label, actions }: { label: string; actions: Googl
         <h3 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">1. Allow access</h3>
         <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
           Sign in to Google and allow access. If Google says the app is unverified, choose Advanced, then continue: it is
-          your own app.
+          {ownApp ? " your own app." : " this instance's app, set up by its owner."}
         </p>
         <Button asChild variant="secondary">
           <a href={attempt.authUrl} target="_blank" rel="noopener noreferrer">Open Google</a>

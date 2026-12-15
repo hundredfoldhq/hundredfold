@@ -6,7 +6,8 @@ import { newId } from "../placement-store.js";
 export type RunTrigger = "hourly" | "time_off" | "busy" | "override" | "sync" | "edit" | "manual" | "hook";
 export type RunStatus = "skipped" | "refused" | "running" | "applied" | "failed" | "interrupted" | "undone";
 export type SkipReason =
-  "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem";
+  "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" |
+  "unpriced_model";
 export type FailReason = "deadline" | "no_submit" | "session_error";
 
 export interface Span { start: string; end: string }
@@ -59,8 +60,12 @@ export interface CalendarRun {
   atRisk: Array<{ kind: string; todoId: string } & Record<string, unknown>>;
 }
 
+/** A run's cost, once its session has come to rest: read from the session, whose last turn may be counted after that. */
+const COST = `CASE WHEN cost_usd IS NULL THEN NULL
+  ELSE MAX(cost_usd, COALESCE((SELECT total_cost FROM sessions WHERE sessions.id = calendar_runs.session_id), 0)) END`;
+
 const SELECT = `SELECT id, owner, "trigger" AS "trigger", status, skip_reason AS skipReason, fail_reason AS failReason,
-  deadline_at AS deadlineAt, fingerprint, session_id AS sessionId, employee, engine, model, effort, cost_usd AS costUsd,
+  deadline_at AS deadlineAt, fingerprint, session_id AS sessionId, employee, engine, model, effort, ${COST} AS costUsd,
   started_at AS startedAt, ended_at AS endedAt, summary, changes, rejected, at_risk AS atRisk FROM calendar_runs`;
 
 type Row = Omit<CalendarRun, "changes" | "rejected" | "atRisk"> & { changes: string; rejected: string; atRisk: string };
@@ -131,9 +136,16 @@ export const startedCount = (db: DatabaseType, owner: string, since: string): nu
   db.prepare("SELECT COUNT(*) FROM calendar_runs WHERE owner = ? AND started_at >= ? AND status NOT IN ('skipped', 'refused')")
     .pluck().get(owner, since) as number;
 
+/**
+ * What this calendar's runs since `since` have cost, for the monthly limit. The turn ledger (engine-spend.ts) is asked
+ * as well as the run: a stopped turn is counted after its run has closed, and a deleted session gives nothing back.
+ */
 export const costSince = (db: DatabaseType, owner: string, since: string): number =>
-  db.prepare("SELECT COALESCE(SUM(cost_usd), 0) FROM calendar_runs WHERE owner = ? AND started_at >= ?")
-    .pluck().get(owner, since) as number;
+  db.prepare(
+    `WITH run AS (SELECT session_id, cost_usd FROM calendar_runs WHERE owner = ? AND started_at >= ?),
+       spent AS (SELECT session_id, SUM(cost) AS cost FROM engine_spend WHERE session_id IN (SELECT session_id FROM run) GROUP BY session_id)
+     SELECT COALESCE(SUM(MAX(COALESCE(run.cost_usd, 0), COALESCE(spent.cost, 0))), 0) FROM run LEFT JOIN spent USING (session_id)`,
+  ).pluck().get(owner, since) as number;
 
 export const skippedSince = (db: DatabaseType, owner: string, reason: SkipReason, since: string): boolean =>
   db.prepare("SELECT 1 FROM calendar_runs WHERE owner = ? AND skip_reason = ? AND started_at >= ?").get(owner, reason, since) !== undefined;

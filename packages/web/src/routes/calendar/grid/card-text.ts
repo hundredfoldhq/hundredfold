@@ -1,4 +1,4 @@
-import type { BlockWire } from "@/lib/calendar-api"
+import type { BlockWire, ExternalWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { Ban, Check, Clock, Globe, Pin, Repeat, Sparkles, TriangleAlert, type IconComponent } from "@/components/ui/icon"
 import { DEADLINE_STATE } from "../labels"
@@ -64,6 +64,10 @@ function blockSub(block: BlockWire, blocks: BlockWire[], parentId: string | unde
   ].filter(Boolean).join(" · ")
 }
 
+/** Where an event came from, the Todo made of it, and whether work may be placed over it. */
+export const eventSub = ({ todoId, ignored }: ExternalWire): string =>
+  ["Google", todoId, ignored && "Ignored"].filter(Boolean).join(" · ")
+
 export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: string): CardText {
   if (item.kind === "block") {
     return { title: item.block.title ?? "Busy", sub: blockSub(item.block, blocks, parentId), ...blockLook(item.block) }
@@ -71,5 +75,5 @@ export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: str
   if (item.kind === "busy") {
     return { title: item.busy.title, sub: item.busy.repeat ? "Busy block · Repeats" : "Busy block", icon: item.busy.repeat ? Repeat : Ban, tone: "busy" }
   }
-  return { title: item.external.title ?? "Busy", sub: "Google", icon: Globe, tone: "busy" }
+  return { title: item.external.title ?? "Busy", sub: eventSub(item.external), icon: Globe, tone: "busy" }
 }

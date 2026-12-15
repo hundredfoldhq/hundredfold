@@ -18,12 +18,17 @@ QA diffs each route below, live, for status and response keys (department rule).
 | Method and path | Query / body | 200 response keys |
 |---|---|---|
 | `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, nextRunAt` |
-| `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
-| `GET /api/calendar/config` | `owner?` | `owner, text, version, problems` (the owner's config file, contracts/config-file.md; FR-051) |
+| `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` (the file's problems), `runsHeld` (as below) |
+| `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, warnings, settings, caps, runsHeld` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35). `runsHeld` is why runs are held although the file has no problem (call C37), or null |
 | `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo): what anyone but the owner changed, newest first (FR-072) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run, with the `title` of each Todo in `changes[]`, `rejected[]` and `atRisk[]` |
 | `GET /api/calendar/runs/:id/undo` | | `{restored[], notRestored[], hidden?}`: what undoing it would do now, with nothing written; refused as the `POST` is |
+
+In the config reply, `issues[]` is `problems` with where each is: `{message, key, line}`, `line` from 1, `key` null for a
+problem of the whole settings block. `warnings[]` are worth telling and hold nothing. `settings` are the values the calendar works with now (the last good ones while the
+file has problems). `caps` is `{runsPerDay: {used, limit}, monthlyUsd: {used, limit}}`, counted in the owner's time zone.
+`allowed` is `{engines, models, employees}`, what the operator lets users' files name; a member and a session never get it.
 
 A run's words (its `summary`, each `why`, and the `reason` on a block's image) are given only to a viewer who may read
 all its session was shown. For anyone else a run has `summary: null`, empty `why`s and `reasonWithheld: true`, and
@@ -45,8 +50,9 @@ bufferAfterMin, seriesStart, seriesEnd`. `overrides[]`: `date, kind, ranges, rea
 kind's own fields (`state, shortfallMin, dueAt, reason`; `min, why`; `blockId, with`).
 `changedSinceSeen[]`: `kind` (`added`, `moved`, `removed`), `blockId, todoId, title, start, end,
 from, reason, actor, at`; it reaches back at most 14 days.
-`external[]`: `id, calendarId, eventId, title, start, end, allDay, busy, ignored, editable`, and
-`todoId` only when the event was turned into a Todo. `id` is opaque.
+`external[]`: `id, calendarId, eventId, title, start, end, allDay, busy, ignored, calendarIgnored, editable`, and
+`todoId` only when the event was turned into a Todo. `id` is opaque. `ignored` is true for an event
+ignored by itself or with its calendar; `calendarIgnored` says it is the calendar.
 `sync`: `connected, lastSyncAt, status, lastError` (FR-009). `changedSinceSeen`: the moved,
 added and removed blocks since `changes_seen_at` (FR-034); `POST /api/calendar/changes/seen`
 advances it.
@@ -58,7 +64,7 @@ first, as `with: {kind: "busy"}` with no `id`. `private` is true on every block 
 private-board Todo, whoever reads it. The same viewer gets `404 calendar_not_found` from the block
 routes for that Todo or its blocks, no quick fix that names its blocks, and none of its moves in a
 day-defer reply; deadline warnings to the operator name only what the operator may read. `external[]` carries
-`title`, `calendarId`, `eventId` and `todoId` only for the owner and granted employees (a calendar id can be an
+`title`, `calendarId`, `eventId`, `calendarIgnored` and `todoId` only for the owner and granted employees (a calendar id can be an
 email address); for a linked Todo the viewer cannot read, `title` and `todoId` are absent.
 `deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `unscheduled[]`: auto-scheduled
 Todos with remaining work and no block, with `reason`.
@@ -136,7 +142,8 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | `PUT /api/calendar/schedules/:id` | `name, timeZone?, weekly` | |
 | `DELETE /api/calendar/schedules/:id` | | `409` when Todos use it |
 | `PATCH /api/calendar/settings` | `owner?, enabled?, timeZone?, defaultScheduleId?` | enabling seeds schedules and the config file |
-| `PUT /api/calendar/config` | `owner?, text, expectedVersion` | Writes the owner's config file whole (FR-051), for users who cannot reach the instance's files. Owner rules as every route; only the owner, or the operator for `@operator`, may write it, never an employee or session (`403 calendar_config_forbidden`). `409 version_conflict` when `expectedVersion` is not the file's current version (a hash of its bytes), so an edit on disk or in another tab is never overwritten. The file is parsed before it is written: problems that would hold runs are returned as `422 {problems}` and nothing is written; warnings are returned with `200 {version, problems}`. Written atomically (temp file and rename). Records a `calendar_changes` row with no file body. |
+| `PUT /api/calendar/config` | `owner?, text, expectedVersion` | Writes the owner's config file whole (FR-051), for users who cannot reach the instance's files. Owner rules as every route; only the owner, or the operator for `@operator`, may write it, never an employee or session (`403 calendar_config_forbidden`). `409 version_conflict` when `expectedVersion` is not the file's current version (a hash of its bytes), so an edit on disk or in another tab is never overwritten. The file is parsed before it is written: problems that would hold runs are returned as `422 {problems, issues}` and nothing is written; warnings are returned with `200 {version, problems}`. Written atomically (temp file and rename). Records a `calendar_changes` row with no file body. |
+| `PATCH /api/calendar/config` | `owner?, set, expectedVersion` | Changes the settings `set` names and nothing else in the file: its comments, other settings and rules stay (call C35). `set` takes the keys of contracts/config-file.md, a nested one by the keys it changes (`{notify: {blockStart: true}}`), and `null` to turn off a setting that may be null; any other key is `400`. Who may write, `409 version_conflict`, the atomic write and `200 {version, problems}` are the `PUT`'s. `422 {problems, issues}` when the file already has problems that hold runs, or would after the change; `422 calendar_config_uneditable` when the change would alter anything else (an anchor another setting points at), or the file is not UTF-8. Nothing is written on a refusal. |
 
 ## Runs
 

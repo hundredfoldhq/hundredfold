@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  at, blocksOf, call, choose, comments, conflicts, createTodo, expectOnlyMarkedWrites, expectStatus, freshGoogle, later,
+  at, blocksOf, call, choose, comments, conflicts, createTodo, expectOnlyMarkedWrites, expectStatus, freshGoogle, later, readCalendar,
   MONDAY, planned, schedule, settle, spans, startSync, stopSync, timed, WORK, writes, type SyncHarness,
 } from "./sync-harness.js";
 
@@ -117,6 +117,7 @@ describe("meetings on the calendars the user chose", () => {
     await choose({ id: WORK, ignore: true });
     const id = await blockTodo();
     expect(spans(await blocksOf(id))).toEqual(["04 09:00-10:00"]);
+    expect((await readCalendar()).external).toEqual([expect.objectContaining({ title: "Standup", ignored: true, calendarIgnored: true })]);
   });
 
   it("reads everything again once Google drops the sync token, without the event gone meanwhile", async () => {

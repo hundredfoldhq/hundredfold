@@ -45,13 +45,24 @@ export interface BusyWire {
   seriesEnd: string
 }
 
-/** A meeting from the external calendar; `title` only for its owner and granted employees. */
+/** A meeting from the external calendar; what it is and where it came from only for its owner and granted employees. */
 export interface ExternalWire {
   id: string
   start: string
   end: string
   allDay?: boolean
   title?: string
+  calendarId?: string
+  eventId?: string
+  /** False for an event Google shows as free. */
+  busy?: boolean
+  /** Its time is free for work, by its own setting or its calendar's. */
+  ignored?: boolean
+  calendarIgnored?: boolean
+  /** Whether its owner may change it in Google. */
+  editable?: boolean
+  /** The Todo it was turned into. */
+  todoId?: string
 }
 
 export type EstimateKindWire = "confirmed" | "suggested" | "default"
@@ -231,8 +242,12 @@ export interface CalendarSettingsWire {
   enabled: boolean
   timeZone: string
   defaultScheduleId: string | null
+  /** The config file, relative to the instance home. */
+  configPath?: string
   /** What is wrong with the owner's config file; runs are held until it is put right. */
   configProblems: string[]
+  /** Why runs are held though the file is not at fault: their cost could not be counted. */
+  runsHeld: string | null
 }
 
 export type FixKind = "move_deadline" | "make_hard" | "shorten_estimate" | "free_block" | "raise_priority"
@@ -275,6 +290,12 @@ export const getCalendarSettings = (owner?: string) =>
 
 export const enableCalendar = (owner?: string) =>
   patch<CalendarSettingsWire>("/api/calendar/settings", { ...(owner ? { owner } : {}), enabled: true })
+
+/** The caller's own calendar's zone, or which of its schedules is the default. */
+export const patchCalendarSettings = (body: { timeZone?: string; defaultScheduleId?: string }) =>
+  patch<CalendarSettingsWire>("/api/calendar/settings", body)
+export const putSchedule = ({ id, ...schedule }: ScheduleWire) => put(`/api/calendar/schedules/${encodeURIComponent(id)}`, schedule)
+export const deleteSchedule = (id: string) => del(`/api/calendar/schedules/${encodeURIComponent(id)}`)
 
 export interface BusyInput {
   title: string

@@ -66,6 +66,19 @@ describe("a member's calendar", () => {
     }
   });
 
+  it("changes single settings of their own file only, and is never told what the operator allows", async () => {
+    const own = await h.as(mia, "GET", "/api/calendar/config");
+    expect(own.body).toHaveProperty("caps");
+    expect(own.body).not.toHaveProperty("allowed");
+    const body = { set: { horizonDays: 9 }, expectedVersion: own.body.version };
+    expect((await h.as(mia, "PATCH", "/api/calendar/config", { ...body, owner: "@operator" })).status).toBe(403);
+    expect((await h.as(mia, "PATCH", "/api/calendar/config", { ...body, owner: `user:${vic.userId}` })).status).toBe(403);
+    const saved = await h.as(mia, "PATCH", "/api/calendar/config", body);
+    expect(saved.status, saved.text).toBe(200);
+    expect((await h.as(mia, "GET", "/api/calendar/config")).body.settings.horizonDays).toBe(9);
+    expect((await h.as(vic, "GET", "/api/calendar/config")).body.settings.horizonDays).toBe(14);
+  });
+
   it("shows and undoes a run on their own calendar, and nobody else's", async () => {
     const { insertRun } = await import("../../calendar/runs/store.js");
     const at = "2027-01-04T09:00:00.000Z";

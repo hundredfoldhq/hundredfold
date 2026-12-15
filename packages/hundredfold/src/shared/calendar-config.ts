@@ -16,6 +16,8 @@ export interface CalendarConfig {
   runs?: {
     /** Default 10. */
     monthlyUsdPerUser?: number;
+    /** Let runs start on a model whose cost can't be counted, which the monthly limit then does nothing for. Default false. */
+    allowUnpricedModels?: boolean;
     /** Runs at once across the instance. Default 2. */
     concurrency?: number;
     /** Minutes a run may take before it is failed. Default 15. */
@@ -35,6 +37,7 @@ function check(key: string, value: unknown, ok: (value: unknown) => boolean, wan
 }
 
 const isString = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
+const isBoolean = (value: unknown): boolean => typeof value === "boolean";
 const isCount = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 1;
 const isAmount = (value: unknown): boolean => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isNames = (value: unknown): boolean => Array.isArray(value) && value.every(isString);
@@ -58,6 +61,7 @@ function runsProblems(value: unknown): string[] {
   return [
     ...problems,
     ...check("calendar.runs.monthlyUsdPerUser", block.monthlyUsdPerUser, isAmount, "a number of at least 0"),
+    ...check("calendar.runs.allowUnpricedModels", block.allowUnpricedModels, isBoolean, "a boolean"),
     ...check("calendar.runs.concurrency", block.concurrency, isCount, "a whole number of at least 1"),
     ...check("calendar.runs.deadlineMin", block.deadlineMin, isCount, "a whole number of at least 1"),
     ...allowed.problems,
@@ -70,7 +74,7 @@ export function calendarConfigProblems(value: unknown): string[] {
   const { block, problems } = mapping("calendar", value ?? undefined);
   return [
     ...problems,
-    ...check("calendar.enabled", block.enabled, (v) => typeof v === "boolean", "a boolean"),
+    ...check("calendar.enabled", block.enabled, isBoolean, "a boolean"),
     ...check("calendar.timeZone", block.timeZone, isTimeZone, "an IANA time zone"),
     ...check("calendar.maxRunsPerUserPerDay", block.maxRunsPerUserPerDay, isCount, "a whole number of at least 1"),
     ...googleProblems(block.google),

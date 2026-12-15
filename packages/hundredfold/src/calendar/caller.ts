@@ -18,7 +18,7 @@ export type CalendarCaller =
 
 export type OwnerResolution = { ok: true; owner: string } | { ok: false; status: 400 | 403; error: string; code: string };
 
-const FORBIDDEN: OwnerResolution = {
+export const CALENDAR_FORBIDDEN: OwnerResolution = {
   ok: false, status: 403, code: "calendar_owner_forbidden", error: "You may not use that calendar",
 };
 
@@ -26,7 +26,7 @@ function ownerForPerson(caller: Extract<CalendarCaller, { kind: "person" }>, req
   // Every `@operator` Todo is on `@operator`'s calendar, so that is the one an instance owner means by default.
   const owner = requested ?? (caller.operator ? OPERATOR_ASSIGNEE : caller.slot);
   const mine = owner === caller.slot || (caller.operator && owner === OPERATOR_ASSIGNEE);
-  return mine ? { ok: true, owner } : FORBIDDEN;
+  return mine ? { ok: true, owner } : CALENDAR_FORBIDDEN;
 }
 
 function ownerForSession(caller: Extract<CalendarCaller, { kind: "session" }>, requested: string | undefined): OwnerResolution {
@@ -34,7 +34,7 @@ function ownerForSession(caller: Extract<CalendarCaller, { kind: "session" }>, r
   if (owner === undefined) {
     return { ok: false, status: 400, code: "calendar_owner_required", error: "This session acts for no one person, so it must name the calendar: owner" };
   }
-  return caller.calendars.opens(owner) ? { ok: true, owner } : FORBIDDEN;
+  return caller.calendars.opens(owner) ? { ok: true, owner } : CALENDAR_FORBIDDEN;
 }
 
 /**

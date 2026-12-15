@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody } from "../gateway/http-helpers.js";
 import { isJsonMediaType } from "../gateway/media-type.js";
 import { badRequest, json, type ParsedRoute } from "../gateway/route-helpers.js";
-import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import type { HookActor } from "../board-hooks/types.js";
+import { initDb } from "../shared/db.js";
+import { CALENDAR_FORBIDDEN, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import type { ChangeAuthor } from "./changes.js";
 import { actorOfChange } from "./hooks/actor.js";
+import { ownerIsActive } from "./owner-active.js";
 import type { CalendarApiDeps } from "./routes.js";
 
 /** What every calendar route does with a request: its body, its caller, the calendar it names, and its refusals. */
@@ -54,9 +56,13 @@ export async function readOptionalBody(req: IncomingMessage, res: ServerResponse
   return readCalendarBody(req, res);
 }
 
-/** The calendar a request names (`owner`), if this caller may use it; else undefined once answered. */
+/**
+ * The calendar a request names (`owner`), if this caller may use it; else undefined once answered. A person whose
+ * account went while their request was still arriving has no calendar any more, and nothing is written for them.
+ */
 export function ownerFor(r: CalendarRequest, caller: CalendarCaller, requested: unknown): string | undefined {
-  const resolved = resolveCalendarOwner(caller, requested);
+  const asked = resolveCalendarOwner(caller, requested);
+  const resolved = asked.ok && caller.kind === "person" && !ownerIsActive(initDb(), asked.owner) ? CALENDAR_FORBIDDEN : asked;
   if (resolved.ok) return resolved.owner;
   json(r.res, { error: resolved.error, code: resolved.code }, resolved.status);
   return undefined;

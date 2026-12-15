@@ -5,11 +5,12 @@ import { isBudgetExhausted } from "../../gateway/budgets.js";
 import { orgRegistry } from "../../gateway/org-registry.js";
 import { accountForEmployee } from "../../shared/engine-account.js";
 import { readEngineHealth } from "../../shared/engine-health.js";
+import { priceFor } from "../../shared/model-pricing.js";
 import { engineAvailable, isKnownEngine } from "../../shared/models.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 import { scopedDepartmentOf } from "../../work-items/department-scope.js";
 import { addDays, localDate, startOfDay } from "../time.js";
-import { fillSettings, parseRunConfig, readConfigText, type RunSettings } from "./config.js";
+import { fillSettings, inspectConfig, readConfigText, rulesOf, type ConfigIssue, type RunSettings } from "./config.js";
 import { costSince, runningRuns, startedCount, type SkipReason } from "./store.js";
 
 /**
@@ -31,7 +32,7 @@ function defaultModels(config: HundredfoldConfig): string[] {
 }
 
 /** What a user's config may name. With nothing listed: the instance's default engine and model, and no employee. */
-function allowList(config: HundredfoldConfig): Required<Allowed> {
+export function allowList(config: HundredfoldConfig): Required<Allowed> {
   const allowed: Allowed = config.calendar?.runs?.allowed ?? {};
   return {
     engines: allowed.engines ?? [config.engines.default],
@@ -96,25 +97,50 @@ export function resolveRunner(config: HundredfoldConfig, settings: RunSettings, 
 export interface ConfigCheck {
   /** These hold the user's runs. */
   problems: string[];
+  /** The same, each with the setting it is about. */
+  issues: ConfigIssue[];
   /** These are worth telling, and hold nothing. */
   warnings: string[];
   settings: RunSettings;
   rules: string;
 }
 
+const about = (key: string, messages: string[]): ConfigIssue[] => messages.map((message) => ({ message, key, line: null }));
+
 /** A config file's text against what the instance allows. */
 export function checkConfigText(config: HundredfoldConfig, text: string): ConfigCheck {
-  const parsed = parseRunConfig(text);
-  const settings = fillSettings(parsed.set);
-  const policy = [...employeeProblems(config, settings), ...engineProblems(config, settings)];
-  const problems = [...parsed.problems, ...policy, ...(policy.length > 0 ? [] : modelProblems(config, settings))];
+  const read = inspectConfig(text);
+  const settings = fillSettings(read.set);
+  const policy = [...about("employee", employeeProblems(config, settings)), ...about("engine", engineProblems(config, settings))];
+  const issues = [...read.issues, ...policy, ...(policy.length > 0 ? [] : about("model", modelProblems(config, settings)))];
   const { engine } = resolveRunner(config, settings);
-  const missing = problems.length === 0 && isKnownEngine(engine) && !engineAvailable(config, engine);
-  return { problems, warnings: missing ? [`${engine} is not installed here, so runs are skipped until it is`] : [], settings, rules: parsed.rules };
+  const missing = issues.length === 0 && isKnownEngine(engine) && !engineAvailable(config, engine);
+  return {
+    problems: issues.map((issue) => issue.message),
+    issues,
+    warnings: missing ? [`${engine} is not installed here, so runs are skipped until it is`] : [],
+    settings,
+    rules: rulesOf(read.body),
+  };
 }
 
 export function checkConfig(config: HundredfoldConfig, owner: string): ConfigCheck {
   return checkConfigText(config, readConfigText(owner) ?? "");
+}
+
+/** Engines that say what each turn cost. The rest have it worked out from the model's price. */
+const REPORTS_COST: ReadonlySet<string> = new Set(["opencode"]);
+
+/** Why the monthly limit cannot be applied to this runner, or null when its cost can be counted (call C37). */
+export function unpricedProblem(config: HundredfoldConfig, { engine, model }: Runner): string | null {
+  if (config.calendar?.runs?.allowUnpricedModels === true || REPORTS_COST.has(engine)) return null;
+  const engines = config.engines as unknown as Record<string, { model?: string } | undefined>;
+  // A turn with no model of its own is on its engine's configured one.
+  const ranOn = model ?? engines[engine]?.model;
+  if (priceFor(ranOn)) return null;
+  const unknown = ranOn ? `The price of the model ${ranOn} is not known` : `No model is set for ${engine}, so what a run costs is not known`;
+  return `${unknown}, and the monthly limit can't be applied to it. Scheduler runs wait until a model with a known price is chosen, `
+    + "or the operator allows models without one (calendar.runs.allowUnpricedModels).";
 }
 
 /** Why the engine cannot run now, or null. */

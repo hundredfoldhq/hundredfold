@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { call, config, context, startRouteHarness, stopRouteHarness } from "../../gateway/__tests__/todo-route-harness.js";
 import { mcpClient } from "./mcp-client.js";
 
+// Loaded as the file is imported, not in a hook with a time limit: compiling it is nearly all the setup takes.
+await import("../../gateway/api.js");
+
 /** `dueDateOnly` and `startDateOnly` on the Todo payloads, which are read whether or not the calendar is on. */
 
 let db: import("better-sqlite3").Database;

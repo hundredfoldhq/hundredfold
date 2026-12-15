@@ -11,7 +11,11 @@ import { LoadBoundary } from "@/components/ui/lazy-overlay"
 const ChangePasswordDialog = lazy(() => import("./change-password-dialog").then((m) => ({ default: m.ChangePasswordDialog })))
 const MemberSessionsDialog = lazy(() => import("./member-sessions-dialog").then((m) => ({ default: m.MemberSessionsDialog })))
 
-type Open = "closed" | "password" | "sessions"
+const TimeZoneDialog = lazy(() => import("./time-zone-dialog").then((m) => ({ default: m.TimeZoneDialog })))
+
+type Open = "closed" | "password" | "sessions" | "time-zone"
+
+const DIALOGS = { password: ChangePasswordDialog, sessions: MemberSessionsDialog, "time-zone": TimeZoneDialog }
 
 function AccountLabel({ name, email }: { name: string; email: string }) {
   return (
@@ -22,15 +26,20 @@ function AccountLabel({ name, email }: { name: string; email: string }) {
   )
 }
 
-/** Their own Google connection, where the calendar is on. */
-function CalendarEntry() {
+/** Their own calendar's settings and time zone, where the calendar is on. */
+function CalendarEntries({ onTimeZone }: { onTimeZone: () => void }) {
   const navigate = useNavigate()
   const { data: features } = useFeatures()
   if (features?.calendarEnabled !== true) return null
   return (
-    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-calendar" onSelect={() => void navigate("/calendar/settings")}>
-      Calendar settings
-    </DropdownMenuItem>
+    <>
+      <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-calendar" onSelect={() => void navigate("/calendar/settings")}>
+        Calendar settings
+      </DropdownMenuItem>
+      <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-time-zone" onSelect={onTimeZone}>
+        Time zone…
+      </DropdownMenuItem>
+    </>
   )
 }
 
@@ -40,6 +49,7 @@ export function AccountMenu() {
   const { logout } = useAuth()
   const [open, setOpen] = useState<Open>("closed")
   if (!member) return null
+  const OpenDialog = open === "closed" ? null : DIALOGS[open]
   const { displayName, email } = member.user
   return (
     <>
@@ -64,19 +74,17 @@ export function AccountMenu() {
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-sessions" onSelect={() => setOpen("sessions")}>
             Sessions…
           </DropdownMenuItem>
-          <CalendarEntry />
+          <CalendarEntries onTimeZone={() => setOpen("time-zone")} />
           <DropdownMenuSeparator />
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-sign-out" onSelect={() => void logout()}>
             Sign out
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {open !== "closed" && (
+      {OpenDialog && (
         <LoadBoundary what="The account dialog" onFailed={() => setOpen("closed")}>
           <Suspense fallback={null}>
-            {open === "password"
-              ? <ChangePasswordDialog onClose={() => setOpen("closed")} />
-              : <MemberSessionsDialog onClose={() => setOpen("closed")} />}
+            <OpenDialog onClose={() => setOpen("closed")} />
           </Suspense>
         </LoadBoundary>
       )}
