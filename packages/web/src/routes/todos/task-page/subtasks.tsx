@@ -1,4 +1,6 @@
 import { useState } from "react"
+import type { BoardCardMenuOptions } from "../board/card-menu"
+import { useSubTaskMenu } from "./use-subtask-menu"
 import { ChevronDown, Layers, Plus } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import type { Employee, WorkItemStatusWire, WorkItemTreeNodeWire } from "@/lib/api"
@@ -44,6 +46,7 @@ export function SubTasksSection({
   onChildAssign,
   onAddSubTask,
   onViewBoard,
+  dispatch,
 }: {
   node: WorkItemTreeNodeWire | undefined
   parentDepth: number
@@ -56,6 +59,8 @@ export function SubTasksSection({
   onAddSubTask: (title: string) => void
   /** Opens the sub-Todos as a board (a layout tab, or a member's own page), which the page asks for (task-page.tsx), so a link can open it too. */
   onViewBoard: () => void
+  /** Dispatches a sub-task from its right-click menu, as the board's card menu does. Absent = no Dispatch row. */
+  dispatch?: BoardCardMenuOptions["dispatch"]
 }) {
   const children = node?.children ?? []
   // Counts cover the whole SUBTREE (the board's 2/5 roll-up counts descendants
@@ -71,6 +76,7 @@ export function SubTasksSection({
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState("")
   const [openFor, setOpenFor] = useState<{ id: string; kind: "status" | "assign" } | null>(null)
+  const subTaskMenu = useSubTaskMenu({ rows: children, onOpenChild, onChildStatus, dispatch })
 
   // At the cap an empty group can offer nothing at all, so it stays out of the
   // document entirely rather than heading a list nobody can add to.
@@ -169,7 +175,12 @@ export function SubTasksSection({
               </span>
             </div>
           )}
-          <div data-testid="subtask-list">
+          <div
+            ref={subTaskMenu.listRef}
+            data-testid="subtask-list"
+            onContextMenu={subTaskMenu.onContextMenu}
+            onKeyDown={subTaskMenu.onKeyDown}
+          >
             {children.map((child) =>
               child.id.startsWith(PENDING_SUBTASK_PREFIX) ? (
                 <PendingSubTaskRow key={child.id} title={child.title} />
@@ -220,6 +231,7 @@ export function SubTasksSection({
           )}
         </>
       )}
+      {subTaskMenu.menu}
     </section>
   )
 }

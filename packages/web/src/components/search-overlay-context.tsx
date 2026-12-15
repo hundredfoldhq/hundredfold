@@ -1,32 +1,66 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react"
 import type { SearchKind } from "@/lib/search-api"
 
+/** `quick`: search everything (Quick Open). `commands`: the command list, the field seeded with `>`. */
+export type SearchMode = "commands" | "quick"
+
+export interface SearchOverlayOptions {
+  mode?: SearchMode
+  scope?: SearchKind
+  query?: string
+}
+
 export interface SearchOverlayRequest {
   /** Distinct per call, so asking twice in a row opens twice. */
   id: number
+  mode: SearchMode
   scope?: SearchKind
+  /** What seeds the field: the caller's text, or `>` for the command list. */
   query?: string
 }
 
 interface SearchOverlay {
   request: SearchOverlayRequest | null
-  openSearch: (options?: { scope?: SearchKind; query?: string }) => void
+  /** Whether the palette is showing. */
+  isOpen: boolean
+  openSearch: (options?: SearchOverlayOptions) => void
+  /** Closes it from outside (a chord's second key). */
+  closeSearch: () => void
+  /** The palette's own close (Escape, a click outside, a pick) tells the context it is no longer showing. */
+  notifyClosed: () => void
 }
+
+const NOOP_OVERLAY: SearchOverlay = { request: null, isOpen: false, openSearch: () => {}, closeSearch: () => {}, notifyClosed: () => {} }
 
 /** A surface rendered outside the app shell has no overlay to reach, so the
  *  default opener is a no-op — unit-rendering a filter row is not a bug. */
-const SearchOverlayContext = createContext<SearchOverlay>({ request: null, openSearch: () => {} })
+const SearchOverlayContext = createContext<SearchOverlay>(NOOP_OVERLAY)
 
-/** Opening the palette with a scope needs a typed call: a synthesized Cmd-K
- *  keydown, the only channel that existed before, cannot carry one. */
+/** The command list is a `>` in the field; a caller's own text keeps it. */
+function seedFor(mode: SearchMode, query: string | undefined): string | undefined {
+  if (mode !== "commands") return query
+  if (query === undefined) return ">"
+  return query.startsWith(">") ? query : `>${query}`
+}
+
+/** Opening the palette with a mode, a scope or a seed needs a typed call: the keys reach it through the command registry. */
 export function SearchOverlayProvider({ children }: { children: React.ReactNode }) {
   const [request, setRequest] = useState<SearchOverlayRequest | null>(null)
+  const [isOpen, setIsOpen] = useState(false)
   const lastId = useRef(0)
-  const openSearch = useCallback((options?: { scope?: SearchKind; query?: string }) => {
+  const openSearch = useCallback((options?: SearchOverlayOptions) => {
     lastId.current += 1
-    setRequest({ id: lastId.current, scope: options?.scope, query: options?.query })
+    const mode = options?.mode ?? "quick"
+    setRequest({ id: lastId.current, mode, scope: options?.scope, query: seedFor(mode, options?.query) })
+    setIsOpen(true)
   }, [])
-  const value = useMemo(() => ({ request, openSearch }), [request, openSearch])
+  // Dropping the request unmounts the palette, which is what closes it from outside.
+  const closeSearch = useCallback(() => {
+    setRequest(null)
+    setIsOpen(false)
+  }, [])
+  const notifyClosed = useCallback(() => setIsOpen(false), [])
+  const value = useMemo(() => ({ request, isOpen, openSearch, closeSearch, notifyClosed }), [request, isOpen, openSearch, closeSearch, notifyClosed])
   return <SearchOverlayContext.Provider value={value}>{children}</SearchOverlayContext.Provider>
 }
 

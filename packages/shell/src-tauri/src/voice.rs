@@ -726,7 +726,10 @@ pub async fn voice_start<R: Runtime>(
     let path = voice_path(&input.session_id).ok_or_else(NativeError::invalid_path)?;
     let origin = CanonicalOrigin::parse(&input.target.origin)?;
     let platform = platform().ok_or_else(NativeError::unsupported)?;
-    if state.credentials.get(&origin)?.is_none() {
+    if crate::credentials::get_off_runtime(&state.credentials, &origin)
+        .await?
+        .is_none()
+    {
         return Err(NativeError::not_paired());
     }
     refuse_if_platform_stuck(&PLATFORM_STUCK, &input.session_id)?;
@@ -854,16 +857,24 @@ pub async fn voice_start<R: Runtime>(
             .map(|(_, sender)| sender)
         })
     };
-    let (_, sender) = match open_gateway_stream(
-        &state.credentials,
-        &state.streams,
-        &input.target,
-        &path,
-        VoiceSink {
-            events: socket_tx,
-            connection: 0,
-        },
-    ) {
+    let opened = {
+        let (credentials, streams) = (state.credentials.clone(), state.streams.clone());
+        let (target, path) = (input.target.clone(), path.clone());
+        crate::credentials::blocking(move || {
+            open_gateway_stream(
+                &credentials,
+                &streams,
+                &target,
+                &path,
+                VoiceSink {
+                    events: socket_tx,
+                    connection: 0,
+                },
+            )
+        })
+        .await
+    };
+    let (_, sender) = match opened {
         Ok(opened) => opened,
         Err(error) => {
             diag_warn!("event=socket_open_failed run={id} code={}", error.code);

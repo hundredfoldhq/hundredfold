@@ -36,7 +36,7 @@ import {
   type SplitLayout,
 } from './split-layout'
 import { loadSplitLayout, persistSplitLayout } from './split-layout-storage'
-import { closeAllUnpinned, closeUserTab, isPinned, pinTab, unpinTab } from './pinned-tabs'
+import { closeAllUnpinned, closeOtherUnpinned, closeUserTab, isPinned, pinTab, unpinTab } from './pinned-tabs'
 import { fileTabId, type FileTabRef } from './file-tab'
 import { viewTabId, type ViewTabRef } from './view-tab'
 import { isChatTabId, isNewChatTabId, todoTabId } from './tab-kind'
@@ -50,8 +50,9 @@ import { capWindowWidth, savedSidebarWidth } from '../sidebar-width-store'
 import { applySplitDrop, type SplitDropContext } from './split-drop'
 import type { SplitDropHit } from './split-geometry'
 import { withOpenedFrom } from './tab-groups'
-import { snapLayout, type SnapId } from './layout-snap'
+import { snapLayout, splitRightLayout, type SnapId, type SplitRoom } from './layout-snap'
 import { closedTabs } from './closed-tabs'
+import { api, ApiError } from '@/lib/api'
 
 /** The most panes this window shows (grid-layout.ts capForViewport), with the chat list's width taken out. */
 export function viewportCap(): number {
@@ -110,6 +111,51 @@ export function deletedWhileClosed(storage: Pick<Storage, 'getItem'>, liveIds: R
   return dead.length ? new Set(dead) : NO_IDS
 }
 
+/** Whether a chat still exists, for a lookup that can fail: `unknown` (a network error, a server error) is not `gone`. */
+export type ChatLookup = (sessionId: string) => Promise<'exists' | 'gone' | 'unknown'>
+
+/** How long hydration waits on one lookup before it keeps the tab: a hung request must not hold the layout back. */
+const LOOKUP_TIMEOUT_MS = 5000
+
+const lookupChat: ChatLookup = (sessionId) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS)
+  return api.getSession(sessionId, { messages: false, signal: controller.signal })
+    .then((): 'exists' => 'exists')
+    .catch((error: unknown): 'gone' | 'unknown' => (error instanceof ApiError && error.status === 404 ? 'gone' : 'unknown'))
+    .finally(() => clearTimeout(timer))
+}
+
+/** The chats the stored layout holds that the session list does not carry: either deleted, or just older than the list. */
+export function offListChats(storage: Pick<Storage, 'getItem'>, liveIds: ReadonlySet<string>): string[] {
+  const held = groupsOf(loadSplitLayout(storage)).flatMap((group) => group.tabs).filter((id) => isChatTabId(id) && !liveIds.has(id))
+  return [...new Set(held)]
+}
+
+/**
+ * `liveIds` plus every stored chat the list lacks that the gateway still has. The session list holds only
+ * the newest chats, so absence from it says nothing about whether a chat exists: each such chat is looked up,
+ * and only a definite "not found" leaves it out (as use-off-list-tab-sessions.ts decides). A lookup that
+ * fails otherwise keeps the tab: losing a pinned tab to a hiccup is worse than keeping a dead one, which the
+ * tab's own lookup reports gone once the page can reach the gateway. `known` carries answers across passes.
+ */
+export async function withOffListChats(
+  storage: Pick<Storage, 'getItem'>,
+  liveIds: ReadonlySet<string>,
+  lookup: ChatLookup = lookupChat,
+  known: Map<string, 'exists' | 'gone'> = new Map(),
+): Promise<ReadonlySet<string>> {
+  const missing = offListChats(storage, liveIds)
+  if (missing.length === 0) return liveIds
+  const answers = await Promise.all(missing.map(async (id) => known.get(id) ?? await lookup(id)))
+  const alive = new Set(liveIds)
+  missing.forEach((id, index) => {
+    if (answers[index] !== 'unknown') known.set(id, answers[index] as 'exists' | 'gone')
+    if (answers[index] !== 'gone') alive.add(id)
+  })
+  return alive
+}
+
 export interface SplitLayoutControls {
   layout: SplitLayout
   /** Commits a splitter position for the children on screen (SplitHandle.childIds). `columns`
@@ -124,6 +170,8 @@ export interface SplitLayoutControls {
   /** Closes every unpinned tab in every pane: the pinned ones stay, and with none pinned no group
    * is left, the layout as it is on a first visit. */
   closeAll: () => void
+  /** Closes every unpinned tab but the one in front, in every pane (pinned-tabs.ts closeOtherUnpinned). */
+  closeOthers: () => void
   keep: (sessionId: string) => void
   /** Pins a tab (keeping it, if it was a preview), or unpins it. */
   pin: (tabId: string) => void
@@ -134,6 +182,19 @@ export interface SplitLayoutControls {
   focusPane: (tabId: string) => void
   /** Snaps a pane from the layout menu (layout-snap.ts); `columns` is the auto grid's, as for resize. */
   snap: (groupId: string, snap: SnapId, columns: number) => void
+  /** Splits a pane to the right for the Split right command (layout-snap.ts splitRightLayout): `room` is what the split has to fit. */
+  splitRight: (groupId: string, columns: number, room: SplitRoom) => void
+}
+
+/**
+ * The chat the route puts in front: the committed one, or the URL's while the pane is held on the chat before it
+ * (`heldId`, selection-commit.ts) when the layout already holds it. That hold keeps a chat's transcript on screen
+ * until the next can paint, which is for a chat the layout has yet to open; one already a tab was chosen there
+ * (its tab, the list, a New chat tab's first send), and holding the chat before it in front puts another tab over
+ * the one chosen for as long as the transcript takes to load.
+ */
+export function routeChatShown(layout: SplitLayout, committedId: string | null, heldId: string | null): string | null {
+  return heldId && groupOfSession(layout, heldId) ? heldId : committedId
 }
 
 /**
@@ -141,11 +202,12 @@ export interface SplitLayoutControls {
  * pane showing no chat (a document-only pane, a new chat) may leave the route on another chat while
  * it holds focus: the chat the URL names is already in the layout, and is not focused over it.
  */
-function useProjection(committedId: string | null, hydratedRef: { current: boolean }, deadRef: { current: ReadonlySet<string> }, releasedRef: { current: string | null }) {
+function useProjection(committedId: string | null, heldId: string | null, hydratedRef: { current: boolean }, deadRef: { current: ReadonlySet<string> }, releasedRef: { current: string | null }) {
   return useCallback((current: SplitLayout) => {
-    if (!hydratedRef.current || !committedId || deadRef.current.has(committedId) || releasedRef.current === committedId) return current
-    return chatlessFocused(current) && groupOfSession(current, committedId) ? current : openInFocusedGroup(current, committedId)
-  }, [committedId, deadRef, hydratedRef])
+    const routeChat = routeChatShown(current, committedId, heldId)
+    if (!hydratedRef.current || !routeChat || deadRef.current.has(routeChat) || releasedRef.current === routeChat) return current
+    return chatlessFocused(current) && groupOfSession(current, routeChat) ? current : openInFocusedGroup(current, routeChat)
+  }, [committedId, deadRef, heldId, hydratedRef])
 }
 
 /** A new chat tab's draft goes with the tab: closing it abandons the draft, as closing a browser tab
@@ -159,10 +221,52 @@ function useForgetClosedNewChats(layout: SplitLayout) {
   }, [layout])
 }
 
+/**
+ * Hydrates the layout once the session list is known: in the same commit when every chat it stores is on the
+ * list, else after the gateway has been asked about the ones that are not (withOffListChats). Until then the
+ * layout stays as it was, unhydrated, so nothing opens into a layout hydration is about to replace.
+ */
+function useHydrateOnSessionList(
+  committedId: string | null,
+  sessions: Array<{ id?: unknown }> | undefined,
+  refs: { loadedOnRef: { current: string | null }; hydratedRef: { current: boolean }; deadRef: { current: ReadonlySet<string> } },
+  setLayout: Dispatch<SetStateAction<SplitLayout>>,
+) {
+  const { loadedOnRef, hydratedRef, deadRef } = refs
+  const knownChatsRef = useRef(new Map<string, 'exists' | 'gone'>())
+  useEffect(() => {
+    if (!sessions || hydratedRef.current || typeof window === 'undefined') return
+    let cancelled = false
+    const listed = new Set(sessions.map((session) => String(session.id ?? '')).filter(Boolean))
+    if (loadedOnRef.current) listed.add(loadedOnRef.current)
+    const hydrate = (liveIds: ReadonlySet<string>) => {
+      deadRef.current = deletedWhileClosed(window.localStorage, liveIds)
+      let restored = hydrateSplitLayout(window.localStorage, liveIds, viewportCap())
+      if (committedId && !deadRef.current.has(committedId)) {
+        restored = groupsOf(restored).length === 0
+          ? createPreviewLayout(committedId)
+          : openInFocusedGroup(restored, committedId)
+      }
+      hydratedRef.current = true
+      setLayout(restored)
+    }
+    // Nothing off the list to look up: hydrate in this commit, as before.
+    if (offListChats(window.localStorage, listed).length === 0) {
+      hydrate(listed)
+      return
+    }
+    void withOffListChats(window.localStorage, listed, undefined, knownChatsRef.current).then((liveIds) => {
+      if (!cancelled && !hydratedRef.current) hydrate(liveIds)
+    })
+    return () => { cancelled = true }
+  }, [committedId, deadRef, hydratedRef, loadedOnRef, sessions, setLayout])
+}
+
 /** Hydrates once the session list is known, then lets the URL drive the focused pane, exactly
  * as use-chat-working-set.ts does; persists both keys from then on. */
 function useLayoutSync(
   committedId: string | null,
+  heldId: string | null,
   sessions: Array<{ id?: unknown }> | undefined,
   layout: SplitLayout,
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
@@ -175,20 +279,7 @@ function useLayoutSync(
   // so an old one the operator reloaded on is missing from it without being deleted.
   const deadRef = useRef(NO_IDS)
   const loadedOnRef = useRef(committedId)
-  useEffect(() => {
-    if (!sessions || hydratedRef.current || typeof window === 'undefined') return
-    const liveIds = new Set(sessions.map((session) => String(session.id ?? '')).filter(Boolean))
-    if (loadedOnRef.current) liveIds.add(loadedOnRef.current)
-    deadRef.current = deletedWhileClosed(window.localStorage, liveIds)
-    let restored = hydrateSplitLayout(window.localStorage, liveIds, viewportCap())
-    if (committedId && !deadRef.current.has(committedId)) {
-      restored = groupsOf(restored).length === 0
-        ? createPreviewLayout(committedId)
-        : openInFocusedGroup(restored, committedId)
-    }
-    hydratedRef.current = true
-    setLayout(restored)
-  }, [committedId, sessions, setLayout])
+  useHydrateOnSessionList(committedId, sessions, { loadedOnRef, hydratedRef, deadRef }, setLayout)
 
   const adoptRouteChat = useFollowCommitted(committedId, hydratedRef, deadRef, setLayout)
 
@@ -197,7 +288,7 @@ function useLayoutSync(
   // projected layout keeps that one commit from laying the newcomer out as a stray column.
   useForgetClosedNewChats(layout)
   const { releasedRef, releaseCommitted } = useReleasedCommitted(committedId)
-  const project = useProjection(committedId, hydratedRef, deadRef, releasedRef)
+  const project = useProjection(committedId, heldId, hydratedRef, deadRef, releasedRef)
   const shown = useMemo(() => project(layout), [layout, project])
   const state = useMemo(() => workingSetFromLayout(shown), [shown])
   useEffect(() => {
@@ -210,7 +301,7 @@ function useLayoutSync(
 
 /**
  * The page's chat, closed while the page still names it: the pane holds a chat it leaves until the next one can
- * paint (selection-commit.ts), and projecting the held chat would put the closed tab back in front. Released, it
+ * paint (selection-commit.ts), and projecting the chat it still has committed would put the closed tab back in front. Released, it
  * stays out of the shown layout until the page names another chat.
  */
 function useReleasedCommitted(committedId: string | null) {
@@ -243,6 +334,16 @@ function useFollowCommitted(
   return useCallback((sessionId: string | null) => { adoptedRef.current = sessionId }, [])
 }
 
+/** Remembers the tabs `after` no longer holds, oldest first and the one in front last, as a close one by one would have. */
+function rememberClosedBy(before: SplitLayout, after: SplitLayout): void {
+  const front = focusedGroup(before)?.activeTab
+  const rank = (id: string) => (id === front ? Number.MAX_SAFE_INTEGER : before.focusHistory.lastIndexOf(id))
+  groupsOf(before).flatMap((group) => group.tabs)
+    .filter((id) => !groupOfSession(after, id))
+    .sort((a, b) => rank(a) - rank(b))
+    .forEach((id) => closedTabs.remember(id))
+}
+
 function useSplitControls(
   layout: SplitLayout,
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
@@ -262,7 +363,13 @@ function useSplitControls(
     if (groupOfSession(layout, sessionId) && !isPinned(layout, sessionId)) closedTabs.remember(sessionId)
     setLayout((current) => closeUserTab(current, sessionId))
   }, [layout, setLayout])
-  const closeAll = useCallback(() => setLayout((current) => closeAllUnpinned(current)), [setLayout])
+  // A bulk close remembers what it took out, the tab in front last, so reopening brings that one back first.
+  const closeWith = useCallback((close: (layout: SplitLayout) => SplitLayout) => {
+    rememberClosedBy(layout, close(layout))
+    setLayout((current) => close(current))
+  }, [layout, setLayout])
+  const closeAll = useCallback(() => closeWith(closeAllUnpinned), [closeWith])
+  const closeOthers = useCallback(() => closeWith(closeOtherUnpinned), [closeWith])
   const keep = useCallback((sessionId: string) => setLayout((current) => keepTab(current, sessionId)), [setLayout])
   const pin = useCallback((tabId: string) => setLayout((current) => pinTab(current, tabId)), [setLayout])
   const unpin = useCallback((tabId: string) => setLayout((current) => unpinTab(current, tabId)), [setLayout])
@@ -271,7 +378,10 @@ function useSplitControls(
   const snap = useCallback((groupId: string, kind: SnapId, columns: number) => {
     setLayout((current) => snapLayout(project(current), groupId, kind, columns))
   }, [project, setLayout])
-  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, keep, pin, unpin, show, focusPane, snap }), [close, closeAll, equalize, focusPane, layout, keep, pin, place, resize, show, snap, unpin])
+  const splitRight = useCallback((groupId: string, columns: number, room: SplitRoom) => {
+    setLayout((current) => splitRightLayout(project(current), groupId, columns, room))
+  }, [project, setLayout])
+  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, closeOthers, keep, pin, unpin, show, focusPane, snap, splitRight }), [close, closeAll, closeOthers, equalize, focusPane, layout, keep, pin, place, resize, show, snap, splitRight, unpin])
 }
 
 /** A document opened as the layout op leaves it. */
@@ -317,9 +427,9 @@ function useTabOpeners(
   /** A new chat (addressed to `employee`, if given) as a tab of the focused pane, or a pane of its own
    *  beside standalone tabs. False when the layout holds nothing to open it beside, or has yet to load,
    *  so the caller falls back to the route's own composer. */
-  const openNewChat = useCallback((employee: string | null) => {
-    if (!hydrated || !canOpenNewChatTab(shown)) return false
-    setLayout((current) => openNewChatTab(project(current), employee))
+  const openNewChat = useCallback((employee: string | null, fromEmpty = false) => {
+    if (!hydrated || (!fromEmpty && !canOpenNewChatTab(shown))) return false
+    setLayout((current) => openNewChatTab(project(current), employee, { fromEmpty }))
     return true
   }, [hydrated, project, shown])
   const openTodosTab = useTodosTabOpener(hydrated, project, setLayout)
@@ -375,11 +485,13 @@ function useClosedTabControls(shown: SplitLayout, project: (layout: SplitLayout)
 export function useSplitWorkingSet(
   committedId: string | null,
   sessions: Array<{ id?: unknown }> | undefined,
+  /** The URL's selection while the pane is held on the chat before it (selection-commit.ts). */
+  heldId: string | null = null,
 ) {
   const [layout, setLayout] = useState<SplitLayout>(() => (
     committedId ? createPreviewLayout(committedId) : emptySplitLayout()
   ))
-  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, sessions, layout, setLayout)
+  const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, heldId, sessions, layout, setLayout)
   const split = useSplitControls(shown, setLayout, project)
 
   const add = useCallback((sessionId: string) => {

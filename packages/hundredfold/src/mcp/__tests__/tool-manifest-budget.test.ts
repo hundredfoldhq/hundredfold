@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4902;
+const MAX_MANIFEST_TOKENS = 4945;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -363,13 +363,30 @@ const ATTESTED = {
   // that a sprint is the default and where the scope is reported. A new public capability, not prose growth: an agent that
   // does not know the default reads a scoped page as the whole board. Measured: +102 on every wrapper (rpc 4254 -> 4356,
   // Pi 4658 -> 4760, OpenAI 4400 -> 4502), so the ceiling moves by exactly the Pi 102 and Pi sits 0 under it.
+  // Rebased for send-later messages on send_to_session (rung 1: fields on the existing tool, no new tool). `at` (a string,
+  // or null to cancel) and `scheduledId` (edit or cancel that send), and the clause that says so: "at (ISO) sends later;
+  // scheduledId edits that send, at:null cancels." `message` leaves `required`, since cancelling a send names no text; the
+  // handler asks for it whenever there is no scheduledId. Measured +33 on every wrapper; "Reuse employees for parallel
+  // sessions." came off spawn_session (the operating prompt says it, and the `employee` property already teaches
+  // selection) and bought 7 back. Net +26 (rpc 4254 -> 4280, Pi 4658 -> 4684, OpenAI 4400 -> 4426), so the ceiling moves by
+  // exactly the Pi 26 and Pi sits ON it again. Nothing else on this surface is dead prose.
+  // Rebased for `at` on dispatch_work_item: starting a Todo's Dispatcher at a later time, which has to be on the tool, since
+  // the route reads it from the body and a caller that cannot say it can only start now. The property and the description's
+  // "now or at `at` (ISO)" cost 17 on each wrapper (rpc 4271, Pi 4675, OpenAI 4417), and the ceiling moves by exactly that;
+  // Pi sits ON it again. No dead prose was found to buy it back with: the one clause that repeats its own schema field,
+  // "Choose employee by role/persona fit." on delegate_task, is pinned by that tool's own test.
+  // The three rebases above landed together, so the attested values carry all three: +102, +26 and +17 (rpc 4399,
+  // Pi 4803, OpenAI 4545).
   // Rebased for `ask_decision`, the one tool that lets any session put a choice to the operator in its own chat or on a Todo
   // and withdraw it (rung 5 of the footprint ladder, justified in specs/012-decision-prompts/plan.md). Measured: rpc +135,
   // Pi +142, OpenAI +137 (rpc 4356 -> 4491, Pi 4760 -> 4902, OpenAI 4502 -> 4639), under the 180-token cap the spec sets.
   // The ceiling moves by exactly Pi's 142 and Pi sits 0 under it.
-  rpc: { tokens: 4491, sha256: "ab47ef165907e61d0094f8d95f589c2d4441dbe011983858d4037c1cdbc4c2d7" },
-  pi: { tokens: 4902, sha256: "14fb620710ceaa76994d9419452ba5df4bd514d54083a54c5c26e2622beb7ef3" },
-  openai: { tokens: 4639, sha256: "b4300f8a480d28eaaa11d555d23c2ea10e19cf051936c9aafbc9d5ce29cd2b24" },
+  // Re-measured after merging main (it brought the three rebases above; this branch brought `ask_decision`): the combined
+  // manifest is rpc 4534, Pi 4945, OpenAI 4682. That is main's rpc 4399, Pi 4803, OpenAI 4545 plus `ask_decision`'s own
+  // +135, +142 and +137, so the ceiling is Pi's measured 4945 and Pi sits 0 under it.
+  rpc: { tokens: 4534, sha256: "50c3ad7c22cf0bf7dc38c8701f0651257fe14539ee5ed2bdf3d60a08689f9abe" },
+  pi: { tokens: 4945, sha256: "a725039de583c2ab7d56ed3801835774719ea2f7fef34ccc8f46489831ab8ff8" },
+  openai: { tokens: 4682, sha256: "24ba0f1584029530238e6d669d924e3e9d138dea9681c447db0a8307006ceec0" },
 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;

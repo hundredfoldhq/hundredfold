@@ -1,10 +1,6 @@
 import { AlertTriangle, Check, Circle, Loader2 } from '@/components/ui/icon'
-import type { CSSProperties } from 'react'
-import type { ChatBlock, LiveBlockArrival, JsonObject, JsonValue } from '@/lib/blocks'
-import { HandoffCard } from './handoff-card'
-import { DispatchBlockRow } from './dispatch-row'
+import type { ChatBlock, JsonObject, JsonValue } from '@/lib/blocks'
 import { CompanyActivityCard } from './company-activity-card'
-import type { CommsPeekData } from './thread-peek'
 import { ChatDecisionBlock } from '@/components/decisions/chat-decision-block'
 
 function asRecord(value: JsonValue | undefined): JsonObject | null {
@@ -35,45 +31,17 @@ export function statusMark(status: string | undefined) {
 
 const INLINE_MAX_WIDTH = 'max-w-[min(620px,calc(100vw_-_var(--space-10)))]'
 
-function DelegationBlock({ block, onPeek, arrival }: { block: ChatBlock; onPeek?: (peek: CommsPeekData) => void; arrival?: LiveBlockArrival }) {
-  const card = (
-    <div className="w-[min(480px,calc(100vw-var(--space-6)))] max-w-full">
-      <HandoffCard block={block} onPeek={onPeek} />
-    </div>
-  )
-  if (!arrival) return card
-  return (
-    <div
-      className="delegation-arrival"
-      data-delegation-arrival={arrival.nonce}
-      style={{ '--delegation-arrival-delay': `${Math.min(120, Math.max(0, arrival.delayMs))}ms` } as CSSProperties}
-    >
-      <div className="delegation-arrival-inner">{card}</div>
-    </div>
-  )
-}
-
-export function ChatBlockInline({
-  block,
-  onPeek,
-  arrival,
-}: {
-  block: ChatBlock
-  onPeek?: (peek: CommsPeekData) => void
-  arrival?: LiveBlockArrival
-}) {
-  if (block.type === 'delegation') return <DelegationBlock block={block} onPeek={onPeek} arrival={arrival} />
-
+/** A block drawn inside its row. A delegation or a dispatch is an exchange card, drawn by the transcript. */
+export function ChatBlockInline({ block }: { block: ChatBlock }) {
   if (block.type === 'decision') return <ChatDecisionBlock block={block} />
-
-  if (block.type === 'dispatch') {
-    return <DispatchBlockRow block={block} onPeek={onPeek} arrival={arrival} />
-  }
 
   if (block.type === 'todo-activity' || block.type === 'workflow-definition' || block.type === 'workflow-run') {
     return <CompanyActivityCard block={block} />
   }
+  return <TaskListBlock block={block} />
+}
 
+function TaskListBlock({ block }: { block: ChatBlock }) {
   const all = asArray(block.payload.items)
   const items = all.slice(0, 6)
   const done = all.filter((raw) => isDoneStatus(asText(asRecord(raw)?.status))).length

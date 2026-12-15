@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { Search } from "@/components/ui/icon"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useSettings } from "@/routes/settings-provider"
 import type { QueryFacetWire, SearchKind } from "@/lib/search-api"
 import { CommandList } from "./global-search/command-list"
-import { CommandPane } from "./global-search/command-pane"
+import { CommandHint, CommandPane } from "./global-search/command-pane"
+import { loadCommandMru, recordCommandUse } from "./global-search/command-history"
+import { commandRows, type CommandRow } from "./global-search/command-rows"
 import { KIND_META } from "./global-search/kind-meta"
 import { PreviewPane } from "./global-search/preview-pane"
 import { QuickCreateTodo } from "./global-search/quick-create-todo"
@@ -15,10 +17,13 @@ import { loadRecent, saveRecent, type RecentItem } from "./global-search/recents
 import { recentRows, resultRows, rowTarget, type SearchRow } from "./global-search/rows"
 import { useCommandMode } from "./global-search/use-command"
 import { useGlobalSearch } from "./global-search/use-global-search"
+import { literalSearchKeyLabel } from "./global-search/literal-search-key"
 import { useSearchKeyboard } from "./global-search/use-search-keyboard"
 import { openSearchResult } from "./global-search/static-pages"
+import type { SearchMode } from "./search-overlay-context"
 import { useTodoWorkbench } from "./global-search/use-todo-workbench"
-import { activatePrimary, commandFor, parseCommand, type Verb } from "./global-search/verbs"
+import { activatePrimary, COMMAND_PREFIX, commandFilter, isCommandQuery, verbForCommand, VERBS, type Verb } from "./global-search/verbs"
+import { useAvailableCommands, useRegisterCommands, type CommandHandler, type CommandId } from "@/lib/commands"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
 
@@ -42,24 +47,69 @@ const PILL = "inline-flex flex-none items-center gap-1.5 rounded-full bg-[var(--
 const FOOTER = "flex items-center gap-4 bg-surface-secondary px-5 py-2.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)] max-[480px]:hidden"
 const FOOTER_KEY = "font-medium text-[var(--text-tertiary)]"
 
+export type { SearchMode }
+
 export interface GlobalSearchProps {
   initialOpen?: boolean
+  /** Which list it opens on: `commands` seeds the field with ">". */
+  initialMode?: SearchMode
   /** Opens narrowed to one kind, with a pill that widens it again. The Todos
    *  filter row opens the palette this way. */
   initialScope?: SearchKind
   /** Seeds the field, so the keystroke that opened the palette is not lost. */
   initialQuery?: string
+  /** Told when the palette closes itself (Escape, a click outside, a pick), so the shell knows it is not showing. */
+  onClosed?: () => void
 }
 
-export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }: GlobalSearchProps) {
+/** The list's place while a form is open: the form is the pane beside it. */
+function VerbNote({ verb }: { verb: Verb }) {
+  return (
+    <p className="px-2.5 pt-4 text-[13.5px] text-[var(--text-tertiary)]" data-testid="command-verb-note">
+      {verb.label}. Backspace on an empty field goes back to the commands.
+    </p>
+  )
+}
+
+/** The longest a pick waits for the dialog's focus to come back before it navigates regardless. */
+const FOCUS_RETURN_WAIT_MS = 150
+
+/** Runs `run` once the dialog's return of focus has happened, if one is coming. React Aria hands focus back to what had
+ *  it before, a frame or two after the box is gone (a frame, not a callback, so it cannot be waited on directly), and
+ *  only when focus has fallen to the body. So: focus already somewhere is nothing to wait for; otherwise the first
+ *  focus that lands is the return, and a timer covers the one that never comes (nothing had focus before). */
+function afterFocusReturn(run: () => void): void {
+  if (document.activeElement && document.activeElement !== document.body) {
+    run()
+    return
+  }
+  let ran = false
+  const finish = () => {
+    if (ran) return
+    ran = true
+    clearTimeout(timer)
+    document.removeEventListener("focusin", onFocusIn, true)
+    run()
+  }
+  // After the handlers of that focus: a pane selecting its chat on focus has done so by the time this runs.
+  const onFocusIn = () => { setTimeout(finish, 0) }
+  const timer = setTimeout(finish, FOCUS_RETURN_WAIT_MS)
+  document.addEventListener("focusin", onFocusIn, true)
+}
+
+export function GlobalSearch({ initialOpen = false, initialMode, initialScope, initialQuery, onClosed }: GlobalSearchProps) {
   const { settings } = useSettings()
   const portalName = settings.portalName ?? PRODUCT_NAME
   const [open, setOpen] = useState(initialOpen)
-  const [query, setQuery] = useState(initialQuery ?? "")
+  const [query, setQuery] = useState(initialQuery ?? (initialMode === "commands" ? COMMAND_PREFIX : ""))
+  // The verb whose form is open. It is set by picking a command, never by what
+  // the field says, so typing alone cannot start one.
+  const [verb, setVerb] = useState<Verb | null>(null)
   const [literal, setLiteral] = useState(false)
   const [scope, setScope] = useState<SearchKind | undefined>(initialScope)
   const [selected, setSelected] = useState(0)
   const [recents, setRecents] = useState<RecentItem[]>([])
+  const [mru, setMru] = useState<string[]>([])
   const goTo = useNavigate()
   const openTodosTab = useOpenTodosTab()
 
@@ -67,37 +117,41 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
     setOpen(next)
     if (next) return
     setQuery("")
+    setVerb(null)
     setLiteral(false)
     setScope(initialScope)
-  }, [initialScope])
+    onClosed?.()
+  }, [initialScope, onClosed])
 
   useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (!(e.metaKey || e.ctrlKey) || e.key !== "k") return
-      e.preventDefault()
-      changeOpen(!open)
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [open, changeOpen])
+    if (!open) return
+    setRecents(loadRecent())
+    setMru(loadCommandMru())
+  }, [open])
 
-  useEffect(() => { if (open) setRecents(loadRecent()) }, [open])
-
-  // A leading ">" is the whole of the disambiguation: a plain query is never
-  // parsed for verbs, so the search behind it cannot be taken over by one.
-  const command = parseCommand(query)
-  const typing = !command && query.trim().length > 0
-  const search = useGlobalSearch({ query: command ? "" : query, scope, literal })
+  // A leading ">" is the whole of the disambiguation between the two lists, and
+  // deleting it goes back: a plain query is never read as a command, so the
+  // search behind it cannot be taken over by one.
+  const commandsMode = isCommandQuery(query)
+  // With a form open the field holds that form's argument, and the verb's pill
+  // stands where the ">" was.
+  const fieldText = verb ? commandFilter(query) : query
+  const filter = commandFilter(query)
+  const argument = verb ? fieldText.trim() : ""
+  const typing = !commandsMode && query.trim().length > 0
+  const search = useGlobalSearch({ query: commandsMode ? "" : query, scope, literal })
   const rows = useMemo(
     () => (typing ? resultRows(search.data?.results) : recentRows(recents)),
     [typing, search.data, recents],
   )
-  const row = command ? undefined : rows[selected]
-  const mode = useCommandMode(command, row, open)
-  const verbs = mode?.command.matches ?? []
+  const row = commandsMode ? undefined : rows[selected]
+  const mode = useCommandMode(commandsMode, verb, argument, row, open)
+
+  const available = useAvailableCommands()
+  const commandList: CommandRow[] = commandsMode && !verb ? commandRows(available, filter, mru) : []
   // Both lists share the selection, so both have to reset it when their contents
   // change under it.
-  const listKey = mode ? verbs.map(verb => verb.name).join(" ") : rows.map(item => item.key).join(" ")
+  const listKey = commandsMode ? commandList.map(item => item.id).join(" ") : rows.map(item => item.key).join(" ")
   useEffect(() => { setSelected(0) }, [listKey])
   // The selected Todo's write half. Held here rather than in the preview because
   // the result row shows the same live status the preview does. One instance,
@@ -106,16 +160,73 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
   const [pickerOpen, setPickerOpen] = useState(false)
   const workbench = useTodoWorkbench(mode ? mode.object : row, setPickerOpen)
 
+  const toggleLiteral = useCallback(() => setLiteral(wasLiteral => !wasLiteral), [])
+
+  /** Open a verb's form. The field is emptied to hold its argument, and the
+   *  verb shows as a pill. Also what the verbs' registry handlers do, so a
+   *  command run from anywhere lands here. */
+  const enterVerb = useCallback((entered: Verb) => {
+    setOpen(true)
+    setVerb(entered)
+    setQuery(COMMAND_PREFIX)
+  }, [])
+  const leaveVerb = useCallback(() => {
+    setVerb(null)
+    setQuery(COMMAND_PREFIX)
+  }, [])
+
+  // The four verbs are commands like any other: they are listed, filtered and
+  // recorded as recently used with the rest, and picking one opens its form.
+  const verbHandlers = useMemo(() => {
+    const handlers: Partial<Record<CommandId, CommandHandler>> = {}
+    for (const entry of VERBS) handlers[entry.commandId] = { run: () => enterVerb(entry) }
+    return handlers
+  }, [enterVerb])
+  useRegisterCommands(verbHandlers)
+
+  // A command that opens a dialog or moves focus must not be fighting the
+  // overlay for it, so it runs once the palette has gone, and the palette's own
+  // return of focus is over before the command's own begins.
+  const pendingRun = useRef<(() => void) | null>(null)
+  const pendingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const runPending = useCallback(() => {
+    clearTimeout(pendingTimer.current)
+    const run = pendingRun.current
+    pendingRun.current = null
+    run?.()
+  }, [])
+  // Whatever is still waiting when the palette is torn down still runs.
+  useEffect(() => runPending, [runPending])
+
+  /** Run `run` once the palette is gone: closing, and the dialog's return of focus that follows, come first. */
+  const afterClose = useCallback((run: () => void) => {
+    clearTimeout(pendingTimer.current)
+    pendingRun.current = run
+    // Closing reports through `onExited`; the timer is for a close that never does.
+    pendingTimer.current = setTimeout(runPending, 600)
+    changeOpen(false)
+  }, [changeOpen, runPending])
+
+  // A picked result navigates only once the close is over and focus has been handed back. The dialog returns focus
+  // to what had it before, a frame after it is gone, and when that is a chat pane's composer the focus selects the
+  // pane and puts that chat back in the URL: a navigation made before the focus lands is the one that gets undone
+  // (always in Firefox). Navigating after it, the pane is already the one the route names and its focus is a no-op.
   const activate = useCallback((target: SearchRow) => {
     const recent = rowTarget(target)
     saveRecent(recent)
-    changeOpen(false)
-    openSearchResult(recent.href, { openTodosTab, navigate: goTo })
-  }, [changeOpen, goTo, openTodosTab])
+    afterClose(() => afterFocusReturn(() => openSearchResult(recent.href, { openTodosTab, navigate: goTo })))
+  }, [afterClose, goTo, openTodosTab])
 
-  const toggleLiteral = useCallback(() => setLiteral(wasLiteral => !wasLiteral), [])
-
-  const pickVerb = useCallback((verb: Verb) => setQuery(commandFor(verb)), [])
+  const runCommandRow = useCallback((target: CommandRow) => {
+    recordCommandUse(target.id)
+    setMru(loadCommandMru())
+    const entered = verbForCommand(target.id)
+    if (entered) {
+      enterVerb(entered)
+      return
+    }
+    afterClose(target.command.run)
+  }, [afterClose, enterVerb])
 
   /** `new` hands over to the board's own create dialog, which is a sibling of
    *  the palette rather than a child: the palette closes as it opens, and a
@@ -133,18 +244,16 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
   }, [search.data, query])
 
   const handleKeyDown = useSearchKeyboard({
-    rowCount: mode ? verbs.length : rows.length,
+    // An open form is one thing to act on, whatever the list behind it held.
+    rowCount: verb ? 1 : commandsMode ? commandList.length : rows.length,
     selectedIndex: selected,
     onMove: setSelected,
     onActivate: () => {
-      if (!mode) {
-        if (row) activate(row)
-        return
-      }
-      // A committed verb has a form; ⏎ hands the field over to it rather than
-      // re-picking the verb that is already on screen.
-      if (mode.verb) activatePrimary(mode.verb)
-      else if (verbs[selected]) pickVerb(verbs[selected])
+      // An open form: ⏎ hands the field over to it.
+      if (verb) activatePrimary(verb)
+      else if (commandsMode) {
+        if (commandList[selected]) runCommandRow(commandList[selected])
+      } else if (row) activate(row)
     },
     onToggleLiteral: toggleLiteral,
   })
@@ -152,7 +261,8 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
   const loading = typing && search.isFetching && !search.data
   const hint = typing
     ? "Nothing matched. Try fewer words, or search literally."
-    : "Type to search Todos, chats, notes, people, cron and skills. Press > for commands — assign, move, run, new."
+    : "Type to search Todos, chats, notes, people, cron and skills. Type > to run a command."
+  const placeholder = verb ? verb.argumentHint ?? "" : commandsMode ? "Type a command name" : "Search Todos, chats, notes, people… — type > for commands"
 
   return (
     <>
@@ -171,10 +281,19 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
               event.preventDefault()
               return
             }
-            if (!query) return
+            // A command list, or a form with nothing typed into it, has no query to
+            // clear first: Escape is the way out.
+            if (verb) {
+              if (!argument) return
+              event.preventDefault()
+              setQuery(COMMAND_PREFIX)
+              return
+            }
+            if (commandsMode || !query) return
             event.preventDefault()
             setQuery("")
           }}
+          onExited={runPending}
           onKeyDown={handleKeyDown}
         >
           {/* The dialog is named by a title; the field is the visible one. */}
@@ -189,18 +308,33 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
                 <span className="sr-only">Search everything instead</span>
               </button>
             )}
+            {verb && (
+              <button type="button" data-testid="command-verb-pill" onClick={leaveVerb} className={PILL}>
+                {verb.label}
+                <span aria-hidden="true" className="opacity-55">&times;</span>
+                <span className="sr-only">Back to the command list</span>
+              </button>
+            )}
             <input
               autoFocus
-              value={query}
-              onChange={event => setQuery(event.target.value)}
-              placeholder={`Search ${portalName}`}
+              value={fieldText}
+              readOnly={verb !== null && !verb.argumentHint}
+              onChange={event => setQuery(verb ? `${COMMAND_PREFIX}${event.target.value}` : event.target.value)}
+              onKeyDown={event => {
+                // Backspace with nothing left to delete takes the form's pill away.
+                if (verb && event.key === "Backspace" && fieldText === "") {
+                  event.preventDefault()
+                  leaveVerb()
+                }
+              }}
+              placeholder={placeholder}
               aria-label={`Search ${portalName}`}
               className="min-w-0 flex-1 bg-transparent text-[21px] tracking-[-0.012em] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] max-[480px]:text-[19px]"
             />
             <span className="flex-none rounded bg-[var(--fill-tertiary)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-tertiary)]">esc</span>
           </div>
 
-          {search.data && (
+          {!commandsMode && search.data && (
             <ReadBackLine parsed={search.data.parsed} onRemoveFacet={removeFacet} onToggleLiteral={toggleLiteral} />
           )}
 
@@ -216,12 +350,16 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
               <div
                 data-scrollable
                 role="region"
-                aria-label={mode ? "Commands" : "Results"}
+                aria-label={commandsMode ? "Commands" : "Results"}
                 tabIndex={0}
                 className="min-h-0 flex-1 overflow-y-auto px-[10px] pb-[10px] pt-0.5 outline-none! max-[480px]:px-2"
               >
-                {mode ? (
-                  <CommandList verbs={verbs} selectedIndex={selected} onSelect={setSelected} onPick={pickVerb} />
+                {commandsMode ? (
+                  verb ? (
+                    <VerbNote verb={verb} />
+                  ) : (
+                    <CommandList rows={commandList} selectedIndex={selected} onSelect={setSelected} onPick={runCommandRow} />
+                  )
                 ) : (
                   <ResultList
                     rows={rows}
@@ -239,6 +377,8 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
               <div aria-hidden="true" className="mx-auto mb-3.5 hidden h-1 w-9 rounded-full bg-[var(--fill-primary)] max-[480px]:block" />
               {mode ? (
                 <CommandPane mode={mode} workbench={workbench} onCreateTodo={startNewTodo} />
+              ) : commandsMode ? (
+                <CommandHint />
               ) : (
                 <PreviewPane
                   row={row}
@@ -252,11 +392,28 @@ export function GlobalSearch({ initialOpen = false, initialScope, initialQuery }
             </div>
           </div>
 
-          <div className={FOOTER}>
-            <span><b className={FOOTER_KEY}>&#8593;&#8595;</b> navigate</span>
-            <span><b className={FOOTER_KEY}>&#9166;</b> open</span>
-            <span><b className={FOOTER_KEY}>&#8984;&#9166;</b> search literally</span>
-            <span><b className={FOOTER_KEY}>&gt;</b> commands</span>
+          <div className={FOOTER} data-testid="search-footer">
+            {verb ? (
+              <>
+                <span><b className={FOOTER_KEY}>&#9166;</b> {verb.confirms ? "focus the button" : "open the form"}</span>
+                <span><b className={FOOTER_KEY}>&#9003;</b> back to commands</span>
+                <span><b className={FOOTER_KEY}>esc</b> close</span>
+              </>
+            ) : commandsMode ? (
+              <>
+                <span><b className={FOOTER_KEY}>&#8593;&#8595;</b> navigate</span>
+                <span><b className={FOOTER_KEY}>&#9166;</b> run</span>
+                <span><b className={FOOTER_KEY}>esc</b> close</span>
+                <span>delete <b className={FOOTER_KEY}>&gt;</b> to search</span>
+              </>
+            ) : (
+              <>
+                <span><b className={FOOTER_KEY}>&#8593;&#8595;</b> navigate</span>
+                <span><b className={FOOTER_KEY}>&#9166;</b> open</span>
+                <span><b className={FOOTER_KEY}>{literalSearchKeyLabel()}</b> search literally</span>
+                <span><b className={FOOTER_KEY}>&gt;</b> commands</span>
+              </>
+            )}
           </div>
         </DialogContent>
       </Dialog>

@@ -117,13 +117,18 @@ pub async fn stream(
     confine(&window)?;
     match input {
         StreamInput::Open { target, path } => {
-            let (stream_id, _) = open_gateway_stream(
-                &state.credentials,
-                &state.streams,
-                &target,
-                &path,
-                ChannelSink(on_event),
-            )?;
+            // The credential read can be a round trip to the OS store: off the async workers.
+            let (credentials, streams) = (state.credentials.clone(), state.streams.clone());
+            let (stream_id, _) = crate::credentials::blocking(move || {
+                open_gateway_stream(
+                    &credentials,
+                    &streams,
+                    &target,
+                    &path,
+                    ChannelSink(on_event),
+                )
+            })
+            .await?;
             Ok(StreamReceipt { stream_id })
         }
         StreamInput::Send {
@@ -261,10 +266,20 @@ pub fn open_gateway_stream(
         .insert(
             id.clone(),
             OpenStream {
-                origin,
+                origin: origin.clone(),
                 sender: sender.clone(),
             },
         );
+    // Forgetting a gateway removes its credential, then closes its streams. A stream that
+    // read the credential before the removal but registered after that close would outlive
+    // it, so the credential is read again now that the stream is registered: if it is gone,
+    // the stream is withdrawn before it connects.
+    if !matches!(credentials.get(&origin), Ok(Some(_))) {
+        if let Ok(mut open) = streams.lock() {
+            open.remove(&id);
+        }
+        return Err(NativeError::not_paired());
+    }
     tauri::async_runtime::spawn(run_socket(
         id.clone(),
         request,
@@ -507,6 +522,64 @@ mod tests {
         assert!(matches!(a_rx.try_recv(), Ok(OutgoingFrame::Close)));
         assert!(b_rx.try_recv().is_err());
         assert!(registry.lock().unwrap().contains_key("b"));
+    }
+
+    /// A store whose credential is removed straight after the first read: the removal and
+    /// the forget's closing of streams land between the open's read and its registration.
+    struct RemovedAfterFirstRead(std::sync::atomic::AtomicBool);
+
+    impl crate::credentials::CredentialStore for RemovedAfterFirstRead {
+        fn get(
+            &self,
+            _: &CanonicalOrigin,
+        ) -> Result<Option<crate::credentials::GatewayCredential>, crate::commands::NativeError>
+        {
+            let first = !self.0.swap(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(first.then(|| crate::credentials::GatewayCredential {
+                cookie_header: "auth=sample".into(),
+                device_id: "device".into(),
+            }))
+        }
+        fn put(
+            &self,
+            _: &CanonicalOrigin,
+            _: &crate::credentials::GatewayCredential,
+        ) -> Result<(), crate::commands::NativeError> {
+            Ok(())
+        }
+        fn delete(&self, _: &CanonicalOrigin) -> Result<bool, crate::commands::NativeError> {
+            Ok(true)
+        }
+    }
+
+    struct NoSink;
+
+    impl super::SocketSink for NoSink {
+        fn opened(&self, _: &str) -> bool {
+            true
+        }
+        fn text(&self, _: &str, _: String) -> bool {
+            true
+        }
+        fn binary(&self, _: &str, _: Vec<u8>) -> bool {
+            true
+        }
+        fn closed(&self, _: &str, _: Option<u16>, _: String) {}
+        fn failed(&self, _: &str) {}
+    }
+
+    #[test]
+    fn a_stream_whose_credential_was_removed_while_it_opened_is_withdrawn() {
+        let credentials: crate::credentials::SharedCredentialStore = Arc::new(
+            RemovedAfterFirstRead(std::sync::atomic::AtomicBool::new(false)),
+        );
+        let registry: StreamRegistry = Arc::new(Mutex::new(HashMap::new()));
+        let target = crate::origin::GatewayTarget {
+            origin: "http://127.0.0.1:7779".into(),
+        };
+        let opened = super::open_gateway_stream(&credentials, &registry, &target, "/ws", NoSink);
+        assert!(opened.is_err());
+        assert!(registry.lock().unwrap().is_empty());
     }
 
     /// The page reads `streamId` and `bytesBase64` (platform/native-bridge.ts). A key spelled any other

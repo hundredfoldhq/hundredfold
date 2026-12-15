@@ -5,10 +5,18 @@ web dashboard; it never navigates the main webview to a gateway URL.
 
 ## Security boundary
 
-On Apple platforms, gateway credentials live in Keychain, scoped to the exact
-canonical origin including its port. The keyring build enables the Apple backend
-only, so Android has no OS-backed store at all and must never be represented as
-secure storage support. The bundled dashboard can call four gateway commands
+Gateway credentials live in the operating system's credential store, scoped to the
+exact canonical origin including its port: Keychain on Apple platforms, Windows
+Credential Manager on Windows, and the freedesktop Secret Service (GNOME Keyring,
+KWallet) on Linux. Each target enables exactly one keyring backend. A credential is
+never written to a file. Where there is no store, credentials are held in memory for
+the life of the process and the person pairs again after a restart: Android always,
+and Linux when no Secret Service answers (no D-Bus session, or no keyring daemon),
+which the pairing screen says in words ("This system has no keyring; you will pair
+again after a restart."). The in-memory store is not secure storage and is never
+represented as such. The shell decides once, at startup, by asking the Secret Service
+for an entry that does not exist; it writes nothing to find out.
+The bundled dashboard can call four gateway commands
 only: `pair`, `request`, `stream`, and `forget`. Those commands accept
 root-relative gateway paths, reject credential-bearing headers and redirects,
 and return no cookie or token to JavaScript.
@@ -105,7 +113,11 @@ Linux**; the shell tells the page which OS it is (`window.__HUNDREDFOLD_NATIVE__
 | Mod+Shift+W | closes the window |
 
 All of them work with the cursor in the message composer or any other field. Each key is
-also a menu accelerator (File and Tabs menus, `src/shortcuts.rs`): a native menu sees a key
+also a menu accelerator (File and Tabs menus, `src/shortcuts.rs`), as are the palette's single-key
+commands (Show All Commands Cmd/Ctrl+Shift+P, Quick Open Cmd/Ctrl+P, Toggle Sidebar, Split Right and
+Settings, in the View, File and application menus); a command whose key is a chord (Close All Tabs,
+Keyboard Shortcuts) is a menu item with no accelerator, and the page's keyboard dispatcher owns the
+chord (`docs/keyboard-shortcuts.md`). A native menu sees a key
 before the page does (on macOS the stock Window menu would take Cmd+W to close the window),
 and a menu activation reaches the page as a `hundredfold:menu-shortcut` event that runs the
 same action as the key. On Linux, GTK keeps Ctrl+Shift+Tab for moving focus and never gives

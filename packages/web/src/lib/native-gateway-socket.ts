@@ -1,8 +1,28 @@
-import { type GatewaySocketConnection } from "./gateway-transport"
+import { GATEWAY_SOCKET_CLOSED, type GatewaySocketConnection } from "./gateway-transport"
 
 export class StaleGatewayGenerationError extends DOMException {
   constructor() {
     super("The gateway changed before this response arrived", "AbortError")
+  }
+}
+
+/**
+ * What a page that is about to start again gets for a socket: one that never connects and never says
+ * anything, so the old app tree cannot reach the gateway it is being replaced on.
+ */
+export function quietSocket(): GatewaySocketConnection {
+  return {
+    readyState: GATEWAY_SOCKET_CLOSED,
+    binaryType: "blob",
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    addEventListener() {},
+    send() {
+      throw new StaleGatewayGenerationError()
+    },
+    close() {},
   }
 }
 

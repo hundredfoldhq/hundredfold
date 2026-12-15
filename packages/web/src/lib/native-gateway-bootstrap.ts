@@ -7,25 +7,11 @@ import {
 import { queryClient } from "./query-client"
 import { nativeBridge } from "@/platform/native-bridge"
 import { restoreNativeGatewayRecord } from "./native-gateway-restore"
-
-const PROFILE_BOUND_KEYS = [
-  "hundredfold-chat-tabs",
-  "hundredfold-read-sessions",
-  "hundredfold-sidebar-collapsed",
-  "hundredfold-sidebar-expanded",
-  "hundredfold-notes-last-location",
-] as const
-const PROFILE_BOUND_PREFIXES = ["hundredfold-intermediate-", "hundredfold-view-mode-", "hundredfold-note-draft-"] as const
+import { forgetProfileBoundStorage, reconcileProfileBoundStorage, switchProfileBoundStorage } from "./native-gateway-layout"
+import { loadNativeGatewayProfiles } from "./native-gateway-profile-storage"
+import { restartPage } from "./restart-page"
 
 let manager: NativeGatewayProfiles | undefined
-
-function resetProfileBoundStorage(storage: Storage): void {
-  for (const key of PROFILE_BOUND_KEYS) storage.removeItem(key)
-  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key !== null)
-  for (const key of keys) {
-    if (PROFILE_BOUND_PREFIXES.some((prefix) => key.startsWith(prefix))) storage.removeItem(key)
-  }
-}
 
 function createManager(): NativeGatewayProfiles | undefined {
   const bridge = nativeBridge()
@@ -34,11 +20,20 @@ function createManager(): NativeGatewayProfiles | undefined {
     bridge,
     storage: localStorage,
     durable: bridge.writeWorkspaceState ? (document) => bridge.writeWorkspaceState!({ document }) : undefined,
-    beforeCommit: async () => {
+    beforeCommit: async ({ from, to }) => {
+      // Nothing more is asked of the gateway being left.
       await queryClient.cancelQueries()
       queryClient.clear()
-      resetProfileBoundStorage(localStorage)
+      // A page with no gateway yet makes the one being paired its own: it does not start again, so the
+      // live layout is handed over here, and marked as that gateway's for the next start to read.
+      if (from === undefined) switchProfileBoundStorage(localStorage, undefined, to)
     },
+    forgetProfile: (id) => forgetProfileBoundStorage(localStorage, id),
+    // A switch starts the page again, at its root, on the gateway now active: nothing the old one left in
+    // memory (a plugin's code, a cached transcript, a socket) can run or show under the new one. The live
+    // layout keys stay the old gateway's until then, so whatever the page writes on its way out is filed
+    // under the right gateway, and startup hands them over (restoreNativeGatewayState).
+    afterSwitch: restartPage,
   })
 }
 
@@ -51,6 +46,10 @@ export async function restoreNativeGatewayState(): Promise<void> {
   const bridge = nativeBridge()
   if (!bridge || typeof localStorage === "undefined") return
   await restoreNativeGatewayRecord(bridge, localStorage)
+  // The record just read names the gateway to open. The live layout is still the last page's, marked with
+  // its gateway: this is where it is put away and the active gateway's own is brought back.
+  const { activeId, profiles } = loadNativeGatewayProfiles(localStorage)
+  reconcileProfileBoundStorage(localStorage, activeId, profiles.map((profile) => profile.id))
 }
 
 export function nativeGatewayProfiles(): NativeGatewayProfiles | undefined {

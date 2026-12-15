@@ -269,6 +269,35 @@ for (const [arrow, key] of [['ArrowRight', 'Shift+Tab'], ['ArrowLeft', 'Shift+Ta
   })
 }
 
+test('a chat tab chosen while its transcript is slow comes in front at once, over the chat it left', async ({ browser }) => {
+  // The first pane holds a chat with a second one behind it, never opened, so its transcript is fetched on the click.
+  const { context, page, chats: [a] } = await openTwoPanes(browser, { first: (chats) => [chats[0]!, chats[2]!] })
+  const hidden = focused(await storedLayout(page)).tabs.find((id) => id !== a)!
+  // A slow gateway: the chosen chat's transcript answers after a few seconds.
+  let release = () => {}
+  const answered = new Promise<void>((done) => { release = done })
+  await page.route((url) => url.pathname === `/api/sessions/${hidden}`, async (route) => {
+    await Promise.race([answered, new Promise((done) => setTimeout(done, 8_000))])
+    await route.continue()
+  })
+  const pane = (id: string) => page.locator(`[data-chat-pane-session="${id}"]`)
+
+  await page.locator(`[data-pane-tab-group="g1"] [data-pane-tab-id="${hidden}"]`).click()
+
+  // Before the transcript answers: the address, the strip and the pane all name the chosen chat.
+  await expect.poll(() => address(page), { timeout: 2_000 }).toBe(`/?session=${hidden}`)
+  await expect(pane(hidden)).toBeVisible({ timeout: 2_000 })
+  await expect(pane(a)).toHaveCount(0)
+  await expect(page.locator(`[data-pane-tab-id="${hidden}"]`)).toHaveAttribute('aria-selected', 'true')
+  await page.screenshot({ path: artifactPath('held-transcript-chosen-tab-in-front.png') })
+
+  release()
+  await expect(pane(hidden)).toBeVisible()
+  await expect(pane(a)).toHaveCount(0)
+  expect(await address(page)).toBe(`/?session=${hidden}`)
+  await context.close()
+})
+
 test('a deep link opens its tab in the focused pane', async ({ browser }) => {
   const { context, page, chats: [a, b] } = await openTwoPanes(browser)
   await page.goto('/skills', { waitUntil: 'networkidle' })

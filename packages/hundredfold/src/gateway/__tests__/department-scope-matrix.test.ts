@@ -6,6 +6,7 @@ import { makeWorkdir, rewriteSideProject } from "./department-scope-fixtures.js"
 import { type CaseBuilder, type Fx, type MatrixCase, type Refusal, type Req } from "./department-scope-matrix-cases.js";
 import { DECISION_CASES } from "./department-scope-decision-cases.js";
 import { NOTES_CASES } from "./department-scope-notes-cases.js";
+import { SCHEDULED_CASES } from "./department-scope-scheduled-cases.js";
 import { SESSION_CASES } from "./department-scope-session-cases.js";
 import { TODO_CASES } from "./department-scope-todo-cases.js";
 
@@ -16,7 +17,7 @@ import { TODO_CASES } from "./department-scope-todo-cases.js";
  * in the table fails the coverage test until it gains a case.
  */
 
-const CASES: Record<string, CaseBuilder> = { ...TODO_CASES, ...SESSION_CASES, ...NOTES_CASES, ...DECISION_CASES };
+const CASES: Record<string, CaseBuilder> = { ...TODO_CASES, ...SESSION_CASES, ...SCHEDULED_CASES, ...NOTES_CASES, ...DECISION_CASES };
 const rowKey = (row: { method: string; route: string }) => `${row.method} ${row.route}`;
 
 let fx: Fx;

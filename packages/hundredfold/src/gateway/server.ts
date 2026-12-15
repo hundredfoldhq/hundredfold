@@ -84,6 +84,7 @@ import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
 import { startSessionSchedulers } from "./session-schedulers.js";
+import { startScheduledMessageTicker } from "../sessions/scheduled-message-ticker.js";
 import { startTodoDoneArchive, todoArchiveEnv } from "./todo-done-archive.js";
 import { armHundredfoldAttachGate } from "../mcp/attachment.js";
 import { createUnclaimedStopSync } from "./external-turns.js";
@@ -1350,6 +1351,13 @@ export async function startGateway(
     isPaused: (sessionKey) => sessionManager.getQueue().isPaused(sessionKey),
   });
 
+  // Send-later messages: whatever fell due while the gateway was down fires now, late; a row a stopped gateway
+  // left mid-send is failed, never sent again. After the recovery above, since the sends go through this server.
+  const stopScheduledMessages = startScheduledMessageTicker({
+    emit: (sessionId) => apiContext.emit("scheduled-messages:updated", { sessionId }),
+    onTargetUnarchived: (sessionId) => apiContext.emit("session:updated", { sessionId }),
+  });
+
   // Prevent macOS from sleeping while the gateway is running
   let caffeinate: ChildProcess | null = null;
   if (process.platform === "darwin") {
@@ -1371,7 +1379,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

@@ -1,7 +1,8 @@
 import { memo, useCallback, useMemo } from "react"
-import { ChevronRight, CornerDownRight, Flag } from "@/components/ui/icon"
+import { ChevronRight, Clock, CornerDownRight, Flag } from "@/components/ui/icon"
 import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
+import { formatFullWhen, formatStarts } from "@/lib/schedule-time"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
 import { escalationStopLabel, stopReasonOf } from "../util"
@@ -167,6 +168,9 @@ export const BoardCard = memo(function BoardCard({
   const overdue = !!item.dueAt && Date.parse(item.dueAt) < Date.now()
   // Shown only while it holds the Todo: a first start from the backlog, before the date.
   const startsLater = item.status === "backlog" && !!item.startAt && Date.parse(item.startAt) > Date.now()
+  // A start date that is also a dispatch (the Todo starts itself then) reads as a clock, not as a hold.
+  const dispatchesAt = item.status === "backlog" ? item.scheduledDispatch?.at ?? null : null
+  const setByAgent = !!item.scheduledDispatch?.by?.startsWith("session:")
   const addSubTask = useCallback((title: string) => onAddSubTask?.(item.id, title), [item.id, onAddSubTask])
 
   return (
@@ -330,18 +334,32 @@ export const BoardCard = memo(function BoardCard({
       {/* Row 4 — what it has cost, and when it is due. The cost renders at $0.00
        *  too: a row that only some cards have is a row that changes heights. */}
       {/* A member does not see what a Todo has cost, so for them the row exists only when it has a date to show. */}
-      {(showCost || startsLater || item.dueAt) && <div className="flex items-center gap-2 text-[calc(11px*var(--text-scale))]">
+      {(showCost || startsLater || dispatchesAt || item.dueAt) && <div className="flex items-center gap-2 text-[calc(11px*var(--text-scale))]">
+        {dispatchesAt && (
+          // The Hero start chip: a clock and "Starts Mon 09:00" on the accent-soft ground. The full date and time, and who set
+          // it, are in its tooltip and its accessible name.
+          <span
+            data-testid="card-dispatches"
+            role="img"
+            aria-label={`${formatStarts(dispatchesAt)}. Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? ", set by an agent" : ""}`}
+            title={`Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? " · set by an agent" : ""}`}
+            className="inline-flex h-5 flex-none items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
+          >
+            <Clock size={12} aria-hidden />
+            <span aria-hidden>{formatStarts(dispatchesAt)}</span>
+          </span>
+        )}
         {showCost && <span className="tabular-nums text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)" }}>
           ${spendUsd.toFixed(2)}
         </span>}
-        {startsLater && (
+        {!dispatchesAt && startsLater && (
           <span data-testid="card-starts" className="ml-auto text-[var(--text-tertiary)]" title="Not started before this date">
             Starts {formatDue(item.startAt!)}
           </span>
         )}
         {item.dueAt && (
-          <span className={`${startsLater ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
-            {startsLater ? "· due " : ""}{formatDue(item.dueAt)}
+          <span className={`${startsLater && !dispatchesAt ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
+            {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatDue(item.dueAt)}
           </span>
         )}
       </div>}

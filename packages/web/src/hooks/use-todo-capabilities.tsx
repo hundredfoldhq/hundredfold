@@ -34,7 +34,7 @@ export function TodoCapabilitiesProvider({ value, children }: { value: TodoCapab
   return <TodoCapabilitiesContext.Provider value={value}>{children}</TodoCapabilitiesContext.Provider>
 }
 
-type RowKey = "status" | "priority" | "assignee" | "person" | "labels" | "department" | "start" | "due"
+type RowKey = "status" | "priority" | "assignee" | "person" | "labels" | "department" | "start" | "due" | "dispatchLater"
 
 /** The property rows a person may open: all of them for the operator; for a member priority where they may edit, and the person row where they collaborate on the board. */
 export function restrictRows<R>(rowFor: (row: RowKey) => R | undefined, caps: TodoCapabilities): (row: RowKey) => R | undefined {

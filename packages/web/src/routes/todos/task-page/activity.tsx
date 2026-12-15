@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowUp, FileText, Image as ImageIcon, Paperclip, Trash2, X } from "@/components/ui/icon"
+import { ArrowUp, FileText, Image as ImageIcon, Paperclip, X } from "@/components/ui/icon"
 import {
   api,
   type Employee,
@@ -12,13 +12,10 @@ import { operatorSafeTodoError } from "@/lib/todos"
 import { useCommentPicker } from "@/components/comment-picker"
 import { invalidateTodoComments, useAddTodoComment } from "../use-todo-comment"
 import { commentHeadRequest, mergeCommentPages } from "./comment-window"
-import { formatRelativeTime } from "../util"
-import { CommentAuthor, CommentAvatar } from "../attribution"
-import { AttachmentChips } from "./comment-attachments"
-import { CommentSessionLink } from "./session-ref"
-import { COMMENT_COLLAPSE_THRESHOLD, CommentBody } from "./comment-body"
-import { DecisionCard } from "@/components/decisions/decision-card"
-import { parseDecisionWire } from "@/lib/decision-wire"
+import { CommentAuthor } from "../attribution"
+import { CommentCard } from "./comment-card"
+import { CommentEntry } from "./comment-entry"
+import { COMMENT_COLLAPSE_THRESHOLD } from "./comment-body"
 import { onComposerFocusRequest, takeComposerFocus } from "./composer-focus"
 import { commentThreads } from "./activity-feed"
 import { useCommentDraft } from "./comment-draft"
@@ -30,231 +27,10 @@ import { useMember } from "@/hooks/use-principal"
 /* The Comments tab: the composer on desktop, then every thread, newest first; replies
  * inside a thread run newest first under their top-level comment. (The file keeps
  * its old name from when comments and history shared one feed; the history is
- * history.tsx.) Long comments collapse independently to a clamped preview; the
- * preview renders the same Markdown as the expanded body so links stay
- * clickable while collapsed. The same multiline composer docks at the thread
- * edge on desktop and mobile. */
+ * history.tsx.) Each thread is one card (comment-card.tsx). The same multiline
+ * composer docks at the thread edge on desktop and mobile. */
 
 export { COMMENT_COLLAPSE_THRESHOLD }
-
-function CommentBlock({
-  comment,
-  byName,
-  isDark,
-  attachments,
-  workItemId,
-  reply,
-  repliedTo,
-  onReply,
-  onEdit,
-  onDelete,
-  busy,
-  flash,
-}: {
-  comment: WorkItemCommentWire
-  byName: Map<string, Employee>
-  isDark: boolean
-  attachments: WorkItemAttachmentWire[]
-  /** The comment a file's "From a comment" link led to: lit briefly so the eye finds it. */
-  flash?: boolean
-  workItemId: string
-  reply?: boolean
-  /** The comment this one answered when the gateway flattened the thread to its
-   *  root; set only when that differs from the root and is loaded. */
-  repliedTo?: WorkItemCommentWire
-  onReply?: () => void
-  /** Operator-authored comments edit in place (gateway-enforced authority). */
-  onEdit?: (body: string) => void
-  /** The operator's surface deletes anything; tombstones keep shape. */
-  onDelete?: () => void
-  busy?: boolean
-}) {
-  const tombstoned = comment.deletedAt !== null
-  // The gateway refuses to edit a decision comment, and to delete one while its decision is open; the controls are absent rather than offered and refused.
-  const canDelete = onDelete && comment.decision?.state !== "open"
-  // One parsed object per wire object, so the card tells a newer page from its own state. A decision the card cannot read falls back to the comment's text.
-  const decision = useMemo(() => parseDecisionWire(comment.decision), [comment.decision])
-  const [expanded, setExpanded] = useState(false)
-  // An edit in progress survives a switch to another tab and back (comment-draft.ts).
-  const [editing, setEditing] = useCommentDraft(`${workItemId}:edit:${comment.id}`, false)
-  const [draft, setDraft] = useCommentDraft(`${workItemId}:edit-text:${comment.id}`, "")
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const deleteRef = useRef<HTMLButtonElement>(null)
-  const cancelDeleteRef = useRef<HTMLButtonElement>(null)
-  // Focus follows the swap: into the safe choice when the question opens, back
-  // onto the Delete trigger when it is dismissed. A confirmed delete tombstones
-  // the comment and unmounts the whole row, so nothing is left to refocus.
-  const restoreFocusRef = useRef(false)
-  useEffect(() => {
-    if (confirmingDelete) cancelDeleteRef.current?.focus()
-    else if (restoreFocusRef.current) {
-      restoreFocusRef.current = false
-      deleteRef.current?.focus()
-    }
-  }, [confirmingDelete])
-  const cancelDelete = () => {
-    restoreFocusRef.current = true
-    setConfirmingDelete(false)
-  }
-  return (
-    <div
-      className={`pb-0.5 pt-2 transition-colors duration-500 ${reply ? "ml-[30px]" : ""} ${flash ? "rounded-xl bg-[var(--fill-tertiary)]" : ""}`}
-      data-testid={`activity-comment-${comment.id}`}
-      data-flash={flash ? "" : undefined}
-    >
-      <div className="flex items-center gap-2">
-        <CommentAvatar comment={comment} />
-        <span className="text-[12.5px] font-semibold text-[var(--text-secondary)]"><CommentAuthor comment={comment} byName={byName} /></span>
-        <span className="text-[10.5px] text-[var(--text-quaternary)]">{formatRelativeTime(comment.createdAt)}</span>
-        {comment.editedAt && !tombstoned && <span className="text-[10.5px] text-[var(--text-quaternary)]">(edited)</span>}
-        <CommentSessionLink sessionId={comment.sessionId} byName={byName} />
-      </div>
-      {repliedTo && (
-        <div data-testid={`activity-replied-to-${comment.id}`} className="ml-[26px] mt-[3px] pl-3 text-[11.5px] text-[var(--text-quaternary)]">
-          ↪ replying to <CommentAuthor comment={repliedTo} byName={byName} />
-        </div>
-      )}
-      {editing ? (
-        <div className="ml-[38px] mt-[5px]">
-          <textarea
-            autoFocus
-            data-testid={`activity-edit-${comment.id}`}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            rows={2}
-            className="w-full min-w-0 resize-y rounded-[10px] bg-[var(--fill-quaternary)] p-2.5 text-[14.5px] text-[var(--text-primary)] outline-none"
-          />
-          <div className="mt-1 flex gap-3.5 text-[11.5px] font-medium text-[var(--text-quaternary)]">
-            <button
-              type="button"
-              data-testid={`activity-edit-save-${comment.id}`}
-              disabled={busy || !draft.trim()}
-              onClick={() => {
-                setEditing(false)
-                if (draft.trim() && draft !== comment.body) onEdit?.(draft)
-              }}
-              className="focus-outline inline-flex items-center rounded outline-none hover:text-[var(--text-secondary)] disabled:opacity-50 max-[700px]:min-h-[34px]"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="focus-outline inline-flex items-center rounded outline-none hover:text-[var(--text-secondary)] max-[700px]:min-h-[34px]"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : decision && !tombstoned ? (
-        // A decision comment is the card, not Markdown: the thread's own rail is left off so the card is not a card beside a stripe.
-        <div className="ml-[26px] mt-[5px] max-w-[640px]" data-testid={`activity-decision-${comment.id}`}>
-          <DecisionCard decision={decision} surface="todo" />
-        </div>
-      ) : (
-        <div className="relative ml-[26px] mt-[5px] pl-3 text-[14.5px] leading-[1.5]">
-          <span
-            aria-hidden
-            className={`absolute bottom-[3px] left-0 top-[3px] w-[2px] rounded-[1px] ${
-              comment.authorKind === "operator"
-                ? "bg-[color-mix(in_srgb,var(--accent)_42%,transparent)]"
-                : "bg-[var(--fill-primary)]"
-            }`}
-          />
-          {tombstoned ? (
-            <span className="italic text-[var(--text-quaternary)]">[deleted]</span>
-          ) : (
-            <CommentBody
-              body={comment.body}
-              byName={byName}
-              isDark={isDark}
-              expanded={expanded}
-              onToggle={() => setExpanded((open) => !open)}
-              previewTestId={`activity-preview-${comment.id}`}
-            />
-          )}
-        </div>
-      )}
-      <AttachmentChips attachments={attachments} workItemId={workItemId} />
-      {!tombstoned && !editing && (
-        <div className="ml-[38px] mt-0.5 flex gap-3.5 text-[11.5px] font-medium text-[var(--text-quaternary)]">
-          {onReply && (
-            <button type="button" data-testid={`activity-reply-${comment.id}`} onClick={onReply} className="focus-outline inline-flex items-center rounded outline-none hover:text-[var(--text-secondary)] max-[700px]:min-h-[34px]">
-              Reply
-            </button>
-          )}
-          {onEdit && !comment.decision && (
-            <button
-              type="button"
-              data-testid={`activity-edit-start-${comment.id}`}
-              disabled={busy}
-              onClick={() => {
-                setConfirmingDelete(false)
-                setDraft(comment.body)
-                setEditing(true)
-              }}
-              className="focus-outline inline-flex items-center rounded outline-none hover:text-[var(--text-secondary)] disabled:opacity-50 max-[700px]:min-h-[34px]"
-            >
-              Edit
-            </button>
-          )}
-          {canDelete && !confirmingDelete && (
-            <button
-              ref={deleteRef}
-              type="button"
-              data-testid={`activity-delete-${comment.id}`}
-              disabled={busy}
-              onClick={() => setConfirmingDelete(true)}
-              className="focus-outline ml-auto inline-flex items-center gap-1 rounded text-[var(--system-red)] outline-none hover:underline disabled:opacity-50 max-[700px]:min-h-[34px]"
-            >
-              <Trash2 size={12} aria-hidden />
-              Delete
-            </button>
-          )}
-          {canDelete && confirmingDelete && (
-            <div
-              role="group"
-              aria-label="Confirm deleting this comment"
-              data-testid={`activity-delete-confirm-${comment.id}`}
-              className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3.5 gap-y-0.5"
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") return
-                event.stopPropagation()
-                cancelDelete()
-              }}
-            >
-              <span role="alert" className="text-[var(--text-secondary)] max-[700px]:basis-full max-[700px]:text-right">
-                Delete this comment?
-              </span>
-              <button
-                ref={cancelDeleteRef}
-                type="button"
-                data-testid={`activity-delete-cancel-${comment.id}`}
-                onClick={cancelDelete}
-                className="focus-outline inline-flex items-center rounded outline-none hover:text-[var(--text-secondary)] max-[700px]:min-h-[34px]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid={`activity-delete-yes-${comment.id}`}
-                disabled={busy}
-                onClick={() => {
-                  setConfirmingDelete(false)
-                  onDelete()
-                }}
-                className="focus-outline inline-flex items-center gap-1 rounded font-semibold text-[var(--system-red)] outline-none hover:underline disabled:opacity-50 max-[700px]:min-h-[34px]"
-              >
-                <Trash2 size={12} aria-hidden />
-                Delete
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
 
 /** Pending composer files (local UI until send attaches them). */
 interface PendingFile {
@@ -323,6 +99,17 @@ export function CommentsSection({
       : undefined
   const threads = useMemo(() => commentThreads(comments), [comments])
 
+
+  // Kept per Todo outside this tab, so a half-written comment survives a switch to another tab.
+  const [draft, setDraft] = useCommentDraft(`${id}:composer`, "")
+  const [replyTo, setReplyTo] = useCommentDraft<WorkItemCommentWire | null>(`${id}:reply-to`, null)
+  const [pending, setPending] = useCommentDraft<PendingFile[]>(`${id}:pending`, [])
+  // Which threads have their replies open, kept like the draft so a tab switch does not fold them.
+  const [openThreads, setOpenThreads] = useCommentDraft<string[]>(`${id}:open-threads`, [])
+  const openThread = (rootId: string) => setOpenThreads((open) => (open.includes(rootId) ? open : [...open, rootId]))
+  const toggleThread = (rootId: string) =>
+    setOpenThreads((open) => (open.includes(rootId) ? open.filter((other) => other !== rootId) : [...open, rootId]))
+
   // Brings the linked comment into view once it is rendered: the older part of a long thread loads after first paint, so a miss waits for it.
   const [flashId, setFlashId] = useState<string | null>(null)
   const commentsSettled = !head || commentsQuery.isFetched
@@ -332,21 +119,23 @@ export function CommentsSection({
       if (commentsSettled) onCommentFocused?.()
       return
     }
+    // A reply sits in its thread's folded list: open the thread first, and come back once it renders.
+    const target = commentsById.get(focusCommentId)!
+    const rootId = target.parentCommentId
+    if (rootId && !openThreads.includes(rootId)) {
+      openThread(rootId)
+      return
+    }
     const element = document.querySelector(`[data-testid="activity-comment-${focusCommentId}"]`)
     element?.scrollIntoView?.({ block: "center" })
     setFlashId(focusCommentId)
     onCommentFocused?.()
-  }, [focusCommentId, commentsById, commentsSettled, onCommentFocused])
+  }, [focusCommentId, commentsById, commentsSettled, onCommentFocused, openThreads])
   useEffect(() => {
     if (!flashId) return
     const timer = window.setTimeout(() => setFlashId(null), 1800)
     return () => window.clearTimeout(timer)
   }, [flashId])
-
-  // Kept per Todo outside this tab, so a half-written comment survives a switch to another tab.
-  const [draft, setDraft] = useCommentDraft(`${id}:composer`, "")
-  const [replyTo, setReplyTo] = useCommentDraft<WorkItemCommentWire | null>(`${id}:reply-to`, null)
-  const [pending, setPending] = useCommentDraft<PendingFile[]>(`${id}:pending`, [])
   const fileRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
 
@@ -398,6 +187,8 @@ export function CommentsSection({
     setDraft("")
     setReplyTo(null)
     setPending([])
+    // A reply lands inside its thread's fold: open it, so the writer sees what was sent.
+    if (sent.replyTo) openThread(sent.replyTo.parentCommentId ?? sent.replyTo.id)
     void send.mutateAsync({ body, parentCommentId: sent.replyTo?.id, files: sent.pending.map((p) => p.file) }).catch((error: unknown) => {
       announce(operatorSafeTodoError(error, "Couldn't post the comment"))
       restoreDraft(sent)
@@ -587,37 +378,31 @@ export function CommentsSection({
       )}
 
       {threads.length === 0 && <p className="py-2 text-[13px] text-[var(--text-tertiary)]">No comments yet.</p>}
-      <div>
+      <div className="flex flex-col gap-3.5">
         {threads.map((node) => (
-          <div key={`comment-${node.comment.id}`}>
-            <CommentBlock
-              comment={node.comment}
-              byName={byName}
-              isDark={isDark}
-              attachments={attachmentsByComment.get(node.comment.id) ?? []}
-              workItemId={id}
-              flash={flashId === node.comment.id}
-              repliedTo={repliedToOf(node.comment)}
-              onReply={caps.comment ? () => startReply(node.comment) : undefined}
-              {...commentActions(node.comment)}
-            />
-            {node.replies.map((replyComment) => (
-              <CommentBlock
-                key={replyComment.id}
-                comment={replyComment}
+          <CommentCard
+            key={node.comment.id}
+            node={node}
+            byName={byName}
+            open={openThreads.includes(node.comment.id)}
+            onToggle={() => toggleThread(node.comment.id)}
+            renderEntry={(entry, reply) => (
+              <CommentEntry
+                key={entry.id}
+                comment={entry}
                 byName={byName}
                 isDark={isDark}
-                attachments={attachmentsByComment.get(replyComment.id) ?? []}
+                attachments={attachmentsByComment.get(entry.id) ?? []}
                 workItemId={id}
-                flash={flashId === replyComment.id}
-                reply
-                repliedTo={repliedToOf(replyComment)}
-                // The gateway flattens this to the thread root and records the comment answered.
-                onReply={caps.comment ? () => startReply(replyComment) : undefined}
-                {...commentActions(replyComment)}
+                flash={flashId === entry.id}
+                reply={reply}
+                repliedTo={repliedToOf(entry)}
+                // The gateway flattens a reply to the thread root and records the comment answered.
+                onReply={caps.comment ? () => startReply(entry) : undefined}
+                {...commentActions(entry)}
               />
-            ))}
-          </div>
+            )}
+          />
         ))}
       </div>
 

@@ -13,6 +13,7 @@ import { getWorkItemRecovery, recoveryByItem } from "../work-items/recovery-rows
 import { isRecoverySweptStatus, isReviewAddresseeReason } from "../work-items/recovery.js";
 import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../work-items/review-addressee.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
+import { scheduledDispatchesOf, scheduledDispatchOf, type ScheduledDispatchView } from "../work-items/dispatch-schedule.js";
 import { initDb } from "../shared/db.js";
 import { openDecisionOf, withComments } from "../decisions/readers.js";
 import type { DecisionReader, DecisionWire } from "../decisions/types.js";
@@ -57,6 +58,16 @@ function waitingOnField(waitingOn: string[] | undefined): { waitingOn?: string[]
   return waitingOn ? { waitingOn } : {};
 }
 
+/** The armed dispatch on a Todo: from the page's batch when there is one, else asked of this Todo alone. */
+function scheduledOf(item: WorkItem, extras: { scheduled?: Map<string, ScheduledDispatchView> } | undefined): ScheduledDispatchView | undefined {
+  return extras?.scheduled ? extras.scheduled.get(item.id) : scheduledDispatchOf(initDb(), item.id);
+}
+
+/** The wire field, present only while a dispatch is armed on the Todo (its start date is when, `by` is who armed it). */
+function scheduledDispatchField(scheduled: ScheduledDispatchView | undefined): { scheduledDispatch?: ScheduledDispatchView } {
+  return scheduled ? { scheduledDispatch: scheduled } : {};
+}
+
 /** A review waits on the employee it is addressed to, else on whatever the
  *  sweep found. A row that names an addressee is current only while one holds:
  *  once the review goes back to the operator it reads as the operator's. */
@@ -89,6 +100,8 @@ export function compactWorkItem(
     recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
     /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
     waitingOn?: Map<string, string[]>;
+    /** The armed dispatches on the page (`scheduledDispatchesOf`); a Todo absent from it is not armed. */
+    scheduled?: Map<string, ScheduledDispatchView>;
   },
   /** Whose view of a decision the row carries; a board member's rows pass their own, and the operator's is the default. */
   reader?: ReaderSource,
@@ -121,6 +134,7 @@ export function compactWorkItem(
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
     ...waitingOnField(waitingOn),
+    ...scheduledDispatchField(scheduledOf(item, extras)),
     ...openDecisionField(item, reader),
     updatedAt: item.updatedAt,
   };
@@ -138,6 +152,7 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, rea
     recovery: recoveryByItem(ids),
     // Only a blocked Todo can be a dependency wait, so a page with none asks nothing.
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
+    scheduled: scheduledDispatchesOf(initDb(), ids),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
@@ -225,6 +240,8 @@ export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPE
     // Additive: the open blockers, then the open sub-tasks, a dependency wait waits on (at most five);
     // absent for every other Todo.
     ...waitingOnField(waitingOn),
+    // Additive: the dispatch armed on this Todo (`{at, by}`), absent while none is.
+    ...scheduledDispatchField(scheduledDispatchOf(initDb(), item.id)),
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),

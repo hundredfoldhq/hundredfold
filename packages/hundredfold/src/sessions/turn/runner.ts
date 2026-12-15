@@ -10,6 +10,7 @@ import {
   deletePartialMessages,
   getPartialMessages,
   getSession,
+  recordTurnAccounting,
   settlePartialMessages,
   updateSession,
   type UpdateSessionFields,
@@ -382,12 +383,20 @@ function noteTurnOutcome(run: TurnRun, model: string | undefined, outcome: { res
  * fallback engine. Not a compaction, though — a substitute would get "/compact"
  * as text to answer, or compact a different conversation — which is settled
  * where it is, for the operator to send again once the limit lifts.
+ *
+ * What the turn spent before the limit is recorded here, while the session
+ * still names the engine that spent it: whatever settles the turn later
+ * accounts only for the engine that answered. A turn refused outright spent
+ * nothing, and is not a turn of its own.
  */
 async function settleLimitedTurn(
   run: TurnRun,
   attempt: EngineAttempt,
   rateLimit: RateLimitDetection,
+  model: string | undefined,
 ): Promise<Session | undefined> {
+  const { cost, numTurns, unpricedTurns } = attempt.result;
+  if (cost || unpricedTurns) recordTurnAccounting(run.input.session.id, { cost, numTurns, unpricedTurns, ...(model ? { model } : {}) });
   if (run.plan.compaction) {
     await settleRateLimitedCompaction(run, rateLimit.resetsAt);
     return undefined;
@@ -435,7 +444,7 @@ async function concludeTurn(run: TurnRun, attempt: EngineAttempt, model: string 
     streamedBlocks,
   }));
 
-  if (rateLimit.limited) return await settleLimitedTurn(run, attempt, rateLimit);
+  if (rateLimit.limited) return await settleLimitedTurn(run, attempt, rateLimit, model);
 
   const streamedThrough = streamedBlocks.reduce((latest, message) => Math.max(latest, message.timestamp), 0);
   // A turn killed before it emitted anything is one the engine never began, so

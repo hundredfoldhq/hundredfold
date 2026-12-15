@@ -117,6 +117,25 @@ describe("the four rows, in order", () => {
     expect(rowsOf(passed.card)[3].textContent).toBe("$4.20Aug 29")
   })
 
+  it("shows a clock chip with the time for a Todo armed to dispatch, in the slot the start date used", () => {
+    const at = new Date(Date.now() + 2 * 86_400_000)
+    at.setHours(9, 0, 0, 0)
+    const armed = renderCard(compact({ ...item, id: "TSK-14", status: "backlog", startAt: at.toISOString(), scheduledDispatch: { at: at.toISOString(), by: "operator" } }), { enrichment })
+    const chip = armed.card.querySelector('[data-testid="card-dispatches"]')
+    // The Hero chip: "Starts <day> 09:00" with a clock glyph; the full date and time are in the tooltip and the accessible name.
+    expect(chip?.textContent).toMatch(/^Starts .*09:00$/)
+    expect(chip?.querySelector("svg")).toBeTruthy()
+    expect(chip?.getAttribute("title")).toMatch(/^Dispatches \w{3}, \w{3} \d{1,2}, \d{4}, 09:00$/)
+    expect(chip?.getAttribute("aria-label")).toContain(chip?.getAttribute("title")!.replace(/^Dispatches /, "Dispatches "))
+    expect(armed.card.querySelector('[data-testid="card-starts"]')).toBeNull()
+    expect(rowsOf(armed.card)).toHaveLength(4)
+    expect(rowsOf(armed.card)[3].textContent).toMatch(/due Aug 29$/)
+    armed.unmount()
+    // Only a backlog Todo is held by it; one already under way shows no clock.
+    const underWay = renderCard(compact({ ...item, id: "TSK-15", startAt: at.toISOString(), scheduledDispatch: { at: at.toISOString(), by: "operator" } }), { enrichment })
+    expect(underWay.card.querySelector('[data-testid="card-dispatches"]')).toBeNull()
+  })
+
   it("carries exactly one assignee avatar, in row 1", () => {
     const { card } = renderCard(item, { enrichment })
     expect(card.querySelectorAll('[data-testid^="avatar-"]')).toHaveLength(1)

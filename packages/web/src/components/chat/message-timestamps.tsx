@@ -21,11 +21,12 @@ export function formatTimestamp(ts: number): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ` ${time}`
 }
 
-export function shouldShowTimestamp(messages: Message[], index: number): boolean {
+/** `previous` is the row drawn before this one, where that is not simply the one before it. */
+export function shouldShowTimestamp(messages: Message[], index: number, previous = index - 1): boolean {
   if (validTimestamp(messages[index]?.timestamp) === null) return false
-  if (index === 0) return true
-  if (validTimestamp(messages[index - 1]?.timestamp) === null) return false
-  const gap = messages[index].timestamp - messages[index - 1].timestamp
+  if (previous < 0) return true
+  if (validTimestamp(messages[previous]?.timestamp) === null) return false
+  const gap = messages[index].timestamp - messages[previous].timestamp
   return gap > 5 * 60 * 1000
 }
 
