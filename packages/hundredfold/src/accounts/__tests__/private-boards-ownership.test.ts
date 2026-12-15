@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { GOOD_PASSWORD } from "./accounts-harness.js";
 import { startBoardHarness, type BoardHarness, type BoardReply, type Member } from "./board-harness.js";
 
 /**
@@ -129,6 +130,62 @@ describe("an invite to a member's private board, on the people routes", () => {
     expect((await h.operator("DELETE", `/api/people/invites/${hidden}`)).status).toBe(404);
     const after = (await h.as(mel, "GET", `/api/member/boards/${slug}/members`)).body;
     expect(after.invites.map((open: any) => open.id)).toEqual([hidden]);
+  });
+});
+
+describe("removing someone as a board's creator", () => {
+  let boss: Member;
+  let bossId: string;
+  beforeAll(async () => {
+    boss = await h.join("boss@example.test", "viewer", "ops", "Bo Boss");
+    bossId = boss.userId;
+    h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(bossId);
+    // Signed in again, as an instance owner: what they see is what the operator's app sees.
+    const login = await h.request("POST", "/api/auth/login", { body: { email: boss.email, password: GOOD_PASSWORD } });
+    boss = { ...boss, cookie: login.cookies.map((cookie) => cookie.split(";")[0]).join("; ") };
+  });
+  const removeBoss = (by: Member, slug: string) => h.as(by, "DELETE", `/api/member/boards/${slug}/members/${bossId}`);
+  const invite = (slug: string, email: string, role: string) => h.operator("POST", `/api/boards/${slug}/invites`, { email, role });
+
+  it("closes a board the operator was added to while it was public", async () => {
+    const slug = await made(mel, "Mel closes");
+    await setPrivate(mel, slug, false);
+    expect((await invite(slug, boss.email, "owner")).status).toBe(200);
+    await setPrivate(mel, slug, true);
+    const todo = (await h.as(mel, "POST", `/api/member/boards/${slug}/todos`, { title: "Mine" })).body.workItem.id as string;
+    // Their grant outlives the change, and they read the board through it.
+    expect((await h.as(boss, "GET", `/api/work-items/${todo}`)).status).toBe(200);
+    expect((await removeBoss(mel, slug)).status).toBe(200);
+    for (const read of [await h.as(boss, "GET", `/api/work-items/${todo}`), await h.operator("GET", `/api/work-items/${todo}`)]) {
+      expect(read.status).toBe(404);
+    }
+    expect((await h.as(boss, "GET", `/api/boards/${slug}/members`)).status).toBe(404);
+    expect((await h.operator("GET", `/api/boards/${slug}/members`)).status).toBe(404);
+  });
+
+  it("is allowed on a public board too", async () => {
+    const slug = await made(mel, "Mel public");
+    await setPrivate(mel, slug, false);
+    await invite(slug, boss.email, "viewer");
+    expect((await removeBoss(mel, slug)).status).toBe(200);
+    expect(roleOn(slug, boss)).toBeUndefined();
+  });
+
+  it("is not another owner's, who still cannot remove an instance owner", async () => {
+    const slug = await made(mel, "Mel shares");
+    await setPrivate(mel, slug, false);
+    await invite(slug, sam.email, "owner");
+    await invite(slug, boss.email, "viewer");
+    expect((await removeBoss(sam, slug)).status).toBe(403);
+    expect(roleOn(slug, boss)).toBe("viewer");
+  });
+
+  it("still leaves a private board an owner", async () => {
+    const slug = await made(mel, "Creator stays");
+    await invite(slug, boss.email, "viewer");
+    const reply = await h.as(mel, "DELETE", `/api/member/boards/${slug}/members/${mel.userId}`);
+    expect(answer(reply)).toEqual([409, "last_owner"]);
+    expect(roleOn(slug, mel)).toBe("owner");
   });
 });
 
