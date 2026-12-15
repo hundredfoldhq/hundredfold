@@ -188,6 +188,8 @@ describe("a balanced session", () => {
     const loginA = { ...worker(), claudeConfigDir: DIRS.A };
     const pinnedB = resolve({ config: c, employee: loginA, session: { employee: "dev", claudeConfigDir: DIRS.B, transportMeta: { accountPick: pick("account", key("B")) } } });
     expect(pinnedB.source).toBe("account");
+    // Written on the login's account, not on the one the balancer pinned.
+    expect(pinnedB.origin).toEqual({ source: "account", id: "A" });
     expect(keys(pinnedB.links)).toEqual(["claude|B|opus", "claude|A|opus", "opencode||openrouter/x"]);
   });
 
