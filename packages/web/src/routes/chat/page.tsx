@@ -81,7 +81,7 @@ import { buildFreshChatParams, continuationProfile } from '@/components/chat/new
 import { fetchFallbackChains } from '@/lib/api-fallback-chains'
 import { buildContinuationPrompt } from '@/lib/stale-chat'
 import { PRODUCT_NAME } from "@/lib/brand"
-import { hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
+import { hasCalendarOpenIntent, hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
 import { setTodosTabFocused } from '@/lib/todos-tab-focus'
 import { NavSurfaceProvider } from '@/components/nav-surface'
 import { keyboardOnTabStrip } from '@/components/chat/strip-keyboard-focus'
@@ -152,8 +152,8 @@ function ChatPage() {
   const newChatIntentRef = useRef(!onChatRoute || loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage)
     // A window left on the empty workspace stays there on a reload: the newest chat is not opened over it.
     || loadsEmptyWorkspace(location.search, typeof window === 'undefined' ? null : window.localStorage, typeof window === 'undefined' ? 0 : window.innerWidth))
-  // A link to the Todos tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
-  if (!selectedId && (hasTodosOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
+  // A link to the Todos or calendar tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
+  if (!selectedId && (hasTodosOpenIntent(location.search) || hasCalendarOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
   // Employee to preselect for a brand-new chat (contacting a session-less
   // employee from the sidebar, or via an ?employee= deep-link). Null = none.
   const [pendingEmployee, setPendingEmployee] = useState<string | null>(null)
@@ -975,13 +975,11 @@ function ChatPage() {
   const effectiveViewMode: ViewMode = cliModeAvailable ? viewMode : 'chat'
 
   /**
-   * Everything a close-all does apart from emptying the phone's own strip, which that strip's
-   * button does itself: its store belongs to the hook below, built before this page can hold a
-   * handler that clears it. Landing on the bare route is the app's empty state, and the intent
-   * mark is what stops the sidebar's auto-select from opening the newest chat straight back up in
-   * place of what was just closed. Closing a tab abandons a new chat's draft, as single-tab close
-   * already does, so nothing here asks first: it would be the only close that does, and no chat is
-   * destroyed.
+   * Closes every unpinned tab, from the command palette. Landing on the bare route is the app's
+   * empty state, and the intent mark is what stops the sidebar's auto-select from opening the
+   * newest chat straight back up in place of what was just closed. Closing a tab abandons a new
+   * chat's draft, as single-tab close already does, so nothing here asks first: it would be the
+   * only close that does, and no chat is destroyed.
    */
   const closeAllWorkspace = useCallback(() => {
     // Pinned tabs stay (the layout keeps them, and so does the open-chats list for the pinned chats);
@@ -1026,7 +1024,7 @@ function ChatPage() {
   const phone = usePhoneWorkspace({
     mobile: viewport.mobile, workingSet, onList: viewport.mobile && onMobileList, onChatRoute, selectedIdRef, navigate, handleSelect,
     selectChat: selectPhoneChat, setKeptChat, markNoChat, leaveRoute, showPane: showPhonePane,
-    sessions: sessionsQuery.data, subscribe, onCloseAll: closeAllWorkspace,
+    sessions: sessionsQuery.data, subscribe,
   })
   // A tab's actions for what names it from outside the panes (the consoles list's menu): its rename and its pin.
   // A list row closes no tab, so none is offered.
@@ -1043,10 +1041,7 @@ function ChatPage() {
     return () => setTodosTabFocused(false)
   }, [todosFocused])
 
-  /** The desktop bars' close-all. */
-  const handleCloseAllTabs = closeAllWorkspace
-
-  /** A bar only offers the close when there is something to close. */
+  /** The palette offers Close All Tabs only when there is something to close. */
   const canCloseAllTabs = hasUnpinnedTabs(workingSet.split.layout) || chatTabs.tabs.some((tab) => !(tab.kind === 'session' && isPinned(workingSet.split.layout, tab.sessionId)))
   useTabPaneCommands({
     split: workingSet.split, mobile: viewport.mobile, closeAll: closeAllWorkspace, canCloseAll: canCloseAllTabs,
@@ -1210,7 +1205,7 @@ function ChatPage() {
               <PhoneTabView tabId={phone.frontId} doc={phone.frontDoc} strip={Boolean(phone.strip)} bottomBar={phone.showsBottomBar} />            ) : emptyWorkspace.pending ? <div className="flex-1" /> : emptyWorkspace.active ? (
               <EmptyWorkspace onNewChat={handleNewChat} onReopen={closedTabs.snapshot().length > 0 ? reopenClosedTab : undefined} onOpenTodos={() => { openTodosTab() }} />
             ) : awaitingOpen ? <div className="flex-1" /> : (
-              <SplitGridContext.Provider value={{ split: workingSet.split, sessionForKey: gridAdd.sessionForKey, onCloseAll: canCloseAllTabs ? handleCloseAllTabs : undefined, onLeaveRoute: leaveRoute, onEmptied: viewport.mobile ? undefined : enterEmptyWorkspace }}>
+              <SplitGridContext.Provider value={{ split: workingSet.split, sessionForKey: gridAdd.sessionForKey, onLeaveRoute: leaveRoute, onEmptied: viewport.mobile ? undefined : enterEmptyWorkspace }}>
               <MultiChatGrid
                 grid={SplitChatGrid}
                 sessionIds={paneKeys}

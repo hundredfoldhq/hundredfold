@@ -452,6 +452,8 @@ describe('the tab and pane commands of the chat page', () => {
   describe('registers once, appears everywhere', () => {
     /** The four verbs belong to the palette's own overlay (components/global-search.tsx), which the page harness does not mount. */
     const PALETTE_VERBS: CommandId[] = ['todo-assign', 'todo-move', 'todo-new', 'cron-run']
+    /** Registered by the Todos board while it is on screen (routes/todos/archive-done), which this page harness does not mount. */
+    const BOARD_COMMANDS: CommandId[] = ['todo-archive-done']
 
     it.each([['the desktop app', true], ['a browser', false]] as const)('with the chat page mounted in %s, every catalog command on that host has a live handler', async (_host, desktop) => {
       if (desktop) asDesktopApp()
@@ -463,7 +465,7 @@ describe('the tab and pane commands of the chat page', () => {
       await settle()
 
       const live = new Set(available())
-      const missing = catalogFor(desktop ? 'desktop' : 'web').map((meta) => meta.id).filter((id) => !live.has(id) && !PALETTE_VERBS.includes(id))
+      const missing = catalogFor(desktop ? 'desktop' : 'web').map((meta) => meta.id).filter((id) => !live.has(id) && !PALETTE_VERBS.includes(id) && !BOARD_COMMANDS.includes(id))
       expect(missing).toEqual([])
     })
   })

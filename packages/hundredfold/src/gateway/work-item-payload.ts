@@ -1,7 +1,8 @@
-import { getWorkItemSpend, listWorkItemEvents, type queryWorkItems, type WorkItem, type WorkItemTree, type WorkItemTreeNode } from "../work-items/store.js";
+import { getWorkItemSpend, listWorkItemEvents, type queryWorkItems, type WorkItem, type WorkItemEvent, type WorkItemTree, type WorkItemTreeNode } from "../work-items/store.js";
+import { isTodoId } from "../work-items/id.js";
 import { commentsTail, type CommentPage } from "../work-items/comments.js";
 import { isMemberIdentity, memberDisplayName, outwardComment } from "../work-items/member-identity.js";
-import { blockedSet, isBlocked, listRelations } from "../work-items/relations.js";
+import { blockedSet, isBlocked, listRelations, type WorkItemRelationView } from "../work-items/relations.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
 import { getWorkItemSprint, sprintRefs, type SprintRef } from "../work-items/sprints.js";
 import { listWorkItemRuns } from "../work-items/runs.js";
@@ -14,13 +15,56 @@ import { getWorkItemRecovery, recoveryByItem } from "../work-items/recovery-rows
 import { isRecoverySweptStatus, isReviewAddresseeReason } from "../work-items/recovery.js";
 import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../work-items/review-addressee.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
+import { dateOnlyFields, readDateOnly, readDateOnlyOf, withDateOnly, type DateOnlyFields, type DateOnlyFlags } from "../calendar/precision.js";
 import { scheduledDispatchesOf, scheduledDispatchOf, type ScheduledDispatchView } from "../work-items/dispatch-schedule.js";
 import { initDb } from "../shared/db.js";
+import { deadlineLane, deadlineLanesOf } from "../calendar/attention.js";
+import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { openDecisionOf, withComments } from "../decisions/readers.js";
 import type { DecisionReader, DecisionWire } from "../decisions/types.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
  *  lists, one enriched shape for the board, one full shape for the detail route. */
+
+/**
+ * Whether the reader may see another Todo that a payload names (its relations, what it waits on, its history).
+ * Absent while no board is private, and the payload is then exactly as stored.
+ */
+export type CanSee = (todoId: string) => boolean;
+
+const hiddenId = (value: unknown, canSee: CanSee): boolean => typeof value === "string" && isTodoId(value) && !canSee(value);
+
+/** A Todo's relations, without any to a Todo the reader may not see: its id, title and status are all content. */
+export function visibleRelations(todoId: string, canSee: CanSee | undefined): WorkItemRelationView[] {
+  const relations = listRelations(todoId);
+  return canSee ? relations.filter((relation) => canSee(relation.other.id)) : relations;
+}
+
+/** An event's detail without the ids of hidden Todos, however deeply it nests them. */
+function withoutHidden(value: unknown, canSee: CanSee): unknown {
+  if (Array.isArray(value)) return value.filter((entry) => !hiddenId(entry, canSee)).map((entry) => withoutHidden(entry, canSee));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => !hiddenId(entry, canSee))
+    .map(([key, entry]) => [key, withoutHidden(entry, canSee)]));
+}
+
+/** A Todo's history without the Todos the reader may not see: a relation event naming one goes, others lose the id. */
+export function visibleEvents(events: WorkItemEvent[], canSee: CanSee | undefined): WorkItemEvent[] {
+  if (!canSee) return events;
+  return events.flatMap((event) => {
+    if (!event.detail) return [event];
+    const relation = event.kind === "relation_added" || event.kind === "relation_removed";
+    if (relation && Object.values(event.detail).some((value) => hiddenId(value, canSee))) return [];
+    return [{ ...event, detail: withoutHidden(event.detail, canSee) as typeof event.detail }];
+  });
+}
+
+/** What a dependency wait waits on, as far as the reader may be told; undefined when they may be told of none. */
+function visibleWaits(ids: string[] | undefined, canSee: CanSee | undefined): string[] | undefined {
+  if (!ids || !canSee) return ids;
+  const seen = ids.filter(canSee);
+  return seen.length > 0 ? seen : undefined;
+}
 
 /** Compact wire summary (Todos v2 slice 3 adds `labels` + `blocked` — the
  *  board's chip/indicator data; `kept` is added — whether the Todo is on
@@ -43,10 +87,18 @@ function attentionLaneOf(
   return null;
 }
 
+/** What a page reads once for all its rows, of what decides their lanes. */
+interface PageLanes {
+  recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
+  /** The Todos on the page with a deadline at risk (`deadlineLanesOf`). */
+  deadlineLanes?: Set<string>;
+}
+
 /** Waiting on other work is nobody's desk: the blockers' owners are already on it, and a
  *  recovery row left by the run that declared the block must not put it on one. */
-function attentionLaneFor(item: WorkItem, recovery: import("../work-items/recovery.js").WorkItemRecovery | undefined, waitingOn: readonly string[] | undefined): string | null {
-  return waitingOn ? null : attentionLaneOf(item, recovery);
+function attentionLaneFor(item: WorkItem, extras: PageLanes | undefined, waitingOn: readonly string[] | undefined): string | null {
+  // A deadline at risk is the operator's to see whatever else the Todo is waiting on.
+  return (waitingOn ? null : attentionLaneOf(item, extras?.recovery?.get(item.id))) ?? deadlineLane(item.id, extras?.deadlineLanes);
 }
 
 /** What a dependency wait waits on: from the page's batch when there is one, else asked of this Todo alone. */
@@ -54,19 +106,38 @@ function waitingOnOf(item: WorkItem, extras: { waitingOn?: Map<string, string[]>
   return extras?.waitingOn ? extras.waitingOn.get(item.id) : dependencyWaitOn(item.id);
 }
 
+/** Which dates name a whole day: from the page's batch when there is one, else asked of this Todo alone. */
+function dateOnlyOf(item: WorkItem, extras: { dateOnly: Map<string, DateOnlyFlags> } | undefined): DateOnlyFlags | undefined {
+  return extras ? extras.dateOnly.get(item.id) : readDateOnly(initDb(), item.id);
+}
+
 /** The wire field, present only for a dependency wait. */
 function waitingOnField(waitingOn: string[] | undefined): { waitingOn?: string[] } {
   return waitingOn ? { waitingOn } : {};
 }
+
+/** Whether a Todo is on a personal board: from the page's batch when there is one, else asked of this Todo alone. */
+function personalOf(item: WorkItem, extras?: { personal?: Set<string> }): boolean {
+  return (extras?.personal ?? onPersonalBoards(initDb(), [item.id])).has(item.id);
+}
+
+/** The wire field, present only on a Todo of a personal board: no screen offers to give it to an employee. */
+function personalBoardField(personal: boolean): { personalBoard?: true } {
+  return personal ? { personalBoard: true } : {};
+}
+
+/** The same field for a Todo on its own, for a payload that is not built here: a member's page. */
+export const personalBoardOf = (item: WorkItem): { personalBoard?: true } => personalBoardField(personalOf(item));
 
 /** The armed dispatch on a Todo: from the page's batch when there is one, else asked of this Todo alone. */
 function scheduledOf(item: WorkItem, extras: { scheduled?: Map<string, ScheduledDispatchView> } | undefined): ScheduledDispatchView | undefined {
   return extras?.scheduled ? extras.scheduled.get(item.id) : scheduledDispatchOf(initDb(), item.id);
 }
 
-/** The wire field, present only while a dispatch is armed on the Todo (its start date is when, `by` is who armed it). */
-function scheduledDispatchField(scheduled: ScheduledDispatchView | undefined): { scheduledDispatch?: ScheduledDispatchView } {
-  return scheduled ? { scheduledDispatch: scheduled } : {};
+/** The wire field, present only while a dispatch is armed on the Todo (its start date is when, `by` is who armed it). One
+ *  armed before the Todo was moved onto a personal board starts nothing, so it is not said to. */
+function scheduledDispatchField(scheduled: ScheduledDispatchView | undefined, personal: boolean): { scheduledDispatch?: ScheduledDispatchView } {
+  return scheduled && !personal ? { scheduledDispatch: scheduled } : {};
 }
 
 /** A review waits on the employee it is addressed to, else on whatever the
@@ -76,6 +147,24 @@ function reviewLaneOf(item: WorkItem, recovery: { lane: string; reason: string }
   if (reviewAddressee(item).kind === "employee") return "manager";
   if (!recovery) return null;
   return isReviewAddresseeReason(recovery.reason) ? "operator" : recovery.lane;
+}
+
+/** What a page reads once for all its compact rows. */
+interface PageExtras extends PageLanes {
+  blocked: Set<string>;
+  labels: Map<string, Label[]>;
+  sprints?: Map<string, SprintRef | null>;
+  kept: Set<string>;
+  /** The Todos on the page that opted out of automatic starts (`autoStartOffSet`). */
+  autoStartOff?: Set<string>;
+  /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
+  waitingOn?: Map<string, string[]>;
+  /** Which of each Todo's dates name a whole day (`readDateOnlyOf`). */
+  dateOnly: Map<string, DateOnlyFlags>;
+  /** The armed dispatches on the page (`scheduledDispatchesOf`); a Todo absent from it is not armed. */
+  scheduled?: Map<string, ScheduledDispatchView>;
+  /** The Todos on the page that are on a personal board (`onPersonalBoards`). */
+  personal?: Set<string>;
 }
 
 const OPERATOR_READER: DecisionReader = { kind: "operator" };
@@ -97,42 +186,9 @@ function autoStartOf(id: string, extras: { autoStartOff?: Set<string> } | undefi
   return readAutoStartRow(initDb(), id)?.auto_start !== 0;
 }
 
-export function compactWorkItem(
-  item: WorkItem,
-  extras?: {
-    blocked: Set<string>;
-    labels: Map<string, Label[]>;
-    sprints?: Map<string, SprintRef | null>;
-    kept: Set<string>;
-    /** The Todos on the page that opted out of automatic starts (`autoStartOffSet`). */
-    autoStartOff?: Set<string>;
-    recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
-    /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
-    waitingOn?: Map<string, string[]>;
-    /** The armed dispatches on the page (`scheduledDispatchesOf`); a Todo absent from it is not armed. */
-    scheduled?: Map<string, ScheduledDispatchView>;
-  },
-  /** Whose view of a decision the row carries; a board member's rows pass their own, and the operator's is the default. */
-  reader?: ReaderSource,
-): Record<string, unknown> {
-  const waitingOn = waitingOnOf(item, extras);
+/** The row's batched and per-item state, between its stable identity fields and `updatedAt`. */
+function compactItemState(item: WorkItem, extras: PageExtras | undefined, read: { waitingOn: string[] | undefined; personal: boolean; reader: ReaderSource | undefined }): Record<string, unknown> {
   return {
-    id: item.id,
-    title: item.title,
-    status: item.status,
-    version: item.version,
-    assignee: item.assignee,
-    humanAssignee: item.humanAssignee,
-    department: item.department,
-    createdBy: item.createdBy,
-    parentId: item.parentId,
-    rootId: item.rootId,
-    depth: item.depth,
-    dueAt: item.dueAt,
-    startAt: item.startAt,
-    source: item.source,
-    sourceRef: item.sourceRef,
-    rank: item.rank,
     labels: extras ? extras.labels.get(item.id) ?? [] : getWorkItemLabels(item.id),
     // A sub-task carries its root's sprint: membership lives on the root.
     sprint: extras?.sprints ? extras.sprints.get(item.id) ?? null : getWorkItemSprint(item.id),
@@ -141,19 +197,54 @@ export function compactWorkItem(
     // Whether the board walk may start this Todo: false only when its dispatch config opted out.
     autoStart: autoStartOf(item.id, extras),
     sessionRef: sessionRef(item),
-    attentionLane: attentionLaneFor(item, extras?.recovery?.get(item.id), waitingOn),
+    attentionLane: attentionLaneFor(item, extras, read.waitingOn),
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
-    ...waitingOnField(waitingOn),
-    ...scheduledDispatchField(scheduledOf(item, extras)),
-    ...openDecisionField(item, reader),
+    ...waitingOnField(read.waitingOn),
+    ...scheduledDispatchField(scheduledOf(item, extras), read.personal),
+    ...openDecisionField(item, read.reader),
+  };
+}
+
+export function compactWorkItem(
+  item: WorkItem,
+  extras?: PageExtras,
+  /** Whose view of a decision the row carries; a board member's rows pass their own, and the operator's is the default. */
+  reader?: ReaderSource,
+): Record<string, unknown> {
+  const waitingOn = waitingOnOf(item, extras);
+  const personal = personalOf(item, extras);
+  return {
+    id: item.id,
+    title: item.title,
+    status: item.status,
+    version: item.version,
+    assignee: item.assignee,
+    humanAssignee: item.humanAssignee,
+    department: item.department,
+    ...personalBoardField(personal),
+    createdBy: item.createdBy,
+    parentId: item.parentId,
+    rootId: item.rootId,
+    depth: item.depth,
+    dueAt: item.dueAt,
+    startAt: item.startAt,
+    ...dateOnlyFields(item, dateOnlyOf(item, extras)),
+    source: item.source,
+    sourceRef: item.sourceRef,
+    rank: item.rank,
+    ...compactItemState(item, extras, { waitingOn, personal, reader }),
     updatedAt: item.updatedAt,
   };
 }
 
 /** One page of compact rows, with every batched projection they read taken in
  *  ONE query each across the whole page rather than per item. */
-export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, reader: DecisionReader = OPERATOR_READER): Record<string, unknown> {
+export function workItemPagePayload(
+  page: ReturnType<typeof queryWorkItems>,
+  reader: DecisionReader = OPERATOR_READER,
+  canSee?: CanSee,
+): Record<string, unknown> {
   const ids = page.workItems.map((item) => item.id);
   const extras = {
     blocked: blockedSet(ids),
@@ -164,11 +255,21 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, rea
     recovery: recoveryByItem(ids),
     // Only a blocked Todo can be a dependency wait, so a page with none asks nothing.
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
+    dateOnly: readDateOnlyOf(initDb(), ids),
+    deadlineLanes: deadlineLanesOf(ids),
     scheduled: scheduledDispatchesOf(initDb(), ids),
+    personal: onPersonalBoards(initDb(), ids),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
-    workItems: page.workItems.map((item) => compactWorkItem(item, extras, reader)),
+    workItems: page.workItems.map((item) => {
+      const row = compactWorkItem(item, extras, reader);
+      // A wait on a Todo the reader may not see keeps its lane (it is still waiting) and drops the id.
+      if (!canSee || !row.waitingOn) return row;
+      const waitingOn = visibleWaits(row.waitingOn as string[], canSee);
+      const { waitingOn: _all, ...rest } = row;
+      return { ...rest, ...waitingOnField(waitingOn) };
+    }),
     ...(Object.keys(members).length > 0 ? { members } : {}),
     total: page.total,
     totals: page.totals,
@@ -227,18 +328,19 @@ function isInstanceOwner(identity: string): boolean {
   }
 }
 
-export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPERATOR_READER): Record<string, unknown> {
+export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPERATOR_READER, canSee?: CanSee): Record<string, unknown> {
   const waitingOn = dependencyWaitOn(item.id);
+  const personal = personalOf(item);
   const events = listWorkItemEvents(item.id);
   const comments = commentsTail(item.id);
   const members = membersNamed([item.createdBy, item.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   return {
-    workItem: item,
+    workItem: { ...withDateOnly(initDb(), item), ...personalBoardField(personal) },
     spendUsd: getWorkItemSpend(item.id),
-    events,
+    events: visibleEvents(events, canSee),
     comments: outwardCommentPage(comments, reader),
     ...(Object.keys(members).length > 0 ? { members } : {}),
-    relations: listRelations(item.id),
+    relations: visibleRelations(item.id, canSee),
     labels: getWorkItemLabels(item.id),
     sprint: getWorkItemSprint(item.id),
     // Additive: whether this Todo sits on the operator's Home board.
@@ -251,9 +353,9 @@ export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPE
     ...stopCause(item),
     // Additive: the open blockers, then the open sub-tasks, a dependency wait waits on (at most five);
     // absent for every other Todo.
-    ...waitingOnField(waitingOn),
+    ...waitingOnField(visibleWaits(waitingOn, canSee)),
     // Additive: the dispatch armed on this Todo (`{at, by}`), absent while none is.
-    ...scheduledDispatchField(scheduledDispatchOf(initDb(), item.id)),
+    ...scheduledDispatchField(scheduledDispatchOf(initDb(), item.id), personal),
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),
@@ -273,33 +375,58 @@ export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPE
  * behind the single-item detail route. `blockReason` rides along because cards and the
  * needs-you view show why a Todo stopped; the events are already in hand, so a Todo
  * that is not blocked costs nothing and a blocked one costs one comment read. */
-export function openWorkItemPayload(item: WorkItem, events = listWorkItemEvents(item.id), reader: DecisionReader = OPERATOR_READER): Record<string, unknown> {
-  return {
-    workItem: item,
-    events,
-    reviewAddressee: reviewAddressee(item),
-    blockReason: blockReasonOf(item, events),
-    ...openDecisionField(item, reader),
-  };
+export function openWorkItemPayloads(
+  items: readonly WorkItem[],
+  eventsById: Map<string, ReturnType<typeof listWorkItemEvents>>,
+  reader: DecisionReader = OPERATOR_READER,
+  canSee?: CanSee,
+): Array<Record<string, unknown>> {
+  const dateOnly = readDateOnlyOf(initDb(), items.map((item) => item.id));
+  return items.map((item) => {
+    const events = eventsById.get(item.id) ?? [];
+    return {
+      workItem: { ...item, ...dateOnlyFields(item, dateOnly.get(item.id)) },
+      events: visibleEvents(events, canSee),
+      reviewAddressee: reviewAddressee(item),
+      blockReason: blockReasonOf(item, events),
+      ...openDecisionField(item, reader),
+    };
+  });
 }
 
 /** A tree node as the tree routes return it: the store row, its children and
  *  who its review is addressed to, read from the node's parent in the tree. */
-export type WorkItemTreeNodePayload = Omit<WorkItemTreeNode, "children"> & { reviewAddressee: ReviewAddressee; children: WorkItemTreeNodePayload[] };
+export type WorkItemTreeNodePayload = Omit<WorkItemTreeNode, "children"> & DateOnlyFields & { personalBoard?: true; reviewAddressee: ReviewAddressee; children: WorkItemTreeNodePayload[] };
 
-function treeNodePayload(node: WorkItemTreeNode, parent?: WorkItemTreeNode): WorkItemTreeNodePayload {
+function treeNodePayload(node: WorkItemTreeNode, dateOnly: Map<string, DateOnlyFlags>, personal: boolean, parent?: WorkItemTreeNode): WorkItemTreeNodePayload {
   return {
     ...node,
+    ...dateOnlyFields(node, dateOnly.get(node.id)),
+    ...personalBoardField(personal),
     reviewAddressee: parent ? addresseeOfParent(parent) : reviewAddressee(node),
-    children: node.children.map((child) => treeNodePayload(child, node)),
+    children: node.children.map((child) => treeNodePayload(child, dateOnly, personal, node)),
   };
 }
 
-/** A subtree with `reviewAddressee` on every node, additive to the store shape. */
-export function workItemTreePayload(tree: WorkItemTree): Omit<WorkItemTree, "root"> & { root: WorkItemTreeNodePayload } {
-  return { ...tree, root: treeNodePayload(tree.root) };
+const nodeIds = (node: WorkItemTreeNode): string[] => [node.id, ...node.children.flatMap(nodeIds)];
+
+type TreePayload = Omit<WorkItemTree, "root"> & { root: WorkItemTreeNodePayload };
+
+/** A subtree for a reader who may not see all of it (a grant on one Todo): that Todo alone, counted and priced alone. */
+function visibleTree(tree: WorkItemTree, canSee: CanSee | undefined): WorkItemTree {
+  if (!canSee || nodeIds(tree.root).every(canSee)) return tree;
+  const totals = Object.fromEntries(Object.keys(tree.totals).map((status) => [status, Number(status === tree.root.status)]));
+  return { root: { ...tree.root, children: [] }, totals: totals as WorkItemTree["totals"], spendUsd: getWorkItemSpend(tree.root.id) };
 }
 
-export function workItemTreesPayload(trees: Record<string, WorkItemTree>): Record<string, ReturnType<typeof workItemTreePayload>> {
-  return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, workItemTreePayload(tree)]));
+/** Subtrees with `reviewAddressee`, the date flags and the personal board on every node, additive to the store shape. One query each for them all. */
+export function workItemTreesPayload(stored: Record<string, WorkItemTree>, canSee?: CanSee): Record<string, TreePayload> {
+  const trees = Object.fromEntries(Object.entries(stored).map(([id, tree]) => [id, visibleTree(tree, canSee)]));
+  const dateOnly = readDateOnlyOf(initDb(), Object.values(trees).flatMap((tree) => nodeIds(tree.root)));
+  const personal = onPersonalBoards(initDb(), Object.values(trees).map((tree) => tree.root.id));
+  return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, { ...tree, root: treeNodePayload(tree.root, dateOnly, personal.has(tree.root.id)) }]));
+}
+
+export function workItemTreePayload(tree: WorkItemTree, canSee?: CanSee): TreePayload {
+  return workItemTreesPayload({ tree }, canSee).tree!;
 }

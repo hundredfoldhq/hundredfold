@@ -12,11 +12,11 @@ import type { Gate, StartDecision, TodoDecision } from "./decisions.js";
 import { findLinks, type LinkResolver } from "./pr-state.js";
 import { UNROUTED, type WalkAccounts } from "./accounts.js";
 import { namesDate } from "./dates.js";
-import { startDateHold } from "../work-items/start-date.js";
+import { startDateHold, startDateName } from "../work-items/start-date.js";
 import { listComments, tombstoneComment, type WorkItemComment } from "../work-items/comments.js";
 import { listRelations } from "../work-items/relations.js";
 import { listWorkItemEvents } from "../work-items/event-log.js";
-import { OPEN_STATUSES, noAutoStartReason, statusSince } from "./board.js";
+import { OPEN_STATUSES, noAutoStartReason, statusSince, walkableTodo } from "./board.js";
 import type { BoardWalkState, TickEntry } from "./store.js";
 
 /**
@@ -237,7 +237,7 @@ function flag(deps: ApplyDeps, item: WorkItem, decision: TodoDecision): TickEntr
 
 /** One Todo decision, checked against the Todo as it is now and carried out. */
 export async function applyTodo(deps: ApplyDeps, decision: TodoDecision): Promise<TickEntry> {
-  const item = getWorkItem(decision.id);
+  const item = walkableTodo(decision.id);
   if (!item) return { kind: "refused", workItemId: decision.id, reason: decision.reason, outcome: "no such Todo" };
   if (!OPEN.has(item.status)) {
     return { kind: "refused", workItemId: item.id, reason: decision.reason, outcome: `the walk only touches open Todos; this one is ${item.status}` };
@@ -264,12 +264,12 @@ function exhaustedAccountRefusal(accounts: WalkAccounts | undefined, item: WorkI
 export function startTodo(deps: ApplyDeps, decision: StartDecision): TickEntry {
   const entry: TickEntry = { kind: "dispatch", workItemId: decision.id, reason: decision.reason };
   if (!deps.settings.actions.dispatch) return { ...entry, kind: "refused", outcome: "dispatch is switched off" };
-  const item = getWorkItem(decision.id);
+  const item = walkableTodo(decision.id);
   if (!item) return { ...entry, kind: "refused", outcome: "no such Todo" };
   if (item.status !== "backlog") return { ...entry, kind: "refused", outcome: `only a backlog Todo is started; this one is ${item.status}` };
   const optOut = noAutoStartReason(item);
   if (optOut) return { ...entry, kind: "refused", outcome: `it refuses automatic starts (${optOut})` };
-  if (startDateHold(item, deps.now())) return { ...entry, kind: "refused", outcome: `it is held until its start date, ${item.startAt}` };
+  if (startDateHold(item, deps.now())) return { ...entry, kind: "refused", outcome: `it is held until its start date, ${startDateName(item)}` };
   const limited = exhaustedAccountRefusal(deps.accounts, item);
   if (limited) return { ...entry, kind: "refused", outcome: limited };
   let result: StartTodoDispatcherResult;

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
@@ -90,6 +90,17 @@ describe("the Todo page for a member", () => {
     expect(screen.getByTestId("task-composer")).toBeTruthy()
     await openTaskTab("Files")
     expect(screen.getByTestId("attachment-add")).toBeTruthy()
+  })
+
+  it("offers Reopen on a cancelled Todo only where the gateway says they may", async () => {
+    principal = member("collaborator")
+    setup(full("PLT-1", { status: "cancelled", memberCanReopen: true }))
+    expect((await screen.findByTestId("task-reopen")).textContent).toBe("Reopen")
+    cleanup()
+    setup(full("PLT-1", { status: "cancelled" }))
+    await screen.findByTestId("task-title")
+    await waitFor(() => expect(getWorkItemTree).toHaveBeenCalledTimes(2))
+    expect(screen.queryByTestId("task-reopen")).toBeNull()
   })
 
   it("keeps a viewer read-only: no composer, no attach, no close, no sub-task add", async () => {

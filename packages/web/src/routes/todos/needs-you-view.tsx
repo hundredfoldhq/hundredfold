@@ -225,14 +225,16 @@ function NeedsYouCard({
       </div>
 
       <div className="ml-[58px] mt-3.5 flex flex-wrap items-center gap-2.5">
-        <RouteMenu
-          label="Unblock…"
-          item={item}
-          openChildren={openChildren}
-          busy={resolving}
-          onTransition={onTransition}
-          testId="needs-unblock"
-        />
+        {kind !== "deadline" && (
+          <RouteMenu
+            label="Unblock…"
+            item={item}
+            openChildren={openChildren}
+            busy={resolving}
+            onTransition={onTransition}
+            testId="needs-unblock"
+          />
+        )}
         <Button variant="ghost" data-testid="needs-open" onClick={() => onOpen(item.id)} className={`${BTN} text-[var(--text-tertiary)]`}>
           Open
         </Button>

@@ -77,9 +77,12 @@ function useFieldRowControlId(): string | undefined {
 
 export function FieldRow({
   label,
+  hint,
   children,
 }: {
   label: string
+  /** A quiet line under the label, saying what the setting does. */
+  hint?: string
   children: React.ReactNode
 }) {
   const controlId = `field-${useId()}`
@@ -92,9 +95,10 @@ export function FieldRow({
           row the id goes unclaimed — see the context. */}
       <label
         htmlFor={controlId}
-        className="shrink-0 text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
+        className={cn("text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]", hint ? "min-w-0" : "shrink-0")}
       >
         {label}
+        {hint && <span className="block text-[length:var(--text-caption1)] font-normal text-[var(--text-tertiary)]">{hint}</span>}
       </label>
       <div className="min-w-0 w-full sm:w-[240px] sm:shrink-0">
         <FieldRowControlId.Provider value={controlId}>{children}</FieldRowControlId.Provider>

@@ -7,6 +7,8 @@ import { resolveEffort } from "../../shared/effort.js";
 import { isCompactCommand, isRawEngineCommand } from "../../shared/skill-commands.js";
 import { opencodeMode } from "../../engines/opencode-server.js";
 import { compactCommandRefusal } from "../compact-command.js";
+import { isCalendarRunSession } from "../../calendar/runs/confine.js";
+import { isWalkEngine } from "../../board-walk/settings.js";
 import { logger } from "../../shared/logger.js";
 import { effortLevelsForModel, engineSupportsRemote, engineUnavailableMessage, isKnownEngine } from "../../shared/models.js";
 import { remoteEngineMissingMessage } from "../../engines/remote-stage.js";
@@ -59,6 +61,17 @@ export async function resolveTurnHierarchy(
 /** Why a turn may not run; `signedOut` when it is the login it would run under. */
 type Refusal = Pick<TurnAbort, "error" | "signedOut">;
 
+/** Sessions that no engine may run, by what they are. */
+function refuseSessionKind(session: Session): string | undefined {
+  // D3: a connector anchor is an identity, never an agent. Running one would be an employee-less engine turn — COO-shaped.
+  if (isRemoteMcpSession(session)) return "A remote MCP connector session never runs an engine; its results are read back through the connector.";
+  if (isTerminalSession(session)) return TERMINAL_REFUSES_MESSAGES;
+  if (isCalendarRunSession(session) && !isWalkEngine(session.engine)) {
+    return `A scheduler run cannot be on "${session.engine}": it cannot be confined to the calendar's tools.`;
+  }
+  return undefined;
+}
+
 /**
  * The gates a turn must clear before an engine is worth spawning, in the order
  * that spends the least on a turn destined to fail: is the engine registered,
@@ -67,9 +80,8 @@ type Refusal = Pick<TurnAbort, "error" | "signedOut">;
  */
 function refuseTurn(input: TurnInput): Refusal | undefined {
   const session = input.session;
-  // D3: a connector anchor is an identity, never an agent. Running one would be an employee-less engine turn — COO-shaped.
-  if (isRemoteMcpSession(session)) return { error: "A remote MCP connector session never runs an engine; its results are read back through the connector." };
-  if (isTerminalSession(session)) return { error: TERMINAL_REFUSES_MESSAGES };
+  const kind = refuseSessionKind(session);
+  if (kind) return { error: kind };
   if (!input.engineOverride && !input.engines.has(session.engine)) {
     return { error: `Engine "${session.engine}" not available` };
   }
@@ -180,7 +192,8 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
-    boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true),
+    // A scheduler run's session has no Todo tools to apply it with.
+    boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
     ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
     compaction,
     prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),

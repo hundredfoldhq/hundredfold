@@ -11,6 +11,7 @@ import { readObject, refuseUnsupported } from "./member-input.js";
 import { announce, actorOf, answerWriteError } from "./member-writes.js";
 import { memberWorkItem, viewerOf } from "./member-serialise.js";
 import { personChoiceProblem } from "./todo-person.js";
+import { withDateOnly } from "../calendar/precision.js";
 
 /** Thrown inside the write's transaction when the person named may not be chosen; rolls it back. */
 class PersonRefusedError extends Error {
@@ -72,7 +73,7 @@ export async function setPerson(ctx: MemberRouteContext): Promise<void> {
   try {
     const { item, changed } = writePerson(ctx, granted.item.id, read.next);
     if (changed) announce(ctx, item.id, "metadata-updated", true);
-    json(ctx.res, { workItem: memberWorkItem(item, viewerOf(ctx)) });
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), item), viewerOf(ctx)) });
   } catch (err) {
     if (err instanceof PersonRefusedError) return void json(ctx.res, { error: err.message, code: err.code }, err.status);
     if (!answerWriteError(ctx, err)) throw err;

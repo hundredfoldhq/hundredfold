@@ -89,6 +89,8 @@ export interface EngineLogin {
   renew: string
   /** The sessions its sign-out stopped, the longest waiting first. Absent when there are none. */
   stopped?: StoppedSession[]
+  /** Its sign-out also stopped sessions on a private board this reader is not on. */
+  stoppedHidden?: true
   /** The retry asked of it, while it runs and for an hour after. */
   retry?: LoginRetry
 }
@@ -115,6 +117,8 @@ export interface LoginRetry {
   proof?: StoppedSession
   restarted: StoppedSession[]
   skipped: Array<StoppedSession & { reason: string }>
+  /** It also went to sessions on a private board this reader is not on, which nothing here names. */
+  hidden?: true
 }
 
 export interface EngineLimitsResponse {

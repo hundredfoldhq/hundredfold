@@ -17,6 +17,8 @@ import { cn } from "@/lib/utils"
 const HERO_VARIANT = {
   default: "primary",
   destructive: "danger",
+  // The quiet destructive action of a confirmation: it keeps AA contrast where the filled red does not.
+  "destructive-soft": "danger-soft",
   outline: "outline",
   secondary: "secondary",
   ghost: "ghost",
@@ -47,6 +49,7 @@ const buttonExtras = cva(
       variant: {
         default: "",
         destructive: "",
+        "destructive-soft": "",
         outline: "",
         secondary: "",
         ghost: "",

@@ -89,6 +89,8 @@ describe("the four rows, in order", () => {
     title: "Ship the parser",
     assignee: "scout",
     dueAt: "2026-08-29T00:00:00.000Z",
+    dueDateOnly: true,
+    startDateOnly: true,
     labels: [{ id: "lbl_1", name: "infra", color: "#5B9BD5", department: null, createdAt: "2026-08-01" }],
   })
   const enrichment = { tree: tree("TSK-1", { totals: { executing: 2, done: 1 }, spendUsd: 4.2 }) }
@@ -121,7 +123,7 @@ describe("the four rows, in order", () => {
   it("shows a clock chip with the time for a Todo armed to dispatch, in the slot the start date used", () => {
     const at = new Date(Date.now() + 2 * 86_400_000)
     at.setHours(9, 0, 0, 0)
-    const armed = renderCard(compact({ ...item, id: "TSK-14", status: "backlog", startAt: at.toISOString(), scheduledDispatch: { at: at.toISOString(), by: "operator" } }), { enrichment })
+    const armed = renderCard(compact({ ...item, id: "TSK-14", status: "backlog", startAt: at.toISOString(), startDateOnly: false, scheduledDispatch: { at: at.toISOString(), by: "operator" } }), { enrichment })
     const chip = armed.card.querySelector('[data-testid="card-dispatches"]')
     // The Hero chip: "Starts <day> 09:00" with a clock glyph; the full date and time are in the tooltip and the accessible name.
     expect(chip?.textContent).toMatch(/^Starts .*09:00$/)
@@ -135,6 +137,16 @@ describe("the four rows, in order", () => {
     // Only a backlog Todo is held by it; one already under way shows no clock.
     const underWay = renderCard(compact({ ...item, id: "TSK-15", startAt: at.toISOString(), scheduledDispatch: { at: at.toISOString(), by: "operator" } }), { enrichment })
     expect(underWay.card.querySelector('[data-testid="card-dispatches"]')).toBeNull()
+  })
+
+  it("names the day alone on the chip of one armed for a whole day", () => {
+    const day = new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10)
+    const armed = renderCard(compact({
+      ...item, id: "TSK-16", status: "backlog", startAt: `${day}T00:00:00.000Z`, startDateOnly: true, scheduledDispatch: { at: day, by: "operator" },
+    }), { enrichment })
+    const chip = armed.card.querySelector('[data-testid="card-dispatches"]')
+    expect(chip?.textContent).toMatch(/^Starts \w{3} \d{1,2}, \d{4}$/)
+    expect(chip?.getAttribute("title")).toMatch(/^Dispatches \w{3}, \w{3} \d{1,2}, \d{4}$/)
   })
 
   it("carries exactly one assignee avatar, in row 1", () => {

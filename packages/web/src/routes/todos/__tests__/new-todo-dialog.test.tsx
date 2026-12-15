@@ -109,7 +109,7 @@ describe("NewTodoDialog", () => {
       body: "Keep the board intact.",
       department: "operations",
       priority: 3,
-      dueAt: expect.stringMatching(/T12:00:00\.000Z$/),
+      dueAt: expect.stringMatching(/^\d{4}-\d{2}-12$/),
       parentId: "OPS-2",
       labels: ["lab_1"],
     }))

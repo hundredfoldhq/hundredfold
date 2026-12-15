@@ -2,7 +2,9 @@ import { memo, useCallback, useMemo } from "react"
 import { ChevronRight, Clock, CornerDownRight, Flag } from "@/components/ui/icon"
 import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
-import { formatFullWhen, formatStarts } from "@/lib/schedule-time"
+import { formatTodoDate, isOverdue, startsLater as startIsAhead } from "@/lib/todo-dates"
+import { useTimeZone } from "@/hooks/use-time-zone"
+import { formatDispatch, formatFullDispatch, startsWords } from "@/lib/schedule-time"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
 import { AutoDispatchStateMark } from "../auto-dispatch-mark"
@@ -73,12 +75,6 @@ export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWi
  *  the stop lead, and that arrives on the compact wire with the first paint. */
 export function cardLayoutKey(item: WorkItemCompactWire, _enrichment: CardEnrichment | undefined): string {
   return `${stopLeadKey(item)}${Number(!!item.openDecision)}`
-}
-
-function formatDue(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
 /** Priority bars (polish law 14: bars ride 0.5px high). 3=High strong bars,
@@ -166,11 +162,14 @@ export const BoardCard = memo(function BoardCard({
   const spendUsd = tree?.spendUsd ?? 0
   const member = useMember() !== null
   const showCost = !member && tree?.spendUsd !== null
-  const overdue = !!item.dueAt && Date.parse(item.dueAt) < Date.now()
+  const zone = useTimeZone()
+  const overdue = !!item.dueAt && isOverdue(item.dueAt, item.dueDateOnly === true, zone, Date.now())
   // Shown only while it holds the Todo: a first start from the backlog, before the date.
-  const startsLater = item.status === "backlog" && !!item.startAt && Date.parse(item.startAt) > Date.now()
+  const startsLater = item.status === "backlog" && !!item.startAt && startIsAhead(item.startAt, item.startDateOnly === true, zone, Date.now())
   // A start date that is also a dispatch (the Todo starts itself then) reads as a clock, not as a hold.
   const dispatchesAt = item.status === "backlog" ? item.scheduledDispatch?.at ?? null : null
+  const starts = dispatchesAt ? startsWords(formatDispatch(item, dispatchesAt, zone)) : ""
+  const dispatches = dispatchesAt ? formatFullDispatch(item, dispatchesAt, zone) : ""
   const setByAgent = !!item.scheduledDispatch?.by?.startsWith("session:")
   const addSubTask = useCallback((title: string) => onAddSubTask?.(item.id, title), [item.id, onAddSubTask])
 
@@ -342,12 +341,12 @@ export const BoardCard = memo(function BoardCard({
           <span
             data-testid="card-dispatches"
             role="img"
-            aria-label={`${formatStarts(dispatchesAt)}. Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? ", set by an agent" : ""}`}
-            title={`Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? " · set by an agent" : ""}`}
+            aria-label={`${starts}. Dispatches ${dispatches}${setByAgent ? ", set by an agent" : ""}`}
+            title={`Dispatches ${dispatches}${setByAgent ? " · set by an agent" : ""}`}
             className="inline-flex h-5 min-w-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
           >
             <Clock size={12} aria-hidden className="flex-none" />
-            <span aria-hidden className="min-w-0 truncate">{formatStarts(dispatchesAt)}</span>
+            <span aria-hidden className="min-w-0 truncate">{starts}</span>
           </span>
         )}
         {/* Beside the priority. A board member's Todos are all created with auto-dispatch off and the field is not sent to
@@ -355,12 +354,12 @@ export const BoardCard = memo(function BoardCard({
         {!ghost && !member && <AutoDispatchStateMark item={item} />}
         {!dispatchesAt && startsLater && (
           <span data-testid="card-starts" className="ml-auto min-w-0 truncate text-[var(--text-tertiary)]" title="Not started before this date">
-            Starts {formatDue(item.startAt!)}
+            Starts {formatTodoDate(item.startAt!, item.startDateOnly === true, zone)}
           </span>
         )}
         {item.dueAt && (
           <span className={`min-w-0 truncate ${startsLater && !dispatchesAt ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
-            {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatDue(item.dueAt)}
+            {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}
           </span>
         )}
         {/* The cost is the row's last item, pinned to the right edge. It never shrinks or wraps: the dates beside it

@@ -291,3 +291,31 @@ describe("Dispatch later", () => {
     expect(screen.queryByTestId("dispatch-clear")).toBeNull()
   })
 })
+
+describe("whole days", () => {
+  const later = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+
+  it("shows a dispatch armed on one as the day alone, and opens the dispatch picker from its Start row", async () => {
+    const day = later(40)
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: `${day}T00:00:00.000Z`, startDateOnly: true }), { at: day, by: "operator" }))
+    renderTask()
+    const line = await screen.findByTestId("rail-scheduled-dispatch")
+    expect(line.textContent).toMatch(/Dispatches \w{3} \d{1,2}(, \d{4})?(Change|$)/)
+    expect(line.textContent).not.toContain(":")
+    fireEvent.click(screen.getByTestId("rail-start"))
+    expect(await screen.findByTestId("dispatch-time")).toBeTruthy()
+    expect(screen.getByTestId(`dispatch-day-${Number(day.slice(8))}`).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("lets a dispatch be set at a time on the day of a whole-day deadline", async () => {
+    // Tomorrow, stored as a bare date is: at 00:00 UTC, which 09:00 that day is after in most zones.
+    const tomorrow = new Date(Date.now() + 86_400_000)
+    const day = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`
+    getWorkItem.mockResolvedValue(detailOf(full({ dueAt: `${day}T00:00:00.000Z`, dueDateOnly: true })))
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-12", at: "x" })
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-dispatchLater"))
+    fireEvent.click(await screen.findByTestId("dispatch-preset-tomorrow"))
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+  })
+})

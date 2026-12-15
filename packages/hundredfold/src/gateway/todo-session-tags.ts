@@ -1,5 +1,7 @@
 import { parseSessionTags } from "../shared/gateway-events.js";
 import type { Session } from "../shared/types.js";
+import { memberRunSessions } from "../calendar/privacy/run-sessions.js";
+import { initDb } from "../shared/db.js";
 import { getSession, listSessionsByIdPrefix } from "../sessions/registry.js";
 import { isRemoteMcpSession } from "../sessions/remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../terminals/session.js";
@@ -54,7 +56,8 @@ function untaggableReason(session: Session): string | null {
 
 /** Resolve one tag against the sessions that exist and the author's authority. A prefix that names no session is not a tag: undefined. */
 function resolveTag(prefix: string, author: TagAuthor): ResolvedSessionTag | undefined {
-  const matches = listSessionsByIdPrefix(prefix, 2);
+  // A member's scheduler run takes nobody's message, and is as unknown here as it is everywhere (call C38).
+  const matches = listSessionsByIdPrefix(prefix, 2, memberRunSessions(initDb()));
   if (matches.length === 0) return undefined;
   if (matches.length > 1) {
     return refusal(prefix, 409, `~${prefix} matches more than one session, so it cannot be delivered. Message one of them from its own chat.`);

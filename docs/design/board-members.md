@@ -175,7 +175,7 @@ are closed (4401) and the cookie stops being honoured from the next request.
 | See the board: Todos (whole trees), comments, attachments, labels, sprint names, activity, people and employees on the board | yes | yes | yes | yes |
 | Comment, reply, attach; edit or delete own comments | | yes | yes | yes |
 | Create root Todos on the board | | yes | yes | yes |
-| In a **member-only tree**: create sub-tasks, edit title, body, priority, labels; mark done or reopen to backlog | | yes | yes | yes |
+| In a **member-only tree**: create sub-tasks, edit title, body, priority, labels; mark done or reopen to backlog (a cancelled Todo only when it was skipped on their own calendar) | | yes | yes | yes |
 | Invite to, change roles on, and remove people from this board | | | yes | yes |
 | Anything in a tree that is not member-only, assignment, dispatch, delete, anything that starts or wakes an agent | | | | yes |
 | Session transcripts, chat, org, settings, other boards | | | | yes |
@@ -204,9 +204,11 @@ closing a child can wake its parent's owner. A per-Todo rule leaks: a member's s
 parent the operator later assigned could be rewritten, or closed to restart the parent's agent.
 The whole-tree rule leaves no agent anywhere in a tree members can write.
 
-**Member status changes.** The member status route allows exactly two edges in a member-only
-tree: `backlog → done` (refused while the Todo has open children; members get no cascade) and
-`done → backlog`, which passes `human: true` (the reopen edge requires it) and never
+**Member status changes.** The member status route allows three edges in a member-only
+tree: `backlog → done` (refused while the Todo has open children; members get no cascade),
+`done → backlog`, and `cancelled → backlog` only for a Todo skipped on the member's own calendar
+(a repeating Todo of theirs made it and a skip cancelled it; `memberCanReopen` on the Todo's
+detail says so). Both reopenings pass `human: true` (the reopen edge requires it) and never
 `cascade`, `manual` or `bounce`. `transition()` writes no child-settle row when the actor is
 `user:`, so a member's close never queues a parent wake, whatever the tree.
 
@@ -591,7 +593,7 @@ Settled while building the web against this contract; the gateway answers exactl
 - `GET /api/member/boards/:department/moved` → the board list wrapper `{ workItems, total, nextOffset: null, totals, limit, offset }`
   with compact rows, each carrying `movedToAnotherBoard: true` and `memberCanComment`; `404` for a board the member does not hold.
 - `GET /api/member/people` → `{ people: [{ id, displayName, initials }], employees: [{ name,
-  displayName, emoji }] }`; `?board=<department>` narrows `people` to that board's (`404` for a board the member does not hold).
+  displayName, emoji, system, department }] }` (`system: true` only on the gateway's own employees, `department` only when it is one of the member's boards); `?board=<department>` narrows `people` to that board's (`404` for a board the member does not hold).
 - Invite and reset-link POSTs → `{ link, expiresAt }` (`link` is `null` when the gateway cannot
   determine the request's origin; the UI then says so instead of offering a copy box); an invite
   to an existing active account → `{ granted: true }`.
@@ -629,8 +631,12 @@ Where the build had to pick a reading, or the contract was silent, it did this:
 - **Member PATCH needs a version, except for labels.** A change to title, body or priority carries `expectedVersion`
   (or `If-Match`) as the operator's edit does. A labels-only call replaces a set, like the operator's labels route,
   and needs none. Labels fold into the idempotency key, because the store's fingerprint does not cover them.
-- **Fields only the operator sets** (`assignee`, `department`, `rank`, `dueAt`, `startAt`, `status` on PATCH,
-  `autoStart`, `sprint`, source fields) answer 403 on create and PATCH; any other unknown field answers 400.
+- **Fields only the operator sets** (`assignee`, `department`, `rank`, `dueAt`, `startAt`, `dueDateOnly`,
+  `startDateOnly`, `status` on PATCH, `autoStart`, `sprint`, source fields) answer 403 on create and PATCH; any
+  other unknown field answers 400.
+- **Scheduling fields are not among them.** With the calendar on, a member reads a Todo's scheduling fields with
+  `GET /api/member/todos/:id/schedule`, and a collaborator or owner on its board changes them with `PATCH`, in any
+  tree (specs/013-todo-calendar, research R11). `GET`/`PATCH /api/member/time-zone` is a member's own time zone.
 - **Idempotency keys are scoped to the member** (`user:<id>:<key>`), so two people's identical keys never replay one another.
 - **Attachments upload as multipart only.** The operator's JSON form names a path on the gateway's disk; a member never gets it.
   Member attachment rows omit `storagePath`. There is no member route to delete an attachment.

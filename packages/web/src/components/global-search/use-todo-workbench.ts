@@ -99,7 +99,9 @@ export function useTodoWorkbench(
   const org = useOrg()
   const employees = employeesOf(org.data)
   const byName = useEmployeesByName(employees)
-  const mentionables = useMemo(() => withMentionRoot(employees, org.data?.virtualRoot), [employees, org.data?.virtualRoot])
+  // A mention starts whoever it names on the Todo, which nobody is on a personal board.
+  const personal = detail?.workItem.personalBoard === true
+  const mentionables = useMemo(() => (personal ? NO_EMPLOYEES : withMentionRoot(employees, org.data?.virtualRoot)), [employees, org.data?.virtualRoot, personal])
   const pickers = useTodoQuickPickers({
     detail,
     employees,

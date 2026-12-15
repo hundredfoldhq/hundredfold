@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { initDb } from '../shared/db.js';
 import { recordCommentMeta, withCommentMeta } from './comment-meta.js';
 import { parseTodoId } from './id.js';
+import { onBehalfOf } from './origin.js';
 import { appendWorkItemEvent } from './store.js';
 import {
   WorkItemCommentError,
@@ -105,6 +106,7 @@ function insertComment(
     detail: {
       commentId: comment.id,
       ...(input.origin ? { origin: input.origin } : {}),
+      ...onBehalfOf(input.onBehalfOf),
       ...(fingerprint ? { idempotencyFingerprint: fingerprint } : {}),
     },
     versionEffect: 'state',

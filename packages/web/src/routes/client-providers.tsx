@@ -8,11 +8,13 @@ import { useQueryInvalidation } from '@/hooks/use-query-invalidation'
 import { BrandFavicon } from '@/components/brand-favicon'
 import { GatewayProvider } from '@/hooks/use-gateway'
 import { AuthGate, AuthProvider, useAuth } from "@/routes/auth-provider"
+import { TimeZoneProvider } from "@/hooks/use-time-zone"
 import { RouteLoading } from "@/components/route-loading"
 import { TodoPrefixContext } from "@/components/chat/todo-prefix-context"
 import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
+import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
 import { PluginHostBridge } from "@/plugins/sdk/plugin-host-bridge"
 import { DiskPluginsBridge } from "@/plugins/disk-plugins-bridge"
 
@@ -44,6 +46,7 @@ function OperatorProviders({ children }: { children: ReactNode }) {
             time a frame can route into it. */}
         <Notices />
         <CascadeCloseHost />
+        <PrivateBoardMoveHost />
         <PluginHostBridge />
         {/* After the host bridge: a plugin's module body may read
             host state the moment it evaluates. */}
@@ -73,7 +76,9 @@ export function ClientProviders({ children }: { children: ReactNode }) {
       <ThemeProvider>
         <AuthProvider>
           <AuthGate>
-            <SignedIn>{children}</SignedIn>
+            <TimeZoneProvider>
+              <SignedIn>{children}</SignedIn>
+            </TimeZoneProvider>
           </AuthGate>
         </AuthProvider>
       </ThemeProvider>

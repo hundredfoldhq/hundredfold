@@ -8,7 +8,15 @@ import { patchSessionTagStatus, refreshSessionTagOn } from '@/lib/session-tag-qu
 import { patchSessionBackgroundActivity, removeFromSessionsCache } from '@/hooks/use-sessions'
 import { mergeTodoIntoCaches } from '@/routes/todos/todo-edit-request'
 import type { BackgroundActivity, SessionsResponse } from '@/lib/api'
+import { presentCalendarNotice, type CalendarNotice } from '@/platform/notices'
 import { GATEWAY_EVENTS, type GatewayEvent } from '@hundredfold/gateway-events'
+
+/** A notification for this person's calendar changes nothing a read holds; it is only shown. */
+function presentNotice(value: unknown): void {
+  const notice = value as Partial<CalendarNotice> | null
+  if (!notice || typeof notice.title !== 'string' || typeof notice.body !== 'string' || typeof notice.key !== 'string') return
+  void presentCalendarNotice({ kind: String(notice.kind), title: notice.title, body: notice.body, key: notice.key, at: String(notice.at) })
+}
 
 /** The company mutation event: a Todo, a sprint the Todos embed, or a department. */
 function handleCompanyChanged(
@@ -36,14 +44,30 @@ function handleCompanyChanged(
     pending.add('todos')
     pending.add('todo-details')
   }
-  // A department's definition or scope: the board switcher, the org tree and the panel all read it.
-  if (entity === 'department') pending.add('departments')
+  // A calendar's own writes: its reads for that owner, and for whoever asked for their own.
+  if (entity === 'calendar' && p.kind === 'notice') presentNotice(p.notice)
+  else if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
+  // A department's definition or scope: the board switcher, the org tree and the panel all read it. Its private
+  // setting and who is on it decide which Todos the viewer reads, so the Todo reads are refetched too.
+  if (entity === 'department') {
+    pending.add('departments')
+    pending.add('todos')
+    pending.add('todo-details')
+  }
   // Loss recovery for the invoking transcript; normal session:delta stays the
   // surgical live path when the session is streaming.
   if (typeof p.sessionId === 'string' && p.sessionId) {
     qc.invalidateQueries({ queryKey: queryKeys.sessions.detail(p.sessionId) })
     qc.invalidateQueries({ queryKey: queryKeys.sessions.transcript(p.sessionId) })
   }
+}
+
+/** The reads of one owner's calendar. A read that named no owner may be that one's, so it is read again too. */
+function invalidateCalendar(qc: ReturnType<typeof useQueryClient>, owner: string): void {
+  void qc.invalidateQueries({
+    queryKey: ['work-items', 'calendar'],
+    predicate: (query) => owner === '' || query.queryKey[2] === owner || query.queryKey[2] === null,
+  })
 }
 
 /**
@@ -99,6 +123,10 @@ export function useQueryInvalidation() {
             forgetTodoPreview(id)
             qc.invalidateQueries({ queryKey: ['work-item-preview', id] })
           }
+          continue
+        }
+        if (key.startsWith('calendar:')) {
+          invalidateCalendar(qc, key.slice('calendar:'.length))
           continue
         }
         if (key.startsWith('cron-run:')) {

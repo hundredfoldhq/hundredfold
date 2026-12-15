@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { BrandMark } from "@/components/brand-mark-image"
 import { PRODUCT_NAME } from "@/lib/brand"
+import { gatewayAddressCandidates } from "@/lib/gateway-address"
 import { nativeErrorMessage } from "@/lib/native-error"
 import { useCredentialStorageNotice } from "@/lib/native-credential-storage"
 import { detectRuntime } from "@/platform/runtime"
@@ -110,6 +111,7 @@ export function NativePairingDialog({ open, onOpenChange }: { open: boolean; onO
     setBusy(true)
     setError(undefined)
     try {
+      gatewayAddressCandidates(origin)
       await pairNativeGatewayProfile(origin.trim(), code.trim())
       onOpenChange(false)
       setCode("")
@@ -306,6 +308,7 @@ export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) 
   function submit(event: FormEvent) {
     event.preventDefault()
     void run("pair", async () => {
+      gatewayAddressCandidates(origin)
       const gateway = await pairAndInstallNativeGateway(origin.trim(), code.trim())
       setCode("")
       onPaired?.(gateway)

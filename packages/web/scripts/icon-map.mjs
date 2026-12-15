@@ -23,6 +23,7 @@ export const ICON_MAP = {
   ArrowRightLeftIcon: "arrows-left-right",
   ArrowUp: "arrow-up",
   ArrowUpRight: "arrow-up-right",
+  Ban: "prohibit",
   Bell: "bell",
   Bot: "robot",
   Building2: "buildings",

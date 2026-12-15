@@ -20,12 +20,36 @@ import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
  *                                         what is held (operator only)
  *   POST /api/engine-limits/logins/retry  `{ key }`: read that login again and restart the sessions its sign-out
  *                                         stopped (operator only). Answers at once; the GET carries the run as it goes.
+ *
+ * A session the reader may not open (a private board's) is never named in any of the three. The retry restarts it with the
+ * rest, which tells them nothing of it, and the row says only that there are some.
  */
 
 /** A login with what it stopped, and the retry asked of it. */
 export interface LoginRow extends EngineLogin {
   stopped?: StoppedSession[];
-  retry?: LoginRetry;
+  /** Its sign-out also stopped sessions this reader may not open. */
+  stoppedHidden?: true;
+  retry?: LoginRetryView;
+}
+
+/** A retry as one reader is told of it. */
+export interface LoginRetryView extends LoginRetry {
+  /** It also went to sessions this reader may not open. */
+  hidden?: true;
+}
+
+/** Whether the reader may open a session, and so be told its name. */
+export type ReadsSession = (session: StoppedSession) => boolean;
+
+/** The run, naming only the sessions the reader may open. */
+function retryFor(retry: LoginRetry, reads: ReadsSession): LoginRetryView {
+  const { proof, ...run } = retry;
+  const restarted = run.restarted.filter(reads);
+  const skipped = run.skipped.filter(reads);
+  const named = proof && reads(proof) ? proof : undefined;
+  const hidden = named !== proof || restarted.length < run.restarted.length || skipped.length < run.skipped.length;
+  return { ...run, restarted, skipped, ...(named ? { proof: named } : {}), ...(hidden ? { hidden: true as const } : {}) };
 }
 
 /** The engine and machine a login key names. */
@@ -59,21 +83,31 @@ function knownBySessions(login: EngineLogin, stopped: StoppedSession[]): Pick<Lo
   return readable && refusedSince ? { state: "refused", detail: "A session on it was refused as signed out since it was last read." } : undefined;
 }
 
-function decorated(login: EngineLogin, stopped: StoppedSession[] | undefined): LoginRow {
+/** The stopped sessions the reader may open, and whether there are others. What they say of the login is said either way. */
+function stoppedFor(login: EngineLogin, stopped: StoppedSession[], reads: ReadsSession): Partial<LoginRow> {
+  const named = stopped.filter(reads);
+  return {
+    ...(named.length > 0 ? { stopped: named } : {}),
+    ...(named.length < stopped.length ? { stoppedHidden: true as const } : {}),
+    ...knownBySessions(login, stopped),
+  };
+}
+
+function decorated(login: EngineLogin, stopped: StoppedSession[] | undefined, reads: ReadsSession): LoginRow {
   const retry = loginRetries.report(login.key);
-  return { ...login, ...(stopped ? { stopped, ...knownBySessions(login, stopped) } : {}), ...(retry ? { retry } : {}) };
+  return { ...login, ...(stopped ? stoppedFor(login, stopped, reads) : {}), ...(retry ? { retry: retryFor(retry, reads) } : {}) };
 }
 
 /** The response with each login's stopped sessions and retry, and a row for any login that has either and is not listed. */
-function withStoppedSessions(response: EngineLimitsResponse, context: ApiContext, engine: string | undefined): EngineLimitsResponse {
+function withStoppedSessions(response: EngineLimitsResponse, context: ApiContext, engine: string | undefined, reads: ReadsSession): EngineLimitsResponse {
   const stopped = stoppedSessionsByLogin(context);
-  const rows = (response.logins ?? []).map((login) => decorated(login, stopped.get(login.key)));
+  const rows = (response.logins ?? []).map((login) => decorated(login, stopped.get(login.key), reads));
   const listed = new Set(rows.map((row) => row.key));
   const unlisted = [...new Set([...stopped.keys(), ...loginRetries.reported()])].flatMap((key) => {
     const ref = listed.has(key) ? undefined : refOf(key);
     // A host still being read may yet list it.
     if (!ref || (engine && ref.engine !== engine) || (key.includes("@") && response.loginsPending)) return [];
-    return [decorated(unlistedRow(ref, stopped.get(key)), stopped.get(key))];
+    return [decorated(unlistedRow(ref, stopped.get(key)), stopped.get(key), reads)];
   });
   return { ...response, logins: [...rows, ...unlisted] };
 }
@@ -92,24 +126,26 @@ function namedLogin(key: string, context: ApiContext): LoginRef | undefined {
   return stoppedSessionsByLogin(context).has(key) || loginRetries.report(key) ? ref : undefined;
 }
 
-async function handleRetry(req: HttpRequest, res: ServerResponse, context: ApiContext): Promise<void> {
+async function handleRetry(req: HttpRequest, res: ServerResponse, context: ApiContext, reads: () => ReadsSession): Promise<void> {
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
   const key = (parsed.body as { key?: unknown } | null)?.key;
   if (typeof key !== "string" || !key) return badRequest(res, "key must name a login");
   const login = namedLogin(key, context);
   if (!login) return json(res, { error: `no login "${key}"` }, 404);
-  json(res, { key, retry: loginRetries.start(login, context) }, 202);
+  json(res, { key, retry: retryFor(loginRetries.start(login, context), reads()) }, 202);
 }
 
-export async function handleEngineLimitsApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
+export async function handleEngineLimitsApi(
+  req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext, reads: () => ReadsSession,
+): Promise<boolean> {
   const { method, pathname, url } = route;
-  if (method === "POST" && pathname === "/api/engine-limits/logins/retry") return (await handleRetry(req, res, context), true);
+  if (method === "POST" && pathname === "/api/engine-limits/logins/retry") return (await handleRetry(req, res, context, reads), true);
   const read = method === "GET" && pathname === "/api/engine-limits";
   if (!read && !(method === "POST" && pathname === "/api/engine-limits/refresh")) return false;
   const engine = url.searchParams.get("engine") || undefined;
   const config = context.getConfig();
   const options = { engine, employees: orgRegistry(config).values() };
-  json(res, withStoppedSessions(read ? engineLimitsFeed.read(config, options) : engineLimitsFeed.refresh(config, options), context, engine));
+  json(res, withStoppedSessions(read ? engineLimitsFeed.read(config, options) : engineLimitsFeed.refresh(config, options), context, engine, reads()));
   return true;
 }

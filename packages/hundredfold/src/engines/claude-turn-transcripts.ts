@@ -4,8 +4,9 @@ import { logger } from "../shared/logger.js";
 import { assetPath, shq, sshRun } from "./remote-stage.js";
 
 /**
- * The transcripts one Claude turn wrote: the session's own, and one per
- * sub-agent under `<session>/subagents/`, which Claude Code keeps apart. A
+ * The transcripts a Claude session wrote: its own, one per sub-agent under
+ * `<session>/subagents/`, and there too a log of the requests that are in
+ * neither, such as a compaction's summary. A
  * local session's are on this disk. A remote session's are on its host, and are
  * read there by `assets/remote-turn-transcripts.mjs`, which prints only the
  * entries that record a model request.
@@ -15,6 +16,8 @@ export interface TurnTranscripts {
   main: string;
   /** Its sub-agents' transcripts, as JSONL, one after another. */
   subagents: string;
+  /** The log of requests made outside any of them, as JSONL. */
+  calls: string;
   /** How far the clock that stamped the entries is ahead of this one. */
   clockOffsetMs: number;
 }
@@ -32,13 +35,15 @@ const REMOTE_ANSWER_POLL_MS = 250;
 const REMOTE_READ_MARGIN_MS = 10 * 60_000;
 /** A file's mtime comes from a coarser clock than the timestamps in it, and can be a little behind them. */
 const MTIME_SLACK_MS = 1_000;
+/** What Claude Code names the log of requests that are in no transcript. */
+const CALLS_SUFFIX = ".jsonl.record";
 
 function errorCode(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | undefined)?.code;
 }
 
-/** Sub-agent transcripts written to at or after `since`, at any depth: a workflow's are one directory further down. */
-function subagentFiles(transcriptPath: string, since: number): string[] {
+/** The files beside a transcript whose name ends in `suffix`, written to at or after `since`, at any depth: a workflow's are one directory further down. */
+function sessionFiles(transcriptPath: string, suffix: string, since: number): string[] {
   const dir = path.join(transcriptPath.replace(/\.jsonl$/, ""), "subagents");
   let names: string[];
   try { names = fs.readdirSync(dir, { recursive: true }) as string[]; } catch (err) {
@@ -46,17 +51,28 @@ function subagentFiles(transcriptPath: string, since: number): string[] {
     throw err;
   }
   return names
-    .filter((name) => name.endsWith(".jsonl"))
+    .filter((name) => name.endsWith(suffix))
     .map((name) => path.join(dir, name))
     .filter((file) => fs.statSync(file).mtimeMs >= since - MTIME_SLACK_MS);
 }
 
-/** Read a local session's transcripts. `since` only leaves out sub-agent files that were finished before it. */
+const readAll = (files: string[]) => files.map((file) => fs.readFileSync(file, "utf-8")).join("\n");
+
+/** Whether a local session's transcripts may hold anything written at or after `since`. */
+export function writtenSince(transcriptPath: string, since: number): boolean {
+  try {
+    return fs.statSync(transcriptPath).mtimeMs >= since - MTIME_SLACK_MS || sessionFiles(transcriptPath, "", since).length > 0;
+  } catch {
+    return true;
+  }
+}
+
+/** Read a local session's transcripts. `since` only leaves out files beside its own that were finished before it. */
 export function readTurnTranscripts(transcriptPath: string, since: number): TurnTranscriptsRead {
   try {
     const main = fs.readFileSync(transcriptPath, "utf-8");
-    const subagents = subagentFiles(transcriptPath, since).map((file) => fs.readFileSync(file, "utf-8"));
-    return { main, subagents: subagents.join("\n"), clockOffsetMs: 0 };
+    const subagents = readAll(sessionFiles(transcriptPath, ".jsonl", since));
+    return { main, subagents, calls: readAll(sessionFiles(transcriptPath, CALLS_SUFFIX, since)), clockOffsetMs: 0 };
   } catch (err) {
     if (errorCode(err) === "ENOENT") return "missing";
     logger.warn(`Could not read the transcripts of ${transcriptPath}: ${err instanceof Error ? err.message : String(err)}`);
@@ -79,7 +95,7 @@ function parseRemoteOutput(stdout: string, sentAt: number, receivedAt: number): 
   const end = JSON.parse(last.slice("end ".length)) as { now: number; found: boolean };
   if (!end.found) return "missing";
   const tagged = (tag: string) => lines.filter((line) => line.startsWith(tag)).map((line) => line.slice(tag.length)).join("\n");
-  return { main: tagged("main "), subagents: tagged("sub "), clockOffsetMs: clockOffset(end.now, sentAt, receivedAt) };
+  return { main: tagged("main "), subagents: tagged("sub "), calls: tagged("call "), clockOffsetMs: clockOffset(end.now, sentAt, receivedAt) };
 }
 
 export interface RemoteTranscriptsRequest {
@@ -133,7 +149,7 @@ export async function readRemoteTurnTranscripts(request: RemoteTranscriptsReques
   try {
     return await readUntilAnswered(request, run);
   } catch (err) {
-    logger.warn(`Could not read the transcripts of ${request.transcriptPath} on ${request.destination}: ${err instanceof Error ? err.message : String(err)}. The turn's cost is recorded as unknown.`);
+    logger.warn(`Could not read the transcripts of ${request.transcriptPath} on ${request.destination}: ${err instanceof Error ? err.message : String(err)}. What it spent is recorded as cost unknown.`);
     return "unreadable";
   }
 }

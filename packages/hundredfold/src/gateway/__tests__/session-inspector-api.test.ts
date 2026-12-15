@@ -226,6 +226,8 @@ describe("GET /api/sessions/:id/inspector", () => {
 
     it("is null for a caller the scheduled-messages route would refuse, if one ever reaches the builder", async () => {
       const { sessionInspector } = await import("../session-inspector-api.js");
+      const { Visibility } = await import("../../calendar/privacy/readable.js");
+      const { initDb } = await import("../../shared/db.js");
       const target = h.newSession("claude");
       schedule(target.id, { message: "waiting", sendAt: inMinutes(5) });
       const asCaller = (caller: CallerIdentity) => sessionInspector(target, {
@@ -234,6 +236,7 @@ describe("GET /api/sessions/:id/inspector", () => {
         fallbackView: () => ({ chain: { links: [], position: 0 } }) as never,
         claudeProfile: () => null,
         employee: () => undefined,
+        visibility: () => new Visibility(initDb(), { kind: "person", slots: ["@operator"] }),
       }).scheduledSends;
       expect(asCaller({ kind: "unidentified-tool", reason: "no-caller-session" })).toBeNull();
       expect(asCaller({ kind: "unauthenticated" })).toBeNull();

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { VOICE_CLOSE, VOICE_KEEPALIVE_MS } from "../../shared/gateway-events.js";
+import type { VoiceAttachment } from "../attachment.js";
 import { RESUME_WINDOW_MS } from "../hub.js";
+import { settle } from "./fakes.js";
 import { createHarness, OPERATOR, SESSION } from "./hub-harness.js";
 
 const member = (id: string) => ({ kind: "member" as const, userId: id, userSessionId: `us-${id}` });
@@ -163,6 +165,34 @@ describe("attachment lifecycle and limits", () => {
     h.hub.shutdown();
     expect(b.socket.ofType("detached")).toEqual([{ type: "detached", reason: "shutdown" }]);
     expect(b.socket.closed?.code).toBe(1001);
+  });
+
+  it.each<[string, (h: ReturnType<typeof createHarness>, a: VoiceAttachment) => unknown]>([
+    ["what the session says", (h) => h.event("session:delta", { type: "text", content: "The private reply." })],
+    ["the end of its turn", (h) => h.event("session:completed", { result: "The private reply.", error: null })],
+    ["what the person says", (h, a) => h.say(a, "tell me more")],
+    ["a frame", (_h, a) => a.onText(JSON.stringify({ type: "resume" }))],
+    ["nothing at all, within a keepalive", (h) => h.clock.advance(VOICE_KEEPALIVE_MS)],
+  ])("a session that closes to the operator during the call ends it at %s, which is neither spoken nor sent on", async (_what, act) => {
+    const h = createHarness();
+    const call = h.connect();
+    h.event("session:started");
+    h.state.mayHear = false;
+    await act(h, call.attachment);
+    await settle();
+    expect(call.socket.ofType("detached")).toEqual([{ type: "detached", reason: "access_lost" }]);
+    expect(call.socket.closed?.code).toBe(VOICE_CLOSE.accessLost);
+    expect(h.tts.calls).toEqual([]);
+    expect(h.delivered).toEqual([]);
+    expect(h.hub.size()).toBe(0);
+  });
+
+  it("a member's call is not judged as the operator's, whose boards are not theirs", () => {
+    const h = createHarness();
+    h.state.mayHear = false;
+    const pat = h.connect({ principal: member("pat") });
+    h.event("session:started");
+    expect(pat.socket.closed).toBeNull();
   });
 
   it("revoke ends only the attachment whose principal lost access", () => {

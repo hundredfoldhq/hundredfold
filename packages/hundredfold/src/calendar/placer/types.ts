@@ -1,0 +1,253 @@
+/**
+ * The placer's input and output (data-model.md, plan §2).
+ *
+ * These stand alone on purpose: the placer is pure and imports no store, config
+ * or clock. The adapters that fill a snapshot from the tables map onto these
+ * shapes, so a change of storage does not reach the placement rules.
+ */
+
+/** ISO-8601 UTC, minute precision. */
+export type Instant = string
+/** `YYYY-MM-DD` in a named zone. */
+export type LocalDate = string
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun"
+/** `["09:00", "17:30"]`, wall clock; an end of `24:00` is the next midnight. */
+export type TimeRange = readonly [string, string]
+
+/** `repair` keeps every valid block where it is; `replan` reshuffles the movable ones. */
+export type PlaceMode = "repair" | "replan"
+
+export interface PlacerSchedule {
+  id: string
+  name: string
+  /** null = the owner's zone. */
+  timeZone: string | null
+  weekly: Partial<Record<Weekday, readonly TimeRange[]>>
+}
+
+export type OverrideKind = "start_later" | "stop_early" | "block" | "off"
+
+export interface PlacerDayOverride {
+  /** A date in the owner's zone. */
+  date: LocalDate
+  kind: OverrideKind
+  /** The day's effective hours after the override, in the owner's zone; empty for `off`. */
+  ranges: readonly TimeRange[]
+}
+
+export interface BufferOverride {
+  /** null = the owner's configured buffer. */
+  bufferBeforeMin: number | null
+  bufferAfterMin: number | null
+}
+
+export interface PlacerRepeat {
+  freq: "daily" | "weekly" | "monthly"
+  interval: number
+  /** Weekly: weekday keys. Monthly: days of the month. Absent = the start's own. */
+  days?: readonly (Weekday | number)[]
+  /** Last date, in the owner's zone, an occurrence may start on. */
+  until?: LocalDate
+}
+
+export interface PlacerBusyBlock extends BufferOverride {
+  id: string
+  start: Instant
+  end: Instant
+  /** An all-day busy block is time off: it has no buffers. */
+  allDay: boolean
+  repeat: PlacerRepeat | null
+}
+
+export interface PlacerExternalEvent extends BufferOverride {
+  id: string
+  start: Instant
+  end: Instant
+  allDay: boolean
+  /** A free event never blocks time. */
+  busy: boolean
+  /** Ignored for scheduling, by event or by its calendar (FR-069). */
+  ignored: boolean
+}
+
+export type BlockSource = "placer" | "run" | "person" | "fixed" | "google"
+
+export interface PlacerBlock {
+  id: string
+  todoId: string
+  start: Instant
+  end: Instant
+  source: BlockSource
+  pinned: boolean
+  doneMin: number
+}
+
+/** A timed value, or a whole day in the owner's zone (FR-010). */
+export type PlacerDate = { at: Instant } | { date: LocalDate }
+
+export type DeadlineKind = "soft" | "hard"
+
+export interface PlacerTodo {
+  id: string
+  /** Done or cancelled. */
+  closed: boolean
+  autoSchedule: boolean
+  /** 0 to 3, higher first. */
+  priority: number
+  createdAt: Instant
+  estimateMin: number | null
+  estimateKind: "confirmed" | "suggested" | "default" | null
+  progressMin: number
+  /** null = the owner's default. */
+  minChunkMin: number | null
+  noChunks: boolean
+  dailyCapMin: number | null
+  /** null = the owner's default schedule. */
+  scheduleId: string | null
+  deadline: { due: PlacerDate; kind: DeadlineKind } | null
+  /** Not before (FR-015). */
+  start: PlacerDate | null
+  fixed: { start: Instant; durationMin: number } | null
+  /** The first day of the period a repeating Todo's occurrence is for: its work belongs in that period. */
+  periodStart?: LocalDate
+  /** Times the owner took this Todo's work away from: it is not placed in them again. */
+  avoid?: readonly { start: Instant; end: Instant }[]
+}
+
+export interface PlacerBuffers {
+  beforeMeetingMin: number
+  afterMeetingMin: number
+  betweenBlocksMin: number
+  /** A break of `breakMin` after `breakAfterMin` of continuous work; null = off. */
+  breakAfterMin: number | null
+  breakMin: number | null
+}
+
+export interface PlacerSettings {
+  defaultEstimateMin: number
+  defaultMinChunkMin: number
+  freezeWindowMin: number
+  horizonDays: number
+  /** In working days (FR-032). */
+  warnMarginDays: { soft: number; hard: number }
+  dayLoadWarnPercent: number
+}
+
+export interface PlacerSnapshot {
+  /** The owner's zone. */
+  timeZone: string
+  defaultScheduleId: string
+  schedules: readonly PlacerSchedule[]
+  overrides: readonly PlacerDayOverride[]
+  busy: readonly PlacerBusyBlock[]
+  external: readonly PlacerExternalEvent[]
+  /** Every work block of the owner, pinned and movable. */
+  blocks: readonly PlacerBlock[]
+  /** Every Todo that has a block, a fixed time, a deadline or auto-scheduling, closed ones included. */
+  todos: readonly PlacerTodo[]
+  buffers: PlacerBuffers
+  settings: PlacerSettings
+}
+
+export interface PlacerAdd {
+  todoId: string
+  start: Instant
+  end: Instant
+  source: "placer" | "fixed"
+  reason: string
+}
+
+export interface PlacerMove {
+  blockId: string
+  todoId: string
+  start: Instant
+  end: Instant
+  from: { start: Instant; end: Instant }
+  reason: string
+}
+
+export interface PlacerRemove {
+  blockId: string
+  todoId: string
+  reason: string
+}
+
+export type DeadlineState = "on_track" | "at_risk" | "will_miss" | "missed"
+
+/** Why a Todo is at risk (FR-033). Ids only: titles are the reader's to redact. */
+export interface RiskReason {
+  neededMin: number
+  /** Time in the Todo's schedule before the deadline that nothing else took. */
+  freeMin: number
+  taken: {
+    offMin: number
+    busyMin: number
+    bufferMin: number
+    pinnedMin: number
+    todos: { todoId: string; min: number }[]
+  }
+  text: string
+}
+
+export interface DeadlineStatus {
+  todoId: string
+  state: DeadlineState
+  /** The deadline as an instant; a whole day ends at the next midnight. */
+  dueAt: Instant
+  /** Minutes of work not placed before the deadline. */
+  shortfallMin: number
+  /** null while on track. */
+  why: RiskReason | null
+}
+
+export type UnplacedWhy =
+  /** Nothing free before the end of the horizon. */
+  | "no_free_time"
+  /** Its deadline is further out than the horizon, so there is still room. */
+  | "beyond_horizon"
+  /** The Todo's schedule does not exist or has no hours. */
+  | "no_schedule"
+  /** One block is wanted (no chunks) and no single slot, or daily cap, holds it. */
+  | "no_single_slot"
+
+export interface Unplaced {
+  todoId: string
+  min: number
+  why: UnplacedWhy
+}
+
+export interface ConflictWith {
+  kind: "todo" | "busy" | "external" | "override"
+  /** The other Todo, busy block or event; the date for an override. */
+  id: string
+}
+
+export type AtRiskItem =
+  | { kind: "deadline"; todoId: string; state: Exclude<DeadlineState, "on_track">; shortfallMin: number }
+  | { kind: "unplaced"; todoId: string; min: number; why: UnplacedWhy }
+  | { kind: "needs_estimate"; todoId: string }
+  /** `blockId` is null for a fixed block this result adds. */
+  | { kind: "conflict"; todoId: string; blockId: string | null; with: ConflictWith }
+
+export type LoadLevel = "ok" | "near" | "over"
+
+export interface DayLoad {
+  date: LocalDate
+  /** Time in the day's schedules less busy time and time off. */
+  freeMin: number
+  plannedMin: number
+  /** null when the day has no free time to measure against. */
+  loadPercent: number | null
+  level: LoadLevel
+}
+
+export interface PlacerResult {
+  adds: PlacerAdd[]
+  moves: PlacerMove[]
+  removes: PlacerRemove[]
+  atRisk: AtRiskItem[]
+  /** One per Todo with a deadline that takes part in scheduling. */
+  deadlines: DeadlineStatus[]
+  unplaced: Unplaced[]
+  days: DayLoad[]
+}

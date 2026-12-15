@@ -5,6 +5,7 @@ import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import type { HookRun } from "@/lib/api-hooks"
+import { hearsCalendar } from "./format"
 import { HooksList } from "./hooks-list"
 import { RunLog } from "./run-log"
 import { appliedTodo, useHookRunParams } from "./use-hook-params"
@@ -99,6 +100,7 @@ export default function HooksPage() {
           />
           <RunLog
             runs={page.runs}
+            partial={hearsCalendar(page.hooks.filter((hook) => !page.params.hook || hook.name === page.params.hook))}
             hookNames={page.hooks.map((hook) => hook.name)}
             params={page.params}
             loading={page.runsLoading}

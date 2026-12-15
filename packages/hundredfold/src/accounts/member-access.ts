@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { json, notFound } from "../gateway/route-helpers.js";
 import { isTodoId } from "../work-items/id.js";
 import { boardOfTodo } from "../work-items/board-of.js";
+import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { getGrant, type BoardGrant, type BoardRole } from "./board-members.js";
@@ -53,10 +54,21 @@ export function creatorAccess(
 ): { canComment: boolean; board: string } | undefined {
   if (!isOpenRootOf(db, userId, rootId, opts.asRoot === true, opts.openBeforeWrite === true)) return undefined;
   if (getUserById(db, userId)?.status !== "active") return undefined;
+  if (nowPrivateFrom(db, userId, rootId, opts)) return undefined;
   const board = createdOnBoard(db, rootId);
   const grant = board ? getGrant(db, userId, board) : undefined;
   if (!board || !grant) return undefined;
   return { canComment: roleAtLeast(grant.role, "collaborator"), board };
+}
+
+const boardsOf = (db: DatabaseType, userId: string): Visibility => new Visibility(db, () => ({ kind: "person", slots: personSlots(db, userId) }));
+
+/**
+ * Whether the Todo now sits on a private board the creator is not on, which ends what filing it gave them. The two "as
+ * it stood before the write" questions only decide whether to tell them a card is gone, so they are never refused here.
+ */
+function nowPrivateFrom(db: DatabaseType, userId: string, rootId: string, opts: { asRoot?: boolean; openBeforeWrite?: boolean }): boolean {
+  return !opts.asRoot && !opts.openBeforeWrite && !boardsOf(db, userId).canReadTodo(rootId);
 }
 
 /**
@@ -77,6 +89,7 @@ function isOpenRootOf(db: DatabaseType, userId: string, rootId: string, asRoot: 
  */
 export function todoAccess(db: DatabaseType, userId: string, item: Pick<WorkItem, "id" | "rootId" | "department">): TodoAccess | undefined {
   const board = boardOfTodo(item);
+  if (!boardsOf(db, userId).canReadBoard(board)) return undefined;
   const grant = board ? getGrant(db, userId, board) : undefined;
   if (board && grant) return { via: "board", board, grant };
   const creator = creatorAccess(db, userId, item.rootId);
@@ -237,6 +250,17 @@ export function assertWritableTodo(db: DatabaseType, userId: string, id: string)
   assertCollaborator(db, userId, access.board);
   assertMemberOnlyTree(db, current.rootId);
   return current;
+}
+
+/** The same asked rather than enforced, for what a reply offers: whether this member may write the Todo now. */
+export function mayWriteTodo(db: DatabaseType, userId: string, id: string): boolean {
+  try {
+    assertWritableTodo(db, userId, id);
+    return true;
+  } catch (err) {
+    if (err instanceof NotVisibleError || err instanceof NotMemberEditableError || err instanceof RoleRefusedError) return false;
+    throw err;
+  }
 }
 
 /** A Todo a member may still read, whatever their role: for a replayed create, which must not hand back a Todo that left their reach. */

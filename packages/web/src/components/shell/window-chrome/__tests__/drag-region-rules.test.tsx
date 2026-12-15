@@ -49,10 +49,10 @@ function expectOnlyEmptySpace(root: ParentNode) {
 }
 
 const TABS = [{ id: 'a', title: 'Alpha' }, { id: 'b', title: 'Beta' }]
-const strip = (tabs: PaneTabItem[] = TABS) => <PaneTabStrip groupId="g1" tabs={tabs} activeId={tabs[0].id} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} onCloseAll={vi.fn()} focused />
+const strip = (tabs: PaneTabItem[] = TABS) => <PaneTabStrip groupId="g1" tabs={tabs} activeId={tabs[0].id} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} focused />
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-const binding: PaneTabsBinding = { renderStrip: () => null, hasStrips: false, keep: () => {}, shownDoc: () => null, closeAll: () => {} }
+const binding: PaneTabsBinding = { renderStrip: () => null, hasStrips: false, keep: () => {}, shownDoc: () => null }
 
 describe('where a press moves the window', () => {
   afterEach(removeBridge)

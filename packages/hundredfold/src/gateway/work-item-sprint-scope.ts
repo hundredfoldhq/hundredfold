@@ -1,5 +1,6 @@
 import type { DecisionReader } from "../decisions/types.js";
 import type { IncomingHttpHeaders } from "node:http";
+import { visibleFilter, type Visibility } from "../calendar/privacy/readable.js";
 import { verifySessionCapability } from "../mcp/identity.js";
 import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
@@ -107,8 +108,11 @@ export function workItemPageFor(
   url: URL,
   filter: SearchWorkItemsFilter,
   page: { limit: number; offset: number },
+  visibility: Visibility,
 ): Record<string, unknown> {
   const sprintScope = applyAgentSprintScope(headers, url, filter);
-  const payload = workItemPagePayload(queryWorkItems({ ...filter, ...page }), decisionReaderOfHeaders(headers));
+  const payload = workItemPagePayload(
+    queryWorkItems(visibleFilter(visibility, { ...filter, ...page })), decisionReaderOfHeaders(headers), visibility.canSee,
+  );
   return sprintScope ? { ...payload, sprintScope } : payload;
 }

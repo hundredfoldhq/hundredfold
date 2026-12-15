@@ -10,6 +10,7 @@ import { api } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { authFetch } from "@/lib/auth"
 import { useModelRegistry } from "@/hooks/use-model-registry"
+import { useFeatures } from "@/hooks/use-features"
 import { engineChoices } from "@/lib/engine-registry"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { cn } from "@/lib/utils"
@@ -39,6 +40,9 @@ import { PairingSection } from "./pairing-section"
 import { PeopleEntry } from "./people/entry"
 import { ShortcutsSection } from "./shortcuts-section"
 import { ResetSection } from "./reset-section"
+import { CalendarSettingsSection } from "./calendar/calendar-section"
+import { instanceLimits } from "./calendar/plan/instance-limits"
+import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import {
   FIELD_CLASS,
@@ -66,7 +70,7 @@ const LANGUAGES = [
 // ---------------------------------------------------------------------------
 
 /** The sections drawn from the gateway's config, which wait for it to load. */
-const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
 
 export default function SettingsPage() {
   // The section is the address's (and so the tab's): /settings/<section>.
@@ -88,6 +92,7 @@ export default function SettingsPage() {
   const [companyNameValue, setCompanyNameValue] = useState(settings.companyName ?? "")
   const [companyPrefixValue, setCompanyPrefixValue] = useState("")
   const { data: onboarding } = useOnboarding()
+  const { data: features } = useFeatures()
   const companyPrefixFrozen = onboarding?.todoPrefixFrozen === true
   const companyPrefixPreview = companyPrefixFrozen
     ? onboarding?.todoPrefix ?? null
@@ -262,6 +267,7 @@ export default function SettingsPage() {
     <PageLayout>
       <SettingsFrame
         section={section}
+        hidden={features?.calendarEnabled ? [] : ["calendar"]}
         status={
           <>
             {conflict && (
@@ -512,6 +518,20 @@ export default function SettingsPage() {
             </div>
           ) : (
             <>
+              {shown("calendar") && features && (features.calendarEnabled ? (
+                <CalendarSettingsSection
+                  client={config.calendar?.google ?? {}}
+                  onSaveClient={(google) => updateConfig(["calendar", "google"], { ...config.calendar?.google, ...google })}
+                  savedKey={saveState.phase === "saved"}
+                >
+                  <PlanSettings refreshKey={saveState.phase === "saved"} limits={instanceLimits(config, updateConfig)} />
+                </CalendarSettingsSection>
+              ) : (
+                <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+                  The calendar is switched off on this gateway.
+                </p>
+              ))}
+
               {/* -- Section 3: Gateway Configuration -- */}
               {shown("gateway") && <Section title="Gateway Configuration">
                 <FieldRow label="Port">
@@ -797,6 +817,22 @@ export default function SettingsPage() {
                   a new message to a running session stops the current agent and starts
                   immediately; when disabled, messages are queued. The chat composer's
                   Queue / Send now choice (remembered per browser) overrides this.
+                </WellHint>
+
+                <FieldRow label="Archive Sessions When Done">
+                  <ToggleSwitch
+                    checked={config.sessions?.archiveOnDone ?? true}
+                    ariaLabel="Archive sessions when a Todo is done"
+                    onChange={(v) =>
+                      updateConfig(["sessions", "archiveOnDone"], v)
+                    }
+                  />
+                </FieldRow>
+                <WellHint>
+                  When a Todo is moved to Done, archive the sessions that worked on it (they stay
+                  searchable and can be unarchived). Sessions still running are archived once their
+                  turn ends. When disabled, nothing is archived automatically; the
+                  "Archive Done Sessions" command (Todo category, command palette) still archives them on demand.
                 </WellHint>
 
               </Section>}

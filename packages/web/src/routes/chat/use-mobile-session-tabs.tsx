@@ -86,8 +86,6 @@ export interface PhoneStripArgs {
   subscribe: (listener: GatewayEventListener) => () => void
   onSelect: (tabId: string) => void
   onClose: (tabId: string) => void
-  /** Closes every unpinned tab; absent when every tab is pinned. */
-  onCloseAll?: () => void
   /** Takes a chat that is gone out of the layout. */
   dropChat: (sessionId: string) => void
 }
@@ -98,7 +96,7 @@ export interface PhoneStripArgs {
  * tabs, so the header keeps its plain centred title, and everywhere but a phone (`enabled`), where nothing of it runs.
  */
 export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
-  const { enabled, layout, frontId, sessions, subscribe, onSelect, onClose, onCloseAll, dropChat } = args
+  const { enabled, layout, frontId, sessions, subscribe, onSelect, onClose, dropChat } = args
   const ids = useMemo(() => (enabled ? phoneStripIds(layout) : NO_IDS), [enabled, layout])
   const chatIds = useMemo(() => ids.filter(isChatTabId), [ids])
   const lookup = useStripSessions({ chatIds, sessions, subscribe, dropChat })
@@ -127,7 +125,6 @@ export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
       activeId={frontId}
       onSelect={select}
       onClose={close}
-      onCloseAll={tabs.every((tab) => tab.pinned) ? undefined : onCloseAll}
     />
   )
 }

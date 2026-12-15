@@ -224,7 +224,7 @@ function OtherBox({ disabled, onSend }: { disabled: boolean; onSend: (text: stri
 function OptionRows({ decision, pending, onPick, inset }: { decision: DecisionWire; pending: boolean; onPick: (n: number) => void; inset: DecisionCardInset }) {
   const { row, bleed } = INSETS[inset]
   return (
-    <ul aria-label="Options" className={`${bleed} flex flex-col`}>
+    <ul aria-label="Options" className={`${bleed} @container flex flex-col`}>
       {decision.options.map((option) => {
         const recommended = option.n === decision.recommended
         return (
@@ -235,11 +235,14 @@ function OptionRows({ decision, pending, onPick, inset }: { decision: DecisionWi
               disabled={pending}
               onClick={() => onPick(option.n)}
               aria-label={`Choose option ${option.n}: ${option.label}${recommended ? ", recommended" : ""}`}
-              className={`focus-outline grid min-h-14 w-full grid-cols-[24px_minmax(0,1fr)_auto_auto] items-center gap-x-3 ${row} py-2.5 text-left outline-none transition-colors duration-150 hover:bg-[var(--fill-tertiary)] disabled:cursor-default disabled:opacity-60`}
+              className={`focus-outline grid min-h-14 w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-3 ${row} py-2.5 text-left outline-none transition-colors duration-150 hover:bg-[var(--fill-tertiary)] disabled:cursor-default disabled:opacity-60`}
             >
               <NumberMark n={option.n} />
-              <OptionText label={option.label} detail={option.detail} strong={recommended} />
-              <span className="flex">{recommended && <RecommendedChip />}</span>
+              {/* In a narrow card the chip goes under the words: beside them it leaves a letter or two a line. */}
+              <span className="flex min-w-0 flex-col items-start gap-1.5 @md:flex-row @md:items-center @md:justify-between @md:gap-3">
+                <OptionText label={option.label} detail={option.detail} strong={recommended} />
+                {recommended && <span className="flex flex-none"><RecommendedChip /></span>}
+              </span>
               <ChevronRight aria-hidden size={16} className="text-[var(--text-secondary)]" />
             </button>
           </li>

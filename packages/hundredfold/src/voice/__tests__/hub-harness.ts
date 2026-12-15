@@ -69,6 +69,9 @@ export function createHarness(options: HarnessOptions = {}) {
     onAnswer: undefined as (() => void) | undefined,
     /** The decision the session already has open when a client says hello. */
     open: null as VoiceDecisionView | null,
+    /** Whether the person on the call may hear of a decision, and of the session at all. */
+    readable: true,
+    mayHear: true,
   };
   const deps: VoiceHubDeps = {
     config: () => state.config,
@@ -79,6 +82,7 @@ export function createHarness(options: HarnessOptions = {}) {
       return vad;
     } }),
     getSession: (id) => (state.sessionExists ? { id, engine: state.engineName } : undefined),
+    mayHear: () => state.mayHear,
     getEngine: () => options.realEngine ?? engine,
     turnRunning: () => state.turnRunning,
     deliver: async (delivery) => {
@@ -86,7 +90,7 @@ export function createHarness(options: HarnessOptions = {}) {
       delivered.push(delivery);
       return { messageId: `m${delivered.length}` };
     },
-    decisions: { openFor: () => state.open, answer: (id, body) => { answers.push({ id, body }); state.onAnswer?.(); return state.answerResult; } },
+    decisions: { openFor: () => state.open, readable: () => state.readable, answer: (id, body) => { answers.push({ id, body }); state.onAnswer?.(); return state.answerResult; } },
     mergeMessageMeta: (id, patch) => { merges.push({ id, patch }); },
     findReplyMessageId: () => state.replyMessage,
     externalRepliesSince: (_session, sinceMs) => stored.filter((row) => row.external && row.role === "assistant" && !row.toolCall && row.timestamp > sinceMs),

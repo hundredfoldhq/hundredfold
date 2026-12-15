@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { api, type WorkItemDetailWire, type WorkItemFullWire, type WorkItemTreeNodeWire } from "@/lib/api"
+import type { SessionTreeNodeWire, SessionTreeWire } from "@/lib/session-tree-api"
 import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
 import { event, openTaskTab } from "./fixtures/task-wire"
@@ -383,6 +384,40 @@ describe("the task page", () => {
     expect(await screen.findByTestId("task-subtasks")).toBeTruthy()
     await openTaskTab("Files")
     expect(await screen.findByTestId("task-attachments")).toBeTruthy()
+  })
+
+  it("counts every session listed in the Sessions tab, including mixed-state children and groups over 50", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+    // The flat linked-sessions read names only the session directly linked to the Todo;
+    // the tab's tree also lists everything that session spawned.
+    listWorkItemSessions.mockResolvedValue([
+      { id: "root", employee: "todo-dispatcher", status: "idle", title: "Dispatch TSK-12" },
+    ])
+    const child = (index: number, overrides: Partial<SessionTreeNodeWire> = {}): SessionTreeNodeWire => ({
+      id: `child-${index}`, employee: "platform-dev", status: "idle", title: `Child ${index}`, role: "execute",
+      workItemId: null, isRootLink: false, archived: false, backgroundActivity: null, delegatedActivity: null,
+      truncated: null, children: [], ...overrides,
+    })
+    const children = Array.from({ length: 55 }, (_, index) => child(index))
+    children[0] = child(0, { archived: true })
+    children[1] = child(1, { status: "error" })
+    children[2] = child(2, { status: "interrupted" })
+    const root: SessionTreeNodeWire = {
+      ...child(0, { id: "root", employee: "todo-dispatcher", status: "idle", title: "Dispatch TSK-12", workItemId: "TSK-12", isRootLink: true }),
+      children,
+    }
+    const tree: SessionTreeWire = {
+      roots: [root], detached: [], dispatch: { allowed: true }, directory: {},
+      truncated: { depth: false, count: false }, totals: { nodes: 56, live: 0 },
+    }
+    getSessionTree.mockResolvedValue(tree)
+    renderTask()
+
+    const tab = await screen.findByRole("tab", { name: /^Sessions/ })
+    await openTaskTab("Sessions")
+    const listed = (await screen.findByTestId("session-tree")).querySelectorAll('[data-testid^="session-tree-node-"]')
+    expect(listed).toHaveLength(56)
+    await waitFor(() => expect(tab.textContent).toBe(`Sessions${listed.length}`))
   })
 
   it("starts the Dispatcher, shows its linked session, and removes the repeat action while live", async () => {

@@ -44,7 +44,7 @@ import { AttachmentDropSurface, AttachmentsSection, currentFileCount } from "./a
 import { useTaskAttachments } from "./use-task-attachments"
 import { CommentsSection } from "./activity"
 import { HistorySection, useHistory } from "./history"
-import { SessionTreePanel } from "./session-tree"
+import { SessionTreePanel, sessionTreeCount } from "./session-tree"
 import { TodoDetachProvider } from "./todo-detach"
 import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
@@ -107,6 +107,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const ancestors = useMemo(() => (id ? ancestorsOf(rootNode, id) : []), [rootNode, id])
   const member = useMember()
   const moved = item?.movedToAnotherBoard === true
+  const canReopen = item?.status === "cancelled" && item.memberCanReopen === true
   const caps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null)
   const memberGrants = useMemberGrants()
   const visibleToMembers = useVisibleToMembers(rootNode ? rootNode.department : item?.department, moved)
@@ -263,7 +264,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     comments: detail?.comments?.total ?? detail?.comments?.comments.length,
     activity: history.count,
     subtasks: subTasks.length > 0 ? `${subTasks.filter((child) => child.status === "done" || child.status === "cancelled").length}/${subTasks.length}` : undefined,
-    sessions: sessions?.length,
+    sessions: sessionTree ? sessionTreeCount(sessionTree) : undefined,
     files: currentFileCount(attachments.files),
   }
 
@@ -411,8 +412,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   rowFor={rowFor}
                 />
               )}
-              {detail && caps.memberMode && caps.close && (
-                <MemberCloseControl status={detail.workItem.status} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
+              {detail && caps.memberMode && (caps.close || canReopen) && (
+                <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
               )}
 
               {narrow && rail && <FoldedProperties open={properties.open} onToggle={properties.toggle} mobile={mobile}>{rail}</FoldedProperties>}

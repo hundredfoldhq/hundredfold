@@ -591,7 +591,6 @@
     ],
     "packages/web/src/hooks/use-live-session.ts": [
       "complexity",
-      "max-depth",
       "max-lines-per-function",
       "typescript/no-floating-promises"
     ],

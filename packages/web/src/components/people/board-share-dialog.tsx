@@ -16,7 +16,9 @@ import {
   type PendingInviteWire,
 } from "@/lib/accounts-api"
 import { accountsErrorText, formatWhen } from "./errors"
+import { BoardEmployees } from "./board-employees"
 import { BoardInviteForm } from "./board-invite-form"
+import { RemoveControl } from "./remove-control"
 import { ceilingOf, endpoints, HEADING, rank, roleOptions, type ShareMode } from "./share-support"
 
 export type { ShareMode }
@@ -28,6 +30,14 @@ export interface BoardShareDialogProps {
   ownRole?: BoardRole
   /** The caller's user id, so a member owner can still take themselves off the board. */
   selfUserId?: string
+  /** The caller made this board, so they may take anyone off it. Only read in member mode. */
+  isCreator?: boolean
+  /** False where the board takes no other people, or there are no accounts to invite: only its employees are shown. */
+  people?: boolean
+  /** Show the employees granted on it, which only the owner of a private board may change. */
+  employees?: boolean
+  /** It is the viewer's personal board. */
+  personal?: boolean
   open: boolean
   onClose: () => void
   /** The caller took themselves off the board: the dialog has closed, and the page should leave the board too. */
@@ -96,9 +106,24 @@ function ErrorBanner({ message }: { message: string }) {
   )
 }
 
-export function BoardShareDialog({ department, mode, ownRole, selfUserId, open, onClose, onLeft }: BoardShareDialogProps) {
-  const ceiling = ceilingOf(mode, ownRole)
+/** Who is on a board and who may be added: people, and on a private board its employees. */
+export function BoardShareDialog({ people = true, employees = false, personal = false, ...props }: BoardShareDialogProps) {
+  const { department, mode, open, onClose } = props
   const departmentName = useDepartmentName()
+  const name = personal ? "Personal" : departmentName(department)
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent className="max-h-[85dvh] max-w-[520px] overflow-y-auto border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton>
+        <DialogTitle>{people ? `Share ${name}` : `Employees on ${name}`}</DialogTitle>
+        {people && <BoardPeople {...props} />}
+        {employees && <BoardEmployees department={department} mode={mode} personal={personal} titled={!people} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function BoardPeople({ department, mode, ownRole, selfUserId, isCreator, open, onClose, onLeft }: BoardShareDialogProps) {
+  const ceiling = ceilingOf(mode, ownRole)
   const roster = useQuery<BoardRosterWire>({ queryKey: rosterKey(mode, department), queryFn: () => endpoints(mode).roster(department), enabled: open })
   const [error, setError] = useState<string | null>(null)
   const writes = useRosterWrites(mode, department, selfUserId, {
@@ -112,43 +137,42 @@ export function BoardShareDialog({ department, mode, ownRole, selfUserId, open, 
   const busy = writes.setRole.isPending || writes.remove.isPending
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
-      <DialogContent className="max-h-[85dvh] max-w-[520px] overflow-y-auto border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton>
-        <DialogTitle>Share {departmentName(department)}</DialogTitle>
-        <DialogDescription>
-          People you add see this board and nothing else. Each one has a role that decides what they can do on it.
-        </DialogDescription>
-        {error && <ErrorBanner message={error} />}
-        <MembersList
-          roster={roster}
-          mode={mode}
-          ceiling={ceiling}
-          selfUserId={selfUserId}
-          busy={busy}
-          onRole={(userId, role) => { setError(null); writes.setRole.mutate({ userId, role }) }}
-          onRemove={(userId) => { setError(null); writes.remove.mutate(userId) }}
-        />
-        <BoardInviteForm department={department} mode={mode} ceiling={ceiling} onSent={writes.refresh} />
-        {invites.length > 0 && (
-          <section aria-label="Pending invites" className="mt-5">
-            <h3 className={HEADING}>Pending invites</h3>
-            <ul className="flex flex-col gap-2">
-              {invites.map((invite) => (
-                <PendingInviteRow key={invite.id} invite={invite} busy={writes.revoke.isPending} onRevoke={() => { setError(null); writes.revoke.mutate(invite.id) }} />
-              ))}
-            </ul>
-          </section>
-        )}
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogDescription>
+        People you add see this board and nothing else. Each one has a role that decides what they can do on it.
+      </DialogDescription>
+      {error && <ErrorBanner message={error} />}
+      <MembersList
+        roster={roster}
+        mode={mode}
+        ceiling={ceiling}
+        selfUserId={selfUserId}
+        isCreator={mode === "member" && isCreator === true}
+        busy={busy}
+        onRole={(userId, role) => { setError(null); writes.setRole.mutate({ userId, role }) }}
+        onRemove={(userId) => { setError(null); writes.remove.mutate(userId) }}
+      />
+      <BoardInviteForm department={department} mode={mode} ceiling={ceiling} onSent={writes.refresh} />
+      {invites.length > 0 && (
+        <section aria-label="Pending invites" className="mt-5">
+          <h3 className={HEADING}>Pending invites</h3>
+          <ul className="flex flex-col gap-2">
+            {invites.map((invite) => (
+              <PendingInviteRow key={invite.id} invite={invite} busy={writes.revoke.isPending} onRevoke={() => { setError(null); writes.revoke.mutate(invite.id) }} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   )
 }
 
-function MembersList({ roster, mode, ceiling, selfUserId, busy, onRole, onRemove }: {
+function MembersList({ roster, mode, ceiling, selfUserId, isCreator, busy, onRole, onRemove }: {
   roster: UseQueryResult<BoardRosterWire>
   mode: ShareMode
   ceiling: BoardRole
   selfUserId: string | undefined
+  isCreator: boolean
   busy: boolean
   onRole: (userId: string, role: BoardRole) => void
   onRemove: (userId: string) => void
@@ -165,7 +189,7 @@ function MembersList({ roster, mode, ceiling, selfUserId, busy, onRole, onRemove
           <MemberRow
             key={member.userId}
             member={member}
-            reach={reachOf(member, mode, ceiling, member.userId === selfUserId)}
+            reach={reachOf(member, mode, ceiling, member.userId === selfUserId, isCreator)}
             ceiling={ceiling}
             busy={busy}
             onRole={(role) => onRole(member.userId, role)}
@@ -185,11 +209,12 @@ interface Reach {
   remove: boolean
 }
 
-/** A board owner cannot reach above their own role, nor any other owner; they can still take themselves off. */
-function reachOf(member: BoardMemberWire, mode: ShareMode, ceiling: BoardRole, isSelf: boolean): Reach {
+/** A board owner cannot reach above their own role, nor any other owner; they can still take themselves off.
+ *  The board's creator can take anyone off. */
+function reachOf(member: BoardMemberWire, mode: ShareMode, ceiling: BoardRole, isSelf: boolean, isCreator: boolean): Reach {
   const otherOwner = mode === "member" && member.role === "owner" && !isSelf
   const role = rank(member.role) <= rank(ceiling) && !otherOwner
-  return { isSelf, role, remove: isSelf || role }
+  return { isSelf, role, remove: isSelf || isCreator || role }
 }
 
 function MemberRow({ member, reach, ceiling, busy, onRole, onRemove }: {
@@ -218,27 +243,6 @@ function MemberRow({ member, reach, ceiling, busy, onRole, onRemove }: {
       </div>
       {reach.remove && <RemoveControl name={member.displayName} isSelf={reach.isSelf} busy={busy} onRemove={onRemove} />}
     </li>
-  )
-}
-
-function RemoveControl({ name, isSelf, busy, onRemove }: { name: string; isSelf: boolean; busy: boolean; onRemove: () => void }) {
-  const [confirming, setConfirming] = useState(false)
-  const verb = isSelf ? "Leave" : "Remove"
-  if (!confirming) {
-    return (
-      <div>
-        <Button size="sm" variant="ghost" aria-label={`${verb} ${name}`} onClick={() => setConfirming(true)}>
-          {isSelf ? "Leave board" : "Remove"}
-        </Button>
-      </div>
-    )
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-[length:var(--text-footnote)]">
-      <span className="text-[var(--text-secondary)]">{isSelf ? "Leave this board?" : `Remove ${name} from this board?`}</span>
-      <Button size="sm" variant="destructive" disabled={busy} onClick={() => { setConfirming(false); onRemove() }}>{verb}</Button>
-      <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
-    </div>
   )
 }
 

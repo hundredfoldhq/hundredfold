@@ -30,6 +30,7 @@ import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunnin
 import { initDb } from "../shared/db.js";
 import { SessionManager, type RouteOptions } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
+import { operatorHears } from "../shared/operator-notification-target.js";
 import { reviewHeldInterimRepliesOnTodoStatusChange, reviewHeldInterimReply } from "../sessions/held-replies.js";
 import { InteractiveClaudeEngine } from "../engines/claude-interactive.js";
 import { enforcePtyIdleCap, ptyIdleCapForHost, PtyLifecycleManager, type PtyLifecycleOpts } from "../engines/pty-lifecycle.js";
@@ -72,22 +73,35 @@ import { setEnv } from "../shared/codename-env.js";
 import { GATEWAY_INFO_FILE, HOOK_RELAY_SCRIPT, HUNDREDFOLD_HOME, HUNDREDFOLD_HOME_IDENTITY, CLAUDE_SETTINGS_DIR, RESTART_RECORD_FILE } from "../shared/paths.js";
 import { reapableGatewayPids } from "./process-home.js";
 import { enforceOwnerOnlyDirectory, pathIsOwnerOnly } from "../shared/owner-only.js";
-import { emitTodoProjectionEvent, interruptSessionTurn, isSameOriginBrowserRequest, resumePendingWebQueueItems, sessionsHoldingEngineCapacity, type ApiContext } from "./api.js";
+import { calendarServices, emitTodoProjectionEvent, interruptSessionTurn, isSameOriginBrowserRequest, resumePendingWebQueueItems, sessionsHoldingEngineCapacity, type ApiContext } from "./api.js";
 import { startTodoSweeps } from "./todo-sweeps.js";
+import { CalendarRepair } from "../calendar/repair-service.js";
+import { startCalendarRealtime } from "./calendar-realtime.js";
+import { hidesSessionSocket } from "./private-session-gate.js";
+import { calendarCronHandler } from "../calendar/runs/job.js";
+import { calendarRunsOf, followGoogle, turnCalendarJobOn } from "./calendar-runs.js";
+import { installCalendarHooks } from "../calendar/hooks/dispatcher.js";
+import { CalendarNotices } from "../calendar/notices.js";
+import { memberIdOf } from "../work-items/member-identity.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
+import { requestAccountId } from "../accounts/request-account.js";
+import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
+import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
+import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
 import { startSessionSchedulers } from "./session-schedulers.js";
 import { startScheduledMessageTicker } from "../sessions/scheduled-message-ticker.js";
 import { startTodoDoneArchive, todoArchiveEnv } from "./todo-done-archive.js";
-import { armHundredfoldAttachGate } from "../mcp/attachment.js";
+import { armHundredfoldAttachGate, holdForBootAttachArm } from "../mcp/attachment.js";
 import { createUnclaimedStopSync } from "./external-turns.js";
+import { claudeSpendLedger } from "./claude-spend-ledger.js";
 import { pickEncoding, isCompressibleExt, compressBuffer, compressStream, type Encoding } from "./compress.js";
 import { MIME_TYPES } from "./static-mime.js";
 import { attachPtyWebSocket } from "./pty-ws.js";
@@ -109,6 +123,7 @@ import { SlackConnector } from "../connectors/slack/index.js";
 import { DiscordConnector, type DiscordConnectorConfig } from "../connectors/discord/index.js";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
 import { TelegramConnector } from "../connectors/telegram/index.js";
+import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
 import { loadJobs } from "../cron/jobs.js";
 import { removeRetiredExperimentCheckInJobs } from "../cron/retired-jobs.js";
 import { startScheduler, stopScheduler } from "../cron/scheduler.js";
@@ -652,6 +667,7 @@ export async function startGateway(
     thinkingSummaries: () => currentConfig.engines.claude.thinkingSummaries !== false,
     // Read live too: whether Claude Code's own subagent tools are offered.
     disableSubagents: () => currentConfig.engines.claude.disableSubagents !== false,
+    ledger: claudeSpendLedger((event, payload) => emit(event, payload)),
   });
 
   // Codex has two modes: headless `codex exec --json` for chat/default work
@@ -794,7 +810,8 @@ export async function startGateway(
   const initConnector = (instance: NormalizedConnector): Promise<void> => {
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
-      const routeOpts: RouteOptions = {};
+      // Connectors are the operator's, so a session they open acts for the operator.
+      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER };
       if (instance.employee) {
         const emp = employeeRegistry.get(instance.employee);
         if (emp) routeOpts.employee = emp;
@@ -834,11 +851,14 @@ export async function startGateway(
   const wsClients = new Set<import("ws").WebSocket>();
   // Board members' sockets hear the same broadcast through their own filter; assigned once accounts exist.
   let publishToMembers: (event: string, payload: unknown) => void = () => {};
+  // Who is behind each operator socket, so a frame carrying a private board reaches only those on it.
+  const socketReaders = new WeakMap<import("ws").WebSocket, ReturnType<typeof socketReader>>();
   const broadcast: GatewayEmit = (event, payload): void => {
     publishToMembers(event, payload);
-    const message = JSON.stringify({ event, payload, ts: Date.now() });
+    const messageFor = operatorMessages(initDb, event, payload);
     for (const client of wsClients) {
-      if (client.readyState === 1) {
+      const message = messageFor(socketReaders.get(client));
+      if (message !== null && client.readyState === 1) {
         try {
           client.send(message);
         } catch (err) {
@@ -854,6 +874,7 @@ export async function startGateway(
     getContext: () => apiContext,
     operatorAuthenticated: (req) =>
       verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || (!authRequiredNow() && isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true })),
+    readerOf: (req) => readerOfUpgrade(req),
   });
   const emit = voice ? voice.wrapEmit(broadcast) : broadcast;
   sessionManager.setGatewayEmitter(emit);
@@ -1029,7 +1050,9 @@ export async function startGateway(
       // replaces any stale verdict with a denying probe-in-flight state before
       // its first await, so the reload window fails closed, never stale-open.
       // Employees threaded so a hundredfoldMcp pilot arms the gate too (finding 1).
-      void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: attachProbeGatewayUrl(), log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {});
+      void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: attachProbeGatewayUrl(), log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {})
+        // The instance's time zone says when a whole day begins. Only now: a dispatch that comes due while the probe is in flight waits for it.
+        .finally(notifyDispatchScheduleChanged);
       // Accepted callback queue intents survive a temporarily unavailable
       // engine. Re-evaluate them whenever configuration/model availability is
       // refreshed so recovery does not require another restart or callback.
@@ -1051,11 +1074,34 @@ export async function startGateway(
   });
   const stopSessionSchedulers = startSessionSchedulers();
   // A done top-level Todo's session tree is archived, now or once each busy session settles.
-  const stopTodoDoneArchive = startTodoDoneArchive(todoArchiveEnv(emit, sessionManager.getQueue()));
+  const stopTodoDoneArchive = startTodoDoneArchive(todoArchiveEnv(emit, sessionManager.getQueue()), () => currentConfig.sessions?.archiveOnDone !== false);
 
   // Todos ledger truth-keeping: derive status from linked-session evidence so a mid-process settle lands without a boot (GRS-021a), and resume a Todo parked on a provider window that has since reopened.
   const stopWorkItemReconciler = startWorkItemReconciler();
+  // The Todo sweeps' scheduled-dispatch ticker can make its first pass before listen has finished (listen retries for up to
+  // 15s while a replaced daemon exits), and so before the boot arm below: tell the attach gate that arm is still to come.
+  holdForBootAttachArm();
   const stopTodoSweeps = startTodoSweeps(apiContext);
+  // Calendars stay placed with no session: on every change, and on a sweep for what only time changes.
+  const calendarNotices = (apiContext.calendarNotices = new CalendarNotices({
+    config: () => apiContext.getConfig(), emit: (payload) => apiContext.emit("company:changed", payload), notify: notifyOperatorChannel,
+    hasChannel: () => operatorHears(apiContext.getConfig(), "calendar"),
+    reaches: (owner) => accounts.memberSockets.reaches(memberIdOf(owner) ?? "") || [...wsClients].some((client) => client.readyState === 1 && isReadBy(socketReaders.get(client), owner)),
+  }));
+  accounts.memberSockets.onJoined(() => calendarNotices.plan());
+  const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig(), onSweep: () => calendarNotices.plan() }));
+  calendarRepair.start();
+  const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));
+  calendarRuns.start();
+  setCronActionHandler("calendar", calendarCronHandler(calendarRuns));
+  // Nothing about cron changes while the calendar is off.
+  if (currentConfig.calendar?.enabled === true) turnCalendarJobOn(false);
+  const googleSync = calendarServices(apiContext).googleSync();
+  followGoogle(calendarRuns, googleSync);
+  calendarNotices.start();
+  const stopCalendarHooks = installCalendarHooks(apiContext, googleSync);
+  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync, calendarRuns);
+  googleSync.start();
 
   removeRetiredExperimentCheckInJobs();
   const cronJobs = loadJobs();
@@ -1068,6 +1114,13 @@ export async function startGateway(
 
   // Create HTTP server
   const authRequiredNow = (): boolean => shouldRequireGatewayAuth(currentConfig);
+  /** Who an operator socket reads as: an upgrade that reaches here passed the gate when auth is on. */
+  const readerOfUpgrade = (req: http.IncomingMessage) => {
+    const identified = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
+    const trusted = !identified && (authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME)
+      || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
+    return socketReader(initDb, trusted, requestAccountId(req, HUNDREDFOLD_HOME, accounts));
+  };
 
   const server = http.createServer(createGatewayRequestHandler({
     authRequired: authRequiredNow,
@@ -1112,8 +1165,10 @@ export async function startGateway(
     onSweep: (r) => { if (r.terminated > 0) logger.info(`WS heartbeat reaped ${r.terminated} dead socket(s)`); },
   });
 
-  wss.on("connection", (ws) => {
+  wss.on("connection", (ws, req) => {
+    socketReaders.set(ws, readerOfUpgrade(req));
     wsClients.add(ws);
+    calendarNotices.plan();
     trackHeartbeat(ws);
     logger.info(`WebSocket client connected (${wsClients.size} total)`);
 
@@ -1173,6 +1228,8 @@ export async function startGateway(
       pluginEvents.handleUpgrade(req, socket, head, pluginEventsId);
       return;
     }
+    // FR-078: neither socket below streams a session to someone who may not read it.
+    if (hidesSessionSocket(reqUrl, readerOfUpgrade(req))) { socket.destroy(); return; }
     // A spoken conversation with one session (voice mode); not reached when voice is off.
     if (voice?.handleUpgrade(req, socket, head)) return;
     // Dedicated per-session PTY channel for the live xterm CLI view.
@@ -1209,7 +1266,7 @@ export async function startGateway(
       ptyWss.handleUpgrade(req, socket, head, (ws) => {
         trackHeartbeat(ws);
         try {
-          attachPtyWebSocket(ws, sessionId, ptyEngine, { getConfig: () => currentConfig });
+          attachPtyWebSocket(ws, sessionId, ptyEngine, { getConfig: () => currentConfig, reader: readerOfUpgrade(req) });
         } catch (err) {
           logger.warn(`PTY websocket attach failed for ${sessionId}: ${err instanceof Error ? err.message : err}`);
           ws.close();
@@ -1379,7 +1436,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

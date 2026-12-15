@@ -1,4 +1,5 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import type { Visibility } from "../../calendar/privacy/readable.js";
 import type { Session } from "../../shared/types.js";
 import { getSession } from "../../sessions/registry.js";
 import { departmentPathRefusal, insideDepartmentRoots } from "../../shared/department-file-roots.js";
@@ -20,6 +21,7 @@ import { serveTodoRead, serveTodoSessions } from "./todo-reads.js";
 import { matchScopedRoute, refusedReason, type ScopedRoute, type ScopedRouteKind } from "./rules.js";
 import { handleSessionKind, SESSION_KINDS } from "./session-routes.js";
 import { handleKnowledgeRoute } from "./knowledge-routes.js";
+import { unknownTodoLike } from "../unknown-todo.js";
 
 /**
  * The scoped-caller gate (FR-010 to FR-019). One call in `handleApiRequest`, beside the
@@ -35,6 +37,8 @@ import { handleKnowledgeRoute } from "./knowledge-routes.js";
 
 export interface ScopedGateDeps {
   context: ApiContext;
+  /** What the private boards let this request see. */
+  visibility: () => Visibility;
   /** api.ts's live serialisation of a session list. */
   serializeSessions: (sessions: readonly Session[]) => Session[];
   /** The reference-layer session summary the search routes answer with. */
@@ -64,11 +68,6 @@ export function todoInDepartment(id: string, department: string): boolean {
 
 export function isMember(employee: unknown, department: string): boolean {
   return typeof employee === "string" && employeeDepartment(employee.trim()) === department;
-}
-
-/** A well-formed Todo id with `id`'s prefix that no Todo will ever have (the allocator counts up from 1). */
-function unknownTodoLike(id: string): string {
-  return `${id.slice(0, id.lastIndexOf("-"))}-${Number.MAX_SAFE_INTEGER}`;
 }
 
 /**

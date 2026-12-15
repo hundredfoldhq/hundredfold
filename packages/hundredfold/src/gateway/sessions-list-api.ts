@@ -1,4 +1,6 @@
 import type { ServerResponse } from "node:http";
+import type { Visibility } from "../calendar/privacy/readable.js";
+import { hiddenSessionIds } from "../calendar/privacy/session-access.js";
 import {
   getSessionGroupCounts,
   listPinnedSessions,
@@ -8,6 +10,7 @@ import {
   listSessionsForGroup,
   searchSessions,
 } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import type { Session } from "../shared/types.js";
 import { json, type ParsedRoute } from "./route-helpers.js";
 
@@ -29,20 +32,22 @@ export interface SessionsListOptions {
   serialize: (sessions: readonly Session[]) => Session[];
   /** The portal slug: portal-tagged rows fold into the direct group. Read only when the route matches. */
   portalSlug: () => string | undefined;
+  /** What the private boards let this request see. Read only when the route matches. */
+  visibility: () => Visibility;
 }
 
 /** The body for `?pinned`, `?q`, `?group` or `?limit=0`, or undefined for the default listing. */
-function selectedList(params: URLSearchParams, { serialize, portalSlug }: SessionsListOptions): Session[] | undefined {
-  if (params.get("pinned") === "1") return serialize(listPinnedSessions());
+function selectedList(params: URLSearchParams, { serialize, portalSlug }: SessionsListOptions, excludeIds: string[]): Session[] | undefined {
+  if (params.get("pinned") === "1") return serialize(listPinnedSessions(excludeIds));
   const query = params.get("q")?.trim();
-  if (query) return serialize(searchSessions(query));
+  if (query) return serialize(searchSessions(query, undefined, undefined, excludeIds));
   const group = params.get("group");
   if (group) {
     const limit = Math.max(1, parseInt(params.get("limit") || "50", 10) || 50);
     const offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
-    return serialize(listSessionsForGroup(group, limit, offset, portalSlug()));
+    return serialize(listSessionsForGroup(group, limit, offset, portalSlug(), excludeIds));
   }
-  return params.get("limit") === "0" ? serialize(listSessions()) : undefined;
+  return params.get("limit") === "0" ? serialize(listSessions({ excludeIds })) : undefined;
 }
 
 /**
@@ -58,12 +63,15 @@ function selectedList(params: URLSearchParams, { serialize, portalSlug }: Sessio
 export async function handleSessionsListApi(res: ServerResponse, route: ParsedRoute, options: SessionsListOptions): Promise<boolean> {
   if (route.method !== "GET" || route.pathname !== "/api/sessions") return false;
   const byIdPrefix = readIdPrefixQuery(route.url.searchParams);
+  // An agent asking for sessions by id names their boards.
+  const named = byIdPrefix ? listSessionsByIdPrefix(byIdPrefix.prefix, byIdPrefix.limit).map((session) => session.id) : [];
+  const excludeIds = hiddenSessionIds(initDb(), options.visibility(), named);
   const selected = byIdPrefix
-    ? options.serialize(listSessionsByIdPrefix(byIdPrefix.prefix, byIdPrefix.limit))
-    : selectedList(route.url.searchParams, options);
+    ? options.serialize(listSessionsByIdPrefix(byIdPrefix.prefix, byIdPrefix.limit, excludeIds))
+    : selectedList(route.url.searchParams, options, excludeIds);
   json(res, selected ?? {
-    sessions: options.serialize(listRecentPerGroup(SESSION_LIST_PER_GROUP, options.portalSlug())),
-    counts: getSessionGroupCounts(options.portalSlug()),
+    sessions: options.serialize(listRecentPerGroup(SESSION_LIST_PER_GROUP, options.portalSlug(), excludeIds)),
+    counts: getSessionGroupCounts(options.portalSlug(), excludeIds),
     perGroup: SESSION_LIST_PER_GROUP,
   });
   return true;
