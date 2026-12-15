@@ -399,6 +399,7 @@ import { readerFor, Visibility } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
+import { GoogleSync } from "../calendar/google/sync.js";
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
@@ -450,6 +451,8 @@ export interface ApiContext {
   calendarRepair?: CalendarRepair;
   /** Google Calendar connections; made on first use, so one holds every connection being made. */
   googleAuth?: GoogleAuth;
+  /** The two-way sync of those connections; made at boot, or by the first calendar request. */
+  googleSync?: GoogleSync;
   /** Whether voice mode was set up at boot (the voice runtime exists); absent where voice is not wired. */
   voiceRunning?: () => boolean;
   /** Hang up a session's voice call after its goodbye (`end_voice_call`); absent where voice is not wired. */
@@ -637,6 +640,17 @@ function dateEntryZone(req: HttpRequest, context: ApiContext, caller: WorkItemCa
   return entryTimeZone(db, context.getConfig(), calendarCallerOf(req, caller, context), owner);
 }
 
+/** The gateway's one Google sync, and what it works with. */
+export function calendarServices(context: ApiContext) {
+  const home = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
+  const repair = () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() }));
+  const google = () => (context.googleAuth ??= new GoogleAuth({ db: initDb, home, config: () => context.getConfig() }));
+  const googleSync = () => (context.googleSync ??= new GoogleSync({
+    db: initDb, config: () => context.getConfig(), auth: google, repair,
+  }));
+  return { home, repair, google, googleSync };
+}
+
 function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext): CalendarApiDeps {
   let caller: WorkItemCaller | undefined;
   return {
@@ -647,11 +661,8 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     },
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
-    repair: () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() })),
     visibility: () => requestVisibility(req, context),
-    google: () => (context.googleAuth ??= new GoogleAuth({
-      db: initDb, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, config: () => context.getConfig(),
-    })),
+    ...calendarServices(context),
   };
 }
 

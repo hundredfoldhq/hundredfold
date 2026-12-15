@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { readConnection } from "./google/connections.js";
 import { placementView, type PlacementView } from "./read.js";
 import { listSchedules, ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { addDays, DAY_MS, localDate, MINUTE_MS, readDateInput, startOfDay } from "./time.js";
@@ -82,7 +83,15 @@ function unscheduled(db: DatabaseType, owner: string, placed: PlacementView) {
     .filter((row) => row.remainingMin !== 0);
 }
 
-/** The `GET /api/calendar` body. External events and run state come with the units that store them. */
+/** When the external calendar last synced and, while it is failing, why (FR-009). */
+function syncState(db: DatabaseType, owner: string) {
+  const connection = readConnection(db, owner);
+  if (!connection) return { connected: false, lastSyncAt: null, status: null, lastError: null };
+  const { lastSyncAt, status, lastError } = connection;
+  return { connected: true, lastSyncAt, status, lastError };
+}
+
+/** The `GET /api/calendar` body. Run state comes with the unit that stores it. */
 export function calendarView(db: DatabaseType, owner: string, range: Range, config: CalendarConfigSource, now = Date.now()) {
   const timeZone = ownerTimeZone(db, owner, config);
   const placed = placementView({ db, owner, range, config, now });
@@ -94,14 +103,14 @@ export function calendarView(db: DatabaseType, owner: string, range: Range, conf
     schedules: listSchedules(db, owner),
     overrides: placed.overrides,
     busy: placed.busy,
-    external: [],
+    external: placed.external,
     blocks: placed.blocks,
     deadlines: deadlines(db, owner, range, timeZone).map((row) => ({ ...row, state: placed.states.get(row.todoId) ?? null })),
     unscheduled: unscheduled(db, owner, placed),
     atRisk: placed.atRisk,
     days: placed.days,
     lastRun: null,
-    sync: { connected: false, lastSyncAt: null, status: null, lastError: null },
+    sync: syncState(db, owner),
     changedSinceSeen: placed.changedSinceSeen,
   };
 }

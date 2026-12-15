@@ -64,3 +64,7 @@ export function writeTokens(home: string, owner: string, tokens: GoogleTokens): 
     fs.rmSync(temporary, { force: true });
   }
 }
+
+export function removeTokens(home: string, owner: string): void {
+  fs.rmSync(tokenFilePath(home, owner), { force: true });
+}

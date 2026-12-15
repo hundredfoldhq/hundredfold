@@ -3,7 +3,7 @@ import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
 import type { calendarView } from "../range.js";
 import { privateBoardsCarried } from "./detect.js";
-import type { Visibility } from "./readable.js";
+import { readsExternalEvents, type Visibility } from "./readable.js";
 
 /**
  * Private boards on what the calendar answers (FR-073, call C23). A calendar holds every Todo of its owner and the
@@ -60,7 +60,22 @@ function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarVi
   return [...new Map(rows.map((row) => [JSON.stringify(row), row])).values()];
 }
 
-export function calendarReply(db: DatabaseType, visibility: Visibility, view: CalendarView) {
+/**
+ * What the reader gets of an external event (FR-063): its times, and for the calendar's owner and those granted on
+ * their personal board also what it is and where it came from.
+ */
+function externalReply(db: DatabaseType, visibility: Visibility, owner: string, events: CalendarView["external"]) {
+  const mine = events.length > 0 && readsExternalEvents(db, visibility.reader, owner);
+  return events.map(({ calendarId, eventId, title, linkedTodoId, ...times }) => {
+    if (!mine) return times;
+    // A Todo made from it on a board the reader is not on carries its title.
+    if (linkedTodoId && !visibility.canReadTodo(linkedTodoId)) return { ...times, calendarId, eventId };
+    return { ...times, calendarId, eventId, title, linkedTodoId };
+  });
+}
+
+export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
+  const view = { ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external) };
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   return {

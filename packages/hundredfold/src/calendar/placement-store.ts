@@ -165,9 +165,9 @@ export function insertBlock(db: DatabaseType, set: ChangeSet, block: Omit<WorkBl
 export function updateBlock(db: DatabaseType, set: ChangeSet, before: WorkBlock, after: WorkBlock, why?: string): WorkBlock {
   const row: WorkBlock = { ...after, version: before.version + 1 };
   db.prepare(
-    `UPDATE calendar_work_blocks SET "start" = ?, "end" = ?, pinned = ?, done_min = ?, run_id = ?, reason = ?,
+    `UPDATE calendar_work_blocks SET "start" = ?, "end" = ?, source = ?, pinned = ?, done_min = ?, run_id = ?, reason = ?,
        version = ?, updated_at = ? WHERE id = ?`,
-  ).run(row.start, row.end, Number(row.pinned), row.doneMin, row.runId, row.reason, row.version, set.at, row.id);
+  ).run(row.start, row.end, row.source, Number(row.pinned), row.doneMin, row.runId, row.reason, row.version, set.at, row.id);
   set.record("block", row.id, blockImage(before), blockImage(row), why);
   return row;
 }

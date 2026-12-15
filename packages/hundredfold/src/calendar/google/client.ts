@@ -35,6 +35,8 @@ export interface GoogleLiveEvent extends GoogleEventTimes {
   title: string;
   busy: boolean;
   organizerSelf: boolean;
+  /** The user said no to it. */
+  declined: boolean;
   /** People (and rooms) invited besides the user. */
   attendeeCount: number;
   etag: string;
@@ -104,6 +106,7 @@ function toEvent(value: unknown): GoogleEvent | undefined {
     cancelled: false,
     title: text(raw.summary),
     busy: raw.transparency !== "transparent" && !declined,
+    declined,
     organizerSelf: object(raw.organizer).self === true,
     attendeeCount,
     etag: text(raw.etag),
@@ -143,6 +146,15 @@ function apiFailure(reply: GoogleReply): GoogleError {
   return failed("refused", `Google refused the request (${status}${reason ? `, ${reason}` : ""})`);
 }
 
+/** What Hundredfold writes of an event. A linked event takes `summary`, `start` and `end` alone. */
+export type GoogleEventWrite = Record<string, unknown>;
+
+/** An event read whole, for turning it into a Todo (FR-063): the only read that asks for these. */
+export interface GoogleEventDetail {
+  description: string;
+  attendees: string[];
+}
+
 export interface GoogleClientDeps {
   transport: GoogleTransport;
   /** A working access token; pass the one Google just refused to get another. */
@@ -152,13 +164,19 @@ export interface GoogleClientDeps {
   delays?: readonly number[];
 }
 
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
+
 export class GoogleCalendarClient {
   constructor(private readonly deps: GoogleClientDeps) {}
 
-  private async request(method: "GET" | "POST", url: URL, body: unknown, token: string): Promise<GoogleReply> {
+  private async request(method: Method, url: URL, body: unknown, token: string, etag?: string): Promise<GoogleReply> {
     return send(this.deps.transport, url.href, {
       method,
-      headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body ? { "content-type": "application/json" } : {}),
+        ...(etag ? { "if-match": etag } : {}),
+      },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   }
@@ -167,9 +185,9 @@ export class GoogleCalendarClient {
    * One call, tried again after each wait while the trouble looks passing. The token is fetched outside those
    * tries: renewing one has its own, and the two must not multiply.
    */
-  private async call(method: "GET" | "POST", url: URL, body: unknown, delays: readonly number[] | undefined): Promise<Obj> {
+  private async call(method: Method, url: URL, body: unknown, delays: readonly number[] | undefined, etag?: string): Promise<Obj> {
     const attempt = (token: string) => withBackoff(async () => {
-      const reply = await this.request(method, url, body, token);
+      const reply = await this.request(method, url, body, token, etag);
       if (reply.status >= 200 && reply.status < 300) return object(reply.body);
       throw apiFailure(reply);
     }, this.deps.sleep, delays);
@@ -206,6 +224,49 @@ export class GoogleCalendarClient {
     const id = text(body.id);
     if (!id) throw new GoogleError("invalid_response", "Google did not say which calendar it made");
     return { id };
+  }
+
+  private eventUrl(calendarId: string, eventId?: string): URL {
+    const events = `${API}/calendars/${encodeURIComponent(calendarId)}/events`;
+    // Nobody is told of a change: Hundredfold never invites (FR-064).
+    return new URL(`${eventId ? `${events}/${encodeURIComponent(eventId)}` : events}?sendUpdates=none`);
+  }
+
+  /** Add an event under an id of our choosing, so a try repeated cannot make a second one. */
+  async insertEvent(calendarId: string, event: GoogleEventWrite & { id: string }): Promise<void> {
+    await this.call("POST", this.eventUrl(calendarId), event, this.deps.delays);
+  }
+
+  /** Change the fields given. With `etag`, only if Google still holds that version of the event. */
+  async patchEvent(calendarId: string, eventId: string, fields: GoogleEventWrite, etag?: string): Promise<void> {
+    await this.call("PATCH", this.eventUrl(calendarId, eventId), fields, this.deps.delays, etag);
+  }
+
+  /** An event already gone is as removed as asked. */
+  async deleteEvent(calendarId: string, eventId: string): Promise<void> {
+    await this.ignoringMissing(() => this.call("DELETE", this.eventUrl(calendarId, eventId), undefined, this.deps.delays));
+  }
+
+  async deleteCalendar(calendarId: string): Promise<void> {
+    const url = new URL(`${API}/calendars/${encodeURIComponent(calendarId)}`);
+    await this.ignoringMissing(() => this.call("DELETE", url, undefined, this.deps.delays));
+  }
+
+  private async ignoringMissing(remove: () => Promise<unknown>): Promise<void> {
+    try {
+      await remove();
+    } catch (err) {
+      if (!(err instanceof GoogleError && (err.kind === "not_found" || err.kind === "gone"))) throw err;
+    }
+  }
+
+  async eventDetail(calendarId: string, eventId: string): Promise<GoogleEventDetail> {
+    const url = this.eventUrl(calendarId, eventId);
+    url.search = new URLSearchParams({ fields: "description,attendees(email,displayName,self)" }).toString();
+    const body = await this.call("GET", url, undefined, this.deps.delays);
+    const attendees = list(body.attendees).map(object).filter((attendee) => attendee.self !== true)
+      .map((attendee) => text(attendee.displayName) || text(attendee.email)).filter(Boolean);
+    return { description: text(body.description), attendees };
   }
 
   private async readEvents(calendarId: string, from: { syncToken: string } | { timeMin: string }): Promise<EventRead> {
