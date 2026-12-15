@@ -1,6 +1,7 @@
+import { TriangleAlert } from "@/components/ui/icon"
 import type { CalendarConfigWire, CapWire } from "@/lib/calendar-config-api"
 import { FieldBlock, Section } from "../../shared"
-import { TypedNumberRow } from "./rows"
+import { SwitchRow, TypedNumberRow } from "./rows"
 
 /** The instance's limits and how to change them: the operator's alone. */
 export interface InstanceLimits {
@@ -8,7 +9,9 @@ export interface InstanceLimits {
   runsPerDay?: number
   monthlyUsd?: number
   concurrency: number
-  onChange: (change: { runsPerDay?: number; monthlyUsd?: number; concurrency?: number }) => void
+  /** Whether runs may start on a model whose cost cannot be counted. */
+  allowUnpricedModels: boolean
+  onChange: (change: { runsPerDay?: number; monthlyUsd?: number; concurrency?: number; allowUnpricedModels?: boolean }) => void
 }
 
 const usd = (amount: number): string => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount)
@@ -30,11 +33,46 @@ function Usage({ label, cap, say, reached, next }: { label: string; cap: CapWire
   )
 }
 
+/** Runs are waiting for something the file cannot put right. The form stays usable. */
+function Held({ why }: { why: string }) {
+  return (
+    <FieldBlock>
+      <div role="alert" className="flex gap-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+        <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
+        <p className="min-w-0 break-words"><span className="font-[var(--weight-semibold)]">Scheduler runs are on hold.</span> {why}</p>
+      </div>
+    </FieldBlock>
+  )
+}
+
+/** The operator's own controls. The unpriced-model switch shows only where the gateway holds such runs. */
+function LimitControls({ caps, limits, holdsUnpriced }: { caps: CalendarConfigWire["caps"]; limits: InstanceLimits; holdsUnpriced: boolean }) {
+  const { onChange } = limits
+  return (
+    <>
+      <TypedNumberRow label="Runs a day" hint="For each person" unit="runs" min={1} whole value={limits.runsPerDay ?? caps.runsPerDay.limit} onChange={(runsPerDay) => onChange({ runsPerDay })} />
+      <TypedNumberRow label="Cost a month" hint="For each person" unit="USD" min={0} whole={false} value={limits.monthlyUsd ?? caps.monthlyUsd.limit} onChange={(monthlyUsd) => onChange({ monthlyUsd })} />
+      {holdsUnpriced && (
+        <SwitchRow
+          label="Allow models without a known price"
+          hint="Their cost can't be counted, so the monthly limit does nothing for them. The daily limit still applies"
+          checked={limits.allowUnpricedModels}
+          disabled={false}
+          onChange={(allowUnpricedModels) => onChange({ allowUnpricedModels })}
+        />
+      )}
+      <TypedNumberRow label="Runs at once" hint="For everyone together" unit="runs" min={1} whole value={limits.concurrency} onChange={(concurrency) => onChange({ concurrency })} />
+    </>
+  )
+}
+
 /** What the calendar's runs have used of the operator's limits (FR-058), in their units, and what a full one does. */
-export function RunLimits({ caps, limits }: { caps: CalendarConfigWire["caps"]; limits?: InstanceLimits }) {
+export function RunLimits({ config, limits }: { config: Pick<CalendarConfigWire, "caps" | "runsHeld">; limits?: InstanceLimits }) {
+  const { caps, runsHeld } = config
   const { runsPerDay, monthlyUsd } = caps
   return (
     <Section title="Run limits">
+      {runsHeld && <Held why={runsHeld} />}
       <Usage
         label="Runs today"
         cap={runsPerDay}
@@ -55,13 +93,7 @@ export function RunLimits({ caps, limits }: { caps: CalendarConfigWire["caps"]; 
           {!limits && " These limits are set by your operator."}
         </p>
       </FieldBlock>
-      {limits && (
-        <>
-          <TypedNumberRow label="Runs a day" hint="For each person" unit="runs" min={1} whole value={limits.runsPerDay ?? runsPerDay.limit} onChange={(value) => limits.onChange({ runsPerDay: value })} />
-          <TypedNumberRow label="Cost a month" hint="For each person" unit="USD" min={0} whole={false} value={limits.monthlyUsd ?? monthlyUsd.limit} onChange={(value) => limits.onChange({ monthlyUsd: value })} />
-          <TypedNumberRow label="Runs at once" hint="For everyone together" unit="runs" min={1} whole value={limits.concurrency} onChange={(value) => limits.onChange({ concurrency: value })} />
-        </>
-      )}
+      {limits && <LimitControls caps={caps} limits={limits} holdsUnpriced={runsHeld !== undefined} />}
     </Section>
   )
 }

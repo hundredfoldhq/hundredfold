@@ -96,7 +96,7 @@ function Sections({ settings, schedules, config, plan, limits, member = false }:
       <PlanningRules {...rows} />
       <Notifications {...rows} operator={!member} />
       <Scheduler {...rows} allowed={config.allowed} />
-      <RunLimits caps={config.caps} limits={limits} />
+      <RunLimits config={config} limits={limits} />
       <p className="mb-[var(--space-4)] px-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         A change made above keeps the file&apos;s comments and rules. It may tidy the spacing of settings you laid out by hand.
       </p>

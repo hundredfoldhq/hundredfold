@@ -172,7 +172,7 @@ describe('limits and the runner', () => {
 
   it('lets the operator change a limit, refusing one that is not a number', async () => {
     const onChange = vi.fn()
-    show({ limits: { concurrency: 2, onChange } })
+    show({ limits: { concurrency: 2, allowUnpricedModels: false, onChange } })
     const field = await screen.findByRole('spinbutton', { name: 'Runs a day' })
     fireEvent.change(field, { target: { value: '0' } })
     fireEvent.blur(field)
@@ -181,6 +181,28 @@ describe('limits and the runner', () => {
     fireEvent.change(field, { target: { value: '12' } })
     fireEvent.blur(field)
     expect(onChange).toHaveBeenCalledWith({ runsPerDay: 12 })
+  })
+
+  it('says why runs wait for a model without a price, leaves the form usable, and lets only the operator allow them', async () => {
+    const onChange = vi.fn()
+    file = { ...file, runsHeld: 'The price of the model mystery is not known.' }
+    const { unmount } = show({ limits: { concurrency: 2, allowUnpricedModels: false, onChange } })
+    expect((await screen.findByRole('alert')).textContent).toBe('Scheduler runs are on hold. The price of the model mystery is not known.')
+    expect((await control('Freeze window')).matches(':disabled')).toBe(false)
+    const allow = screen.getByRole('switch', { name: 'Allow models without a known price' }) as HTMLInputElement
+    expect(allow.checked).toBe(false)
+    fireEvent.click(allow)
+    expect(onChange).toHaveBeenCalledWith({ allowUnpricedModels: true })
+    unmount()
+    show({ member: true })
+    expect((await screen.findByRole('alert')).textContent).toContain('on hold')
+    expect(screen.queryByRole('switch', { name: 'Allow models without a known price' })).toBeNull()
+  })
+
+  it('offers no such switch on a gateway that does not hold those runs', async () => {
+    show({ limits: { concurrency: 2, allowUnpricedModels: false, onChange: vi.fn() } })
+    await screen.findByRole('spinbutton', { name: 'Runs a day' })
+    expect(screen.queryByRole('switch', { name: 'Allow models without a known price' })).toBeNull()
   })
 
   it('shows a member no engine, model or employee to pick, and no limit to change', async () => {

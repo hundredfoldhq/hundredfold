@@ -49,6 +49,8 @@ export interface CalendarConfigWire {
   /** What the calendar works with now: the last good values while the file has problems. */
   settings: PlanSettings
   caps: { runsPerDay: CapWire; monthlyUsd: CapWire }
+  /** Why this calendar's runs wait although its file is sound; absent from a gateway that does not hold them for this. */
+  runsHeld?: string | null
   /** What users' files may name. The operator's alone to see. */
   allowed?: { engines: string[]; models: string[]; employees: string[] }
 }
