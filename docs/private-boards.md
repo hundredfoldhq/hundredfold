@@ -20,6 +20,24 @@ A remote MCP call acts for the account behind its verified email. An allow-liste
 account acts as the operator**, so `gateway.remoteMcp.allowedEmails` is a trust list: add only
 people who may read everything the operator reads. See [Remote MCP](remote-mcp.md).
 
+## A board a member made private
+
+A board member may make private only a board they created, or their personal board. In day-to-day
+use the instance owner cannot open or take over such a board: the operator's sharing routes answer
+404, and its last owner cannot be removed or demoted (`409 last_owner`).
+
+Three deliberate account-admin actions do give the instance owner access, by design:
+
+1. **Deleting the member's account.** A board they made private, other than their personal board,
+   then falls to the operator if no other member owns it.
+2. **Promoting the member to instance owner.** The boards they made private, other than their
+   personal board, are then the operator's too.
+3. **Issuing the member a password-reset link** and signing in as them.
+
+Only a deleted member's personal board stays out of reach in the app. Recovering it takes the
+host's own shell and database. Privacy holds against agents and other users, not against whoever
+runs the machine.
+
 ## What the gateway enforces
 
 **Reading.** Someone who is not on a board finds nothing of its Todos in lists, searches, trees,
