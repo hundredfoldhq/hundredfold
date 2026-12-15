@@ -198,7 +198,7 @@ describe('the routed multi-pane surface', () => {
     seedWorkingSet()
     renderRoute()
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(6))
-    const tabIds = (node: Element) => Array.from(node.closest('[data-chat-grid-pane]')!.querySelectorAll('[role="tab"]')).map((tab) => tab.getAttribute('data-pane-tab-kind') ?? tab.getAttribute('data-pane-tab-id'))
+    const tabIds = (node: Element) => Array.from(node.closest('[data-chat-grid-pane]')!.querySelectorAll('[role="tab"]:not([data-inspector-tab])')).map((tab) => tab.getAttribute('data-pane-tab-kind') ?? tab.getAttribute('data-pane-tab-id'))
 
     fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
 

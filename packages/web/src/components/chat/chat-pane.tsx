@@ -7,7 +7,7 @@ import { ChatInput } from '@/components/chat/chat-input'
 import { ChatInspector } from '@/components/chat/inspector/chat-inspector'
 import { NewChatInspector, PhoneNewChatInspector } from '@/components/chat/inspector/new-chat-inspector'
 import { InspectorToggle, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
-import { NEW_CHAT_INSPECTOR_KEY, useInspectorOpen, useInspectorReveal } from '@/components/chat/inspector/inspector-store'
+import { NEW_CHAT_INSPECTOR_KEY, setInspectorTab, useInspectorOpen, useInspectorReveal, type InspectorTab } from '@/components/chat/inspector/inspector-store'
 import { PhoneInspector } from '@/components/chat/inspector/inspector-sheet'
 import { ConsoleInspector } from '@/components/consoles/console-inspector'
 import { useCanHoldTab } from '@/lib/tab-layout-width'
@@ -668,6 +668,11 @@ export function ChatPane({
     liveContextTokens,
   }
   const closeInspector = () => { if (narrowPane) setInspectorTransient(false); else setInspectorOpen(false) }
+  const openInspector = (tab: InspectorTab) => {
+    if (inspectorKey !== null) setInspectorTab(inspectorKey, tab)
+    if (narrowPane) setInspectorTransient(true)
+    else setInspectorOpen(true)
+  }
   // What the session is doing beyond the turn in the transcript, told in the inspector: a message held behind a
   // turn typed in the claude terminal is waiting, not hung (with the way out), and background work (sub-agents,
   // monitors, delegated sessions) is still running after an idle turn. Hidden while a foreground turn streams (the
@@ -713,6 +718,7 @@ export function ChatPane({
       fallbackControl={fallbackControl}
       statusControl={statusControl}
       session={currentSession as Session | null ?? undefined}
+      sessionActions={sessionActions}
       onClose={closeInspector}
     />
   ) : !sessionId ? (
@@ -837,6 +843,7 @@ export function ChatPane({
           statusControl={statusControl}
           working={sessionWorking}
           session={currentSession as Session | null ?? undefined}
+          sessionActions={sessionActions}
         />
       ) : null}
       {phoneNewChatInspector ? (
@@ -874,7 +881,7 @@ export function ChatPane({
       </>)}
       </div>
       {inspectorKey !== null && !phone && !inspectorShown ? (
-        <InspectorToggle topInset={inspectorTopInset} working={sessionWorking} onOpen={() => { if (narrowPane) setInspectorTransient(true); else setInspectorOpen(true) }} />
+        <InspectorToggle topInset={inspectorTopInset} working={sessionWorking} sessionsTab={Boolean(inspectorSessionId && sessionActions && !terminalPane)} onOpen={openInspector} />
       ) : null}
       {inspector}
       {newChatControlsParked ? <div hidden inert>{modelControl}</div> : null}

@@ -164,16 +164,18 @@ export const CHAT_SCREENS = [
     },
   },
   {
-    // A chat that sits in a tree of chats, one of them working: the Sessions button opens the inspector at the tree.
+    // A chat that sits in a tree of chats, one of them working: the context bar's Sessions tab shows the tree.
     name: 'chat-sessions-tree',
     title: 'Chat with its session tree, one session working',
     url: (f) => `/?session=${f.sessionTreeSession}`,
     ready: 'Which endpoint shape do you prefer',
     prepare: async (page) => {
-      // A build from before the button has nothing to press: the screen is then the chat as it was.
+      // A build from before the tab has nothing to press: the screen is then the chat as it was.
+      const tab = page.getByRole('tab', { name: 'Sessions' }).locator('visible=true').first()
       const button = page.getByRole('button', { name: 'Show the session tree' }).locator('visible=true').first()
-      if (await button.count()) {
-        await button.click()
+      const opener = (await tab.count()) ? tab : button
+      if (await opener.count()) {
+        await opener.click()
         await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
       }
       await page.waitForTimeout(600)

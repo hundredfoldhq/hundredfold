@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ChevronRight, PanelRightOpen } from '@/components/ui/icon'
 import { cn } from '@/lib/utils'
-import { takeInspectorReveal, type InspectorSection, type useInspectorReveal } from './inspector-store'
+import { takeInspectorReveal, type InspectorSection, type InspectorTab, type useInspectorReveal } from './inspector-store'
 
 /**
  * What a chat's context inspector and a console's are drawn with: the frame (beside the pane, over a narrow one,
@@ -16,11 +16,46 @@ export type InspectorLayout = 'column' | 'overlay' | 'sheet'
 export const INSPECTOR_LABEL = 'text-[var(--text-tertiary)]'
 const VALUE = 'min-w-0 text-[var(--text-secondary)]'
 
-export function InspectorFrame({ layout, onClose, topInset, children }: {
+export interface InspectorTabsProps {
+  active: InspectorTab
+  /** A press on a tab: the caller shows it, or hides the inspector when it is the one already shown. */
+  onSelect: (tab: InspectorTab) => void
+}
+
+const TAB_LABEL: Record<InspectorTab, string> = { context: 'Context', sessions: 'Sessions' }
+
+/** The inspector's views, side by side. The tab shown is pressed again to fold the inspector away. */
+function InspectorTabs({ active, onSelect }: InspectorTabsProps) {
+  return (
+    <div role="tablist" aria-label="Inspector views" className="flex min-w-0 items-center gap-1">
+      {(Object.keys(TAB_LABEL) as InspectorTab[]).map((tab) => (
+        <button
+          key={tab}
+          type="button"
+          role="tab"
+          aria-selected={active === tab}
+          data-inspector-tab={tab}
+          title={active === tab ? `Hide ${TAB_LABEL[tab]}` : `Show ${TAB_LABEL[tab]}`}
+          onClick={() => onSelect(tab)}
+          className={cn(
+            'min-h-9 rounded-[var(--radius-md)] px-2.5 text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] transition-colors md:min-h-8',
+            active === tab ? 'bg-[var(--fill-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-tertiary)] hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)]',
+          )}
+        >
+          {TAB_LABEL[tab]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function InspectorFrame({ layout, onClose, topInset, tabs, children }: {
   layout: InspectorLayout
   onClose: () => void
   /** Space kept clear at the top for a header floating over the pane. */
   topInset?: string
+  /** A chat's inspector has two views; a console's has one, so it draws a plain title. */
+  tabs?: InspectorTabsProps
   children: ReactNode
 }) {
   return (
@@ -38,13 +73,14 @@ export function InspectorFrame({ layout, onClose, topInset, children }: {
       style={topInset ? { paddingTop: topInset } : undefined}
     >
       {layout !== 'sheet' && (
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-1.5">
-          <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Context</h2>
+        <header className={cn('flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pr-1.5', tabs ? 'pl-2' : 'pl-4')}>
+          {tabs ? <InspectorTabs {...tabs} /> : <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Context</h2>}
           <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Hide the context inspector" title="Hide the context inspector" onClick={onClose}>
             <PanelRightOpen aria-hidden />
           </Button>
         </header>
       )}
+      {layout === 'sheet' && tabs ? <div className="shrink-0 px-2 pb-1"><InspectorTabs {...tabs} /></div> : null}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 pt-1">{children}</div>
     </aside>
   )

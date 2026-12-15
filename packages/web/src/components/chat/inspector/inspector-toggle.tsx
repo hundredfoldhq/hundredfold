@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { PanelRightOpen } from '@/components/ui/icon'
+import { ListTree, PanelRightOpen } from '@/components/ui/icon'
+import type { InspectorTab } from './inspector-store'
 
 /** Under this pane width the inspector is a toggle that opens over the chat, not a column beside it (plan D11). */
 export const INSPECTOR_MIN_PANE_WIDTH = 640
@@ -28,8 +29,8 @@ export function usePaneWidth(): [(node: HTMLElement | null) => void, number | nu
   return [ref, width]
 }
 
-/** The folded inspector: a slim strip at the chat's right edge with the one button that shows it. `working` pulses a dot on it, since the status it would show is folded away with it. */
-export function InspectorToggle({ onOpen, topInset, working = false }: { onOpen: () => void; topInset?: string; working?: boolean }) {
+/** The folded inspector: a slim strip at the chat's right edge with a button for each view it can show (Context, and Sessions where the chat has that tab). `working` pulses a dot on it, since the status it would show is folded away with it. */
+export function InspectorToggle({ onOpen, topInset, working = false, sessionsTab = false }: { onOpen: (tab: InspectorTab) => void; topInset?: string; working?: boolean; sessionsTab?: boolean }) {
   return (
     <div
       data-inspector-toggle
@@ -37,9 +38,14 @@ export function InspectorToggle({ onOpen, topInset, working = false }: { onOpen:
       className="flex w-10 shrink-0 flex-col items-center border-l border-[var(--separator)] bg-surface pt-1.5"
       style={topInset ? { paddingTop: `calc(${topInset} + 6px)` } : undefined}
     >
-      <Button variant="ghost" size="icon-sm" aria-label="Show the context inspector" title="Show the context inspector" onClick={onOpen}>
+      <Button variant="ghost" size="icon-sm" aria-label="Show the context inspector" title="Show the context inspector" onClick={() => onOpen('context')}>
         <PanelRightOpen aria-hidden />
       </Button>
+      {sessionsTab ? (
+        <Button variant="ghost" size="icon-sm" className="mt-0.5" aria-label="Show the sessions" title="Show the sessions" onClick={() => onOpen('sessions')}>
+          <ListTree aria-hidden />
+        </Button>
+      ) : null}
       {working ? (
         <span role="img" aria-label="Working" title="Working" data-inspector-toggle-working className="mt-1.5 size-1.5 rounded-full bg-[var(--system-orange)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none" />
       ) : null}

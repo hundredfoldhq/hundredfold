@@ -9,12 +9,16 @@ import { onGatewayLayoutSwitch } from '@/lib/native-gateway-layout'
  *
  * Beside the open state, a request to show one section (the chat menu's Teammates entry, say) is held
  * in memory for the inspector to take: it opens the inspector, expands that section and scrolls it in.
+ * The inspector has two tabs, Context and Sessions; which one a session shows is held in memory beside them.
  */
 
 export const INSPECTOR_STORAGE_KEY = 'hundredfold-chat-inspector'
 export const INSPECTOR_STORE_MAX = 200
 
 export type InspectorSection = 'console' | 'todos' | 'model' | 'sessions' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend' | 'scheduled'
+
+/** The inspector's tabs: the session's context, or the tree of sessions it sits in. */
+export type InspectorTab = 'context' | 'sessions'
 
 /** Stands in for a session id while the inspector belongs to a chat that is not started yet: its model controls live there too. */
 export const NEW_CHAT_INSPECTOR_KEY = 'new-chat'
@@ -24,6 +28,7 @@ type OpenMap = Record<string, boolean>
 const listeners = new Set<() => void>()
 let cache: OpenMap | null = null
 const reveals = new Map<string, { section: InspectorSection; seq: number }>()
+const tabs = new Map<string, InspectorTab>()
 let revealSeq = 0
 
 function read(): OpenMap {
@@ -48,6 +53,7 @@ function emit(): void {
 onGatewayLayoutSwitch(() => {
   cache = null
   reveals.clear()
+  tabs.clear()
   emit()
 })
 
@@ -83,9 +89,38 @@ export function setInspectorOpen(sessionId: string, open: boolean): void {
   emit()
 }
 
-/** Open `sessionId`'s inspector at `section`. */
+/** The tab `sessionId`'s inspector shows: what was last chosen for it, else Context. */
+export function inspectorTabOf(sessionId: string): InspectorTab {
+  return tabs.get(sessionId) ?? 'context'
+}
+
+/** Held without emitting; the oldest entries go first, so the map cannot grow without end either. */
+function holdTab(sessionId: string, tab: InspectorTab): void {
+  tabs.delete(sessionId)
+  tabs.set(sessionId, tab)
+  if (tabs.size > INSPECTOR_STORE_MAX) tabs.delete(tabs.keys().next().value as string)
+}
+
+export function setInspectorTab(sessionId: string, tab: InspectorTab): void {
+  if (tabs.get(sessionId) === tab) return
+  holdTab(sessionId, tab)
+  emit()
+}
+
+/** Open `sessionId`'s inspector at `section`, on the tab that section lives in. */
 export function revealInspectorSection(sessionId: string, section: InspectorSection): void {
+  holdTab(sessionId, section === 'sessions' ? 'sessions' : 'context')
   reveals.set(sessionId, { section, seq: ++revealSeq })
+  setInspectorOpen(sessionId, true)
+}
+
+/** The folded strip's buttons: open the inspector at `tab`, or fold it when it already shows that tab. */
+export function toggleInspectorTab(sessionId: string, tab: InspectorTab): void {
+  if (isInspectorOpen(sessionId) && inspectorTabOf(sessionId) === tab) {
+    setInspectorOpen(sessionId, false)
+    return
+  }
+  holdTab(sessionId, tab)
   setInspectorOpen(sessionId, true)
 }
 
@@ -104,6 +139,10 @@ export function useInspectorOpen(sessionId: string | null): [boolean, (open: boo
   return [open, set]
 }
 
+export function useInspectorTab(sessionId: string | null): InspectorTab {
+  return useSyncExternalStore(subscribe, () => (sessionId ? inspectorTabOf(sessionId) : 'context'), () => 'context')
+}
+
 /** The latest reveal for `sessionId`, re-read whenever the store changes. */
 export function useInspectorReveal(sessionId: string | null): { section: InspectorSection; seq: number } | null {
   const seq = useSyncExternalStore(subscribe, () => (sessionId ? pendingInspectorReveal(sessionId)?.seq ?? 0 : 0), () => 0)
@@ -114,4 +153,5 @@ export function useInspectorReveal(sessionId: string | null): { section: Inspect
 export function resetInspectorStoreForTest(): void {
   cache = null
   reveals.clear()
+  tabs.clear()
 }

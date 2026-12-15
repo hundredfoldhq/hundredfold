@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import type { ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import { ChevronUp, Sparkles } from '@/components/ui/icon'
 import { contextMeterModel } from '@/components/chat/session-status/context-meter-model'
 import { useCompactFlow } from '@/components/chat/session-status/use-compact-flow'
@@ -26,7 +27,7 @@ export function PhoneInspector({ open, onOpenChange, working = false, ...inspect
   return (
     <>
       <InspectorContextLine sessionId={sessionId} flow={flow} working={working} onOpen={() => onOpenChange(true)} />
-      <InspectorSheet open={open} onOpenChange={onOpenChange}>
+      <InspectorSheet open={open} onOpenChange={onOpenChange} titleHidden={Boolean(inspector.sessionActions)}>
         <ChatInspector {...inspector} layout="sheet" compactFlow={flow} onClose={() => onOpenChange(false)} />
       </InspectorSheet>
     </>
@@ -34,12 +35,18 @@ export function PhoneInspector({ open, onOpenChange, working = false, ...inspect
 }
 
 /** The phone's context sheet, from the bottom edge (U1a's `sheet-bottom`): a chat's inspector, or a console's. */
-export function InspectorSheet({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
+export function InspectorSheet({ open, onOpenChange, titleHidden = false, children }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The tabs inside name the view, so the title is for a screen reader only. */
+  titleHidden?: boolean
+  children: ReactNode
+}) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Plan D19: the box keeps its handle and title still and the inspector's body scrolls; the 85dvh cap is the placement's. */}
       <DialogContent placement="sheet-bottom" className="gap-0 overflow-hidden px-0" data-inspector-sheet>
-        <DialogTitle className="shrink-0 px-4 pb-2 text-[length:var(--text-headline)]">Context</DialogTitle>
+        <DialogTitle className={cn('shrink-0 px-4 pb-2 text-[length:var(--text-headline)]', titleHidden && 'sr-only')}>Context</DialogTitle>
         {children}
       </DialogContent>
     </Dialog>

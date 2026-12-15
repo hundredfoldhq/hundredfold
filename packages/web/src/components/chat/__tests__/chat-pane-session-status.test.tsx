@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { revealInspectorSection, resetInspectorStoreForTest } from '@/components/chat/inspector/inspector-store'
+import { inspectorTabOf, revealInspectorSection, resetInspectorStoreForTest, setInspectorOpen } from '@/components/chat/inspector/inspector-store'
+import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useEffect, type ReactNode } from 'react'
 import { ChatPane } from '../chat-pane'
 
@@ -106,6 +107,24 @@ describe('the context figures of a chat', () => {
     const { rerender } = render(pane('s1'))
     rerender(pane('s2'))
     expect(mounts).toEqual(['s1', 's2'])
+  })
+
+  it('folds to a strip with a button for each tab, and the Sessions one opens the inspector on that tab', () => {
+    resetInspectorStoreForTest()
+    setInspectorOpen('s1', false)
+    render(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} sessionActions={{ pinnedIds: new Set() } as unknown as PaneSessionActions} />)
+    expect(screen.queryByTestId('inspector')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show the sessions' }))
+    expect(screen.getByTestId('inspector')).toBeTruthy()
+    expect(inspectorTabOf('s1')).toBe('sessions')
+  })
+
+  it('offers no Sessions button on the folded strip where the page gives the pane no session actions', () => {
+    resetInspectorStoreForTest()
+    setInspectorOpen('s1', false)
+    renderPane('s1')
+    expect(screen.getByRole('button', { name: 'Show the context inspector' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Show the sessions' })).toBeNull()
   })
 
   it('has no session inspector, and no meter, on a new chat: its inspector holds only the model controls', () => {

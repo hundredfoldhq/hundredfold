@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   INSPECTOR_STORAGE_KEY,
   INSPECTOR_STORE_MAX,
+  inspectorTabOf,
   isInspectorOpen,
   pendingInspectorReveal,
   resetInspectorStoreForTest,
   revealInspectorSection,
   setInspectorOpen,
+  setInspectorTab,
+  toggleInspectorTab,
   takeInspectorReveal,
 } from '../inspector-store'
 
@@ -68,5 +71,37 @@ describe('a request to show a section', () => {
     revealInspectorSection('a', 'attachments')
     takeInspectorReveal('a', first.seq)
     expect(pendingInspectorReveal('a')?.section).toBe('attachments')
+  })
+})
+
+describe('the inspector tab', () => {
+  it('is Context until another is chosen, per chat', () => {
+    expect(inspectorTabOf('a')).toBe('context')
+    setInspectorTab('a', 'sessions')
+    expect(inspectorTabOf('a')).toBe('sessions')
+    expect(inspectorTabOf('b')).toBe('context')
+  })
+
+  it('follows a reveal: the Sessions section is its own tab, every other section is Context', () => {
+    revealInspectorSection('a', 'sessions')
+    expect(inspectorTabOf('a')).toBe('sessions')
+    revealInspectorSection('a', 'todos')
+    expect(inspectorTabOf('a')).toBe('context')
+  })
+
+  it('opens at a tab from the folded strip, switches from another tab, and folds on the tab already shown', () => {
+    setInspectorOpen('a', false)
+    toggleInspectorTab('a', 'sessions')
+    expect([isInspectorOpen('a'), inspectorTabOf('a')]).toEqual([true, 'sessions'])
+    toggleInspectorTab('a', 'context')
+    expect([isInspectorOpen('a'), inspectorTabOf('a')]).toEqual([true, 'context'])
+    toggleInspectorTab('a', 'context')
+    expect(isInspectorOpen('a')).toBe(false)
+  })
+
+  it('keeps only the most recently set chats', () => {
+    for (let i = 0; i <= INSPECTOR_STORE_MAX; i += 1) setInspectorTab(`s${i}`, 'sessions')
+    expect(inspectorTabOf('s0')).toBe('context')
+    expect(inspectorTabOf(`s${INSPECTOR_STORE_MAX}`)).toBe('sessions')
   })
 })
