@@ -66,6 +66,7 @@ export class GoogleSync {
   private readonly due = new Map<string, number>();
   private readonly failures = new Map<string, number>();
   private readonly listeners = new Set<Listener>();
+  private readonly syncedListeners = new Set<Listener>();
   private timer: NodeJS.Timeout | undefined;
 
   constructor(private readonly deps: GoogleSyncDeps) {}
@@ -78,6 +79,12 @@ export class GoogleSync {
   onExternalChanges(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
+  }
+
+  /** Hear whenever a sync went through or failed, whatever it brought: what a view of its status follows (FR-009). */
+  onSynced(listener: Listener): () => void {
+    this.syncedListeners.add(listener);
+    return () => void this.syncedListeners.delete(listener);
   }
 
   announce(owner: string): void {
@@ -119,6 +126,7 @@ export class GoogleSync {
       if (err instanceof Disconnected) return;
       this.failed(owner, err);
     }
+    for (const listener of this.syncedListeners) listener(owner);
   }
 
   private failed(owner: string, err: unknown): void {

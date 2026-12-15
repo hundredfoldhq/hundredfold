@@ -35,7 +35,7 @@ import {
   type RunPatch, type RunTrigger, type SkipReason,
 } from "./store.js";
 import { applyRunChanges } from "./submit.js";
-import { undoRun, type Undone } from "./undo.js";
+import { previewUndo, undoRun, type Undone } from "./undo.js";
 import { checkChanges } from "./validate.js";
 
 /**
@@ -65,9 +65,14 @@ export interface CalendarRunsOptions {
   /** Bring what others put on the calendar up to date before a run is decided. Must not reject. */
   beforeRun?: (owner: string) => Promise<unknown> | undefined;
   notify?: Notify;
+  /** When the hourly job next ticks after `now`, or null while it is off. */
+  nextTick?: (now: number) => number | null;
   now?: () => number;
   quietMs?: number;
 }
+
+/** A run waiting for its moment, and when that is. */
+interface Waiting { timer: NodeJS.Timeout; at: number }
 
 export interface SubmitBody {
   changes: ProposedChange[];
@@ -118,12 +123,13 @@ function runKeyedBy(sessionId: string): CalendarRun | undefined {
 
 export class CalendarRuns {
   /** Calendars waiting out their quiet period, or their place in the hour. */
-  private readonly timers = new Map<string, NodeJS.Timeout>();
-  private readonly staggered = new Map<string, NodeJS.Timeout>();
+  private readonly timers = new Map<string, Waiting>();
+  private readonly staggered = new Map<string, Waiting>();
   private readonly triggers = new Map<string, RunTrigger>();
   private readonly deadlines = new Map<string, NodeJS.Timeout>();
   /** Each block's version as its run first saw it; a run open across a restart is closed, so memory is enough. */
   private readonly versions = new Map<string, Map<string, number>>();
+  private readonly listeners = new Set<(owner: string) => void>();
   private unsubscribe: Array<() => void> = [];
 
   constructor(private readonly options: CalendarRunsOptions) {}
@@ -155,10 +161,48 @@ export class CalendarRuns {
   stop(): void {
     for (const stop of this.unsubscribe) stop();
     this.unsubscribe = [];
-    for (const timers of [this.timers, this.staggered, this.deadlines]) {
-      for (const timer of timers.values()) clearTimeout(timer);
-      timers.clear();
+    for (const timer of this.deadlines.values()) clearTimeout(timer);
+    this.deadlines.clear();
+    for (const waiting of [this.timers, this.staggered]) {
+      for (const { timer } of waiting.values()) clearTimeout(timer);
+      waiting.clear();
     }
+  }
+
+  /**
+   * Hear whenever a calendar's runs read differently: one started, closed, was skipped, undone or costed. A run's
+   * record is not a change set, so without this nobody hears of a run that moved nothing. Returns the way to stop.
+   */
+  onRuns(listener: (owner: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private tell(owner: string): void {
+    for (const listener of this.listeners) this.quietly("telling of a run", () => listener(owner));
+  }
+
+  /** When this calendar's next run is due, as far as is known: a change waiting out its quiet moment, else the hour. */
+  nextRunAt(owner: string): string | null {
+    const db = initDb();
+    if (!this.enabled() || !isPlaced(db, owner, this.options.config())) return null;
+    const waiting = [this.timers, this.staggered].flatMap((timers) => timers.get(owner)?.at ?? []);
+    const at = waiting.length > 0 ? Math.min(...waiting) : this.nextHourly(owner);
+    return at === null ? null : new Date(at).toISOString();
+  }
+
+  private nextHourly(owner: string): number | null {
+    const tick = ownerSettings(owner).runs.hourly ? this.options.nextTick?.(this.now()) ?? null : null;
+    return tick !== null && this.staggers(this.hourlyOwners().length) ? tick + staggerOf(owner) : tick;
+  }
+
+  private hourlyOwners(): string[] {
+    return enabledOwners(initDb()).filter((owner) => ownerSettings(owner).runs.hourly);
+  }
+
+  /** More calendars than may run at once take their places over the first minutes of the hour. */
+  private staggers(calendars: number): boolean {
+    return calendars > (this.options.config().calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY);
   }
 
   private quietly(what: string, act: () => void): void {
@@ -196,13 +240,14 @@ export class CalendarRuns {
   }
 
   private arm(owner: string): void {
-    clearTimeout(this.timers.get(owner));
+    clearTimeout(this.timers.get(owner)?.timer);
+    const quietMs = this.options.quietMs ?? RUN_QUIET_MS;
     const timer = setTimeout(() => {
       this.timers.delete(owner);
       void this.fireQuietly(owner, this.triggers.get(owner) ?? "edit");
-    }, this.options.quietMs ?? RUN_QUIET_MS);
+    }, quietMs);
     timer.unref?.();
-    this.timers.set(owner, timer);
+    this.timers.set(owner, { timer, at: this.now() + quietMs });
   }
 
   private async fireQuietly(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
@@ -219,8 +264,7 @@ export class CalendarRuns {
     if (!this.enabled()) return "the calendar is off";
     const db = initDb();
     const owners = enabledOwners(db).filter((owner) => trigger === "manual" || ownerSettings(owner).runs.hourly);
-    const concurrency = this.options.config().calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY;
-    if (trigger === "hourly" && owners.length > concurrency) {
+    if (trigger === "hourly" && this.staggers(owners.length)) {
       for (const owner of owners) this.fireLater(owner);
       return `${owners.length} calendars queued over the next ${Math.round(STAGGER_MS / 60_000)} minutes`;
     }
@@ -230,13 +274,13 @@ export class CalendarRuns {
   }
 
   private fireLater(owner: string): void {
-    clearTimeout(this.staggered.get(owner));
+    clearTimeout(this.staggered.get(owner)?.timer);
     const timer = setTimeout(() => {
       this.staggered.delete(owner);
       void this.fireQuietly(owner, "hourly");
     }, staggerOf(owner));
     timer.unref?.();
-    this.staggered.set(owner, timer);
+    this.staggered.set(owner, { timer, at: this.now() + staggerOf(owner) });
   }
 
   /* ── Starting one ─────────────────────────────────────────────────────────── */
@@ -265,7 +309,7 @@ export class CalendarRuns {
       setRunRequested(db, owner, this.at());
       return { followUp: true };
     }
-    clearTimeout(this.timers.get(owner));
+    clearTimeout(this.timers.get(owner)?.timer);
     this.timers.delete(owner);
     setRunRequested(db, owner, null);
     const check = checkConfig(config, owner);
@@ -299,6 +343,7 @@ export class CalendarRuns {
   private skip(owner: string, trigger: RunTrigger, reason: SkipReason, fingerprint = ""): FireResult {
     const at = this.at();
     insertRun(initDb(), { owner, trigger, status: "skipped", skipReason: reason, fingerprint, startedAt: at, endedAt: at });
+    this.tell(owner);
     return { skipped: reason };
   }
 
@@ -327,6 +372,7 @@ export class CalendarRuns {
     });
     this.versions.set(runId, new Map(listBlocks(db, owner).map((block) => [block.id, block.version])));
     this.expireAfter(runId, minutes * 60_000);
+    this.tell(owner);
     return runId;
   }
 
@@ -376,6 +422,7 @@ export class CalendarRuns {
     for (const owner of requestedOwners(db)) {
       if (!this.timers.has(owner) && !runningRun(db, owner)) this.arm(owner);
     }
+    this.tell(run.owner);
   }
 
   private release(runId: string): void {
@@ -393,6 +440,7 @@ export class CalendarRuns {
       const atRest = session.status !== "running" && session.status !== "waiting";
       const failReason: FailReason = session.status === "error" ? "session_error" : "no_submit";
       if (atRest) this.close(run.id, { status: "failed", failReason });
+      if (run.status !== "running") this.tell(run.owner);
     }
   }
 
@@ -451,19 +499,33 @@ export class CalendarRuns {
     };
   }
 
-  /** Take back the last applied run of its calendar (FR-057). */
-  undo(run: CalendarRun, author: ChangeAuthor): Undone {
+  /** Only the last applied run of a calendar is taken back, and not under one that is planning on it (FR-057). */
+  private refuseUndo(run: CalendarRun): void {
     const db = initDb();
     if (run.status !== "applied") throw new CalendarError(409, "calendar_run_not_undoable", "Only an applied run can be undone");
     if (lastAppliedRun(db, run.owner)?.id !== run.id) {
       throw new CalendarError(409, "calendar_run_not_latest", "Only the last applied run can be undone");
     }
     if (runningRun(db, run.owner)) throw new CalendarError(409, "calendar_run_in_progress", "A run is in progress");
+  }
+
+  /** What `undo` would put back, and what it would leave, with nothing written. */
+  previewUndo(run: CalendarRun): Undone {
+    this.refuseUndo(run);
+    this.options.repair().flush(run.owner);
+    return previewUndo(initDb(), run);
+  }
+
+  /** Take back the last applied run of its calendar (FR-057). */
+  undo(run: CalendarRun, author: ChangeAuthor): Undone {
+    this.refuseUndo(run);
+    const db = initDb();
     const done = undoRun(db, run, author);
     this.options.repair().run(run.owner);
     // What was taken back is not a change to plan again for.
     updateRun(db, run.id, { status: "undone", fingerprint: fingerprintOf(db, run.owner, this.options.config()).fingerprint });
     for (const change of done.restored) if (change.op === "estimate") this.options.announce(change.todoId);
+    this.tell(run.owner);
     return done;
   }
 }

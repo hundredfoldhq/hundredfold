@@ -9,6 +9,7 @@ import type { Visibility } from "../privacy/readable.js";
 import { buildSnapshot } from "../snapshot.js";
 import type { CalendarConfigSource } from "../store.js";
 import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
+import { titlesOf } from "../titles.js";
 import { ownerSettings } from "./config.js";
 
 /**
@@ -18,12 +19,6 @@ import { ownerSettings } from "./config.js";
 
 export function runReader(db: DatabaseType, owner: string): Visibility {
   return ownerVisibility(db, owner);
-}
-
-function titlesOf(db: DatabaseType, ids: readonly string[]): Map<string, string> {
-  const rows = db.prepare("SELECT id, title FROM work_items WHERE id IN (SELECT value FROM json_each(?))")
-    .all(JSON.stringify(ids)) as Array<{ id: string; title: string }>;
-  return new Map(rows.map((row) => [row.id, row.title]));
 }
 
 function todoEntry(todo: PlacerTodo, title: string) {

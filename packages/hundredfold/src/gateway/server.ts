@@ -1066,7 +1066,7 @@ export async function startGateway(
   if (currentConfig.calendar?.enabled === true) turnCalendarJobOn(false);
   const googleSync = calendarServices(apiContext).googleSync();
   followGoogle(calendarRuns, googleSync);
-  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync);
+  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync, calendarRuns);
   googleSync.start();
 
   removeRetiredExperimentCheckInJobs();
