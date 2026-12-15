@@ -2169,6 +2169,18 @@ describe("a switch made outside this view", () => {
     expect(result.current.session?.status).toBe("running")
   })
 
+  it.each(["config:reloaded", "org:changed"])("follows a chain edited elsewhere: %s names no session, and the record still takes the new fallback view", async (event) => {
+    getSession.mockResolvedValue(record({ fallback: { mode: "fallback", target: { label: "a" } } }))
+    const { subscribe, emit } = makeBus()
+    const { result } = renderHook(() => useLiveSession("s1", { subscribe }))
+    await act(async () => { await Promise.resolve() })
+
+    getSession.mockResolvedValue(record({ status: "running", fallback: { mode: "fallback", target: { label: "b" } } }))
+    await act(async () => { emit(event, {}); await Promise.resolve() })
+    expect(result.current.session?.fallback).toEqual({ mode: "fallback", target: { label: "b" } })
+    expect(result.current.session?.status).toBe("idle")
+  })
+
   it("ignores another session's update", async () => {
     getSession.mockResolvedValue(record({}))
     const { subscribe, emit } = makeBus()

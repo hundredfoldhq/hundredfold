@@ -7,6 +7,7 @@ import { AUTH_SCREENS } from './screens-auth.mjs'
 import { ORG_SCREENS } from './screens-org.mjs'
 import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
+import { FALLBACK_SCREENS } from './screens-fallback.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
@@ -306,6 +307,7 @@ export const SCREENS = [
   ...AUTH_SCREENS,
   ...PAGE_SCREENS,
   ...CHAT_SCREENS,
+  ...FALLBACK_SCREENS,
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
   ...SHELL_SCREENS,

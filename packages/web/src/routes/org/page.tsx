@@ -47,6 +47,7 @@ export default function OrgPage() {
           const next = new URLSearchParams(current);
           next.delete("employee");
           next.delete("department");
+          next.delete("edit");
           if (key && value) next.set(key, value);
           return next;
         },
@@ -55,6 +56,16 @@ export default function OrgPage() {
     },
     [setParams],
   );
+  // `edit=fallback` beside `employee` opens the editor at the fallback chain (the chat inspector's "Edit chain").
+  // It is spent once the editor is up, so the same link opens it again and a reload does not.
+  const editFallback = params.get("edit") === "fallback";
+  const takeEditRequest = useCallback(() => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("edit");
+      return next;
+    }, { replace: true });
+  }, [setParams]);
   const setSelected = useCallback(
     (emp: Employee | null) => openPanel(emp ? "employee" : null, emp?.name),
     [openPanel],
@@ -193,6 +204,8 @@ export default function OrgPage() {
                     name={selected.name}
                     prefetched={selected.rank === "executive" ? selected : undefined}
                     onUpdated={handleEmployeeUpdated}
+                    editFallback={editFallback}
+                    onEditFallbackTaken={takeEditRequest}
                   />
                 ) : (
                   <DepartmentPanel

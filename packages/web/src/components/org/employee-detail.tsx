@@ -51,10 +51,15 @@ export function EmployeeDetail({
   name,
   prefetched,
   onUpdated,
+  editFallback = false,
+  onEditFallbackTaken,
 }: {
   name: string;
   prefetched?: Employee;
   onUpdated?: (emp: Employee) => void;
+  /** Asks for the editor, at the fallback chain; `onEditFallbackTaken` is called once it has been answered. */
+  editFallback?: boolean;
+  onEditFallbackTaken?: () => void;
 }) {
   const [employee, setEmployee] = useState<Employee | null>(prefetched ?? null);
   const [sessions, setSessions] = useState<SessionData[]>([]);
@@ -62,12 +67,12 @@ export function EmployeeDetail({
   const [error, setError] = useState<string | null>(null);
   const [personaExpanded, setPersonaExpanded] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"all" | "fallback" | null>(null);
   const { settings, setEmployeeOverride } = useSettings();
 
   useEffect(() => {
     setPersonaExpanded(false);
-    setEditing(false);
+    setEditing(null);
 
     if (prefetched) {
       setEmployee(prefetched);
@@ -92,6 +97,15 @@ export function EmployeeDetail({
       .finally(() => setLoading(false));
   }, [name, prefetched]);
 
+  // Only once the employee is in: the load above closes whatever editor was open for the last one.
+  const ready = !loading && employee?.name === name;
+  useEffect(() => {
+    if (!editFallback || !ready) return;
+    // The COO node has no YAML to edit (below), so its panel is all there is to show.
+    if (employee?.rank !== "executive") setEditing("fallback");
+    onEditFallbackTaken?.();
+  }, [editFallback, ready, employee?.rank, onEditFallbackTaken]);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64 text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
@@ -114,10 +128,11 @@ export function EmployeeDetail({
     return (
       <EmployeeEditor
         employee={employee}
-        onCancel={() => setEditing(false)}
+        showFallback={editing === "fallback"}
+        onCancel={() => setEditing(null)}
         onSaved={(emp) => {
           setEmployee(emp);
-          setEditing(false);
+          setEditing(null);
           onUpdated?.(emp);
         }}
       />
@@ -169,7 +184,7 @@ export function EmployeeDetail({
             <RankBadge rank={rank} />
             {/* The COO node is injected client-side (no YAML) — not editable. */}
             {rank !== "executive" && (
-              <Button type="button" variant="outline" size="xs" onClick={() => setEditing(true)} aria-label="Edit employee">
+              <Button type="button" variant="outline" size="xs" onClick={() => setEditing("all")} aria-label="Edit employee">
                 Edit
               </Button>
             )}

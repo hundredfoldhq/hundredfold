@@ -1,4 +1,5 @@
-import { useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
+import { useSearchParams } from "react-router-dom"
 import { useModelRegistry } from "@/hooks/use-model-registry"
 import { findSubject, useFallbackChains } from "@/hooks/use-fallback-chains"
 import { Section } from "../shared"
@@ -25,6 +26,7 @@ import { linksOfEntries, writeLinks, type OpencodeAccountRef } from "./chain-lin
 import { chainNameOf } from "./chain-editor"
 import { mapConfigValue, type ServedModels } from "./model-map-model"
 import type { EnginesResponse } from "@/lib/api"
+import { revealElement } from "@/lib/reveal-element"
 import type { FallbackChainsResponse } from "@hundredfold/fallback-chain-wire"
 
 interface EnginesSectionProps {
@@ -101,9 +103,37 @@ export function EnginesSection({ engines, sessions, onChange }: EnginesSectionPr
   return <EnginesBody engines={engines} sessions={sessions} onChange={onChange} registry={registry} />
 }
 
+/** The card of the chain an address names: an engine, or `claude:<account>`, as config spells a chain. */
+function chainCard(section: HTMLElement | null, chain: string): HTMLElement | null {
+  const account = chain.startsWith("claude:") ? chain.slice("claude:".length) : null
+  const cards = section?.querySelectorAll<HTMLElement>(account === null ? "[data-engine-card]" : "[data-account-card]") ?? []
+  return [...cards].find((card) => (account === null ? card.dataset.engineCard === chain : card.dataset.accountCard === account)) ?? null
+}
+
+/**
+ * `?chain=<name>` (the chat inspector's "Edit chain") brings that chain's card into view. It waits for the gateway's
+ * reading of the chains, which changes the cards' heights, and is spent once answered, so the same link works again.
+ */
+function useRevealedChain(settled: boolean) {
+  const section = useRef<HTMLDivElement>(null)
+  const [params, setParams] = useSearchParams()
+  const chain = params.get("chain")
+  useEffect(() => {
+    if (!chain || !settled) return
+    revealElement(chainCard(section.current, chain))
+    setParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete("chain")
+      return next
+    }, { replace: true })
+  }, [chain, settled, setParams])
+  return section
+}
+
 /** The section once the registry is known: reads the gateway's view of the chains beside it. */
 function EnginesBody({ engines, sessions, onChange, registry }: EnginesSectionProps & { registry: EnginesResponse }) {
   const { data: chains, isError: chainsFailed } = useFallbackChains()
+  const section = useRevealedChain(chains !== undefined || chainsFailed)
   const ctx: SectionContext = { engines, registry, chains, chainsFailed, onChange }
   const legacy = legacyFallbackEngine(sessions)
   const accountLabels = useMemo(
@@ -120,7 +150,7 @@ function EnginesBody({ engines, sessions, onChange, registry }: EnginesSectionPr
     <AccountLabelsContext.Provider value={accountLabels}>
     <AccountProvidersContext.Provider value={builtInProviders}>
     <Section title="Engine Fallbacks">
-      <div>
+      <div ref={section}>
         {Object.values(registry.engines).map((entry) => (
           <div key={entry.name} className="flex flex-col gap-[var(--space-3)] border-t border-[var(--separator)] py-[var(--space-3)] first:border-t-0">
             <EngineCard entry={entry} body={bodyForEngine(entry.name, ctx)} map={mapFor(entry.name, ctx)} />

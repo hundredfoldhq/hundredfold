@@ -30,6 +30,7 @@ import { BackgroundActivityStatus } from '@/components/chat/background-activity-
 import { useSubagentView } from '@/components/chat/use-subagent-view'
 import { TerminalWaitStatus } from '@/components/chat/terminal-wait-status'
 import { FallbackModeChip } from './fallback-mode-chip'
+import { SessionFallback } from './inspector/session-fallback'
 import { parseFallbackView, servedByInfoLine } from './fallback-mode-model'
 import { newChatFallbackParams, useNewChatFallback } from './use-new-chat-fallback'
 import { ModelSelectorRow, type SelectorValue } from '@/components/chat/model-selector-row'
@@ -595,6 +596,7 @@ export function ChatPane({
       pendingNote={effortPendingNote}
       errorNote={selectorError ?? undefined}
       disabled={loading}
+      twoLine={Boolean(sessionId)}
       contextTokens={liveContextTokens ?? (currentSession?.lastContextTokens as number | null | undefined) ?? undefined}
       allowProfiles
       onEffectiveProfile={setEffectiveProfile}
@@ -604,12 +606,18 @@ export function ChatPane({
     />
   )
   // Never locked by a running turn: a change reaches the gateway at once and applies from the next usage limit.
-  const fallbackControl = (
+  const fallbackControl = sessionId ? (
+    <SessionFallback
+      sessionId={sessionId}
+      view={parseFallbackView(currentSession?.fallback)}
+      employee={sessionEmployeeName ? { name: sessionEmployeeName, displayName: employeeDisplayNames[sessionEmployeeName] ?? sessionEmployeeName } : null}
+      onEditChain={() => setInspectorTransient(false)}
+    />
+  ) : (
     <FallbackModeChip
-      sessionId={sessionId ?? NEW_CHAT_FALLBACK_KEY}
-      view={sessionId ? parseFallbackView(currentSession?.fallback) : newChatFallback.view}
-      subscribe={sessionId ? subscribe : undefined}
-      save={sessionId ? undefined : newChatFallback.save}
+      sessionId={NEW_CHAT_FALLBACK_KEY}
+      view={newChatFallback.view}
+      save={newChatFallback.save}
     />
   )
   // The context inspector (US4) belongs to an existing session: a chat's holds its context, a console's its details
