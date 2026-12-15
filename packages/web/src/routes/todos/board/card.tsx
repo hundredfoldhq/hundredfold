@@ -5,6 +5,7 @@ import { stateKeyOf } from "@/lib/todos"
 import { formatFullWhen, formatStarts } from "@/lib/schedule-time"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
+import { AutoDispatchOffMark } from "../auto-dispatch-mark"
 import { escalationStopLabel, stopReasonOf } from "../util"
 import { CardTree } from "./card-tree"
 import { hasStopLead, StopCauseLead, stopLeadKey } from "./stop-cause"
@@ -222,6 +223,7 @@ export const BoardCard = memo(function BoardCard({
           )}
           {/* The label gives way before the name: it shortens to an ellipsis, the chip keeps its width. */}
           {item.movedToAnotherBoard && <MovedLabel testId={`board-moved-${item.id}`} className="min-w-0 shrink" />}
+          {!ghost && <AutoDispatchOffMark item={item} />}
           <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} />
           {onMove && !ghost && <MoveToMenu item={item} openChildren={rollup ? rollup.total - rollup.closed : 0} onMove={onMove} onViewAsBoard={rollup ? onViewAsBoard : undefined} />}
         </span>

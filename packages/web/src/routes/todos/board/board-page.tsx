@@ -55,7 +55,7 @@ import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
-import { useBoardCardMenu } from "./card-menu"
+import { LIST_ROW_ANCHORS, useBoardCardMenu } from "./card-menu"
 import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
@@ -535,15 +535,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
   const autoDispatch = useAutoDispatchWorkItem(announce)
-  // The menu puts focus back on the row it was opened from: in the list's container while the list is the view, else the board's.
-  const listShown = mobile && mobileView === "list"
-  const scopeOfBoard = useCallback(() => (listShown ? listScrollRef.current : boardScrollRef.current), [listShown, listScrollRef, boardScrollRef])
+  const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
+  const scopeOfList = useCallback(() => listScrollRef.current, [listScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
-  const cardMenu = useBoardCardMenu({
+  const cardMenuOptions = {
     itemsByStatus,
     enabled: !gate.member && (!mobile || phoneMoves),
     openChildrenOf,
-    scope: scopeOfBoard,
     onViewAsBoard: viewAsBoard,
     subTodosOf,
     onOpen,
@@ -552,7 +550,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
     autoDispatch: autoDispatch.mutate,
     sprints: sprintTools.cardSprints,
-  })
+  }
+  // The same menu for the board's cards and the phone list's rows: each surface names its own anchors and gives focus back inside itself.
+  const cardMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfBoard })
+  const listMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfList, anchors: LIST_ROW_ANCHORS })
   // Clearing goes through the same setter as any other change, so the cleared
   // set is persisted and the storage fallback cannot restore it.
   const clearAllFilters = useCallback(() => setFilters({ status: "open" }), [setFilters])
@@ -755,8 +756,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           <div
             ref={listScrollRef}
             onScroll={onListScroll}
-            onContextMenu={cardMenu.onContextMenu}
-            onKeyDown={cardMenu.onKeyDown}
+            onContextMenu={listMenu.onContextMenu}
+            onKeyDown={listMenu.onKeyDown}
             hidden={!mobile || mobileView !== "list"}
             data-testid="todo-list-scroll"
             data-scrollable
@@ -924,6 +925,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       )}
 
       {cardMenu.menu}
+      {listMenu.menu}
     </Frame>
   )
 }

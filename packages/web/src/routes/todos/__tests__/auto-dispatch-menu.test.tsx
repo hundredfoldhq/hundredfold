@@ -111,6 +111,8 @@ function setViewport(mobile: boolean) {
 }
 const originalMatchMedia = window.matchMedia
 const rightClick = (element: Element) => fireEvent.contextMenu(element, { clientX: 120, clientY: 90 })
+/** The marks in the Todo list: the board's cards are mounted beside it and carry the same marks. */
+const listMarks = () => within(screen.getByTestId("todo-list-scroll"))
 const menuOf = async () => within(await screen.findByTestId("board-card-menu"))
 
 /** The gateway: a write sticks, so the next read of the list carries it. */
@@ -188,12 +190,12 @@ describe("the auto-dispatch mark", () => {
 describe("the Todo list", () => {
   it("marks the Todos that opted out and leaves the default ones, and the ones the walk never starts, unmarked", async () => {
     await renderList()
-    expect(screen.getByTestId("auto-dispatch-off-TSK-2")).toBeTruthy()
-    expect(screen.getByTestId("auto-dispatch-off-TSK-5")).toBeTruthy()
-    expect(screen.queryByTestId("auto-dispatch-off-TSK-1")).toBeNull()
-    expect(screen.queryByTestId("auto-dispatch-off-TSK-3")).toBeNull()
+    expect(listMarks().getByTestId("auto-dispatch-off-TSK-2")).toBeTruthy()
+    expect(listMarks().getByTestId("auto-dispatch-off-TSK-5")).toBeTruthy()
+    expect(listMarks().queryByTestId("auto-dispatch-off-TSK-1")).toBeNull()
+    expect(listMarks().queryByTestId("auto-dispatch-off-TSK-3")).toBeNull()
     // In review: off, but the walk would not start it either way.
-    expect(screen.queryByTestId("auto-dispatch-off-TSK-4")).toBeNull()
+    expect(listMarks().queryByTestId("auto-dispatch-off-TSK-4")).toBeNull()
   })
 
   it("turns auto-dispatch off from a right-click on a row, and the row shows it", async () => {
@@ -204,7 +206,7 @@ describe("the Todo list", () => {
     expect(menu.getByTestId("board-card-open")).toBeTruthy()
     fireEvent.click(menu.getByRole("menuitem", { name: "Turn auto-dispatch off" }))
 
-    await waitFor(() => expect(screen.getByTestId("auto-dispatch-off-TSK-1")).toBeTruthy())
+    await waitFor(() => expect(listMarks().getByTestId("auto-dispatch-off-TSK-1")).toBeTruthy())
     // The Todo page's own write: { autoStart } and nothing else, so the engine, model and skills stay.
     expect(authFetch).toHaveBeenCalledTimes(1)
     const [url, init] = authFetch.mock.calls[0] as [string, RequestInit]
@@ -221,7 +223,7 @@ describe("the Todo list", () => {
     expect(menu.queryByRole("menuitem", { name: "Turn auto-dispatch off" })).toBeNull()
     fireEvent.click(menu.getByRole("menuitem", { name: "Turn auto-dispatch on" }))
 
-    await waitFor(() => expect(screen.queryByTestId("auto-dispatch-off-TSK-2")).toBeNull())
+    await waitFor(() => expect(listMarks().queryByTestId("auto-dispatch-off-TSK-2")).toBeNull())
     expect(JSON.parse((authFetch.mock.calls[0] as [string, RequestInit])[1].body as string)).toEqual({ autoStart: true })
   })
 
@@ -258,7 +260,7 @@ describe("the Todo list", () => {
     fireEvent.click(screen.getByTestId("board-card-auto-dispatch"))
 
     await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-1: you can't change auto-dispatch for this Todo"))
-    expect(screen.queryByTestId("auto-dispatch-off-TSK-1")).toBeNull()
+    expect(listMarks().queryByTestId("auto-dispatch-off-TSK-1")).toBeNull()
   })
 
   it("says so when the write fails for any other reason", async () => {
@@ -307,6 +309,16 @@ describe("the board card's menu", () => {
     expect(screen.getByTestId("board-card-auto-dispatch").textContent).toBe("Turn auto-dispatch on")
     fireEvent.click(screen.getByTestId("board-card-auto-dispatch"))
     await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/you can't change auto-dispatch/))
+  })
+
+  it("marks the cards that opted out, like the list's rows, and leaves the rest and the ones the walk never starts", async () => {
+    renderBoard()
+    const card = (id: string) => within(screen.getByTestId(`board-card-${id}`))
+    await screen.findByTestId("board-card-TSK-1")
+    expect(card("TSK-2").getByTestId("auto-dispatch-off-TSK-2").getAttribute("title")).toBe("Auto-dispatch off: the board walk never starts this Todo")
+    expect(card("TSK-5").getByTestId("auto-dispatch-off-TSK-5")).toBeTruthy()
+    expect(card("TSK-1").queryByTestId("auto-dispatch-off-TSK-1")).toBeNull()
+    expect(card("TSK-4").queryByTestId("auto-dispatch-off-TSK-4")).toBeNull()
   })
 
   it("leaves it out for a Todo in review", async () => {
