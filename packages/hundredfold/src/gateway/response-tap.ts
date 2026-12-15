@@ -21,12 +21,16 @@ export function tapSuccess(res: ServerResponse, tap: SuccessTap): void {
     return writeHead(code, ...rest);
   }) as typeof res.writeHead;
   const end = res.end.bind(res) as (...args: unknown[]) => ServerResponse;
-  res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+  const succeeded = (): boolean => {
     const code = status ?? res.statusCode ?? 200;
-    if (code < 200 || code >= 300) return end(chunk, ...rest);
-    const declared = type || String((typeof res.getHeader === "function" && res.getHeader("content-type")) || "");
+    return code >= 200 && code < 300;
+  };
+  const isJson = (): boolean =>
+    (type || String((typeof res.getHeader === "function" && res.getHeader("content-type")) || "")).includes("application/json");
+  res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+    if (!succeeded()) return end(chunk, ...rest);
     const body = Buffer.isBuffer(chunk) || typeof chunk === "string" ? chunk : undefined;
-    const sent = tap(body, declared.includes("application/json"));
+    const sent = tap(body, isJson());
     return end(body === undefined ? chunk : sent, ...rest);
   }) as typeof res.end;
 }

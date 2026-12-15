@@ -69,20 +69,24 @@ const todoCreate: WriteRule = async (write) => {
   return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
 };
 
-/** A new session for a member, on a Todo the content may go to. A live session it would reuse must be one too. */
+/** Handing an existing Todo on: it, and any live session the delegation would reuse, must be the content's to go to. */
+function delegatedTodo(write: MarkedWrite, todoId: string, employee: string | null): string | undefined {
+  if (!getWorkItem(todoId)) return undefined;
+  const live = employee ? liveEmployeeSession(todoId, employee) : undefined;
+  if (live && !write.marked.isMember({ kind: "session", sessionId: live.id, employee })) return NON_MEMBER;
+  return write.marked.mayWrite(boardOf(todoId)) ? undefined : OTHER_BOARD;
+}
+
+/** A new session for a member, on a Todo the content may go to. */
 const delegation: WriteRule = async (write) => {
   const body = await write.body();
   const employee = text(body.employee) ?? null;
   if (!write.marked.mayHandTo(employee)) return NON_MEMBER;
   const todoId = text(body.workItemId);
-  if (!todoId) {
-    return write.marked.mayWrite(write.mintBoard(employee))
-      ? undefined
-      : `${OTHER_BOARD}; create the Todo on the private board first and delegate it by workItemId`;
-  }
-  const live = employee && getWorkItem(todoId) ? liveEmployeeSession(todoId, employee) : undefined;
-  if (live && !write.marked.isMember({ kind: "session", sessionId: live.id, employee })) return NON_MEMBER;
-  return getWorkItem(todoId) && !write.marked.mayWrite(boardOf(todoId)) ? OTHER_BOARD : undefined;
+  if (todoId) return delegatedTodo(write, todoId, employee);
+  return write.marked.mayWrite(write.mintBoard(employee))
+    ? undefined
+    : `${OTHER_BOARD}; create the Todo on the private board first and delegate it by workItemId`;
 };
 
 const spawn: WriteRule = async (write) => {

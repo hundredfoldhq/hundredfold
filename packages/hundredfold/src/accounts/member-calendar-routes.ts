@@ -68,19 +68,21 @@ function memberChanges(ctx: MemberRouteContext, body: Buffer | string): string {
   return JSON.stringify({ ...reply, changedSinceSeen: reply.changedSinceSeen.map((entry) => ({ ...entry, actor: memberWho(entry.actor, viewer) })) });
 }
 
+/** True for a block on a Todo the member reads but may not schedule. One they cannot read is left for the route. */
+function readOnlyBlock(ctx: MemberRouteContext, blockId: string): boolean {
+  const todoId = readBlock(initDb(), blockId)?.todoId;
+  const item = todoId ? getWorkItem(todoId) : undefined;
+  const access = item ? todoAccess(ctx.deps.accounts.getDb(), ctx.principal.userId, item) : undefined;
+  return !!access && !(access.via === "board" && roleAtLeast(access.grant.role, "collaborator"));
+}
+
 /** Recording done time changes the Todo, so it takes the role a scheduling change does. */
 async function mayRecordProgress(ctx: MemberRouteContext): Promise<boolean> {
   const block = matchRoute("/api/calendar/blocks/:id", ctx.route.pathname);
   if (ctx.route.method !== "PATCH" || !block) return true;
   const body = await peekJsonObject(ctx.req, ctx.res);
   if (body === null) return false;
-  if (body?.doneMin === undefined) return true;
-  const db = ctx.deps.accounts.getDb();
-  const todoId = readBlock(initDb(), block.id!)?.todoId;
-  const item = todoId ? getWorkItem(todoId) : undefined;
-  const access = item ? todoAccess(db, ctx.principal.userId, item) : undefined;
-  // A block they cannot read is left for the route to answer as unknown.
-  if (!access || (access.via === "board" && roleAtLeast(access.grant.role, "collaborator"))) return true;
+  if (body?.doneMin === undefined || !readOnlyBlock(ctx, block.id!)) return true;
   json(ctx.res, { error: ROLE_REFUSAL }, 403);
   return false;
 }
