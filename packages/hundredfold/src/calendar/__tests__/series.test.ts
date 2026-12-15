@@ -63,21 +63,9 @@ describe("making occurrences", () => {
     const [first] = rows(created.id);
     expect(first).toMatchObject({ period: MONDAY, dueAt: at("2027-01-05", "00:00"), outcome: null, closedAt: null });
     const todo = store.getWorkItem(first!.todoId)!;
-    expect(todo).toMatchObject({ title: "Weekly review", department: "platform" });
+    expect(todo).toMatchObject({ title: "Weekly review", department: "platform", dueAt: at("2027-01-05", "00:00"), startAt: at(MONDAY, "00:00") });
     const schedule = await expectStatus(call("GET", `/api/work-items/${todo.id}/schedule`), 200);
     expect(schedule).toMatchObject({ seriesId: created.id, autoSchedule: true, estimateMin: 60, estimateKind: "confirmed", fixedStart: null, owner: "@operator" });
-  });
-
-  it.each(["Europe/London", "America/Los_Angeles", "Pacific/Auckland"])("is due on the last day of its period, a whole day and not the next one's midnight, in %s", async (timeZone) => {
-    await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone }), 200);
-    const todoOf = async (body: Record<string, unknown>) => {
-      const { todoId } = rows((await make({ leadMin: 24 * 60, ...body })).id)[0]!;
-      const { workItem } = await expectStatus(call("GET", `/api/work-items/${todoId}`), 200);
-      return workItem;
-    };
-    expect(await todoOf({})).toMatchObject({ dueAt: at(MONDAY, "00:00"), dueDateOnly: true, startAt: at(MONDAY, "00:00"), startDateOnly: true });
-    expect(await todoOf({ rule: { freq: "weekly", interval: 1 } })).toMatchObject({ dueAt: at("2027-01-10", "00:00"), dueDateOnly: true, startAt: at(MONDAY, "00:00"), startDateOnly: true });
-    expect(await todoOf({ fixedTime: "11:00" })).toMatchObject({ dueAt: at(MONDAY, "00:00"), dueDateOnly: true, startAt: null });
   });
 
   it("is placed by the placer, within its period and not before it (placement is not this module's)", async () => {

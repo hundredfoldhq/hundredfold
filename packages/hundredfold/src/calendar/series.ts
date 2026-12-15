@@ -223,9 +223,6 @@ export interface SweepContext {
   now: number;
 }
 
-/** A date as a Todo keeps a whole day: the same day in every zone (precision.ts). */
-const dayInstant = (date: string): string => `${date}T00:00:00.000Z`;
-
 const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
 
 function fieldsOf(series: Series, zone: string, date: string, estimate: { min: number; kind: "confirmed" | "default" }): ScheduleFields {
@@ -265,11 +262,9 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
       ...(template.assignee ? { assignee: template.assignee } : {}),
       createdBy: member ? series.owner : "operator",
       ...(member ? { createdOnBoard: series.board } : {}),
-      // The period's last day, as a day: its end is the next one's midnight, which would read as due the day after.
-      dueAt: dayInstant(localDate(owed.end - 1, zone)),
-      dueDateOnly: true,
+      dueAt: new Date(owed.end).toISOString(),
       // Placed within its period, never before it. A fixed time is at its own time, whatever the period.
-      ...(series.fixedTime === null ? { startAt: dayInstant(owed.date), startDateOnly: true } : {}),
+      ...(series.fixedTime === null ? { startAt: new Date(startOfDay(owed.date, zone)).toISOString() } : {}),
       ...(template.priority !== undefined ? { priority: template.priority } : {}),
       // A connector's Todo is read by no standing of its own: the owner is on it through its person and board.
       source: "connector",
