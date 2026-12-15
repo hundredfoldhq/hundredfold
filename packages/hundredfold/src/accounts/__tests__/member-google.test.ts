@@ -402,6 +402,59 @@ describe("a member's sync failing", () => {
   });
 });
 
+describe("a member's account being disabled", () => {
+  const googleCalls = () => fake.calls.filter((call) => call.url.hostname === "www.googleapis.com");
+
+  it("is not synced, written for or run for while it is disabled, keeps what it held, and goes on when enabled again", async () => {
+    const { updateUser } = await import("../users.js");
+    const { calendarRunsOf } = await import("../../gateway/calendar-runs.js");
+    const { GoogleSync } = await import("../../calendar/google/sync.js");
+    const { calendarServices } = await import("../../gateway/api.js");
+    const { tokenFilePath } = await import("../../calendar/google/token-files.js");
+    await connect(mia);
+    cal.userAdds(WORK, "e1", event("Before", 3));
+    await h.as(mia, "PATCH", "/api/calendar/google", { readCalendars: [{ id: WORK }] });
+    await settle(mia);
+    await sync.sync(ownerOf(mia));
+    const titles = () => h.db.prepare("SELECT title FROM calendar_external_events WHERE owner = ? ORDER BY title").pluck().all(ownerOf(mia));
+    expect(titles()).toEqual(["Before"]);
+    const syncToken = Object.values(JSON.parse(h.db.prepare("SELECT sync_tokens FROM calendar_connections WHERE owner = ?").pluck().get(ownerOf(mia)) as string));
+
+    updateUser(h.db, mia.userId, { status: "disabled" });
+    try {
+      cal.userAdds(WORK, "e2", event("While disabled", 5));
+      const before = fake.calls.length;
+      // Every place work starts: a sync asked for, the loop's own sweep, one made after a restart, and a scheduler run.
+      await sync.sync(ownerOf(mia));
+      (sync as unknown as { tick(): void }).tick();
+      const restarted = new GoogleSync({
+        db: () => h.db, config: () => h.context.getConfig(), auth: () => auth, repair: () => calendarServices(h.context).repair(),
+        personalBoard: () => "ops",
+      });
+      (restarted as unknown as { tick(): void }).tick();
+      await restarted.sync(ownerOf(mia));
+      const runs = calendarRunsOf(h.context, () => undefined);
+      expect(await runs.fire(ownerOf(mia), "manual")).toBeUndefined();
+      expect(await runs.tick("manual")).not.toContain(ownerOf(mia));
+      expect(fake.calls.length).toBe(before);
+      expect(h.db.prepare("SELECT count(*) FROM calendar_runs WHERE owner = ?").pluck().get(ownerOf(mia))).toBe(0);
+      // Kept, not dropped.
+      expect(titles()).toEqual(["Before"]);
+      expect(fs.existsSync(tokenFilePath(h.home, ownerOf(mia)))).toBe(true);
+      expect(h.db.prepare("SELECT count(*) FROM calendar_connections WHERE owner = ?").pluck().get(ownerOf(mia))).toBe(1);
+    } finally {
+      updateUser(h.db, mia.userId, { status: "active" });
+    }
+
+    // Enabled again: the next sync reads what changed meanwhile, from the sync token it held.
+    await sync.sync(ownerOf(mia));
+    expect(titles()).toEqual(["Before", "While disabled"]);
+    const listing = googleCalls().filter((call) => call.url.pathname.endsWith(`/${encodeURIComponent(WORK)}/events`)).at(-1)!;
+    expect(syncToken.length).toBeGreaterThan(0);
+    expect(listing.url.searchParams.get("syncToken")).toBe(syncToken[0]);
+  });
+});
+
 describe("a member's account being deleted", () => {
   it("deletes their tokens and synced events, stops their sync, and leaves everyone else's", async () => {
     await connect(mia);

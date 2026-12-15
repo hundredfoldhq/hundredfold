@@ -11,6 +11,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { isPlaced } from "../apply.js";
+import { ownerIsActive } from "../owner-active.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
 import { listBlocks } from "../placement-store.js";
 import type { CalendarRepair } from "../repair-service.js";
@@ -218,7 +219,8 @@ export class CalendarRuns {
   async tick(trigger: "hourly" | "manual"): Promise<string> {
     if (!this.enabled()) return "the calendar is off";
     const db = initDb();
-    const owners = enabledOwners(db).filter((owner) => trigger === "manual" || ownerSettings(owner).runs.hourly);
+    const owners = enabledOwners(db).filter((owner) => ownerIsActive(db, owner))
+      .filter((owner) => trigger === "manual" || ownerSettings(owner).runs.hourly);
     const concurrency = this.options.config().calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY;
     if (trigger === "hourly" && owners.length > concurrency) {
       for (const owner of owners) this.fireLater(owner);
@@ -248,7 +250,8 @@ export class CalendarRuns {
 
   /** Start a run for this calendar now, or record why not. */
   async fire(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
-    if (!this.enabled()) return undefined;
+    // Every run starts here, so a disabled account's is stopped for the timers, the hourly job, a restart and Run now alike.
+    if (!this.enabled() || !ownerIsActive(initDb(), owner)) return undefined;
     await this.bringUpToDate(owner);
     return this.decide(owner, trigger);
   }

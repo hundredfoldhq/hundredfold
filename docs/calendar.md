@@ -58,6 +58,8 @@ tokens, chosen calendars, events and sync state are theirs alone, and the operat
   account is sent to the operator's message channel, which is told only about the operator's own calendar.
 - Deleting a member's account deletes their stored access, the events read from Google and their links to Todos, and
   stops their sync. Their access is withdrawn at Google as far as Google answers. Todos made from their events stay.
+- While an account is **disabled**, nothing is read from or written to Google for it and no scheduler run is made. Its
+  stored access and events are kept, and syncing goes on from where it was when the account is enabled again.
 
 The permissions are:
 
