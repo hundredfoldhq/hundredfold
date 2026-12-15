@@ -113,6 +113,19 @@ function loginsOf(models, dense) {
   ]
 }
 
+/** What each filter can be set to: everything the answer holds, or nothing for an empty range. */
+function optionsOf(empty, logins, models) {
+  if (empty) return { engine: [], account: [], model: [], employee: [], department: [], source: [] }
+  return {
+    engine: ['claude', 'codex', 'opencode'],
+    account: [...new Set(logins.map(([, key]) => key))].sort(),
+    model: models,
+    employee: ['__none__', 'analyst', 'builder'],
+    department: ['__none__', 'platform'],
+    source: ['agent', 'cron', 'todo', 'web'],
+  }
+}
+
 /** `scenario`: data (a month of days), dense (long model and account names, the buckets the range asks for) or empty. */
 export function usageAnswer(url, scenario = 'data') {
   const params = new URL(url, 'http://sandbox').searchParams
@@ -142,15 +155,6 @@ export function usageAnswer(url, scenario = 'data') {
           byModel: byModel.map(([model, part]) => ({ key: model, ...spendOf(totals, share * part) })),
         })),
     accounts: empty ? [] : logins.filter(([, key]) => key !== '__none__').map(([engine, key, , name, host]) => ({ key, engine, name, host })),
-    options: empty
-      ? { engine: [], account: [], model: [], employee: [], department: [], source: [] }
-      : {
-          engine: ['claude', 'codex', 'opencode'],
-          account: [...new Set(logins.map(([, key]) => key))].sort(),
-          model: models,
-          employee: ['__none__', 'analyst', 'builder'],
-          department: ['__none__', 'platform'],
-          source: ['agent', 'cron', 'todo', 'web'],
-        },
+    options: optionsOf(empty, logins, models),
   }
 }
