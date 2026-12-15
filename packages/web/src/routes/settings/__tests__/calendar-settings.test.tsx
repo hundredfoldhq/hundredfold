@@ -43,6 +43,7 @@ describe('Settings, the Google calendar', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     for (const call of [calls.enableCalendar, calls.finishGoogle, calls.patchGoogle, calls.syncGoogle, calls.disconnectGoogle]) {
       call.mockResolvedValue({})
     }

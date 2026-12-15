@@ -34,7 +34,7 @@ export default function MemberCalendarSettings() {
       <PageScaffold contentWidth="720px" scrollLabel="Calendar settings" header={<LargeTitleHeader title="Calendar settings" />}>
         <Link
           to="/calendar"
-          className="focus-outline mb-[var(--space-4)] inline-flex items-center gap-1 rounded-[var(--radius-sm)] text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none hover:text-[var(--text-primary)]"
+          className="focus-outline mb-[var(--space-4)] inline-flex items-center gap-1 max-[700px]:-mt-2 max-[700px]:mb-1 max-[700px]:min-h-11 max-[700px]:pr-3 rounded-[var(--radius-sm)] text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none hover:text-[var(--text-primary)]"
         >
           <ChevronLeft size={14} aria-hidden /> Calendar
         </Link>

@@ -7,13 +7,13 @@ import { deleteSchedule, patchCalendarSettings, putSchedule, type CalendarSettin
 import { TIME_ZONE_QUERY_KEY } from "@/hooks/use-time-zone"
 import { useCalendarWrite } from "@/routes/calendar/use-calendar"
 import { FieldBlock, FieldRow, Section, SettingsSelect } from "../../shared"
+import { isPhone } from "../is-phone"
 import { ScheduleEditor } from "./schedule-editor"
 import { hoursLines } from "./schedule-form"
 import { zoneLabel, zoneNames } from "./time-zones"
 
 type Write = ReturnType<typeof useCalendarWrite>
 
-const isPhone = () => window.matchMedia("(max-width: 767px)").matches
 const newSchedule = (): ScheduleWire => ({
   id: `sch_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
   name: "",

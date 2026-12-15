@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { TriangleAlert } from "@/components/ui/icon"
 import type { CalendarConfigWire, CapWire } from "@/lib/calendar-config-api"
+import { countOf } from "@/routes/calendar/runs/run-text"
 import { FieldBlock, Section } from "../../shared"
 import { SwitchRow, TypedNumberRow } from "./rows"
 
@@ -78,7 +79,7 @@ export function RunLimits({ config, limits }: { config: Pick<CalendarConfigWire,
       <Usage
         label="Runs today"
         cap={runsPerDay}
-        say={`${runsPerDay.used} of ${runsPerDay.limit} runs`}
+        say={`${runsPerDay.used} of ${countOf(runsPerDay.limit, "run")}`}
         reached="Limit reached: no more scheduler runs until midnight in your time zone."
         next="When this is reached, no more scheduler runs start until midnight in your time zone."
       />
