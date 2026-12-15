@@ -94,7 +94,7 @@ function tellOperator(context: WarnContext, untold: readonly UntoldRow[]): void 
       context.sending.delete(keyOf(row));
       if (sent) markTold(context.db, row);
     }
-  }, "calendar");
+  }, "calendar", `deadline warning for ${named.map((row) => row.todoId).join(", ")}`);
 }
 
 function operatorReadable(db: DatabaseType, rows: readonly UntoldRow[]): UntoldRow[] {

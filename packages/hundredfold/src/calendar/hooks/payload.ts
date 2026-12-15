@@ -1,0 +1,116 @@
+import { createHash } from "node:crypto";
+import type { Database as DatabaseType } from "better-sqlite3";
+import { actorOfChange } from "./actor.js";
+import type { HookActor } from "../../board-hooks/types.js";
+import type { BoardHookConfig, CalendarHookEvent } from "../../shared/board-hooks-config.js";
+import { getWorkItem } from "../../work-items/store.js";
+import { hearRunSession } from "../privacy/calendar-replies.js";
+import { dispatchRefusal } from "../privacy/dispatch-refusal.js";
+import { boardMemberIdOf, privateBoardOfTodo, Visibility } from "../privacy/readable.js";
+import { readRun } from "../runs/store.js";
+import type { RawEntry, RawEvent } from "./events.js";
+
+/**
+ * What a calendar hook is told (FR-054, FR-073). A calendar holds every Todo of its owner, and a hook is the
+ * instance's, so each hook is told only what it could be given on a Todo's own event (`board-hooks/dispatcher.ts`):
+ * a Todo on a private board is named only to a hook whose one action is a session for an employee who may be given it,
+ * and a run's own words only when it ran on the operator's calendar and its session carried nothing private. To every
+ * other hook that time is busy time, with no Todo, title or reason, as it is to a reader who is not on the board.
+ *
+ * Of a member's calendar it is told whose it is, what happened and how many changes there were, and nothing of them,
+ * whatever board a Todo is on: only its owner may open it (`caller.ts`), and a hook is the operator's. An instance
+ * owner is the operator, so a calendar of their account is told as the operator's own.
+ */
+
+export interface CalendarHookBase {
+  version: 1;
+  event: CalendarHookEvent;
+  eventId: string;
+  at: string;
+  /** Whose calendar: `@operator` or `user:<id>`. */
+  owner: string;
+  actor: HookActor;
+  /** Counts only, never a title. */
+  summary: string;
+  changes: Array<Record<string, unknown>>;
+}
+
+export interface CalendarHookPayload extends CalendarHookBase {
+  fireId: string;
+  hook: string;
+  /** The hooks this firing passes through, oldest first, ending with this hook. */
+  chain: string[];
+}
+
+/** Who a hook's actions hand the payload to. */
+export type Audience = { kind: "employee"; employee: string } | { kind: "outside" };
+
+/** A hook that only starts an employee's session gives the payload to that employee; a command or a message carries it out. */
+export function audienceOf(hook: Pick<BoardHookConfig, "action">): Audience {
+  const { spawn, command, notify } = hook.action;
+  return spawn && !command && !notify ? { kind: "employee", employee: spawn.employee } : { kind: "outside" };
+}
+
+export interface Told {
+  base: CalendarHookBase;
+  /** The Todos on private boards the payload names, for the notice a session opens with. */
+  named: string[];
+}
+
+const nobody = (db: DatabaseType): Visibility => new Visibility(db, { kind: "nobody" });
+
+/**
+ * Whether this audience may be given the Todo (as `allowedFor` decides it for a Todo's own event): any Todo not on a
+ * private board; one on it only by a session for an employee who may be given it, which then carries the notice.
+ */
+function standing(db: DatabaseType, audience: Audience, todoId: string): "open" | "private" | "closed" {
+  const item = getWorkItem(todoId);
+  if (!item || !privateBoardOfTodo(db, item)) return "open";
+  return audience.kind === "employee" && dispatchRefusal(db, item, audience.employee) === undefined ? "private" : "closed";
+}
+
+function reasonFor(db: DatabaseType, raw: RawEvent, reason: string | null): string | null {
+  if (!reason || raw.runId === null) return reason;
+  return hearRunSession(db, nobody(db), readRun(db, raw.runId)?.sessionId, new Set()) ? reason : null;
+}
+
+type Entry = Exclude<RawEntry, { entity: "busy" } | { entity: "override" }>;
+
+/** An entry about a Todo, as the audience may have it: whole, or as busy time, or (for a deadline) not at all. */
+function todoEntry(db: DatabaseType, audience: Audience, raw: RawEvent, entry: Entry, named: Set<string>): Record<string, unknown> | undefined {
+  const where = standing(db, audience, entry.todoId);
+  if (where === "private") named.add(entry.todoId);
+  const title = getWorkItem(entry.todoId)?.title ?? null;
+  // Of a deadline on a Todo a reader may not see there is nothing to say: the at-risk list leaves it out.
+  if (entry.entity === "deadline") return where === "closed" ? undefined : { ...entry, title };
+  const { todoId: _todoId, reason, ...rest } = entry;
+  if (where === "closed") return { ...rest, private: true };
+  return { ...rest, todoId: entry.todoId, title, reason: reasonFor(db, raw, reason), private: where === "private" };
+}
+
+function told(db: DatabaseType, audience: Audience, raw: RawEvent, entry: RawEntry, named: Set<string>): Record<string, unknown> | undefined {
+  if (entry.entity === "busy" || entry.entity === "override") return entry;
+  return todoEntry(db, audience, raw, entry, named);
+}
+
+/** What this hook may be told of an event, or undefined when nothing of it is the hook's to know. */
+export function tellHook(db: DatabaseType, hook: Pick<BoardHookConfig, "action">, raw: RawEvent): Told | undefined {
+  const audience = audienceOf(hook);
+  const named = new Set<string>();
+  const changes = raw.entries.flatMap((entry) => {
+    const one = told(db, audience, raw, entry, named);
+    return one ? [one] : [];
+  });
+  if (changes.length === 0 && raw.entries.length > 0) return undefined;
+  const opens = boardMemberIdOf(db, raw.owner) === undefined;
+  return {
+    base: {
+      version: 1, event: raw.event, eventId: raw.eventId, at: raw.at, owner: raw.owner,
+      actor: actorOfChange(raw.actor, raw), summary: raw.summary(changes.length), changes: opens ? changes : [],
+    },
+    named: opens ? [...named] : [],
+  };
+}
+
+/** A fingerprint of what a hook was sent, for the run log: enough to tell two runs apart, nothing to read. */
+export const digestOf = (payload: object): string => createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);

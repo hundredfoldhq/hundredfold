@@ -1,8 +1,12 @@
+import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
+import type { HookActor } from "../../board-hooks/types.js";
 import { logger } from "../../shared/logger.js";
 import { writeAutoStartRow } from "../../work-items/auto-start.js";
 import { notifyTodoChanged } from "../../work-items/live-events.js";
-import { createWorkItem, getWorkItem, type WorkItem } from "../../work-items/store.js";
+import { memberIdentity, memberSourceRef } from "../../work-items/member-identity.js";
+import { createWorkItem, getWorkItem, type CreateWorkItemInput, type WorkItem } from "../../work-items/store.js";
+import { googleOf } from "../hooks/actor.js";
 import { DAY_MS } from "../time.js";
 import { readScheduleFields, writeScheduleFields } from "../todo-schedule.js";
 import type { GoogleEventDetail, GoogleEventWrite } from "./client.js";
@@ -50,18 +54,27 @@ export interface NewLink {
   detail: GoogleEventDetail;
   board: string | null;
   context: SyncContext;
+  /** Who asked for it: the person or session that did, or for a rule the one whose Google it is. */
+  by: HookActor;
+}
+
+/** Who a Todo made from an event is recorded as made by, as their own creates are: a member, a session, or the operator. */
+function creditFor({ kind, member, employee, sessionId }: HookActor): Pick<CreateWorkItemInput, "source" | "sourceRef" | "createdBy"> {
+  if (kind === "member") return { source: "connector", sourceRef: memberSourceRef(member!), createdBy: memberIdentity(member!) };
+  if (sessionId) return { source: "session", sourceRef: `session:${sessionId}:event:${randomUUID()}`, createdBy: employee ?? `session:${sessionId}` };
+  return { source: "human" };
 }
 
 const bodyOf = ({ description, attendees }: GoogleEventDetail): string =>
   [description.trim(), attendees.length > 0 ? `Invited: ${attendees.join(", ")}` : ""].filter(Boolean).join("\n\n");
 
 /** A Todo for an event, linked to it; the one it already has when it is linked. */
-export function createLinkedTodo({ db, owner, event, detail, board, context }: NewLink): string {
+export function createLinkedTodo({ db, owner, event, detail, board, context, by }: NewLink): string {
   return db.transaction(() => {
     const existing = linkRowOf(db, owner, event.calendarId, event.eventId);
     if (existing && !existing.dismissed && existing.todoId && getWorkItem(existing.todoId)) return existing.todoId;
     const item = createWorkItem({
-      title: event.title.trim() || "(No title)", body: bodyOf(detail), source: "human",
+      title: event.title.trim() || "(No title)", body: bodyOf(detail), ...creditFor(by),
       // The title, description and guests are the owner's to read: never the company board for want of a choice.
       // A board the owner may no longer write to (a role taken away, a board made private without them) is not used.
       department: writableBoard(db, owner, board) ?? context.personalBoard(),
@@ -73,7 +86,7 @@ export function createLinkedTodo({ db, owner, event, detail, board, context }: N
     writeScheduleFields(db, item.id, {
       ...readScheduleFields(db, item.id), owner, autoSchedule: false, estimateMin: null, estimateKind: null,
     }, at);
-    applyTodoTime(context, item.id, onGrid(event.start, event.end), "Turned into a Todo from Google Calendar");
+    applyTodoTime({ ...context, sessionId: by.sessionId }, item.id, onGrid(event.start, event.end), "Turned into a Todo from Google Calendar");
     saveSyncRow(db, {
       owner, kind: "link", ref: linkRef(event.calendarId, event.eventId), calendarId: event.calendarId,
       eventId: event.eventId, todoId: item.id, wanted: todoShape(db, getWorkItem(item.id)!)!, seen: shapeOf(event),
@@ -126,11 +139,11 @@ function directions(pair: Pair): { toTodo: Sides; toGoogle: Sides } {
   return { toTodo, toGoogle: { title: false, time: false } };
 }
 
-function noteConflicts({ event, item, todo, theirs, ours }: Pair, toTodo: Sides): void {
+function noteConflicts(context: SyncContext, { event, item, todo, theirs, ours }: Pair, toTodo: Sides): void {
   for (const field of ["title", "time"] as const) {
     if (!theirs[field] || !ours[field]) continue;
     const pick = (shape: EventShape) => (field === "title" ? { title: shape.title } : { start: shape.start, end: shape.end });
-    recordConflict(item.id, { field, kept: toTodo[field] ? "google" : "hundredfold", google: pick(event), hundredfold: pick(todo) });
+    recordConflict(context, item.id, { field, kept: toTodo[field] ? "google" : "hundredfold", google: pick(event), hundredfold: pick(todo) });
   }
 }
 
@@ -165,8 +178,8 @@ async function follow(context: SyncContext, row: SyncRow, item: WorkItem, event:
   const pair = { row, event, item, todo, theirs, ours, oursLater };
   const { toTodo, toGoogle } = directions(pair);
   if (!(await sendToGoogle(context, pair, toGoogle))) return;
-  noteConflicts(pair, toTodo);
-  if (toTodo.title) applyTodoTitle(item.id, event.title);
+  noteConflicts(context, pair, toTodo);
+  if (toTodo.title) applyTodoTitle(context, item.id, event.title);
   if (toTodo.time) applyTodoTime(context, item.id, onGrid(event.start, event.end), "Changed in Google Calendar");
   const wanted = todoShape(context.db, getWorkItem(item.id)!) ?? todo;
   const seen = merged(shapeOf(event), todo, toGoogle);
@@ -216,7 +229,7 @@ export async function createRuleTodos(context: SyncContext, stored: Record<strin
     const { db, owner } = context;
     // The account may have gone while Google answered: then this is no longer the owner's event.
     context.ifStillConnected(() => {
-      const todoId = createLinkedTodo({ db, owner, event, detail, board: rules.board, context });
+      const todoId = createLinkedTodo({ db, owner, event, detail, board: rules.board, context, by: googleOf(owner) });
       logger.info(`[calendar] a rule made ${todoId} from a calendar event`);
     });
   }

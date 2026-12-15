@@ -412,6 +412,7 @@ import { liveWorkOn } from "../calendar/series-live-work.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
+import type { CalendarNotices } from "../calendar/notices.js";
 import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
@@ -483,6 +484,8 @@ export interface ApiContext {
   calendarRuns?: CalendarRuns;
   /** Keeps each calendar placed; made at boot, or by the first calendar request. */
   calendarRepair?: CalendarRepair;
+  /** Tells each owner of their blocks and their day; made at boot. */
+  calendarNotices?: CalendarNotices;
   /** Google Calendar connections; made on first use, so one holds every connection being made. */
   googleAuth?: GoogleAuth;
   /** The two-way sync of those connections; made at boot, or by the first calendar request. */
@@ -662,7 +665,7 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
 function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller {
   const { actor } = resolveTodoEditAuthority(caller);
   if (caller.kind === "session") {
-    return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor };
+    return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor, sessionId: caller.callerId };
   }
   const account = requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
   return { kind: "person", slot: account ? memberIdentity(account) : OPERATOR_ASSIGNEE, operator: true, actor };
@@ -991,6 +994,7 @@ function commitTodoMetadataPatch(
       expectedVersion: opts.expectedVersion,
       ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       actor: opts.actor,
+      ...(opts.caller.kind === "session" ? { sessionId: opts.caller.callerId } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
     });
@@ -1668,6 +1672,7 @@ export async function handleApiRequest(
       rejectIdentityGrant: (r, response, action) => rejectScopedIdentityGrant(r as HttpRequest, response, action, context),
       getConfig: context.getConfig,
       forgetCalendar: (owner) => forgetCalendarOf(context, owner),
+      resumeCalendar: (owner) => context.calendarNotices?.resume(owner),
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.

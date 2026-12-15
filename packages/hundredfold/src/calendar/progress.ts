@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { actorSession } from "../work-items/origin.js";
 import { appendWorkItemEvent } from "../work-items/store.js";
 import type { ChangeSet } from "./changes.js";
 import { readScheduleFields, writeScheduleFields } from "./todo-schedule.js";
@@ -13,6 +14,6 @@ export function addProgress(db: DatabaseType, set: ChangeSet, todoId: string, de
   const progressMin = Math.max(0, fields.progressMin + delta);
   if (progressMin === fields.progressMin) return;
   writeScheduleFields(db, todoId, { ...fields, progressMin }, set.at);
-  appendWorkItemEvent({ workItemId: todoId, kind: "metadata_edited", actor, detail: { updatedFields: ["progressMin"] }, versionEffect: "state" });
+  appendWorkItemEvent({ workItemId: todoId, kind: "metadata_edited", actor, detail: { updatedFields: ["progressMin"], ...actorSession(set.sessionId) }, versionEffect: "state" });
   set.record("todo_schedule", todoId, { progressMin: fields.progressMin }, { progressMin });
 }

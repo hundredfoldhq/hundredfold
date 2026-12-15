@@ -6,8 +6,11 @@ import { memberIdOf } from "../work-items/member-identity.js";
 import { createWorkItem, getWorkItem } from "../work-items/store.js";
 import { writeTodoPerson } from "../work-items/todo-people.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
+import { actorSession } from "../work-items/origin.js";
 import { isPlaced } from "./apply.js";
+import { noteSeriesCause } from "./causes.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { actorOfChange, SERIES_ACTOR } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
 import { newId } from "./placement-store.js";
 import { ownerSettings } from "./runs/config.js";
@@ -79,8 +82,7 @@ export const MAX_STACK_LIMIT = 100;
 /** The longest a series' start may lie in the past, so a rule is never walked from the far past. */
 export const MAX_START_AGE_DAYS = 366;
 
-/** Who the calendar acts as when it makes and closes occurrences. */
-export const SERIES_ACTOR = "calendar";
+export { SERIES_ACTOR };
 export const SERIES_AUTHOR: ChangeAuthor = { actor: SERIES_ACTOR, source: "api" };
 
 const SELECT = `SELECT id, owner, board, template, rule, fixed_time AS fixedTime, kind, stack_limit AS stackLimit,
@@ -127,6 +129,7 @@ export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series): n
   ).run(series.id, series.owner, series.board, JSON.stringify(series.template), JSON.stringify(series.rule), series.fixedTime,
     series.kind, series.stackLimit, series.leadMin, series.startsOn, series.endsOn, series.owedFrom, Number(series.paused), series.endedAt,
     series.createdBy, series.createdAt, set.at);
+  noteSeriesCause(db, series.id, series.owner, actorOfChange(set.actor, { sessionId: set.sessionId, owner: series.owner }));
   return set.record("series", series.id, before ? image(before) : null, image({ ...series, updatedAt: set.at }));
 }
 
@@ -353,7 +356,9 @@ interface Closing { mark: ClosingMark; outcome: OccurrenceOutcome; actor: string
 function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurrence, how: Closing): boolean {
   const { mark, outcome, actor, reason } = how;
   try {
-    transition(occurrence.todoId, "cancelled", actor, { detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", [mark]: true } });
+    transition(occurrence.todoId, "cancelled", actor, {
+      detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", [mark]: true, ...actorSession(set.sessionId) },
+    });
   } catch (error) {
     if (!(error instanceof TransitionError)) throw error;
     if (error.code !== "not-found") {

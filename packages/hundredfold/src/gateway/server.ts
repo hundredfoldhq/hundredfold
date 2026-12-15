@@ -30,6 +30,7 @@ import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunnin
 import { initDb } from "../shared/db.js";
 import { SessionManager, type RouteOptions } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
+import { operatorHears } from "../shared/operator-notification-target.js";
 import { reviewHeldInterimRepliesOnTodoStatusChange, reviewHeldInterimReply } from "../sessions/held-replies.js";
 import { InteractiveClaudeEngine } from "../engines/claude-interactive.js";
 import { enforcePtyIdleCap, ptyIdleCapForHost, PtyLifecycleManager, type PtyLifecycleOpts } from "../engines/pty-lifecycle.js";
@@ -77,6 +78,9 @@ import { startCalendarRealtime } from "./calendar-realtime.js";
 import { hidesSessionSocket } from "./private-session-gate.js";
 import { calendarCronHandler } from "../calendar/runs/job.js";
 import { calendarRunsOf, followGoogle, turnCalendarJobOn } from "./calendar-runs.js";
+import { installCalendarHooks } from "../calendar/hooks/dispatcher.js";
+import { CalendarNotices } from "../calendar/notices.js";
+import { memberIdOf } from "../work-items/member-identity.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
@@ -84,7 +88,7 @@ import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestAccountId } from "../accounts/request-account.js";
-import { operatorMessages, socketReader } from "../calendar/privacy/feed.js";
+import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
 import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
@@ -1057,7 +1061,13 @@ export async function startGateway(
   const stopWorkItemReconciler = startWorkItemReconciler();
   const stopTodoSweeps = startTodoSweeps(apiContext);
   // Calendars stay placed with no session: on every change, and on a sweep for what only time changes.
-  const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig() }));
+  const calendarNotices = (apiContext.calendarNotices = new CalendarNotices({
+    config: () => apiContext.getConfig(), emit: (payload) => apiContext.emit("company:changed", payload), notify: notifyOperatorChannel,
+    hasChannel: () => operatorHears(apiContext.getConfig(), "calendar"),
+    reaches: (owner) => accounts.memberSockets.reaches(memberIdOf(owner) ?? "") || [...wsClients].some((client) => client.readyState === 1 && isReadBy(socketReaders.get(client), owner)),
+  }));
+  accounts.memberSockets.onJoined(() => calendarNotices.plan());
+  const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig(), onSweep: () => calendarNotices.plan() }));
   calendarRepair.start();
   const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));
   calendarRuns.start();
@@ -1066,6 +1076,8 @@ export async function startGateway(
   if (currentConfig.calendar?.enabled === true) turnCalendarJobOn(false);
   const googleSync = calendarServices(apiContext).googleSync();
   followGoogle(calendarRuns, googleSync);
+  calendarNotices.start();
+  const stopCalendarHooks = installCalendarHooks(apiContext, googleSync);
   const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync, calendarRuns);
   googleSync.start();
 
@@ -1134,6 +1146,7 @@ export async function startGateway(
   wss.on("connection", (ws, req) => {
     socketReaders.set(ws, readerOfUpgrade(req));
     wsClients.add(ws);
+    calendarNotices.plan();
     trackHeartbeat(ws);
     logger.info(`WebSocket client connected (${wsClients.size} total)`);
 
@@ -1394,7 +1407,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

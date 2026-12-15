@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { wireHeader } from "../../shared/wire-names.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { recordMarks } from "./marks.js";
 
 /**
  * The private-board notice (FR-077): what a session is told whenever the gateway hands it private-board content, in its
@@ -24,4 +25,16 @@ export function privateNotice(db: DatabaseType, content: CarriedContent): string
 export function privateNoticePrefix(db: DatabaseType, content: CarriedContent): string {
   const notice = privateNotice(db, content);
   return notice ? `${notice}\n\n` : "";
+}
+
+/**
+ * What starts a session whose instructions name these Todos: the notice first (FR-077), and the boards' marks on the
+ * session as its row is written (FR-078), so what it then writes and who may read it are held to them from its first turn.
+ */
+export function carrying(db: DatabaseType, todos: readonly string[], prompt: string): { prompt: string; onCreated(sessionId: string): void } {
+  const content = { todos: [...todos] };
+  return {
+    prompt: privateNoticePrefix(db, content) + prompt,
+    onCreated: (sessionId) => recordMarks(db, sessionId, privateBoardsCarried(db, content)),
+  };
 }
