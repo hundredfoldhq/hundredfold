@@ -11,6 +11,7 @@ const BoardPage = lazyRoute(() => import("@/routes/todos/board/board-page"), "me
 const SubBoardPage = lazyRoute(() => import("./member-sub-board"), "member-sub-board")
 const TaskPage = lazyRoute(() => import("@/routes/todos/task-page/task-page"), "member-todo")
 const CalendarPage = lazyRoute(() => import("@/routes/calendar/calendar-page"), "member-calendar")
+const CalendarSettingsPage = lazyRoute(() => import("@/routes/calendar/member-calendar-settings"), "member-calendar-settings")
 
 function MemberBoardRoute() {
   const { board } = useParams()
@@ -24,13 +25,14 @@ function MemberBoardRoute() {
 }
 
 /** The calendar, only where it is on: otherwise its address goes home, as any address a member has no page at does. */
-function MemberCalendarRoute() {
+function MemberCalendarRoute({ settings = false }: { settings?: boolean }) {
   const { data: features, isPending } = useFeatures()
   if (isPending) return <RouteLoading />
-  return features?.calendarEnabled === true ? <CalendarPage /> : <Navigate to="/" replace />
+  if (features?.calendarEnabled !== true) return <Navigate to="/" replace />
+  return settings ? <CalendarSettingsPage /> : <CalendarPage />
 }
 
-/** A member has five places: their boards, a board, a Todo, a Todo's sub-board, and the calendar. Everything else,
+/** A member has six places: their boards, a board, a Todo, a Todo's sub-board, the calendar and its settings. Everything else,
  *  the operator's routes included, sends them back to their boards. */
 export function MemberRoutes() {
   return (
@@ -40,6 +42,7 @@ export function MemberRoutes() {
       <Route path="/todos/:todoId/board" element={<SubBoardPage />} />
       <Route path="/todos/:todoId" element={<TaskPage />} />
       <Route path="/calendar" element={<MemberCalendarRoute />} />
+      <Route path="/calendar/settings" element={<MemberCalendarRoute settings />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

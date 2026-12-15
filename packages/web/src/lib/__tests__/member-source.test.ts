@@ -314,8 +314,24 @@ describe("the calendar for a member", () => {
     ])
   })
 
-  it("leaves the Google connection to the operator", async () => {
-    expect((await source("/api/calendar/google/start", { method: "POST", body: "{}" })).status).toBe(403)
+  it("forwards a member's own Google connection routes, each by name, and nothing else under Google", async () => {
+    await source("/api/calendar/google/status")
+    await source("/api/calendar/google/start", { method: "POST", body: "{}" })
+    await source("/api/calendar/google/finish", { method: "POST", body: "{}" })
+    await source("/api/calendar/google", { method: "PATCH", body: "{}" })
+    await source("/api/calendar/google/sync", { method: "POST", body: "{}" })
+    await source("/api/calendar/google/disconnect", { method: "POST", body: "{}" })
+    expect(calls().map((call) => `${call.method} ${call.path}`)).toEqual([
+      "GET /api/calendar/google/status", "POST /api/calendar/google/start", "POST /api/calendar/google/finish",
+      "PATCH /api/calendar/google", "POST /api/calendar/google/sync", "POST /api/calendar/google/disconnect",
+    ])
+    request.mockClear()
+    for (const [path, init] of [
+      ["/api/calendar/google/callback", {}], ["/api/calendar/google/other", { method: "POST", body: "{}" }],
+      ["/api/calendar/google", { method: "DELETE" }], ["/api/calendar/google/status", { method: "PUT", body: "{}" }],
+    ] as const) {
+      expect((await source(path, init)).status, path).toBe(403)
+    }
     expect(request).not.toHaveBeenCalled()
   })
 })

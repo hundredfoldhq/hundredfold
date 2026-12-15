@@ -415,6 +415,8 @@ import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
+import { readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
+import { forgetOwner } from "../calendar/google/disconnect.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
 import { GoogleSync } from "../calendar/google/sync.js";
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
@@ -682,6 +684,28 @@ export function calendarServices(context: ApiContext) {
     personalBoard: (owner) => ownerPersonalBoard({ getConfig: context.getConfig, emit: context.emit }, owner),
   }));
   return { home, repair, google, googleSync };
+}
+
+/**
+ * A deleted account's calendar is turned off, its run stopped and its Google data forgotten. The account is already
+ * gone: a failure here is logged, not answered, and one step failing does not keep the next from being done.
+ */
+function forgetCalendarOf(context: ApiContext, owner: string): void {
+  const quietly = async (what: string, act: () => void | Promise<void>) => {
+    try {
+      await act();
+    } catch (error) {
+      logger.warn(`[calendar] could not ${what} of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const db = initDb();
+  void quietly("turn off the calendar", () => {
+    if (readCalendarOwner(db, owner)) updateOwnerSettings(db, owner, { enabled: false }, context.getConfig());
+  });
+  void quietly("stop the scheduler run", () =>
+    calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")).forget(owner));
+  void quietly("forget the Google connection", () =>
+    forgetOwner({ db, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, auth: calendarServices(context).google(), owner }));
 }
 
 function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext): CalendarApiDeps {
@@ -1635,6 +1659,7 @@ export async function handleApiRequest(
       isOperator: (r) => scopedOperatorAuthenticated(r as HttpRequest, context),
       rejectIdentityGrant: (r, response, action) => rejectScopedIdentityGrant(r as HttpRequest, response, action, context),
       getConfig: context.getConfig,
+      forgetCalendar: (owner) => forgetCalendarOf(context, owner),
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.
