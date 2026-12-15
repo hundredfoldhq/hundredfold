@@ -1,28 +1,32 @@
 import { describe, expect, it } from "vitest"
-import { AVATAR_COLUMN, AVATAR_SIZE, geometryFor, indentOf, lineOf, MIN_BUBBLE, REPLY_STEP, REPLY_STEP_PHONE, replyLines, stepStopped } from "../task-page/thread-geometry"
+import { AVATAR_COLUMN, AVATAR_SIZE, geometryFor, indentOf, lineOf, narrowestBubble, REPLY_STEP, REPLY_STEP_PHONE, replyLines, stepStopped } from "../task-page/thread-geometry"
 
-/* Where the step stops growing: a bubble is never narrower than about 200px, whatever the depth or the width. */
+/* Where the step stops growing: a bubble keeps over half the list, 215px to 360px, whatever the depth. */
 
 describe("the thread geometry", () => {
-  it.each([320, 375, 700, 760, 1280])("never leaves a bubble under 200px at %ipx wide, at any depth, desktop or phone", (width) => {
+  it.each([320, 375, 700, 760, 1280])("never leaves a bubble under its least width at %ipx wide, at any depth, desktop or phone", (width) => {
     for (const step of [REPLY_STEP, REPLY_STEP_PHONE]) {
       const geometry = geometryFor(width, step)
       for (let depth = 0; depth <= 60; depth += 1) {
         const bubble = width - AVATAR_COLUMN - indentOf(depth, geometry)
-        expect(bubble).toBeGreaterThanOrEqual(Math.min(MIN_BUBBLE, width - AVATAR_COLUMN))
+        expect(bubble).toBeGreaterThanOrEqual(Math.min(narrowestBubble(width), width - AVATAR_COLUMN))
       }
     }
   })
 
+  it("asks for more room in a wide list than in a narrow one", () => {
+    expect([272, 342, 400, 500, 656, 1280].map(narrowestBubble)).toEqual([215, 215, 220, 275, 360, 360])
+  })
+
   it("steps every level by exactly one step until it stops, then holds", () => {
-    const geometry = geometryFor(375, REPLY_STEP)
+    const geometry = geometryFor(330, REPLY_STEP)
     expect(geometry.maxDepth).toBe(3)
-    expect([0, 1, 2, 3, 4, 5, 20].map((depth) => indentOf(depth, geometry))).toEqual([0, 36, 72, 108, 108, 108, 108])
+    expect([0, 1, 2, 3, 4, 5, 20].map((depth) => indentOf(depth, geometry))).toEqual([0, 24, 48, 72, 72, 72, 72])
     expect([2, 3, 4, 20].map((depth) => stepStopped(depth, geometry))).toEqual([false, false, true, true])
   })
 
   it("is the deeper for the phone's smaller step at the same width", () => {
-    expect(geometryFor(375, REPLY_STEP_PHONE).maxDepth).toBe(5)
+    expect(geometryFor(330, REPLY_STEP_PHONE).maxDepth).toBe(4)
   })
 
   it("does not cap before the list is measured, or when it reads zero", () => {
@@ -31,6 +35,10 @@ describe("the thread geometry", () => {
       expect(indentOf(40, geometry)).toBe(40 * REPLY_STEP)
       expect(stepStopped(40, geometry)).toBe(false)
     }
+  })
+
+  it("still steps a reply in once on the narrowest phone, where the list is 264px wide", () => {
+    expect(geometryFor(264, REPLY_STEP_PHONE).maxDepth).toBe(1)
   })
 
   it("does not step at all in a list narrower than one bubble", () => {
@@ -49,7 +57,7 @@ describe("the reply lines", () => {
     for (const step of [REPLY_STEP, REPLY_STEP_PHONE]) {
       const geometry = geometryFor(900, step)
       expect(lineOf(0, geometry)).toBe(AVATAR_SIZE / 2)
-      expect(indentOf(1, geometry) - lineOf(0, geometry)).toBeGreaterThanOrEqual(12)
+      expect(indentOf(1, geometry) - lineOf(0, geometry)).toBeGreaterThanOrEqual(8)
     }
   })
 

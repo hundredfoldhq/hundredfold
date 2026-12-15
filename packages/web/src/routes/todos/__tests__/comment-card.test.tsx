@@ -273,13 +273,13 @@ describe("the order of replies", () => {
 })
 
 describe("the step", () => {
-  it("is 36px a level on desktop, from one bubble's edge to the next", () => {
+  it("is 24px a level on desktop, from one bubble's edge to the next", () => {
     stubViewport({ width: 900 })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["36px", "72px", "108px", "144px"])
+    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["24px", "48px", "72px", "96px"])
     // The fold's toggle starts where the first reply does.
-    expect(toggle().parentElement?.style.paddingLeft).toBe("36px")
+    expect(toggle().parentElement?.style.paddingLeft).toBe("24px")
     expect(screen.queryByTestId("activity-replied-to-d4")).toBeNull()
   })
 
@@ -294,19 +294,19 @@ describe("the step", () => {
     expect(hidden.querySelector("a, button, [tabindex]")).toBeNull()
   })
 
-  it("is 24px a level at 700px wide and below", () => {
+  it("is 18px a level at 700px wide and below", () => {
     stubViewport({ width: 900, phone: true })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["24px", "48px", "72px", "96px"])
+    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["18px", "36px", "54px", "72px"])
   })
 
-  it("stops growing when another step would leave a bubble under 200px, and from there says whom each reply answers", () => {
-    // 375 wide: 32px of avatar, then a bubble that must stay 200 wide, leaves 143px of step: three of 36.
-    stubViewport({ width: 375 })
+  it("stops growing when another step would leave a bubble under 215px, and from there says whom each reply answers", () => {
+    // 330 wide: 28px of avatar, then a bubble that must stay 215 wide, leaves 87px of step: three of 24.
+    stubViewport({ width: 330 })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["36px", "72px", "108px", "108px", "108px", "108px"])
+    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["24px", "48px", "72px", "72px", "72px", "72px"])
     for (const n of [1, 2, 3]) {
       expect(screen.getByTestId(`comment-row-d${n}`).hasAttribute("data-step-stopped")).toBe(false)
       expect(screen.queryByTestId(`activity-replied-to-d${n}`)).toBeNull()
@@ -321,17 +321,17 @@ describe("the step", () => {
   })
 
   it("stops sooner on a phone's smaller step only by fitting more levels, never by narrowing a bubble", () => {
-    stubViewport({ width: 350, phone: true })
+    stubViewport({ width: 330, phone: true })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    // floor(118 / 24) = 4 levels, 96px.
-    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["24px", "48px", "72px", "96px", "96px", "96px"])
+    // floor(87 / 18) = 4 levels, 72px.
+    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["18px", "36px", "54px", "72px", "72px", "72px"])
     expect(screen.queryByTestId("activity-replied-to-d4")).toBeNull()
     expect(screen.getByTestId("activity-replied-to-d5")).toBeTruthy()
   })
 
-  it("does not step in at all in a list too narrow to hold a 200px bubble, and names whom each reply answers", () => {
-    stubViewport({ width: 250 })
+  it("does not step in at all in a list too narrow to hold a 215px bubble, and names whom each reply answers", () => {
+    stubViewport({ width: 245 })
     renderCards(CHAIN)
     fireEvent.click(toggle())
     expect(["d1", "d2", "d6"].map(indentOf)).toEqual(["0px", "0px", "0px"])
@@ -342,9 +342,9 @@ describe("the step", () => {
     stubViewport({ width: 900 })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    expect(indentOf("d6")).toBe("216px")
-    observed?.(375)
-    return waitFor(() => expect(indentOf("d6")).toBe("108px"))
+    expect(indentOf("d6")).toBe("144px")
+    observed?.(330)
+    return waitFor(() => expect(indentOf("d6")).toBe("72px"))
   })
 
   it("goes on to a depth of twelve and more without a limit in the tree", () => {
@@ -354,7 +354,7 @@ describe("the step", () => {
     renderCards(deep)
     expect(toggle().textContent).toContain("14 replies")
     fireEvent.click(toggle())
-    expect(indentOf("d12")).toBe("432px")
+    expect(indentOf("d12")).toBe("288px")
     expect(screen.getByTestId("comment-row-d14").getAttribute("data-depth")).toBe("14")
   })
 })

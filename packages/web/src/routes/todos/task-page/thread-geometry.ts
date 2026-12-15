@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useState } from "react"
 
 /* How far a reply steps in, where it stops, and the line that ties it to the comment it answers. Each level moves in
- * one step, measured from one bubble's edge to the next: 36px, or 24px on a phone (the 700px breakpoint the rest of Todo
- * detail uses), so a reply's avatar clears the line that comes down from its parent's. A bubble is never narrower than
- * MIN_BUBBLE wide, so once another step would leave it narrower the step stops growing, and a reply from there says who it
- * answers (a reply above that point says it by where it sits). The depth itself is not limited. */
+ * one step, measured from one bubble's edge to the next: 24px, or 18px on a phone (the 700px breakpoint the rest of Todo
+ * detail uses): enough for a reply's avatar to clear the line that comes down from its parent's, and no more, so a long
+ * exchange keeps its width. Once another step would leave a bubble narrower than narrowestBubble, the step stops growing,
+ * and a reply from there says who it answers (a reply above that point says it by where it sits). The depth itself is not
+ * limited. */
 
-export const REPLY_STEP = 36
-export const REPLY_STEP_PHONE = 24
+export const REPLY_STEP = 24
+export const REPLY_STEP_PHONE = 18
 export const PHONE_QUERY = "(max-width: 700px)"
-/** The narrowest a bubble is allowed to get, in px. */
-export const MIN_BUBBLE = 200
+/** The least room a bubble is left in a list `width` px wide: over half of it, between 215px and 360px. */
+export function narrowestBubble(width: number): number {
+  return Math.max(215, Math.min(360, Math.round(width * 0.55)))
+}
 /** The avatar that hangs left of every bubble, the gap after it, and how far down it sits: level with the header's line. */
-export const AVATAR_SIZE = 24
+export const AVATAR_SIZE = 20
 export const AVATAR_GAP = 8
-export const AVATAR_TOP = 6
+export const AVATAR_TOP = 8
 /** What the avatar and its gap take from a bubble's width. */
 export const AVATAR_COLUMN = AVATAR_SIZE + AVATAR_GAP
 
@@ -25,10 +28,10 @@ export interface ThreadGeometry {
   maxDepth: number
 }
 
-/** What a list `width` px wide allows at `step` px per level: the deepest level whose bubble stays at least MIN_BUBBLE wide. */
+/** What a list `width` px wide allows at `step` px per level: the deepest level whose bubble keeps at least narrowestBubble of it. */
 export function geometryFor(width: number | null, step: number): ThreadGeometry {
   if (!width || width <= 0) return { step, maxDepth: Number.POSITIVE_INFINITY }
-  return { step, maxDepth: Math.max(0, Math.floor((width - AVATAR_COLUMN - MIN_BUBBLE) / step)) }
+  return { step, maxDepth: Math.max(0, Math.floor((width - AVATAR_COLUMN - narrowestBubble(width)) / step)) }
 }
 
 /** The indent of a bubble `depth` levels down, in px. */
