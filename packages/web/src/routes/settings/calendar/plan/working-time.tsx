@@ -27,7 +27,7 @@ export function TimeZoneRow({ timeZone, write }: { timeZone: string; write: Writ
   const [options] = useState(() => zoneNames(timeZone).map((zone) => ({ value: zone, label: zoneLabel(zone) })))
   const shown = options.some((option) => option.value === timeZone) ? options : [{ value: timeZone, label: zoneLabel(timeZone) }, ...options]
   return (
-    <FieldRow label="Time zone" hint="Work is planned in this zone, and a time you type is read in it">
+    <FieldRow label="Time zone" hint="Your days and working hours are in this zone">
       <SettingsSelect
         ariaLabel="Time zone"
         value={timeZone}

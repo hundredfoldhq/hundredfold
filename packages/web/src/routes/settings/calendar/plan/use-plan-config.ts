@@ -73,7 +73,7 @@ function useFormWrite(setState: (state: ConfigSaveState) => void) {
     onSuccess: () => setState({ phase: "saved" }),
     onError: (cause, set) => {
       if (cause instanceof StaleChangeError) setStale({ set, before: cause.before })
-      setState({ phase: "failed", message: cause instanceof StaleChangeError ? "Not saved: the config file changed" : `Not saved: ${messageOf(cause)}` })
+      setState({ phase: "failed", message: cause instanceof StaleChangeError ? "Not saved: the config file changed. The top of these settings says how" : `Not saved: ${messageOf(cause)}` })
     },
     onSettled: () => refreshCalendar(qc),
   })
@@ -106,7 +106,9 @@ function useDraftWrite(data: CalendarConfigWire | undefined, setState: (state: C
     },
     onError: (cause) => {
       if (cause instanceof ConfigProblemsError) setRefused(cause.issues)
-      setState({ phase: "failed", message: cause instanceof ConfigProblemsError ? "Not saved: the file has problems" : `Not saved: ${messageOf(cause)}` })
+      // Both of these are told beside the text, where a floating message would cover the buttons.
+      const toldThere = cause instanceof ConfigProblemsError || isStale(cause)
+      setState(toldThere ? { phase: "idle" } : { phase: "failed", message: `Not saved: ${messageOf(cause)}` })
     },
     onSettled: () => refreshCalendar(qc),
   })

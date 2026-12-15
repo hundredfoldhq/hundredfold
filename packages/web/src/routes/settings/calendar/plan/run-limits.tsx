@@ -22,7 +22,7 @@ function Usage({ label, cap, say, reached, next }: { label: string; cap: CapWire
         <span className="text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">{label}</span>
         <span className="text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">{say}</span>
       </div>
-      <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-[var(--fill-secondary)]">
+      <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-[var(--fill-primary)]">
         <div className={`h-full rounded-full ${full ? "bg-[var(--system-red)]" : "bg-[var(--accent)]"}`} style={{ width: `${percent}%` }} />
       </div>
       <p className={`text-[length:var(--text-caption1)] ${full ? "text-[var(--danger-soft-foreground)]" : "text-[var(--text-tertiary)]"}`}>{full ? reached : next}</p>

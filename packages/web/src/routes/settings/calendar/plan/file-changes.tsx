@@ -44,9 +44,12 @@ function ChangedLines({ before, after }: { before: string; after: string }) {
 /** The file moved under an edit: what changed in it, and the ways on. Nothing has been written. */
 export function FileChanged({ before, after, children, actions }: { before: string; after: string; children: ReactNode; actions: ReactNode }) {
   return (
-    <div role="alert" className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-warning-soft p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]">
-      <p>{children}</p>
-      <ChangedLines before={before} after={after} />
+    <div role="alert" className="flex flex-col gap-[var(--space-3)]">
+      <div className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-warning-soft p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]">
+        <p>{children}</p>
+        <ChangedLines before={before} after={after} />
+      </div>
+      {/* On the page's own ground: a button's soft tint loses its contrast over the notice's. */}
       <div className="flex flex-wrap gap-[var(--space-2)]">{actions}</div>
     </div>
   )
