@@ -20,10 +20,10 @@ QA diffs each route below, live, for status and response keys (department rule).
 | `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, nextRunAt` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
 | `GET /api/calendar/config` | `owner?` | `owner, text, version, problems` (the owner's config file, contracts/config-file.md; FR-051) |
-| `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, and `todoId, title` for a change about a Todo): what anyone but the owner changed, newest first (FR-072) |
+| `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo): what anyone but the owner changed, newest first (FR-072) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run, with the `title` of each Todo in `changes[]`, `rejected[]` and `atRisk[]` |
-| `GET /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}`: what undoing it would do now, with nothing written; refused as the `POST` is |
+| `GET /api/calendar/runs/:id/undo` | | `{restored[], notRestored[], hidden?}`: what undoing it would do now, with nothing written; refused as the `POST` is |
 
 A run's words (its `summary`, each `why`, and the `reason` on a block's image) are given only to a viewer who may read
 all its session was shown. For anyone else a run has `summary: null`, empty `why`s and `reasonWithheld: true`, and
@@ -143,7 +143,7 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | Method and path | Body | Notes |
 |---|---|---|
 | `POST /api/calendar/runs` | `owner?, reason?` | `202 {runId}` or `200 {skipped: reason}`; when a run is in progress, `202 {followUp: true}` |
-| `POST /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}`: each `op, todoId, title, blockId`, and for what was left as it is, `reason`. Changes to Todos the viewer may not read are in neither. `409 calendar_run_not_undoable`, `calendar_run_not_latest` or `calendar_run_in_progress` |
+| `POST /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}`: each `op, todoId, title, blockId`, and for what was left as it is, `reason`. Changes to Todos the viewer may not read are in neither, and `hidden: true` says there were some. `409 calendar_run_not_undoable`, `calendar_run_not_latest` or `calendar_run_in_progress` |
 | `POST /api/calendar/replan-from-now` | `owner?, reason?` | FR-036: releases unfinished past blocks, repairs, requests a run |
 | `POST /api/calendar/day-load/:date/defer` | `owner?, reason?` | FR-035: moves the lowest-priority movable work to later days. A Todo moves only if it keeps all its time, inside its schedule, ending by its deadline; else 409 `calendar_nothing_to_defer` when none can. `{date, moved[], added[]}` |
 | `POST /api/calendar/changes/seen` | `owner?` | `{owner, seenAt}`; a person only (FR-034) |

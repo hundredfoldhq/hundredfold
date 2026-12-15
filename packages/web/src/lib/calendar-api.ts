@@ -114,7 +114,7 @@ export type RunStatusWire = "skipped" | "refused" | "running" | "applied" | "fai
 export type RunTriggerWire = "hourly" | "time_off" | "busy" | "override" | "sync" | "edit" | "manual" | "hook"
 export type RunFailWire = "deadline" | "no_submit" | "session_error"
 export type RunSkipWire =
-  "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem"
+  "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" | "unpriced_model"
 
 /** The last scheduler run that was not skipped, as the calendar carries it: none of its words. */
 export interface LastRunWire {
@@ -151,7 +151,12 @@ export interface RunWire extends Omit<LastRunWire, "changeCount"> {
 }
 
 export interface UndoItemWire { op: RunOpWire; todoId: string; title: string | null; blockId: string | null }
-export interface UndoWire { restored: UndoItemWire[]; notRestored: Array<UndoItemWire & { reason: string }> }
+export interface UndoWire {
+  restored: UndoItemWire[]
+  notRestored: Array<UndoItemWire & { reason: string }>
+  /** Some of the run's changes are to Todos the reader may not read, so they are in neither list. */
+  hidden?: true
+}
 
 export type StartRunWire = { runId: string } | { skipped: RunSkipWire } | { followUp: true }
 
@@ -195,6 +200,8 @@ export interface RecentChangeWire {
   reason: string | null
   /** Whether it could be put back when this was read. */
   undoable: boolean
+  /** The run it was part of. */
+  runId?: string
   todoId?: string
   title?: string | null
 }

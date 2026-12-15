@@ -141,6 +141,7 @@ describe("Run now", () => {
     [{ skipped: "monthly_cost_cap" }, "spending limit"],
     [{ skipped: "config_problem" }, "config file has a problem"],
     [{ skipped: "concurrency" }, "Waiting"],
+    [{ skipped: "unpriced_model" }, "price of the model is not known"],
   ])("says why none started: %j", async (answer, words) => {
     const bar = await show({ lastRun: lastRun() })
     calls.startRun.mockResolvedValue(answer)
@@ -220,6 +221,18 @@ describe("undoing a run", () => {
     expect(calls.undoRun).toHaveBeenCalledWith("run_1")
     expect(within(result).getByRole("status").textContent).toBe("Run undone. 0 changes put back. 2 changes were left as they are.")
     expect(within(result).getByRole("region", { name: "Left as it is" }).textContent).toContain("Write the plan")
+  })
+
+  it("says when the run also changed what the reader may not see, and still undoes that", async () => {
+    calls.previewUndoRun.mockResolvedValue({ restored: [], notRestored: PREVIEW.notRestored, hidden: true })
+    calls.undoRun.mockResolvedValue({ restored: [], notRestored: PREVIEW.notRestored, hidden: true })
+    const bar = await show({ lastRun: lastRun({ changeCount: 1 }) })
+    fireEvent.click(within(bar).getByRole("button", { name: "Undo the last run" }))
+    const preview = await screen.findByTestId("undo-preview")
+    expect(preview.textContent).not.toContain("everything this run did")
+    expect(preview.textContent).toContain("also changed work on boards you are not on, which is not listed. It goes back too, unless it has changed since.")
+    fireEvent.click(within(preview).getByRole("button", { name: "Undo run" }))
+    expect((await screen.findByTestId("undo-result")).textContent).toContain("It went back too, unless it had changed since.")
   })
 
   it("is not offered when nothing can go back, or when the gateway refuses it", async () => {
@@ -339,7 +352,7 @@ describe("what others changed", () => {
     signedIn.principal = { kind: "member", user: { id: "usr_1", displayName: "Mia" }, boards: [] }
     changes = [
       recentChange({ id: "a", at: `${TODAY}T10:04:00.000Z`, actor: "agent", source: "placer", undoable: false }),
-      recentChange({ id: "b", at: `${TODAY}T10:03:00.000Z`, actor: "system", source: "run", undoable: false }),
+      recentChange({ id: "b", at: `${TODAY}T10:03:00.000Z`, actor: "system", source: "run", runId: "run_7", undoable: false }),
       recentChange({ id: "c", at: `${TODAY}T10:02:00.000Z`, actor: "agent", source: "sync", undoable: false }),
       recentChange({ id: "d", at: `${TODAY}T10:01:00.000Z`, actor: "agent", source: "tool" }),
       recentChange({ id: "e", at: `${TODAY}T10:00:00.000Z`, actor: "operator", source: "web" }),
@@ -348,6 +361,10 @@ describe("what others changed", () => {
     const all = await rows()
     expect(all.map((row) => row.querySelector("p")!.textContent)).toEqual(["10:04The planner", "10:03The scheduler", "10:02Google Calendar", "10:01Agent", "10:00Operator"])
     expect(all.map((row) => within(row).queryAllByRole("button", { name: "Undo" }).length)).toEqual([0, 0, 0, 1, 1])
+    // A run is undone whole, so its row leads them to it.
+    fireEvent.click(within(all[1]!).getByRole("button", { name: "Open the run" }))
+    await screen.findByTestId("run-detail")
+    expect(calls.getRun).toHaveBeenCalledWith("run_7")
   })
 
   it("takes Undo off the row that went back with another, as a block's done time does with its Todo's progress", async () => {
@@ -389,7 +406,7 @@ describe("what others changed", () => {
   })
 
   it("gives a run's changes as one row that opens the run, with a private reason told as that", async () => {
-    const ran = { actor: "run:run_7", source: "run", undoable: false } as const
+    const ran = { actor: "run:run_7", source: "run", runId: "run_7", undoable: false } as const
     changes = [recentChange({ id: "chg_1", ...ran, reason: null }), recentChange({ id: "chg_2", ...ran, todoId: "TSK-2", title: "Call the bank", before: null })]
     await open()
     const [row] = await rows()

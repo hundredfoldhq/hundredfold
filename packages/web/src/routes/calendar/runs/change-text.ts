@@ -148,9 +148,6 @@ const AUTOMATIC = { placer: "The planner", run: "The scheduler", sync: "Google C
 /** Who changed it, when that was no person or employee. */
 export const automaticWho = ({ source }: RecentChangeWire): string | null => (source in AUTOMATIC ? AUTOMATIC[source as keyof typeof AUTOMATIC] : null)
 
-/** The run a change was part of: it is undone with the rest of that run. */
-export const runOfChange = ({ actor }: RecentChangeWire): string | null => (actor.startsWith("run:") ? actor.slice("run:".length) : null)
-
 /** Nothing here puts these back: a file is edited by hand, and a repeating Todo makes its own occurrences. */
 function isOtherKind({ entity, before }: RecentChangeWire): boolean {
   if (entity === "todo_schedule") return !before || "seriesId" in before

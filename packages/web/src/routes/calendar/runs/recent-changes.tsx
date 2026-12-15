@@ -7,7 +7,7 @@ import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "@/routes/todos/ut
 import { useEmployeesByName, useOrg } from "@/routes/todos/use-todos"
 import { sentence, whenText } from "../labels"
 import { useCalendarWrite, useToday, writeError } from "../use-calendar"
-import { automaticWho, changeWords, recentRows, runOfChange, setText, whyNotUndoable } from "./change-text"
+import { automaticWho, changeWords, recentRows, setText, whyNotUndoable } from "./change-text"
 import { ChangeLines } from "./change-row"
 import { useChanges } from "./use-changes"
 
@@ -75,8 +75,9 @@ function Undo({ change }: { change: RecentChangeWire }) {
   )
 }
 
+/** A run's change is undone with the rest of that run, from the run. */
 function OpenRun({ change, onOpenRun }: { change: RecentChangeWire; onOpenRun: (id: string) => void }) {
-  const runId = runOfChange(change)
+  const { runId } = change
   if (!runId) return null
   return <Button variant="secondary" size="sm" onClick={() => onOpenRun(runId)} className="mt-1 max-[700px]:!h-11">Open the run</Button>
 }

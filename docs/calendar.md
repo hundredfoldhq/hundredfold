@@ -197,7 +197,7 @@ it names.
 
 The round arrow runs the scheduler now. If no run starts, the line says why: there is nothing new to plan, a limit is
 reached, the file has a problem or a run is already going. When other calendars are using every run allowed at once, yours
-starts as soon as one of them finishes.
+starts shortly after one of them finishes.
 
 The clock opens the calendar's history. **Scheduler runs** has each run with what set it off, what it cost, what it changed and why, what it decided
 against and what was not applied. Skipped checks are listed too. A run's reasons are hidden from anyone who cannot read
