@@ -24,7 +24,7 @@ for the second key…"); an unknown second key cancels it and does nothing else.
 | Close All Tabs | Mod+K Mod+W | not bound |
 | Close Other Tabs | not bound | not bound |
 | New Tab, Reopen Closed Tab | Mod+T, Mod+Shift+T | not bound: the browser keeps them |
-| Close Tab | Mod+W | none: Mod+W is listed, but a browser keeps it for its own tab and the page never sees it (palette only) |
+| Close Tab | Mod+W | not bound: the browser keeps Mod+W for its own tab (palette only) |
 | Next / Previous Tab | Ctrl+Tab, Ctrl+Shift+Tab, Mod+Shift+], Mod+Shift+[ | Mod+Shift+], Mod+Shift+[ |
 | Go to Tab 1–8, Last Tab | Mod+1 … Mod+8, Mod+9, Mod+Alt+1 … Mod+Alt+9 | Mod+Alt+1 … Mod+Alt+9 |
 | Reload Window | Mod+R | not offered |
@@ -88,4 +88,4 @@ F1, Mod+K, Mod+K Mod+S, Mod+B, Mod+Alt+S, Mod+\ and Mod+, were also run with the
 character a keyboard types with Shift held (`}` and `{`), since that is what the browser reports.
 
 On the web, Close Tab (Mod+W) and the tab keys a browser keeps (Mod+T, Mod+Shift+T, Ctrl+Tab, Mod+1–9) are
-therefore palette-only or unbound. On Windows the double delivery of a menu key and a page key has not been run.
+therefore palette-only or unbound, and the palette, the `?` card and Settings list no key for them. On Windows the double delivery of a menu key and a page key has not been run.

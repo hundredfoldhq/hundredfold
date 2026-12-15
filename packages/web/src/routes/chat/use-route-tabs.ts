@@ -112,14 +112,17 @@ function useAddressToTab({ location, navigate, workingSet, keptChat, setKeptChat
 
 /** The chat route, arrived at while a tab with an address of its own is in front (Back to a chat, a link to one):
  *  the address names the chat, so the chat comes in front. A tab with no address (a file over its chat) stays, as
- *  the chat's address is its address too. */
-function useChatAddressInFront({ location, workingSet }: RouteTabsArgs, ready: boolean) {
+ *  the chat's address is its address too. Not while the phone's list is in front of the pane: the page there
+ *  settles on a chat by itself (the newest, once the list loads) and names it in the address, and that is no
+ *  request to move the pane behind the list; the reader's own way to a chat shows it (and takes the list away). */
+function useChatAddressInFront({ location, workingSet, listShown }: RouteTabsArgs, ready: boolean) {
   const { show } = workingSet.split
-  const latest = useLatest(workingSet.split.layout)
+  const latest = useLatest({ layout: workingSet.split.layout, listShown })
   const addressChat = isChatPath(location.pathname) ? parseSelectedSession(location.search) : null
   useEffect(() => {
     if (!ready || !addressChat) return
-    const layout = latest.current
+    const { layout, listShown: listInFront } = latest.current
+    if (listInFront) return
     const front = focusedTab(layout)
     if (!front || front.tabId === addressChat || tabKindOf(front.tabId) === 'session' || !tabPath(front.tabId, front.state)) return
     if (groupOfSession(layout, addressChat)) show(addressChat)

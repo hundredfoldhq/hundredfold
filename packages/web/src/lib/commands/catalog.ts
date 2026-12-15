@@ -39,7 +39,8 @@ export const COMMAND_CATALOG: readonly CommandMeta[] = [
   { id: 'split-right', title: 'Split Right', category: 'Navigation', aliases: ['split pane'], keybindings: [one('\\', 'meta')] },
   { id: 'focus-pane-left', title: 'Focus Pane to the Left', category: 'Navigation', keybindings: [chord(key('k', 'meta'), key('ArrowLeft', 'meta'))] },
   { id: 'focus-pane-right', title: 'Focus Pane to the Right', category: 'Navigation', keybindings: [chord(key('k', 'meta'), key('ArrowRight', 'meta'))] },
-  { id: 'close-tab', title: 'Close Tab', category: 'Actions', keybindings: [one('w', 'meta')] },
+  // A browser keeps Mod+W for its own tab and the page never sees it, so only the desktop app has the key.
+  { id: 'close-tab', title: 'Close Tab', category: 'Actions', keybindings: [{ sequence: [key('w', 'meta')], host: 'desktop' }] },
   { id: 'close-all-tabs', title: 'Close All Tabs', category: 'Actions', keybindings: [chord(key('k', 'meta'), key('w', 'meta'), { host: 'desktop' })] },
   { id: 'close-other-tabs', title: 'Close Other Tabs', category: 'Actions' },
   { id: 'prev-tab', title: 'Previous Tab', category: 'Navigation', keybindings: [one('[', 'meta', 'shift')] },

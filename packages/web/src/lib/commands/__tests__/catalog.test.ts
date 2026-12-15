@@ -124,6 +124,12 @@ describe('COMMAND_CATALOG', () => {
     expect(byId('close-other-tabs').keybindings).toBeUndefined()
   })
 
+  it('keys Close Tab on the desktop only: a browser keeps Mod+W, so the web lists no key that cannot work', () => {
+    expect(catalogFor('web').map(meta => meta.id)).toContain('close-tab')
+    expect(keybindingsFor(byId('close-tab'), 'web')).toEqual([])
+    expect(keybindingsFor(byId('close-tab'), 'desktop').map(formatKeybindingForTest)).toEqual(['Ctrl+W'])
+  })
+
   it('gives the todo and cron verbs a title and no key, for part of the app that owns them to register', () => {
     for (const id of ['todo-assign', 'todo-move', 'todo-new', 'cron-run']) {
       expect(byId(id).keybindings, id).toBeUndefined()

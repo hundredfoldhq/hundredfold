@@ -17,6 +17,7 @@ import { loadRecent, saveRecent, type RecentItem } from "./global-search/recents
 import { recentRows, resultRows, rowTarget, type SearchRow } from "./global-search/rows"
 import { useCommandMode } from "./global-search/use-command"
 import { useGlobalSearch } from "./global-search/use-global-search"
+import { literalSearchKeyLabel } from "./global-search/literal-search-key"
 import { useSearchKeyboard } from "./global-search/use-search-keyboard"
 import { openSearchResult } from "./global-search/static-pages"
 import type { SearchMode } from "./search-overlay-context"
@@ -374,7 +375,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
               <>
                 <span><b className={FOOTER_KEY}>&#8593;&#8595;</b> navigate</span>
                 <span><b className={FOOTER_KEY}>&#9166;</b> open</span>
-                <span><b className={FOOTER_KEY}>&#8984;&#9166;</b> search literally</span>
+                <span><b className={FOOTER_KEY}>{literalSearchKeyLabel()}</b> search literally</span>
                 <span><b className={FOOTER_KEY}>&gt;</b> commands</span>
               </>
             )}

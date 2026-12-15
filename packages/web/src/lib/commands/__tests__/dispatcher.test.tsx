@@ -62,10 +62,10 @@ describe('key matching', () => {
 
   it('runs a modifier command, and not without its modifier', () => {
     const run = vi.fn()
-    mount({ 'close-tab': { run } })
-    press('w')
+    mount({ 'toggle-sidebar': { run } })
+    press('b')
     expect(run).not.toHaveBeenCalled()
-    press('w', { metaKey: true })
+    press('b', { metaKey: true })
     expect(run).toHaveBeenCalledOnce()
   })
 
@@ -218,18 +218,18 @@ describe('the primary modifier is Command on a Mac and Control elsewhere', () =>
 
   it('fires Ctrl commands on Windows through the dispatcher, with the platform pinned', () => {
     const run = vi.fn()
-    mount({ 'close-tab': { run } }, 'windows')
-    press('w', { ctrlKey: true })
+    mount({ 'toggle-sidebar': { run } }, 'windows')
+    press('b', { ctrlKey: true })
     expect(run).toHaveBeenCalledOnce()
-    press('w', { metaKey: true })
+    press('b', { metaKey: true })
     expect(run).toHaveBeenCalledOnce()
   })
 
   it('detects the platform from the host when none is pinned', () => {
     const run = vi.fn()
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
-    render(<Harness handlers={{ 'close-tab': { run } }} />)
-    press('w', { ctrlKey: true })
+    render(<Harness handlers={{ 'toggle-sidebar': { run } }} />)
+    press('b', { ctrlKey: true })
     expect(run).toHaveBeenCalledOnce()
   })
 })
