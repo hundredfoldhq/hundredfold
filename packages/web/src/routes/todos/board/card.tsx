@@ -16,7 +16,7 @@ import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
 
 /* The board card, Variant A: four rows, the same four on every card.
- * ID + the person and the agent, status glyph + title, labels + roll-up + sprint, priority + cost + auto-dispatch + due.
+ * ID + the person and the agent, status glyph + title, labels + roll-up + sprint, priority + auto-dispatch + due + cost (right edge).
  *
  * Every row is unconditional, so a card's height is settled by its title alone
  * and enrichment landing later cannot push the column around. The price, taken
@@ -331,7 +331,7 @@ export const BoardCard = memo(function BoardCard({
         </div>
       )}
 
-      {/* Row 4 — the priority, what it has cost, whether the walk starts it, and when it is due. The priority is always
+      {/* Row 4 — the priority, whether the walk starts it, and when it is due, with what it has cost pinned to the right edge. The priority is always
        *  there, so the row is too, and the cost renders at $0.00: a row that only some cards have is a row that changes
        *  heights. A member does not see what a Todo has cost, so for them it holds the priority and any dates. */}
       <div className="flex min-h-4 items-center gap-2 text-[calc(11px*var(--text-scale))]">
@@ -350,20 +350,28 @@ export const BoardCard = memo(function BoardCard({
             <span aria-hidden>{formatStarts(dispatchesAt)}</span>
           </span>
         )}
-        {showCost && <span className="tabular-nums text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)" }}>
-          ${spendUsd.toFixed(2)}
-        </span>}
-        {/* Beside the cost. A board member's Todos are all created with auto-dispatch off and the field is not sent to
+        {/* Beside the priority. A board member's Todos are all created with auto-dispatch off and the field is not sent to
          *  them, so for them the state is unknown and nothing is drawn. */}
         {!ghost && !member && <AutoDispatchStateMark item={item} />}
         {!dispatchesAt && startsLater && (
-          <span data-testid="card-starts" className="ml-auto text-[var(--text-tertiary)]" title="Not started before this date">
+          <span data-testid="card-starts" className="ml-auto min-w-0 truncate text-[var(--text-tertiary)]" title="Not started before this date">
             Starts {formatDue(item.startAt!)}
           </span>
         )}
         {item.dueAt && (
-          <span className={`${startsLater && !dispatchesAt ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
+          <span className={`min-w-0 truncate ${startsLater && !dispatchesAt ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
             {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatDue(item.dueAt)}
+          </span>
+        )}
+        {/* The cost is the row's last item, pinned to the right edge. It never shrinks or wraps: the dates beside it
+         *  give way first. With no date in the row it takes the auto margin itself. */}
+        {showCost && (
+          <span
+            data-testid="card-cost"
+            className={`flex-none whitespace-nowrap tabular-nums text-[var(--text-quaternary)] ${item.dueAt || (!dispatchesAt && startsLater) ? "" : "ml-auto"}`}
+            style={{ fontFamily: "var(--font-code)" }}
+          >
+            ${spendUsd.toFixed(2)}
           </span>
         )}
       </div>
