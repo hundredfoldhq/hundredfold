@@ -8,7 +8,8 @@ import { initDb } from "../shared/db.js";
 /**
  * What a board member's socket is told about a gateway event, or nothing.
  *
- * Only Todo-shaped change events pass: `company:changed` with `entity: "todo"`, which is what Todo writes,
+ * A change to the member's own calendar passes, as `{ entity, owner, kind }`. Otherwise only Todo-shaped change
+ * events do: `company:changed` with `entity: "todo"`, which is what Todo writes,
  * comment and attachment changes and status moves all announce. Every other event (sessions, deltas, the
  * org, config, sprints, departments) is dropped. A passing event is rebuilt as `{ entity, action, id }`
  * plus the Todo's version and, when the original carried a value, the member-safe Todo; the original's
@@ -35,6 +36,13 @@ export interface TodoChange {
   statusMove: { fromStatus: string; toStatus: string } | undefined;
   item: WorkItem | undefined;
   after: string | null;
+}
+
+/** A calendar change as a member's socket is told of it, rebuilt from the event; undefined for any other event. */
+export function readCalendarChange(event: string, payload: unknown): { entity: "calendar"; owner: string; kind: string } | undefined {
+  if (event !== "company:changed" || !payload || typeof payload !== "object") return undefined;
+  const { entity, owner, kind } = payload as Record<string, unknown>;
+  return entity === "calendar" && typeof owner === "string" && typeof kind === "string" ? { entity, owner, kind } : undefined;
 }
 
 /** The Todo change an event carries, or undefined for any event a member never hears. */

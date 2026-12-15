@@ -40,12 +40,16 @@ function departure(visibility: Visibility, event: string, payload: Record<string
 }
 
 /**
- * How a broadcast reaches each operator socket. Undefined when it carries nothing private, so every socket gets it
- * unchanged; otherwise a function from a socket's reader to the frame it may have, or null.
+ * How a broadcast reaches each operator socket. Undefined when it is for every socket unchanged, as anything carrying
+ * nothing private is; otherwise a function from a socket's reader to the frame it may have, or null.
  */
 export function privateFrameFilter(db: DatabaseType, event: string, data: unknown): ((reader: Reader) => Frame | null) | undefined {
-  if (privateBoards(db).size === 0) return undefined;
   const payload = record(data);
+  // A calendar is read by the person whose it is, private boards or none.
+  if (event === "company:changed" && payload.entity === "calendar") {
+    return (reader) => (reader.kind === "person" && reader.slots.includes(payload.owner as string) ? { event, payload: data } : null);
+  }
+  if (privateBoards(db).size === 0) return undefined;
   const boards = privateBoardsCarried(db, carriedBy(event, payload));
   if (boards.length === 0) return undefined;
   return (reader) => {

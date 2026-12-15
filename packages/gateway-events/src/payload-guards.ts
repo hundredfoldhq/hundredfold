@@ -101,6 +101,8 @@ function isCompanyChangedEvent(value: unknown): value is CompanyChangedEvent {
     case "sprint":
     case "department":
       return isString(value.action) && isString(value.id)
+    case "calendar":
+      return isString(value.owner) && isString(value.kind)
     default:
       return false
   }

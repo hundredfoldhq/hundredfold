@@ -85,6 +85,8 @@ describe("decodeGatewayEvent", () => {
   it("accepts a sprint change and rejects one without an id", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "sprint", action: "started", id: "spr_0123456789ab" } })).not.toBeNull()
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "sprint", action: "started" } })).toBeNull()
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator", kind: "block" } })).not.toBeNull()
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator" } })).toBeNull()
   })
 
   it("accepts a member's removed frame, which names only the Todo, and still requires a version on every other Todo change", () => {

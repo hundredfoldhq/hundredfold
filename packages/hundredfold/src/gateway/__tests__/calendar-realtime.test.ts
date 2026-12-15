@@ -1,0 +1,97 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { BoardHarness, Member } from "../../accounts/__tests__/board-harness.js";
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-calendar-realtime-"));
+
+/** contracts/calendar-api.md, "Realtime": one frame per committed change set, only to those who read that calendar. */
+
+class FakeSocket {
+  readyState = 1;
+  frames: any[] = [];
+  send(data: string) { this.frames.push(JSON.parse(data)); }
+  close() { this.readyState = 3; }
+}
+
+let h: BoardHarness;
+let mia: Member;
+let sam: Member;
+let changes: typeof import("../../calendar/changes.js");
+let realtime: typeof import("../calendar-realtime.js");
+let feed: typeof import("../../calendar/privacy/feed.js");
+let enabled = true;
+let stop: () => void;
+
+beforeAll(async () => {
+  h = await (await import("../../accounts/__tests__/board-harness.js")).startBoardHarness({ calendar: { enabled: true } });
+  changes = await import("../../calendar/changes.js");
+  realtime = await import("../calendar-realtime.js");
+  feed = await import("../../calendar/privacy/feed.js");
+  mia = await h.join("mia@example.test", "viewer", "ops", "Mia");
+  sam = await h.join("sam@example.test", "viewer", "ops", "Sam");
+  stop = realtime.startCalendarRealtime((event, payload) => {
+    h.broadcasts.push({ event, payload });
+    h.rt.memberSockets.publish(event, payload);
+  }, () => enabled);
+}, 60_000);
+afterAll(async () => {
+  stop();
+  await h.close();
+});
+
+beforeEach(() => {
+  enabled = true;
+  h.broadcasts.length = 0;
+});
+
+const author = { actor: "@operator", source: "api" as const };
+const write = (owner: string, ...entities: Array<"block" | "busy">) => changes.commitChangeSet(h.db, owner, author, (set) => {
+  entities.forEach((entity, index) => set.record(entity, `${entity}-${index}`, null, { title: "zebrafish" }));
+});
+
+describe("the calendar's company:changed", () => {
+  it("is sent once for a change set, however many rows it wrote, naming nothing on the calendar", () => {
+    write("@operator", "block", "block", "block");
+    write("@operator", "block", "busy");
+    expect(h.broadcasts).toEqual([
+      { event: "company:changed", payload: { entity: "calendar", owner: "@operator", kind: "block" } },
+      { event: "company:changed", payload: { entity: "calendar", owner: "@operator", kind: "mixed" } },
+    ]);
+  });
+
+  it("is not sent for a set that wrote nothing, or with the calendar off", () => {
+    write("@operator");
+    enabled = false;
+    write("@operator", "block");
+    expect(h.broadcasts).toEqual([]);
+  });
+
+  it("reaches the member sockets of the calendar's owner and no other", () => {
+    const [own, other] = [new FakeSocket(), new FakeSocket()];
+    h.rt.memberSockets.add(own, mia.sessionId);
+    h.rt.memberSockets.add(other, sam.sessionId);
+    write(`user:${mia.userId}`, "block");
+    write("@operator", "block");
+    expect(own.frames).toEqual([{ event: "company:changed", payload: { entity: "calendar", owner: `user:${mia.userId}`, kind: "block" }, ts: expect.any(Number) }]);
+    expect(other.frames).toEqual([]);
+    h.rt.memberSockets.remove(own);
+    h.rt.memberSockets.remove(other);
+  });
+
+  it("reaches an operator socket only for a calendar its person may read", () => {
+    const person = (...slots: string[]) => () => ({ kind: "person" as const, slots });
+    const sentTo = (owner: string) => {
+      const message = feed.operatorMessages(() => h.db, "company:changed", { entity: "calendar", owner, kind: "block" });
+      return {
+        operator: message(person("@operator")) !== null,
+        member: message(person(`user:${mia.userId}`)) !== null,
+        nobody: message(() => ({ kind: "nobody" })) !== null,
+        unread: message(undefined) !== null,
+      };
+    };
+    expect(sentTo("@operator")).toEqual({ operator: true, member: false, nobody: false, unread: false });
+    expect(sentTo(`user:${mia.userId}`)).toEqual({ operator: false, member: true, nobody: false, unread: false });
+  });
+});
