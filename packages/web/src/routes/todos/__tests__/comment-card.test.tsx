@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire, WorkItemCommentWire, WorkItemDetailWire } from "@/lib/api"
 import { comment, workItemNode } from "./fixtures/task-wire"
@@ -30,6 +31,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
 })
 
 import { CommentsSection } from "../task-page/activity"
+import { SessionDirectoryProvider } from "../task-page/session-ref"
+
+/** A chat with no employee that wrote a comment: wherever its name can be seen, it is a button that opens the chat. */
+const CHAT = "0b1c2d3e-0000-4000-8000-000000000001"
+const DIRECTORY = { [CHAT]: { id: CHAT, employee: null, status: "idle", title: "Layout check", archived: false, missing: false } }
 
 const file = (id: string, commentId: string, mime = "application/pdf") => ({
   id, workItemId: "TSK-12", commentId, filename: `${id}.pdf`, mime, bytes: 2048,
@@ -64,7 +70,9 @@ function renderCards(thread: WorkItemCommentWire[] = THREAD, focusCommentId: str
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} focusCommentId={focusCommentId} />
+      <MemoryRouter><SessionDirectoryProvider directory={DIRECTORY}>
+        <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} focusCommentId={focusCommentId} />
+      </SessionDirectoryProvider></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -272,6 +280,17 @@ describe("the step", () => {
     // The fold's toggle starts where the first reply does.
     expect(toggle().parentElement?.style.marginLeft).toBe("16px")
     expect(screen.queryByTestId("activity-replied-to-d4")).toBeNull()
+  })
+
+  it("tells a screen reader whom a reply answers where only its position shows it, with nothing to tab to", () => {
+    stubViewport({ width: 900 })
+    renderCards([CHAIN[0], reply("d1", "op", 9, { author: `session:${CHAT}` }), reply("d2", "d1", 10)])
+    fireEvent.click(toggle())
+    expect(screen.getByTestId("activity-replied-to-hidden-d1").textContent).toBe("replying to You")
+    expect(within(screen.getByTestId("comment-header-d1")).getByRole("button").textContent).toContain("Layout check")
+    const hidden = screen.getByTestId("activity-replied-to-hidden-d2")
+    expect(hidden.textContent).toBe("replying to Layout check")
+    expect(hidden.querySelector("a, button, [tabindex]")).toBeNull()
   })
 
   it("is 12px a level at 700px wide and below", () => {

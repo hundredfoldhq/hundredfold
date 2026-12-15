@@ -4,6 +4,7 @@ import type { Employee, WorkItemAttachmentWire, WorkItemCommentWire } from "@/li
 import { CommentAuthor, CommentAvatar } from "../attribution"
 import { CommentActions } from "./comment-actions"
 import { AttachmentChips } from "./comment-attachments"
+import { CommentAuthorName } from "./comment-author-name"
 import { CommentBody } from "./comment-body"
 import { useCommentDraft } from "./comment-draft"
 import { BUBBLE_TINT, CommentHeader, OPERATOR_TINT } from "./comment-header"
@@ -83,7 +84,7 @@ export function CommentEntry(props: CommentEntryProps) {
 }
 
 function RepliedTo({ commentId, repliedTo, byName, shown }: { commentId: string; repliedTo: WorkItemCommentWire; byName: Map<string, Employee>; shown: boolean }) {
-  if (!shown) return <span data-testid={`activity-replied-to-hidden-${commentId}`} className="sr-only">replying to <CommentAuthor comment={repliedTo} byName={byName} /></span>
+  if (!shown) return <span data-testid={`activity-replied-to-hidden-${commentId}`} className="sr-only">replying to <CommentAuthorName comment={repliedTo} byName={byName} /></span>
   return (
     <div data-testid={`activity-replied-to-${commentId}`} className="mb-1 flex items-center gap-1 text-[11.5px] text-[var(--text-secondary)]">
       <CornerDownRight size={11} aria-hidden />

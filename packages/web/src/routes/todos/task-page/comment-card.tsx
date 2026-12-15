@@ -1,11 +1,10 @@
 import type { ReactNode } from "react"
 import { ChevronDown } from "@/components/ui/icon"
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
-import { sessionIdFromActor } from "@/lib/session-tree-api"
 import { threadReplies, type CommentThreadNode, type ThreadReply } from "../comment-thread"
 import { formatRelativeTime } from "../util"
-import { CommentAuthor, CommentAvatar } from "../attribution"
-import { sessionRefLabel, useSessionDirectory } from "./session-ref"
+import { CommentAvatar } from "../attribution"
+import { CommentAuthorName } from "./comment-author-name"
 import { indentOf, stepStopped, type ThreadGeometry } from "./thread-geometry"
 
 /* A Todo's comment thread: the top-level comment as a bubble, then one toggle, then every reply
@@ -67,14 +66,6 @@ function placeOf(reply: ThreadReply, geometry: ThreadGeometry): EntryPlace {
   return { depth: reply.depth, indent: indentOf(reply.depth, geometry), repliedTo: reply.parent, stepStopped: stepStopped(reply.depth, geometry) }
 }
 
-/** The name in "last by": plain text, since a session link cannot sit inside the toggle. */
-function LastBy({ comment, byName }: { comment: WorkItemCommentWire; byName: Map<string, Employee> }) {
-  const directory = useSessionDirectory()
-  const sessionId = sessionIdFromActor(comment.author)
-  if (sessionId) return <>{sessionRefLabel(sessionId, directory, byName)}</>
-  return <CommentAuthor comment={comment} byName={byName} />
-}
-
 function RepliesToggle({ rootId, byName, replies, open, onToggle, indent }: {
   rootId: string
   byName: Map<string, Employee>
@@ -104,7 +95,7 @@ function RepliesToggle({ rootId, byName, replies, open, onToggle, indent }: {
           {faces.map((reply) => <CommentAvatar key={reply.author} comment={reply} />)}
         </span>
         <span data-testid={`comment-replies-summary-${rootId}`} className="min-w-0">
-          {count} · last by <LastBy comment={last} byName={byName} /> {formatRelativeTime(last.createdAt)}
+          {count} · last by <CommentAuthorName comment={last} byName={byName} /> {formatRelativeTime(last.createdAt)}
         </span>
         <ChevronDown size={13} aria-hidden className={`flex-none text-[var(--text-secondary)] transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
       </button>
