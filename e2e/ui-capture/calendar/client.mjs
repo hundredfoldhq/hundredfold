@@ -16,6 +16,9 @@ export function workday(nth) {
   return dayFrom(offset)
 }
 
+/** The first Saturday after today, which no schedule works on. */
+export const saturday = () => dayFrom(((5 - new Date().getUTCDay() + 7) % 7) + 1)
+
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export async function until(what, read, timeout = 30_000) {

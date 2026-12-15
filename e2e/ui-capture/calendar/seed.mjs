@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { clientFor, dayFrom, operatorHeaders, until, workday, WORLD_FILE } from './client.mjs'
+import { clientFor, dayFrom, operatorHeaders, saturday, until, workday, WORLD_FILE } from './client.mjs'
 
 const [mode, home, repo, last] = process.argv.slice(2)
 if (!last) throw new Error('usage: seed.mjs config <home> <repo> <claude-bin> | seed.mjs world <home> <repo> <base-url>')
@@ -47,6 +47,8 @@ function writeConfig() {
   const studio = path.join(home, 'org', 'studio')
   fs.mkdirSync(studio, { recursive: true })
   fs.writeFileSync(path.join(studio, 'department.yaml'), 'name: studio\ndisplayName: Studio\ndescription: Makes things.\n')
+  // Somebody left to choose when an employee is added to a board.
+  fs.writeFileSync(path.join(home, 'org', 'general', 'illustrator.yaml'), 'name: illustrator\ndisplayName: Illustrator\ndepartment: general\nrank: employee\nengine: claude\nmodel: sonnet\npersona: You draw things.\n')
 }
 
 /* ── Building blocks ────────────────────────────────────────────────────────── */
@@ -62,6 +64,7 @@ async function todo(call, title, { schedule, ...fields } = {}) {
 }
 
 const planned = (estimateMin, more = {}) => ({ autoSchedule: true, ...(estimateMin ? { estimateMin, estimateKind: 'confirmed' } : {}), ...more })
+const dayAfter = (day) => new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10)
 const span = (day, from, to) => ({ start: `${day}T${from}`, end: `${day}T${to}` })
 
 /** Connects an account and syncs until its connection reads as `wanted`. */
@@ -107,6 +110,9 @@ async function operatorTodos(call) {
 async function operatorTime(call) {
   await call('POST', '/api/calendar/busy', { title: 'Lunch', ...span(workday(1), '12:00', '13:00'), repeat: { freq: 'weekly', interval: 1, days: ['mon', 'tue', 'wed', 'thu', 'fri'] } })
   await call('POST', '/api/calendar/busy', { title: 'Dentist', ...span(workday(1), '10:30', '11:15'), bufferAfterMin: 15 })
+  // With no title, which both show as Busy: a stretch of a day, and a whole one.
+  await call('POST', '/api/calendar/busy', { title: null, ...span(workday(2), '17:00', '17:45') })
+  await call('POST', '/api/calendar/busy', { title: null, ...span(saturday(), '00:00', '00:00'), end: `${dayAfter(saturday())}T00:00`, allDay: true })
   await call('POST', '/api/calendar/time-off', { from: workday(4), to: workday(4), reason: 'Away' })
   await call('PUT', `/api/calendar/overrides/${workday(3)}`, { kind: 'stop_early', ranges: [['00:00', '15:00']] })
 }
@@ -259,7 +265,7 @@ async function hookRuns(call) {
 }
 
 /** An employee's hand on the calendar, and the calendar's own: series edited, skipped and deleted, and a busy block that can be undone. */
-async function changesByOthers(call) {
+async function changesByOthers(call, account) {
   const headers = await sessionHeaders(employeeSession())
   const employee = (method, url, body) => call(method, url, body, headers)
   const daily = async (title, kind) => {
@@ -279,6 +285,9 @@ async function changesByOthers(call) {
   inSandboxDb((db) => db.prepare('UPDATE calendar_occurrences SET due_at = ? WHERE todo_id = ?').run(new Date(Date.now() - 60_000).toISOString(), news.occurrences[0].todoId))
   await call('PATCH', `/api/calendar/series/${news.id}`, { template: { title: 'Read the industry news' } })
   await employee('POST', '/api/calendar/busy', { owner: '@operator', title: 'Interview preparation', ...span(workday(2), '15:00', '15:30'), reason: 'The candidate asked for an earlier start.' })
+  const event = (id) => `/api/calendar/events/${encodeURIComponent(account)}/${id}`
+  await employee('PATCH', event('standup2'), { owner: '@operator', ignored: true, reason: 'It is cancelled this week.' })
+  await employee('POST', `${event('venue')}/todo`, { owner: '@operator', board: 'studio', reason: 'It needs somebody to prepare for it.' })
 }
 
 /* ── Members ────────────────────────────────────────────────────────────────── */
@@ -355,6 +364,16 @@ async function privateBoards(call) {
   return { personal, hiring: slug, hiringTodo: hiring }
 }
 
+/** Who is on them: an employee on the operator's two and on one a member made, and a person on each of those who does not own it. */
+async function onPrivateBoards(call, boards, people) {
+  for (const board of [boards.personal, boards.hiring]) await call('PUT', `/api/boards/${board}/employees/assistant`)
+  await call('POST', `/api/boards/${boards.hiring}/invites`, { email: 'ned@example.com', role: 'collaborator' })
+  const { department } = await people.mia.as('POST', '/api/member/boards', { name: 'Photo shoots' })
+  const shoots = typeof department === 'string' ? department : department.slug
+  await people.mia.as('PUT', `/api/member/boards/${shoots}/employees/assistant`)
+  return { ...boards, shoots }
+}
+
 async function seedWorld() {
   const baseUrl = last
   const call = clientFor(baseUrl, operatorHeaders(home))
@@ -373,11 +392,13 @@ async function seedWorld() {
   const runs = { ...pastRuns(ids), applied: await appliedRun(call, ids) }
   const people = await members(call, baseUrl)
   const shared = await memberStates(call, baseUrl, people)
-  await changesByOthers(call)
+  // First, since being on a personal board is what lets an employee read its owner's Google events.
+  const all = await onPrivateBoards(call, boards, people)
+  await changesByOthers(call, account)
   await hookRuns(call)
   const cookies = Object.fromEntries(Object.entries(people).map(([key, { cookie, id }]) => [key, { cookie, id }]))
   breakConfig(`user-${people.priya.id}`)
-  const world = { ids, boards: { ...boards, studio: 'studio' }, series: made, blocks, runs, people: cookies, shared, account }
+  const world = { ids, boards: { ...all, studio: 'studio' }, series: made, blocks, runs, people: cookies, shared, account }
   fs.writeFileSync(path.join(home, WORLD_FILE), JSON.stringify(world, null, 2))
   console.log('calendar seeded')
 }

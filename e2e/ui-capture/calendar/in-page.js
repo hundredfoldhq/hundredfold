@@ -198,16 +198,16 @@ function checkPage(found) {
 const CONTROLS = 'button,a[href],input,select,textarea,[role=button],[role=switch],[role=tab],[role=menuitem]'
 
 /**
- * @param {{ root: string, touch: number | null, ellipsis: string[], allowTargets: string[], floats: string[] }} options `root` narrows the
+ * @param {{ root: string, touch: number | null, ellipsis: string[], allowTargets: string[], allowContrast: string[], floats: string[] }} options `root` narrows the
  *  check to one element; `ellipsis` are the selectors whose text the mock-ups cut short; `floats` those with a label that
  *  is drawn outside them.
  */
 // oxlint-disable-next-line no-unused-vars -- rules.mjs calls it, in the page
-function inspect({ root, touch, ellipsis, allowTargets, floats }) {
+function inspect({ root, touch, ellipsis, allowTargets, allowContrast, floats }) {
   const scope = document.querySelector(root)
   if (!scope) throw new Error(`nothing on the page matches ${root}`)
   const found = { contrast: [], clipped: [], ellipsis: [], overflow: [], covered: [], targets: [], unchecked: [] }
-  for (const el of textElements(scope)) checkContrast(el, found)
+  for (const el of textElements(scope)) if (!allowContrast.some((selector) => el.closest(selector))) checkContrast(el, found)
   for (const el of [...scope.querySelectorAll('*')].filter(isSeen)) {
     checkClipped(el, found, ellipsis)
     if (!floats.some((selector) => el.matches(selector))) checkOverflow(el, found)

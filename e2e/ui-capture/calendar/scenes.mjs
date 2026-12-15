@@ -1,7 +1,7 @@
 // Every screen and state of the calendar, and how to reach each one by hand. `who` is whose browser it is: the
 // operator's, or a member's from the seed. `open` leaves the page as it is to be photographed and checked; `root`
 // narrows the check to what is open over the page.
-import { dayFrom, workday } from './client.mjs'
+import { dayFrom, saturday, workday } from './client.mjs'
 
 const DIALOG = '[role=dialog], [role=alertdialog]'
 const MENU = '[role=menu]'
@@ -179,6 +179,8 @@ const EDITORS = [
   scene('add-menu', 'The + menu', { root: MENU, open: async (page) => { await calendar(page); await page.getByRole('button', { name: 'Add to the calendar' }).click(); await page.getByRole('menu').waitFor() } }),
   over('busy-new', 'New busy block', fromAddMenu('Busy block…')),
   over('busy-edit', 'Editing a busy block that repeats', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(1)); await press(page, card(page, 'Lunch')); await inDialog(page).waitFor() }),
+  over('busy-untitled', 'Editing busy time with no title', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(2)); await press(page, page.getByRole('button', { name: /^Busy, Busy block/ }).first()); await inDialog(page).getByLabel('Title (optional)').waitFor() }),
+  scene('phone-day-untitled', 'Phone: a whole day blocked out with no title', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, saturday()); await page.getByRole('button', { name: 'Busy', exact: true }).waitFor(); await settle(page) } }),
   over('time-off', 'Time off', fromAddMenu('Time off…')),
   scene('day-menu', 'A day\'s menu', { root: MENU, open: dayMenu(workday(2)) }),
   scene('day-menu-changed', 'The menu of a day with changed hours', { root: MENU, open: dayMenu(workday(3)) }),
@@ -248,6 +250,8 @@ const SCHEDULER = [
   over('changes-calendar', 'Recent changes: one the calendar skipped itself', changeRow('Read the industry news')),
   over('changes-repeated', 'Recent changes: the Todos repeating ones made, folded', changeRow(REPEATED)),
   over('changes-repeated-open', 'The same, opened', openRepeated),
+  over('changes-event', 'Recent changes: a Google event ignored', changeRow('Google event ignored')),
+  over('changes-event-todo', 'Recent changes: a Todo made from a Google event', changeRow('Made from a Google event')),
   over('changes-undo', 'Recent changes: one with Undo', changeRow('Interview preparation')),
   over('changes-member', 'Recent changes, a member', changes, { who: 'mia' }),
   over('runs-member', 'Calendar history, a member', history, { who: 'mia' }),
@@ -411,7 +415,21 @@ const privateSwitch = (page) => page.getByRole('switch', { name: 'Private board'
 const armedCard = async (page) => { const chip = page.getByTestId('card-dispatches').locator('visible=true').first(); await chip.waitFor(); await chip.evaluate((el) => el.scrollIntoView({ block: 'center' })); await settle(page); return chip }
 const personalBoard = { url: ({ world }) => `/todos/b/${world.boards.personal}` }
 const studioBoard = { url: ({ world }) => `/todos/b/${world.boards.studio}` }
+/** The employees on a board, opened from its header. */
+const employeesOn = async (page) => { await page.getByTestId('board-share').locator('visible=true').first().click(); await page.getByTestId('board-employee-assistant').waitFor(); await page.getByTestId('board-employees').evaluate((el) => el.scrollIntoView({ block: 'end' })); await page.mouse.move(2, 2) }
+/** The app's filled red button, whose words are fainter than AA wherever it is drawn. */
+const FILLED_RED = '[data-testid=board-employee-assistant] .button--danger'
+/** Only who owns a private board may change who is on it. */
+const closedList = async (page) => {
+  await page.getByText('Compare the candidate notes').locator('visible=true').first().waitFor()
+  if (await page.getByTestId('board-share').locator('visible=true').count()) throw new Error('a collaborator is offered who is on a private board')
+}
 const PRIVATE = [
+  board('board-employees', 'The employees on a private board', employeesOn),
+  board('board-employees-remove', 'Taking an employee off it', async (page) => { await employeesOn(page); await page.getByTestId('board-employee-assistant').getByRole('button', { name: /^Remove/ }).click(); await page.waitForTimeout(400) }, { allowContrast: [FILLED_RED] }),
+  board('board-employees-personal', 'The employees on the personal board', employeesOn, personalBoard),
+  board('board-employees-member', 'The employees on a board a member made', employeesOn, { who: 'mia', url: ({ world }) => `/todos/b/${world.boards.shoots}` }),
+  board('board-collaborator', 'A private board, to a collaborator', closedList, { who: 'ned', root: '[data-slot=large-title-header]' }),
   board('board-dispatch', 'A card that dispatches later', armedCard, { ...studioBoard, root: ':has(> [data-testid=card-dispatches])' }),
   board('board-dispatch-menu', 'Its menu', async (page) => { await (await armedCard(page)).click({ button: 'right' }); await page.getByTestId('board-card-dispatch').waitFor() }, { ...studioBoard, at: ['desktop'], root: MENU }),
   board('personal-menu', 'A card on the personal board: its menu', async (page) => { await page.getByText('Collect the parcel').locator('visible=true').first().click({ button: 'right' }); await page.getByRole('menu').waitFor(); await offersNobody(page, ['board-card-dispatch']) }, { ...personalBoard, at: ['desktop'], root: MENU }),

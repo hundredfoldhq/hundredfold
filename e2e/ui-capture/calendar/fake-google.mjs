@@ -30,6 +30,7 @@ function makeAccount(mode, who) {
   event(PRIMARY, 'outline', 'Draft the keynote outline', [at(1, '13:30'), at(1, '14:30')], OWN)
   event(PRIMARY, 'planning', 'Quarterly planning with every department lead in one room', [at(2, '10:00'), at(2, '12:00')], THEIRS)
   event(PRIMARY, 'free', 'Optional lunch talk', [at(2, '12:30'), at(2, '13:15')], { ...THEIRS, transparency: 'transparent' })
+  event(PRIMARY, 'venue', 'Walk round the venue', [at(2, '16:00'), at(2, '16:45')], OWN)
   event(PRIMARY, 'offsite', 'Team offsite', [whole(2), whole(4)], THEIRS)
   event('team@group.example.com', 'fair', 'Open day', [at(1, '15:00'), at(1, '16:00')], { organizer: { email: 'events@example.com' } })
   return account

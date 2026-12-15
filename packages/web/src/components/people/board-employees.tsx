@@ -84,7 +84,7 @@ function Granted({ names, department, mode, personal, busy, onChange }: {
         {names.map((employee) => (
           <li key={employee} data-testid={`board-employee-${employee}`} className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5">
             <EmployeeAvatar name={employee} size={28} />
-            <span className="min-w-0 flex-1 truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{nameOf(employee)}</span>
+            <span className="min-w-32 flex-1 truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{nameOf(employee)}</span>
             <RemoveControl name={nameOf(employee)} isSelf={false} busy={busy} onRemove={() => onChange(employee, false)} />
           </li>
         ))}
