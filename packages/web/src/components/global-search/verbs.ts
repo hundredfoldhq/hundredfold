@@ -2,9 +2,8 @@ import type { CommandId } from "@/lib/commands"
 
 /* The overlay's verbs. Each is a command in the registry that, once picked,
  * opens a form in the palette rather than doing its work outright. Typing never
- * commits one: a leading ">" only switches the list to commands, and ">new chat"
- * is a search over command names that happens to start with a verb's word. The
- * form opens when the command is picked, and at no other time. */
+ * commits one: "new chat" is a search that happens to start with a verb's word.
+ * The form opens when the command is picked, and at no other time. */
 
 export type VerbName = "assign" | "move" | "run" | "new"
 
@@ -30,15 +29,16 @@ export const VERBS: readonly Verb[] = [
   { name: "new", commandId: "todo-new", label: "Todo: New", argumentHint: "Title for the new Todo" },
 ]
 
+/** Marks a query as being over the commands alone. The palette shows it as a pill, never as text, and puts it there
+ *  itself when the command list is asked for; typing it, as in VS Code, does the same, and is never needed. */
 export const COMMAND_PREFIX = ">"
 
-/** Whether the field is in command mode: it opens with ">", and nothing else
- *  puts it there. */
+/** Whether the query is over the commands alone. */
 export function isCommandQuery(query: string): boolean {
   return query.startsWith(COMMAND_PREFIX)
 }
 
-/** What follows the ">": the text the command list is filtered by. */
+/** The query without its mark: what the field shows, and what the command list is filtered by. */
 export function commandFilter(query: string): string {
   return isCommandQuery(query) ? query.slice(COMMAND_PREFIX.length) : query
 }

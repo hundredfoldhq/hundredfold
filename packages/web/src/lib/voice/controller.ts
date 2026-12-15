@@ -27,6 +27,11 @@ export interface VoiceController {
   /** Resume after the device suspended voice mode; also a tap, for the same reason as `start`. */
   resumeFromTap(): Promise<void>
   dismissNotice(): void
+  /**
+   * A tap on Yes, No or "Cancel, decide later" while a spoken decision awaits its confirmation: the gateway handles it as
+   * the spoken word. Absent where the controller cannot send one (the mobile shell's); the spoken words still work there.
+   */
+  decisionReply?(decisionId: string, reply: "yes" | "no" | "cancel"): void
   /** Forget the backgrounded-work chip's tasks once it has been shown as finished. */
   clearBackground(): void
   /** The control went away (the chat closed): stop capturing. */

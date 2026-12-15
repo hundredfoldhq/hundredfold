@@ -19,6 +19,7 @@ import { buildConnectorTools } from "./connector-tools.js";
 import { buildHeartbeatTools } from "./heartbeat-tools.js";
 import { buildVoiceTools } from "./voice-tools.js";
 import { buildCalendarTools } from "./calendar-tools.js";
+import { buildDecisionTools } from "./decision-tools.js";
 import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "./identity.js"; import { departmentBelt } from "./department-profile.js";
 import { toolsFor } from "./toolsets.js";
 import { loadConfig } from "../shared/config.js";
@@ -130,6 +131,7 @@ export function buildTools(opts?: { notesEnabled?: boolean; calendarEnabled?: bo
     ...buildConnectorTools(),
     ...buildHeartbeatTools(),
     ...buildVoiceTools(),
+    ...buildDecisionTools(),
     ...(opts?.calendarEnabled === true ? buildCalendarTools() : []),
   ];
 }

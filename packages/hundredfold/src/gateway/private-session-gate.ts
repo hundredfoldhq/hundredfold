@@ -1,6 +1,7 @@
 import { Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
+import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
 import { getSession } from "../sessions/registry.js";
 import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import type { Session } from "../shared/types.js";
@@ -80,5 +81,5 @@ function streamedSession(requestUrl: string) {
 /** True when a socket would stream a session its reader may not read. */
 export function hidesSessionSocket(requestUrl: string, reader: () => Reader): boolean {
   const session = streamedSession(requestUrl);
-  return !!session && !canReadSession(new Visibility(initDb(), reader), session);
+  return !!session && !sessionOpenTo(session.id, reader);
 }

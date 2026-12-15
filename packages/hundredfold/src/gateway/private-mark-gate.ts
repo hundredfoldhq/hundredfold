@@ -67,6 +67,7 @@ export async function handleMarkedWrite(
   const what = await ruleFor(route.method, route.pathname)({
     db, marked, method: route.method, pathname: route.pathname, query: route.url.searchParams, id: pathId(route.pathname),
     scopeBoard: resolveScopedCaller(caller)?.department,
+    seen: deps.visibility,
     body: async () => {
       const body = await peekJsonObject(req, res);
       tooLarge ||= body === null;

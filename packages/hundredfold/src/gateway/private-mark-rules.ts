@@ -3,6 +3,7 @@ import { boardOfCalendarWords, personalBoardFor } from "../calendar/privacy/boar
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { writesReopenAt } from "../calendar/privacy/marks.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
 import { getSession } from "../sessions/registry.js";
 import { getScheduledMessage } from "../sessions/scheduled-messages.js";
@@ -32,6 +33,8 @@ export interface MarkedWrite {
   body(): Promise<Record<string, unknown>>;
   /** The department a scoped caller is held to, which is where the gate after this one files a Todo it creates. */
   scopeBoard: string | undefined;
+  /** What the caller may read: a rule leaves what it may not to the route, which answers as for something unknown. */
+  seen(): Visibility;
   /** The board a Todo delegated to `employee` without one would be created on. */
   mintBoard(employee: string | null): string | null | undefined;
   defaultBoard(): string | null | undefined;
@@ -150,6 +153,14 @@ const scheduledMessage: WriteRule = (write) => {
   const scheduled = idOn(write.pathname, "/api/scheduled-messages/:id", "/api/scheduled-messages/:id/send");
   const target = getScheduledMessage(scheduled?.id ?? "")?.targetSessionId;
   return write.method === "PATCH" ? messageLater(write, target) : messageTo(write.marked, target);
+};
+
+/** A question is written on the Todo it is asked on. One asked in the session's own chat stays with its readers. */
+const decisionAsk: WriteRule = async (write) => {
+  const todoId = text((await write.body()).workItemId);
+  const board = boardOf(todoId);
+  if (!todoId || board === undefined || !write.seen().canReadTodo(todoId)) return undefined;
+  return write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
 };
 
 const BLOCK_TODO_SQL = "SELECT todo_id FROM calendar_work_blocks WHERE id = ?";
@@ -282,6 +293,7 @@ export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {
   "todo-attach": pathTodo,
   "todo-create": todoCreate,
   "delegation": delegation,
+  "decision-ask": decisionAsk,
   "spawn": spawn,
   "session-message": message,
   "own-session": message,
@@ -346,4 +358,6 @@ export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
   "/api/sessions/:id/unarchive": refuse("unarchive sessions"),
   "/api/sessions/:id/reset": refuse("reset sessions"),
   "/api/labels*": refuse("change labels"),
+  "/api/decisions/:id/answer": refuse("answer a decision"),
+  "/api/decisions/:id": refuse("change a decision"),
 };

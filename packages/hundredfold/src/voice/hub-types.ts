@@ -3,7 +3,9 @@
  * the hub is exercised with fakes (provider, VAD, engine, clock) and the
  * gateway supplies the real ones in one place (`runtime.ts`).
  */
+import type { Reader } from "../calendar/privacy/readable.js";
 import type { Engine, JsonObject } from "../shared/types.js";
+import type { VoiceDecisionView } from "./decision-voice.js";
 import type { SttProvider, TtsProvider, VadStream } from "./provider.js";
 import type { ResolvedVoiceConfig } from "../shared/voice-config.js";
 
@@ -26,8 +28,14 @@ export const systemClock: VoiceClock = {
 
 /** Who opened an attachment. Another principal never takes one over. */
 export type VoicePrincipal =
-  | { kind: "operator" }
+  /** `reader`: who is behind the socket, under private boards; nobody when it is not said. */
+  | { kind: "operator"; reader?: () => Reader }
   | { kind: "member"; userId: string; userSessionId: string };
+
+/** Who a call's decisions are read and answered as, asked again each time: boards and accounts change during a call. */
+export function readerOfPrincipal(principal: VoicePrincipal): Reader {
+  return (principal.kind === "operator" ? principal.reader?.() : undefined) ?? { kind: "nobody" };
+}
 
 export function samePrincipal(a: VoicePrincipal, b: VoicePrincipal): boolean {
   if (a.kind !== b.kind) return false;
@@ -92,12 +100,29 @@ export interface VoiceLog {
   debugEnabled?(): boolean;
 }
 
+/** What answering one decision by voice came to, as the call needs it. */
+export type DecisionAnswerResult =
+  | { ok: true }
+  | { ok: false; code: string; resolved?: { state: "answered" | "withdrawn"; by?: string } };
+
+/** Answering the decisions the attached session asked, for the operator on the call. */
+export interface VoiceDecisionPort {
+  /** Record the operator's spoken answer (surface `voice`) exactly as a click is. Never throws. */
+  answer(decisionId: string, body: { option: number } | { text: string }, reader: Reader): DecisionAnswerResult;
+  /** The decision the session already has open, as the call reads it; null when there is none this reader may hear. Never throws. */
+  openFor(sessionId: string, reader: Reader): VoiceDecisionView | null;
+  /** Whether this reader may hear of the decision now: asked of one that arrives, or that a call holds, each time. */
+  readable(decisionId: string, reader: Reader): boolean;
+}
+
 export interface VoiceHubDeps {
   /** The live resolved config, or null while voice is off. */
   config(): ResolvedVoiceConfig | null;
   /** The speech providers for a config. Called once per config the hub sees. */
   providers(config: ResolvedVoiceConfig): VoiceProviderSet;
   getSession(sessionId: string): { id: string; engine: string } | undefined;
+  /** Whether the operator on a call may read its session, as it stands now: a session can come to carry private content during the call. Absent: they may. */
+  mayHear?(sessionId: string, reader: Reader): boolean;
   getEngine(name: string): Engine | undefined;
   /** Whether a turn is running in the session now. */
   turnRunning(sessionId: string, engine: Engine): boolean;
@@ -114,6 +139,8 @@ export interface VoiceHubDeps {
    * tab leaves nothing behind. Absent: nothing is discarded.
    */
   discardIfEmptySpokenStart?(sessionId: string): void;
+  /** Absent: a call does not read or take decisions. */
+  decisions?: VoiceDecisionPort;
   clock: VoiceClock;
   log: VoiceLog;
   newId(): string;

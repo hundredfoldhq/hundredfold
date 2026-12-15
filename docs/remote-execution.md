@@ -880,13 +880,16 @@ and keep the copies from step 4 for diagnosis.
 
 ## Known limits
 
-- **Cost and transcript accounting read empty for remote turns.** The gateway
-  reads Claude Code transcripts from its own home; a remote session writes them
-  on the remote host. `--resume` is unaffected — the remote CLI manages its own
-  transcript consistently across turns.
-- **A lost `Stop` hook cannot be recovered from the transcript** for the same
-  reason, so a genuinely stalled remote turn fails rather than recovering its
-  text.
+- **A remote turn's cost waits on the host.** Claude Code writes its transcripts,
+  its sub-agents' included, on the remote host. When a turn ends the gateway runs
+  a short Node script there over SSH that prints the usage of the turn's requests,
+  and prices it as it does a local turn's. That takes at most 10 seconds, retries
+  included. If the host cannot be reached, the read is cut short, or the two
+  clocks are more than ten minutes apart, the turn's cost is recorded as unknown
+  (`unpricedTurns` in the cost report), never as part of the real figure.
+- **A lost `Stop` hook cannot be recovered from the transcript**: that recovery
+  reads only the gateway's own disk, so a genuinely stalled remote turn fails
+  rather than recovering its text.
 - **No status-line readings**, since the recorder would write where the gateway
   cannot read. The account's own usage reading over SSH (above) stands in for
   them; a host asleep since boot has none.

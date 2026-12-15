@@ -73,6 +73,17 @@ const subscribe = (listener: () => void) => {
   return () => { listeners.delete(listener) }
 }
 
+/**
+ * How far in from the window's left edge the page keeps clear of the macOS buttons: where they end (64px) and a pane
+ * gutter (8px). It is `--window-controls-inset-left` in window-chrome.css, for the layout maths that cannot read a
+ * stylesheet; a test keeps the two equal. 0 off macOS and in native fullscreen, where there are no buttons.
+ */
+export const MACOS_CONTROLS_INSET_LEFT = 72
+
+export function windowControlsInsetLeft(): number {
+  return snapshot.kind === 'macos-overlay' && !snapshot.fullscreen ? MACOS_CONTROLS_INSET_LEFT : 0
+}
+
 export function useWindowChrome(): WindowChromeState {
   return useSyncExternalStore(subscribe, () => snapshot, () => IDLE)
 }

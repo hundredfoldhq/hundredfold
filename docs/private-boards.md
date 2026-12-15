@@ -77,6 +77,22 @@ A message waiting in a session is shown only to people who may read the session 
 nobody can schedule one to a member's scheduler run. A scheduled dispatch that would be refused by
 then starts nothing, and the Todo's activity says why.
 
+**A question an agent asks belongs to what it is asked on.** One on a private board's Todo, with its
+options and its answer, is read and answered by the board's members alone, in the app or on a voice
+call; to anyone else it does not exist. A marked session may ask only on a board it may write to. It may not
+ask in its own chat if the operator cannot open that chat, since nobody else answers there. An
+agent that has left the board by the time of the answer is not told it: the answer goes to the
+Todo's owner, if the board is open to them.
+
+**A terminal or a voice call closes when its session closes to you.** That happens when the session
+is given a private board's content while you have it open, or when you lose the board: you are taken
+off it, it is made private, or your account is disabled. You are told that you no longer have access.
+Nothing more is shown, read out or sent, and nothing you type or say reaches the session.
+
+**Stopping a session** you may not read says whether it was running and how many background tasks
+it had, and nothing of what they were. The Limits page does not name a stopped session you may not
+read: it says there are some, and trying the login again restarts them with the rest.
+
 **The remote MCP connector is the one exception, for writing.** It is a single session for each
 person, used by all their conversations, so a mark for life would stop it writing for good. It may
 not write as above for 60 minutes after it last read a private board's content, each new read

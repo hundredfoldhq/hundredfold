@@ -130,6 +130,7 @@ const PROBES: Readonly<Record<string, (id: string) => string[]>> = {
   "/api/sessions": (id) => ["", "?limit=0", "?pinned=1", "?q=alrus", "?q=ebrafish", "?group=__direct__", `?idPrefix=${id.slice(0, 8)}`].map((query) => `/api/sessions${query}`),
   "/api/search/sessions": (id) => ["text=Calendar", `text=${id}`, "source=calendar", "engine=claude"].map((query) => `/api/search/sessions?${query}`),
   "/api/search/messages": (id) => ["q=Zebrafish", "q=Walrus", `q=Zebrafish&sessionId=${id}`].map((query) => `/api/search/messages?${query}`),
+  "/api/engine-limits": () => ["/api/engine-limits"],
   "/api/auto-dispatch/sessions": () => ["/api/auto-dispatch/sessions"],
   "/api/auto-dispatch": () => ["/api/auto-dispatch/usage"],
   "/api/board-walk": () => ["/api/board-walk"],
@@ -311,7 +312,7 @@ describe("a member's run", () => {
     expect((await call("POST", `/api/sessions/${id}/stop`, {}, employee)).status).toBe(404);
     const stopped = await call("POST", `/api/sessions/${id}/stop`, {});
     expect([stopped.status, Object.keys(stopped.body).sort(), leaked(stopped.body)])
-      .toEqual([200, ["cancelledMessages", "noop", "sessionId", "status", "wasRunning"], []]);
+      .toEqual([200, ["cancelledMessages", "endingBackgroundTasks", "noop", "processLeftRunning", "runningBackgroundTasks", "sessionId", "status", "wasRunning"], []]);
     expect(h.registry.getSession(id)!.status).toBe("interrupted");
   });
 

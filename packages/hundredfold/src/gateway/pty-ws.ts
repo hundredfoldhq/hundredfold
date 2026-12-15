@@ -1,4 +1,6 @@
 import type { WebSocket } from "ws";
+import type { Reader } from "../calendar/privacy/readable.js";
+import { watchSession } from "../calendar/privacy/session-watch.js";
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtyViewEngine } from "../engines/pty-view-engine.js";
 import { getSession, terminalResumeId } from "../sessions/registry.js";
 import { orgRegistry } from "./org-registry.js";
@@ -6,6 +8,7 @@ import { sessionClaudeProfile, sessionRemoteTarget } from "../sessions/session-a
 import { remoteScopeFor, spawnCwd } from "../sessions/session-cwd.js";
 import { localScopedClaudeRefusal } from "../sessions/turn/scoped-turn.js";
 import { logger } from "../shared/logger.js";
+import { VOICE_CLOSE } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { RAW_KEY_INPUTS, validGeometry } from "./pty-ws-input.js";
 
@@ -13,6 +16,8 @@ import { RAW_KEY_INPUTS, validGeometry } from "./pty-ws-input.js";
  *  this, so a frame over it is a misbehaving client, not a long paste. */
 export const PTY_INPUT_MAX_CHARS = 64 * 1024;
 export const PTY_RESUME_DEADLINE_MS = 15_000;
+
+const ACCESS_LOST = "You no longer have access to this chat.";
 
 interface AttachPtyWebSocketOptions {
   resumeDeadlineMs?: number;
@@ -26,6 +31,8 @@ interface AttachPtyWebSocketOptions {
    *  its prompt into that local process. Exactly the failure the remote branch
    *  below exists to prevent, arriving through the roster instead. */
   getConfig?: () => HundredfoldConfig;
+  /** Who is behind the socket, under private boards, as it stands at each call; nobody when it is not said. */
+  reader?: () => Reader;
 }
 
 /** Attach a snapshot-first, per-session PTY WebSocket. */
@@ -42,8 +49,20 @@ export function attachPtyWebSocket(
   let lastGeometry: { cols: number; rows: number } | undefined;
   const resumeDeadlineMs = options.resumeDeadlineMs ?? PTY_RESUME_DEADLINE_MS;
 
-  const sendControl = (event: PtyControlEvent) => {
+  // The upgrade only checked the viewer as the socket opened. The session can be given private content since, or the
+  // viewer lose its board: then nothing more is sent or typed, and the client is told why and not to come back.
+  const viewer = watchSession(sessionId, options.reader ?? (() => ({ kind: "nobody" })), () => {
+    onDisconnect();
     if (ws.readyState !== ws.OPEN) return;
+    try {
+      ws.send(JSON.stringify({ type: "error", message: ACCESS_LOST, recoverable: false } satisfies PtyControlEvent));
+      ws.close(VOICE_CLOSE.accessLost, "access_lost");
+    } catch { /* disconnected mid-send */ }
+  });
+  ws.on("close", viewer.stop); // here, so that it stops even when attaching fails further down
+
+  const sendControl = (event: PtyControlEvent) => {
+    if (ws.readyState !== ws.OPEN || !viewer.open()) return;
     try { ws.send(JSON.stringify(event)); } catch { /* disconnected mid-send */ }
   };
 
@@ -97,12 +116,12 @@ export function attachPtyWebSocket(
   // exact sequence boundary. No live callback is released until start().
   const subscription = engine.subscribeWithSnapshot(
     sessionId,
-    (data) => { if (ws.readyState === ws.OPEN) ws.send(data); },
+    (data) => { if (ws.readyState === ws.OPEN && viewer.open()) ws.send(data); },
     handleControl,
   );
 
   void subscription.snapshot.then((initial) => {
-    if (disconnected || ws.readyState !== ws.OPEN) return;
+    if (disconnected || ws.readyState !== ws.OPEN || !viewer.open()) return;
     sendControl({ type: "reset" });
     if (initial.snapshot) sendControl({ type: "snapshot", snapshot: initial.snapshot });
     if (initial.ready) {
@@ -191,6 +210,7 @@ export function attachPtyWebSocket(
   };
 
   ws.on("message", (raw) => {
+    if (!viewer.open()) return;
     let message: any;
     try { message = JSON.parse(raw.toString()); } catch { return; }
     if (message?.type === "stdin" && typeof message.data === "string") {

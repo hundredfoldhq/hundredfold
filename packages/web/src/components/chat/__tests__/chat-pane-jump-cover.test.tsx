@@ -30,7 +30,7 @@ vi.mock('@/components/chat/file-view', () => ({ FileView: () => <div data-testid
 vi.mock('@/components/chat/doc-view', () => ({ DocView: () => <div data-testid="doc-view" /> }))
 
 function binding(shownDoc: PaneTabsBinding['shownDoc']): PaneTabsBinding {
-  return { renderStrip: () => null, hasStrips: true, keep: () => undefined, closable: () => true, shownDoc }
+  return { renderStrip: () => null, hasStrips: true, keep: () => undefined, shownDoc }
 }
 
 function pane(value: PaneTabsBinding, props: Partial<React.ComponentProps<typeof ChatPane>> = {}) {

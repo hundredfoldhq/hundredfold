@@ -53,7 +53,7 @@ describe('thinking is never the answer', () => {
       think('k2', 'More.', 3_000),
       prose('a2', 'Done.', 4_000, { assistantPhase: 'final' }),
     ]
-    const groups = partitionForFold(groupMessages(messages), messages, new Set(), null, new Set())
+    const groups = partitionForFold(groupMessages(messages), messages, new Set(), null)
     const fold = groups.find((group) => group.kind === 'fold')
     expect(fold?.kind).toBe('fold')
     if (fold?.kind !== 'fold') return

@@ -1,3 +1,4 @@
+import { decisionOfComment, decisionsTableExists } from '../decisions/store.js';
 import { initDb } from '../shared/db.js';
 import { listCommentAttachments, type WorkItemAttachmentHandle } from './comment-attachments.js';
 import { parseTodoId } from './id.js';
@@ -91,7 +92,7 @@ export function notifyTodoComment(comment: WorkItemComment): void {
   }
 }
 
-export type WorkItemCommentErrorCode = 'comment-not-found' | 'comment-forbidden' | 'comment-deleted';
+export type WorkItemCommentErrorCode = 'comment-not-found' | 'comment-forbidden' | 'comment-deleted' | 'decision-open' | 'decision-comment';
 
 export class WorkItemCommentError extends Error {
   readonly code: WorkItemCommentErrorCode;
@@ -173,6 +174,19 @@ export function firstOperatorCommentAfter(
     attachments: listCommentAttachments(id) };
 }
 
+/**
+ * A decision comment is the Todo's blocker while its decision is open, and its body is generated from the decision.
+ * So it cannot be edited at any state, and cannot be deleted until the decision is answered or withdrawn: deleting it
+ * would leave the Todo blocked on a blocker nobody can see and the decision without a card.
+ */
+function assertNotHeldByDecision(db: ReturnType<typeof initDb>, id: string, action: 'edit' | 'delete'): void {
+  if (!decisionsTableExists(db)) return;
+  const decision = decisionOfComment(db, id);
+  if (!decision) return;
+  if (action === 'edit') throw new WorkItemCommentError('decision-comment', 'This comment is generated from a decision and cannot be edited');
+  if (decision.state === 'open') throw new WorkItemCommentError('decision-open', 'Withdraw or answer the decision first');
+}
+
 function requireEditable(db: ReturnType<typeof initDb>, id: string, editor: CommentEditor, action: string): WorkItemComment {
   const comment = getCommentRow(db, id);
   if (!comment) throw new WorkItemCommentError('comment-not-found', `comment ${id} not found`);
@@ -194,6 +208,7 @@ export function editComment(id: string, body: string, editor: CommentEditor): Wo
     if (comment.deletedAt) {
       throw new WorkItemCommentError('comment-deleted', `comment ${id} was deleted and cannot be edited`);
     }
+    assertNotHeldByDecision(db, id, 'edit');
     const now = new Date().toISOString();
     db.prepare('UPDATE work_item_comments SET body = ?, edited_at = ? WHERE id = ?').run(body, now, id);
     appendWorkItemEvent({
@@ -219,6 +234,7 @@ export function tombstoneComment(id: string, editor: CommentEditor, origin?: Wri
   const txn = db.transaction((): WorkItemComment => {
     const comment = requireEditable(db, id, editor, 'delete');
     if (comment.deletedAt) return comment;
+    assertNotHeldByDecision(db, id, 'delete');
     const now = new Date().toISOString();
     db.prepare("UPDATE work_item_comments SET body = '', deleted_at = ? WHERE id = ?").run(now, id);
     appendWorkItemEvent({

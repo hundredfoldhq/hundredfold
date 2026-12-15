@@ -63,6 +63,8 @@ const CALENDAR = /^\/api\/calendar(?!\/google)(?:\/[^?]*)?(?:\?.*)?$/
 // (`/callback`) is served by nothing, so it is not one of them.
 const CALENDAR_GOOGLE = /^\/api\/calendar\/google(?:\/(?:status|start|finish|sync|disconnect))?(?:\?.*)?$/
 const SESSIONS = re(`/${ID}/sessions`)
+// A decision is answered on its own route, not under `/api/work-items`; the member route has the same body and answers.
+const DECISION_ANSWER = new RegExp(`^/api/decisions/${ID}/answer(?:\\?.*)?$`)
 // A member Todo attachment's own route, the address `memberAttachmentPath` hands to an `<img>`, a link or the in-app viewer.
 const MEMBER_ATTACHMENT = new RegExp(`^/api/member/todos/${ID}/attachments/${ID}(?:\\?.*)?$`)
 
@@ -281,6 +283,7 @@ const RULES: Rule[] = [
     verbs: ["GET", "POST"],
     handle: (m, path, init) => forward(mine(m[1], `/attachments${method(init) === "GET" ? withQuery(path) : ""}`), init),
   },
+  { pattern: DECISION_ANSWER, verbs: ["POST"], handle: (m, _p, init) => forward(`/api/member/decisions/${m[1]}/answer`, init) },
   { pattern: PERSON, verbs: ["PUT"], handle: (m, _p, init) => forward(mine(m[1], "/person"), init) },
   { pattern: SCHEDULE, verbs: ["GET", "PATCH"], handle: (m, _p, init) => forward(mine(m[1], "/schedule"), init) },
   { pattern: DEADLINE_FIXES, verbs: ["GET", "POST"], handle: (m, _p, init) => forward(mine(m[1], "/deadline-fixes"), init) },
