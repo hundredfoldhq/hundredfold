@@ -16,6 +16,7 @@ import { ResultList } from "./global-search/result-list"
 import { loadRecent, saveRecent, type RecentItem } from "./global-search/recents"
 import { recentRows, resultRows, rowTarget, type SearchRow } from "./global-search/rows"
 import { useCommandMode } from "./global-search/use-command"
+import { useFollowSelection } from "./global-search/use-follow-selection"
 import { useGlobalSearch } from "./global-search/use-global-search"
 import { useListSelection } from "./global-search/use-list-selection"
 import { literalSearchKeyLabel } from "./global-search/literal-search-key"
@@ -253,24 +254,13 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
     setQuery(`${base.slice(0, facet.span.start)}${base.slice(facet.span.end)}`.replace(/\s+/g, " ").trim())
   }, [search.data, query])
 
-  // The arrows can move past the edge of the list; the pointer only ever selects what is in view.
-  const list = useRef<HTMLDivElement>(null)
-  const movedByKey = useRef(false)
-  const moveSelection = (index: number) => {
-    movedByKey.current = true
-    setSelected(index)
-  }
-  useEffect(() => {
-    if (!movedByKey.current) return
-    movedByKey.current = false
-    list.current?.querySelector("[role='option'][aria-selected='true']")?.scrollIntoView?.({ block: "nearest" })
-  }, [selected])
+  const { list, selectByPointer } = useFollowSelection(query, selected, command?.id ?? row?.key, setSelected)
 
   const handleKeyDown = useSearchKeyboard({
     // An open form is one thing to act on, whatever the list behind it held.
     rowCount: verb ? 1 : commandList.length + resultList.length,
     selectedIndex: selected,
-    onMove: moveSelection,
+    onMove: setSelected,
     onActivate: () => {
       // An open form: ⏎ hands the field over to it.
       if (verb) activatePrimary(verb)
@@ -389,13 +379,13 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
               >
                 {verb && <VerbNote verb={verb} />}
                 {!verb && (commandsMode || commandList.length > 0) && (
-                  <CommandList rows={commandList} selectedIndex={selected} onSelect={setSelected} onPick={runCommandRow} />
+                  <CommandList rows={commandList} selectedIndex={selected} onSelect={selectByPointer} onPick={runCommandRow} />
                 )}
                 {showResults && (
                   <ResultList
                     rows={rows}
                     selectedIndex={selected - commandList.length}
-                    onSelect={index => setSelected(index + commandList.length)}
+                    onSelect={index => selectByPointer(index + commandList.length)}
                     onActivate={activate}
                     emptyLabel={typing ? "No results" : "Nothing opened from here yet"}
                     loading={loading}

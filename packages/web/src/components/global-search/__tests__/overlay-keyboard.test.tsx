@@ -57,6 +57,33 @@ describe("the overlay, driven from the keyboard alone", () => {
     expect(scrolled.mock.calls).toEqual([["search-row-note:n-1"]])
   })
 
+  it("goes back to the top of the list when the query changes, where the selection starts again", async () => {
+    renderOverlay()
+    await typeQuery()
+    const list = screen.getByRole("region", { name: "Results" })
+    fireEvent.keyDown(searchField(), { key: "ArrowUp" })
+    list.scrollTop = 195
+    fireEvent.change(searchField(), { target: { value: "matche" } })
+    expect(list.scrollTop).toBe(0)
+  })
+
+  it("shows the selection again when new results move it while the list is scrolled", async () => {
+    renderOverlay()
+    await typeQuery()
+    let land = (_: unknown) => {}
+    mocks.searchGlobal.mockImplementation(() => new Promise(resolve => { land = resolve }))
+    fireEvent.change(searchField(), { target: { value: "matches" } })
+    // The last query's results are still up; the arrows go to the last of them.
+    fireEvent.keyDown(searchField(), { key: "ArrowUp" })
+    const list = screen.getByRole("region", { name: "Results" })
+    list.scrollTop = 195
+    await waitFor(() => expect(mocks.searchGlobal).toHaveBeenCalledTimes(2))
+    land(searchResponse({ results: [RESULTS[1], RESULTS[0]] }))
+    await waitFor(() => expect(screen.queryByTestId("search-row-note:n-1")).toBeNull())
+    expect(screen.getByTestId("search-row-todo:AAA-2").getAttribute("aria-selected")).toBe("true")
+    expect(list.scrollTop).toBe(0)
+  })
+
   it("wraps at both ends so either end is one keypress away", async () => {
     renderOverlay()
     await typeQuery()
