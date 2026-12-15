@@ -819,6 +819,22 @@ export default function SettingsPage() {
                   Queue / Send now choice (remembered per browser) overrides this.
                 </WellHint>
 
+                <FieldRow label="Archive Sessions When Done">
+                  <ToggleSwitch
+                    checked={config.sessions?.archiveOnDone ?? true}
+                    ariaLabel="Archive sessions when a Todo is done"
+                    onChange={(v) =>
+                      updateConfig(["sessions", "archiveOnDone"], v)
+                    }
+                  />
+                </FieldRow>
+                <WellHint>
+                  When a Todo is moved to Done, archive the sessions that worked on it (they stay
+                  searchable and can be unarchived). Sessions still running are archived once their
+                  turn ends. When disabled, nothing is archived automatically; the
+                  "Archive Done Sessions" command (Todo category, command palette) still archives them on demand.
+                </WellHint>
+
               </Section>}
 
               {/* -- Section 6: Connectors -- */}

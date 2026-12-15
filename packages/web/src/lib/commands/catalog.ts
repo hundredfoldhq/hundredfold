@@ -65,6 +65,7 @@ export const COMMAND_CATALOG: readonly CommandMeta[] = [
   { id: 'todo-assign', title: 'Assign…', category: 'Todo' },
   { id: 'todo-move', title: 'Move…', category: 'Todo' },
   { id: 'todo-new', title: 'New…', category: 'Todo' },
+  { id: 'todo-archive-done', title: 'Archive Done Sessions…', category: 'Todo', aliases: ['archive all sessions', 'archive all', 'archive done todos'] },
   { id: 'cron-run', title: 'Run Now…', category: 'Cron' },
 ]
 

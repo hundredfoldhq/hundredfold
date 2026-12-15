@@ -1,8 +1,5 @@
 import type { ArchiveDoneSessionsResult } from "@/lib/archive-done-api"
 
-/** The title and aria label of the "Archive all" control in a Done group's header. */
-export const ARCHIVE_DONE_LABEL = "Archive the sessions of all done Todos"
-
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 /** What there is to do: archive now, plus what is busy and waits. Zero is the disabled state. */

@@ -265,6 +265,9 @@ export interface HundredfoldConfig {
   budgets?: { employees?: Record<string, number> };
   sessions?: {
     interruptOnNewMessage?: boolean;
+    /** Archive the sessions of a top-level Todo when it moves to `done`. Default true; `false` leaves them
+     *  to be archived by hand (the "archive all" command). */
+    archiveOnDone?: boolean;
     staleChat?: {
       enabled?: boolean;
       tokenThreshold?: number;

@@ -24,12 +24,19 @@ export function todoArchiveEnv(emit: GatewayEmit, queue: Pick<SessionQueue, "get
   return { emit, pendingInMemory, busyCheck: createBusyCheck({ pendingInMemory }) };
 }
 
-/** Register the listeners and the sweep. Returns the function that removes them. */
-export function startTodoDoneArchive(env: TodoArchiveEnv): () => void {
+/**
+ * Register the listeners and the sweep. Returns the function that removes them.
+ *
+ * `autoArchive` is asked on every move into `done` (the `sessions.archiveOnDone` setting, on unless it is
+ * `false`), so a change to the setting applies to the next move without a restart. When it answers false
+ * nothing is archived on `done`; the bulk "archive all" action is unaffected, and so is a session that was
+ * already waiting for its turn to end.
+ */
+export function startTodoDoneArchive(env: TodoArchiveEnv, autoArchive: () => boolean = () => true): () => void {
   const removeStatusListener = addTodoCommittedStatusListener((event) => {
     const { item, fromStatus, toStatus } = event;
     if (item.parentId !== null) return;
-    if (toStatus === "done") archiveDoneTodoTree(item.id, env);
+    if (toStatus === "done") { if (autoArchive()) archiveDoneTodoTree(item.id, env); }
     else if (fromStatus === "done") deletePendingArchivesOfRoot(item.id);
   });
   const removeSettledListener = addSessionSettledListener((session) => {

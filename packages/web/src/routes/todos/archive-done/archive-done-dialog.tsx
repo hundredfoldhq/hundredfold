@@ -7,7 +7,7 @@ import { raiseNotice } from "@/lib/notices"
 import { queryKeys } from "@/lib/query-keys"
 import { archiveDoneQuestion, archiveDoneToast, archiveDoneWork } from "./archive-done-copy"
 
-/* The confirm step of "Archive all". It asks the gateway for a dry run first, so the number it states is what
+/* The confirm step of the "Archive Done Sessions" command. It asks the gateway for a dry run first, so the number it states is what
  * the real call will do (a session that went busy meanwhile is counted again by the real call, which answers
  * what it did and is the number the toast carries). Loaded on first use: the board sits close to its size budget. */
 
