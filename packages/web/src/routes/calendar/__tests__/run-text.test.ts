@@ -5,8 +5,8 @@ import { lastRun, run } from "./fixtures"
 
 const NOW = { zone: "UTC", now: Date.parse("2026-03-06T12:00:00.000Z") }
 const NEXT = "2026-03-06T13:00:00.000Z"
-const state = (patch: Partial<LastRunWire> | null, rest: { nextRunAt?: string | null; configProblems?: string[] } = {}) =>
-  schedulerState({ lastRun: patch && lastRun(patch), nextRunAt: NEXT, configProblems: [], ...rest }, NOW)
+const state = (patch: Partial<LastRunWire> | null, rest: { nextRunAt?: string | null; configProblems?: string[]; runsHeld?: string } = {}) =>
+  schedulerState({ lastRun: patch && lastRun(patch), nextRunAt: NEXT, configProblems: [], runsHeld: null, ...rest }, NOW)
 
 describe("the scheduler's line", () => {
   it.each<[string, Partial<LastRunWire> | null, string, string]>([
@@ -31,6 +31,13 @@ describe("the scheduler's line", () => {
     expect(state({ status: "running" }, { configProblems: ["x"] }).label).toBe("Running")
   })
 
+  it("is on hold for a model with no known price without blaming the file, unless that is wrong too", () => {
+    const runsHeld = "The price of the model x is not known"
+    const held = state({ changeCount: 1 }, { runsHeld })
+    expect(held).toMatchObject({ label: "On hold", warn: true, held: true, line: "Its model has no known price · Last run 11:02 · 1 change" })
+    expect(state(null, { runsHeld, configProblems: ["x"] }).line).toBe("Its config file has a problem")
+  })
+
   it("names the day of a run that was not today, and says when none is due", () => {
     expect(state({ startedAt: "2026-03-04T11:02:00.000Z" }, { nextRunAt: null }).line).toBe("Last run Wed 4 Mar, 11:02 · No changes · no run scheduled")
   })
@@ -41,6 +48,7 @@ describe("the answer to Run now", () => {
     expect(startedText({ runId: "run_1" })).toBeNull()
     expect(startedText({ skipped: "daily_cap" })).toContain("used its runs for today")
     expect(startedText({ skipped: "config_problem" })).toContain("config file has a problem")
+    expect(startedText({ skipped: "unpriced_model" })).toContain("price of the model it runs on is not known")
     // The two cases in which the gateway does owe a run say so.
     expect(startedText({ skipped: "concurrency" })).toContain("starts when one of them finishes")
     expect(startedText({ followUp: true })).toContain("Another follows")

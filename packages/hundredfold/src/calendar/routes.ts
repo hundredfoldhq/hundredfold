@@ -96,7 +96,6 @@ function readCalendar(r: CalendarRequest): void {
 function settingsBody(owner: string, deps: CalendarApiDeps) {
   const db = initDb();
   const config = deps.getConfig();
-  const held = deps.runs().heldProblem(owner);
   const row = readCalendarOwner(db, owner);
   return {
     owner,
@@ -104,8 +103,9 @@ function settingsBody(owner: string, deps: CalendarApiDeps) {
     timeZone: ownerTimeZone(db, owner, config),
     defaultScheduleId: row?.defaultScheduleId ?? null,
     configPath: configPathOf(owner),
-    // Everything that holds this calendar's runs: the file's own problems, and the operator's to put right.
-    configProblems: [...checkConfig(config, owner).problems, ...(held ? [held] : [])],
+    configProblems: checkConfig(config, owner).problems,
+    // Why runs are held though the file is not at fault (call C37).
+    runsHeld: deps.runs().heldProblem(owner),
   };
 }
 

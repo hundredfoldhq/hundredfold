@@ -125,7 +125,7 @@ export type RunStatusWire = "skipped" | "refused" | "running" | "applied" | "fai
 export type RunTriggerWire = "hourly" | "time_off" | "busy" | "override" | "sync" | "edit" | "manual" | "hook"
 export type RunFailWire = "deadline" | "no_submit" | "session_error"
 export type RunSkipWire =
-  "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem"
+  "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" | "unpriced_model"
 
 /** The last scheduler run that was not skipped, as the calendar carries it: none of its words. */
 export interface LastRunWire {
@@ -214,6 +214,8 @@ export interface CalendarSettingsWire {
   defaultScheduleId: string | null
   /** What is wrong with the owner's config file; runs are held until it is put right. */
   configProblems: string[]
+  /** Why runs are held though the file is not at fault: their cost could not be counted. */
+  runsHeld: string | null
 }
 
 export type FixKind = "move_deadline" | "make_hard" | "shorten_estimate" | "free_block" | "raise_priority"

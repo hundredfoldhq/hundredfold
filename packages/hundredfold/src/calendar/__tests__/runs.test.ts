@@ -356,6 +356,18 @@ describe("what holds one", () => {
     expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "monthly_cost_cap" });
   });
 
+  it("counts a run once, though its record, its session and the ledger all have its cost", async () => {
+    settings.calendar.runs = { monthlyUsdPerUser: 0.75 };
+    await placedTodo("x");
+    const run = await fireRun(h);
+    h.registry.recordTurnAccounting(run.sessionId, { cost: 0.5, numTurns: 1 });
+    const { notifySessionSettled } = await import("../../sessions/settled-listeners.js");
+    notifySessionSettled({ ...h.registry.getSession(run.sessionId)!, status: "idle" });
+    expect((await readRuns())[0]).toMatchObject({ id: run.runId, costUsd: 0.5 });
+    await change();
+    expect(await h.runs.fire("@operator", "hourly")).toHaveProperty("runId");
+  });
+
   it("is a model whose price is not known, named to the owner and, once a day, to the operator", async () => {
     settings.model = "fable";
     await placedTodo("x");
@@ -365,8 +377,8 @@ describe("what holds one", () => {
     expect(h.told).toHaveLength(1);
     expect(h.told[0]).toContain("The price of the model fable is not known");
     const read = (url: string) => expectStatus(call("GET", url), 200);
-    expect((await read("/api/calendar/settings")).configProblems).toEqual([expect.stringContaining("fable")]);
     // The file is not at fault, so it has no problem and can still be changed.
+    expect(await read("/api/calendar/settings")).toMatchObject({ configProblems: [], runsHeld: expect.stringContaining("fable") });
     const file = await read("/api/calendar/config");
     expect(file).toMatchObject({ problems: [], runsHeld: expect.stringContaining("monthly limit can't be applied") });
     await expectStatus(call("PUT", "/api/calendar/config", { text: "---\nhorizonDays: 7\n---\n", expectedVersion: file.version }), 200);
@@ -378,7 +390,7 @@ describe("what holds one", () => {
     await placedTodo("x");
     const run = await fireRun(h);
     await submitAs(run.sessionId, report());
-    expect((await expectStatus(call("GET", "/api/calendar/settings"), 200)).configProblems).toEqual([]);
+    expect((await expectStatus(call("GET", "/api/calendar/settings"), 200)).runsHeld).toBeNull();
     await change();
     expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "daily_cap" });
   });

@@ -41,7 +41,7 @@ export const run = (patch: Partial<RunWire> = {}): RunWire => ({
   changes: [], rejected: [], atRisk: [], ...patch,
 })
 
-export const SETTINGS: CalendarSettingsWire = { owner: "@operator", enabled: true, timeZone: "UTC", defaultScheduleId: "work", configProblems: [] }
+export const SETTINGS: CalendarSettingsWire = { owner: "@operator", enabled: true, timeZone: "UTC", defaultScheduleId: "work", configProblems: [], runsHeld: null }
 
 /** The calendar's requests, answered for a suite that only needs the views to have something to read. */
 export const calendarApiStub = async (importOriginal: () => Promise<unknown>) => ({

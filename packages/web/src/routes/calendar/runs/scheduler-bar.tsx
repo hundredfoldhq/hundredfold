@@ -38,11 +38,17 @@ function Moved({ data, owner, sheet, onUndo }: BarProps & { onUndo?: () => void 
   )
 }
 
-function Problems({ problems }: { problems: readonly string[] }) {
+/** What is wrong in the config file, and apart from it what holds the runs though the file is not at fault. */
+function Problems({ problems, runsHeld }: { problems: readonly string[]; runsHeld: string | null }) {
   return (
-    <ul aria-label="Problems in the config file" className="w-full list-disc pl-5 text-[12px] text-[var(--text-primary)]">
-      {problems.map((problem) => <li key={problem} className="break-words">{problem}</li>)}
-    </ul>
+    <>
+      {problems.length > 0 && (
+        <ul aria-label="Problems in the config file" className="w-full list-disc pl-5 text-[12px] text-[var(--text-primary)]">
+          {problems.map((problem) => <li key={problem} className="break-words">{problem}</li>)}
+        </ul>
+      )}
+      {runsHeld && <p className="w-full break-words text-[12px] text-[var(--text-primary)]">{runsHeld}</p>}
+    </>
   )
 }
 
@@ -70,11 +76,11 @@ const undoableOf = (lastRun: CalendarWire["lastRun"]): string | null =>
 /** The scheduler: how it stands, when it last ran and next will, Run now, its history, and what it has moved. */
 export function SchedulerBar({ data, owner, sheet }: BarProps) {
   const at = useToday()
-  const configProblems = useCalendarSettings(owner).data?.configProblems ?? []
+  const { configProblems = [], runsHeld = null } = useCalendarSettings(owner).data ?? {}
   const [view, setView] = useState<RunsView | null>(null)
   const { lastRun, nextRunAt } = data
   const now = useRunNow(owner, lastRun)
-  const state = schedulerState({ lastRun, nextRunAt, configProblems }, at)
+  const state = schedulerState({ lastRun, nextRunAt, configProblems, runsHeld }, at)
   const runId = undoableOf(lastRun)
   return (
     <section
@@ -88,7 +94,7 @@ export function SchedulerBar({ data, owner, sheet }: BarProps) {
         <Button variant="ghost" size="icon-sm" aria-label="Scheduler runs" title="Scheduler runs" onClick={() => setView({ at: "list" })} className={TOUCH_ICON}><Clock aria-hidden /></Button>
       </div>
       <Moved data={data} owner={owner} sheet={sheet} onUndo={runId ? () => setView({ at: "undo", runId }) : undefined} />
-      {state.held && <Problems problems={configProblems} />}
+      {state.held && <Problems problems={configProblems} runsHeld={runsHeld} />}
       {now.message && <p role="alert" className="w-full text-[12px] text-[var(--text-primary)]">{now.message}</p>}
       {view && <RunsDialog owner={owner} sheet={sheet} start={view} onClose={() => setView(null)} />}
     </section>

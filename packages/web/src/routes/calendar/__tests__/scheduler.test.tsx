@@ -89,6 +89,15 @@ describe("the scheduler's line", () => {
     expect(within(bar).getByRole("list", { name: "Problems in the config file" }).textContent).toContain("engine x is not one the operator allows")
   })
 
+  it("is on hold for a model with no known price, says which, and does not blame the file", async () => {
+    settings = { ...SETTINGS, runsHeld: "The price of the model x is not known, and the monthly limit can't be applied to it." }
+    const bar = await show({ lastRun: lastRun() })
+    await waitFor(() => expect(bar.textContent).toContain("On holdIts model has no known price"))
+    expect(bar.textContent).toContain("The price of the model x is not known")
+    expect(bar.textContent).not.toContain("config file")
+    expect(within(bar).queryByRole("list")).toBeNull()
+  })
+
   it("is on the phone too", async () => {
     const bar = await show({ lastRun: lastRun({ changeCount: 1 }) }, true)
     expect(bar.textContent).toContain("Up to date")
@@ -137,6 +146,7 @@ describe("Run now", () => {
     [{ skipped: "daily_cap" }, "used its runs for today"],
     [{ skipped: "monthly_cost_cap" }, "spending limit"],
     [{ skipped: "config_problem" }, "config file has a problem"],
+    [{ skipped: "unpriced_model" }, "price of the model it runs on is not known"],
     [{ skipped: "concurrency" }, "Waiting"],
   ])("says why none started: %j", async (answer, words) => {
     const bar = await show({ lastRun: lastRun() })
@@ -279,11 +289,11 @@ describe("the scheduler's history", () => {
   })
 
   it("says why a run failed and why one was skipped", async () => {
-    calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable" })] })
+    calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable" }), run({ id: "c", status: "skipped", skipReason: "unpriced_model" })] })
     await open()
     const rows = within(await screen.findByTestId("runs-list")).getAllByRole("listitem")
     expect(rows.map((row) => row.textContent)).toEqual([
-      "11:02FailedIts session failed · The hourly check", "Skipped 11:02 · Its engine could not be used",
+      "11:02FailedIts session failed · The hourly check", "Skipped 11:02 · Its engine could not be used", "Skipped 11:02 · Its model had no known price",
     ])
   })
 })
