@@ -12,8 +12,10 @@ import {
  * answers with a calendar's Todos is asked by someone who may not read them, and nothing private comes back.
  */
 
-fs.writeFileSync(path.join(home, "org", "insider.yaml"),
-  "name: insider\ndisplayName: Insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
+for (const [name, department] of [["insider", "platform"], ["resident", "home"]]) {
+  fs.writeFileSync(path.join(home, "org", `${name}.yaml`),
+    `name: ${name}\ndisplayName: ${name}\ndepartment: ${department}\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n`);
+}
 
 type Harness = Awaited<ReturnType<typeof startCalendar>>;
 let db: Harness["db"];
@@ -123,6 +125,54 @@ describe("GET /api/calendar", () => {
     clearPrivacy(db);
     const reply = await asOperatorCalendar(outsider);
     expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: late, title: "zebrafish late", private: false }));
+  });
+});
+
+describe("GET /api/calendar, one viewer kind at a time (T039a)", () => {
+  let scope: typeof import("../../work-items/department-scope.js");
+  beforeAll(async () => {
+    scope = await import("../../work-items/department-scope.js");
+    scope.setEmployeeDepartmentResolver((name) => (name === "resident" ? "home" : undefined));
+  });
+  afterAll(() => scope.setEmployeeDepartmentResolver(null));
+
+  /** A session of `employee` that also acts for `person`, on every board or on one. */
+  async function actingFor(employee: string, person: string, scopeBoard: string | null = null) {
+    const headers = toolCaller(employee);
+    const { recordRequester } = await import("../privacy/requesters.js");
+    recordRequester(db, headers[identity.CALLER_SESSION_HEADER], { person, source: "started", scopeBoard });
+    return headers;
+  }
+
+  const viewers: Array<[string, () => Record<string, string> | Promise<Record<string, string>>, "whole" | "busy"]> = [
+    ["the operator, on a board the operator made private", () => ({}), "whole"],
+    ["a session of an employee of the board's department", () => toolCaller("resident"), "whole"],
+    ["a session of a granted employee", () => insider, "whole"],
+    ["a session of any other employee", () => outsider, "busy"],
+    ["a session acting for a person who is on the board", () => actingFor("route-worker", "@operator"), "whole"],
+    ["a session acting for them on that board only", () => actingFor("route-worker", "@operator", "home"), "whole"],
+    ["a session acting for them on another board only", () => actingFor("route-worker", "@operator", "platform"), "busy"],
+    ["a session acting for someone who is not on the board", () => actingFor("route-worker", "user:nobody"), "busy"],
+  ];
+
+  it.each(viewers)("%s reads private work %s", async (_who, headers, reads) => {
+    const { late, unplaced, secrets } = await mixedCalendar();
+    const reply = await asOperatorCalendar(await headers());
+    const ids = (list: "blocks" | "deadlines" | "unscheduled") => reply[list].map((row: { todoId?: string }) => row.todoId);
+    if (reads === "busy") return expect(leaks(reply, ...secrets)).toBe(false);
+    expect(ids("blocks")).toContain(late);
+    expect(ids("deadlines")).toContain(late);
+    expect(ids("unscheduled")).toContain(unplaced);
+  });
+
+  it("hides from the operator a board a member made private", async () => {
+    const { secrets } = await mixedCalendar();
+    const { createUser } = await import("../../accounts/users.js");
+    const member = createUser(db, { email: "member@example.test", displayName: "member", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    upsertGrant(db, { userId: member.id, department: "home", role: "owner", grantedBy: "@operator" });
+    makePrivate(db, "home", { changedBy: `user:${member.id}` });
+    expect(leaks(await asOperatorCalendar({}), ...secrets)).toBe(false);
   });
 });
 
