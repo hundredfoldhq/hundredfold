@@ -113,7 +113,8 @@ export function inspect({ root, touch, ellipsis, allowTargets }) {
   for (const el of controls) {
     const rect = visibleRect(el)
     if (!rect) continue
-    const box = el.getBoundingClientRect()
+    // A radio or a checkbox is pressed on its label, all of it.
+    const box = (el.matches('[type=radio],[type=checkbox]') && el.closest('label') || el).getBoundingClientRect()
     // Something else answers a press on its middle.
     const middle = document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2)
     // The tab bar lies over the end of what scrolls under it.

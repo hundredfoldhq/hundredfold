@@ -162,7 +162,7 @@ const EDITORS = [
   over('day-start-later', 'Start later', fromDayMenu('Start later…')),
   over('day-block', 'Block a time', fromDayMenu('Block a time…')),
   over('series-new', 'New repeating Todo', fromAddMenu('Repeating Todo…')),
-  over('series-invalid', 'New repeating Todo, saved with nothing in it', async (page) => { await fromAddMenu('Repeating Todo…')(page); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('alert').first().scrollIntoViewIfNeeded() }),
+  over('series-invalid', 'New repeating Todo, saved with nothing in it', async (page) => { await fromAddMenu('Repeating Todo…')(page); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('alert').first().scrollIntoViewIfNeeded(); await page.mouse.move(2, 2) }),
   over('series-edit', 'Editing a repeating Todo with its stack full', openSeries('Check the backups')),
   over('series-edit-foot', 'The same, its foot', async (page) => { await openSeries('Check the backups')(page); await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded() }),
   over('series-monthly', 'Editing a paused monthly one', openSeries('Send the newsletter')),

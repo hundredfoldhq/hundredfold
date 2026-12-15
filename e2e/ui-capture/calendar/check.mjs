@@ -75,6 +75,10 @@ async function checkScene(scene, theme, viewport) {
     await scene.open(page, { world, phone })
     await page.evaluate(() => document.fonts.ready)
     // Measured at rest: a sheet on its way in is still see-through.
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-slot=dialog-content], [role=dialog]')].every((box) => {
+      for (let el = box; el; el = el.parentElement) if (getComputedStyle(el).opacity !== '1') return false
+      return true
+    }), undefined, { timeout: 5000 }).catch(() => {})
     await page.waitForTimeout(250)
     await page.evaluate(() => Promise.race([
       Promise.all(document.getAnimations().filter((one) => one.effect?.getTiming().iterations !== Infinity).map((one) => one.finished.catch(() => {}))),
