@@ -50,10 +50,10 @@ export interface DepartmentDefinitionFields {
   definitionError: string | null;
 }
 
-/** A board's privacy, as every listing shows it (FR-075, FR-076). */
+/** A board's privacy, as every listing shows it (FR-075, FR-076). A board that is not private carries neither. */
 export interface BoardPrivacyFields {
-  private: boolean;
-  personal: boolean;
+  private?: true;
+  personal?: true;
 }
 
 export type DepartmentRow = DepartmentSummary & DepartmentDefinitionFields & BoardPrivacyFields;
@@ -137,7 +137,8 @@ export function listDepartmentRows(context: ApiContext, { includeArchived = true
 }
 
 function privacyFields(board: { personalOwner: string | null } | undefined): BoardPrivacyFields {
-  return { private: board !== undefined, personal: board?.personalOwner != null };
+  if (!board) return {};
+  return board.personalOwner == null ? { private: true } : { private: true, personal: true };
 }
 
 /** A department exists when it has a registry row, a directory under `org/`, a definition file, or an employee whose `department:` names it. */

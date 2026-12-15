@@ -34,7 +34,9 @@ describe("the personal board", () => {
     expect((await h.operator("GET", "/api/boards/personal")).body).toEqual(first.body);
     expect(privacy("personal-2")).toEqual({ private: 1, personal_owner: "@operator", changed_by: "@operator" });
     expect(await row("personal-2")).toMatchObject({ private: true, personal: true });
-    expect(await row("ops")).toMatchObject({ private: false, personal: false });
+    // A board that is not private carries neither field, so a listing with no private board is as it was.
+    const open = (await row("ops"))!;
+    expect(["private", "personal"].filter((key) => key in open)).toEqual([]);
     // The owner is told the board is theirs; an open board carries no such mark.
     expect((await row("personal-2"))?.owned).toBe(true);
     expect((await row("ops"))?.owned).toBeUndefined();
@@ -70,7 +72,7 @@ describe("a board a person makes", () => {
   it("is private, named as they wrote it, and theirs", async () => {
     const made = await h.operator("POST", "/api/boards", { name: "Side Project" });
     expect([made.status, made.body]).toEqual([201, { department: "side-project", name: "Side Project" }]);
-    expect(await row("side-project")).toMatchObject({ private: true, personal: false, displayName: "Side Project", selectable: true });
+    expect(await row("side-project")).toMatchObject({ private: true, displayName: "Side Project", selectable: true });
     expect((await h.operator("POST", "/api/boards", { name: "side project" })).body.department).toBe("side-project-2");
     expect((await h.operator("POST", "/api/boards", { name: "  " })).status).toBe(400);
   });
@@ -86,7 +88,7 @@ describe("a board a person makes", () => {
     expect([unconfirmed.status, unconfirmed.body.code]).toEqual([409, "board_public_confirm"]);
     expect((await h.as(member, "PATCH", `/api/member/boards/${slug}/privacy`, { private: false, confirm: true })).body).toEqual({ department: slug, private: false });
     expect(privacy(slug)).toMatchObject({ private: 0 });
-    expect(await row(slug)).toMatchObject({ private: false });
+    expect(await row(slug)).not.toHaveProperty("private");
   });
 
   it("of the operator's keeps who made it private when asked to be what it already is", async () => {
