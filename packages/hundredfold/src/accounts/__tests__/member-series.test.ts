@@ -84,6 +84,125 @@ describe("a member's list of what others changed", () => {
   });
 });
 
+describe("a member's way back from a skip (plan call C40)", () => {
+  const config = { calendar: { enabled: true, timeZone: "Europe/London" } };
+  const DAY = 24 * 60 * 60_000;
+  const sweepAt = async (when: number) => (await import("../../calendar/series.js")).sweepSeries(h.db, config, when);
+  const statusOf = (todoId: string) => store.getWorkItem(todoId)!.status;
+  const occurrencesOf = (seriesId: string) =>
+    h.db.prepare("SELECT o.period_start AS period, o.todo_id AS todoId, w.status FROM calendar_occurrences o JOIN work_items w ON w.id = o.todo_id WHERE o.series_id = ? ORDER BY 1").all(seriesId) as Array<{ period: string; todoId: string; status: string }>;
+
+  /** A new member with a repeating Todo of their own, and the first Todo it made. */
+  async function ownerOf(name: string, extra: Record<string, unknown> = {}) {
+    const member = await h.join(`${name}@example.test`, "collaborator", "ops", name);
+    await h.as(member, "PATCH", "/api/calendar/settings", { enabled: true });
+    const made = await h.as(member, "POST", "/api/calendar/series", series("ops", { kind: "must_do", ...extra }));
+    expect(made.status, made.text).toBe(201);
+    return { member, seriesId: made.body.series.id as string, todoId: made.body.series.occurrences[0].todoId as string };
+  }
+  const skip = (member: Member, todoId: string) => h.as(member, "POST", `/api/calendar/occurrences/${todoId}/skip`, {});
+  const reopen = (member: Member, todoId: string) => h.as(member, "POST", `/api/member/todos/${todoId}/status`, { status: "backlog" });
+  /** What the Todo page is told: whether to offer Reopen. */
+  const offered = async (member: Member, todoId: string) => (await h.as(member, "GET", `/api/member/todos/${todoId}`)).body.workItem?.memberCanReopen;
+  const refusedOn = async (member: Member, todoId: string, status: number) => {
+    expect(await offered(member, todoId)).toBeUndefined();
+    const reply = await reopen(member, todoId);
+    expect(reply.status, reply.text).toBe(status);
+    expect(statusOf(todoId)).toBe("cancelled");
+  };
+
+  const skips: Array<[string, (who: Awaited<ReturnType<typeof ownerOf>>) => Promise<unknown>]> = [
+    ["their own", ({ member, todoId }) => skip(member, todoId)],
+    ["an agent's", async ({ todoId }) =>
+      (await import("../../calendar/series.js")).skipByHand(h.db, { actor: "employee:alice", source: "tool", reason: "it rained" }, todoId)],
+    ["the calendar's", () => sweepAt(Date.now() + DAY)],
+  ];
+  it.each(skips)("opens again after %s skip, and the series leaves it open and makes no second one", async (name, skipped) => {
+    const who = await ownerOf(`skip-${name.replace(/\W/g, "")}`, name === "the calendar's" ? { kind: "skippable" } : {});
+    const { member, seriesId, todoId } = who;
+    expect(await offered(member, todoId)).toBeUndefined();
+    await skipped(who);
+    expect(statusOf(todoId)).toBe("cancelled");
+    expect(await offered(member, todoId)).toBe(true);
+    const reply = await reopen(member, todoId);
+    expect(reply.status, reply.text).toBe(200);
+    expect(await offered(member, todoId)).toBeUndefined();
+    for (const days of [0, 1, 2]) await sweepAt(Date.now() + days * DAY);
+    const all = occurrencesOf(seriesId);
+    expect(all.length).toBeGreaterThan(1);
+    expect(all.filter(({ period }) => period === all[0]!.period)).toEqual([{ period: all[0]!.period, todoId, status: "backlog" }]);
+  });
+
+  it("starts nobody on it: it waits in the backlog, off the board walk", async () => {
+    const { member, todoId } = await ownerOf("quiet");
+    await skip(member, todoId);
+    const sessions = () => h.db.prepare("SELECT COUNT(*) FROM sessions").pluck().get();
+    const before = sessions();
+    expect((await reopen(member, todoId)).status).toBe(200);
+    expect(sessions()).toBe(before);
+    expect(store.getWorkItem(todoId)).toMatchObject({ status: "backlog", assignee: null });
+    expect(h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(todoId)).toBe(0);
+  });
+
+  it("is closed to one assigned to an employee, whose reopening is the operator's and starts nobody either", async () => {
+    const { member, todoId } = await ownerOf("assigned");
+    await skip(member, todoId);
+    h.db.prepare("UPDATE work_items SET assignee = 'alice' WHERE id = ?").run(todoId);
+    await refusedOn(member, todoId, 403);
+    expect((await h.operator("PUT", `/api/work-items/${todoId}/status`, { status: "backlog" })).status).toBe(200);
+    expect(store.getWorkItem(todoId)).toMatchObject({ status: "backlog", assignee: "alice" });
+    expect(h.db.prepare("SELECT COUNT(*) FROM sessions WHERE work_item_id = ?").pluck().get(todoId)).toBe(0);
+    expect(h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(todoId)).toBe(0);
+  });
+
+  it("is closed to one the operator cancelled by hand, also after an earlier skip was taken back", async () => {
+    const { member, todoId } = await ownerOf("cancelled");
+    const cancel = () => h.operator("PUT", `/api/work-items/${todoId}/status`, { status: "cancelled", note: "not needed" });
+    expect((await cancel()).status).toBe(200);
+    await sweepAt(Date.now());
+    await refusedOn(member, todoId, 409);
+    const again = await ownerOf("cancelled-later");
+    await skip(again.member, again.todoId);
+    expect((await reopen(again.member, again.todoId)).status).toBe(200);
+    expect((await h.operator("PUT", `/api/work-items/${again.todoId}/status`, { status: "cancelled", note: "not needed" })).status).toBe(200);
+    await refusedOn(again.member, again.todoId, 409);
+  });
+
+  it("is closed to one closed because its repeating Todo was deleted, which is no skip", async () => {
+    const { member, seriesId, todoId } = await ownerOf("deleted");
+    expect((await h.as(member, "DELETE", `/api/calendar/series/${seriesId}?closeOpen=true`)).body).toMatchObject({ closed: 1 });
+    await refusedOn(member, todoId, 409);
+    // One skipped before the deletion was a skip, and stays one.
+    const earlier = await ownerOf("skipped-first");
+    await skip(earlier.member, earlier.todoId);
+    await h.as(earlier.member, "DELETE", `/api/calendar/series/${earlier.seriesId}?closeOpen=true`);
+    expect((await reopen(earlier.member, earlier.todoId)).status).toBe(200);
+  });
+
+  it("is closed to an ordinary cancelled Todo, another member's, a viewer, and one who lost the board", async () => {
+    const { member, todoId } = await ownerOf("strict");
+    const plain = (await h.as(member, "POST", "/api/member/boards/ops/todos", { title: "once" })).body.workItem.id as string;
+    expect((await h.operator("PUT", `/api/work-items/${plain}/status`, { status: "cancelled", note: "no" })).status).toBe(200);
+    await refusedOn(member, plain, 409);
+    expect((await skip(mia, todoId)).status).toBe(403);
+    expect((await h.operator("POST", `/api/calendar/occurrences/${todoId}/skip`, {})).status).toBe(403);
+    await skip(member, todoId);
+    await refusedOn(mia, todoId, 409);
+    await refusedOn(vic, todoId, 403);
+    h.db.prepare("UPDATE board_members SET role = 'viewer' WHERE user_id = ?").run(member.userId);
+    await refusedOn(member, todoId, 403);
+    expect((await h.operator("DELETE", `/api/boards/ops/members/${member.userId}`)).status).toBe(200);
+    await refusedOn(member, todoId, 404);
+  });
+
+  it("opens no other way out of cancelled", async () => {
+    const { member, todoId } = await ownerOf("only-backlog");
+    await skip(member, todoId);
+    const reply = await h.as(member, "POST", `/api/member/todos/${todoId}/status`, { status: "done" });
+    expect([reply.status, statusOf(todoId)]).toEqual([409, "cancelled"]);
+  });
+});
+
 describe("a member who loses their role on the board", () => {
   const sweepAt = async (when: number) =>
     (await import("../../calendar/series.js")).sweepSeries(h.db, { calendar: { enabled: true, timeZone: "Europe/London" } }, when);

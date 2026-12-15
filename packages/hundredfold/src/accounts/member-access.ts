@@ -252,6 +252,17 @@ export function assertWritableTodo(db: DatabaseType, userId: string, id: string)
   return current;
 }
 
+/** The same asked rather than enforced, for what a reply offers: whether this member may write the Todo now. */
+export function mayWriteTodo(db: DatabaseType, userId: string, id: string): boolean {
+  try {
+    assertWritableTodo(db, userId, id);
+    return true;
+  } catch (err) {
+    if (err instanceof NotVisibleError || err instanceof NotMemberEditableError || err instanceof RoleRefusedError) return false;
+    throw err;
+  }
+}
+
 /** A Todo a member may still read, whatever their role: for a replayed create, which must not hand back a Todo that left their reach. */
 export function assertVisibleTodo(db: DatabaseType, userId: string, item: WorkItem): void {
   currentAccess(db, userId, item);

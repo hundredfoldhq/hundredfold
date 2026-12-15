@@ -168,6 +168,11 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 `series`: the series' fields plus `openCount`, `overdueCount` (open occurrences past their deadline: the "×2 overdue" of a stack), `atRisk` (`null`, or `{kind: "stack_full", open, limit, waiting}` for a must-do series with periods owed and no room, FR-044), `problem` (`null`, or `{code, message}` with code `board_unreadable`, `board_read_only` or `board_archived` when its owner can no longer read its board or add to it, or it is archived: it then makes nothing and never moves to another board by itself), `private` (true for a series whose owner lost its board: `template.title` is then empty and `occurrences` empty), `nextPeriod`, `occurrences[]` (`seriesId, periodStart, todoId, dueAt, outcome, closedAt, status`: the open ones and those closed in the last 14 days) and `version`.
 An occurrence is an ordinary Todo on the series' board with `seriesId` on its schedule; a skipped one is `cancelled` with outcome `skipped` (the calendar's own skip, which waits while the Todo is `executing` or `in_review` or has open sub-Todos, or a skippable occurrence skipped by hand) or `skipped_by_person` (a must-do skipped by hand, or closed with its series).
 
+A skipped occurrence is opened again through its Todo's status (call C40): by the operator with `PUT /api/work-items/:id/status`, and by
+the member whose series made it with `POST /api/member/todos/:id/status` `{status: "backlog"}`, else `409` for a cancelled Todo.
+`GET /api/member/todos/:id` then has `workItem.memberCanReopen: true`, and lacks the key otherwise. The calendar neither skips it again nor makes
+a second one for its period.
+
 ## Google
 
 | Method and path | Body | Response |

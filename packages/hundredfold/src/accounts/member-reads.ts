@@ -9,9 +9,10 @@ import { getAttachment } from "../work-items/attachments.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, listComments } from "../work-items/comments.js";
 import { memberIdentity, memberIdOf } from "../work-items/member-identity.js";
 import { WORK_ITEM_STATUS_VALUES, ensureDepartmentRegistered, getWorkItem, getWorkItemTree, queryWorkItems, type WorkItem, type WorkItemPage, type WorkItemTotals } from "../work-items/store.js";
+import { isOwnSkipped } from "../calendar/series-reopen.js";
 import { personSlots, privateBoards, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
-import { creatorAccess, grantedBoard, grantedTodo } from "./member-access.js";
+import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import {
   memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, viewerOf,
@@ -106,10 +107,15 @@ export function movedTodos(ctx: MemberRouteContext): void {
   json(ctx.res, memberPagePayload(page, viewerOf(ctx)));
 }
 
+/** Whether the status route would let this member open a skipped Todo again, so the page offers it there and nowhere else. */
+const reopensSkipped = (ctx: MemberRouteContext, item: WorkItem): boolean =>
+  isOwnSkipped(initDb(), ctx.principal.userId, item) && mayWriteTodo(initDb(), ctx.principal.userId, item.id);
+
 export function showTodo(ctx: MemberRouteContext): void {
   const granted = grantedTodo(ctx, ctx.params.id);
   if (!granted) return;
-  json(ctx.res, memberDetailPayload(viewerOf(ctx), granted.item));
+  const payload = memberDetailPayload(viewerOf(ctx), granted.item);
+  json(ctx.res, reopensSkipped(ctx, granted.item) ? { ...payload, workItem: { ...payload.workItem as object, memberCanReopen: true } } : payload);
 }
 
 export function showTree(ctx: MemberRouteContext): void {
