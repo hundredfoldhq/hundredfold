@@ -46,27 +46,37 @@ function unplace({ db, set }: Undo, change: AppliedChange): string | null {
   return null;
 }
 
-function putBack(undo: Undo, change: AppliedChange, keep: ReadonlySet<string>): string | null {
-  const before = withItsRun(undo.db, change.before as BlockImage, UNDONE);
-  const open = getWorkItem(change.todoId)?.status;
-  if (!open || open === "done" || open === "cancelled") return "The Todo is closed";
-  const passed = Date.parse(before.end) <= undo.now;
-  if (change.op === "move") {
-    const block = readBlock(undo.db, change.blockId!);
-    if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
-    if (passed) return PASSED;
-    if (!clear(undo, before, keep)) return TAKEN;
-    updateBlock(undo.db, undo.set, block, { ...block, ...before, source: before.source as BlockSource }, UNDONE);
-    undo.back.set(block.id, change);
-    return null;
-  }
-  if (passed) return PASSED;
-  if (!clear(undo, before, keep)) return TAKEN;
+/** Whether `image`'s place is free again, or why not. */
+function refusedAt(undo: Undo, image: BlockImage, keep: ReadonlySet<string>): string | null {
+  if (Date.parse(image.end) <= undo.now) return PASSED;
+  return clear(undo, image, keep) ? null : TAKEN;
+}
+
+function moveBack(undo: Undo, change: AppliedChange, before: BlockImage, keep: ReadonlySet<string>): string | null {
+  const block = readBlock(undo.db, change.blockId!);
+  if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
+  const why = refusedAt(undo, before, keep);
+  if (why) return why;
+  updateBlock(undo.db, undo.set, block, { ...block, ...before, source: before.source as BlockSource }, UNDONE);
+  undo.back.set(block.id, change);
+  return null;
+}
+
+function addBack(undo: Undo, change: AppliedChange, before: BlockImage, keep: ReadonlySet<string>): string | null {
+  const why = refusedAt(undo, before, keep);
+  if (why) return why;
   const added = insertBlock(undo.db, undo.set, {
     ...before, source: before.source as BlockSource, todoId: change.todoId, doneMin: 0,
   });
   undo.back.set(added.id, change);
   return null;
+}
+
+function putBack(undo: Undo, change: AppliedChange, keep: ReadonlySet<string>): string | null {
+  const before = withItsRun(undo.db, change.before as BlockImage, UNDONE);
+  const open = getWorkItem(change.todoId)?.status;
+  if (!open || open === "done" || open === "cancelled") return "The Todo is closed";
+  return (change.op === "move" ? moveBack : addBack)(undo, change, before, keep);
 }
 
 function restoreEstimate({ db, set, preview }: Undo, change: AppliedChange): string | null {
