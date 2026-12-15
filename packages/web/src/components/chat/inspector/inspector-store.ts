@@ -14,7 +14,10 @@ import { onGatewayLayoutSwitch } from '@/lib/native-gateway-layout'
 export const INSPECTOR_STORAGE_KEY = 'hundredfold-chat-inspector'
 export const INSPECTOR_STORE_MAX = 200
 
-export type InspectorSection = 'console' | 'todos' | 'model' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend' | 'scheduled'
+export type InspectorSection = 'console' | 'todos' | 'model' | 'sessions' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend' | 'scheduled'
+
+/** Stands in for a session id while the inspector belongs to a chat that is not started yet: its model controls live there too. */
+export const NEW_CHAT_INSPECTOR_KEY = 'new-chat'
 
 type OpenMap = Record<string, boolean>
 

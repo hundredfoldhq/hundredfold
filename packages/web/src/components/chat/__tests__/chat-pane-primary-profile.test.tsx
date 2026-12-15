@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type React from 'react'
 import type { EnginesResponse } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { ChatPane } from '../chat-pane'
 
 /** The new-chat pane sends, and previews, only a Claude profile it has confirmed. */
@@ -109,7 +110,7 @@ function renderExisting(session: Record<string, unknown>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />
+      <MemoryRouter><ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -269,7 +270,7 @@ describe('an existing chat and the Claude profile', () => {
     liveSessionState = { ...liveSessionState, session: { ...(liveSessionState.session as object), lastContextTokens: 5 } }
     view.rerender(
       <QueryClientProvider client={new QueryClient()}>
-        <ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />
+        <MemoryRouter><ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} /></MemoryRouter>
       </QueryClientProvider>,
     )
     expect(chipLabel()).toContain('Claude · work')
@@ -296,7 +297,7 @@ describe('an existing chat and the Claude profile', () => {
     liveSessionState = { ...liveSessionState, session: { ...(liveSessionState.session as object), claudeProfile: { name: 'work', key: 'k' } } }
     view.rerender(
       <QueryClientProvider client={new QueryClient()}>
-        <ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />
+        <MemoryRouter><ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} /></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(chipLabel()).toContain('Claude · work'))

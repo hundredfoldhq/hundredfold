@@ -17,6 +17,8 @@ import { formatWhen } from '@/lib/schedule-time'
 import { requestScheduledEdit } from '@/components/chat/scheduled-edit-request'
 import { useSessionInspector, type ScheduledSend, type InspectorAttachment, type InspectorTodo, type SessionInspectorWire } from './inspector-api'
 import { useInspectorReveal } from './inspector-store'
+import { SessionsSection } from './sessions-section'
+import type { Session } from '@/components/chat/session-signals'
 import { InspectorFrame, INSPECTOR_LABEL as LABEL, InspectorRow as Row, InspectorSectionBlock as Section, type InspectorLayout, type InspectorReveal as Reveal } from './inspector-frame'
 
 /**
@@ -38,6 +40,10 @@ export interface ChatInspectorProps {
   modelControl: ReactNode
   /** The usage-limit fallback block (session-fallback.tsx): the mode, the chain and the way to edit it. */
   fallbackControl: ReactNode
+  /** What the session is working on beyond the turn in the transcript (background work, a wait on the terminal); draws nothing when idle. */
+  statusControl?: ReactNode
+  /** The chat's own record, so its Sessions tree can place it when the loaded session list does not hold it. */
+  session?: Session
   onClose: () => void
   /** `column` beside the chat; `overlay` over a narrow pane's right side; `sheet` in a phone's sheet. */
   layout: InspectorLayout
@@ -45,6 +51,11 @@ export interface ChatInspectorProps {
   topInset?: string
   /** The compact flow when something beside the inspector shows it too (the phone's context line); else its own. */
   compactFlow?: CompactFlow
+}
+
+/** The session's live status, above the sections: where "working" is told now that the composer does not carry it. */
+function StatusBlock({ children }: { children: ReactNode }) {
+  return <div data-inspector-status className="px-2 py-2 empty:hidden">{children}</div>
 }
 
 function isStatus(status: string): status is WorkItemStatusWire {
@@ -59,8 +70,10 @@ export function ChatInspector(props: ChatInspectorProps) {
   return (
     <InspectorFrame layout={layout} onClose={onClose} topInset={topInset}>
       <FileLinkSessionContext.Provider value={sessionId}>
+        <StatusBlock>{props.statusControl}</StatusBlock>
         <TodosSection data={data} reveal={reveal} sessionId={sessionId} />
         <ModelSection {...props} reveal={reveal} />
+        <SessionsSection sessionId={sessionId} current={props.session} reveal={reveal} variant={layout === 'sheet' ? 'mobile' : 'desktop'} />
         <ContextSection {...props} reveal={reveal} />
         {children.hasChildren && (
           <Section id="teammates" title="Teammates" icon={<Users aria-hidden />} count={children.byId.size} sessionId={sessionId} reveal={reveal}>

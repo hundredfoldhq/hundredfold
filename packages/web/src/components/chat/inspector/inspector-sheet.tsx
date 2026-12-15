@@ -11,6 +11,8 @@ import { useSessionInspector, type SessionInspectorWire } from './inspector-api'
 type PhoneInspectorProps = Omit<ChatInspectorProps, 'layout' | 'onClose' | 'topInset' | 'compactFlow'> & {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** The session is working beyond its transcript's turn: the line says so, as the composer's status used to. */
+  working?: boolean
 }
 
 /**
@@ -18,12 +20,12 @@ type PhoneInspectorProps = Omit<ChatInspectorProps, 'layout' | 'onClose' | 'topI
  * bottom edge (U1a's `sheet-bottom`). The line and the sheet's Context window read one compact flow, so a
  * compaction started in the sheet is the one the line's ring shows.
  */
-export function PhoneInspector({ open, onOpenChange, ...inspector }: PhoneInspectorProps) {
+export function PhoneInspector({ open, onOpenChange, working = false, ...inspector }: PhoneInspectorProps) {
   const { sessionId, loading, status, lastContextTokens, liveContextTokens } = inspector
   const flow = useCompactFlow({ sessionId, loading, status, lastContextTokens, liveContextTokens })
   return (
     <>
-      <InspectorContextLine sessionId={sessionId} flow={flow} onOpen={() => onOpenChange(true)} />
+      <InspectorContextLine sessionId={sessionId} flow={flow} working={working} onOpen={() => onOpenChange(true)} />
       <InspectorSheet open={open} onOpenChange={onOpenChange}>
         <ChatInspector {...inspector} layout="sheet" compactFlow={flow} onClose={() => onOpenChange(false)} />
       </InspectorSheet>
@@ -85,13 +87,14 @@ function contextLineWords(inspector: SessionInspectorWire | undefined, flow: Com
 }
 
 /** One line: the model and its effort, and how full the context window is. A press opens the sheet. */
-function InspectorContextLine({ sessionId, flow, onOpen }: { sessionId: string; flow: CompactFlow; onOpen: () => void }) {
+function InspectorContextLine({ sessionId, flow, working, onOpen }: { sessionId: string; flow: CompactFlow; working: boolean; onOpen: () => void }) {
   const { data } = useSessionInspector(sessionId)
   const { text, label } = contextLineWords(data, flow)
   return (
-    <InspectorLineButton label={label} onOpen={onOpen}>
+    <InspectorLineButton label={working ? `${label}. Working` : label} onOpen={onOpen}>
       <Sparkles aria-hidden className="size-3.5 shrink-0 text-[var(--text-tertiary)]" />
       <span className="min-w-0 truncate">{text}</span>
+      {working ? <span aria-hidden data-inspector-line-working className="size-1.5 shrink-0 rounded-full bg-[var(--system-orange)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none" /> : null}
       <ContextReading flow={flow} />
     </InspectorLineButton>
   )

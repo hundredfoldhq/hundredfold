@@ -28,8 +28,8 @@ export function usePaneWidth(): [(node: HTMLElement | null) => void, number | nu
   return [ref, width]
 }
 
-/** The folded inspector: a slim strip at the chat's right edge with the one button that shows it. */
-export function InspectorToggle({ onOpen, topInset }: { onOpen: () => void; topInset?: string }) {
+/** The folded inspector: a slim strip at the chat's right edge with the one button that shows it. `working` pulses a dot on it, since the status it would show is folded away with it. */
+export function InspectorToggle({ onOpen, topInset, working = false }: { onOpen: () => void; topInset?: string; working?: boolean }) {
   return (
     <div
       data-inspector-toggle
@@ -40,6 +40,9 @@ export function InspectorToggle({ onOpen, topInset }: { onOpen: () => void; topI
       <Button variant="ghost" size="icon-sm" aria-label="Show the context inspector" title="Show the context inspector" onClick={onOpen}>
         <PanelRightOpen aria-hidden />
       </Button>
+      {working ? (
+        <span role="img" aria-label="Working" title="Working" data-inspector-toggle-working className="mt-1.5 size-1.5 rounded-full bg-[var(--system-orange)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none" />
+      ) : null}
     </div>
   )
 }

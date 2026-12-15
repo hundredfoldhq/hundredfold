@@ -5,8 +5,9 @@ import { ChatMessages } from '@/components/chat/chat-messages'
 import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatInput } from '@/components/chat/chat-input'
 import { ChatInspector } from '@/components/chat/inspector/chat-inspector'
+import { NewChatInspector, PhoneNewChatInspector } from '@/components/chat/inspector/new-chat-inspector'
 import { InspectorToggle, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
-import { useInspectorOpen, useInspectorReveal } from '@/components/chat/inspector/inspector-store'
+import { NEW_CHAT_INSPECTOR_KEY, useInspectorOpen, useInspectorReveal } from '@/components/chat/inspector/inspector-store'
 import { PhoneInspector } from '@/components/chat/inspector/inspector-sheet'
 import { ConsoleInspector } from '@/components/consoles/console-inspector'
 import { useCanHoldTab } from '@/lib/tab-layout-width'
@@ -29,6 +30,7 @@ import { useReloadOnDelivery, useScheduledMessages } from '@/components/chat/use
 import { CHAT_COMPOSER_MEASURE } from '@/components/chat/chat-composer-presentation'
 import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
+import { hasActivityStatus } from '@/components/chat/pending-work'
 import { useSubagentView } from '@/components/chat/use-subagent-view'
 import { TerminalWaitStatus } from '@/components/chat/terminal-wait-status'
 import { FallbackModeChip } from './fallback-mode-chip'
@@ -604,8 +606,8 @@ export function ChatPane({
   const floatingHeader = !titleBar
   const noticeUnderHeader = Boolean(parentDetached || todoDetachment) && floatingHeader
 
-  // The model chooser and the fallback control. A new chat's composer carries them, since there is no
-  // session to inspect yet; an existing chat's are the inspector's (FR-053), where Switch runs the same change.
+  // The model chooser and the fallback control. They sit in the context inspector for every chat, a new one
+  // included (FR-053), where Switch runs the same change on an existing chat and a new chat just tracks it.
   const modelControl = (
     <ModelSelectorRow
       mode={sessionId ? 'existing' : 'new'}
@@ -614,7 +616,7 @@ export function ChatPane({
       pendingNote={effortPendingNote}
       errorNote={selectorError ?? undefined}
       disabled={loading}
-      twoLine={Boolean(sessionId)}
+      twoLine
       contextTokens={liveContextTokens ?? (currentSession?.lastContextTokens as number | null | undefined) ?? undefined}
       allowProfiles
       onEffectiveProfile={setEffectiveProfile}
@@ -639,10 +641,12 @@ export function ChatPane({
       save={newChatFallback.save}
     />
   )
-  // The context inspector (US4) belongs to an existing session: a chat's holds its context, a console's its details
-  // (state, host, command, linked chat), so a console's tab is all terminal. A member reads no session.
+  // The context inspector (US4): a chat's holds its context, a console's its details (state, host, command, linked
+  // chat), so a console's tab is all terminal. A chat that is not started yet has one too, holding its model
+  // controls, since no composer carries them. A member reads no session, so an existing chat has none for them.
   const inspectorSessionId = sessionId && principal?.kind !== 'member' ? sessionId : null
-  const [inspectorOpen, setInspectorOpen] = useInspectorOpen(inspectorSessionId)
+  const inspectorKey = sessionId ? inspectorSessionId : NEW_CHAT_INSPECTOR_KEY
+  const [inspectorOpen, setInspectorOpen] = useInspectorOpen(inspectorKey)
   const [paneRef, paneWidth] = usePaneWidth()
   // The phone (the page's mobile layout) has no column: a context line above the composer opens it as a sheet (T407);
   // a console's line is the phone console's own, above its command line.
@@ -651,12 +655,12 @@ export function ChatPane({
   const narrowPane = !phone && paneWidth !== null && paneWidth < INSPECTOR_MIN_PANE_WIDTH
   // The overlay (a narrow pane) and the sheet (a phone) are open only while asked for; the column's state is stored.
   const [inspectorTransient, setInspectorTransient] = useState(false)
-  useEffect(() => { setInspectorTransient(false) }, [inspectorSessionId, narrowPane, phone])
-  // A section asked for from a menu (Teammates) or a header's "+N" opens the overlay or the sheet too; the column opens through the store.
-  const inspectorReveal = useInspectorReveal(inspectorSessionId)
+  useEffect(() => { setInspectorTransient(false) }, [inspectorKey, narrowPane, phone])
+  // A section asked for from a menu (Teammates), a header's "+N" or its Sessions button opens the overlay or the sheet too; the column opens through the store.
+  const inspectorReveal = useInspectorReveal(inspectorKey)
   useEffect(() => { if (inspectorReveal && (narrowPane || phone)) setInspectorTransient(true) }, [inspectorReveal, narrowPane, phone])
   const inspectorTopInset = floatingHeader ? 'var(--chat-header-band)' : undefined
-  const inspectorShown = inspectorSessionId !== null && !phone && (narrowPane ? inspectorTransient : inspectorOpen)
+  const inspectorShown = inspectorKey !== null && !phone && (narrowPane ? inspectorTransient : inspectorOpen)
   const inspectorData = {
     loading,
     status: currentSession?.status as string | undefined,
@@ -664,7 +668,26 @@ export function ChatPane({
     liveContextTokens,
   }
   const closeInspector = () => { if (narrowPane) setInspectorTransient(false); else setInspectorOpen(false) }
-  const inspector = inspectorSessionId && inspectorShown ? terminalPane ? (
+  // What the session is doing beyond the turn in the transcript, told in the inspector: a message held behind a
+  // turn typed in the claude terminal is waiting, not hung (with the way out), and background work (sub-agents,
+  // monitors, delegated sessions) is still running after an idle turn. Hidden while a foreground turn streams (the
+  // transcript's "Thinking" owns that) and in the CLI view.
+  const waitingForTerminal = Boolean((currentSession?.turnProgress as { waitingForTerminalTurn?: boolean } | null | undefined)?.waitingForTerminalTurn)
+  const showActivity = sessionId !== null && !(viewMode === 'cli') && !loading
+  const sessionWorking = waitingForTerminal || (showActivity && hasActivityStatus(backgroundActivity, paneDelegatedActivity))
+  const statusControl = waitingForTerminal ? (
+    <TerminalWaitStatus onStop={() => { void handleInterrupt() }} />
+  ) : showActivity ? (
+    <BackgroundActivityStatus
+      placement="panel"
+      activity={backgroundActivity}
+      delegatedActivity={paneDelegatedActivity}
+      employeeDisplayNames={employeeDisplayNames}
+      sessionId={sessionId}
+      onOpenSubagent={subagentView.open}
+    />
+  ) : undefined
+  const inspector = inspectorShown ? terminalPane && inspectorSessionId ? (
     <ConsoleInspector
       key={inspectorSessionId}
       sessionId={inspectorSessionId}
@@ -672,7 +695,7 @@ export function ChatPane({
       topInset={inspectorTopInset}
       onClose={closeInspector}
     />
-  ) : (
+  ) : inspectorSessionId ? (
     <ChatInspector
       key={inspectorSessionId}
       sessionId={inspectorSessionId}
@@ -681,10 +704,21 @@ export function ChatPane({
       {...inspectorData}
       modelControl={modelControl}
       fallbackControl={fallbackControl}
+      statusControl={statusControl}
+      session={currentSession as Session | null ?? undefined}
       onClose={closeInspector}
     />
-  ) : null
+  ) : !sessionId ? (
+    <NewChatInspector
+      layout={narrowPane ? 'overlay' : 'column'}
+      topInset={inspectorTopInset}
+      modelControl={modelControl}
+      fallbackControl={fallbackControl}
+      onClose={closeInspector}
+    />
+  ) : null : null
   const phoneInspector = inspectorSessionId && phone && !terminalPane ? inspectorSessionId : null
+  const phoneNewChatInspector = !sessionId && phone
 
   return (
     <div
@@ -793,6 +827,18 @@ export function ChatPane({
           {...inspectorData}
           modelControl={modelControl}
           fallbackControl={fallbackControl}
+          statusControl={statusControl}
+          working={sessionWorking}
+          session={currentSession as Session | null ?? undefined}
+        />
+      ) : null}
+      {phoneNewChatInspector ? (
+        <PhoneNewChatInspector
+          open={inspectorTransient}
+          onOpenChange={setInspectorTransient}
+          label={selector.model || 'Model'}
+          modelControl={modelControl}
+          fallbackControl={fallbackControl}
         />
       ) : null}
 
@@ -810,27 +856,6 @@ export function ChatPane({
         droppedFiles={fileDrop.droppedFiles}
         onDroppedFilesConsumed={fileDrop.clearDroppedFiles}
         focusTrigger={focusTrigger}
-        statusSlot={
-          // A message held behind a turn typed in the claude terminal is
-          // waiting, not hung: say so, in both views, with the way out.
-          (currentSession?.turnProgress as { waitingForTerminalTurn?: boolean } | null | undefined)?.waitingForTerminalTurn ? (
-            <TerminalWaitStatus onStop={() => { void handleInterrupt() }} />
-          ) :
-          // Background-work StateLine — the session is officially idle but
-          // subagents / background tasks are still running. Informational only
-          // (input stays live); hidden while a foreground turn is streaming
-          // (the "Thinking" indicator owns that) and in the CLI view.
-          !(viewMode === 'cli' && sessionId) && !loading ? (
-            <BackgroundActivityStatus
-              activity={backgroundActivity}
-              delegatedActivity={paneDelegatedActivity}
-              employeeDisplayNames={employeeDisplayNames}
-              sessionId={sessionId}
-              onOpenSubagent={subagentView.open}
-            />
-          ) : undefined
-        }
-        selectorSlot={sessionId ? undefined : <>{modelControl}{fallbackControl}</>}
         voiceSlot={voice.enabled ? <VoiceControl voice={voice} /> : undefined}
         terminalActionsSlot={
           viewMode === 'cli' && sessionId ? (
@@ -840,8 +865,8 @@ export function ChatPane({
       />
       </>)}
       </div>
-      {inspectorSessionId && !phone && !inspectorShown ? (
-        <InspectorToggle topInset={inspectorTopInset} onOpen={() => { if (narrowPane) setInspectorTransient(true); else setInspectorOpen(true) }} />
+      {inspectorKey !== null && !phone && !inspectorShown ? (
+        <InspectorToggle topInset={inspectorTopInset} working={sessionWorking} onOpen={() => { if (narrowPane) setInspectorTransient(true); else setInspectorOpen(true) }} />
       ) : null}
       {inspector}
       {shownFile ? (

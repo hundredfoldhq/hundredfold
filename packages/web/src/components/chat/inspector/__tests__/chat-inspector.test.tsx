@@ -56,7 +56,7 @@ beforeEach(() => {
   })
 })
 
-function renderInspector(extra: { loading?: boolean; layout?: 'column' | 'overlay' | 'sheet'; onClose?: () => void } = {}) {
+function renderInspector(extra: { loading?: boolean; layout?: 'column' | 'overlay' | 'sheet'; onClose?: () => void; statusControl?: ReactNode } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = (node: ReactNode) => (
     <QueryClientProvider client={client}>
@@ -75,6 +75,7 @@ function renderInspector(extra: { loading?: boolean; layout?: 'column' | 'overla
       status="idle"
       modelControl={<button type="button">Opus · High</button>}
       fallbackControl={<button type="button">Fallback</button>}
+      statusControl={extra.statusControl}
       onClose={extra.onClose ?? (() => {})}
     />,
   ))
@@ -117,6 +118,29 @@ describe('the context inspector', () => {
     const model = await section('Model')
     expect(within(model).getByRole('button', { name: 'Opus · High' })).toBeTruthy()
     expect(within(model).getByRole('button', { name: 'Fallback' })).toBeTruthy()
+  })
+
+  it("tells what the session is working on above the sections, and draws no block when it is idle", async () => {
+    const working = renderInspector({ statusControl: <span role="status">Senior Developer working</span> })
+    await section('Model')
+    const status = document.querySelector('[data-inspector-status]') as HTMLElement
+    expect(within(status).getByRole('status').textContent).toBe('Senior Developer working')
+    expect(status.nextElementSibling?.getAttribute('data-inspector-section')).not.toBeNull()
+    working.unmount()
+    renderInspector({ statusControl: null })
+    await section('Model')
+    expect((document.querySelector('[data-inspector-status]') as HTMLElement).childElementCount).toBe(0)
+  })
+
+  it('has a Sessions section, after Model, that the Sessions button can open', async () => {
+    renderInspector()
+    const model = await section('Model')
+    const sessions = await section('Sessions')
+    expect(model.compareDocumentPosition(sessions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(within(sessions).getByRole('button', { name: /Sessions/ }))
+    expect(within(sessions).queryByRole('radiogroup', { name: 'Sessions shown' })).toBeNull()
+    act(() => { revealInspectorSection('S1', 'sessions') })
+    await waitFor(() => expect(within(sessions).getByRole('radiogroup', { name: 'Sessions shown' })).toBeTruthy())
   })
 
   it('shows the context used with Compact now, and why it cannot run while the turn does', async () => {

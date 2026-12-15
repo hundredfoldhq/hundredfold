@@ -7,6 +7,7 @@ import { PILL_CLASS, PillButton } from '@/components/pill-nav'
 import { useTitleArrival } from './title-arrival'
 import { useEndTabSwitchWhile } from './tab-switch-mark'
 import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
+import { SessionsButton } from '@/components/chat/inspector/sessions-button'
 
 export interface ChatHeaderPillsProps {
   /** Conversation title — slim inline title on desktop, centered on the mobile
@@ -90,12 +91,13 @@ function DesktopThreadChrome({ title, chatId, backTo, onNew, moreMenu }: Pick<Ch
       <SessionTodoLinks sessionId={chatId ?? null} shown={2} />
     </div>
 
-    {/* DESKTOP — right actions pill: compose · more. */}
+    {/* DESKTOP — right actions pill: compose · sessions · more. */}
     <div data-chat-desktop-actions className="pointer-events-none absolute right-4 top-4 z-10 hidden lg:block">
       <div className={PILL_CLASS}>
         <PillButton onClick={onNew} title="New chat (N)" ariaLabel="New chat">
           <SquarePen size={18} />
         </PillButton>
+        <SessionsButton chatId={chatId ?? null} />
         {moreMenu}
       </div>
     </div>
@@ -219,6 +221,7 @@ export function ChatHeaderPills({
               <PillButton onClick={onNew} title="New chat (N)" ariaLabel="New chat">
                 <SquarePen size={18} />
               </PillButton>
+              <SessionsButton chatId={chatId ?? null} />
               {moreMenu}
             </div>
           </div>

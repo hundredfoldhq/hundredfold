@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { revealInspectorSection, resetInspectorStoreForTest } from '@/components/chat/inspector/inspector-store'
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { ChatPane } from '../chat-pane'
 
 const apiMocks = vi.hoisted(() => ({
@@ -35,12 +35,14 @@ vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({
   ChatInspector: (props: Record<string, unknown>) => {
     useEffect(() => { mounts.push(String(props.sessionId)) }, [])
-    const { modelControl: _model, fallbackControl: _fallback, onClose: _close, ...figures } = props
+    const { modelControl: _model, fallbackControl: _fallback, statusControl: _status, session: _session, onClose: _close, ...figures } = props
     return <aside data-testid="inspector" data-props={JSON.stringify(figures)} />
   },
 }))
 
 vi.mock('@/components/chat/inspector/inspector-sheet', () => ({
+  InspectorLineButton: ({ label, onOpen }: { label: string; onOpen: () => void }) => <button type="button" data-testid="new-chat-line" aria-label={label} onClick={onOpen} />,
+  InspectorSheet: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div data-testid="new-chat-sheet">{children}</div> : null),
   PhoneInspector: (props: { open: boolean; sessionId: string; onOpenChange: (open: boolean) => void }) => (
     <>
       <button type="button" data-testid="context-line" data-session={props.sessionId} onClick={() => props.onOpenChange(true)}>context</button>
@@ -106,9 +108,10 @@ describe('the context figures of a chat', () => {
     expect(mounts).toEqual(['s1', 's2'])
   })
 
-  it('has no inspector, and no meter, on a new chat', () => {
+  it('has no session inspector, and no meter, on a new chat: its inspector holds only the model controls', () => {
     renderPane(null)
     expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(screen.getByRole('complementary', { name: 'Context inspector' }).querySelector('[data-inspector-section]:not([data-inspector-section="model"])')).toBeNull()
     expect(composer.props.at(-1)?.sessionStatusSlot).toBeUndefined()
   })
 })
@@ -141,8 +144,11 @@ describe('the context inspector on a phone (T407)', () => {
     expect(screen.getByTestId('inspector-sheet')).toBeTruthy()
   })
 
-  it('has no context line on a new chat', () => {
+  it('has a model line on a new chat, not a context line, and the line opens a sheet of the model controls', () => {
     renderPane(null)
     expect(screen.queryByTestId('context-line')).toBeNull()
+    expect(screen.queryByTestId('new-chat-sheet')).toBeNull()
+    fireEvent.click(screen.getByTestId('new-chat-line'))
+    expect(screen.getByTestId('new-chat-sheet')).toBeTruthy()
   })
 })

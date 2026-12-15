@@ -114,7 +114,7 @@ describe('the routed multi-pane surface', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(2))
     const desktopNewChat = screen.getAllByRole('button', { name: 'New chat' })[0]
     const actionsPill = desktopNewChat.parentElement!
-    expect(within(actionsPill).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['New chat', 'More options'])
+    expect(within(actionsPill).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['New chat', 'Show the session tree', 'More options'])
     await openChatBeside()
     fireEvent.click(await screen.findByRole('option', { name: /Title c/ }))
     await waitFor(() => expect(pane('c').textContent).toContain('transcript-c'))

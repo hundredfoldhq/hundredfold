@@ -5,9 +5,9 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatPane } from '@/components/chat/chat-pane'
 
-/* FR-053: an existing chat's composer holds attach, the text field, Queue / Send now, voice, stop and send.
+/* FR-053: a chat's composer holds attach, the text field, Queue / Send now, voice, stop and send.
  * The model chooser and the context meter (Compact now) are the inspector's. A new chat has no session to
- * inspect, so its composer keeps the chooser it creates the chat with. */
+ * inspect, but its inspector still holds the chooser it creates the chat with, so no composer carries one. */
 
 const stable = vi.hoisted(() => ({
   org: { data: { employees: [] } },
@@ -72,6 +72,7 @@ describe('the composer of an existing chat', () => {
     await screen.findByTestId('chat-input')
     expect(lastComposer().selectorSlot).toBeUndefined()
     expect(lastComposer().sessionStatusSlot).toBeUndefined()
+    expect(lastComposer().statusSlot).toBeUndefined()
   })
 
   it('leaves the model chooser to the inspector beside it', async () => {
@@ -81,11 +82,13 @@ describe('the composer of an existing chat', () => {
   })
 })
 
-describe('the composer of a new chat', () => {
-  it('keeps the model chooser it creates the chat with', async () => {
+describe('a new chat', () => {
+  it('carries no model chooser in its composer: the inspector holds the one it creates the chat with', async () => {
     render(wrap(<ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} />))
     await screen.findByTestId('chat-input')
-    expect(lastComposer().selectorSlot).toBeDefined()
-    expect(screen.queryByRole('complementary', { name: 'Context inspector' })).toBeNull()
+    expect(lastComposer().selectorSlot).toBeUndefined()
+    const inspector = await screen.findByRole('complementary', { name: 'Context inspector' })
+    expect(inspector.contains(screen.getByTestId('model-chooser'))).toBe(true)
+    expect(inspector.contains(screen.getByTestId('fallback-chip'))).toBe(true)
   })
 })
