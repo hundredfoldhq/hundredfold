@@ -20,6 +20,8 @@ export interface SyncHarness {
   /** What the owner was told in their own channel. */
   told: string[];
   sync(): Promise<void>;
+  /** The gateway's own Google services, for an owner the routes do not reach. */
+  services(): { auth: import("../oauth.js").GoogleAuth; sync: import("../sync.js").GoogleSync; config: import("../../../shared/types.js").HundredfoldConfig };
   registry: typeof import("../../../sessions/registry.js");
 }
 
@@ -71,6 +73,7 @@ export async function freshGoogle(): Promise<void> {
     personalBoard: (owner) => ownerPersonalBoard({ getConfig: context.getConfig }, owner),
   });
   current.sync = () => context.googleSync!.sync(OWNER);
+  current.services = () => ({ auth: context.googleAuth!, sync: context.googleSync!, config: context.getConfig() });
   await connect();
 }
 

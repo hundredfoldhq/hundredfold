@@ -232,6 +232,26 @@ describe("Todo rules", () => {
     }
   });
 
+  it("does the same for a member's calendar, on the member's own personal board", async () => {
+    const { createUser } = await import("../../../accounts/users.js");
+    const { updateOwnerSettings } = await import("../../store.js");
+    const { saveConnectionSettings } = await import("../connections.js");
+    const member = createUser(h.db, { email: "member@example.test", displayName: "Member", passwordHash: null, createdBy: "@operator" }).id;
+    const owner = `user:${member}`;
+    // Members have no routes to Google yet: connected as those routes would, through the same OAuth and sync.
+    const { auth, sync, config } = h.services();
+    updateOwnerSettings(h.db, owner, { enabled: true }, config);
+    const { state } = auth.start(owner);
+    await auth.finish(state, `http://127.0.0.1:7799/api/calendar/google/callback?state=${state}&code=SECRET-code`);
+    saveConnectionSettings(h.db, owner, { readCalendars: [{ id: WORK, name: "Work" }], todoRules: { titleTag: "#todo" } });
+    h.google.userAdds(WORK, "r1", timed(MONDAY, "13:00", "14:00", "Water the plants #todo"));
+    await sync.sync(owner);
+    const board = h.db.prepare("SELECT department FROM board_privacy WHERE personal_owner = ?").pluck().get(owner);
+    expect(board).toEqual(expect.any(String));
+    expect(boardOf(newest("Water the plants #todo"))).toBe(board);
+    expect(h.db.prepare("SELECT role FROM board_members WHERE department = ? AND user_id = ?").pluck().get(board, member)).toBe("owner");
+  });
+
   it("leaves a rule's board that was made private without the owner", async () => {
     const { ensureDepartmentRegistered } = await import("../../../work-items/store.js");
     ensureDepartmentRegistered("theirs");
