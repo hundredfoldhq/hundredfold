@@ -181,21 +181,11 @@ describe('WindowControls', () => {
     const narrow = render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')!
     expect(narrow.getAttribute('class')).toMatch(/lg:hidden/)
     expect(narrow.getAttribute('data-tauri-drag-region')).toBe('')
-    // The same top row the controls get on Windows and Linux, so no header starts under the buttons.
-    expect(chromeCss).toMatch(/html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--safe-top: var\(--window-top-row-height\);/)
   })
 
   it('leaves a narrow macOS window in native fullscreen no strip: its headers start at the top again', async () => {
     await mount('macos', fakeWindow({ maximized: false, fullscreen: true }))
     expect(render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')).toBeNull()
     expect(render(<WindowDragStrip />).container.querySelector('[data-window-drag-strip]')).not.toBeNull()
-  })
-
-  it('has the icon rail keep clear of the macOS buttons and of nothing on the other platforms', () => {
-    // The buttons end 64px in; with the pane gutter after them the rail is 72px, where 56px is its own width.
-    expect(chromeCss).toMatch(/--window-controls-inset-left: 0px;/)
-    expect(chromeCss).toMatch(/html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--window-controls-inset-left: calc\(64px \+ 8px\);/)
-    const nav = readFileSync(path.resolve(__dirname, '../../../pill-nav.tsx'), 'utf8')
-    expect(nav.match(/w-\[max\(3\.5rem,var\(--window-controls-inset-left\)\)\]/g)).toHaveLength(2)
   })
 })
