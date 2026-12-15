@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
-import { call, home, startRouteHarness, stopRouteHarness, type Registry, type WorkItems } from "./todo-route-harness.js";
+import { call, context, home, startRouteHarness, stopRouteHarness, type Registry, type WorkItems } from "./todo-route-harness.js";
 
 /** FR-078: a session handed private content is marked with its board, for good. */
 
@@ -72,6 +72,27 @@ describe("what a session is handed is recorded against it", () => {
     markSession(db, source, "home");
     await call("GET", `/api/sessions/${source}/messages`, undefined, asSession(reader));
     expect(marksOf(reader)).toEqual(["home"]);
+  });
+
+  it("the title of one a sign-out stopped, as the Limits page lists it to a member", async () => {
+    const [stopped, member, other] = [newSession("insider"), newSession("insider"), newSession("route-worker")];
+    markSession(db, stopped, "home");
+    db.prepare("UPDATE sessions SET title = 'The roof quote', attempt_token = 'a1', attempt_outcome = 'failed' WHERE id = ?").run(stopped);
+    db.prepare("INSERT INTO login_stops (session_id, login_key, attempt_token, prompt, attachments, operator_turn, stopped_at) VALUES (?, 'codex', 'a1', 'go on', '[]', 0, ?)")
+      .run(stopped, new Date().toISOString());
+    const sessions = context.sessionManager;
+    Object.assign(context, { sessionManager: { ...sessions, getQueue: () => ({ isPaused: () => false }) } });
+    try {
+      const [told, untold] = [await call("GET", "/api/engine-limits", undefined, asSession(member)), await call("GET", "/api/engine-limits", undefined, asSession(other))];
+      expect(JSON.stringify(told.body)).toContain("The roof quote");
+      expect(marksOf(member)).toEqual(["home"]);
+      expect(JSON.stringify(untold.body)).toContain("stoppedHidden");
+      expect(JSON.stringify(untold.body)).not.toContain("The roof quote");
+      expect(marksOf(other)).toEqual([]);
+    } finally {
+      Object.assign(context, { sessionManager: sessions });
+      db.prepare("DELETE FROM login_stops WHERE session_id = ?").run(stopped);
+    }
   });
 
   it("what its own linked Todo gave it, kept when the link goes", async () => {
