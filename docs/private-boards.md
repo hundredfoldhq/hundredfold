@@ -1,0 +1,72 @@
+# Private boards
+
+A board can be private. Every user also has a personal board, which is always private and theirs
+alone. This page says what the gateway enforces about a private board, and what it cannot.
+
+## Who is on a private board
+
+- A user with a role on it. On a personal board, its owner and nobody else.
+- An employee of its department, or one the board is granted to. A personal board has no
+  department employees: only the ones its owner grants.
+- A session, through its employee, or through the person it acts for. A session a person starts
+  acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
+  the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
+- The operator, when the operator (or an instance owner) made the board private, or no other user
+  owns it.
+- The Todo Dispatcher the gateway starts for a Todo reads and acts on that one Todo, and nothing
+  else on the board.
+
+A remote MCP call acts for the account behind its verified email. An allow-listed email with **no
+account acts as the operator**, so `gateway.remoteMcp.allowedEmails` is a trust list: add only
+people who may read everything the operator reads. See [Remote MCP](remote-mcp.md).
+
+## What the gateway enforces
+
+**Reading.** Someone who is not on a board finds nothing of its Todos in lists, searches, trees,
+feeds, live updates or the logs of runs, and every route about one of its Todos answers as for a
+Todo that does not exist. On a calendar its time shows as busy. Agent sessions on the board leave
+private boards out of their lists and searches unless they ask for one.
+
+**Sessions.** A session linked to a private Todo, or one that has received private content, is
+read only by members (and by itself): its transcript, files, queue, waits and the sockets that
+stream it, and it is left out of session lists and searches for everyone else.
+
+**A session that has received private content is marked for the rest of its life.** The mark
+survives unlinking the Todo, follows a copy of the session, and passes on with what the session
+sends: a reply to its parent, a message, a spawn or a delegation. The gateway refuses such a
+session, with a reason, and records each refusal in the session:
+
+- writing shared notes, uploading shared files, writing skills, labels or sprints;
+- creating or changing a Todo, comment, relation or attachment on a board with a reader who is not
+  on the private board (the company board and open boards always have);
+- spawning, delegating or messaging anyone who is not on it. It may still reply to the session that
+  asked, and start work for the same person;
+- putting a title, reason or name on a calendar, which others read as busy time, unless it is on a
+  Todo of a board it may write to;
+- sending through a connector, writing a scheduled prompt, and any other write not listed here as
+  allowed.
+
+**Live updates.** A calendar's change events reach only the person whose calendar it is, and name
+no Todo.
+
+Turning a board private or open again takes effect on the next request. While no board is private,
+none of the above does anything.
+
+## What the gateway cannot enforce
+
+These are bound by the session's instructions only:
+
+- **An engine's own memory.** What a session remembers in Claude's, Codex's or another engine's
+  local store is outside the gateway.
+- **Files on the host.** A session with a shell can write what it read to any file it can reach,
+  and can read another session's files there, including engine transcripts.
+- **The network.** A session with a shell or a browser can send what it read anywhere.
+- **The host files API, plugins and the gateway log.** The gateway does not sort files by board. A
+  plugin keeps what it is given, and log lines can name Todos.
+- **Anything already synced out.** A work block synced to an external calendar carries its Todo's
+  title there, and whoever that calendar is shared with reads it.
+
+**The instance owner can read the database.** Privacy here is between users of the app, not against
+the person running the host.
+
+Separate memory stores for each board or department are not part of this.
