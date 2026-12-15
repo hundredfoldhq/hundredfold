@@ -23,6 +23,7 @@ import { CALENDAR_TABLES, calendarRowsAreSound } from "../calendar/schema.js";
 import { CALENDAR_HOOK_TABLES, hookRowsAreSound } from "../calendar/hooks/schema.js";
 import { PLACEMENT_TABLES, placementRowsAreSound } from "../calendar/placement-schema.js";
 import { CALENDAR_RUN_TABLES, runRowsAreSound } from "../calendar/runs/schema.js";
+import { CALENDAR_SERIES_TABLES, seriesRowsAreSound } from "../calendar/series-schema.js";
 import { migrateRetiredWorkItemData } from "./retired-approvals.js";
 import { hasFiveOutcomeRunTable, widenRunOutcomes } from "./runs-migrate.js";
 import { WORK_ITEM_RUNS_DDL, WORK_ITEM_RUNS_TABLE_DDL, workItemRunRowsAreSound } from "./runs-schema.js";
@@ -542,6 +543,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ...PLACEMENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...CALENDAR_RUN_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...GOOGLE_SYNC_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...CALENDAR_SERIES_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...CALENDAR_HOOK_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
@@ -583,6 +585,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   PLACEMENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   CALENDAR_RUN_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   GOOGLE_SYNC_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  CALENDAR_SERIES_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   CALENDAR_HOOK_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
 );
 /**
@@ -831,7 +834,7 @@ export function verifyCurrentWorkItemSchema(db: DatabaseType): void {
   if (!workItemDispatchRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemCreateReceiptRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemAutoStartRowsAreSound(db, (id) => byId.has(id))) refusal();
-  if (!calendarRowsAreSound(db) || !googleRowsAreSound(db) || !placementRowsAreSound(db) || !runRowsAreSound(db) || !hookRowsAreSound(db)) refusal();
+  if (!calendarRowsAreSound(db) || !googleRowsAreSound(db) || !placementRowsAreSound(db) || !runRowsAreSound(db) || !seriesRowsAreSound(db) || !hookRowsAreSound(db)) refusal();
   if (!privacyRowsAreSound(db)) refusal();
 }
 

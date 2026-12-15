@@ -46,6 +46,32 @@ describe("deadline states (FR-032)", () => {
     expect(stateOf(run({ ...input, blocks: [early] }).result, "a")).toBe("on_track")
   })
 
+  describe("a repeating Todo's occurrence (plan call C42)", () => {
+    const occurrence = (from: number, to: number, parts: Partial<PlacerTodo> = {}): Partial<PlacerTodo> =>
+      ({ start: { at: at(from, "00:00") }, deadline: soft(at(to, "00:00")), periodStart: `2027-01-${String(from).padStart(2, "0")}`, ...parts })
+    const states = (parts: Partial<PlacerTodo>, now?: string) => {
+      const { result } = run(snapshot({ todos: [todo("a", parts)] }), "repair", now)
+      return [stateOf(result, "a"), result.atRisk.filter((item) => item.kind === "deadline").length]
+    }
+
+    it("does not warn for a daily one that fits in its day, soft or hard, where the same Todo made by hand warns", () => {
+      expect(states(occurrence(5, 6))).toEqual(["on_track", 0])
+      expect(states(occurrence(5, 6, { deadline: hard(at(6, "00:00")) }))).toEqual(["on_track", 0])
+      expect(states(occurrence(5, 6, { periodStart: undefined }))).toEqual(["at_risk", 1])
+    })
+
+    it("still warns for a daily one that does not fit, or is late already", () => {
+      expect(states(occurrence(5, 6, { estimateMin: 600 }))).toEqual(["will_miss", 1])
+      expect(states(occurrence(4, 5), at(5, "08:00"))).toEqual(["missed", 1])
+    })
+
+    it("still warns for a weekly one whose last block ends inside the margin", () => {
+      // Due at the end of Sunday the 10th: one working day before is the start of Friday the 8th.
+      expect(endingAt(at(7, "10:00"), at(7, "09:00"), occurrence(4, 11))).toBe("on_track")
+      expect(endingAt(at(8, "10:00"), at(8, "09:00"), occurrence(4, 11))).toBe("at_risk")
+    })
+  })
+
   it("is missed from the deadline's own minute", () => {
     const input = snapshot({ todos: [todo("a", { deadline: soft(at(4, "08:00")) })] })
     expect(run(input).result.deadlines).toMatchObject([{ state: "missed", shortfallMin: 60 }])

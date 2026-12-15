@@ -5,6 +5,7 @@ import { getCalendar, getCalendarSettings } from "@/lib/calendar-api"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { useAuthOptional } from "@/routes/auth-provider"
+import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
 import { todoWriteScope } from "@/routes/todos/task-page/todo-write-queue"
 import { useCalendarUi } from "./calendar-store"
 import { readBounds } from "./model"
@@ -86,7 +87,8 @@ export function useCalendarWrite(todoId?: string) {
     ...(todoId ? { scope: todoWriteScope(todoId) } : {}),
     mutationFn: (job: () => Promise<unknown>) => job(),
     onMutate: () => setError(null),
-    onError: (cause) => setError(writeError(cause)),
+    // A person who said no to the move has nothing to be told.
+    onError: (cause) => setError(cause instanceof BoardMoveCancelled ? null : writeError(cause)),
     onSettled: async () => {
       await refreshCalendar(qc)
       if (todoId) await qc.invalidateQueries({ queryKey: ["work-item", todoId] })

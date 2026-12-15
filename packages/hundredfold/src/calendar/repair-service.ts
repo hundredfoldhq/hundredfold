@@ -11,6 +11,7 @@ import { onCalendarChanges } from "./changes.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
 import type { PlaceMode } from "./placer/types.js";
 import type { CalendarConfigSource } from "./store.js";
+import { occurrenceOfTodo, SERIES_ACTOR, sweepOneSeries, sweepSeries } from "./series.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
 import { sendDeadlineWarnings, type Notify } from "./warnings.js";
 
@@ -68,9 +69,30 @@ export class CalendarRepair {
 
   private todoChanged(event: WorkItemEvent): void {
     if (event.kind === "comment_added" || !this.enabled()) return;
+    this.occurrenceChanged(event);
     const owners = initDb().prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[];
     const cause = owners.length > 0 ? causeOfEvent(event) : undefined;
     for (const owner of owners) this.request(owner, cause);
+  }
+
+  /**
+   * An occurrence of a repeating Todo closing makes room in its series' stack (FR-044), and one opened again takes
+   * it back, so the series is looked at now rather than at the next sweep.
+   */
+  private occurrenceChanged(event: WorkItemEvent): void {
+    // The calendar's own closings are the sweep's, which is already making room.
+    if (event.kind !== "status_change" || event.actor === SERIES_ACTOR) return;
+    if (![event.fromStatus, event.toStatus].some((status) => status === "done" || status === "cancelled")) return;
+    // After the status write that raised this has committed.
+    setImmediate(() => {
+      try {
+        const db = initDb();
+        const occurrence = occurrenceOfTodo(db, event.workItemId);
+        if (occurrence) sweepOneSeries({ db, config: this.options.config(), now: this.options.now?.() ?? Date.now() }, occurrence.seriesId);
+      } catch (error) {
+        logger.warn(`[calendar] could not update the repeating Todo of ${event.workItemId}: ${message(error)}`);
+      }
+    }).unref?.();
   }
 
   /**
@@ -151,12 +173,22 @@ export class CalendarRepair {
       db.prepare("DELETE FROM calendar_deadline_states").run();
       return;
     }
+    // Occurrences come first: what they make and close is then placed in the same pass.
+    this.sweepSeriesQuietly();
     const owners = db.prepare("SELECT owner FROM calendar_owners ORDER BY owner").pluck().all() as string[];
     for (const owner of owners) this.runQuietly(owner);
     try {
       this.options.onSweep?.();
     } catch (error) {
       logger.warn(`[calendar] the sweep's follow-up failed: ${message(error)}`);
+    }
+  }
+
+  private sweepSeriesQuietly(): void {
+    try {
+      sweepSeries(initDb(), this.options.config(), this.options.now?.() ?? Date.now());
+    } catch (error) {
+      logger.warn(`[calendar] the repeating Todo sweep failed: ${message(error)}`);
     }
   }
 

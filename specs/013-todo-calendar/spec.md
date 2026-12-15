@@ -589,7 +589,9 @@ non-member.
   deadline MUST get a deadline state, computed by the placer: **on track**; **at risk**, when
   its last block ends less than a configurable margin before the deadline (default: 1 working
   day for soft deadlines, 2 for hard); **will miss**, when the plan ends after the deadline or
-  some of the work could not be placed; or **missed**. The state MUST show on the Todo, on its
+  some of the work could not be placed; or **missed**. A repeating Todo's occurrence has no
+  margin when it would reach back to the start of its own period, as a daily one's always would
+  (plan call C42). The state MUST show on the Todo, on its
   blocks and deadline on the calendar, and in the at-risk list (FR-030), and be readable by
   tools.
 - **FR-033**: When a Todo enters at risk or will miss, its owner MUST be told once per change

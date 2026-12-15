@@ -18,10 +18,13 @@ const SCAN_LIMIT = 1000;
 
 const RUN_ACTOR = "run:";
 
-/** Whether this reader may be told of the change at all. A repeating Todo's carries its title, on its board. */
+/**
+ * Whether this reader may be told of the change at all. A repeating Todo's carries its title, on its board; a skip of
+ * one also names the Todo skipped, and takes both.
+ */
 export function mayReadChange(visibility: Visibility, change: CalendarChange): boolean {
   const todoId = todoOfChange(change);
-  if (todoId !== undefined) return visibility.canReadTodo(todoId);
+  if (todoId !== undefined && !visibility.canReadTodo(todoId)) return false;
   if (change.entity !== "series") return true;
   return [change.before, change.after].every((image) => !image || (typeof image.board === "string" && visibility.canReadBoard(image.board)));
 }

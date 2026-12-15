@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest"
+import { seriesForm, seriesInput } from "../series/series-form"
+import { ruleText, seriesDetail, seriesWarning, stackText } from "../series/series-text"
+import { occurrenceIndex } from "../use-series"
+import { seriesFixture } from "./series-fixtures"
+
+describe("the series form", () => {
+  const filled = { ...seriesForm(undefined, "2026-03-06", "ops"), title: "Weekly review" }
+
+  it("sends the gateway what it holds, leaving the owner's defaults to it and the stack limit to a must-do", () => {
+    expect(seriesInput(filled)).toEqual({
+      board: "ops", template: { title: "Weekly review", estimateMin: null }, rule: { freq: "weekly", interval: 1 }, fixedTime: null,
+      kind: "must_do", startsOn: "2026-03-06", endsOn: null, paused: false,
+    })
+    expect(seriesInput({ ...filled, stackLimit: "3", estimateMin: "45" })).toMatchObject({ stackLimit: 3, template: { estimateMin: 45 } })
+    const skippable = seriesInput({ ...filled, kind: "skippable", freq: "weekly", days: ["mon", "fri"], fixedTime: "07:00", stackLimit: "3" })
+    expect(skippable).toEqual(expect.objectContaining({ kind: "skippable", fixedTime: "07:00", rule: { freq: "weekly", interval: 1, days: ["mon", "fri"] }, template: { title: "Weekly review", estimateMin: null } }))
+    expect(skippable).not.toHaveProperty("stackLimit")
+  })
+
+  it.each([
+    ["no title", { title: " " }, "Give it a title"],
+    ["no board", { board: "" }, "Choose a board"],
+    ["a rule interval of 0", { interval: "0" }, "Repeat every a number from 1 to 99"],
+    ["a month day of 32", { freq: "monthly" as const, monthDay: "32" }, "The day of the month is from 1 to 31"],
+    ["a stack limit of 0", { stackLimit: "0" }, "The stack limit is from 1 to 100"],
+    ["an estimate in words", { estimateMin: "an hour" }, "The estimate is minutes, from 1 to 1440"],
+    ["an end before the start", { endsOn: "2026-03-01" }, "It cannot end before it starts"],
+  ])("refuses %s", (_, patch, message) => expect(seriesInput({ ...filled, ...patch })).toBe(message))
+
+  it("reads an existing series back into the form", () => {
+    const form = seriesForm(seriesFixture({ rule: { freq: "monthly", interval: 2, monthDay: 15 }, endsOn: "2026-12-31", paused: true }), "2026-03-06", "")
+    expect(form).toMatchObject({ freq: "monthly", interval: "2", monthDay: "15", endsOn: "2026-12-31", paused: true, board: "ops", title: "Weekly review" })
+  })
+})
+
+describe("what a series says about itself", () => {
+  it("names its rule", () => {
+    expect(ruleText({ freq: "daily", interval: 1 })).toBe("Every day")
+    expect(ruleText({ freq: "weekly", interval: 1, days: ["mon", "wed", "fri"] })).toBe("Every Mon, Wed and Fri")
+    expect(ruleText({ freq: "weekly", interval: 2, days: ["fri"] })).toBe("Every 2 weeks on Fri")
+    expect(ruleText({ freq: "monthly", interval: 1, monthDay: 1 })).toBe("Every month on the 1st")
+    expect(ruleText({ freq: "monthly", interval: 3, monthDay: 22 })).toBe("Every 3 months on the 22nd")
+  })
+
+  it("says what stacks and what is wrong, in words", () => {
+    expect(stackText(2)).toBe("×2 overdue")
+    expect(stackText(1)).toBe("Overdue")
+    expect(stackText(0)).toBe("")
+    expect(seriesWarning(seriesFixture({ atRisk: { kind: "stack_full", open: 5, limit: 5, waiting: 3 } }))).toBe("Stack full (5 of 5): 3 waiting")
+    expect(seriesWarning(seriesFixture({ problem: { code: "board_unreadable", message: "x" } }))).toContain("no longer readable")
+    expect(seriesWarning(seriesFixture({ problem: { code: "board_read_only", message: "x" } }))).toBe("You can no longer add to its board, so it makes nothing")
+    expect(seriesWarning(seriesFixture({ problem: { code: "board_archived", message: "x" } }))).toBe("Its board is archived, so it makes nothing")
+    expect(seriesDetail(seriesFixture({ fixedTime: "07:00", paused: true }))).toBe("Every Fri · at 07:00 · 1h · Paused")
+  })
+
+  it("indexes each occurrence by its Todo, the oldest open one heading the stack", () => {
+    const index = occurrenceIndex([seriesFixture()])
+    expect([...index.values()].map((info) => [info.occurrence.todoId, info.head])).toEqual([["TSK-10", false], ["TSK-11", true], ["TSK-12", false]])
+  })
+})

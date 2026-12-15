@@ -52,7 +52,11 @@ function marginStart(calendar: Calendar, job: Job, dueAt: number): number {
     date = addDays(date, -1)
     if (isWorkingDay(calendar, job, date)) counted++
   }
-  return calendar.zone.at(date, minute)
+  const start = calendar.zone.at(date, minute)
+  // An occurrence's work belongs in its period. A margin as long as the period leaves no time that is early enough, so
+  // a daily one would be at risk wherever it was placed: it is on time until its deadline.
+  const { periodStart } = job.todo
+  return periodStart !== undefined && start <= calendar.zone.startOfDay(periodStart) ? dueAt : start
 }
 
 function dueText(calendar: Calendar, job: Job, dueAt: number): string {

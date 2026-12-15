@@ -20,7 +20,7 @@ QA diffs each route below, live, for status and response keys (department rule).
 | `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, nextRunAt` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` (the file's problems), `runsHeld` (as below) |
 | `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, warnings, settings, caps, runsHeld` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35). `runsHeld` is why runs are held although the file has no problem (call C37), or null |
-| `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo): what anyone but the owner changed, newest first (FR-072) |
+| `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo, a skip of a repeating one included): what anyone but the owner changed, newest first (FR-072) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run, with the `title` of each Todo in `changes[]`, `rejected[]` and `atRisk[]` |
 | `GET /api/calendar/runs/:id/undo` | | `{restored[], notRestored[], hidden?}`: what undoing it would do now, with nothing written; refused as the `POST` is |
@@ -160,12 +160,17 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 
 ## Repeating Todos
 
-| Method and path | Body |
-|---|---|
-| `POST /api/calendar/series` | `owner?, board, template, rule, fixedTime?, kind, stackLimit?, leadMin?, startsOn` |
-| `PATCH /api/calendar/series/:id` | any field, including `paused` and `endsOn` (affects occurrences not yet created, FR-047, FR-048) |
-| `DELETE /api/calendar/series/:id` | `closeOpen?: boolean` |
-| `POST /api/calendar/occurrences/:todoId/skip` | `reason?` |
+| Method and path | Body / query | Response |
+|---|---|---|
+| `GET /api/calendar/series` | `owner?`, `board?` | `{owner, series[]}`: the owner's series, deleted ones left out. One on a board its owner can no longer read is answered to them withheld (`private`, below). A session is shown a private board's only when it names the board |
+| `POST /api/calendar/series` | `owner?, board, template, rule, fixedTime?, kind, stackLimit?, leadMin?, startsOn, endsOn?, paused?` | `201 {series, version}`; `400` when a `fixedTime` and the estimate would run past midnight on a series with a period of one day (daily, or weekly on two days running); `409 calendar_owner_off` while the owner's calendar is off |
+| `PATCH /api/calendar/series/:id` | any field, including `paused` and `endsOn` (affects occurrences not yet created, FR-047, FR-048), `confirm?`; `template` fields left out stay as they are | `{series, version}`; `409 private_board_move` or `personal_board` as for moving a Todo (FR-073); `409 calendar_board_unreadable` for a change other than a pause, or a move with a new title, to a series whose board its owner cannot read |
+| `DELETE /api/calendar/series/:id` | `closeOpen?: boolean` | `{deleted, closed, left, version}`; `closeOpen` closes the open Todos the caller could skip (call C39 for a session), and `left` counts those still open |
+| `POST /api/calendar/occurrences/:todoId/skip` | `reason?` | `{skipped, todoId, seriesId, periodStart, outcome, version}`; `409 calendar_occurrence_closed`; `409 calendar_occurrence_sub_todos` while it has open sub-Todos. To an agent session also `409 calendar_occurrence_in_review`, and `409 calendar_occurrence_executing` unless the gateway gave it that Todo to work (call C39) |
+
+`template`: `title` and, optionally, `body, priority, assignee` (the operator's to set; a member may take one off with `null`), `estimateMin, deadlineKind, minChunkMin, noChunks, scheduleId, dailyCapMin`; without `estimateMin` each occurrence takes the owner's configured default estimate, marked `default` (FR-013). `rule`: `{freq: daily|weekly|monthly, interval: 1..99, days?: weekdays (weekly), monthDay?: 1..31 (monthly)}`.
+`series`: the series' fields plus `openCount`, `overdueCount` (open occurrences past their deadline: the "×2 overdue" of a stack), `atRisk` (`null`, or `{kind: "stack_full", open, limit, waiting}` for a must-do series with periods owed and no room, FR-044), `problem` (`null`, or `{code, message}` with code `board_unreadable`, `board_read_only` or `board_archived` when its owner can no longer read its board or add to it, or it is archived, and `assignee_refused` when the employee its Todos go to may no longer hold one on that board: it then makes nothing and never moves to another board by itself, and a change that clears the problem starts it from the period now running), `private` (true for a series whose owner lost its board: `template.title` is then empty and `occurrences` empty), `nextPeriod`, `occurrences[]` (`seriesId, periodStart, todoId, dueAt, outcome, closedAt, status`: the open ones and those closed in the last 14 days) and `version`.
+An occurrence is an ordinary Todo on the series' board with `seriesId` on its schedule; a skipped one is `cancelled` with outcome `skipped` (the calendar's own skip, which waits while the Todo is `executing` or `in_review` or has open sub-Todos, or a skippable occurrence skipped by hand) or `skipped_by_person` (a must-do skipped by hand, or closed with its series).
 
 ## Google
 

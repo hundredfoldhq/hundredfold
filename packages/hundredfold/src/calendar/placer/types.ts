@@ -108,6 +108,8 @@ export interface PlacerTodo {
   /** Not before (FR-015). */
   start: PlacerDate | null
   fixed: { start: Instant; durationMin: number } | null
+  /** The first day of the period a repeating Todo's occurrence is for: its work belongs in that period. */
+  periodStart?: LocalDate
   /** Times the owner took this Todo's work away from: it is not placed in them again. */
   avoid?: readonly { start: Instant; end: Instant }[]
 }

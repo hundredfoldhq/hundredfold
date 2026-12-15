@@ -10,7 +10,9 @@ import { EventDetail } from "../detail/event-detail"
 import { BusyEditor } from "../editors/busy-editor"
 import type { CalendarItem } from "../model"
 import { clockRange } from "../time"
-import { cardText } from "./card-text"
+import { stackText } from "../series/series-text"
+import { useOccurrences } from "../use-series"
+import { cardText, type RepeatLook } from "./card-text"
 import { justDragged } from "./drag"
 import { EventCard } from "./event-card"
 
@@ -58,7 +60,12 @@ function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, t
   const navigate = useNavigate()
   const show = useRef(() => setOpen(true)).current
   const ref = useFocused(block.id, focusable, show)
-  const text = cardText(item, data.blocks, parentId)
+  const occurrence = useOccurrences(owner).get(block.todoId ?? "")
+  const repeat: RepeatLook | undefined = occurrence && {
+    skipped: occurrence.occurrence.outcome === "skipped" || occurrence.occurrence.outcome === "skipped_by_person",
+    stack: occurrence.head && occurrence.series.overdueCount >= 2 ? stackText(occurrence.series.overdueCount) : "",
+  }
+  const text = cardText(item, data.blocks, parentId, repeat)
   const card = (
     <EventCard
       ref={ref}
