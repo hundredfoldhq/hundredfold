@@ -390,7 +390,10 @@ describe("what holds one", () => {
     await placedTodo("x");
     const run = await fireRun(h);
     await submitAs(run.sessionId, report());
-    expect((await expectStatus(call("GET", "/api/calendar/settings"), 200)).runsHeld).toBeNull();
+    // Null and not left out: the settings page offers the operator's switch only where the gateway says this.
+    for (const url of ["/api/calendar/settings", "/api/calendar/config"]) {
+      expect(await expectStatus(call("GET", url), 200), url).toHaveProperty("runsHeld", null);
+    }
     await change();
     expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "daily_cap" });
   });

@@ -3,6 +3,8 @@ import { readJsonBody } from "../../gateway/http-helpers.js";
 import { isJsonMediaType } from "../../gateway/media-type.js";
 import { badRequest, json } from "../../gateway/route-helpers.js";
 import { initDb } from "../../shared/db.js";
+import type { HundredfoldConfig } from "../../shared/types.js";
+import type { CalendarCaller } from "../caller.js";
 import { commitChangeSet } from "../changes.js";
 import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
 import { hearRunSession, runNotice, type Withheld } from "../privacy/calendar-replies.js";
@@ -10,11 +12,13 @@ import type { Visibility } from "../privacy/readable.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
+import { ownerTimeZone } from "../store.js";
 import { titlesOf } from "../titles.js";
-import { configVersion, readConfigText, writeConfigText } from "./config.js";
-import { checkConfigText } from "./gates.js";
+import { configVersion, ownerSettings, readConfigText, readsExactly, writeConfigText, type ConfigIssue } from "./config.js";
+import { editConfigText, locateIssues, readConfigSet } from "./config-edit.js";
+import { allowList, checkConfigText, dailyLimit, monthlyLimit, periodStarts } from "./gates.js";
 import type { SubmitBody } from "./service.js";
-import { listRuns, readRun, type CalendarRun, type ProposedChange } from "./store.js";
+import { costSince, listRuns, readRun, startedCount, type CalendarRun, type ProposedChange } from "./store.js";
 import type { Undone } from "./undo.js";
 
 /** The config file and the runs of contracts/calendar-api.md, and the two calls a run's own tools make. */
@@ -25,39 +29,94 @@ const MAX_CHANGES = 500;
 
 /* ── The config file (FR-051) ───────────────────────────────────────────────── */
 
+/** How far this calendar is into each of the operator's limits on its runs (FR-058). */
+function capsOf(config: HundredfoldConfig, owner: string) {
+  const db = initDb();
+  const { day, month } = periodStarts(Date.now(), ownerTimeZone(db, owner, config));
+  return {
+    runsPerDay: { used: startedCount(db, owner, day), limit: dailyLimit(config) },
+    monthlyUsd: { used: costSince(db, owner, month), limit: monthlyLimit(config) },
+  };
+}
+
 function readConfig(r: CalendarRequest): void {
   const caller = r.deps.caller();
   if (!caller) return;
   const owner = ownerFor(r, caller, r.route.url.searchParams.get("owner") ?? undefined);
   if (!owner) return;
+  const config = r.deps.getConfig();
   const text = readConfigText(owner) ?? "";
-  json(r.res, { owner, text, version: configVersion(text), problems: checkConfigText(r.deps.getConfig(), text).problems, runsHeld: r.deps.runs().heldProblem(owner) });
+  const { problems, issues, warnings } = checkConfigText(config, text);
+  json(r.res, {
+    owner, text, version: configVersion(text), problems, issues: locateIssues(text, issues), warnings,
+    // What the calendar works with now: with problems in the file, the last good values.
+    settings: ownerSettings(owner), caps: capsOf(config, owner),
+    // Why runs are held though the file is not at fault (call C37); null, and never left out, when they are not.
+    runsHeld: r.deps.runs().heldProblem(owner),
+    // What users may run on is the operator's to see, never a member's or a session's.
+    ...(caller.kind === "person" && caller.operator ? { allowed: allowList(config) } : {}),
+  });
 }
 
-async function writeConfig(r: CalendarRequest): Promise<void> {
+interface ConfigWrite { r: CalendarRequest; caller: CalendarCaller; owner: string; body: Body; text: string; version: string }
+
+/** A write of the config file, its body holding `field` and the version it was made from; undefined once refused. */
+async function configWrite(r: CalendarRequest, field: string): Promise<ConfigWrite | undefined> {
   const caller = r.deps.caller();
-  if (!caller) return;
+  if (!caller) return undefined;
   // The file says who runs and on what, so only its owner writes it: never an employee or a session.
   if (caller.kind !== "person") throw new CalendarError(403, "calendar_config_forbidden", "Only the calendar's owner may write its config file");
   const body = await readCalendarBody(r.req, r.res);
-  if (!body) return;
-  const owner = ownerFor(r, caller, body.owner);
-  if (!owner) return;
-  onlyFields(body, ["owner", "text", "expectedVersion"]);
-  const { text, expectedVersion } = body;
-  if (typeof text !== "string" || text.length > MAX_CONFIG_CHARS) throw invalid(`text must be a string of at most ${MAX_CONFIG_CHARS} characters`);
-  const current = configVersion(readConfigText(owner) ?? "");
-  if (expectedVersion !== current) {
-    throw new CalendarError(409, "version_conflict", "The config file changed since it was read");
-  }
-  const { problems, warnings } = checkConfigText(r.deps.getConfig(), text);
-  if (problems.length > 0) {
-    return json(r.res, { error: "The config file has problems", code: "calendar_config_invalid", problems }, 422);
-  }
-  writeConfigText(owner, text);
+  const owner = body && ownerFor(r, caller, body.owner);
+  if (!body || !owner) return undefined;
+  onlyFields(body, ["owner", field, "expectedVersion"]);
+  const text = readConfigText(owner) ?? "";
+  return { r, caller, owner, body, text, version: configVersion(text) };
+}
+
+function refuseStale({ body, version }: ConfigWrite): void {
+  if (body.expectedVersion !== version) throw new CalendarError(409, "version_conflict", "The config file changed since it was read");
+}
+
+function answerProblems(r: CalendarRequest, text: string, issues: ConfigIssue[]): void {
+  const problems = issues.map((issue) => issue.message);
+  json(r.res, { error: "The config file has problems", code: "calendar_config_invalid", problems, issues: locateIssues(text, issues) }, 422);
+}
+
+/** Write the whole file, unless it has problems that would hold runs. */
+function saveConfig({ r, caller, owner, version: before }: ConfigWrite, text: string): void {
+  const { issues, warnings } = checkConfigText(r.deps.getConfig(), text);
+  if (issues.length > 0) return answerProblems(r, text, issues);
   const version = configVersion(text);
-  commitChangeSet(initDb(), owner, authorOf(caller, owner), (set) => set.record("config", owner, { version: current }, { version }));
+  if (version !== before) {
+    writeConfigText(owner, text);
+    commitChangeSet(initDb(), owner, authorOf(caller, owner), (set) => set.record("config", owner, { version: before }, { version }));
+  }
   json(r.res, { version, problems: warnings });
+}
+
+async function writeConfig(r: CalendarRequest): Promise<void> {
+  const write = await configWrite(r, "text");
+  if (!write) return;
+  const { text } = write.body;
+  if (typeof text !== "string" || text.length > MAX_CONFIG_CHARS) throw invalid(`text must be a string of at most ${MAX_CONFIG_CHARS} characters`);
+  refuseStale(write);
+  saveConfig(write, text);
+}
+
+/** The settings form's write: the settings it names, and nothing else in the file (call C35). */
+async function patchConfig(r: CalendarRequest): Promise<void> {
+  const write = await configWrite(r, "set");
+  if (!write) return;
+  const set = readConfigSet(write.body.set);
+  refuseStale(write);
+  const { issues } = checkConfigText(r.deps.getConfig(), write.text);
+  if (issues.length > 0) return answerProblems(r, write.text, issues);
+  const edited = readsExactly(write.owner) ? editConfigText(write.text, set) : undefined;
+  if (edited === undefined || edited.length > MAX_CONFIG_CHARS) {
+    throw new CalendarError(422, "calendar_config_uneditable", "The form cannot change this file without touching the rest of it. Make the change in the config file itself");
+  }
+  saveConfig(write, edited);
 }
 
 /* ── Runs (FR-057) ──────────────────────────────────────────────────────────── */
@@ -220,6 +279,7 @@ async function submit(r: CalendarRequest): Promise<void> {
 export const RUN_ROUTES: readonly CalendarRoute[] = [
   { method: "GET", pattern: "/api/calendar/config", run: readConfig },
   { method: "PUT", pattern: "/api/calendar/config", run: writeConfig },
+  { method: "PATCH", pattern: "/api/calendar/config", run: patchConfig },
   { method: "GET", pattern: "/api/calendar/runs", run: readRuns },
   { method: "POST", pattern: "/api/calendar/runs", run: startRun },
   { method: "GET", pattern: "/api/calendar/runs/:id", run: readOneRun },

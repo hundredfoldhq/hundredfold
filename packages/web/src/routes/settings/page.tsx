@@ -41,6 +41,8 @@ import { PeopleEntry } from "./people/entry"
 import { ShortcutsSection } from "./shortcuts-section"
 import { ResetSection } from "./reset-section"
 import { CalendarSettingsSection } from "./calendar/calendar-section"
+import { instanceLimits } from "./calendar/plan/instance-limits"
+import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import {
   FIELD_CLASS,
@@ -521,7 +523,9 @@ export default function SettingsPage() {
                   client={config.calendar?.google ?? {}}
                   onSaveClient={(google) => updateConfig(["calendar", "google"], { ...config.calendar?.google, ...google })}
                   savedKey={saveState.phase === "saved"}
-                />
+                >
+                  <PlanSettings refreshKey={saveState.phase === "saved"} limits={instanceLimits(config, updateConfig)} />
+                </CalendarSettingsSection>
               ) : (
                 <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
                   The calendar is switched off on this gateway.
