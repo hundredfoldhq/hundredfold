@@ -143,15 +143,18 @@ function seriesAssignee(write: MarkedWrite, template: unknown, stored: AssigneeO
   return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
 }
 
+/** Whether a series write carries words, or moves the ones it has to another board. */
+const seriesWords = (write: MarkedWrite, body: Record<string, unknown>): boolean =>
+  write.method === "POST" || body.template !== undefined || body.board !== undefined || !!text(body.reason) || !!text(write.query.get("reason"));
+
 /**
  * A repeating Todo's title and notes become the title of every Todo it makes, on its board. A write that carries them, or
  * moves them to another board, must name a board the content may go to. Pausing, ending or deleting carries none.
  */
 function seriesWrite(write: MarkedWrite, body: Record<string, unknown>, id: string | undefined): string | undefined {
+  if (!seriesWords(write, body)) return undefined;
   const stored = id ? write.db.prepare(SERIES_SQL).get(id) as { board: string; template: string } | undefined : undefined;
   const board = text(body.board) ?? stored?.board;
-  const words = write.method === "POST" || body.template !== undefined || body.board !== undefined || text(body.reason) || text(write.query.get("reason"));
-  if (!words) return undefined;
   return board !== undefined && write.marked.mayWrite(board) ? seriesAssignee(write, body.template, stored && JSON.parse(stored.template)) : SERIES_WORDS;
 }
 
