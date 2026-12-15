@@ -617,8 +617,8 @@ non-member.
 - **FR-037**: A user MAY turn on notifications when a work block or fixed time starts, with a
   lead time of their choice (default 5 minutes), and MAY turn on a daily "today's plan"
   summary at the start of their working day. Both are off by default and go in the app and,
-  for the operator, through the operator's connector; in the mobile shell they are phone
-  notifications.
+  for the operator, through the operator's connector. Phone notifications in the mobile shell are
+  not part of this release (call C48).
 - **FR-038**: A Todo MAY carry a daily cap: at most N minutes of it per day. The placer
   spreads its work across days within the cap.
 - **FR-039**: Every work block MUST be able to say, on demand, why it is where it is: the rule
