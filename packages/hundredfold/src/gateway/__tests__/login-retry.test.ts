@@ -80,6 +80,8 @@ function stopKeyOf(employee: string): string {
 const accepts = { default: true, work: true, remote: true, acme: true, other: true, grok: true };
 const runs: Array<{ engine: string; sessionId: string; prompt: string; at: number }> = [];
 let failAnyway: Record<string, string> = {};
+/** The default login stops being accepted after this many more turns. */
+let diesAfter = Infinity;
 let hold: Record<string, Promise<void> | undefined> = {};
 
 function loginOf(engine: string, opts: EngineRunOpts): keyof typeof accepts {
@@ -97,6 +99,7 @@ function engine(name: string): Engine {
     run: async (opts: EngineRunOpts): Promise<EngineResult> => {
       const sessionId = opts.sessionId!;
       runs.push({ engine: name, sessionId, prompt: opts.prompt, at: Date.now() });
+      if (runs.length > diesAfter) accepts.default = false;
       if (!accepts[loginOf(name, opts)]) return { sessionId: "", result: "", error: REFUSAL[name]!, ...(name === "claude" ? { numTurns: 1 } : {}) };
       if (hold[sessionId]) {
         opts.onStream?.({ type: "tool_use", content: "Bash", toolName: "Bash", toolId: "t1" });
@@ -168,6 +171,7 @@ beforeEach(() => {
   runs.length = 0;
   failAnyway = {};
   hold = {};
+  diesAfter = Infinity;
   hoisted.remote = { ok: true };
   signIn(claudeDir);
   signIn(workDir);
@@ -222,8 +226,11 @@ describe("the sessions a signed-out login stopped", () => {
     const context = gateway();
     accepts.default = false;
     const sessions = [await stopped(context), await stopped(context), await stopped(context)];
+    const { since } = activeClaudeAuthOutage("local")!;
     const run = await press(context, CLAUDE);
     expect(run).toMatchObject({ outcome: "refused", restarted: [], proof: { id: sessions[0]!.id } });
+    // The same outage, still open: nothing proved it over, and it is not announced as a new one.
+    expect(activeClaudeAuthOutage("local")?.since).toBe(since);
     expect(sessions.map(runsOf)).toEqual([2, 1, 1]);
     expect(new Set(ids(stoppedSessionsByLogin(context).get("claude")!))).toEqual(new Set(ids(sessions)));
 
@@ -231,6 +238,20 @@ describe("the sessions a signed-out login stopped", () => {
     expect((await press(context, CLAUDE)).restarted).toHaveLength(3);
     for (const session of sessions) await idle(session);
     expect(sessions.map(runsOf)).toEqual([3, 2, 2]);
+  });
+
+  it("are held back when the login dies again part-way, which does not count as restarted", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const sessions = [await stopped(context), await stopped(context), await stopped(context), await stopped(context)];
+    accepts.default = true;
+    runs.length = 0;
+    diesAfter = 1;
+    const run = await press(context, CLAUDE, new LoginRetries({ ...timing, staggerMs: 300 }));
+    expect(run).toMatchObject({ outcome: "refused", proof: { id: sessions[1]!.id } });
+    expect(ids(run.restarted)).toEqual([sessions[0]!.id]);
+    expect(sessions.map(runsOf)).toEqual([1, 1, 0, 0]);
+    expect(stoppedSessionsByLogin(context).get("claude")).toHaveLength(3);
   });
 
   it("are let through the recheck window that blocks launches on unchanged, expired credentials", async () => {
