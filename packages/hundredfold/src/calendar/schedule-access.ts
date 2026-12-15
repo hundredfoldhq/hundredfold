@@ -5,9 +5,14 @@ import type { Refusal, ScheduleWriteContext } from "./schedule-patch.js";
 import type { CalendarConfigSource } from "./store.js";
 import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
 
-/** Changing when a Todo is worked on changes the calendar it is on, so a session needs that calendar open to it. */
+/**
+ * Changing when a Todo is worked on changes the calendar it is on, so a session needs that calendar open to it, or to
+ * be at work on that one Todo (plan call C36). A Todo nobody gave a calendar to is on no one's in particular.
+ */
 function refuseOnCalendar(db: DatabaseType, caller: CalendarCaller, item: WorkItem): Refusal | undefined {
-  if (caller.kind === "person" || caller.calendars.opensTodo(item, scheduleOwnerOf(readScheduleFields(db, item.id), item))) return undefined;
+  const fields = readScheduleFields(db, item.id);
+  if (caller.kind === "person" || (!fields.owner && !item.humanAssignee)) return undefined;
+  if (caller.calendars.opensTodo(item, scheduleOwnerOf(fields, item))) return undefined;
   return { ok: false, status: 403, code: "calendar_owner_forbidden", error: "That Todo is on a calendar you may not use" };
 }
 

@@ -371,7 +371,7 @@ const ATTESTED = {
 // The belt with `calendar.enabled` on carries one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
 // measured total and nothing over it: whatever grows `calendar` is measured here first, and the belt without it is the
 // one above, unchanged. `args` shapes live in the shipped `calendar` skill, so the schema names only what every op shares.
-const WITH_CALENDAR = { rpc: 4487, pi: 4896, openai: 4635 } as const;
+const WITH_CALENDAR = { rpc: 4526, pi: 4935, openai: 4674 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([

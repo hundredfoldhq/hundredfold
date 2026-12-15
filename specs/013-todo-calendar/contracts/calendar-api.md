@@ -57,9 +57,10 @@ block's reason. `undoable` says whether it could be put back at the time of read
 
 A session's `owner` (spec A4) is decided by the gateway from its own records: `@operator` for any
 employee; any owner the session acts for with their full access, or who granted its employee on their
-personal board. A session dispatched on a Todo acts for its person on that board only, so it names no
-calendar of theirs, but may `PATCH` the schedule of their Todos on that board. Any other session gets
-`403 calendar_owner_forbidden` for a Todo on a calendar that is not open to it.
+personal board. A session started for one Todo (call C36: its Dispatcher, the session that handed it to,
+or one a person handed it to) may also `PATCH` that Todo's schedule, whoever's calendar it is on. Any other
+session gets `403 calendar_owner_forbidden` for a Todo on a calendar that is not open to it; a Todo with no
+calendar owner is anyone's to schedule.
 
 ## Feature flag (existing route, one added key)
 

@@ -39,6 +39,12 @@ beforeEach(() => {
   clearPrivacy(db);
 });
 
+const toolCall = (sessionId: string): Record<string, string> => ({
+  [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+  [identity.CALLER_SESSION_HEADER]: sessionId,
+  [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
+});
+
 interface Who { employee?: string | null; actsFor?: string; onBoard?: string }
 
 /** A tool call from a new session of `employee`, acting for `actsFor` with their full access or on one board only. */
@@ -48,11 +54,7 @@ async function session({ employee = "route-worker", actsFor, onBoard }: Who = {}
   } as never);
   const { recordRequester } = await import("../privacy/requesters.js");
   if (actsFor) recordRequester(db, id, { person: actsFor, source: onBoard ? "dispatch" : "started", scopeBoard: onBoard ?? null });
-  return {
-    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
-    [identity.CALLER_SESSION_HEADER]: id,
-    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
-  };
+  return toolCall(id);
 }
 
 const RANGE = `from=${MONDAY}&to=2027-01-10`;
@@ -187,10 +189,67 @@ describe("a Todo's scheduling fields", () => {
     expect(await write(id, await session({ actsFor: bob }))).toBe(200);
   });
 
-  it("are changed by a session dispatched for that person, on that Todo's board and no other", async () => {
-    const dispatched = await session({ actsFor: bob, onBoard: "platform" });
-    expect(await write(await bobsTodo(), dispatched)).toBe(200);
-    expect(await write(await bobsTodo("design"), dispatched)).toEqual(FORBIDDEN);
+  const sessionOf = (who: Record<string, string>) => who[identity.CALLER_SESSION_HEADER]!;
+  const dispatched = async (id: string): Promise<string> =>
+    (await expectStatus(call("POST", `/api/work-items/${id}/dispatch`, {}), 201)).sessionId;
+  const delegated = async (id: string, by: Record<string, string> = {}): Promise<string> => {
+    const reply = await call("POST", "/api/delegations", { workItemId: id, employee: "route-worker", task: "do it" }, by);
+    expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
+    return reply.body.sessionId;
+  };
+
+  describe("on a calendar closed to the session (plan call C36)", () => {
+    it("are changed by the Dispatcher started for that Todo and the session it hands it to, and on no other Todo", async () => {
+      const [own, other] = [await bobsTodo(), await bobsTodo()];
+      const dispatcher = await dispatched(own);
+      expect(await write(own, toolCall(dispatcher))).toBe(200);
+      expect(await write(other, toolCall(dispatcher))).toEqual(FORBIDDEN);
+      const delegate = await delegated(own, toolCall(dispatcher));
+      expect(await write(own, toolCall(delegate))).toBe(200);
+      expect(await write(other, toolCall(delegate))).toEqual(FORBIDDEN);
+    });
+
+    it("are changed by a session a person handed that Todo to", async () => {
+      const [own, other] = [await bobsTodo(), await bobsTodo()];
+      const worker = toolCall(await delegated(own));
+      expect(await write(own, worker)).toBe(200);
+      expect(await write(other, worker)).toEqual(FORBIDDEN);
+      expect(await answered(worker, bob)).toEqual(FORBIDDEN);
+    });
+
+    it("are not changed by a session that linked itself, or that another session handed the Todo to", async () => {
+      const { linkSession } = await import("../../work-items/store.js");
+      const id = await bobsTodo();
+      const [linked, helper, starter] = [await session(), await session(), await session()];
+      linkSession(id, sessionOf(linked), `session:${sessionOf(linked)}`);
+      linkSession(id, sessionOf(helper), `session:${sessionOf(starter)}`, "execute", { via: "delegation" });
+      expect(await write(id, linked)).toEqual(FORBIDDEN);
+      expect(await write(id, helper)).toEqual(FORBIDDEN);
+    });
+
+    it("are not changed by a session that has left the Todo, nor once it links itself back", async () => {
+      const { linkSession } = await import("../../work-items/store.js");
+      const [own, next] = [await bobsTodo(), await bobsTodo()];
+      const id = await delegated(own);
+      linkSession(next, id, `session:${id}`);
+      expect(await write(own, toolCall(id))).toEqual(FORBIDDEN);
+      linkSession(own, id, `session:${id}`);
+      expect(await write(own, toolCall(id))).toEqual(FORBIDDEN);
+    });
+
+    it("are not opened by acting for their person on that board alone", async () => {
+      expect(await write(await bobsTodo(), await session({ actsFor: bob, onBoard: "platform" }))).toEqual(FORBIDDEN);
+    });
+
+    it("leave the Todo's ordinary dates to whoever may edit it", async () => {
+      const id = await bobsTodo();
+      const { version } = await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200);
+      await expectStatus(call("PATCH", `/api/work-items/${id}`, { dueAt: "2027-01-20", startAt: "2027-01-06", expectedVersion: version }, await session()), 200);
+    });
+  });
+
+  it("are anyone's to change on a Todo that is on nobody's calendar", async () => {
+    expect(await write(await createTodo({ title: "nobody's" }), await session({ employee: null }))).toBe(200);
   });
 
   it("stay anyone's to change on the operator's calendar, and the operator's on every one", async () => {

@@ -206,7 +206,16 @@ export function buildCalendarTools(): HundredfoldMcpTool[] {
         from: { type: "string" },
         to: { type: "string" },
         todoId: { type: "string" },
-        args: { type: "object" },
+        args: {
+          type: "object",
+          properties: {
+            ranges: {
+              type: "array",
+              items: { type: "string" },
+              description: "override: the hours taken out of the day; 13:00-15:00 blocks early afternoon",
+            },
+          },
+        },
         reason: { type: "string" },
       },
       required: ["op"],

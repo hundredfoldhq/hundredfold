@@ -16,6 +16,8 @@ Say what you want in `op`, whose calendar in `owner`, the op's own fields in `ar
 - Leave `owner` out to use the calendar of the person you act for.
 - `@operator` is open to every employee. Another user (`user:<id>`) is open only when you act for
   them, or they granted you on their personal board. The gateway decides; asking again will not help.
+- Started to work on one Todo? You may set that Todo's own schedule with `op: "set_todo"`, whoever's
+  calendar it is on.
 - The owner sees every change you make, with your name on it, and can undo it. Change what you were
   asked to, and prefer the smallest change that does it.
 
@@ -55,7 +57,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 
 ### A day's hours
 
-`ranges` are the hours to take out of the day, such as `["13:00-15:00"]`.
+`ranges` are the hours to take out of the day: `["13:00-15:00"]` blocks early afternoon.
 
 | kind | ranges |
 |---|---|
