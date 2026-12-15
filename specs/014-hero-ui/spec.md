@@ -78,7 +78,7 @@ turn, and compare the layout (panes, tabs, order, split sizes) before and after;
 The operator opens a Todo (as a tab, or on the phone). Under its title and chips is the description,
 in full and editable, then one tab row: Comments · Activity · Sub-tasks · Sessions · Files, with
 Comments selected. The description stays there whichever tab is selected. Activity is the history:
-field changes as old → new and runs as plain lines ("Kavya worked on this · Completed" with its
+field changes as old → new and runs as cards in plain words ("Kavya worked on this", Completed, with its
 handoff). The right rail holds only properties.
 
 **Independent Test**: open a Todo with comments, runs, sub-tasks, sessions and files at desktop and
@@ -88,7 +88,7 @@ phone widths; check each tab and that the rail holds none of them.
 
 1. **Given** a Todo, **When** it renders, **Then** there is exactly one tab row with those five tabs,
    Comments selected, the description above it, and no filter bar or second row anywhere under them.
-2. **Given** the Activity tab, **When** the Todo has runs, **Then** each run is one plain line naming
+2. **Given** the Activity tab, **When** the Todo has runs, **Then** each run is one card naming
    who worked on it and the outcome, with its handoff, never "Run N".
 3. **Given** the right rail, **When** it renders, **Then** it shows status, people, priority, labels,
    dates, a Schedule group, Dispatch, Auto-start and Spend, and no session tree, attachment list,
@@ -233,8 +233,9 @@ its key row, the in-app file view, touch targets of at least 44px.
   full and editable, whichever tab is selected. Contributed sections follow the description on the
   Todo's own page.
 - **FR-041**: Comments MUST be its own tab with the comment composer.
-- **FR-042**: Activity MUST be the history feed: field changes as old → new, and runs as plain lines
-  ("<who> worked on this · <outcome>" with its handoff). It MUST NOT carry a filter bar or sub-tabs.
+- **FR-042**: Activity MUST be the history feed: field changes as old → new, session links,
+  comments, and runs as cards in plain words ("<who> worked on this", the outcome, its handoff), as
+  `specs/016-threads-conversations/spec.md` section 3 details. It MUST NOT carry a filter bar or sub-tabs.
 - **FR-043**: The right rail MUST hold properties only: status, people, priority, labels, dates, a
   Schedule group (start, deadline, Dispatch later when available), Dispatch (held by, Open / Detach),
   Auto-start and Spend. Nothing with its own tab may repeat there.
