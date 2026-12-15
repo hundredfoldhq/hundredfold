@@ -36,6 +36,8 @@ vi.mock("@/hooks/use-features", () => ({
   useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }, isPending: false }),
 }))
 
+vi.mock("@/lib/calendar-api", async (importOriginal) => (await import("@/routes/calendar/__tests__/fixtures")).calendarApiStub(importOriginal))
+
 import "@/test/preload-dialogs"
 import { MemberRoutes } from "../member-routes"
 import { BoardShareDialog } from "@/components/people/board-share-dialog"
@@ -84,7 +86,7 @@ describe("the member app's routes", () => {
   it("has the calendar at /calendar where it is on", async () => {
     calendarEnabled.current = true
     renderAt("/calendar")
-    expect(await screen.findByText("Nothing scheduled today")).toBeTruthy()
+    expect(await screen.findByTestId("time-grid")).toBeTruthy()
     expect(screen.getByTestId("where").textContent).toBe("/calendar")
   })
 

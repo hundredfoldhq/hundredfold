@@ -1,0 +1,67 @@
+import type { BlockWire } from "@/lib/calendar-api"
+import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { Ban, Check, Clock, Globe, Pin, Repeat, Sparkles, TriangleAlert, type IconComponent } from "@/components/ui/icon"
+import { DEADLINE_STATE } from "../labels"
+import { chunkOf, isDone, type CalendarItem } from "../model"
+
+/* What a card says and how it is tinted. The tint never says anything the words and the icon do not. */
+
+export type Tone = "work" | "pinned" | "done" | "busy" | "warning" | "danger"
+
+export interface CardText {
+  title: string
+  sub: string
+  icon: IconComponent
+  tone: Tone
+  struck?: boolean
+}
+
+export const TONE_CLASS: Record<Tone, string> = {
+  work: "bg-[var(--accent-soft)] border-[color-mix(in_oklab,var(--accent)_32%,transparent)]",
+  pinned: "bg-[color-mix(in_oklab,var(--system-purple)_13%,var(--bg))] border-[color-mix(in_oklab,var(--system-purple)_36%,transparent)]",
+  done: "bg-[var(--bg)] border-[var(--separator)]",
+  busy: "bg-[var(--fill-tertiary)] border-[var(--separator)]",
+  warning: "bg-[var(--accent-soft)] border-[var(--warning)]",
+  danger: "bg-[var(--danger-soft)] border-[var(--danger)]",
+}
+
+function riskTone(block: BlockWire): Tone | undefined {
+  if (block.deadlineState === "will_miss" || block.deadlineState === "missed") return "danger"
+  return block.deadlineState === "at_risk" ? "warning" : undefined
+}
+
+function blockLook(block: BlockWire): Pick<CardText, "icon" | "tone" | "struck"> {
+  if (!block.todoId) return { icon: Ban, tone: "busy" }
+  if (isDone(block)) return { icon: Check, tone: "done", struck: true }
+  const pinned = block.pinned || block.source === "fixed"
+  const risk = riskTone(block)
+  if (risk) return { icon: TriangleAlert, tone: risk }
+  if (pinned) return { icon: block.source === "fixed" ? Clock : Pin, tone: "pinned" }
+  return { icon: Sparkles, tone: "work" }
+}
+
+function progressText(block: BlockWire): string {
+  if (isDone(block)) return "Done"
+  return block.doneMin > 0 ? `${formatMinutes(block.doneMin)} done` : ""
+}
+
+/** The second line of a block: the Todo, which chunk this is, and every state its tint stands for. */
+function blockSub(block: BlockWire, blocks: BlockWire[], parentId: string | undefined): string {
+  if (!block.todoId) return "Busy"
+  const chunk = chunkOf(blocks, block)
+  const state = block.deadlineState && block.deadlineState !== "on_track" && !isDone(block) ? DEADLINE_STATE[block.deadlineState] : ""
+  const kind = block.source === "fixed" ? "Fixed time" : block.pinned ? "Pinned" : ""
+  return [
+    state, block.todoId, parentId && `under ${parentId}`, chunk && `${chunk.index} of ${chunk.of}`, kind, progressText(block),
+  ].filter(Boolean).join(" · ")
+}
+
+export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: string): CardText {
+  if (item.kind === "block") {
+    return { title: item.block.title ?? "Busy", sub: blockSub(item.block, blocks, parentId), ...blockLook(item.block) }
+  }
+  if (item.kind === "busy") {
+    return { title: item.busy.title, sub: item.busy.repeat ? "Busy block · Repeats" : "Busy block", icon: item.busy.repeat ? Repeat : Ban, tone: "busy" }
+  }
+  return { title: item.external.title ?? "Busy", sub: "Google", icon: Globe, tone: "busy" }
+}

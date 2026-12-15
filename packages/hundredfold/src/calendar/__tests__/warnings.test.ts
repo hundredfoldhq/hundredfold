@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  at, blocksOf, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, sent, setDelivered, settle,
+  at, blocksOf, calendar, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, sent, setDelivered, settle,
   spans, startCalendar, stopCalendar,
 } from "./placement-harness.js";
 
@@ -120,6 +120,26 @@ describe("warnings", () => {
     await settle();
     expect(await queue()).toEqual([]);
     await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+  });
+});
+
+describe("the instance switch", () => {
+  it("shows no deadline in the attention queue while the calendar is off, keeping the stored state", async () => {
+    const id = await tooMuch();
+    await settle();
+    const list = async (query: string) => (await expectStatus(call("GET", `/api/work-items?${query}`), 200)).workItems;
+    const queue = () => list("needsAttentionFor=me&status=backlog");
+    expect(await queue()).toEqual([expect.objectContaining({ id, attentionLane: "deadline" })]);
+
+    calendar.enabled = false;
+    try {
+      expect(await queue()).toEqual([]);
+      expect(await list("status=backlog")).toEqual([expect.objectContaining({ id, attentionLane: null })]);
+      expect(state(id)).toMatchObject({ state: "will_miss" });
+    } finally {
+      calendar.enabled = true;
+    }
+    expect(await queue()).toEqual([expect.objectContaining({ id, attentionLane: "deadline" })]);
   });
 });
 

@@ -4,6 +4,7 @@ import { logger } from "../shared/logger.js";
 import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
 import type { WorkItemEvent } from "../work-items/store.js";
 import { repairCalendar, type Applied } from "./apply.js";
+import { readAttentionSwitch } from "./attention.js";
 import { onCalendarChanges } from "./changes.js";
 import type { PlaceMode } from "./placer/types.js";
 import type { CalendarConfigSource } from "./store.js";
@@ -47,6 +48,7 @@ export class CalendarRepair {
   private sweeping: NodeJS.Timeout | undefined;
 
   constructor(private readonly options: CalendarRepairOptions) {
+    readAttentionSwitch(() => this.enabled());
     this.unsubscribe = [
       // The placer's own writes leave nothing to repair.
       onCalendarChanges((set) => void (set.source !== "placer" && this.request(set.owner))),

@@ -1,0 +1,211 @@
+import "@/test/preload-dialogs"
+import "@/test/preload-menus"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { MemoryRouter, useLocation } from "react-router-dom"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
+import { resetCalendarUi, setCalendarUi } from "../calendar-store"
+import { DesktopCalendar } from "../desktop-calendar"
+import { PhoneCalendar } from "../phone/phone-calendar"
+import { calendarFixture } from "./fixtures"
+
+const calls = vi.hoisted(() => ({
+  getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), markChangesSeen: vi.fn(), deferDayLoad: vi.fn(),
+  putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC",
+}))
+
+vi.mock("@/lib/calendar-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/calendar-api")>()),
+  getCalendar: calls.getCalendar,
+  patchBlock: calls.patchBlock,
+  createBlock: calls.createBlock,
+  markChangesSeen: calls.markChangesSeen,
+  deferDayLoad: calls.deferDayLoad,
+  putOverride: calls.putOverride,
+  replanFromNow: calls.replanFromNow,
+}))
+vi.mock("@/lib/todo-schedule-api", () => ({
+  getTodoSchedule: async () => ({ todoId: "TSK-1", estimateMin: 180, estimateKind: "suggested", progressMin: 60, remainingMin: 120, autoSchedule: true, scheduleId: null, noChunks: false, minChunkMin: null, deadlineKind: "soft", version: 3 }),
+  patchTodoSchedule: vi.fn(),
+}))
+vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem: { parentId: "TSK-9", dueAt: null } } }) }))
+vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => calls.zone }))
+vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => (calls.principal ? { principal: calls.principal } : null) }))
+
+const TODAY = "2026-03-06"
+
+const block = (patch: Partial<BlockWire> = {}): BlockWire => ({
+  id: "wb_1", todoId: "TSK-1", title: "Write the plan", start: `${TODAY}T18:00:00.000Z`, end: `${TODAY}T19:00:00.000Z`,
+  source: "placer", pinned: false, doneMin: 0, deadlineState: null, private: false, reason: "Earliest free time", ...patch,
+})
+
+let path = ""
+function Where() {
+  path = useLocation().pathname
+  return null
+}
+
+function show(view: React.ReactNode, data: Partial<CalendarWire> = {}) {
+  calls.getCalendar.mockResolvedValue(calendarFixture(data))
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>{view}<Where /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(new Date(`${TODAY}T20:00:00.000Z`))
+  resetCalendarUi()
+  calls.principal = null
+  calls.zone = "UTC"
+})
+
+describe("the calendar tab", () => {
+  it("draws a date-only deadline on its own day for a reader west of UTC", async () => {
+    calls.zone = "America/Los_Angeles"
+    show(<DesktopCalendar withLists={false} />, {
+      deadlines: [{ todoId: "TSK-2", title: "Send the quote", dueAt: "2026-03-09T00:00:00.000Z", dateOnly: true, kind: "soft", state: null }],
+    })
+    const chip = await screen.findByTestId("deadline-chip")
+    expect(chip.getAttribute("aria-label")).toContain("Deadline: Send the quote")
+    // The strip's cells follow the day headers: Friday, Monday, so the chip sits under Monday the 9th.
+    const cells = [...screen.getByTestId("time-grid").children]
+    const headers = cells.findIndex((cell) => cell.getAttribute("data-testid") === "day-header-2026-03-09")
+    const strip = cells.findIndex((cell) => cell.contains(chip))
+    // One cell a day, after the "Due" label.
+    expect(strip - headers).toBe(cells.filter((cell) => cell.getAttribute("data-testid")?.startsWith("day-header")).length + 1)
+  })
+
+  it("names the owner to nobody unless one is chosen (call C27)", async () => {
+    show(<DesktopCalendar withLists={false} />)
+    await screen.findByTestId("time-grid")
+    expect(calls.getCalendar).toHaveBeenCalledWith(expect.objectContaining({ owner: undefined }))
+    expect(screen.queryByRole("combobox", { name: "Whose calendar" })).toBeNull()
+  })
+
+  it("lets a signed-in instance owner switch to their own calendar", async () => {
+    calls.principal = { kind: "operator", user: { id: "ada", displayName: "Ada" } }
+    show(<DesktopCalendar withLists={false} />)
+    await screen.findByTestId("time-grid")
+    expect(screen.getByRole("combobox", { name: "Whose calendar" })).toBeTruthy()
+    setCalendarUi({ owner: "user:ada" })
+    await waitFor(() => expect(calls.getCalendar).toHaveBeenCalledWith(expect.objectContaining({ owner: "user:ada" })))
+  })
+
+  it("re-plans from now in one step", async () => {
+    calls.replanFromNow.mockResolvedValue({})
+    show(<DesktopCalendar withLists={false} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Re-plan from now" }))
+    await waitFor(() => expect(calls.replanFromNow).toHaveBeenCalledWith(undefined))
+  })
+
+  it("opens a block on why it is there, and marks it done", async () => {
+    calls.patchBlock.mockResolvedValue({})
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    const card = await screen.findByRole("button", { name: /Write the plan/ })
+    expect(card.getAttribute("aria-label")).toContain("under TSK-9")
+    fireEvent.click(card)
+    const detail = await screen.findByTestId("block-detail")
+    expect(detail.textContent).toContain("Why here: Earliest free time")
+    expect(await within(detail).findByText("~3h")).toBeTruthy()
+    fireEvent.click(within(detail).getByRole("button", { name: "Mark done" }))
+    await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_1", { doneMin: 60 }))
+  })
+
+  it("opens the Todo on a double click", async () => {
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.doubleClick(await screen.findByRole("button", { name: /Write the plan/ }))
+    expect(path).toBe("/todos/TSK-1")
+  })
+
+  it("draws a block its reader may not see as busy time, with nothing to do to it", async () => {
+    const hidden = block({ private: true, reason: "" })
+    delete hidden.todoId
+    delete hidden.title
+    show(<DesktopCalendar withLists={false} />, { blocks: [hidden] })
+    const card = await screen.findByRole("button", { name: "Busy, Busy" })
+    fireEvent.click(card)
+    const detail = await screen.findByTestId("block-detail")
+    expect(detail.textContent).toContain("Private board")
+    expect(within(detail).queryAllByRole("button")).toHaveLength(0)
+  })
+
+  it("lists what moved, and marks it reviewed", async () => {
+    calls.markChangesSeen.mockResolvedValue({})
+    show(<DesktopCalendar withLists={false} />, {
+      changedSinceSeen: [{ kind: "moved", blockId: "wb_1", todoId: "TSK-1", title: "Write the plan", start: `${TODAY}T10:00:00.000Z`, end: `${TODAY}T11:00:00.000Z`, from: { start: `${TODAY}T08:00:00.000Z`, end: `${TODAY}T09:00:00.000Z` }, reason: "A meeting landed", actor: "placer", at: "" }],
+    })
+    const banner = await screen.findByTestId("changes-banner")
+    expect(banner.textContent).toContain("Scheduler moved 1 block")
+    // Undo is for a run, which nothing here has recorded.
+    expect(within(banner).queryByRole("button", { name: /Undo/ })).toBeNull()
+    fireEvent.click(within(banner).getByRole("button", { name: "Review" }))
+    const review = await screen.findByTestId("changes-review")
+    expect(review.textContent).toContain("A meeting landed")
+    fireEvent.click(within(review).getByRole("button", { name: "Mark reviewed" }))
+    await waitFor(() => expect(calls.markChangesSeen).toHaveBeenCalledWith(undefined))
+  })
+
+  it("marks an over-capacity day in words and offers to lighten it", async () => {
+    calls.deferDayLoad.mockResolvedValue({})
+    show(<DesktopCalendar withLists={false} />, { days: [{ date: TODAY, freeMin: 300, plannedMin: 375, loadPercent: 125, level: "over" }] })
+    expect((await screen.findByTestId("day-load")).textContent).toContain("Over 1h 15m")
+    fireEvent.click(screen.getByRole("button", { name: "Move lowest-priority work" }))
+    await waitFor(() => expect(calls.deferDayLoad).toHaveBeenCalledWith(undefined, TODAY))
+  })
+
+  it("closes a whole day from its menu, and offers nothing to reset until it has a change", async () => {
+    calls.putOverride.mockResolvedValue({})
+    show(<DesktopCalendar withLists={false} />)
+    await userEvent.click(await screen.findByRole("button", { name: "Change Friday 6 Mar" }))
+    expect(screen.queryByRole("menuitem", { name: /Reset/ })).toBeNull()
+    await userEvent.click(screen.getByRole("menuitem", { name: /No tasks/ }))
+    await waitFor(() => expect(calls.putOverride).toHaveBeenCalledWith(undefined, TODAY, "off", []))
+  })
+
+  it("holds the lists itself when no sidebar does, with the placer's words", async () => {
+    show(<DesktopCalendar withLists />, {
+      atRisk: [{ kind: "deadline", todoId: "TSK-1", title: "Write the plan", state: "will_miss", shortfallMin: 120, dueAt: "2026-03-10T16:00:00.000Z" }],
+      unscheduled: [{ todoId: "TSK-3", title: "Sort insurance", dueAt: null, estimateKind: "suggested", remainingMin: 45, reason: "no_free_time" }],
+    })
+    expect((await screen.findByRole("region", { name: "At risk" })).textContent).toContain("Will miss · Short by 2h before Tue 10, 16:00")
+    expect(screen.getByRole("region", { name: "Unscheduled" }).textContent).toContain("~45m · No free time")
+    expect(screen.queryByRole("region", { name: "Repeating" })).toBeNull()
+  })
+})
+
+describe("the phone's daily home", () => {
+  it("shows the day with its free time, now line and lists, and View all opens the week", async () => {
+    show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
+    const agenda = await screen.findByTestId(`agenda-${TODAY}`)
+    expect(agenda.textContent).toContain("Free · 2h")
+    expect(within(agenda).getByTestId("now-line").textContent).toContain("20:00")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Friday 6 Mar")
+    fireEvent.click(screen.getByRole("button", { name: /View all/ }))
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Week")
+    expect(screen.getAllByTestId(/^agenda-/)).toHaveLength(7)
+  })
+
+  it("moves a block from its sheet, keeping its length", async () => {
+    calls.patchBlock.mockResolvedValue({})
+    show(<PhoneCalendar />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const fields = await screen.findByTestId("move-fields")
+    fireEvent.click(within(fields).getByRole("button", { name: "Later" }))
+    fireEvent.click(within(fields).getByRole("button", { name: "Move" }))
+    await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_1", { start: `${TODAY}T18:15:00.000Z` }))
+  })
+
+  it("steps between days and back to today", async () => {
+    show(<PhoneCalendar />)
+    fireEvent.click(await screen.findByRole("button", { name: "Saturday 7 Mar" }))
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Saturday 7 Mar")
+    fireEvent.click(screen.getByRole("button", { name: "Today" }))
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Friday 6 Mar")
+  })
+})

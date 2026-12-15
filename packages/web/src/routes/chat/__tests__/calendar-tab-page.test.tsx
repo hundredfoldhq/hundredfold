@@ -1,10 +1,12 @@
 import "@/test/preload-menus"
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds, testNavigate } from './multi-pane-page-harness'
 import { chatPanes, composerPanes, seedLayout, settled, setViewport, storedGroups } from './todos-tab-page-support'
 
 // The calendar's tab on the chat page: one tab, opened by its address, by View all and by the `?open=` link.
+
+vi.mock('@/lib/calendar-api', async (importOriginal) => (await import('@/routes/calendar/__tests__/fixtures')).calendarApiStub(importOriginal))
 
 const features = (calendarEnabled: boolean) => ({ notesEnabled: false, calendarEnabled, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } })
 const location = () => screen.getByTestId('route-location').textContent
@@ -23,6 +25,7 @@ describe('the calendar tab on the chat page', () => {
     chatTabsMock.tabs = seededChatTabs()
     setViewport(1440, 900)
   })
+  afterEach(() => vi.unstubAllGlobals())
 
   it('opens at /calendar, over the chat of the focused pane', async () => {
     seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }])
@@ -30,7 +33,7 @@ describe('the calendar tab on the chat page', () => {
 
     await waitFor(() => expect(storedGroups().map((group) => group.tabs)).toEqual([['a', 'calendar:'], ['b']]))
     expect(location()).toBe('/calendar')
-    expect(await screen.findByText('Nothing scheduled today')).toBeTruthy()
+    expect(await screen.findByTestId('time-grid')).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1, name: 'Calendar' })).toBeTruthy()
   })
 
@@ -66,7 +69,7 @@ describe('the calendar tab on the chat page', () => {
     await waitFor(() => expect(location()).toBe('/calendar'))
     await settled()
     expect(calendarTabs()).toHaveLength(1)
-    expect(await screen.findAllByText('Nothing scheduled today')).not.toHaveLength(0)
+    expect(await screen.findAllByTestId('time-grid')).not.toHaveLength(0)
   })
 
   it('stays open, under its title, through a switch of section and another tab in front', async () => {
@@ -98,11 +101,13 @@ describe('the calendar tab on the chat page', () => {
 
   it('is the phone\'s calendar at /calendar, over the bottom bar', async () => {
     setViewport(390, 844)
+    // The calendar asks the media query, as the board does; jsdom has none to answer it.
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: media === '(max-width: 700px)', media, addEventListener: () => {}, removeEventListener: () => {} }))
     seedLayout([{ tabs: ['a'] }])
     renderRoute('/calendar')
 
     await waitFor(() => expect(document.querySelector('[data-phone-tab="calendar:"]')).not.toBeNull())
-    expect(await screen.findByText('Nothing scheduled today')).toBeTruthy()
+    expect(await screen.findByText('Nothing scheduled')).toBeTruthy()
     const bar = screen.getByRole('navigation', { name: 'Primary' })
     await waitFor(() => expect(within(bar).getByRole('link', { name: 'Calendar' }).getAttribute('aria-current')).toBe('page'))
   })

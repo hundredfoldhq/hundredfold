@@ -9,8 +9,3 @@ export function useCalendarState(): CalendarState {
   if (!features || failed) return 'pending'
   return features.calendarEnabled ? 'on' : 'off'
 }
-
-/** Today in the reader's words, e.g. "Monday, December 14"; `short` shortens the month, for a phone's title. */
-export function todayLabel(month: 'long' | 'short' = 'long', now: Date = new Date()): string {
-  return now.toLocaleDateString(undefined, { weekday: 'long', month, day: 'numeric' })
-}

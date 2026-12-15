@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { CalendarClock } from "@/components/ui/icon"
-import { Button } from "@/components/ui/button"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import type { WorkItemDetailWire } from "@/lib/api"
@@ -8,6 +7,7 @@ import { formatTodoDate } from "@/lib/todo-dates"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { RailKicker } from "../rail-rows"
+import { CalendarAction, DeadlineState } from "./deadline-rail"
 import { useIsTaskMobile } from "../use-task-mobile"
 import { formatMinutes } from "./duration"
 import { ChoiceEditor, FixedTimeEditor } from "./editors"
@@ -82,20 +82,9 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
         <span className="text-[var(--text-tertiary)]">Auto-schedule</span>
         <ToggleSwitch checked={view.autoSchedule} disabled={schedule.saving} onChange={(autoSchedule) => schedule.save({ autoSchedule })} ariaLabel="Auto-schedule this Todo" />
       </div>
-      {!view.autoSchedule && (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={schedule.saving}
-          // Auto-scheduling on and nothing else (plan call C25): the gateway owns the default estimate (FR-013).
-          onClick={() => schedule.save({ autoSchedule: true })}
-          data-testid="rail-add-to-calendar"
-          className="mt-1.5 w-full max-[700px]:!h-11"
-        >
-          <CalendarClock aria-hidden />
-          Add to calendar
-        </Button>
-      )}
+      <DeadlineState view={view} />
+      {/* Auto-scheduling on and nothing else (plan call C25). */}
+      <CalendarAction view={view} saving={schedule.saving} onAdd={() => schedule.save({ autoSchedule: true })} />
     </>
   )
 }
