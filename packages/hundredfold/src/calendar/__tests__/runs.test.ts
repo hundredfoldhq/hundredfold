@@ -173,6 +173,39 @@ describe("a run", () => {
   });
 });
 
+describe("a scripted run over a full week (SC-001)", () => {
+  it("leaves no block that breaks a rule: 20 auto-scheduled Todos among a week of meetings", async () => {
+    const days = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"];
+    for (const day of days) {
+      for (const [from, to] of [["10:00", "11:00"], ["13:00", "14:00"], ["15:30", "16:00"]]) {
+        await expectStatus(call("POST", "/api/calendar/busy", { title: "Meeting", start: at(day, from!), end: at(day, to!) }), 201);
+      }
+    }
+    for (let i = 0; i < 20; i += 1) {
+      await placedTodo(`task ${i}`, { estimateMin: 30 + (i % 4) * 30 }, {
+        priority: i % 4,
+        ...(i % 3 === 0 ? { dueAt: at(days[i % 5]!, "17:00") } : {}),
+      });
+    }
+    const run = await fireRun(h);
+    const reply = await submitAs(run.sessionId, report(proposedChanges(await contextOf(run.sessionId))));
+    expect(reply.rejected).toEqual([]);
+
+    const { buildSnapshot } = await import("../snapshot.js");
+    const { checkChanges } = await import("../runs/validate.js");
+    const { snapshot } = buildSnapshot(h.db, "@operator", h.context.getConfig());
+    expect(snapshot.blocks.length).toBeGreaterThanOrEqual(20);
+    const broken = snapshot.blocks.flatMap((block) => checkChanges({
+      snapshot: { ...snapshot, blocks: snapshot.blocks.filter((other) => other.id !== block.id) },
+      now: Date.now(),
+      changes: [{ op: "place", todoId: block.todoId, start: block.start, end: block.end, why: "score" }],
+      unchanged: new Set(snapshot.blocks.map((other) => other.id)),
+      readable: () => true,
+    }).rejected.map((item) => `${block.todoId} ${block.start} ${item.rule} ${item.reason}`));
+    expect(broken).toEqual([]);
+  });
+});
+
 describe("what starts one", () => {
   it("starts none while nothing a run reads has changed (SC-004)", async () => {
     const todo = await placedTodo("steady");
