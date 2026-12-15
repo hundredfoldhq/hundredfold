@@ -75,7 +75,7 @@ block's reason. `undoable` says whether it could be put back at the time of read
 refused and the page shows the refusal. A change to a repeating Todo, or a skip of one of its Todos (listed with that
 Todo's `todoId` and `title`), is never undoable from here (`409
 calendar_change_not_undoable`, whose message says what to do instead; call C40). A skip has `after.skipped` (the Todo's id), a Todo closed with its deleted series `after.closedWithSeries` (its id), and the deletion itself `after.ended: true`. A Todo a
-series made is listed once, by its own `todo_schedule` change. What was done with an external event (entity `event`, `after.ignored` or `after.todoId`) is listed, with the event's `title` or its Todo's, only for a reader of that calendar's events; a Todo made from one has `after.fromEvent: true` and is not undoable either (call C44). The refusals: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
+series made is listed once, by its own `todo_schedule` change. What was done with an external event (entity `event`, `after.ignored` or `after.todoId`) is listed, with the event's `title` or its Todo's, only for a reader of that calendar's events; a Todo made from one has `after.fromEvent: true` and is not undoable either (call C46). The refusals: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
 calendar_schedule_name_taken`, `400` when a schedule the Todo used is gone, `403` for a session whose Todo is now on a
 calendar closed to it.
 
@@ -131,10 +131,14 @@ version}`, `{schedule, version}` or `{block, version}` (the block with the `bloc
 delete answers `{deleted: true, version}`. `replan-from-now` answers `{owner, released[], added,
 moved, removed}`. A block's version is its own; the others count the changes recorded for them.
 
+A session that carries private content writes a title, a reason or a schedule's name here only where that
+content may go (`403 private_mark` otherwise): on a member's calendar as on their personal board, on a block
+also where its Todo's board may take it, and never on `@operator`'s calendar, which any employee reads (call C44).
+
 | Method and path | Body | Notes |
 |---|---|---|
-| `POST /api/calendar/busy` | `owner?, title, start, end, allDay?, repeat?, bufferBeforeMin?, bufferAfterMin?, reason?` | `201 {busy}`; triggers repair and a run request |
-| `PATCH /api/calendar/busy/:id` | any field, `reason?` | |
+| `POST /api/calendar/busy` | `owner?, title?, start, end, allDay?, repeat?, bufferBeforeMin?, bufferAfterMin?, reason?` | `201 {busy}`; triggers repair and a run request. With no title, or a null or blank one, `title` is null and is shown as "Busy" |
+| `PATCH /api/calendar/busy/:id` | any field, `reason?` | a null or blank `title` takes it away |
 | `DELETE /api/calendar/busy/:id` | `reason?` | |
 | `POST /api/calendar/time-off` | `owner?, from (date), to (date), reason?` | an all-day busy block |
 | `PUT /api/calendar/overrides/:date` | `owner?, kind, ranges?, reason?` | FR-029a. `ranges` are `["HH:MM","HH:MM"]` pairs naming the parts of the day that stay **open** (a mask over every schedule): `start_later` takes one range ending `24:00`, `stop_early` one starting `00:00`, `off` none, `block` the open parts around what is blocked |
@@ -157,7 +161,7 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | `POST /api/calendar/replan-from-now` | `owner?, reason?` | FR-036: releases unfinished past blocks, repairs, requests a run |
 | `POST /api/calendar/day-load/:date/defer` | `owner?, reason?` | FR-035: moves the lowest-priority movable work to later days. A Todo moves only if it keeps all its time, inside its schedule, ending by its deadline; else 409 `calendar_nothing_to_defer` when none can. `{date, moved[], added[]}` |
 | `POST /api/calendar/changes/seen` | `owner?` | `{owner, seenAt}`; a person only (FR-034) |
-| `GET /api/work-items/:id/deadline-fixes` | | `todoId, deadlineState, riskReason, shortfallMin, fixes[], version` (FR-033). A fix is `{kind, state, shortfallMin}` plus what to send back: `move_deadline` `{dueAt, dateOnly}`, `make_hard`, `shorten_estimate` `{estimateMin}`, `free_block` `{busyId, title}` or `{blockId}`, `raise_priority` `{priority}`. Only fixes the placer checks to help are listed |
+| `GET /api/work-items/:id/deadline-fixes` | | `todoId, owner, deadlineState, riskReason, shortfallMin, fixes[], version` (FR-033). A fix is `{kind, state, shortfallMin}` plus what to send back: `move_deadline` `{dueAt, dateOnly}`, `make_hard`, `shorten_estimate` `{estimateMin}`, `free_block` `{busyId, title}` or `{blockId}`, `raise_priority` `{priority}`. Only fixes the placer checks to help are listed |
 | `POST /api/work-items/:id/deadline-fixes` | `kind` and that fix's fields | applies it and plans the calendar again; answers as the `GET`. The owner's choice: a session gets `403 calendar_fix_forbidden` |
 | `POST /api/calendar/changes/:id/undo` | | `{undone: true, id, entity, entityId}`. Puts back what a person's or an employee's change replaced, while it is still as the change left it and once only, else `409 calendar_change_superseded`. A removed block comes back under its own id. Done time on a block is two changes, the block's and its Todo's progress: undoing either puts both back. The placer's, Google's and a run's are `409 calendar_change_not_undoable`: a run is undone whole. A member needs the collaborator role for a change to the Todo itself |
 

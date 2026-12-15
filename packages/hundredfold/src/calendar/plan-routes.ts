@@ -91,7 +91,7 @@ function fixesBody(r: CalendarRequest, db: DatabaseType, { item, owner }: NamedT
   const input = { snapshot, now: new Date().toISOString(), todoId: item.id, busyTitles: listBusy(db, owner) };
   const fixes = placed ? quickFixes({ ...input, mayUnpin: (todoId) => visibility.canReadTodo(todoId) }) : [];
   const shortfallMin = db.prepare("SELECT shortfall_min FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(item.id) as number | undefined;
-  return { todoId: item.id, deadlineState: view.deadlineState, riskReason: view.riskReason, shortfallMin: shortfallMin ?? 0, fixes, version: view.version };
+  return { todoId: item.id, owner, deadlineState: view.deadlineState, riskReason: view.riskReason, shortfallMin: shortfallMin ?? 0, fixes, version: view.version };
 }
 
 function listFixes(r: CalendarRequest): void {

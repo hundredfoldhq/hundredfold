@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { memberIdOf } from "../../work-items/member-identity.js";
 import { markedBoards, sessionsMarked } from "./marks.js";
 import { isPrivateBoard } from "./private-board.js";
 import { boardsOfTodos } from "./todo-boards.js";
@@ -26,18 +27,44 @@ export interface CarriedContent {
   relations?: Iterable<{ other: { id: string } }>;
   /** Subtrees: every row in them. */
   trees?: Iterable<TreeRow>;
-  /** Calendars whose external events are named: a title is private content of its owner's personal board. */
+  /** Calendars whose events are named, or a member's whose words are given: content of the owner's personal board. */
   eventsOf?: Iterable<string>;
   /** Boards whose content it carries without naming a Todo: a repeating Todo's title and notes. */
   boards?: Iterable<string>;
 }
 
-/** The calendar a reply names the external events of, as they are or in a listed change; none when it carries their times only. */
-export function eventsNamedIn(body: unknown): string[] {
-  const { owner, external, changes } = (body ?? {}) as { owner?: unknown; external?: unknown; changes?: unknown };
-  const some = (rows: unknown, named: (row: { title?: unknown; entity?: unknown } | null) => boolean) => Array.isArray(rows) && rows.some(named);
-  const named = some(external, (event) => event?.title !== undefined) || some(changes, (change) => change?.entity === "event");
-  return named && typeof owner === "string" ? [owner] : [];
+type Row = Record<string, unknown> | null | undefined;
+
+const some = (rows: unknown, holds: (row: Row) => boolean): boolean => Array.isArray(rows) && rows.some((row) => holds(row as Row));
+
+/** Whether a reply names external events, as they are or in a listed change, and not their times only. */
+const namesEvents = ({ external, changes }: Record<string, unknown>): boolean =>
+  some(external, (event) => event?.title !== undefined) || some(changes, (change) => change?.entity === "event");
+
+/** What the calendar itself writes where a person's words would be. */
+const GIVEN_WORDS: ReadonlySet<unknown> = new Set(["Busy", "Time off", "Work hours", "Any time"]);
+
+const isWords = (value: unknown): boolean => typeof value === "string" && value.trim() !== "" && !GIVEN_WORDS.has(value);
+
+const changeSays = (change: Row): boolean =>
+  isWords(change?.reason) || [change?.before, change?.after].some((image) => isWords((image as Row)?.title) || isWords((image as Row)?.name));
+
+/** Whether a reply carries words kept on a calendar: titles of busy time, names of schedules, reasons. The placer's own
+ *  reasons name a schedule, which a whole calendar lists too. */
+const givesWords = ({ busy, fixes, overrides, schedules, changes, changedSinceSeen }: Record<string, unknown>): boolean =>
+  [busy, fixes].some((rows) => some(rows, (row) => isWords(row?.title)))
+  || some(overrides, (row) => isWords(row?.reason)) || some(schedules, (row) => isWords(row?.name)) || some(changes, changeSays)
+  || some(changedSinceSeen, (row) => row?.actor !== "placer" && isWords(row?.reason));
+
+/**
+ * The calendar a reply carries private content of: anyone's whose external events it names, and a member's whose words
+ * it gives, since those may be what a session was told on the member's personal board (plan call C44).
+ */
+export function calendarsNamedIn(body: unknown): string[] {
+  const reply = (body ?? {}) as Record<string, unknown>;
+  const { owner } = reply;
+  if (typeof owner !== "string") return [];
+  return namesEvents(reply) || (memberIdOf(owner) !== undefined && givesWords(reply)) ? [owner] : [];
 }
 
 /** The boards of the repeating Todos a reply carries: its `series`, and what a listed change to one was before and after. */

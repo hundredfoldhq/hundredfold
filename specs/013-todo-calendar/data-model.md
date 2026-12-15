@@ -94,7 +94,7 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 |---|---|---|
 | id | text PK | |
 | owner | text | |
-| title | text | |
+| title | text null | null = none given: it reads as "Busy" (call C44) |
 | start, end | text | instants; all-day blocks cover whole days in the owner's zone |
 | all_day | int 0/1 | an all-day busy block is time off |
 | repeat | json null | `{ "freq": "daily"\|"weekly"\|"monthly", "interval": n, "days": [...], "until": date? }` |
@@ -304,7 +304,7 @@ Department scope limits a scoped employee's session whatever its requester.
 | last_at | text | The last read of that board; a connector anchor's write window runs from it (C34) |
 
 Written when the gateway returns private-board content to an identified session: a Todo,
-comment, attachment, calendar title or brief. Never removed during the session's life.
+comment, attachment, calendar title or brief, or the words on a member's calendar (call C44). Never removed during the session's life.
 
 ## Hooks
 

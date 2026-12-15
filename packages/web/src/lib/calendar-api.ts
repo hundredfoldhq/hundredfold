@@ -34,7 +34,8 @@ export interface RepeatWire {
 
 export interface BusyWire {
   id: string
-  title: string
+  /** Null when it was given none, and it reads as "Busy". */
+  title: string | null
   start: string
   end: string
   allDay: boolean
@@ -371,7 +372,7 @@ export const putSchedule = ({ id, ...schedule }: ScheduleWire) => put(`/api/cale
 export const deleteSchedule = (id: string) => del(`/api/calendar/schedules/${encodeURIComponent(id)}`)
 
 export interface BusyInput {
-  title: string
+  title: string | null
   start: string
   end: string
   allDay: boolean

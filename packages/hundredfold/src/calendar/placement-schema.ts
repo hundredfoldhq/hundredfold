@@ -23,7 +23,7 @@ export const CALENDAR_BUSY_BLOCKS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS calendar_busy_blocks (
   id                TEXT PRIMARY KEY,
   owner             TEXT NOT NULL,
-  title             TEXT NOT NULL,
+  title             TEXT,
   "start"           TEXT NOT NULL,
   "end"             TEXT NOT NULL,
   all_day           INTEGER NOT NULL DEFAULT 0 CHECK (all_day IN (0, 1)),

@@ -99,7 +99,7 @@ async function busy(call: Call): Promise<string> {
     ? await send(call, "adding busy time", "POST", "/api/calendar/busy", body)
     : await send(call, "changing busy time", "PATCH", `/api/calendar/busy/${segment(fields, "id", "busy")}`, body);
   const row = reply.busy as Fields;
-  return `${fields.id === undefined ? "Added" : "Changed"} busy time ${row.id}: ${row.title}, ${spanText(row)}${row.repeat ? ", repeating" : ""}.`;
+  return `${fields.id === undefined ? "Added" : "Changed"} busy time ${row.id}: ${row.title ?? "Busy"}, ${spanText(row)}${row.repeat ? ", repeating" : ""}.`;
 }
 
 async function timeOff(call: Call): Promise<string> {
@@ -205,7 +205,7 @@ const OPS: Readonly<Record<string, (call: Call) => Promise<string>>> = {
 export function buildCalendarTools(): HundredfoldMcpTool[] {
   return [{
     name: "calendar",
-    description: "Read or change a user's calendar. op read takes from/to; other ops take args, described in the calendar skill; errors name the fields an op needs.",
+    description: "Read or change a user's calendar. op read takes from/to; other ops take args (see calendar skill); busy needs no title; errors name missing fields.",
     inputSchema: {
       type: "object",
       properties: {

@@ -16,6 +16,8 @@ describe("a change in words", () => {
     ["an added block", { before: null, after: block }, { title: "Write the plan", to: "Added · Fri 6 Mar, 08:00–09:00" }],
     ["a removed block", { before: block, after: null }, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Removed" }],
     ["renamed busy time", { entity: "busy", before: busy, after: { ...busy, title: "Plumber", bufferAfterMin: 15 } }, { title: "Plumber", to: "Was “Roofer” · Buffers changed" }],
+    ["busy time with no title", { entity: "busy", before: null, after: { ...busy, title: null } }, { title: "Busy", to: "Added · Fri 6 Mar, 08:00–09:00" }],
+    ["busy time given a title", { entity: "busy", before: { ...busy, title: null }, after: busy }, { title: "Roofer", to: "Was “Busy”" }],
     // Midnight to midnight where the calendar is, which is not where the reader is.
     ["a whole day's busy time", { entity: "busy", before: null, after: { ...busy, allDay: true, start: "2026-03-08T23:00:00.000Z", end: "2026-03-10T23:00:00.000Z" } }, { title: "Roofer", to: "Added · Mon 9 Mar to Tue 10 Mar, all day" }],
     ["a day off", { entity: "override", before: null, after: { date: "2026-03-09", kind: "off", ranges: [] } }, { title: "Mon 9 Mar", from: "Usual hours", to: "No tasks" }],

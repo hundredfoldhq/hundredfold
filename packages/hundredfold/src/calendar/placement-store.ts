@@ -16,7 +16,8 @@ export const newId = (prefix: string): string => `${prefix}_${randomUUID().repla
 export interface BusyBlock {
   id: string;
   owner: string;
-  title: string;
+  /** Null when it was given none: it reads as "Busy" wherever it is shown (plan call C44). */
+  title: string | null;
   start: string;
   end: string;
   /** An all-day busy block is time off. */

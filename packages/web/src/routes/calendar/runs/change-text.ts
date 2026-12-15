@@ -2,6 +2,7 @@ import type { BlockWire, BusyWire, ChangeImageWire, OverrideWire, RecentChangeWi
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import type { Viewer } from "@/routes/todos/util"
 import { overrideText } from "../editors/override"
+import { UNTITLED } from "../labels"
 import { clock, clockRange, DAY_MIN, dayMonth, weekdayShort, zoned } from "../time"
 import { countOf } from "./run-text"
 
@@ -55,7 +56,7 @@ function blockWords({ before, after }: Images, zone: string): Omit<ChangeWords, 
 function busyParts(was: BusyWire, is: BusyWire): string[] {
   const buffers = ({ bufferBeforeMin, bufferAfterMin }: BusyWire) => [bufferBeforeMin, bufferAfterMin]
   return [
-    was.title !== is.title && `Was “${was.title}”`,
+    was.title !== is.title && `Was “${was.title ?? UNTITLED}”`,
     differs(was.repeat, is.repeat) && "Repeat changed",
     differs(buffers(was), buffers(is)) && "Buffers changed",
   ].filter((part): part is string => part !== false)
@@ -64,7 +65,7 @@ function busyParts(was: BusyWire, is: BusyWire): string[] {
 function busyWords({ before, after }: Images, zones: Zones): ChangeWords {
   const [was, is] = [before, after] as unknown as [BusyWire | null, BusyWire | null]
   const moved = moveWords(was ? busyTime(was, zones) : undefined, is ? busyTime(is, zones) : undefined, was && is ? busyParts(was, is) : [])
-  return { title: (is ?? was)!.title, ...moved }
+  return { title: (is ?? was)!.title ?? UNTITLED, ...moved }
 }
 
 function overrideWords({ before, after }: Images): ChangeWords {
