@@ -47,7 +47,7 @@ function undo(r: CalendarRequest): void {
   const db = initDb();
   const change = readChange(db, r.params.id!);
   // One about a Todo the caller may not read is answered as one that does not exist (FR-073).
-  if (!change || !mayReadChange(r.deps.visibility(), change)) throw missing("change");
+  if (!change || !mayReadChange(db, r.deps.visibility(), change)) throw missing("change");
   if (!ownerFor(r, caller, change.owner)) return;
   const todoId = todoOfChange(change);
   if (todoId !== undefined && r.deps.refuseDetached(todoId)) return;

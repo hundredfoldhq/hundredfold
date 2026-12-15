@@ -1,6 +1,6 @@
 import type { ServerResponse } from "node:http";
 import { PRIVATE_NOTICE_HEADER, PRIVATE_NOTICE_KEY, privateNotice } from "../calendar/privacy/notice.js";
-import { eventsNamedIn } from "../calendar/privacy/detect.js";
+import { eventsNamedIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
 import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
 import { matchRoute, type ParsedRoute, type ResWithEncoding } from "./route-helpers.js";
@@ -43,7 +43,9 @@ function sessionsNamed(ids: Set<string>): Array<{ id: string; workItemId: string
 function noticeFor(data: unknown, pathIds: PathIds, withSessions: boolean): string | undefined {
   const carried: Carried = { todos: new Set(pathIds.todo ? [pathIds.todo] : []), sessions: new Set(pathIds.session ? [pathIds.session] : []) };
   collect(data, carried, "");
-  return privateNotice(initDb(), { todos: carried.todos, eventsOf: eventsNamedIn(data), sessions: withSessions ? sessionsNamed(carried.sessions) : [] });
+  return privateNotice(initDb(), {
+    todos: carried.todos, eventsOf: eventsNamedIn(data), boards: seriesBoardsIn(data), sessions: withSessions ? sessionsNamed(carried.sessions) : [],
+  });
 }
 
 interface PathIds {

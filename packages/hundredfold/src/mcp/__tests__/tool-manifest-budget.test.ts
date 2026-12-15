@@ -372,7 +372,7 @@ const ATTESTED = {
 // measured total and nothing over it: whatever grows `calendar` is measured here first, and the belt without it is the
 // one above, unchanged. `args` shapes live in the shipped `calendar` skill, so the schema names only what every op
 // shares, and `ranges`, which reads as easily as the hours kept as the hours taken out.
-const WITH_CALENDAR = { rpc: 4526, pi: 4935, openai: 4674 } as const;
+const WITH_CALENDAR = { rpc: 4528, pi: 4937, openai: 4676 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([

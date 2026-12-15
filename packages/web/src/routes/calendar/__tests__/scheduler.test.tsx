@@ -1,6 +1,6 @@
 import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/lib/api"
@@ -374,6 +374,29 @@ describe("what others changed", () => {
     fireEvent.click(within(all[1]!).getByRole("button", { name: "Open the run" }))
     await screen.findByTestId("run-detail")
     expect(calls.getRun).toHaveBeenCalledWith("run_7")
+  })
+
+  it("names the calendar for its own skip, to the operator and to a member, and says how to bring the Todo back", async () => {
+    const skip = { source: "api" as const, entity: "series" as const, before: null, after: { skipped: "TSK-1", outcome: "skipped" }, undoable: false }
+    for (const [actor, principal] of [["calendar", { kind: "operator" }], ["agent", { kind: "member", user: { id: "usr_1", displayName: "Mia" }, boards: [] }]] as const) {
+      signedIn.principal = principal
+      changes = [recentChange({ ...skip, actor })]
+      await open()
+      const [row] = await rows()
+      expect(row!.querySelector("p")!.textContent).toBe("10:40The calendar")
+      for (const words of ["Write the plan", "Skipped", "reopen the Todo"]) expect(row!.textContent).toContain(words)
+      cleanup()
+    }
+  })
+
+  it("folds the Todos repeating ones made into one row of the calendar's, which opens to name them", async () => {
+    const made = (id: string, title: string) => recentChange({ id, title, todoId: `TSK-${id}`, entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true }, reason: null, undoable: false })
+    changes = [made("1", "Water the plants"), made("2", "Feed the cat")]
+    await open()
+    const all = await rows()
+    expect(all.map((row) => row.textContent)).toEqual(["10:40The calendar2 Todos added by repeating Todos"])
+    fireEvent.click(within(all[0]!).getByRole("button"))
+    for (const words of ["TSK-1 Water the plants", "TSK-2 Feed the cat", "Added by its repeating Todo"]) expect(all[0]!.textContent).toContain(words)
   })
 
   it("takes Undo off the row that went back with another, as a block's done time does with its Todo's progress", async () => {

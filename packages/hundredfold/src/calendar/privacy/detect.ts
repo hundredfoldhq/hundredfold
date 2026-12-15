@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { markedBoards, sessionsMarked } from "./marks.js";
+import { isPrivateBoard } from "./private-board.js";
 import { boardsOfTodos } from "./todo-boards.js";
 
 /**
@@ -27,6 +28,8 @@ export interface CarriedContent {
   trees?: Iterable<TreeRow>;
   /** Calendars whose external events are named: a title is private content of its owner's personal board. */
   eventsOf?: Iterable<string>;
+  /** Boards whose content it carries without naming a Todo: a repeating Todo's title and notes. */
+  boards?: Iterable<string>;
 }
 
 /** The calendar a reply names the external events of; none when it carries their times only. */
@@ -34,6 +37,14 @@ export function eventsNamedIn(body: unknown): string[] {
   const { owner, external } = (body ?? {}) as { owner?: unknown; external?: unknown };
   const named = typeof owner === "string" && Array.isArray(external) && external.some((event) => event?.title !== undefined);
   return named ? [owner] : [];
+}
+
+/** The boards of the repeating Todos a reply carries: its `series`, and what a listed change to one was before and after. */
+export function seriesBoardsIn(body: unknown): string[] {
+  const { series, changes } = (body ?? {}) as { series?: unknown; changes?: unknown };
+  const changed = (Array.isArray(changes) ? changes : []) as Array<{ entity?: unknown; before?: unknown; after?: unknown } | null>;
+  const images = [series, ...changed.flatMap((change) => (change?.entity === "series" ? [change.before, change.after] : []))].flat() as Array<{ board?: unknown } | null | undefined>;
+  return images.flatMap((image) => (typeof image?.board === "string" ? [image.board] : []));
 }
 
 function addTree(ids: Set<string>, row: TreeRow): void {
@@ -61,7 +72,8 @@ export function privateBoardsCarried(db: DatabaseType, content: CarriedContent):
   const sessionIds = sessions.flatMap((session) => (session.id ? [session.id] : []));
   const personal = [...content.eventsOf ?? []].flatMap((owner) =>
     db.prepare("SELECT department FROM board_privacy WHERE private = 1 AND personal_owner = ?").pluck().all(owner) as string[]);
-  return [...new Set([...boardsOfTodos(db, todoIds), ...markedBoards(db, sessionIds), ...personal])].sort();
+  const named = [...content.boards ?? []].filter((board) => isPrivateBoard(db, board));
+  return [...new Set([...boardsOfTodos(db, todoIds), ...markedBoards(db, sessionIds), ...personal, ...named])].sort();
 }
 
 const SESSIONS_LINKED_SQL = `
