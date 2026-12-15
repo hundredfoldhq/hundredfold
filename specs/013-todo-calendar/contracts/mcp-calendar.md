@@ -37,7 +37,8 @@ validated by the gateway, whose error names the missing or wrong field:
 | `run`, `replan_from_now`, `skip`, `time_off`, `read` | none beyond the top-level fields |
 
 A field may be given beside `op` or inside `args`; the one beside `op` wins. `set_todo` acts on the
-calendar the Todo is on, and refuses an `owner` that is not it. The remote MCP connector serves the
+calendar the Todo is on, and refuses an `owner` that is not it. `skip` acts on the calendar its repeating
+Todo is on; what may not be skipped is the gateway's to refuse, and its reason is the answer (call C39). The remote MCP connector serves the
 tool too, as the account behind its email (call C32); a department-scoped session is not offered it,
 because the gateway refuses it the calendar's routes.
 

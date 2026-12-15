@@ -527,7 +527,8 @@ describe("recent changes (FR-072)", () => {
     // Named as the Todo it skipped, and by who did it in the change's actor alone, which is what a member's reply rewords.
     expect(skips(await changes())).toEqual([expect.objectContaining({
       todoId: made.occurrences[0].todoId, title: made.template.title, undoable: false,
-      after: { board: made.board, skipped: made.occurrences[0].todoId, outcome: expect.stringMatching(/^skipped/) },
+      // Without the board on record: the Todo may have left it, for one whose readers are not on it.
+      after: { skipped: made.occurrences[0].todoId, outcome: expect.stringMatching(/^skipped/) },
     })]);
     expect(skips(await changes(callerOf("insider").headers))).toHaveLength(1);
     expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);

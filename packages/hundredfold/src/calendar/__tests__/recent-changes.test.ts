@@ -389,7 +389,7 @@ describe("a change about a private board's Todo", () => {
     expect(db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(reader[identity.CALLER_SESSION_HEADER])).toEqual(["home"]);
   });
 
-  it("gives a run's words only to who may read its session", async () => {
+  it("gives a run's words only to who is on every private board its session carries", async () => {
     makePrivate(db, "home");
     const session = registry.createSession({ engine: "codex", source: "cron", sourceRef: "cron:run" } as never).id;
     markSession(db, session, "home");
@@ -403,5 +403,159 @@ describe("a change about a private board's Todo", () => {
     expect([own!.reason, own!.undoable, own!.after]).toEqual(["zebrafish first", false, expect.not.objectContaining({ reason: expect.anything() })]);
     const [outside] = await changes("source=run", agent);
     expect([outside!.todoId, outside!.reason]).toEqual([todo, null]);
+  });
+});
+
+describe("a change to a repeating Todo", () => {
+  const TITLE = "zebrafish ledger";
+  const series = (extra: Record<string, unknown> = {}) => ({
+    owner: "@operator", board: "home", template: { title: TITLE }, rule: { freq: "daily", interval: 1 }, kind: "must_do", startsOn: MONDAY, leadMin: 0, ...extra,
+  });
+  /** Acting for the operator, so on the boards the operator is on. */
+  async function insider() {
+    const who = toolCaller();
+    const { recordRequester } = await import("../privacy/requesters.js");
+    recordRequester(db, who[identity.CALLER_SESSION_HEADER]!, { person: "@operator", source: "started", scopeBoard: null });
+    return who;
+  }
+  const marksOf = (who: Record<string, string>) =>
+    db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(who[identity.CALLER_SESSION_HEADER]);
+  const make = async (body: Record<string, unknown>, who: Record<string, string>) =>
+    (await expectStatus(call("POST", "/api/calendar/series", body, who), 201)).series;
+
+  beforeEach(() => {
+    for (const table of ["calendar_series", "calendar_occurrences"]) db.prepare(`DELETE FROM ${table}`).run();
+    makePrivate(db, "home");
+  });
+
+  it("marks the session a private one's title reaches, and opens the answer with the notice", async () => {
+    // It starts next week, so it has made no Todo that could give it away.
+    await make(series({ startsOn: "2027-01-11" }), await insider());
+    const reader = await insider();
+    const reply = await expectStatus(call("GET", "/api/calendar/changes?owner=@operator&source=tool", undefined, reader), 200);
+    expect(reply.changes.map((change: Change) => [change.entity, (change.after?.template as { title: string }).title])).toEqual([["series", TITLE]]);
+    expect(reply.changes[0].todoId).toBeUndefined();
+    expect([Object.keys(reply)[0], reply.privateNotice]).toEqual(["privateNotice", expect.stringContaining('"home"')]);
+    expect(marksOf(reader)).toEqual(["home"]);
+  });
+
+  it("does so for the board it was on before, as for the one it is on", async () => {
+    const made = await make(series({ startsOn: "2027-01-11" }), await insider());
+    await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { board: "platform", confirm: true }), 200);
+    const { commitChangeSet } = await import("../changes.js");
+    db.prepare("DELETE FROM calendar_changes").run();
+    commitChangeSet(db, "@operator", { actor: "employee:route-worker", source: "tool" }, (set) =>
+      set.record("series", made.id, { board: "home", template: { title: TITLE } }, { board: "platform", template: { title: "open" } }));
+    const reader = await insider();
+    expect((await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, reader), 200)).privateNotice).toContain('"home"');
+    expect(marksOf(reader)).toEqual(["home"]);
+    expect(await changes("limit=50", agent)).toEqual([]);
+  });
+
+  it("does so for the series themselves, before they have made any Todo", async () => {
+    await make(series({ startsOn: "2027-01-11" }), await insider());
+    const reader = await insider();
+    const reply = await expectStatus(call("GET", "/api/calendar/series?owner=@operator&board=home", undefined, reader), 200);
+    expect([Object.keys(reply)[0], reply.series[0].template.title]).toEqual(["privateNotice", TITLE]);
+    expect(marksOf(reader)).toEqual(["home"]);
+  });
+
+  it("is not shown to a session off its board, and an open one marks nobody", async () => {
+    await make(series({ startsOn: "2027-01-11" }), await insider());
+    await make(series({ board: "platform", template: { title: "open" }, startsOn: "2027-01-11" }), agent);
+    const outside = await expectStatus(call("GET", "/api/calendar/changes?owner=@operator&source=tool", undefined, agent), 200);
+    expect(outside.changes.map((change: Change) => (change.after?.template as { title: string }).title)).toEqual(["open"]);
+    expect(outside.privateNotice).toBeUndefined();
+    expect(marksOf(agent)).toEqual([]);
+  });
+
+  it("lists a skipped occurrence as its Todo's, to who may read that Todo, and is put back by nobody", async () => {
+    const who = await insider();
+    const todoId = (await make(series(), who)).occurrences[0].todoId as string;
+    await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, { reason: "zebrafish are away" }, { ...who, "content-length": "1" }), 200);
+    const skipped = (await changes()).find((change) => change.after?.skipped === todoId)!;
+    expect(skipped).toMatchObject({ entity: "series", todoId, title: TITLE, reason: "zebrafish are away", undoable: false });
+    const refused = await undo(skipped.id);
+    expect([refused.status, refused.body.code]).toEqual([409, "calendar_change_not_undoable"]);
+    expect(await changes("limit=50", agent)).toEqual([]);
+    const reader = await insider();
+    expect((await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, reader), 200)).privateNotice).toContain('"home"');
+  });
+
+  it("does not name the private board a skipped Todo was on to a reader of the open one it is on now", async () => {
+    const who = await insider();
+    const todoId = (await make(series(), who)).occurrences[0].todoId as string;
+    await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}, who), 200);
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(todoId);
+    const reply = await expectStatus(call("GET", "/api/calendar/changes?owner=@operator&source=tool", undefined, agent), 200);
+    expect(reply.changes).toEqual([expect.objectContaining({ todoId, after: expect.objectContaining({ skipped: todoId }) })]);
+    expect(JSON.stringify(reply)).not.toContain('"home"');
+  });
+
+  it("lists a Todo it made once, as that Todo's, and not again as the series'", async () => {
+    const made = await make(series({ board: "platform", template: { title: "open" } }), agent);
+    const todoId = made.occurrences[0].todoId as string;
+    const listed = (await changes("source=api")).filter((change) => change.todoId === todoId);
+    expect(listed.map((change) => [change.entity, change.actor, change.title, change.undoable])).toEqual([["todo_schedule", "calendar", "open", false]]);
+  });
+
+  it("says what to do instead of undoing it, for an edit, a skip and a deletion (plan call C40)", async () => {
+    const made = await make(series({ board: "platform", template: { title: "open" } }), agent);
+    const url = `/api/calendar/series/${made.id}`;
+    await expectStatus(call("PATCH", url, { template: { title: "opened" } }, agent), 200);
+    await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, {}, agent), 200);
+    await expectStatus(call("DELETE", url, {}, agent), 200);
+    const why = async (kind: (change: Change) => unknown) => {
+      const refused = await undo((await changes()).find((change) => change.entity === "series" && kind(change))!.id);
+      return [refused.status, refused.body.code, /: (.*)/.exec(refused.body.error)![1]];
+    };
+    const refusal = (instead: string) => [409, "calendar_change_not_undoable", instead];
+    expect(await why(({ before, after }) => before && !after!.ended)).toEqual(refusal("edit the repeating Todo instead"));
+    expect(await why(({ after }) => after!.skipped)).toEqual(refusal("open the skipped Todo again instead, and the repeating Todo leaves it open"));
+    expect(await why(({ after }) => after!.ended)).toEqual(refusal("make it again instead"));
+  });
+
+  it("tells a Todo closed with its repeating one from a skip, on the Todo's record and in the list", async () => {
+    const made = await make(series({ board: "platform", template: { title: "open" } }), agent);
+    const todoId = made.occurrences[0].todoId as string;
+    expect(await expectStatus(call("DELETE", `/api/calendar/series/${made.id}?closeOpen=true`, undefined, agent), 200)).toMatchObject({ closed: 1 });
+    const detail = db.prepare("SELECT detail FROM work_item_events WHERE work_item_id = ? AND to_status = 'cancelled'").pluck().get(todoId) as string;
+    expect(JSON.parse(detail)).toMatchObject({ closedWithSeries: true });
+    expect(JSON.parse(detail)).not.toHaveProperty("skipped");
+    const closed = (await changes()).find((change) => change.todoId === todoId && change.entity === "series")!;
+    expect(closed).toMatchObject({ title: "open", undoable: false, after: { closedWithSeries: todoId, outcome: "skipped_by_person" } });
+    expect(closed.after).not.toHaveProperty("skipped");
+    const refused = await undo(closed.id);
+    expect([refused.status, refused.body.code]).toEqual([409, "calendar_change_not_undoable"]);
+    expect(refused.body.error).toContain("make the repeating Todo again instead");
+  });
+
+  describe("the way back from a skip: its owner opens the Todo again (plan call C40)", () => {
+    const occurrences = (seriesId: string) =>
+      db.prepare("SELECT o.period_start, w.status, o.outcome FROM calendar_occurrences o JOIN work_items w ON w.id = o.todo_id WHERE o.series_id = ? ORDER BY 1").raw().all(seriesId);
+    /** The gateway's sweep, at each of these times, as the hourly job and a restart ask for it. */
+    async function sweepAt(...times: string[]) {
+      const { sweepSeries } = await import("../series.js");
+      const { context } = await import("../../gateway/__tests__/todo-route-harness.js");
+      for (const time of times) {
+        vi.setSystemTime(new Date(time));
+        sweepSeries(db, context.getConfig(), Date.parse(time));
+      }
+    }
+
+    it.each(["must_do", "skippable"])("keeps it open, and makes no second one for its day, for a %s series", async (kind) => {
+      const { settle } = await import("./placement-harness.js");
+      const made = await make(series({ board: "platform", template: { title: "open" }, kind }), agent);
+      const todoId = made.occurrences[0].todoId as string;
+      await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}, agent), 200);
+      const status = (who = {}) => call("PUT", `/api/work-items/${todoId}/status`, { status: "backlog" }, who);
+      expect((await status(agent)).status).toBe(403);
+      await expectStatus(status(), 200);
+      await settle();
+      expect(occurrences(made.id)).toEqual([[MONDAY, "backlog", null]]);
+      await sweepAt(at(MONDAY, "09:20"), at(MONDAY, "23:20"), at(TUESDAY, "09:20"), at(TUESDAY, "10:20"));
+      await settle();
+      expect(occurrences(made.id)).toEqual([[MONDAY, "backlog", null], [TUESDAY, "backlog", null]]);
+    });
   });
 });
