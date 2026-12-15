@@ -15,12 +15,17 @@ function controlKeysMatch(e: KeyboardEvent, mods: KeyStroke['modifiers'], platfo
   return !e.metaKey && !e.ctrlKey
 }
 
+/** What a US keyboard types for these keys with Shift held. A real keyboard reports the typed character as `key`
+ *  (Mod+Shift+] arrives as `}`), where a test usually dispatches the base key, so a Shift stroke takes either. */
+const SHIFTED_KEY: Readonly<Record<string, string>> = { '[': '{', ']': '}' }
+
 function keyMatches(e: KeyboardEvent, stroke: KeyStroke): boolean {
   // '?' is produced by Shift+/, so it matches on e.key directly, with no other modifier.
   if (stroke.key === '?') return e.key === '?' && !e.metaKey && !e.altKey && !e.ctrlKey
   const eventKey = e.key.length === 1 ? e.key.toLowerCase() : e.key
   const strokeKey = stroke.key.length === 1 ? stroke.key.toLowerCase() : stroke.key
-  return eventKey === strokeKey
+  if (eventKey === strokeKey) return true
+  return (stroke.modifiers ?? []).includes('shift') && eventKey === SHIFTED_KEY[strokeKey]
 }
 
 function modifiersMatch(e: KeyboardEvent, mods: Modifier[], platform: ShortcutPlatform): boolean {

@@ -270,6 +270,27 @@ describe('the desktop shell menu delivers the same command', () => {
     expect(run).toHaveBeenCalledOnce()
   })
 
+  it('reads Mod+Shift+] and Mod+Shift+[ as a keyboard types them (the shifted brace), and as the base key', () => {
+    const next = vi.fn()
+    const prev = vi.fn()
+    mount({ 'next-tab': { run: next }, 'prev-tab': { run: prev } }, 'linux')
+    expect(press('}', { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true)
+    expect(press('{', { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true)
+    press(']', { ctrlKey: true, shiftKey: true })
+    press('[', { ctrlKey: true, shiftKey: true })
+    expect(next).toHaveBeenCalledTimes(2)
+    expect(prev).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not read a brace as the bracket stroke without Shift, or with another modifier', () => {
+    const next = vi.fn()
+    mount({ 'next-tab': { run: next } }, 'linux')
+    press('}', { ctrlKey: true })
+    press('}', { ctrlKey: true, shiftKey: true, altKey: true })
+    press('}', { shiftKey: true })
+    expect(next).not.toHaveBeenCalled()
+  })
+
   it('never suppresses one source repeating itself (a held key walks tabs)', () => {
     const run = vi.fn()
     mount({ 'next-tab-ctrl': { run } }, 'linux')

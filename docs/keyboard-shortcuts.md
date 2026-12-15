@@ -24,7 +24,7 @@ for the second key…"); an unknown second key cancels it and does nothing else.
 | Close All Tabs | Mod+K Mod+W | not bound |
 | Close Other Tabs | not bound | not bound |
 | New Tab, Reopen Closed Tab | Mod+T, Mod+Shift+T | not bound: the browser keeps them |
-| Close Tab | Mod+W | Mod+W (a browser keeps it for its own tab, so it rarely reaches the page) |
+| Close Tab | Mod+W | none: Mod+W is listed, but a browser keeps it for its own tab and the page never sees it (palette only) |
 | Next / Previous Tab | Ctrl+Tab, Ctrl+Shift+Tab, Mod+Shift+], Mod+Shift+[ | Mod+Shift+], Mod+Shift+[ |
 | Go to Tab 1–8, Last Tab | Mod+1 … Mod+8, Mod+9, Mod+Alt+1 … Mod+Alt+9 | Mod+Alt+1 … Mod+Alt+9 |
 | Reload Window | Mod+R | not offered |
@@ -65,9 +65,27 @@ completes it counts as its second key and the menu's own action does not run (th
 on macOS, where Cmd+W never reaches the page as a key). The page ignores the same command arriving from the
 other source within 150 ms, so a platform that delivers a key to both the menu and the page does not act twice.
 
-## Not yet checked
+## Verified in browsers
 
-These browser bindings are **assumed to be deliverable to the page, not yet checked live** in Chrome and
-Firefox (part D of the command-palette work does that, and this table is corrected from it): F1, Mod+K
-(Firefox uses it to focus the search bar), Mod+B (Firefox toggles the bookmarks sidebar), Mod+, , Mod+\,
-Mod+Alt+S, Mod+Shift+] and [. Mod+T, Mod+Shift+T, Ctrl+Tab and Mod+1–9 are reserved by browsers and are not bound there; Mod+W is bound but a browser keeps it. On Windows the double delivery of a menu key and a page key has not been run.
+Run for real on Linux (X11, Xvfb), headed, with real key events sent through the X server (xdotool), not
+synthetic events: **Chrome 155.0.8059.84** and **Firefox 162.0**. The desktop app was run on Linux (WebKitGTK) the
+same way. macOS and Windows were not run.
+
+| Key | Chrome 155 | Firefox 162 |
+|---|---|---|
+| F1 (commands) | reaches the page | reaches the page |
+| Mod+K (quick open), and Mod+K Mod+S (shortcut card) | reaches the page; Firefox's own Ctrl+K (search bar) does not fire | reaches the page; the second key is taken, so no Save dialog opens |
+| Mod+K Mod+← / → | both keys reach the page | both keys reach the page |
+| Mod+B, Mod+Alt+S, Mod+, , Mod+\ | reach the page | reach the page |
+| Mod+Shift+], Mod+Shift+[ | reach the page | reach the page |
+| Mod+Alt+1 … Mod+Alt+9 (1 and 2 run) | reach the page | reach the page |
+| the "Search or run a command" button | opens quick open | opens quick open |
+| Mod+P | opens the browser's print preview (the page sees the key and ignores it) | the same |
+| Mod+T, Mod+W | the browser opens / closes its tab; the page never sees the key | the same |
+| Ctrl+Shift+P | not bound | opens a private window; the page never sees the P |
+
+F1, Mod+K, Mod+K Mod+S, Mod+B, Mod+Alt+S, Mod+\ and Mod+, were also run with the focus in the composer, and work there. Mod+Shift+] and Mod+Shift+[ are matched on the
+character a keyboard types with Shift held (`}` and `{`), since that is what the browser reports.
+
+On the web, Close Tab (Mod+W) and the tab keys a browser keeps (Mod+T, Mod+Shift+T, Ctrl+Tab, Mod+1–9) are
+therefore palette-only or unbound. On Windows the double delivery of a menu key and a page key has not been run.
