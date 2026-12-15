@@ -1,0 +1,72 @@
+---
+name: calendar
+description: Read and change a user's calendar with the `calendar` tool. Use for planning when a Todo is worked on, busy time, time off, a day's hours, or an event from Google Calendar.
+---
+# Calendar
+
+Each user can have a calendar. It holds blocks of work on their Todos, their busy time and their
+Google Calendar events, and Hundredfold plans their auto-scheduled Todos around all of it. The
+`calendar` tool reads and changes one. With no such tool, calendars are turned off here.
+
+Say what you want in `op`, whose calendar in `owner`, the op's own fields in `args`, and why in
+`reason`, which the owner sees beside the change.
+
+## Whose calendar
+
+- Leave `owner` out to use the calendar of the person you act for.
+- `@operator` is open to every employee. Another user (`user:<id>`) is open only when you act for
+  them, or they granted you on their personal board. The gateway decides; asking again will not help.
+- The owner sees every change you make, with your name on it, and can undo it. Change what you were
+  asked to, and prefer the smallest change that does it.
+
+## Reading
+
+`{ op: "read", from: "2027-01-04", to: "2027-01-10" }`, at most 42 days. One line per item, in the
+calendar's own time zone, then changed hours, deadlines, what is at risk and what has no time yet.
+The ids in square brackets are the ones the other ops take. "Busy" with no id is time whose details
+you may not see.
+
+## Times
+
+Write a time as `2027-01-05T14:00`, read in the calendar's own zone, or with an offset. Blocks and
+fixed times are on 5-minute steps. Lengths are in minutes.
+
+## Changing
+
+| op | fields |
+|---|---|
+| `op: "set_todo"` | `todoId`, and in `args` any of `estimateMin`, `progressMin`, `autoSchedule`, `minChunkMin`, `noChunks`, `dailyCapMin`, `schedule` (an id from a read), `deadlineKind` (`soft` or `hard`), `fixedStart` with `fixedDurationMin`. `null` clears a field that can be empty |
+| `op: "busy"` | `args`: `title`, `start`, `end`, and if wanted `allDay`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. With `id` it changes that one; with `id` and `remove: true` it goes |
+| `op: "time_off"` | `from`, `to`: whole days off, both included. To unmark, remove it with `op: "busy"` by its id |
+| `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
+| `op: "work_block"` | `todoId` and `args` `start`, `end` to place a block, which is pinned. With `id`: `start`, `end`, `pinned`, `doneMin`, or `remove: true` |
+| `op: "link_event"` | `args`: `calendarId`, `eventId`. Makes the event a Todo, on `board` or the owner's personal board. `unlink: true` parts them; `ignore: true` or `false` says whether the event takes up time |
+| `op: "run"` | Starts a scheduler run, which reconsiders estimates and order. It says so when none is needed |
+| `op: "replan_from_now"` | Lets go of unfinished blocks in the past and places that work again from now |
+
+- **Let the planner place work.** To get a Todo done by a date, give it an estimate, a deadline
+  (`edit_work_item`) and `autoSchedule: true`. Place a block yourself only for a time someone asked for.
+- **Estimates.** Yours is stored as suggested until the owner confirms it. Send `confirm: true` only
+  when they told you it is right.
+- **Pins.** Nothing but a person or an employee moves a pinned block. Unpin it with `pinned: false`
+  to let it be planned again. Moving a block pins it.
+- **A fixed time** is the Todo's, not its block's: change `fixedStart`.
+- **`repeat`** is `{ freq: "daily" | "weekly" | "monthly", interval, days: ["mon"], until: "2027-06-30" }`.
+
+### A day's hours
+
+`ranges` are the hours to take out of the day, such as `["13:00-15:00"]`.
+
+| kind | ranges |
+|---|---|
+| `kind: "off"` | none: no work that day |
+| `kind: "start_later"` | from midnight to the new start: `["00:00-11:00"]` |
+| `kind: "stop_early"` | from the new stop to midnight: `["15:00-24:00"]` |
+| `kind: "block"` | any hours in the day: `["13:00-15:00"]` |
+| `kind: "reset"` | none: back to the usual hours |
+
+## Private boards
+
+A result that opens with `PRIVATE BOARD` carries a private board's content, and so do you from then
+on. Keep it out of notes, other boards and messages to anyone not on that board. Afterwards the
+gateway refuses you a title or reason on a calendar, where others read it: send the change without one.
