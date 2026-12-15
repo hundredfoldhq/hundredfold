@@ -108,6 +108,92 @@ describe("remote live-database refusal", () => {
     expect(evaluateCommandPolicy(command, sameUser)).toEqual({ action: "allow" });
   });
 
+  it.each([
+    // A glob in the stem, in the extension, as a class or bare, and one in a directory.
+    `sqlite3 ${MOUNT}/sessions/reg*.d?`,
+    `sqlite3 ${MOUNT}/sessions/*.db`,
+    `sqlite3 ${MOUNT}/sessions/registry.d?`,
+    `sqlite3 ${MOUNT}/sessions/registry.d[b]`,
+    `sqlite3 ${MOUNT}/sessions/registry.*`,
+    `sqlite3 ${MOUNT}/sessions/registry.d{b,x}`,
+    `sqlite3 ${MOUNT}/sessions/{notes,registry.d?}`,
+    `sqlite3 ${MOUNT}/sessions/*`,
+    `sqlite3 ${MOUNT}/s*s/registry.d?`,
+    `sqlite3 /mnt/*/sessions/registry.d?`,
+    `cp ${MOUNT}/sessions/registry.d?-wal /tmp/`,
+    `sqlite3 ${GATEWAY_HOME}/sessions/registry.d?`,
+    `sqlite3 "$${HOME_VAR}"/sessions/registry.d?`,
+    `sqlite3 $${HOME_VAR}/sessions/*`,
+    `sqlite3 ~/${REMOTE_STAGE_DIR_NAME}/sessions/abc/sessions/registry.d?`,
+    `sqlite3 ~/${REMOTE_STAGE_DIR_NAME}/sessions/*/sessions/*`,
+  ])("refuses a glob the shell can expand to the registry: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `cd ${MOUNT}/sessions && sqlite3 registry.db`,
+    `cd ${MOUNT}/sessions; sqlite3 ./registry.db .tables`,
+    `cd ${MOUNT}/sessions\nsqlite3 registry.d?`,
+    `cd ${MOUNT}/sessions && sqlite3 *`,
+    `cd ${MOUNT}/sessions && sqlite3 [r]egistry.d?`,
+    `cd ${MOUNT}/sessions && sqlite3 {registry,notes}.d?`,
+    `cd ${MOUNT}/sessions && cp registry.db /tmp/`,
+    `cd ${MOUNT}/sessions && sqlite3 'file:registry.db?mode=ro'`,
+    `cd ${MOUNT}/sessions && python3 -c "import sqlite3; sqlite3.connect('registry.db')"`,
+    `cd ${MOUNT} && sqlite3 sessions/registry.db`,
+    `cd ${MOUNT} && cd sessions && sqlite3 registry.db`,
+    `cd ${MOUNT}/knowledge && sqlite3 ../sessions/registry.db`,
+    `cd ${MOUNT}/workflows && sqlite3 other.db`,
+    `cd ${MOUNT}/sess* && sqlite3 registry.db`,
+    `cd -P -- "${MOUNT}/sessions" 2>/dev/null && sqlite3 registry.db`,
+    `pushd ${MOUNT}/sessions && sqlite3 registry.db`,
+    `cd "$${HOME_VAR}" && sqlite3 sessions/registry.db`,
+    `cd "\${${HOME_VAR}:-$HOME/.instance}/sessions" && sqlite3 registry.db`,
+    `cd $${HOME_VAR}/sessions && sqlite3 registry.db`,
+    `(cd ${MOUNT}/sessions && sqlite3 registry.db)`,
+    // A subshell's cd ends with it, so the outer directory still counts.
+    `cd ${MOUNT}/sessions; (cd /tmp && ls); sqlite3 registry.db`,
+    // Only one of the two ran, and the text does not say which.
+    `cd ${MOUNT}/sessions || cd /tmp; sqlite3 registry.db`,
+    `bash -lc 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
+    `cd ${MOUNT}/sessions && bash -c "sqlite3 registry.db"`,
+  ])("refuses a relative open after a cd: %s", (command) => {
+    const decision = evaluateCommandPolicy(command, REMOTE);
+    expect(decision.action).toBe("block");
+    expect(decision.reason).toContain("Querying the registry from a remote host");
+  });
+
+  it.each([
+    `ls $${HOME_VAR}/knowledge/*`,
+    `ls ${MOUNT}/knowledge/*`,
+    `cat ${MOUNT}/knowledge/*/*.md`,
+    `ls ${MOUNT}/*`,
+    `ls ${MOUNT}/sessions/*.json`,
+    `ls ${MOUNT}/sessions/{a,b}.json`,
+    `ls ~/${REMOTE_STAGE_DIR_NAME}/sessions/*`,
+    "sqlite3 /tmp/sessions/*",
+    "sqlite3 *.db",
+    `cd ${MOUNT}/knowledge && grep -rn "registry.db" .`,
+    `cd ${MOUNT}/knowledge && cat *`,
+    `cd ${MOUNT} && ls * && cat docs/*.md`,
+    // Back out of the mount: a relative name means the new directory.
+    `cd ${MOUNT}/knowledge && ls; cd /srv/agents/main/app && sqlite3 dev.db`,
+    `(cd ${MOUNT}/sessions && ls); sqlite3 registry.db`,
+    "cd /srv/agents/main/app && sqlite3 registry.db",
+    `cd ${MOUNT}/sessions && ssh gateway sqlite3 registry.db .tables`,
+  ])("allows %s, which reaches no live database", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
+  it("judges a long run of globs or directory changes without stalling", () => {
+    const startedAt = Date.now();
+    expect(actionOf(`ls ${MOUNT}/sessions/${"*a".repeat(5_000)}x`)).toBe("allow");
+    expect(actionOf(`ls ${MOUNT}/sessions/${"{*,?*}".repeat(2_000)}x`)).toBe("allow");
+    expect(actionOf(`ls ${MOUNT}/sessions/${"{".repeat(5_000)}`)).toBe("allow");
+    expect(actionOf(`cd ${MOUNT}/knowledge${" || cd a".repeat(500)}; cat x.md`)).toBe("allow");
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+  });
+
   it("still refuses a mount path in a command beside an ssh one", () => {
     expect(actionOf(`ssh gateway true && sqlite3 ${DB}`)).toBe("block");
   });
@@ -130,6 +216,7 @@ describe("remote live-database refusal", () => {
   it("leaves a local session alone", () => {
     expect(evaluateCommandPolicy(`sqlite3 ${DB}`).action).toBe("allow");
     expect(evaluateCommandPolicy(`sqlite3 $${HOME_VAR}/sessions/registry.db`).action).toBe("allow");
+    expect(evaluateCommandPolicy(`cd ${MOUNT}/sessions && sqlite3 registry.d?`).action).toBe("allow");
     expect(evaluateWritePathPolicy(DB).action).toBe("allow");
   });
 });

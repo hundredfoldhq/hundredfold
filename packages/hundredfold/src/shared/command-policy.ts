@@ -201,10 +201,10 @@ function commandSegments(text: string): string[] {
 /**
  * One piece of shell text at a time: a quoted string (to its closing quote, or
  * the end when unclosed), a backslash escape, a redirection operator holding
- * `&` or `|` (`>&2`, `2>&1`, `&>`, `>|`), a command separator (captured), or a
- * run of anything else.
+ * `&` or `|` (`>&2`, `2>&1`, `&>`, `>|`), a command separator (captured, `&&`
+ * and `||` whole), or a run of anything else.
  */
-const SEPARATOR_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|[<>]&\d*-?|&>>?|>\||([;&|\n`()])|[^'"\\;&|\n`()<>]+|[<>]/g;
+const SEPARATOR_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|[<>]&\d*-?|&>>?|>\||(&&|\|\||[;&|\n`()])|[^'"\\;&|\n`()<>]+|[<>]/g;
 
 /**
  * The commands of a shell text split as the shell splits them: a separator
@@ -214,12 +214,17 @@ const SEPARATOR_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|[<>]&\d*-?|&>
  * string or a heredoc, so a removal is refused when either reading refuses it.
  */
 function quotedCommandSegments(text: string): string[] {
-  const segments = [""];
+  return separatedCommands(text).map(({ segment }) => segment);
+}
+
+/** Those same commands, each with the separator in front of it (`""` for the first). */
+function separatedCommands(text: string): { segment: string; separator: string }[] {
+  const commands = [{ segment: "", separator: "" }];
   for (const [piece, separator] of text.replace(/\\\n/g, " ").matchAll(SEPARATOR_SCAN)) {
-    if (separator) segments.push("");
-    else segments[segments.length - 1] += piece;
+    if (separator) commands.push({ segment: "", separator });
+    else commands[commands.length - 1]!.segment += piece;
   }
-  return segments;
+  return commands;
 }
 
 /** One shell word: quoted strings and escapes are part of it, so `"a b"` is one word. */
@@ -297,11 +302,13 @@ const EXFIL = /\b(?:curl|wget|nc|ncat|netcat|scp|rsync|ftp|sftp|python\s+-m\s+ht
  */
 const SHARED_TREE = new RegExp(`(?:^|/)\\.(?:${CODENAME_ALTERNATION})(?:-[A-Za-z0-9._-]+)?/(?:knowledge|docs|org)(?:/|$)`);
 
-/** The remote session's staged `$HUNDREDFOLD_HOME` — a symlink farm over the mount.
- *  Escaped from the shared constant so the two can never drift apart. */
-const STAGE_FARM_SEGMENT = new RegExp(
-  `(?:^|/)(?:${[REMOTE_STAGE_DIR_NAME, LEGACY_REMOTE_STAGE_DIR_NAME].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?:/|$)`,
-);
+/** The directory that holds the staged homes, by either name. Escaped from the
+ *  shared constants so the two can never drift apart. */
+const STAGE_DIR_ALTERNATION = [REMOTE_STAGE_DIR_NAME, LEGACY_REMOTE_STAGE_DIR_NAME].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+/** The remote session's staged `$HUNDREDFOLD_HOME` — a symlink farm over the mount. */
+const STAGE_FARM_SEGMENT = new RegExp(`(?:^|/)(?:${STAGE_DIR_ALTERNATION})(?:/|$)`);
+/** One session's staged home, as the start of a path below it. */
+const STAGED_HOME = new RegExp(`^.*/(?:${STAGE_DIR_ALTERNATION})/sessions/[^/]+(?=/)`);
 
 /** Commands that create or overwrite a file named in their arguments. Matched
  *  anywhere a word starts, by path too (`/bin/cp`), on purpose: a write this layer cannot place is
@@ -473,7 +480,7 @@ function offendingHomePath(raw: string, mount: string, opts: CommandPolicyOption
  *  URI with a query (`x.db?mode=ro`). */
 const SQLITE_FILE = /\.db(?:-(?:wal|shm|journal))?(?:$|[?*#[{])|\.db-[*?[{]/i;
 /** `$HUNDREDFOLD_HOME` (either codename's) at the start of a path: on a remote host, the session's staged home. */
-const HOME_VARIABLE = new RegExp(`^\\$\\{?(?:${nameAliases((n) => n.upper).join("|")})_HOME\\}?(?=/)`);
+const HOME_VARIABLE = new RegExp(`^\\$\\{?(?:${nameAliases((n) => n.upper).join("|")})_HOME\\}?(?=/|$)`);
 /** An assignment to that variable; the value is captured. */
 const HOME_ASSIGNMENT = new RegExp(`^(?:${nameAliases((n) => n.upper).join("|")})_HOME=(.*)$`);
 /** A value built from the variable itself, which leads nowhere new. */
@@ -492,6 +499,22 @@ const PATH_DELIMITERS = /[\s'"`;|&<>()=,:@]+/;
 /** The start of a path this layer can place: absolute, or rooted at a home. */
 const ROOTED_WORD = /^(?:\/|~|\$\{?[A-Za-z_])/;
 
+/** The live registry and the files SQLite keeps beside it, below an instance home. */
+const REGISTRY_FILES = ["", "-wal", "-shm", "-journal"].map((suffix) => `/sessions/registry.db${suffix}`);
+/** A character that can make the shell read a word as a pattern. */
+const GLOB_OR_BRACE = /[*?[{]/;
+/** One piece of a shell pattern: `*`, `?`, a class, a brace group (its inside
+ *  captured) or one literal character. The bound on a class keeps a run of
+ *  `[` linear. A group inside a group is read as literal text. */
+const GLOB_PIECE = /\*+|\?|\[[^\]/]{1,64}\]|\{([^{}]*)\}|[\s\S]/g;
+/** Commands that change the directory later relative paths start from. */
+const DIRECTORY_COMMANDS = new Set(["cd", "chdir", "pushd"]);
+/** How many `cd A || cd B || …` alternatives are kept. Every relative word is
+ *  judged from each, so an unbounded chain would stall the hook handler. */
+const MAX_DIRECTORIES = 8;
+/** Shells whose `-c` argument is a script of its own. */
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+
 /** What a database path is judged against. */
 interface DatabaseRoots {
   mount: string;
@@ -499,6 +522,9 @@ interface DatabaseRoots {
   remoteHome?: string;
   /** What `$HUNDREDFOLD_HOME` stands for in this command. */
   stagedHome: string;
+  /** Where this command may be running, as far as its own text says: the last
+   *  is the likeliest. Empty until a `cd` names a directory this can place. */
+  directories: readonly string[];
 }
 
 function databaseRoots(mount: string, opts: CommandPolicyOptions): DatabaseRoots {
@@ -506,15 +532,67 @@ function databaseRoots(mount: string, opts: CommandPolicyOptions): DatabaseRoots
     mount: normalizeRemotePath(mount),
     gatewayHome: opts.gatewayHome ? normalizeRemotePath(opts.gatewayHome) : "",
     remoteHome: opts.remoteHome,
-    stagedHome: `/${REMOTE_STAGE_DIR_NAME}`,
+    stagedHome: `/${REMOTE_STAGE_DIR_NAME}/sessions/current`,
+    directories: [],
   };
 }
 
-/** Whether `raw` names a SQLite file that leads to the gateway's home. */
+/** `raw` with its home prefix expanded and its traversal resolved. */
+function placedPath(raw: string, roots: DatabaseRoots): string {
+  return normalizeRemotePath(raw.replace(HOME_VARIABLE, () => roots.stagedHome), roots.remoteHome);
+}
+
+/** Where one piece of a pattern, matched at `start` of `name`, can end. Nothing but a literal matches a `/`. */
+function pieceEnds(piece: string, name: string, start: number): number[] {
+  if (piece.startsWith("*")) {
+    const slash = name.indexOf("/", start);
+    const last = slash < 0 ? name.length : slash;
+    return Array.from({ length: last - start + 1 }, (_, i) => start + i);
+  }
+  if (piece === "?" || /^\[./.test(piece)) return start < name.length && name[start] !== "/" ? [start + 1] : [];
+  return name.startsWith(piece, start) ? [start + piece.length] : [];
+}
+
+/**
+ * The offsets in `name` that `glob` can reach from `starts`. Every offset is
+ * carried at once instead of backtracking, so a pattern of many stars stays
+ * cheap: this runs inside the gateway's hook handler. A class counts as any
+ * one character, which can only refuse more.
+ */
+function globOffsets(glob: string, name: string, starts: ReadonlySet<number>): ReadonlySet<number> {
+  let offsets = starts;
+  for (const [piece, group] of glob.matchAll(GLOB_PIECE)) {
+    if (offsets.size === 0) break;
+    const from = offsets;
+    const ends = group?.includes(",")
+      ? group.split(",").flatMap((choice) => [...globOffsets(choice, name, from)])
+      : [...from].flatMap((start) => pieceEnds(piece, name, start));
+    offsets = new Set(ends);
+  }
+  return offsets;
+}
+
+/** Whether `candidate` (a placed path) is a live registry file, or a pattern the shell can expand to one. */
+function reachesRegistry(candidate: string, roots: DatabaseRoots): boolean {
+  const isPattern = GLOB_OR_BRACE.test(candidate);
+  const reaches = (word: string, name: string): boolean =>
+    isPattern ? globOffsets(word, name, new Set([0])).has(name.length) : word === name;
+  const homes = [roots.mount, roots.gatewayHome].filter(Boolean);
+  const belowStage = STAGED_HOME.test(candidate) ? candidate.replace(STAGED_HOME, "") : undefined;
+  return REGISTRY_FILES.some((file) =>
+    homes.some((home) => reaches(candidate, home + file)) || (belowStage !== undefined && reaches(belowStage, file)));
+}
+
+/**
+ * Whether `raw` names a SQLite file that leads to the gateway's home, or is a
+ * pattern the shell can expand to the registry there. A pattern is held to the
+ * registry's own place, so `ls <home>/knowledge/*` is not one.
+ */
 function namesLiveDatabase(raw: string, roots: DatabaseRoots): boolean {
-  const expanded = raw.replace(HOME_VARIABLE, () => roots.stagedHome);
-  const candidate = normalizeRemotePath(expanded, roots.remoteHome);
-  if (!path.posix.isAbsolute(candidate) || !SQLITE_FILE.test(path.posix.basename(candidate))) return false;
+  const candidate = placedPath(raw, roots);
+  if (!path.posix.isAbsolute(candidate)) return false;
+  if (reachesRegistry(candidate, roots)) return true;
+  if (!SQLITE_FILE.test(path.posix.basename(candidate))) return false;
   return isUnderRoot(candidate, roots.mount) || isUnderRoot(candidate, roots.gatewayHome) || STAGE_FARM_SEGMENT.test(candidate);
 }
 
@@ -532,18 +610,70 @@ function homeAfter(segment: string, current: string): string {
 }
 
 /**
- * The paths one command names, quoted code (`python3 -c "…connect('/x.db')"`)
+ * Where the shell may be after this command. A `cd` is taken to succeed, so it
+ * replaces what came before, except after `||`: there only one side ran, and
+ * both are kept. One this cannot place (`cd -`, `cd "$DIR"`) leaves nowhere
+ * known. Following it, rather than refusing every later database, is what lets
+ * `cd <home>/knowledge && ls; cd ~/app && sqlite3 dev.db` through.
+ */
+function directoriesAfter(segment: string, separator: string, roots: DatabaseRoots): readonly string[] {
+  const { words } = stripCommandPrefix(commandWords(segment.replace(PARAMETER_DEFAULT, "$$$1"), true));
+  if (!DIRECTORY_COMMANDS.has(commandName(words[0] ?? ""))) return roots.directories;
+  const args = withoutRedirections(words.slice(1)).map((word) => word.replace(/['"\\]/g, ""));
+  const target = args.find((word) => !/^-./.test(word)) ?? "~";
+  const from = roots.directories[roots.directories.length - 1];
+  let placed = "";
+  if (ROOTED_WORD.test(target)) placed = placedPath(target, roots);
+  else if (from && target !== "-") placed = path.posix.join(from, target);
+  const kept = separator === "||" ? roots.directories : [];
+  return path.posix.isAbsolute(placed) ? [...kept, placed].slice(-MAX_DIRECTORIES) : kept;
+}
+
+/**
+ * The words one command names paths with, quoted code (`python3 -c "…connect('/x.db')"`)
  * included. Read twice: split at quotes, to reach a path inside a string, and
  * with quotes removed, so `"$HOME"/x.db` stays one path. A `${VAR:-default}`
- * is read both as `$VAR` and as its default.
+ * is read both as `$VAR` and as its default, and a word with a brace group also
+ * whole, since the first reading splits it at its commas.
  */
-function namedPaths(segment: string): string[] {
+function namedWords(segment: string): string[] {
   const text = segment.replace(PARAMETER_DEFAULT, "$$$1");
   const defaults = [...segment.matchAll(PARAMETER_DEFAULT)].map((match) => match[2]!);
+  const braced = commandWords(text, true).filter((word) => word.includes("{")).map((word) => word.replace(/['"\\]/g, ""));
   return [text, text.replace(/['"]/g, ""), ...defaults]
     .flatMap((reading) => reading.split(PATH_DELIMITERS))
-    .map((word) => word.replace(/\\/g, "").replace(/^[[{]+/, ""))
-    .filter((word) => ROOTED_WORD.test(word));
+    .map((word) => word.replace(/\\/g, "").replace(/^[[{]+(?=[/~$])/, ""))
+    .concat(braced)
+    .filter(Boolean);
+}
+
+/**
+ * The live database one command names, if any. A relative word is judged from
+ * each directory the command may be in. There a command that never mentions
+ * SQLite is held to the registry itself: `grep registry.db` in the knowledge
+ * directory is a search for a word, not an open.
+ */
+function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | undefined {
+  const mentionsSqlite = /sqlite/i.test(segment);
+  for (const word of namedWords(segment)) {
+    if (ROOTED_WORD.test(word)) {
+      if (namesLiveDatabase(word, roots)) return word;
+      continue;
+    }
+    const named = roots.directories
+      .map((directory) => path.posix.join(directory, word))
+      .find((candidate) => (mentionsSqlite ? namesLiveDatabase(candidate, roots) : reachesRegistry(candidate, roots)));
+    if (named) return named;
+  }
+  return undefined;
+}
+
+/** The script a `bash -c '…'` runs, which starts in the directory the shell is in. */
+function shellScript(segment: string): string | undefined {
+  const { words } = stripCommandPrefix(commandWords(segment, true));
+  if (!SHELLS.has(commandName(words[0] ?? ""))) return undefined;
+  const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
+  return option < 0 ? undefined : words[option + 1]?.replace(/^(['"])([\s\S]*)\1$/, "$2");
 }
 
 /** Whether this command is an `ssh`, whose paths name files on its target: the
@@ -569,14 +699,26 @@ function liveDatabaseReason(named: string): string {
 function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefined): string | undefined {
   const mount = opts?.remoteMountRoot?.trim();
   if (!mount) return undefined;
-  const roots = databaseRoots(mount, opts!);
+  return scriptDatabaseReason(text, databaseRoots(mount, opts!));
+}
+
+/** {@link remoteDatabaseReason} for one script, starting from what `start` says
+ *  the shell knows. A subshell's changes to that end with its parenthesis. */
+function scriptDatabaseReason(text: string, start: DatabaseRoots): string | undefined {
+  let roots = start;
+  const outer: DatabaseRoots[] = [];
   // Comments go first: a quote in one would otherwise join the next line to it.
   const script = text.replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? comment.slice(0, comment.indexOf("#")) : piece));
-  for (const segment of quotedCommandSegments(script)) {
+  for (const { segment, separator } of separatedCommands(script)) {
+    if (separator === "(") outer.push(roots);
+    if (separator === ")") roots = outer.pop() ?? roots;
     if (runsOverSsh(segment)) continue;
-    const named = namedPaths(segment).find((word) => namesLiveDatabase(word, roots));
+    const named = liveDatabaseNamed(segment, roots);
     if (named) return liveDatabaseReason(named);
-    roots.stagedHome = homeAfter(segment, roots.stagedHome);
+    const nested = shellScript(segment);
+    const nestedReason = nested && scriptDatabaseReason(nested, roots);
+    if (nestedReason) return nestedReason;
+    roots = { ...roots, stagedHome: homeAfter(segment, roots.stagedHome), directories: directoriesAfter(segment, separator, roots) };
   }
   return undefined;
 }
