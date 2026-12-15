@@ -6,6 +6,7 @@ import type { EnginesResponse } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { ChatPane } from '../chat-pane'
+import { setInspectorOpen, resetInspectorStoreForTest } from '../inspector/inspector-store'
 
 /** The new-chat pane sends, and previews, only a Claude profile it has confirmed. */
 
@@ -91,6 +92,7 @@ const remembered = () => JSON.parse(localStorage.getItem(SELECTOR_KEY) ?? '{}') 
 
 beforeEach(() => {
   localStorage.clear()
+  resetInspectorStoreForTest()
   declared.current = ['work']
   composerOnSend = null
   Object.values(apiMocks).forEach((m) => m.mockReset())
@@ -150,6 +152,16 @@ describe('the new-chat pane and the Claude profile', () => {
     expect(previewedEngines()).not.toContain('claude:work')
     await send()
     expect(sentEngine()).toBe('claude')
+  })
+
+  it('still creates the chat on the remembered profile when its inspector, which holds the model controls, is folded', async () => {
+    resetInspectorStoreForTest()
+    setInspectorOpen('new-chat', false)
+    remember('work')
+    renderPane()
+    await waitFor(() => expect(previewedEngines()).toContain('claude:work'))
+    await send()
+    expect(sentEngine()).toBe('claude:work')
   })
 
   it('sends the bare engine for a profile that is no longer declared, without erasing the remembered choice', async () => {

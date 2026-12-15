@@ -305,6 +305,7 @@ async function seedSprints(call, todoIds) {
 }
 
 const sandboxSession = (list, n, title) => list.find((s) => s.sourceRef === `sandbox:${n}` || s.title === `#${n} - ${title}`)
+const idOf = (session) => session?.id ?? null
 
 // The capture reads ids from here so screens can be addressed without printing them anywhere a
 // screenshot could show.
@@ -312,9 +313,13 @@ function writeFixtures(repo, list, todos) {
   const chat = sandboxSession(list, 1, 'Chat layout QA')
   const delegation = sandboxSession(list, 2, 'Delegation flow')
   if (chat && todos[0]) mentionTodo(repo, chat.id, todos[0])
-  const sessionMessages = sandboxSession(list, 4, 'Session messages')
-  const sessionTree = list.find((s) => s.sourceRef === 'sandbox:9')
-  const ids = { todos, chatSession: chat?.id ?? null, delegationSession: delegation?.id ?? null, sessionMessagesSession: sessionMessages?.id ?? null, sessionTreeSession: sessionTree?.id ?? null }
+  const ids = {
+    todos,
+    chatSession: idOf(chat),
+    delegationSession: idOf(delegation),
+    sessionMessagesSession: idOf(sandboxSession(list, 4, 'Session messages')),
+    sessionTreeSession: idOf(sandboxSession(list, 9, 'Build the export endpoint')),
+  }
   fs.writeFileSync(path.join(sandboxHome, 'ui-capture-fixtures.json'), JSON.stringify(ids, null, 2))
 }
 

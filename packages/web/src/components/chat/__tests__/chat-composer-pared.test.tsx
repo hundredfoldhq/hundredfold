@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import type { ReactNode } from 'react'
@@ -31,10 +31,12 @@ const stable = vi.hoisted(() => ({
     reset: () => {},
   },
   composerProps: [] as Array<Record<string, unknown>>,
+  principal: { value: null as { kind: string; user?: unknown; boards?: unknown[] } | null },
 }))
 
 vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, TodoDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, todoDetachment: null, byId: new Map(), hasChildren: false }) }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})) }, get: vi.fn(() => new Promise(() => {})), post: vi.fn() }))
+vi.mock('@/hooks/use-principal', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/hooks/use-principal')>()), usePrincipal: () => stable.principal.value }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => stable.org }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => stable.features }))
 vi.mock('@/hooks/use-live-session', () => ({
@@ -64,6 +66,7 @@ const lastComposer = () => stable.composerProps[stable.composerProps.length - 1]
 beforeEach(() => {
   localStorage.clear()
   stable.composerProps = []
+  stable.principal.value = { kind: 'operator' }
 })
 
 describe('the composer of an existing chat', () => {
@@ -79,6 +82,21 @@ describe('the composer of an existing chat', () => {
     render(wrap(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />))
     const inspector = await screen.findByRole('complementary', { name: 'Context inspector' })
     expect(inspector.contains(screen.getByTestId('model-chooser'))).toBe(true)
+  })
+})
+
+describe('the working status of a chat', () => {
+  it('is the inspector\'s for the operator, and stays in the composer of a board member, who has no inspector', async () => {
+    render(wrap(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />))
+    await screen.findByTestId('chat-input')
+    expect(lastComposer().statusSlot).toBeUndefined()
+    cleanup()
+    stable.composerProps = []
+    stable.principal.value = { kind: 'member', user: { id: 'u1' }, boards: [] }
+    render(wrap(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />))
+    await screen.findByTestId('chat-input')
+    expect(lastComposer().statusSlot).toBeDefined()
+    expect(screen.queryByRole('complementary', { name: 'Context inspector' })).toBeNull()
   })
 })
 

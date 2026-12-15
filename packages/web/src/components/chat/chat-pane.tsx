@@ -675,11 +675,11 @@ export function ChatPane({
   const waitingForTerminal = Boolean((currentSession?.turnProgress as { waitingForTerminalTurn?: boolean } | null | undefined)?.waitingForTerminalTurn)
   const showActivity = sessionId !== null && !(viewMode === 'cli') && !loading
   const sessionWorking = waitingForTerminal || (showActivity && hasActivityStatus(backgroundActivity, paneDelegatedActivity))
-  const statusControl = waitingForTerminal ? (
+  const activityStatus = (placement: 'toolbar' | 'panel') => waitingForTerminal ? (
     <TerminalWaitStatus onStop={() => { void handleInterrupt() }} />
   ) : showActivity ? (
     <BackgroundActivityStatus
-      placement="panel"
+      placement={placement}
       activity={backgroundActivity}
       delegatedActivity={paneDelegatedActivity}
       employeeDisplayNames={employeeDisplayNames}
@@ -687,6 +687,13 @@ export function ChatPane({
       onOpenSubagent={subagentView.open}
     />
   ) : undefined
+  const statusControl = activityStatus('panel')
+  // A board member reads no session, so has no inspector to tell it in: their composer keeps the status line.
+  const composerStatus = sessionId !== null && inspectorSessionId === null ? activityStatus('toolbar') : undefined
+  // A new chat is created with what the model controls resolve (the Claude account it may start on, an engine that is
+  // installed), and they do that only while mounted. With their inspector folded, closed (a narrow pane, a phone's
+  // sheet) the controls stay mounted out of sight, so a send still creates the chat with them.
+  const newChatControlsParked = !sessionId && !(inspectorShown || (phone && inspectorTransient))
   const inspector = inspectorShown ? terminalPane && inspectorSessionId ? (
     <ConsoleInspector
       key={inspectorSessionId}
@@ -856,6 +863,7 @@ export function ChatPane({
         droppedFiles={fileDrop.droppedFiles}
         onDroppedFilesConsumed={fileDrop.clearDroppedFiles}
         focusTrigger={focusTrigger}
+        statusSlot={composerStatus}
         voiceSlot={voice.enabled ? <VoiceControl voice={voice} /> : undefined}
         terminalActionsSlot={
           viewMode === 'cli' && sessionId ? (
@@ -869,6 +877,7 @@ export function ChatPane({
         <InspectorToggle topInset={inspectorTopInset} working={sessionWorking} onOpen={() => { if (narrowPane) setInspectorTransient(true); else setInspectorOpen(true) }} />
       ) : null}
       {inspector}
+      {newChatControlsParked ? <div hidden inert>{modelControl}</div> : null}
       {shownFile ? (
         <div data-testid={docViewTestId(shownFile)} className="absolute inset-0 z-[6] flex flex-col bg-[var(--bg)]">
           <DocView doc={shownFile} />
