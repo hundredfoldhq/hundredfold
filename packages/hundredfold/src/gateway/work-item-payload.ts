@@ -97,21 +97,43 @@ function autoStartOf(id: string, extras: { autoStartOff?: Set<string> } | undefi
   return readAutoStartRow(initDb(), id)?.auto_start !== 0;
 }
 
+type CompactExtras = {
+  blocked: Set<string>;
+  labels: Map<string, Label[]>;
+  sprints?: Map<string, SprintRef | null>;
+  kept: Set<string>;
+  /** The Todos on the page that opted out of automatic starts (`autoStartOffSet`). */
+  autoStartOff?: Set<string>;
+  recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
+  /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
+  waitingOn?: Map<string, string[]>;
+  /** The armed dispatches on the page (`scheduledDispatchesOf`); a Todo absent from it is not armed. */
+  scheduled?: Map<string, ScheduledDispatchView>;
+};
+
+/** The row's batched and per-item state, between its stable identity fields and `updatedAt`. */
+function compactItemState(item: WorkItem, extras: CompactExtras | undefined, waitingOn: string[] | undefined, reader: ReaderSource | undefined): Record<string, unknown> {
+  return {
+    labels: extras ? extras.labels.get(item.id) ?? [] : getWorkItemLabels(item.id),
+    // A sub-task carries its root's sprint: membership lives on the root.
+    sprint: extras?.sprints ? extras.sprints.get(item.id) ?? null : getWorkItemSprint(item.id),
+    blocked: extras ? extras.blocked.has(item.id) : isBlocked(item.id),
+    kept: extras ? extras.kept.has(item.id) : isWorkItemKept(initDb(), item.id),
+    // Whether the board walk may start this Todo: false only when its dispatch config opted out.
+    autoStart: autoStartOf(item.id, extras),
+    sessionRef: sessionRef(item),
+    attentionLane: attentionLaneFor(item, extras?.recovery?.get(item.id), waitingOn),
+    reviewAddressee: reviewAddressee(item),
+    ...stopCause(item),
+    ...waitingOnField(waitingOn),
+    ...scheduledDispatchField(scheduledOf(item, extras)),
+    ...openDecisionField(item, reader),
+  };
+}
+
 export function compactWorkItem(
   item: WorkItem,
-  extras?: {
-    blocked: Set<string>;
-    labels: Map<string, Label[]>;
-    sprints?: Map<string, SprintRef | null>;
-    kept: Set<string>;
-    /** The Todos on the page that opted out of automatic starts (`autoStartOffSet`). */
-    autoStartOff?: Set<string>;
-    recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
-    /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
-    waitingOn?: Map<string, string[]>;
-    /** The armed dispatches on the page (`scheduledDispatchesOf`); a Todo absent from it is not armed. */
-    scheduled?: Map<string, ScheduledDispatchView>;
-  },
+  extras?: CompactExtras,
   /** Whose view of a decision the row carries; a board member's rows pass their own, and the operator's is the default. */
   reader?: ReaderSource,
 ): Record<string, unknown> {
@@ -133,20 +155,7 @@ export function compactWorkItem(
     source: item.source,
     sourceRef: item.sourceRef,
     rank: item.rank,
-    labels: extras ? extras.labels.get(item.id) ?? [] : getWorkItemLabels(item.id),
-    // A sub-task carries its root's sprint: membership lives on the root.
-    sprint: extras?.sprints ? extras.sprints.get(item.id) ?? null : getWorkItemSprint(item.id),
-    blocked: extras ? extras.blocked.has(item.id) : isBlocked(item.id),
-    kept: extras ? extras.kept.has(item.id) : isWorkItemKept(initDb(), item.id),
-    // Whether the board walk may start this Todo: false only when its dispatch config opted out.
-    autoStart: autoStartOf(item.id, extras),
-    sessionRef: sessionRef(item),
-    attentionLane: attentionLaneFor(item, extras?.recovery?.get(item.id), waitingOn),
-    reviewAddressee: reviewAddressee(item),
-    ...stopCause(item),
-    ...waitingOnField(waitingOn),
-    ...scheduledDispatchField(scheduledOf(item, extras)),
-    ...openDecisionField(item, reader),
+    ...compactItemState(item, extras, waitingOn, reader),
     updatedAt: item.updatedAt,
   };
 }
