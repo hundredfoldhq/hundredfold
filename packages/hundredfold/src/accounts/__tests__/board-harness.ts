@@ -32,6 +32,8 @@ export interface BoardHarness {
   /** Where the gateway is listening, for a client (the MCP tools) that makes its own requests. */
   baseUrl: string;
   rt: import("../runtime.js").AccountsRuntime;
+  /** The gateway's shared context: a test puts its own Google services on it (`googleAuth`, `googleSync`). */
+  context: any;
   /** Every `emit(event, payload)` the gateway made, in order. */
   broadcasts: Array<{ event: string; payload: any }>;
   request(method: string, url: string, opts?: BoardRequestOptions): Promise<BoardReply>;
@@ -64,7 +66,10 @@ const idleSessionManager = () => {
 
 /** `sessions`: give the gateway an idle session manager, for tests that drive a route which starts a session.
  *  `calendar`: the instance's `calendar` block. */
-export async function startBoardHarness(opts: { sessions?: boolean; calendar?: { enabled: boolean; timeZone?: string } } = {}): Promise<BoardHarness> {
+export async function startBoardHarness(opts: {
+  sessions?: boolean;
+  calendar?: { enabled: boolean; timeZone?: string; google?: { clientId: string; clientSecret: string } };
+} = {}): Promise<BoardHarness> {
   const { initDb } = await import("../../shared/db.js");
   const db = initDb();
   // One employee on the roster, so a name can be told from an identifier a member must not see.
@@ -93,18 +98,19 @@ export async function startBoardHarness(opts: { sessions?: boolean; calendar?: {
   };
   // In-process Todo writes (a member's status move, the operator's) reach the broadcast the way server.ts wires it.
   setTodoLiveEmitter((event) => emit("company:changed", event));
+  const apiContext = {
+    gatewayAuthToken: GATEWAY_TOKEN, hundredfoldHome: home, accounts: rt, emit,
+    getConfig: () => ({ ...config, engines: { default: "claude" } }),
+    config, connectors: new Map(), startTime: Date.now(),
+    ...(opts.sessions ? { sessionManager: idleSessionManager() } : {}),
+  } as any;
   const handler = createGatewayRequestHandler({
     authRequired: () => shouldRequireGatewayAuth(config as any),
     gatewayAuthToken: GATEWAY_TOKEN,
     home,
     webDir: path.join(home, "no-web"),
     accounts: rt,
-    apiContext: {
-      gatewayAuthToken: GATEWAY_TOKEN, hundredfoldHome: home, accounts: rt, emit,
-      getConfig: () => ({ ...config, engines: { default: "claude" } }),
-      config, connectors: new Map(), startTime: Date.now(),
-      ...(opts.sessions ? { sessionManager: idleSessionManager() } : {}),
-    } as any,
+    apiContext,
   });
   const bodyReaders: Array<{ path: string; resolve: () => void; reject: (err: Error) => void }> = [];
   const server = http.createServer((req, res) => {
@@ -160,7 +166,7 @@ export async function startBoardHarness(opts: { sessions?: boolean; calendar?: {
     return memberFrom(db, email, accept);
   };
   return {
-    db, home, baseUrl: base, rt, broadcasts, request, operator, as, join,
+    db, home, baseUrl: base, rt, context: apiContext, broadcasts, request, operator, as, join,
     bodyReadStarted: (path) => new Promise<void>((resolve, reject) => { bodyReaders.push({ path, resolve, reject }); }),
     async close() {
       setTodoLiveEmitter(null);

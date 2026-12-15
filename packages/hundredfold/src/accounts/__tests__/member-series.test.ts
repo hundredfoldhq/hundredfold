@@ -93,6 +93,18 @@ describe("a member who loses their role on the board", () => {
     expect((await h.as(sol, "DELETE", `/api/calendar/series/${id}?closeOpen=true`)).body).toMatchObject({ deleted: true, closed: 0, left: before });
   });
 
+  it("has none made while their account is disabled, and again once it is not", async () => {
+    const id = await made(mia);
+    const before = occurrences(id);
+    const setStatus = (status: string) => h.db.prepare("UPDATE users SET status = ? WHERE id = ?").run(status, mia.userId);
+    setStatus("disabled");
+    await sweepAt(inThreeDays());
+    expect(occurrences(id)).toBe(before);
+    setStatus("active");
+    await sweepAt(inThreeDays());
+    expect(occurrences(id)).toBeGreaterThan(before);
+  });
+
   it("closes with the series only the Todos they may change, and says how many it left", async () => {
     const id = await made(mia);
     await sweepAt(inThreeDays());

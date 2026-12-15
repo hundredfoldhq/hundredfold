@@ -1,14 +1,13 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { getUserById } from "../accounts/users.js";
 import { logger } from "../shared/logger.js";
 import { writeAutoStartRow } from "../work-items/auto-start.js";
 import { memberIdOf } from "../work-items/member-identity.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { createWorkItem } from "../work-items/store.js";
 import { writeTodoPerson } from "../work-items/todo-people.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
 import { isPlaced } from "./apply.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { ownerIsActive } from "./owner-active.js";
 import { newId } from "./placement-store.js";
 import { ownerSettings } from "./runs/config.js";
 import { hasOpenBelow, liveWorkOn } from "./series-live-work.js";
@@ -425,7 +424,7 @@ export function sweepSeries(db: DatabaseType, config: CalendarConfigSource, now:
 
 function sweepOne(ctx: SweepContext, series: Series): SweepResult {
   const { db, config } = ctx;
-  if (!isPlaced(db, series.owner, config) || !isActiveOwner(db, series.owner)) return { made: 0, skipped: 0 };
+  if (!isPlaced(db, series.owner, config) || !ownerIsActive(db, series.owner)) return { made: 0, skipped: 0 };
   try {
     return { skipped: skipSuperseded(ctx, series), made: materialise(ctx, series) };
   } catch (error) {
@@ -440,12 +439,6 @@ export function sweepOneSeries(ctx: SweepContext, seriesId: string): SweepResult
   if (!series) return { made: 0, skipped: 0 };
   reconcileOccurrences(ctx.db, ctx.now, seriesId);
   return sweepOne(ctx, series);
-}
-
-/** A disabled account's series make nothing: it holds nothing. */
-function isActiveOwner(db: DatabaseType, owner: string): boolean {
-  const userId = memberIdOf(owner);
-  return userId === undefined ? owner === OPERATOR_ASSIGNEE : getUserById(db, userId)?.status === "active";
 }
 
 /* ── Views ──────────────────────────────────────────────────────────────────── */

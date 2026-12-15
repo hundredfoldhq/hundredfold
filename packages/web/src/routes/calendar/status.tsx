@@ -2,6 +2,7 @@ import { useState } from "react"
 import { deferDayLoad, type SyncWire } from "@/lib/calendar-api"
 import { Button } from "@/components/ui/button"
 import { ArrowRight, Check, Globe, TriangleAlert } from "@/components/ui/icon"
+import { useMember } from "@/hooks/use-principal"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import type { DayModel } from "./model"
@@ -11,11 +12,13 @@ import { useCalendarWrite } from "./use-calendar"
 /** When the external calendar last synced, or why it is not (FR-009). Nothing when none is connected. */
 export function SyncStatus({ sync }: { sync: SyncWire }) {
   const zone = useTimeZone()
+  // A member has no Settings tab: their own page is in the account menu.
+  const where = useMember() ? "the account menu's Calendar settings" : "Settings → Calendar"
   if (sync.lastError) {
     return (
       <p role="alert" className="flex items-center gap-1.5 text-[12px] text-[var(--text-primary)]">
         <TriangleAlert size={13} aria-hidden />
-        <span><span className="font-semibold">Google Calendar isn&apos;t syncing:</span> {sync.lastError}. Reconnect it in Settings → Calendar.</span>
+        <span><span className="font-semibold">Google Calendar isn&apos;t syncing:</span> {sync.lastError}. Reconnect it in {where}.</span>
       </p>
     )
   }

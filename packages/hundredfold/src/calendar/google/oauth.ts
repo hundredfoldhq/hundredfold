@@ -4,9 +4,10 @@ import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
 import type { CalendarConfig } from "../../shared/calendar-config.js";
 import { resolveEnvVar } from "../../shared/env-ref.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
+import { ownerIsActive } from "../owner-active.js";
 import { GoogleCalendarClient } from "./client.js";
 import {
-  claimToldError, clearConnectionError, readConnection, releaseToldError, saveConnection, setConnectionError,
+  accountInUse, claimToldError, clearConnectionError, readConnection, releaseToldError, saveConnection, setConnectionError,
 } from "./connections.js";
 import { errorCode, GoogleError, send, withBackoff, type GoogleReply, type GoogleTransport, type Sleep } from "./http.js";
 import { readTokens, writeTokens, type GoogleTokens } from "./token-files.js";
@@ -183,18 +184,26 @@ export class GoogleAuth {
     return { authUrl: url.href, state };
   }
 
+  /** Forget the connections an owner has begun and not finished. */
+  forgetPending(owner: string): void {
+    this.dropPending((entry) => entry.owner === owner);
+  }
+
   /** Whose connection a live state is finishing. */
   pendingOwner(state: string): string | undefined {
     this.dropExpired();
     return this.pending.get(state)?.owner;
   }
 
-  /** Spend a state: it is gone before anything is asked of Google, so it works once. */
-  private consume(state: string, redirectedUrl: string): { entry: Pending; code: string } {
+  /**
+   * Spend a state: it is gone before anything is asked of Google, so it works once. Only the owner it was started for
+   * may spend it; anyone else is refused as for an unknown state, and it stays good for its owner.
+   */
+  private consume(state: string, redirectedUrl: string, owner: string): { entry: Pending; code: string } {
     this.dropExpired();
     const entry = this.pending.get(state);
     const url = parseRedirect(redirectedUrl);
-    if (!entry || url?.searchParams.get("state") !== state) {
+    if (!entry || entry.owner !== owner || url?.searchParams.get("state") !== state) {
       throw new GoogleError("state_mismatch", "That address does not belong to this connection, or it has expired. Start again.");
     }
     this.pending.delete(state);
@@ -251,9 +260,23 @@ export class GoogleAuth {
     return primary.id;
   }
 
-  /** Finish a connection from the address the browser landed on. */
-  async finish(state: string, redirectedUrl: string): Promise<{ owner: string; account: string }> {
-    const { entry, code } = this.consume(state, redirectedUrl);
+  /**
+   * Store a connection and its tokens together: a token file that cannot be written leaves no connection claiming to
+   * have one. False, with nothing stored, when the owner's account was disabled or deleted while Google was answering.
+   */
+  private save(owner: string, account: string, tokens: GoogleTokens): boolean {
+    const db = this.deps.db();
+    return db.transaction(() => {
+      if (!ownerIsActive(db, owner)) return false;
+      saveConnection(db, owner, account);
+      writeTokens(this.deps.home, owner, tokens);
+      return true;
+    }).immediate();
+  }
+
+  /** Finish `owner`'s connection from the address the browser landed on: a state started for another owner is refused. */
+  async finish(state: string, redirectedUrl: string, owner: string): Promise<{ owner: string; account: string }> {
+    const { entry, code } = this.consume(state, redirectedUrl, owner);
     let tokens: GoogleTokens;
     let account: string;
     try {
@@ -263,18 +286,17 @@ export class GoogleAuth {
       if (!(err instanceof GoogleError)) throw err;
       throw new GoogleError("exchange_failed", err.message, err.status, err.reason);
     }
-    const db = this.deps.db();
-    // Together: a token file that cannot be written leaves no connection claiming to have one.
-    db.transaction(() => {
-      saveConnection(db, entry.owner, account);
-      writeTokens(this.deps.home, entry.owner, tokens);
-    }).immediate();
+    if (!this.save(entry.owner, account, tokens)) {
+      // One grant serves every connection to an account, so it is left while another connection uses it.
+      if (!accountInUse(this.deps.db(), account)) await this.revoke(entry.owner, tokens);
+      throw new GoogleError("exchange_failed", "This account can no longer connect a calendar.");
+    }
     return { owner: entry.owner, account };
   }
 
   /** Ask Google to forget the grant. Best effort: a grant already gone, or Google down, stops nothing. */
-  async revoke(owner: string): Promise<void> {
-    const tokens = readTokens(this.deps.home, owner);
+  async revoke(owner: string, held: GoogleTokens | undefined = readTokens(this.deps.home, owner)): Promise<void> {
+    const tokens = held;
     if (!tokens) return;
     try {
       await send(this.transport, REVOKE_URL, {

@@ -69,7 +69,7 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/calendar/blocks", "/api/calendar/blocks/:id",
     "/api/calendar/busy", "/api/calendar/busy/:id", "/api/calendar/changes/seen", "/api/calendar/day-load/:date/defer",
     "/api/calendar/google/finish", "/api/calendar/google/start",
-    "/api/calendar/events/:calendarId/:eventId", "/api/calendar/google", "/api/calendar/google/sync", "/api/calendar/google/disconnect", "/api/calendar/overrides/:date",
+    "/api/calendar/events/:calendarId/:eventId", "/api/calendar/events/:calendarId/:eventId/todo", "/api/calendar/google", "/api/calendar/google/sync", "/api/calendar/google/disconnect", "/api/calendar/overrides/:date",
     "/api/calendar/replan-from-now", "/api/calendar/schedules/:id", "/api/calendar/time-off",
     "/api/calendar/series/:id", "/api/calendar/occurrences/:todoId/skip",
     "/api/callback-deliveries/:id/requeue", "/api/compactions", "/api/connectors/:name/send", "/api/connectors/reload",
