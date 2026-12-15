@@ -8,7 +8,8 @@ is disabled, is left out of the palette and its key does nothing.
 
 `Mod` is Command on macOS and Control on Windows and Linux. A **chord** is two keys in turn: press the
 first, release, then press the second. While a chord waits, the app says so ("Ctrl+K was pressed. Waiting
-for the second key…"); an unknown second key cancels it and does nothing else: in the desktop app the key is swallowed (it does not type into the composer), as in VS Code.
+for the second key…"); an unknown second key cancels it and does nothing else. In the desktop app that key is
+swallowed (it neither types into the composer nor sends it), as in VS Code.
 
 ## Desktop app and browser
 
@@ -64,7 +65,8 @@ as a `hundredfold:menu-shortcut` event naming the command. While a chord is wait
 completes it counts as its second key and the menu's own action does not run (this is how Cmd+K Cmd+W works
 on macOS, where Cmd+W never reaches the page as a key). That holds for 1.5 s after the prefix: a menu event
 later than that (a mouse click on File > Close Tab after a stray Cmd+K) drops the chord and runs as itself.
-A key has no such limit, as in VS Code: the chord waits until a key ends it. The page ignores the same command arriving from the
+A key has no such limit, as in VS Code: the chord waits until a key ends it. So on macOS, where Cmd+W arrives
+only as a menu event, Cmd+K Cmd+W needs its second key within 1.5 s. The page ignores the same command arriving from the
 other source within 150 ms, so a platform that delivers a key to both the menu and the page does not act twice.
 
 ## Verified in browsers

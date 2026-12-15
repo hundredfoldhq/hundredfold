@@ -438,6 +438,25 @@ describe('chords', () => {
     expect(handlers['close-tab'].run).toHaveBeenCalledOnce()
   })
 
+  it('does not let the swallowed key reach a field that acts on it (Enter in a composer sends)', () => {
+    const handlers = closeAll()
+    mount(handlers, 'linux')
+    const field = document.createElement('textarea')
+    const reached = vi.fn()
+    field.addEventListener('keydown', reached)
+    document.body.append(field)
+    field.focus()
+    press('k', { ctrlKey: true }, field)
+    // The prefix itself bubbles to the field; what follows it must not.
+    expect(reached).toHaveBeenCalledTimes(1)
+    const enter = press('Enter', {}, field)
+    expect(enter.defaultPrevented).toBe(true)
+    expect(reached).toHaveBeenCalledTimes(1)
+    // The chord is over: the next Enter is the field's again.
+    press('Enter', {}, field)
+    expect(reached).toHaveBeenCalledTimes(2)
+  })
+
   it('swallows an unknown modified key too, and only that one key', () => {
     const handlers = { ...closeAll(), 'toggle-sidebar': { run: vi.fn() } }
     mount(handlers, 'linux')

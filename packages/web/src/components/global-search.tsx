@@ -200,6 +200,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
 
   /** Run `run` once the palette is gone: closing, and the dialog's return of focus that follows, come first. */
   const afterClose = useCallback((run: () => void) => {
+    clearTimeout(pendingTimer.current)
     pendingRun.current = run
     // Closing reports through `onExited`; the timer is for a close that never does.
     pendingTimer.current = setTimeout(runPending, 600)
