@@ -1,3 +1,4 @@
+import { settleHundredfoldAttachGate } from "../mcp/attachment.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { nextDispatchScheduleAt, onDispatchScheduleChanged } from "../work-items/dispatch-schedule.js";
@@ -26,6 +27,7 @@ export function startDispatchScheduleTicker(context: ApiContext, opts: DispatchT
   const tickMs = opts.tickMs ?? DISPATCH_TICK_MS;
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
+  let waitingOnToolset = false;
 
   const arm = (delayMs: number): void => {
     if (stopped) return;
@@ -41,21 +43,38 @@ export function startDispatchScheduleTicker(context: ApiContext, opts: DispatchT
 
   function pass(): void {
     if (stopped) return;
+    let deferredTally = false;
     try {
       const tally = fireDueDispatchSchedules(context, {
         emitProjectionEvent: (id, action) => emitTodoProjectionEvent(context, id, action),
         ...opts,
       });
+      deferredTally = tally.deferred > 0;
+      if (deferredTally) logger.info(`Scheduled dispatches: ${tally.deferred} held until the hundredfold toolset check answers`);
       const fired = tally.fired + tally.skipped + tally.failed;
       if (fired > 0) logger.info(`Scheduled dispatches: ${tally.fired} started, ${tally.skipped} skipped, ${tally.failed} failed`);
     } catch (error) {
       logger.error(`Scheduled dispatch pass failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     try {
-      arm(nextDelay());
+      arm(deferredTally ? tickMs : nextDelay());
     } catch {
       arm(tickMs);
     }
+    if (deferredTally) lookAgainWhenToolsetAnswers();
+  }
+
+  // Due dispatches were left armed because the company toolset's check had not answered. Looking again at the next 250 ms
+  // floor would spin for as long as the check takes, so the ticker waits for its verdict (the 30-second pass is the backstop).
+  function lookAgainWhenToolsetAnswers(): void {
+    if (waitingOnToolset) return;
+    const settling = settleHundredfoldAttachGate();
+    if (!settling) { arm(MIN_SLEEP_MS); return; }
+    waitingOnToolset = true;
+    void settling.then(() => {
+      waitingOnToolset = false;
+      arm(0);
+    });
   }
 
   const unsubscribe = onDispatchScheduleChanged(() => arm(0));

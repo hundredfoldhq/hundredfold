@@ -349,8 +349,17 @@ export const SMOKE_RETRY_MAX_MS = 5 * 60_000;
  * {@link SMOKE_NOTIFY_AFTER_FAILURES} probes in a row, which no turn is held for.
  */
 export function settleHundredfoldAttachGate(): Promise<void> | undefined {
-  if (!attachGate || attachGate.ok || outageFailures >= SMOKE_NOTIFY_AFTER_FAILURES) return undefined;
+  if (!hundredfoldAttachVerdictPending()) return undefined;
   return new Promise<void>((resolve) => verdictWaiters.push(resolve)).then(() => settleHundredfoldAttachGate());
+}
+
+/**
+ * Whether the gate is denying only because its verdict has not landed yet: a probe in flight, or the retry of an outage
+ * that has not yet failed {@link SMOKE_NOTIFY_AFTER_FAILURES} probes in a row. A refusal made now is not a lasting one; a
+ * caller that would otherwise spend a one-shot start on it can wait on {@link settleHundredfoldAttachGate} and try again.
+ */
+export function hundredfoldAttachVerdictPending(): boolean {
+  return !!attachGate && !attachGate.ok && outageFailures < SMOKE_NOTIFY_AFTER_FAILURES;
 }
 
 /** Delay before retry number `attempt` (1-based): 5s, 10s, 20s … capped at 5 minutes. */

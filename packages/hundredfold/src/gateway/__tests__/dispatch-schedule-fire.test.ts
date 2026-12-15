@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { call, context, startRouteHarness, stopRouteHarness, unavailableEngines, type Registry, type WorkItems } from "./todo-route-harness.js";
 
 /**
@@ -255,5 +255,144 @@ describe("the ticker", () => {
     routes.scheduleDispatch(after, new Date(Date.now() + 300).toISOString(), "operator", undefined);
     await new Promise((resolve) => setTimeout(resolve, 900));
     expect(registry.listSessionsByWorkItem(after.id)).toHaveLength(0);
+  });
+});
+
+/**
+ * A config reload re-runs the company toolset's check, and until it answers no session may start. A dispatch that comes due
+ * in that window is held (left armed), not claimed and refused: it fires once, when the check passes, and a check that fails
+ * is the lasting refusal that is recorded.
+ */
+describe("while the company toolset's check is still running", () => {
+  const GATEWAY_MCP = { gateway: { enabled: true } } as never;
+  let attachment: typeof import("../../mcp/attachment.js");
+
+  /** A check the test answers: `answer(status)` settles the probe it started. */
+  function heldChecks() {
+    const pending: Array<(status: number) => void> = [];
+    const fetchFn = (() => new Promise<Response>((resolve) => { pending.push((status) => resolve({ status } as Response)); })) as unknown as typeof fetch;
+    return { fetchFn, answer: (status: number, index = pending.length - 1) => pending[index](status), started: () => pending.length };
+  }
+
+  const reload = (fetchFn: typeof fetch, extra: Record<string, unknown> = {}) =>
+    attachment.armHundredfoldAttachGate(GATEWAY_MCP, { gatewayUrl: "http://127.0.0.1:7811", fetchFn, ...extra });
+
+  beforeAll(async () => {
+    attachment = await import("../../mcp/attachment.js");
+  });
+
+  afterEach(() => {
+    attachment.setHundredfoldAttachGate({ ok: true });
+  });
+
+  it("holds a due dispatch without claiming it, and fires it once when the check passes", async () => {
+    const item = armed();
+    const checks = heldChecks();
+    const answered = reload(checks.fetchFn);
+    expect(attachment.hundredfoldAttachVerdictPending()).toBe(true);
+    const start = noStart();
+
+    const during = fire.fireDueDispatchSchedules(context, { now: NOW, start });
+
+    expect(during.deferred).toBeGreaterThanOrEqual(1);
+    expect(start.mock.calls.filter(([started]) => started.id === item.id)).toHaveLength(0);
+    expect(schedule.scheduledDispatchOf(db, item.id)).toBeDefined();
+    expect(events(item.id).filter((event) => event.kind.startsWith("dispatch_schedule_"))).toHaveLength(0);
+
+    checks.answer(200);
+    await answered;
+    const after = fire.fireDueDispatchSchedules(context, { now: NOW, start });
+    expect(after.deferred).toBe(0);
+    expect(start.mock.calls.filter(([started]) => started.id === item.id)).toHaveLength(1);
+    expect(eventOf(item.id, "dispatch_schedule_fired")).toBeDefined();
+    expect(schedule.scheduledDispatchOf(db, item.id)).toBeUndefined();
+    // Nothing is left to fire a second time.
+    fire.fireDueDispatchSchedules(context, { now: NOW, start });
+    expect(start.mock.calls.filter(([started]) => started.id === item.id)).toHaveLength(1);
+  });
+
+  it("is fired by the ticker on its own once the check passes, exactly once", async () => {
+    const item = armed();
+    const checks = heldChecks();
+    const answered = reload(checks.fetchFn);
+    const stop = ticker.startDispatchScheduleTicker(context, { tickMs: 60_000, bootDelayMs: 20 });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(0);
+      expect(schedule.scheduledDispatchOf(db, item.id)).toBeDefined();
+
+      checks.answer(200);
+      await answered;
+      await vi.waitFor(() => expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(1), { timeout: 4000 });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    } finally {
+      stop();
+    }
+    expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(1);
+    expect(events(item.id).filter((event) => event.kind === "dispatch_schedule_fired")).toHaveLength(1);
+    expect(events(item.id).filter((event) => event.kind === "dispatch_schedule_failed")).toHaveLength(0);
+  });
+
+  it("is not fired twice by two reloads in a row, and waits for the later one's answer", async () => {
+    const item = armed();
+    const first = heldChecks();
+    const second = heldChecks();
+    const firstDone = reload(first.fetchFn);
+    const secondDone = reload(second.fetchFn);
+    const stop = ticker.startDispatchScheduleTicker(context, { tickMs: 60_000, bootDelayMs: 20 });
+    try {
+      // The superseded check answering is not the verdict.
+      first.answer(200);
+      await firstDone;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(0);
+      expect(attachment.hundredfoldAttachVerdictPending()).toBe(true);
+
+      second.answer(200);
+      await secondDone;
+      await vi.waitFor(() => expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(1), { timeout: 4000 });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    } finally {
+      stop();
+    }
+    expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(1);
+    expect(events(item.id).filter((event) => event.kind === "dispatch_schedule_fired")).toHaveLength(1);
+  });
+
+  it("records why it was not started when the check fails, once, and does not retry it", async () => {
+    const item = armed();
+    const down = (() => Promise.resolve({ status: 503 } as Response)) as unknown as typeof fetch;
+    const stop = ticker.startDispatchScheduleTicker(context, { tickMs: 60_000, bootDelayMs: 20 });
+    try {
+      await reload(down, { retryDelayMs: () => 10 });
+      // A failing check is still being retried, so the dispatch is held until it has failed for good.
+      expect(attachment.hundredfoldAttachVerdictPending()).toBe(true);
+      await vi.waitFor(() => expect(eventOf(item.id, "dispatch_schedule_failed")).toBeDefined(), { timeout: 4000 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    } finally {
+      stop();
+    }
+    const failed = events(item.id).filter((event) => event.kind === "dispatch_schedule_failed");
+    expect(failed).toHaveLength(1);
+    expect(failed[0].detail?.error).toMatch(/smoke test failed/);
+    expect(failed[0].detail?.error).toMatch(/503/);
+    expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(0);
+    expect(schedule.scheduledDispatchOf(db, item.id)).toBeUndefined();
+    expect(workItems.getWorkItem(item.id)?.status).toBe("backlog");
+  });
+
+  it("still records a refusal for a lasting reason straight away when the check is not running", () => {
+    const item = armed();
+    expect(attachment.hundredfoldAttachVerdictPending()).toBe(false);
+    unavailableEngines.add("codex");
+    let tally;
+    try {
+      tally = fire.fireDueDispatchSchedules(context, { now: NOW });
+    } finally {
+      unavailableEngines.delete("codex");
+    }
+    expect(tally.deferred).toBe(0);
+    expect(events(item.id).filter((event) => event.kind === "dispatch_schedule_failed")).toHaveLength(1);
+    expect(schedule.scheduledDispatchOf(db, item.id)).toBeUndefined();
   });
 });
