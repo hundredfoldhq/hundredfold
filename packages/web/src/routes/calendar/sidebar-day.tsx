@@ -15,7 +15,6 @@ import { addDays, dayLong, dayMonth } from "./time"
 import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "./use-calendar"
 
 const PX_PER_HOUR = 52
-const AHEAD = 21
 
 function Heading({ day, today, onSelect }: { day: string; today: string; onSelect: (day: string | undefined) => void }) {
   return (
@@ -55,7 +54,7 @@ export default function SidebarDay() {
   const settings = useCalendarSettings(owner)
   const [stepped, setStepped] = useState<string>()
   const day = stepped ?? today
-  const read = useCalendar(owner, [day, addDays(day, AHEAD)], settings.data?.enabled !== false)
+  const read = useCalendar(owner, day, settings.data?.enabled !== false)
   if (settings.data?.enabled === false) return <TurnOn owner={owner} />
   return (
     <>

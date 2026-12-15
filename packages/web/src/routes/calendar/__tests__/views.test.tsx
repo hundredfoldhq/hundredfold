@@ -13,7 +13,7 @@ import { calendarFixture } from "./fixtures"
 
 const calls = vi.hoisted(() => ({
   getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), markChangesSeen: vi.fn(), deferDayLoad: vi.fn(),
-  putOverride: vi.fn(), principal: null as unknown, zone: "UTC",
+  putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC",
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
@@ -24,6 +24,7 @@ vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   markChangesSeen: calls.markChangesSeen,
   deferDayLoad: calls.deferDayLoad,
   putOverride: calls.putOverride,
+  replanFromNow: calls.replanFromNow,
 }))
 vi.mock("@/lib/todo-schedule-api", () => ({
   getTodoSchedule: async () => ({ todoId: "TSK-1", estimateMin: 180, estimateKind: "suggested", progressMin: 60, remainingMin: 120, autoSchedule: true, scheduleId: null, noChunks: false, minChunkMin: null, deadlineKind: "soft", version: 3 }),
@@ -94,6 +95,13 @@ describe("the calendar tab", () => {
     expect(screen.getByRole("combobox", { name: "Whose calendar" })).toBeTruthy()
     setCalendarUi({ owner: "user:ada" })
     await waitFor(() => expect(calls.getCalendar).toHaveBeenCalledWith(expect.objectContaining({ owner: "user:ada" })))
+  })
+
+  it("re-plans from now in one step", async () => {
+    calls.replanFromNow.mockResolvedValue({})
+    show(<DesktopCalendar withLists={false} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Re-plan from now" }))
+    await waitFor(() => expect(calls.replanFromNow).toHaveBeenCalledWith(undefined))
   })
 
   it("opens a block on why it is there, and marks it done", async () => {

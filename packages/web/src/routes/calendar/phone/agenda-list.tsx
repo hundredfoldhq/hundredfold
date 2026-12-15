@@ -8,7 +8,7 @@ function Row({ row, ...context }: ItemContext & { row: AgendaRow }) {
   if (row.kind === "now") {
     return (
       <li data-testid="now-line" className="flex items-center gap-2">
-        <span className="rounded-full bg-[var(--danger)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--danger-foreground)]">{clock(row.minute)}</span>
+        <span className="rounded-full border border-[var(--danger)] bg-[var(--danger-soft)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">{clock(row.minute)}</span>
         <span className="sr-only">Now</span>
         <span aria-hidden className="h-0.5 flex-1 bg-[var(--danger)]" />
       </li>

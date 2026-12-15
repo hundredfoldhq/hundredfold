@@ -118,10 +118,12 @@ export function weekColumns(days: DayModel[], schedules: ScheduleWire[]): DayMod
   return kept.length > 0 ? kept : days
 }
 
-/** The range a read asks for: a day either side of the view, since the gateway reads dates in the calendar's zone
- *  and the view may be read in another. */
-export const readBounds = (days: string[]): { from: string; to: string } =>
-  ({ from: addDays(days[0]!, -1), to: addDays(days[days.length - 1]!, 1) })
+/**
+ * The range a read asks for. It is much wider than any view: a block says which chunk of its Todo it is, and every
+ * view has to count the same ones, and the next deadline is named from beyond the week. A week back and past the
+ * scheduler's horizon, inside the gateway's 42 days. It also covers a reader whose zone is not the calendar's.
+ */
+export const readBounds = (first: string): { from: string; to: string } => ({ from: addDays(first, -7), to: addDays(first, 32) })
 
 /* ── The grid's hours ───────────────────────────────────────────────────────── */
 

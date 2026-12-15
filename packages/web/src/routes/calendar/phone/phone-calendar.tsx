@@ -19,8 +19,6 @@ import { AgendaList } from "./agenda-list"
 import { DayStrip } from "./day-strip"
 import { DeadlineCard } from "./deadline-card"
 
-/** Far enough past the week for "next deadline" to have something to say. */
-const AHEAD = 21
 const SWIPE_PX = 60
 
 /** A sideways swipe steps a day; a scroll, which is mostly up and down, does not. */
@@ -103,7 +101,7 @@ function usePhoneWeek(owner: string | undefined) {
   const { today, zone } = useToday()
   const selected = useCalendarUi().anchor ?? today
   const dates = weekOf(selected, today)
-  const read = useCalendar(owner, [dates[0]!, addDays(dates[0]!, AHEAD)])
+  const read = useCalendar(owner, dates[0]!)
   const week = read.data ? dates.map((date) => dayModel(read.data, date, zone, today)) : []
   return { read, week, selected, day: week.find((other) => other.day === selected), zone }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { BlockWire, DeadlineWire } from "@/lib/calendar-api"
 import { chunkOf, closedBy, dayModel, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns, workRanges } from "../model"
-import { clock, instantAt, spanLabel, zoned } from "../time"
+import { clock, daysBetween, instantAt, spanLabel, zoned } from "../time"
 import { calendarFixture } from "./fixtures"
 
 const WEST = "America/Los_Angeles"
@@ -104,8 +104,10 @@ describe("the grid's hours and days", () => {
     expect(workRanges(data.schedules, "2026-03-07")).toEqual([])
   })
 
-  it("read a day either side of what is shown", () => {
-    expect(readBounds(viewDays("7days", "2026-03-06"))).toEqual({ from: "2026-03-05", to: "2026-03-13" })
+  it("read the same window from a day whatever is shown, inside the gateway's 42 days", () => {
+    const { from, to } = readBounds("2026-03-06")
+    expect([from, to]).toEqual(["2026-02-27", "2026-04-07"])
+    expect(daysBetween(from, to) + 1).toBeLessThanOrEqual(42)
   })
 
   it("close what an override does not keep open", () => {

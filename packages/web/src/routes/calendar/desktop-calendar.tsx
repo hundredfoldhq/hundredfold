@@ -1,8 +1,8 @@
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { Button } from "@/components/ui/button"
-import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
-import type { CalendarWire } from "@/lib/calendar-api"
+import { ChevronLeft, ChevronRight, RefreshCw } from "@/components/ui/icon"
+import { replanFromNow, type CalendarWire } from "@/lib/calendar-api"
 import { setCalendarUi, useCalendarUi } from "./calendar-store"
 import { ChangesBanner } from "./changes-banner"
 import { AddMenu } from "./editors/add-menu"
@@ -14,10 +14,24 @@ import { OwnerSwitch } from "./owner-switch"
 import { ReadState } from "./read-state"
 import { OverCapacity, SyncStatus } from "./status"
 import { addDays, spanLabel } from "./time"
-import { useCalendar, useCalendarOwner, useToday } from "./use-calendar"
+import { useCalendar, useCalendarOwner, useCalendarWrite, useToday } from "./use-calendar"
 import { ViewSwitch } from "./view-switch"
 
 const PX_PER_HOUR = 48
+
+/** FR-036, in one step: unfinished, unpinned work before now is placed again. */
+function Replan({ owner }: { owner: string | undefined }) {
+  const write = useCalendarWrite()
+  return (
+    <>
+      <Button variant="secondary" disabled={write.pending} onClick={() => write.run(() => replanFromNow(owner))}>
+        <RefreshCw aria-hidden />
+        Re-plan from now
+      </Button>
+      {write.error && <p role="alert" className="text-[12.5px] text-[var(--system-red)]">{write.error}</p>}
+    </>
+  )
+}
 
 function Controls({ anchor, mode, today }: { anchor: string; mode: ViewMode; today: string }) {
   const { owner, options } = useCalendarOwner()
@@ -31,6 +45,7 @@ function Controls({ anchor, mode, today }: { anchor: string; mode: ViewMode; tod
       <ViewSwitch value={mode} onChange={(next) => setCalendarUi({ mode: next })} />
       <span className="flex-1" />
       <OwnerSwitch owner={owner} options={options} />
+      <Replan owner={owner} />
       <AddMenu day={anchor < today ? today : anchor} owner={owner} zone={zone} sheet={false} />
     </div>
   )
@@ -70,7 +85,7 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
   const { owner } = useCalendarOwner()
   const anchor = ui.anchor ?? today
   const dates = viewDays(ui.mode, anchor)
-  const read = useCalendar(owner, dates)
+  const read = useCalendar(owner, anchor)
   const days = read.data ? dates.map((day) => dayModel(read.data, day, zone, today)) : []
   const columns = read.data && ui.mode === "week" ? weekColumns(days, read.data.schedules) : days
   const title = (

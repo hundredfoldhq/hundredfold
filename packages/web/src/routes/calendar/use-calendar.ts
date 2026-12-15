@@ -29,9 +29,9 @@ export function useCalendarOwner(): { owner: string | undefined; options: Calend
   return { owner: options.some((option) => option.value === owner) ? owner : undefined, options }
 }
 
-/** The calendar over some days, read again when the gateway says it changed. */
-export function useCalendar(owner: string | undefined, days: string[], enabled = true) {
-  const { from, to } = readBounds(days)
+/** The calendar from `first`, the first day shown, read again when the gateway says it changed. */
+export function useCalendar(owner: string | undefined, first: string, enabled = true) {
+  const { from, to } = readBounds(first)
   return useQuery({
     queryKey: [...CALENDAR_KEY, owner ?? null, from, to],
     queryFn: () => getCalendar({ owner, from, to }),

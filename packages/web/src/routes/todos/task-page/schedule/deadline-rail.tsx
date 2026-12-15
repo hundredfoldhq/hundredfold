@@ -8,16 +8,13 @@ import { CALENDAR_TAB_HREF } from "@/lib/todos-tab-entry"
 import { setCalendarUi } from "@/routes/calendar/calendar-store"
 import { QuickFixes } from "@/routes/calendar/detail/quick-fixes"
 import { DEADLINE_STATE } from "@/routes/calendar/labels"
-import { addDays, zoned } from "@/routes/calendar/time"
+import { zoned } from "@/routes/calendar/time"
 import { useCalendar, useToday } from "@/routes/calendar/use-calendar"
-
-/** How far ahead the rail looks for a Todo's block; a read holds at most 42 days, one either side included. */
-const AHEAD = 39
 
 /** The first block of the Todo still to come on its calendar, else the first of today's already gone. */
 function useFirstBlock(view: TodoScheduleWire): BlockWire | undefined {
   const { today, now } = useToday()
-  const read = useCalendar(view.owner, [today, addDays(today, AHEAD)])
+  const read = useCalendar(view.owner, today)
   const own = (read.data?.blocks ?? []).filter((block) => block.todoId === view.todoId).sort((a, b) => a.start.localeCompare(b.start))
   return own.find((block) => Date.parse(block.end) > now) ?? own[0]
 }
