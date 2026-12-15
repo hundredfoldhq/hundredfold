@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
+import { readExternalEvents, removedSlots } from "./google/events-store.js";
 import { listBlocks, listBusy, listOverrides } from "./placement-store.js";
 import type { PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
@@ -62,7 +63,7 @@ const dateOf = (at: string, dateOnly: number): PlacerDate => (dateOnly === 1 ? {
 
 const isClosed = (status: string): boolean => status === "done" || status === "cancelled";
 
-function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>): PlacerTodo {
+function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>): Omit<PlacerTodo, "avoid"> {
   return {
     id: row.id,
     // A Todo that moved to another calendar gives up its future blocks here, as a closed one does: it is planned there.
@@ -99,15 +100,18 @@ export interface Snapshot {
   moved: ReadonlySet<string>;
 }
 
-/** `events` are the owner's external events; there are none until an external calendar is synced. */
-export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, events: readonly ExternalEvent[] = []): Snapshot {
+/** The owner's external events are those the last sync stored; a test may give its own. */
+export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, given?: readonly ExternalEvent[]): Snapshot {
   const schedules = listSchedules(db, owner);
   const known = new Set(schedules.map((schedule) => schedule.id));
   const rows = db.prepare(TODOS_SQL).all({ owner }) as TodoRow[];
-  const todos = rows.map((row) => placerTodo(row, owner, known));
+  const removed = removedSlots(db, owner);
+  const todos = rows.map((row) => ({ ...placerTodo(row, owner, known), avoid: removed.get(row.id) ?? [] }));
+  const timeZone = ownerTimeZone(db, owner, config);
+  const events = given ?? readExternalEvents(db, owner, timeZone);
   const own = ownerSettings(owner);
   const snapshot: PlacerSnapshot = {
-    timeZone: ownerTimeZone(db, owner, config),
+    timeZone,
     defaultScheduleId: readCalendarOwner(db, owner)?.defaultScheduleId ?? schedules[0]?.id ?? "",
     schedules,
     overrides: listOverrides(db, owner),

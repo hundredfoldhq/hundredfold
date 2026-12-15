@@ -118,12 +118,18 @@ const message: WriteRule = ({ marked, id }) => {
   return marked.isMember({ kind: "session", sessionId: target.id, employee: target.employee ?? null }) ? undefined : NON_MEMBER;
 };
 
+const EVENT_TODO = /^\/api\/calendar\/events\/[^/]+\/[^/]+\/todo$/;
 const BLOCK_TODO_SQL = "SELECT todo_id FROM calendar_work_blocks WHERE id = ?";
 
 /** The calendar is read by people off the board: free text on it must be on a Todo the content may go to. */
 const calendar: WriteRule = async (write) => {
   if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
   const body = await write.body();
+  // An event made a Todo takes the event's words to the board named; left unnamed, that is its owner's own.
+  if (write.method === "POST" && EVENT_TODO.test(write.pathname)) {
+    const board = text(body.board);
+    return board === undefined || write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
+  }
   const written = [body.title, body.reason, body.name, write.query.get("reason")].some((value) => text(value));
   if (!written) return undefined;
   const block = write.pathname.match(/^\/api\/calendar\/blocks(?:\/([^/]+))?$/);

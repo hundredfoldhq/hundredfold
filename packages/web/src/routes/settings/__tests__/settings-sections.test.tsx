@@ -58,7 +58,7 @@ describe('Settings, a section at a time', () => {
   it('lists every section in order, each at its own address, and shows Appearance when none is named', () => {
     renderSettingsAt(SettingsPage, '')
 
-    expect(within(sectionList()).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(SETTINGS_SECTIONS.map((id) => `/settings/${id}`))
+    expect(within(sectionList()).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(SETTINGS_SECTIONS.filter((id) => id !== 'calendar').map((id) => `/settings/${id}`))
     expect(current()).toEqual(['Appearance'])
     expect(shownSection()).toBe('appearance')
   })

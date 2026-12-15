@@ -70,13 +70,13 @@ import { setEnv } from "../shared/codename-env.js";
 import { GATEWAY_INFO_FILE, HOOK_RELAY_SCRIPT, HUNDREDFOLD_HOME, HUNDREDFOLD_HOME_IDENTITY, CLAUDE_SETTINGS_DIR, RESTART_RECORD_FILE } from "../shared/paths.js";
 import { reapableGatewayPids } from "./process-home.js";
 import { enforceOwnerOnlyDirectory, pathIsOwnerOnly } from "../shared/owner-only.js";
-import { emitTodoProjectionEvent, interruptSessionTurn, isSameOriginBrowserRequest, resumePendingWebQueueItems, sessionsHoldingEngineCapacity, type ApiContext } from "./api.js";
+import { calendarServices, emitTodoProjectionEvent, interruptSessionTurn, isSameOriginBrowserRequest, resumePendingWebQueueItems, sessionsHoldingEngineCapacity, type ApiContext } from "./api.js";
 import { startTodoSweeps } from "./todo-sweeps.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { startCalendarRealtime } from "./calendar-realtime.js";
 import { hidesSessionSocket } from "./private-session-gate.js";
 import { calendarCronHandler } from "../calendar/runs/job.js";
-import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
+import { calendarRunsOf, followGoogle, turnCalendarJobOn } from "./calendar-runs.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
@@ -1059,12 +1059,15 @@ export async function startGateway(
   // Calendars stay placed with no session: on every change, and on a sweep for what only time changes.
   const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig() }));
   calendarRepair.start();
-  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true);
   const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));
   calendarRuns.start();
   setCronActionHandler("calendar", calendarCronHandler(calendarRuns));
   // Nothing about cron changes while the calendar is off.
   if (currentConfig.calendar?.enabled === true) turnCalendarJobOn(false);
+  const googleSync = calendarServices(apiContext).googleSync();
+  followGoogle(calendarRuns, googleSync);
+  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync);
+  googleSync.start();
 
   removeRetiredExperimentCheckInJobs();
   const cronJobs = loadJobs();
@@ -1391,7 +1394,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopCalendarRealtime(); calendarRuns.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

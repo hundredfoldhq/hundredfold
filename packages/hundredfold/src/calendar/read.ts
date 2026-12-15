@@ -1,6 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { isPlaced } from "./apply.js";
 import { blockChangesSince, type CalendarChange } from "./changes.js";
+import { listEvents, readExternalEvents } from "./google/events-store.js";
+import { externalId } from "./google/shape.js";
 import { listBusy, listOverrides, type BusyBlock } from "./placement-store.js";
 import { expandBusy, place } from "./placer/place.js";
 import type { PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
@@ -122,7 +124,19 @@ function datesOf(range: Range, zone: string): { first: string; last: string } {
   return { first: localDate(range.from, zone), last: localDate(range.to - 1, zone) };
 }
 
+/** The stored external events that fall in the range, as the placer read them (FR-063). */
+function externalIn(db: DatabaseType, owner: string, zone: string, range: Range) {
+  const stored = new Map(listEvents(db, owner).map((event) => [externalId(event.calendarId, event.eventId), event]));
+  return readExternalEvents(db, owner, zone).filter(overlapping(range)).map((event) => {
+    const { calendarId, eventId, title, editable } = stored.get(event.id)!;
+    const { id, start, end, allDay, busy, ignored, linkedTodoId } = event;
+    const row = { id, calendarId, eventId, title, start, end, allDay, busy, ignored, editable };
+    return { ...row, ...(linkedTodoId ? { todoId: linkedTodoId } : {}) };
+  });
+}
+
 export interface PlacementView {
+  external: ReturnType<typeof externalIn>;
   overrides: unknown[];
   busy: unknown[];
   blocks: ReturnType<typeof blocksIn>;
@@ -146,6 +160,7 @@ export function placementView(query: PlacementQuery): PlacementView {
   const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
   return {
+    external: externalIn(db, owner, snapshot.timeZone, range),
     overrides: listOverrides(db, owner).filter((override) => override.date >= days.first && override.date <= days.last)
       .map(({ date, kind, ranges, reason }) => ({ date, kind, ranges, reason })),
     busy: busyIn(listBusy(db, owner), snapshot, range),

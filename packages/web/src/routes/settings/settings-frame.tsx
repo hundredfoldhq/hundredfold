@@ -12,6 +12,7 @@ export const SETTINGS_SECTION_TITLES: Record<SettingsSectionId, string> = {
   pairing: "Pairing",
   people: "People",
   shortcuts: "Shortcuts",
+  calendar: "Calendar",
   gateway: "Gateway",
   engines: "Engines",
   sessions: "Sessions",
@@ -39,11 +40,17 @@ export function settingsSectionOf(pathname: string): SettingsSectionId | null {
  * over it, with a way back. The address names the section, so it is the tab's state and Back walks the sections.
  * `status` (the save status and the config conflict notice) stays above whichever section is shown.
  */
-export function SettingsFrame({ section, status, children }: { section: SettingsSectionId | null; status?: ReactNode; children: ReactNode }) {
+export function SettingsFrame({ section, hidden, status, children }: {
+  section: SettingsSectionId | null
+  /** Sections this gateway has switched off: not listed. */
+  hidden?: readonly SettingsSectionId[]
+  status?: ReactNode
+  children: ReactNode
+}) {
   const shown = section ?? DEFAULT_SETTINGS_SECTION
   return (
     <div className="@container/settings flex h-full min-h-0">
-      <SectionList section={section} shown={shown} />
+      <SectionList section={section} shown={shown} hidden={hidden} />
       <div data-settings-section={shown} className={cn("min-h-0 min-w-0 flex-1 flex-col", section ? "flex" : "hidden @min-[640px]/settings:flex")}>
         <Link
           to="/settings"
@@ -67,7 +74,7 @@ export function SettingsFrame({ section, status, children }: { section: Settings
 }
 
 /** The section list: beside the section with room for both, a screen of its own without. */
-function SectionList({ section, shown }: { section: SettingsSectionId | null; shown: SettingsSectionId }) {
+function SectionList({ section, shown, hidden = [] }: { section: SettingsSectionId | null; shown: SettingsSectionId; hidden?: readonly SettingsSectionId[] }) {
   return (
     <nav
       aria-label="Settings sections"
@@ -78,7 +85,7 @@ function SectionList({ section, shown }: { section: SettingsSectionId | null; sh
     >
       <h1 className="mb-[var(--space-3)] px-[var(--space-2)] text-[length:var(--text-title2)] font-[var(--weight-bold)] text-[var(--text-primary)]">Settings</h1>
       <ul className="flex flex-col gap-px">
-        {SETTINGS_SECTIONS.map((id) => (
+        {SETTINGS_SECTIONS.filter((id) => !hidden.includes(id)).map((id) => (
           <li key={id}>
             <Link
               to={`/settings/${id}`}

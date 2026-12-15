@@ -77,7 +77,8 @@ export class FakeGoogle {
     const reply = (await this.handler(call)) ?? (await usual(call));
     // As `fetch` fails: with the address it tried in the message.
     if (reply === "unreachable") throw new TypeError(`fetch failed for ${url} with ${headers.authorization ?? init.body}`);
-    return new Response(JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200 });
+    const status = reply.status ?? 200;
+    return new Response(status === 204 ? null : JSON.stringify(reply.body ?? {}), { status });
   };
 
   tokenCalls(grant?: string): FakeCall[] {

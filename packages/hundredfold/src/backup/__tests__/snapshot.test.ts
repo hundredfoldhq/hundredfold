@@ -61,6 +61,26 @@ describe("createSnapshot", () => {
     }
   });
 
+  it("leaves out the calendar's tokens, and nothing else, only when asked", async () => {
+    const root = tempDir();
+    const home = makeHome(root, "alpha");
+    for (const file of ["secrets/calendar/abc.json", "knowledge/secrets/calendar/notes.md"]) {
+      fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+      fs.writeFileSync(path.join(home, file), "x\n");
+    }
+    const codec = resolveArchiveCodec();
+    const entriesOf = async (name: string, options?: { withoutCalendarSecrets: boolean }) => {
+      const report = await createSnapshot({ name: "alpha", home }, path.join(root, name), AT, codec, options);
+      expect(report.status).toBe("ok");
+      return archiveEntries(report.path, codec.extension).filter((entry) => !entry.endsWith("/")).sort();
+    };
+    const whole = await entriesOf("whole");
+    expect(whole).toContain("secrets/calendar/abc.json");
+    const without = await entriesOf("without", { withoutCalendarSecrets: true });
+    expect(without).toEqual(whole.filter((entry) => entry !== "secrets/calendar/abc.json"));
+    expect(without).toEqual(expect.arrayContaining(["secrets/api-keys.json", "knowledge/secrets/calendar/notes.md"]));
+  });
+
   it("records the codec, per-file sha256 and both byte counts", async () => {
     const root = tempDir();
     const codec = resolveArchiveCodec();

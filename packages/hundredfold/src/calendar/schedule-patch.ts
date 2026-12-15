@@ -5,7 +5,8 @@ import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { writeWorkItemStartAt, startsAfterDue } from "../work-items/start-date.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
-import { commitChangeSet } from "./changes.js";
+import { commitChangeSet, type ChangeSource } from "./changes.js";
+import { followsGoogle } from "./google/events-store.js";
 import { sessionActor } from "./request.js";
 import { ownerSettings } from "./runs/config.js";
 import { ownsSchedule } from "./store.js";
@@ -83,6 +84,8 @@ export interface ScheduleWriteContext {
   mayChooseOwner(owner: string): boolean;
   /** The caller's own person slot; a session has none. */
   self: string | undefined;
+  /** `sync` when the write follows Google, which may move a time nobody here may (FR-064). */
+  source?: ChangeSource;
   /** Read again inside the transaction, for a caller whose authority can be withdrawn. */
   refuse?(item: WorkItem): Refusal | undefined;
 }
@@ -209,8 +212,15 @@ const dateRule: Rule = (draft) => {
   return movedOutOfOrder(draft) ? invalid("The start date would fall after the due date") : undefined;
 };
 
+/** The time of a meeting the owner may not change is Google's: it is followed, never set here (FR-064). */
+const linkedRule: Rule = ({ db, item, current, next, ctx }) => {
+  const moved = next.fixedStart !== current.fixedStart || next.fixedDurationMin !== current.fixedDurationMin;
+  if (!moved || ctx.source === "sync" || !followsGoogle(db, item.id)) return undefined;
+  return { ok: false, status: 409, code: "calendar_linked_event", error: "This time follows its event in Google Calendar" };
+};
+
 /** In order: the calendar is settled first, because the zone and the schedules are that calendar's. */
-const RULES: readonly Rule[] = [ownerRule, estimateRule, fixedStartRule, fixedPairRule, scheduleRule, dateRule];
+const RULES: readonly Rule[] = [ownerRule, estimateRule, fixedStartRule, fixedPairRule, linkedRule, scheduleRule, dateRule];
 
 /** The date flags the body changes, as `[field, value]`. */
 function precisionChanges({ db, item, patch }: Draft): Array<[DateField, boolean, string]> {
@@ -233,7 +243,7 @@ function writeMovedDates({ db, item, dates }: Draft): void {
 function recordScheduleChange({ db, item, patch, current, next, ctx }: Draft, fields: ReadonlyArray<keyof ScheduleFields>): void {
   const owner = scheduleOwnerOf(next, item);
   const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
-  const author = { actor, source: ctx.person ? ("web" as const) : ("tool" as const), reason: patch.reason };
+  const author = { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason: patch.reason };
   const pick = (values: ScheduleFields) => Object.fromEntries(fields.map((key) => [key, values[key]]));
   commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, pick(current), pick(next)));
 }

@@ -10,6 +10,7 @@ import { api } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { authFetch } from "@/lib/auth"
 import { useModelRegistry } from "@/hooks/use-model-registry"
+import { useFeatures } from "@/hooks/use-features"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { cn } from "@/lib/utils"
 import { resolveTodoIdPrefix } from "@/lib/todo-id"
@@ -38,6 +39,7 @@ import { PairingSection } from "./pairing-section"
 import { PeopleEntry } from "./people/entry"
 import { ShortcutsSection } from "./shortcuts-section"
 import { ResetSection } from "./reset-section"
+import { CalendarSettingsSection } from "./calendar/calendar-section"
 import { useConfigCommit } from "./use-config-commit"
 import {
   FIELD_CLASS,
@@ -65,7 +67,7 @@ const LANGUAGES = [
 // ---------------------------------------------------------------------------
 
 /** The sections drawn from the gateway's config, which wait for it to load. */
-const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
 
 export default function SettingsPage() {
   // The section is the address's (and so the tab's): /settings/<section>.
@@ -87,6 +89,7 @@ export default function SettingsPage() {
   const [companyNameValue, setCompanyNameValue] = useState(settings.companyName ?? "")
   const [companyPrefixValue, setCompanyPrefixValue] = useState("")
   const { data: onboarding } = useOnboarding()
+  const { data: features } = useFeatures()
   const companyPrefixFrozen = onboarding?.todoPrefixFrozen === true
   const companyPrefixPreview = companyPrefixFrozen
     ? onboarding?.todoPrefix ?? null
@@ -261,6 +264,7 @@ export default function SettingsPage() {
     <PageLayout>
       <SettingsFrame
         section={section}
+        hidden={features?.calendarEnabled ? [] : ["calendar"]}
         status={
           <>
             {conflict && (
@@ -511,6 +515,18 @@ export default function SettingsPage() {
             </div>
           ) : (
             <>
+              {shown("calendar") && features && (features.calendarEnabled ? (
+                <CalendarSettingsSection
+                  client={config.calendar?.google ?? {}}
+                  onSaveClient={(google) => updateConfig(["calendar", "google"], { ...config.calendar?.google, ...google })}
+                  savedKey={saveState.phase === "saved"}
+                />
+              ) : (
+                <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+                  The calendar is switched off on this gateway.
+                </p>
+              ))}
+
               {/* -- Section 3: Gateway Configuration -- */}
               {shown("gateway") && <Section title="Gateway Configuration">
                 <FieldRow label="Port">

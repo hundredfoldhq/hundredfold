@@ -108,6 +108,22 @@ export function readerFor(db: DatabaseType, identity: CallerIdentity, accountUse
   return { kind: "session", sessionId: identity.callerId, employee: getSession(identity.callerId)?.employee ?? null };
 }
 
+/**
+ * Who may read what a calendar's external events are called: its owner, a session acting for them with their full
+ * access, and an employee granted on their personal board (data-model.md, "Who is a member").
+ */
+export function readsExternalEvents(db: DatabaseType, reader: Reader, owner: string): boolean {
+  if (reader.kind === "person") return reader.slots.includes(owner);
+  if (reader.kind !== "session") return false;
+  const requester = requesterOf(db, reader.sessionId);
+  if (requester && requester.scopeBoard === null && personSlots(db, memberIdOf(requester.person)).includes(owner)) return true;
+  if (!reader.employee) return false;
+  return db.prepare(
+    `SELECT 1 FROM board_employee_grants g JOIN board_privacy p ON p.department = g.department
+      WHERE p.personal_owner = ? AND g.employee = ?`,
+  ).get(owner, reader.employee) !== undefined;
+}
+
 /** What one reader may see, read once per request. */
 export class Visibility {
   private readonly boards: Map<string, PrivateBoard>;

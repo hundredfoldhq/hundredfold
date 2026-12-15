@@ -117,3 +117,51 @@ describe("the Google tables", () => {
     db.close();
   });
 });
+
+const syncRow = (over: Record<string, unknown> = {}) => {
+  const shape = JSON.stringify({ title: "t", start: "2026-03-02T09:00:00.000Z", end: "2026-03-02T10:00:00.000Z", allDay: false });
+  return {
+    owner: "@operator", kind: "block", ref: "blk_1", calendar_id: "c", event_id: "e", todo_id: null, wanted: shape, seen: shape,
+    dismissed: 0, ...over,
+  };
+};
+
+describe("calendar_google_events", () => {
+  const NAME = "calendar_google_events";
+
+  it("is created on a fresh database at its frozen shape, after the tables of the streams before it", () => {
+    const { db } = freshDatabase("sync-fresh.db");
+    expect(shape(storedSql(db, NAME))).toBe(shape(schema.CALENDAR_GOOGLE_EVENTS_TABLE_DDL));
+    expect(db.prepare(`SELECT name FROM pragma_table_info('${NAME}')`).pluck().all()).toEqual([
+      "owner", "kind", "ref", "calendar_id", "event_id", "todo_id", "wanted", "seen", "dismissed",
+    ]);
+    db.close();
+  });
+
+  it("heals a database that predates it", () => {
+    const { file, db } = freshDatabase("sync-heal.db");
+    db.exec(`DROP TABLE ${NAME}`);
+    db.close();
+    const healed = new Database(file);
+    expect(migrate.preflightWorkItemsDatabase(file)).toBe("current");
+    migrate.migrateWorkItemsSchema(healed, "current");
+    expect(storedSql(healed, NAME)).toBeTypeOf("string");
+    healed.close();
+  });
+
+  it("refuses a row whose agreed shape is not one", () => {
+    const { db } = freshDatabase("sync-unsound.db");
+    insert(db, NAME, syncRow({ seen: '{"title":"t"}' }));
+    expect(() => migrate.verifyCurrentWorkItemSchema(db)).toThrow(migrate.UNSUPPORTED_PRERELEASE_TODO_DATA);
+    db.close();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a kind there is not", { kind: "meeting" }],
+    ["a shape that is no JSON", { wanted: "nope" }],
+  ])("is kept by the database from holding %s", (_name, over) => {
+    const { db } = freshDatabase(`sync-checks-${Math.random().toString(36).slice(2)}.db`);
+    expect(() => insert(db, NAME, syncRow(over))).toThrow(/CHECK/);
+    db.close();
+  });
+});

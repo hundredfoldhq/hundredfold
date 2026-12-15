@@ -37,6 +37,8 @@ export const isMemberCalendarPath = (method: string, pathname: string): boolean 
   (method === "GET" && pathname === "/api/features")
   || MEMBER_CALENDAR_ROUTES.some((pattern) => matchRoute(pattern, pathname) !== null);
 
+const googleClosed = (): never => { throw new Error("Google connection routes are not open to members"); };
+
 function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
   const identity = memberIdentity(ctx.principal.userId);
   return {
@@ -51,7 +53,9 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     // A member is a person: no route open to them is a run's own tool.
     provenSession: () => undefined,
     turnedOn: () => ctx.deps.calendarTurnedOn!(),
-    google: () => { throw new Error("Google connection routes are not open to members"); },
+    google: googleClosed,
+    googleSync: googleClosed,
+    home: ctx.deps.home,
   };
 }
 

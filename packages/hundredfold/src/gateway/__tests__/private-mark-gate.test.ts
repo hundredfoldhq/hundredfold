@@ -75,6 +75,7 @@ const REFUSED: Write[] = [
   ["POST", "/api/calendar/busy", () => ({ owner: "@operator", title: "roofer" })],
   ["POST", "/api/calendar/blocks", () => ({ todoId: openTodo, reason: "roofer first" })],
   ["PATCH", "/api/calendar/blocks/nothing", () => ({ reason: "roofer first" })],
+  ["POST", "/api/calendar/events/primary/evt/todo", () => ({ board: "platform" })],
   ["POST", "/api/connectors/telegram/send", () => ({ text: "quote" })],
   ["POST", "/api/cron", () => ({ name: "quote", prompt: "quote" })],
   ["POST", "/api/labels", () => ({ name: "quote" })],
@@ -92,6 +93,8 @@ const ALLOWED: Write[] = [
   ["POST", "/api/delegations", () => ({ employee: "insider", task: "quote", workItemId: privateTodo })],
   ["POST", "/api/calendar/blocks", () => ({ todoId: privateTodo, reason: "roofer first" })],
   ["POST", "/api/calendar/blocks", () => ({ todoId: openTodo })],
+  ["POST", "/api/calendar/events/primary/evt/todo", () => ({ board: "home" })],
+  ["POST", "/api/calendar/events/primary/evt/todo", () => ({})],
   ["POST", "/api/heartbeats", () => ({})],
   ["POST", "/api/compactions", () => ({})],
 ];

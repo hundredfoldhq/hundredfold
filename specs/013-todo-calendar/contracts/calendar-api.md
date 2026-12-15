@@ -33,6 +33,8 @@ bufferAfterMin, seriesStart, seriesEnd`. `overrides[]`: `date, kind, ranges, rea
 kind's own fields (`state, shortfallMin, dueAt, reason`; `min, why`; `blockId, with`).
 `changedSinceSeen[]`: `kind` (`added`, `moved`, `removed`), `blockId, todoId, title, start, end,
 from, reason, actor, at`; it reaches back at most 14 days.
+`external[]`: `id, calendarId, eventId, title, start, end, allDay, busy, ignored, editable`, and
+`todoId` only when the event was turned into a Todo. `id` is opaque.
 `sync`: `connected, lastSyncAt, status, lastError` (FR-009). `changedSinceSeen`: the moved,
 added and removed blocks since `changes_seen_at` (FR-034); `POST /api/calendar/changes/seen`
 advances it.
@@ -43,7 +45,9 @@ conflict with it is listed under the readable Todo and its block, whichever of t
 first, as `with: {kind: "busy"}` with no `id`. `private` is true on every block of a
 private-board Todo, whoever reads it. The same viewer gets `404 calendar_not_found` from the block
 routes for that Todo or its blocks, no quick fix that names its blocks, and none of its moves in a
-day-defer reply; deadline warnings to the operator name only what the operator may read. `external[]` carries `title` only for the owner and granted employees.
+day-defer reply; deadline warnings to the operator name only what the operator may read. `external[]` carries
+`title`, `calendarId`, `eventId` and `todoId` only for the owner and granted employees (a calendar id can be an
+email address); for a linked Todo the viewer cannot read, `title` and `todoId` are absent.
 `deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `unscheduled[]`: auto-scheduled
 Todos with remaining work and no block, with `reason`.
 
@@ -138,11 +142,20 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | `POST /api/calendar/google/start` | `owner?` | `{authUrl, state}` (PKCE verifier kept server-side for 10 minutes) |
 | `POST /api/calendar/google/finish` | `{state, redirectedUrl}` | `{connected: true, account}`; `400 oauth_state_mismatch`, `400 oauth_exchange_failed` |
 | `PATCH /api/calendar/google` | `readCalendars?, hideTitles?, todoRules?` | |
-| `POST /api/calendar/google/sync` | | `202` |
-| `POST /api/calendar/google/disconnect` | `{deleteCalendar: boolean}` | FR-065 |
+| `POST /api/calendar/google/sync` | | `202 {syncing: true}` |
+| `POST /api/calendar/google/disconnect` | `{deleteCalendar: boolean}` | `{connected: false}` (FR-065) |
 | `POST /api/calendar/events/:calendarId/:eventId/todo` | `{board?}` | `201 {todoId}`: turn an event into a linked Todo |
-| `DELETE /api/calendar/events/:calendarId/:eventId/todo` | | unlink |
-| `PATCH /api/calendar/events/:calendarId/:eventId` | `{ignored: boolean}` | FR-069 |
+| `DELETE /api/calendar/events/:calendarId/:eventId/todo` | | `{todoId, unlinked: true}` |
+| `PATCH /api/calendar/events/:calendarId/:eventId` | `{ignored: boolean}` | `{ignored}` (FR-069) |
+
+`PATCH /api/calendar/google` answers with the connection's settings. `todoRules` is
+`{calendars?: string[], titleTag?: string|null, board?: string|null}`, `readCalendars` is
+`[{id, ignore?}]`. A Todo made from an event with no board named goes to the owner's personal board,
+made on first need. Refusals: `409 google_not_connected`; `409 google_auth_expired` (connect again);
+`502 google_unreachable`; `409 calendar_event_all_day` (no Todo from an all-day event);
+`404 calendar_not_found` (no such event, or no Todo to unlink). `PATCH` of the schedule of a Todo
+linked to an event the user may not edit is `409 calendar_linked_event`. The event routes are for
+whoever may read the calendar's events (`403 calendar_owner_forbidden` otherwise).
 
 `status`, `start` and `finish` are for a person: a session is refused `403 calendar_owner_forbidden`, so no
 agent can point a calendar at an account of its choosing. `start` with no client set up is

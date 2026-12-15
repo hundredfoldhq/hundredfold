@@ -56,6 +56,38 @@ CREATE INDEX IF NOT EXISTS idx_calendar_external_events_start ON calendar_extern
   },
 ];
 
+/**
+ * What Hundredfold and Google last agreed on, one row per thing on Google's side (FR-064). `ref` names it on
+ * Hundredfold's: the block for a `block`, the Todo for `fixed` and `deadline`, the event itself for a `link` (an
+ * external event turned into a Todo). `wanted` is what Hundredfold had when it last wrote or applied, so a
+ * difference from it is Hundredfold's change; `seen` is what Google last held, so a difference from that is the
+ * user's. `dismissed` keeps what the user removed in Google from being silently put back.
+ */
+export const CALENDAR_GOOGLE_EVENTS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_google_events (
+  owner       TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('block', 'fixed', 'deadline', 'link')),
+  ref         TEXT NOT NULL,
+  calendar_id TEXT NOT NULL,
+  event_id    TEXT NOT NULL,
+  todo_id     TEXT,
+  wanted      TEXT NOT NULL CHECK (json_valid(wanted)),
+  seen        TEXT NOT NULL CHECK (json_valid(seen)),
+  dismissed   INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0, 1)),
+  PRIMARY KEY (owner, kind, ref)
+)`;
+
+/** Added after the tables of the streams before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
+export const GOOGLE_SYNC_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
+  {
+    name: "calendar_google_events",
+    tableDdl: CALENDAR_GOOGLE_EVENTS_TABLE_DDL,
+    ddl: `${CALENDAR_GOOGLE_EVENTS_TABLE_DDL};
+CREATE INDEX IF NOT EXISTS idx_calendar_google_events_event ON calendar_google_events(owner, calendar_id, event_id);
+CREATE INDEX IF NOT EXISTS idx_calendar_google_events_todo ON calendar_google_events(todo_id);`,
+  },
+];
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -95,7 +127,17 @@ function externalEventRowsAreSound(db: DatabaseType): boolean {
   return rows.every((row) => isInstant(row.startsAt) && isInstant(row.endsAt) && isInstant(row.updated));
 }
 
+/** An event's title and times, as `wanted` and `seen` hold them. */
+const isEventShape = (value: unknown): boolean =>
+  isObject(value) && typeof value.title === "string" && typeof value.start === "string" && typeof value.end === "string"
+  && typeof value.allDay === "boolean";
+
+function syncRowsAreSound(db: DatabaseType): boolean {
+  const rows = db.prepare("SELECT wanted, seen FROM calendar_google_events").all() as Array<{ wanted: string; seen: string }>;
+  return rows.every((row) => isEventShape(JSON.parse(row.wanted)) && isEventShape(JSON.parse(row.seen)));
+}
+
 /** Boot verification of the rows the DDL's CHECK constraints cannot express. */
 export function googleRowsAreSound(db: DatabaseType): boolean {
-  return connectionRowsAreSound(db) && externalEventRowsAreSound(db);
+  return connectionRowsAreSound(db) && externalEventRowsAreSound(db) && syncRowsAreSound(db);
 }

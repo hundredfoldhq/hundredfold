@@ -23,6 +23,7 @@ let realtime: typeof import("../calendar-realtime.js");
 let feed: typeof import("../../calendar/privacy/feed.js");
 let enabled = true;
 let stop: () => void;
+let syncBrought: (owner: string) => void = () => {};
 
 beforeAll(async () => {
   h = await (await import("../../accounts/__tests__/board-harness.js")).startBoardHarness({ calendar: { enabled: true } });
@@ -34,7 +35,7 @@ beforeAll(async () => {
   stop = realtime.startCalendarRealtime((event, payload) => {
     h.broadcasts.push({ event, payload });
     h.rt.memberSockets.publish(event, payload);
-  }, () => enabled);
+  }, () => enabled, { onExternalChanges: (listener) => { syncBrought = listener; return () => { syncBrought = () => {}; }; } });
 }, 60_000);
 afterAll(async () => {
   stop();
@@ -64,6 +65,13 @@ describe("the calendar's company:changed", () => {
   it("is sent for a change to the config file like any other", () => {
     write("@operator", "config");
     expect(h.broadcasts.map((broadcast) => broadcast.payload)).toEqual([{ entity: "calendar", owner: "@operator", kind: "config" }]);
+  });
+
+  it("is sent when a sync brings changes in from Google, which writes no change set", () => {
+    syncBrought(`user:${mia.userId}`);
+    enabled = false;
+    syncBrought("@operator");
+    expect(h.broadcasts.map((broadcast) => broadcast.payload)).toEqual([{ entity: "calendar", owner: `user:${mia.userId}`, kind: "external" }]);
   });
 
   it("is not sent for a set that wrote nothing, or with the calendar off", () => {
