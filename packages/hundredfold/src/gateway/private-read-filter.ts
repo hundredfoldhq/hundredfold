@@ -43,10 +43,10 @@ const isHiddenRow = (hidden: IsHidden, value: unknown): boolean =>
   !!value && typeof value === "object" && !Array.isArray(value) && namesHidden(hidden, value);
 
 /** One run is not a row that can be left out: a hidden one is shown to the route as an id that names none. */
-function hideRun(route: ParsedRoute, hidden: IsHidden): void {
+function hideRun(route: ParsedRoute, visibility: Visibility): void {
   const id = matchRoute("/api/hooks/runs/:id", route.pathname)?.id;
   const run = id ? getRun(id) : undefined;
-  if (run && namesHidden(hidden, { todoId: run.todoId, sessionId: run.sessionId })) {
+  if (run && namesHidden(hiddenIds(visibility), { todoId: run.todoId, sessionId: run.sessionId })) {
     route.url.pathname = `/api/hooks/runs/${NO_RUN}`;
   }
 }
@@ -58,6 +58,6 @@ export function filterPrivateReplies(res: ServerResponse, route: ParsedRoute, vi
   if (route.method !== "GET" || !isPrunedRoute(route.pathname)) return;
   const seen = visibility();
   if (!seen.active && hiddenSessionIds(initDb(), seen).length === 0) return;
-  hideRun(route, hiddenIds(seen));
+  hideRun(route, seen);
   tapSuccess(res, (body, isJson) => (body !== undefined && isJson ? JSON.stringify(prune(hiddenIds(seen), JSON.parse(String(body)))) : body));
 }

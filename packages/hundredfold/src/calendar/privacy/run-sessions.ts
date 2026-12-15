@@ -39,7 +39,7 @@ export function opensRunsOf(db: DatabaseType, reader: Reader, owner: string): bo
 
 const SESSIONS_OF_SQL = "SELECT session_id FROM calendar_runs WHERE session_id IS NOT NULL AND owner IN (SELECT value FROM json_each(?))";
 
-const runOwners = (db: DatabaseType): string[] => db.prepare("SELECT DISTINCT owner FROM calendar_runs").pluck().all() as string[];
+const runOwners = (db: DatabaseType): string[] => db.prepare("SELECT DISTINCT owner FROM calendar_runs WHERE session_id IS NOT NULL").pluck().all() as string[];
 
 const sessionsOf = (db: DatabaseType, owners: readonly string[]): string[] =>
   (owners.length > 0 ? db.prepare(SESSIONS_OF_SQL).pluck().all(JSON.stringify(owners)) as string[] : []);
