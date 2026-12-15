@@ -914,12 +914,16 @@ and keep the copies from step 4 for diagnosis.
   names given to `grep` and its kin are not judged. It does not see a `cd` made
   by an earlier command, one to a place it cannot read from the text (`cd -`,
   `popd`, `cd "$DIR"`), a brace group inside another, a path assembled at
-  runtime, or a script file that opens a database. An `ssh` command is not
-  judged at all, its redirections included, since the paths in it name files on
-  the host it connects to. The lines of a heredoc fed to `ssh`, and `scp` from
-  the gateway's home, are judged as local and so may be refused. The rule
-  applies to `claude` sessions only. The filtered export is what actually keeps
-  the databases out of reach.
+  runtime, or a script file that opens a database. It also loses track of a
+  `cd` that comes after a heredoc with an odd quote in it (`it's`), one inside
+  backticks within double quotes, one before a `case … esac` in the same
+  `( )`, and one in a `bash -c` run by `timeout` with an option that takes a
+  number (`timeout -k 5 30`). An `ssh` command is not judged at all, its
+  redirections included, since the paths in it name files on the host it
+  connects to. The lines of a heredoc fed to `ssh`, and `scp` from the
+  gateway's home, are judged as local and so may be refused. The rule applies
+  to `claude` sessions only. The filtered export is what actually keeps the
+  databases out of reach.
 - **Only the `claude`, `pi`, `opencode` and `musecode` engines can go remote.** Every other
   engine ignores `remoteHost`, so a remote employee configured with one has its turns
   refused rather than silently run on the gateway. `hundredfold remote status` says so
