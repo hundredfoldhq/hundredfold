@@ -388,6 +388,33 @@ function cardLabel(decision: DecisionWire): string {
   return `Decision from ${decision.asker.employee ?? "the agent"}: ${decision.question}. ${decisionStateLabel(decision)}.`
 }
 
+/** What every surface's card says about itself: one group, its state and who may answer it. */
+function identityOf(decision: DecisionWire, surface: DecisionCardSurface) {
+  return {
+    role: "group",
+    "aria-label": cardLabel(decision),
+    "data-testid": `decision-card-${decision.id}`,
+    "data-decision-state": decision.state,
+    "data-can-answer": String(decision.viewer.canAnswer),
+    "data-surface": surface,
+  } as const
+}
+
+/** The question, any notice, and whichever body the state and the reader call for. */
+function Content({ answer, headingLevel, footer, inset }: { answer: AnswerDecisionState; headingLevel: 2 | 3; footer?: React.ReactNode; inset: DecisionCardInset }) {
+  const { decision, notice } = answer
+  const open = decision.state === "open"
+  return (
+    <>
+      <Question decision={decision} level={headingLevel} />
+      {notice && <NoticeLine notice={notice} decision={decision} />}
+      {open && decision.viewer.canAnswer && <OpenBody decision={decision} answer={answer} footer={footer} inset={inset} />}
+      {open && !decision.viewer.canAnswer && <ReadOnlyBody decision={decision} footer={footer} />}
+      {!open && <ResolvedBody decision={decision} footer={footer} />}
+    </>
+  )
+}
+
 export function DecisionCard({
   decision: base,
   surface,
@@ -407,40 +434,22 @@ export function DecisionCard({
   footer?: React.ReactNode
 }) {
   const answer = useAnswerDecision(base, surface)
-  const { decision, notice } = answer
-  const open = decision.state === "open"
-  const framed = surface === "chat"
-  const spacing = framed ? "gutter" : inset
-  const ground = bare || framed ? "" : "rounded-[var(--radius-lg)] bg-[var(--surface-secondary)]"
-  const identity = {
-    role: "group",
-    "aria-label": cardLabel(decision),
-    "data-testid": `decision-card-${decision.id}`,
-    "data-decision-state": decision.state,
-    "data-can-answer": String(decision.viewer.canAnswer),
-    "data-surface": surface,
-  } as const
-  const content = (
-    <>
-      {!framed && <Head decision={decision} surface={surface} />}
-      <Question decision={decision} level={headingLevel} />
-      {notice && <NoticeLine notice={notice} decision={decision} />}
-      {open && decision.viewer.canAnswer && <OpenBody decision={decision} answer={answer} footer={footer} inset={spacing} />}
-      {open && !decision.viewer.canAnswer && <ReadOnlyBody decision={decision} footer={footer} />}
-      {!open && <ResolvedBody decision={decision} footer={footer} />}
-    </>
-  )
-  if (framed) {
+  const { decision } = answer
+  if (surface === "chat") {
     return (
-      <article {...identity} className={`${threadCardClass()} flex w-full flex-col text-left`}>
+      <article {...identityOf(decision, surface)} className={`${threadCardClass()} flex w-full flex-col text-left`}>
         <ChatBand decision={decision} />
-        <div className={`flex min-w-0 flex-col gap-3 ${INSETS.gutter.pad} py-3`}>{content}</div>
+        <div className={`flex min-w-0 flex-col gap-3 ${INSETS.gutter.pad} py-3`}>
+          <Content answer={answer} headingLevel={headingLevel} footer={footer} inset="gutter" />
+        </div>
       </article>
     )
   }
+  const ground = bare ? "" : "rounded-[var(--radius-lg)] bg-[var(--surface-secondary)]"
   return (
-    <article {...identity} className={`flex w-full min-w-0 flex-col gap-3 text-left ${INSETS[spacing].pad} ${spacing === "gutter" ? "py-2.5" : ""} ${ground}`}>
-      {content}
+    <article {...identityOf(decision, surface)} className={`flex w-full min-w-0 flex-col gap-3 text-left ${INSETS[inset].pad} ${inset === "gutter" ? "py-2.5" : ""} ${ground}`}>
+      <Head decision={decision} surface={surface} />
+      <Content answer={answer} headingLevel={headingLevel} footer={footer} inset={inset} />
     </article>
   )
 }
