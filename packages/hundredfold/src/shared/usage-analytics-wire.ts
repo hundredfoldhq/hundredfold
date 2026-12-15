@@ -13,7 +13,7 @@ export type UsageBucketSize = (typeof USAGE_BUCKETS)[number];
 export const USAGE_SOURCES = ["cron", "connector", "todo", "agent", "web"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
-/** The `employee` and `department` value for sessions that have none. */
+/** The `employee` and `department` value for sessions that have none, and the `model` value for turns whose model was never named. */
 export const USAGE_NONE = "__none__";
 
 /** The most buckets one answer holds. A range that needs more is refused, so the caller picks a wider bucket. */

@@ -1,0 +1,84 @@
+import type { ServerResponse } from "node:http";
+import { initDb } from "../shared/db.js";
+import {
+  USAGE_BUCKETS,
+  USAGE_FILTERS,
+  type UsageBucketSize,
+  type UsageFilter,
+} from "../shared/usage-analytics-wire.js";
+import { planUsageBuckets } from "../sessions/usage-analytics-buckets.js";
+import { readUsageAnalytics } from "../sessions/usage-analytics-store.js";
+import type { ApiContext } from "./api.js";
+import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
+
+/**
+ * `GET /api/usage/analytics` (docs/design/usage-analytics.md): tokens, cost, sessions, time and messages over a
+ * range of local days, bucketed and filterable. Read-only, and the operator's: department-scoped sessions are refused
+ * it in department-scope/rules.ts, board members never reach it (the member router has no such route) and the remote
+ * MCP connector's profile does not list it. The answer holds counts, durations, costs and the names in `options`,
+ * never message text, titles or session ids.
+ */
+
+const MAX_FILTER_VALUES = 50;
+const MAX_VALUE_LENGTH = 200;
+
+type Parsed =
+  | { ok: true; from: string; to: string; timeZone: string; bucket: UsageBucketSize; filters: Partial<Record<UsageFilter, string[]>> }
+  | { ok: false; error: string };
+
+/** One value, present exactly once. */
+function single(url: URL, name: string, required: boolean): { value?: string; error?: string } {
+  const all = url.searchParams.getAll(name);
+  if (all.length > 1) return { error: `${name} must be given once` };
+  if (all.length === 0) return required ? { error: `${name} is required` } : {};
+  const value = all[0]!.trim();
+  return value === "" ? { error: `${name} must not be empty` } : { value };
+}
+
+/** Each filter's values, de-duplicated, or why one is refused. */
+function parseFilters(url: URL): { filters: Partial<Record<UsageFilter, string[]>> } | { error: string } {
+  const filters: Partial<Record<UsageFilter, string[]>> = {};
+  for (const name of USAGE_FILTERS) {
+    const raw = url.searchParams.getAll(name);
+    if (raw.length === 0) continue;
+    const values = new Set<string>();
+    for (const entry of raw) {
+      const value = entry.trim();
+      // eslint-disable-next-line no-control-regex
+      if (value === "" || /[\x00-\x1f\x7f]/.test(value)) return { error: `${name} must not be empty or hold control characters` };
+      if (value.length > MAX_VALUE_LENGTH) return { error: `${name} values are at most ${MAX_VALUE_LENGTH} characters` };
+      values.add(value);
+    }
+    if (values.size > MAX_FILTER_VALUES) return { error: `${name} takes at most ${MAX_FILTER_VALUES} values` };
+    filters[name] = [...values];
+  }
+  return { filters };
+}
+
+function parseQuery(url: URL): Parsed {
+  const named = { from: single(url, "from", true), to: single(url, "to", true), tz: single(url, "tz", true), bucket: single(url, "bucket", false) };
+  for (const part of Object.values(named)) if (part.error) return { ok: false, error: part.error };
+  const bucket = (named.bucket.value ?? "day") as UsageBucketSize;
+  if (!(USAGE_BUCKETS as readonly string[]).includes(bucket)) return { ok: false, error: `bucket must be one of ${USAGE_BUCKETS.join(", ")}` };
+  const parsed = parseFilters(url);
+  if ("error" in parsed) return { ok: false, error: parsed.error };
+  return { ok: true, from: named.from.value!, to: named.to.value!, timeZone: named.tz.value!, bucket, filters: parsed.filters };
+}
+
+async function getUsageAnalytics(res: ServerResponse, url: URL, context: ApiContext): Promise<void> {
+  const parsed = parseQuery(url);
+  if (!parsed.ok) return badRequest(res, parsed.error);
+  const buckets = planUsageBuckets(parsed.from, parsed.to, parsed.timeZone, parsed.bucket);
+  if ("error" in buckets) return badRequest(res, buckets.error);
+  const { orgRegistry } = await import("./org-registry.js");
+  const departments = new Map<string, string>();
+  for (const [name, employee] of orgRegistry(context.getConfig())) departments.set(name, employee.department ?? "");
+  json(res, readUsageAnalytics(initDb(), { ...parsed, buckets, departments }));
+}
+
+/** `/api/usage/analytics`. See route-helpers.ts for the domain-module contract. */
+export async function handleUsageAnalyticsApi(res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
+  if (route.method !== "GET" || route.pathname !== "/api/usage/analytics") return false;
+  await getUsageAnalytics(res, route.url, context);
+  return true;
+}

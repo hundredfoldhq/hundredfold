@@ -1,0 +1,135 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+/**
+ * The cost of the usage analytics queries on a large database. Off by default: it seeds a file database with
+ * 500,000 messages and 100,000 turns, which is not a unit test's business.
+ *
+ *   USAGE_ANALYTICS_BENCH=1 npx vitest run src/sessions/__tests__/usage-analytics-perf.test.ts
+ *
+ * It prints the one-off index build and the query times, and holds the query to the 250 ms the design allows.
+ */
+const enabled = process.env.USAGE_ANALYTICS_BENCH === "1";
+const MESSAGES = Number(process.env.USAGE_ANALYTICS_MESSAGES ?? 500_000);
+const TURNS = Number(process.env.USAGE_ANALYTICS_TURNS ?? 100_000);
+const SESSIONS = Number(process.env.USAGE_ANALYTICS_SESSIONS ?? 20_000);
+const DAY = 86_400_000;
+
+// USAGE_ANALYTICS_DIR keeps the seeded database between runs: seeding is most of the time a run takes.
+if (enabled) {
+  const dir = process.env.USAGE_ANALYTICS_DIR;
+  if (dir) fs.mkdirSync(path.join(dir, "home"), { recursive: true });
+  process.env.HUNDREDFOLD_HOME = dir ? path.join(dir, "home") : fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-usage-bench-"));
+}
+
+/** To the console and, when USAGE_ANALYTICS_LOG names a file, to that file too (a runner may drop the console of a passing test). */
+function report(line: string): void {
+  console.log(`[usage-analytics] ${line}`);
+  if (process.env.USAGE_ANALYTICS_LOG) fs.appendFileSync(process.env.USAGE_ANALYTICS_LOG, `${line}\n`);
+}
+
+describe.skipIf(!enabled)("usage analytics on a large database", () => {
+  let db: ReturnType<typeof import("../../shared/db.js").initDb>;
+  let store: typeof import("../usage-analytics-store.js");
+  let buckets: typeof import("../usage-analytics-buckets.js");
+  const now = Date.UTC(2026, 11, 15, 12);
+  const engines = ["claude", "codex", "opencode"];
+  const models = ["sonnet", "opus", "haiku", "gpt-5", "gpt-5-mini", "deepseek", "kimi", "glm"];
+  const employees = Array.from({ length: 20 }, (_, i) => `worker-${i}`);
+  const sources = ["web", "cron", "delegation", "telegram", "web"];
+  const text = "x".repeat(300);
+
+  beforeAll(async () => {
+    db = (await import("../../shared/db.js")).initDb();
+    store = await import("../usage-analytics-store.js");
+    buckets = await import("../usage-analytics-buckets.js");
+    if ((db.prepare("SELECT COUNT(*) AS n FROM sessions").get() as { n: number }).n >= SESSIONS) return;
+    db.exec("DROP INDEX IF EXISTS idx_messages_counted");
+    const insertSession = db.prepare("INSERT INTO sessions (id, engine, source, source_ref, employee, model, created_at, last_activity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    const insertMessage = db.prepare("INSERT INTO messages (id, session_id, role, content, timestamp, seq, tool_call) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const insertTurn = db.prepare(
+      `INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+    );
+    db.transaction(() => {
+      for (let i = 0; i < SESSIONS; i++) {
+        const created = new Date(now - Math.floor(((i * 7919) % 1000) / 1000 * 120 * DAY)).toISOString();
+        insertSession.run(`s${i}`, engines[i % 3], sources[i % 5], `r${i}`, employees[i % 20], i % 4 === 0 ? null : models[i % 8], created, created);
+      }
+      for (let i = 0; i < MESSAGES; i++) {
+        const at = now - Math.floor(((i * 104729) % 1_000_003) / 1_000_003 * 89 * DAY);
+        // 35% user, 30% reply, 25% tool call, 10% progress text.
+        const kind = i % 20;
+        insertMessage.run(`m${i}`, `s${i % SESSIONS}`, kind < 7 ? "user" : "assistant", text, at, kind >= 13 ? i : null, kind >= 13 && kind < 18 ? "Bash" : null);
+      }
+      for (let i = 0; i < TURNS; i++) {
+        const at = now - Math.floor(((i * 7907) % 100_003) / 100_003 * 89 * DAY);
+        insertTurn.run(`t${i}`, `s${i % SESSIONS}`, engines[i % 3], i % 9 === 0 ? null : models[i % 8], employees[i % 20], sources[i % 5], at, 5000 + (i % 90_000),
+          i % 7 === 0 ? null : 1000 + i % 5000, i % 7 === 0 ? null : 500 + i % 900, i % 7 === 0 ? null : (i * 31) % 900_000, i % 7 === 0 ? null : (i * 3) % 40_000, i % 5 === 0 ? null : (i % 300) / 100);
+      }
+    })();
+  }, 600_000);
+
+  const plan = (range: { from: string; to: string }, filters: Record<string, string[]> = {}) => {
+    const buckets_ = buckets.planUsageBuckets(range.from, range.to, "Europe/London", "day") as import("../usage-analytics-buckets.js").UsageBucketPlan[];
+    return { from: range.from, to: range.to, timeZone: "Europe/London", bucket: "day" as const, buckets: buckets_, filters, departments: new Map(employees.map((e, i) => [e, `dept-${i % 4}`])) };
+  };
+  const timed = (query: ReturnType<typeof plan>) => {
+    const runs: number[] = [];
+    const cpu: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const used = process.cpuUsage();
+      const start = performance.now();
+      store.readUsageAnalytics(db, query);
+      runs.push(performance.now() - start);
+      const after = process.cpuUsage(used);
+      cpu.push((after.user + after.system) / 1000);
+    }
+    return { first: runs[0]!, best: Math.min(...runs), worst: Math.max(...runs), cpuBest: Math.min(...cpu), cpuWorst: Math.max(...cpu) };
+  };
+
+  it("builds its indexes once, and says how long that took", () => {
+    const messageCount = (db.prepare("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n;
+    db.exec("DROP INDEX IF EXISTS idx_sessions_created_at; DROP INDEX IF EXISTS idx_messages_counted");
+    const start = performance.now();
+    store.ensureUsageAnalyticsIndexes(db);
+    const indexMs = performance.now() - start;
+    const again = performance.now();
+    store.ensureUsageAnalyticsIndexes(db);
+    const noop = performance.now() - again;
+    const counted = (db.prepare("SELECT COUNT(*) AS n FROM messages WHERE seq IS NULL AND tool_call IS NULL AND blocks IS NULL AND role IN ('user', 'assistant')").get() as { n: number }).n;
+    report(`${messageCount} messages (${counted} indexed): its indexes built in ${indexMs.toFixed(0)} ms, and a boot that finds them ${noop.toFixed(0)} ms`);
+    expect(counted).toBeGreaterThan(0);
+  }, 300_000);
+
+  it("answers 90 days in under 250 ms", () => {
+    const query = plan({ from: "2026-09-17", to: "2026-12-15" });
+    const answer = store.readUsageAnalytics(db, query);
+    const result = timed(query);
+    report(`90 days, no filter: first ${result.first.toFixed(0)} ms, best ${result.best.toFixed(0)} ms, worst ${result.worst.toFixed(0)} ms (CPU time ${result.cpuBest.toFixed(0)} to ${result.cpuWorst.toFixed(0)} ms); ${answer.totals.turns} turns, ${answer.totals.messages.toAgents + answer.totals.messages.fromAgents} messages, ${answer.totals.sessions} sessions`);
+    expect(result.cpuBest).toBeLessThan(250);
+  });
+
+  it.each([
+    ["engine", { engine: ["claude"] }],
+    ["employee", { employee: ["worker-3", "worker-4"] }],
+    ["department", { department: ["dept-1"] }],
+    ["model and source", { model: ["sonnet", "opus"], source: ["web"] }],
+  ])("answers 90 days filtered by %s in under 250 ms", (_name, filters) => {
+    const query = plan({ from: "2026-09-17", to: "2026-12-15" }, filters);
+    const result = timed(query);
+    report(`90 days, ${_name}: first ${result.first.toFixed(0)} ms, best ${result.best.toFixed(0)} ms, worst ${result.worst.toFixed(0)} ms (CPU time ${result.cpuBest.toFixed(0)} to ${result.cpuWorst.toFixed(0)} ms)`);
+    expect(result.cpuBest).toBeLessThan(250);
+  });
+
+  it("prints the query plans", () => {
+    const statements = store.usageAnalyticsStatements(plan({ from: "2026-09-17", to: "2026-12-15" }));
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS usage_buckets (idx INTEGER PRIMARY KEY, lo INTEGER NOT NULL, hi INTEGER NOT NULL, iso_lo TEXT NOT NULL, iso_hi TEXT NOT NULL); CREATE TEMP TABLE IF NOT EXISTS usage_matching_sessions (id TEXT PRIMARY KEY) WITHOUT ROWID");
+    for (const [name, statement] of Object.entries(statements)) {
+      const rows = db.prepare(`EXPLAIN QUERY PLAN ${statement.sql}`).all(...statement.params) as Array<{ detail: string }>;
+      report(`plan ${name}: ${rows.map((row) => row.detail).join(" | ")}`);
+    }
+  });
+});
