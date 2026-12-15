@@ -265,7 +265,9 @@ brief and error message.
   who pick the same parts get the same link. Links that work today MUST keep working and mean
   the same.
 - **FR-028**: A board at any scope MUST be openable in a tab of its own, one tab per scope, which
-  keeps its filters and survives a reload. The Todos tab keeps working as today.
+  keeps its filters and survives a reload. The Todos tab keeps working as today. Every board MUST
+  offer "Copy link". "Share" gives a role on a department, so it MUST stay on a single
+  department's board; on every other board "Copy link" is a visible button.
 - **FR-029**: A part of a scope the reader may not read MUST be indistinguishable from one that
   does not exist, in the answer, its counts and its message.
 - **FR-030**: A scope MUST hold at most 20 parts. More MUST be refused with a reason.

@@ -118,6 +118,7 @@ function cardWithProject(ctx, t, { project = false, dept = false } = {}, { mobil
   return html.replace('<div class="h-card__r1">', `${line}<div class="h-card__r1">`);
 }
 
+// Share gives a role on a department, so only a department's board has it. A project board has Copy link (spec FR-028).
 function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu = "", own = false, pmenu = false, keep = false, filters, expanded = false }) {
   const { k, ic } = helpers(ctx);
   const { data } = ctx;
@@ -127,7 +128,7 @@ function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu =
   const header = `<header class="h-boardhead">
 <div class="h-boardhead__t"><h1 class="h-h1"><button class="h-switcher" type="button" aria-haspopup="tree" aria-expanded="${expanded}" aria-label="Board: ${esc(title)}. Switch board or project">${esc(title)}${ic("chevdown", 20)}</button></h1>${chip}
 <p class="h-sub h-num">${sub}</p></div>
-<div class="h-pagehead__a">${btn("Quick capture", { v: "tertiary", icon: ic("inbox", 16) })}${btn("Share", { v: "tertiary", icon: ic("share", 16) })}${pmenu ? btn("Project menu", { v: "tertiary", only: true, icon: ic("more", 16) }) : own ? "" : btn("Open in its own tab", { v: "tertiary", only: true, icon: ic("open", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
+<div class="h-pagehead__a">${btn("Quick capture", { v: "tertiary", icon: ic("inbox", 16) })}${own ? btn("Copy link", { v: "tertiary", icon: ic("link", 16) }) : btn("Share", { v: "tertiary", icon: ic("share", 16) })}${pmenu ? btn("Project menu", { v: "tertiary", only: true, icon: ic("more", 16) }) : own ? "" : btn("Open in its own tab", { v: "tertiary", only: true, icon: ic("open", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
 </header>`;
   void keep;
   const bar = `<div class="h-filterbar" role="toolbar" aria-label="Filters">${fparts.map(([a, b]) => filt(a, b)).join("")}<button class="button button--tertiary button--sm h-filter" type="button">${ic("filter", 14)}<span>Filter</span>${ic("chevdown", 14)}</button><span class="h-grow"></span>${search("Search", { kb: "/", label: "Search Todos", cls: "h-filterbar__search" })}${sw(false, "Show sub-Todos", { visible: true })}</div>`;
@@ -242,7 +243,7 @@ function mBoardBase(ctx, { title, dept, sub, overlay = "", scope = "integrations
   return `<div class="h-m h-m--board h-m--proj">
 <header class="h-mhead"><h1 class="h-mtitle"><button class="h-switcher h-switcher--m" type="button" aria-haspopup="dialog" aria-label="Board: ${esc(title)}, in ${esc(dept)}. Switch board or project">${esc(title)}${ic("chevdown", 22)}</button></h1>
 <p class="h-pj-msub">${dept ? `<span class="h-pj-dept-chip">${ic("org", 12)}<span>${esc(dept)}</span><span class="h-id">PLT</span></span>` : ""}<span class="h-sub h-num">${sub}</span></p>
-<div class="h-mhead__row">${k.btn("Filters", { v: "tertiary", icon: ic("filter", 16) })}<span class="h-grow"></span>${k.tabs([{ label: "Board", selected: true }, { label: "List" }], { label: "Layout" })}</div>
+<div class="h-mhead__row">${k.btn("Filters", { v: "tertiary", icon: ic("filter", 16) })}${scope === "platform" ? "" : k.btn("Copy link", { v: "tertiary", only: true, icon: ic("link", 16) })}<span class="h-grow"></span>${k.tabs([{ label: "Board", selected: true }, { label: "List" }], { label: "Layout" })}</div>
 <div class="h-coldots" role="tablist" aria-label="Columns">${data.boardColumns.map((c, i) => `<button class="h-coldot ${i === 0 ? "is-on" : ""}" role="tab" type="button" aria-selected="${i === 0}" aria-label="${c.label}"></button>`).join("")}</div></header>
 <main class="h-mcols">${cols}</main>
 <button class="button button--primary button--icon-only h-fab" type="button" aria-label="New Todo in Integrations">${ic("plus", 24)}</button>
@@ -293,7 +294,8 @@ const css = px(String.raw`
 .h-pj-pre{flex:none;width:32px}
 .h-pj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-pj-n{margin-left:auto;font-size:var(--fs-xs);color:var(--ink-2)}
-.h-pj-row--proj .h-pj-fold--gap{width:20px}
+/* a project sits beneath its department: its tick box starts under the prefix, its name under the name */
+.h-pj-kids .h-pj-fold--gap{width:68px}
 .h-pj-row--proj.is-none .h-pj-name{color:var(--ink-2);font-style:italic}
 .h-pj-lensic{flex:none;display:inline-flex;justify-content:center;width:28px;color:var(--ink-2)}
 .h-pj-row--lens .h-pj-main{padding-left:0;gap:0}
@@ -367,7 +369,7 @@ const css = px(String.raw`
 .h-pj-sheet .h-pj-scroll{padding:0 var(--s2) var(--s2)}
 .h-pj-sheet .h-pj-row,.h-pj-sheet .h-pj-main,.h-pj-sheet .h-pj-fold,.h-pj-sheet .h-pj-tick{min-height:44px;height:44px}
 .h-pj-sheet .h-pj-fold,.h-pj-sheet .h-pj-tick,.h-pj-sheet .h-pj-tickgap{width:44px}
-.h-pj-sheet .h-pj-row--proj .h-pj-fold--gap{width:20px}
+.h-pj-sheet .h-pj-kids .h-pj-fold--gap{width:84px}
 .h-pj-sheet .h-pj-lensic,.h-pj-sheet .h-pj-plus{width:44px}
 .h-pj-sheet .h-pj-foot__t{flex:1}
 .h-pj-sheet .h-pj-foot .button--primary{order:3;flex:1 1 100%}

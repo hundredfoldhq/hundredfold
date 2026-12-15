@@ -1793,7 +1793,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-pre{flex:none;width:32px}
 .h-pj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-pj-n{margin-left:auto;font-size:var(--fs-xs);color:var(--ink-2)}
-.h-pj-row--proj .h-pj-fold--gap{width:20px}
+/* a project sits beneath its department: its tick box starts under the prefix, its name under the name */
+.h-pj-kids .h-pj-fold--gap{width:68px}
 .h-pj-row--proj.is-none .h-pj-name{color:var(--ink-2);font-style:italic}
 .h-pj-lensic{flex:none;display:inline-flex;justify-content:center;width:28px;color:var(--ink-2)}
 .h-pj-row--lens .h-pj-main{padding-left:0;gap:0}
@@ -1867,7 +1868,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-sheet .h-pj-scroll{padding:0 8px 8px}
 .h-pj-sheet .h-pj-row,.h-pj-sheet .h-pj-main,.h-pj-sheet .h-pj-fold,.h-pj-sheet .h-pj-tick{min-height:44px;height:44px}
 .h-pj-sheet .h-pj-fold,.h-pj-sheet .h-pj-tick,.h-pj-sheet .h-pj-tickgap{width:44px}
-.h-pj-sheet .h-pj-row--proj .h-pj-fold--gap{width:20px}
+.h-pj-sheet .h-pj-kids .h-pj-fold--gap{width:84px}
 .h-pj-sheet .h-pj-lensic,.h-pj-sheet .h-pj-plus{width:44px}
 .h-pj-sheet .h-pj-foot__t{flex:1}
 .h-pj-sheet .h-pj-foot .button--primary{order:3;flex:1 1 100%}

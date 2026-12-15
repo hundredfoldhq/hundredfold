@@ -123,7 +123,8 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 ## Unit F: boards in tabs (US3)
 
 - [ ] T050 `board:` tab ids, kind, icon and title; the tab's own filters; one tab per scope.
-- [ ] T051 "Open in its own tab" and "Copy link" on the board's menu, at every scope.
+- [ ] T051 "Open in its own tab" and "Copy link" at every scope: "Copy link" is in the menu on a
+  department's board, which keeps Share, and a button on every other board (FR-028).
 - [ ] T052 Changing scope inside such a tab (contracts/board-link.md). Reload and restore.
 
 ## Unit G: the whole
