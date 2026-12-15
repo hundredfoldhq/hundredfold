@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -27,7 +28,10 @@ vi.mock("../../shared/logger.js", () => ({
 import { OpencodeEngine } from "../opencode.js";
 import {
   OpencodeServerPool,
+  type OpencodeServerPoolDeps,
+  SERVER_START_PORT_ATTEMPTS,
   basicAuthHeader,
+  freeLocalPort,
   compareVersions,
   idleCapForHost,
   MIN_OPENCODE_SERVER_VERSION,
@@ -65,10 +69,10 @@ interface Harness {
 
 let harnesses: Harness[] = [];
 
-function harness(limits: OpencodeServerConfig = {}, disableFff?: () => boolean): Harness {
+function harness(limits: OpencodeServerConfig = {}, disableFff?: () => boolean, poolDeps: Partial<OpencodeServerPoolDeps> = {}): Harness {
   let mode: OpencodeMode = "server";
   const lifecycle = new PtyLifecycleManager({ maxLivePtys: 8, enforceLocalCap: false });
-  const pool = new OpencodeServerPool(lifecycle, { limits: () => limits, bin: () => FAKE, ...(disableFff ? { disableFff } : {}) });
+  const pool = new OpencodeServerPool(lifecycle, { limits: () => limits, bin: () => FAKE, ...(disableFff ? { disableFff } : {}), ...poolDeps });
   const engine = new OpencodeEngine({ mode: () => mode, servers: pool, ...(disableFff ? { disableFff } : {}) });
   const h = { lifecycle, pool, engine, setMode: (m: OpencodeMode) => { mode = m; }, limits };
   harnesses.push(h);
@@ -303,6 +307,65 @@ describe("OpencodeServerPool", { timeout: 20_000 }, () => {
     const { pool } = harness({ startTimeoutMs: 3000 });
     await expect(pool.acquire("sess-1", { cwd: HUNDREDFOLD_HOME, bin: FAKE })).rejects.toThrow(/did not start/);
     expect(pool.size()).toBe(0);
+  });
+
+  describe("a port another process takes before the server binds it", () => {
+    let held: net.Server | undefined;
+    let heldPort = 0;
+
+    // The port's new owner takes connections and never answers them.
+    const sockets = new Set<net.Socket>();
+
+    beforeEach(async () => {
+      held = net.createServer((socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
+      });
+      await new Promise<void>((resolve) => held!.listen(0, "127.0.0.1", resolve));
+      heldPort = (held.address() as net.AddressInfo).port;
+    });
+    afterEach(async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => (held ? held.close(() => resolve()) : resolve()));
+      held = undefined;
+    });
+
+    it("starts on a second port when the first was taken", async () => {
+      const picked: number[] = [];
+      const pickPort = async () => {
+        const port = picked.length === 0 ? heldPort : await freeLocalPort();
+        picked.push(port);
+        return port;
+      };
+      const { pool } = harness({ startTimeoutMs: 5000 }, undefined, { pickPort });
+      const server = await pool.acquire("sess-1", { cwd: HUNDREDFOLD_HOME, bin: FAKE });
+      expect(picked).toHaveLength(2);
+      expect(picked[1]).not.toBe(heldPort);
+      expect(server.apiUrl).toBe(`http://127.0.0.1:${picked[1]}`);
+      expect((await api(pool, "sess-1", "/global/health")).status).toBe(200);
+      expect(pool.size()).toBe(1);
+    });
+
+    it("says so plainly when every attempt finds its port taken, and leaves nothing behind", async () => {
+      const pickPort = vi.fn(async () => heldPort);
+      const { pool } = harness({ startTimeoutMs: 5000 }, undefined, { pickPort });
+      await expect(pool.acquire("sess-1", { cwd: HUNDREDFOLD_HOME, bin: FAKE })).rejects.toThrow(
+        new RegExp(`its port was already taken by another process on each of ${SERVER_START_PORT_ATTEMPTS} attempts`),
+      );
+      expect(pickPort).toHaveBeenCalledTimes(SERVER_START_PORT_ATTEMPTS);
+      expect(pool.size()).toBe(0);
+    });
+
+    it("does not retry a start that failed for another reason", async () => {
+      process.env.FAKE_OPENCODE_SERVE_FAIL = "1";
+      const pickPort = vi.fn(async () => freeLocalPort());
+      const { pool } = harness({ startTimeoutMs: 3000 }, undefined, { pickPort });
+      const err = await pool.acquire("sess-1", { cwd: HUNDREDFOLD_HOME, bin: FAKE }).catch((e: Error) => e);
+      expect((err as Error).message).toMatch(/^opencode server did not start: the server process exited/);
+      expect((err as Error).message).not.toMatch(/already taken/);
+      expect(pickPort).toHaveBeenCalledTimes(1);
+      expect(pool.size()).toBe(0);
+    });
   });
 });
 
