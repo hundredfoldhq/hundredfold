@@ -148,6 +148,10 @@ describe("making occurrences", () => {
     config.writeConfigText("@operator", "---\ndefaultEstimateMin: 120\n---\n", home);
     try {
       await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, { paused: true, stackLimit: 2 }), 200);
+      // The web editor sends every field it shows, changed or not.
+      const shown = { template: { title: "Wind down", estimateMin: null }, rule: { freq: "daily", interval: 1 }, fixedTime: "22:30", startsOn: MONDAY };
+      await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, { ...shown, paused: false }), 200);
+      expect((await call("PATCH", `/api/calendar/series/${created.id}`, { ...shown, template: { title: "Wind down", estimateMin: 100 } })).status).toBe(400);
       expect((await call("PATCH", `/api/calendar/series/${created.id}`, { fixedTime: "22:45" })).status).toBe(400);
     } finally {
       fs.rmSync(config.configFile("@operator", home), { force: true });
