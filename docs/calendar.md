@@ -58,6 +58,9 @@ estimate it gets 30 minutes, marked **Default**, and is listed as needing one.
 
 A Todo goes on the calendar of the person it is assigned to. With no person, it goes on the operator's.
 
+Turning **Auto-schedule** off stops the planning. The blocks already placed stay where they are until you move or delete them,
+or the Todo is closed.
+
 | Field | What it does |
 |---|---|
 | Start date | No work is placed before it. One without a time begins at midnight in the calendar's time zone |
