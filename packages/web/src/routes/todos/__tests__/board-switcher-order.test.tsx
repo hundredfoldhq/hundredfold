@@ -47,13 +47,13 @@ function rowOrder(): string[] {
 }
 
 describe.each([5, 14, 22])("the switcher at %i departments", (count) => {
-  it("leads with Attention and Everything, above the departments group", async () => {
+  it("leads with Attention and Everything, above the departments", async () => {
     await openMenu(count)
     const order = rowOrder()
 
-    expect(order.slice(0, 2)).toEqual(["board-menu-attention", "board-menu-everything"])
-    expect(order[2]).toBe("label:Departments")
-    expect(order.slice(3)).toEqual(departments(count).map((d) => `board-menu-${d.slug}`))
+    // The personal board is listed apart, above the rest.
+    expect(order.slice(0, 4)).toEqual(["label:Your personal board", "label:Boards", "board-menu-attention", "board-menu-everything"])
+    expect(order.slice(4)).toEqual(departments(count).map((d) => `board-menu-${d.slug}`))
   })
 
   it("puts every department after Everything, never before it", async () => {
@@ -67,8 +67,8 @@ describe.each([5, 14, 22])("the switcher at %i departments", (count) => {
 })
 
 describe("the switcher with no departments", () => {
-  it("renders the two lenses and no empty group label", async () => {
+  it("renders the personal board, the two lenses and no empty group", async () => {
     await openMenu(0)
-    expect(rowOrder()).toEqual(["board-menu-attention", "board-menu-everything"])
+    expect(rowOrder()).toEqual(["label:Your personal board", "label:Boards", "board-menu-attention", "board-menu-everything"])
   })
 })

@@ -52,6 +52,18 @@ export interface SessionStopResult {
   processLeftRunning: boolean;
 }
 
+/** What tells one task from another and nothing of what it does: its command, description and output are the session's. */
+const unnamed = ({ id, kind, startedAt }: BackgroundTaskWait): Partial<BackgroundTaskWait> => ({ id, kind, startedAt });
+
+/** A stop's answer. Someone may stop a session they may not read (FR-078, call C38), and is told nothing of what it was running. */
+export function stopReply(sessionId: string, stopped: SessionStopResult, mayRead: boolean): Record<string, unknown> {
+  const told = (tasks: BackgroundTaskWait[]) => (mayRead ? tasks : tasks.map(unnamed));
+  return {
+    status: "stopped", sessionId, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
+    endingBackgroundTasks: told(stopped.endingTasks), runningBackgroundTasks: told(stopped.runningTasks), processLeftRunning: stopped.processLeftRunning,
+  };
+}
+
 /** A restart's resume mark would nudge the session at the next boot, against the stop. Read from the row as it stands: the
  *  whole meta is written back, and ending the engine's process has just recorded there the tasks it held. */
 function withoutRestartResumeMark(session: Session): JsonObject | undefined {

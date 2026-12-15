@@ -15,7 +15,8 @@
  *   200     | the chat header's menu (inside the header's own    | route class
  *           | stacking context, so it only has to beat siblings) |
  *   130     | the Todo page's toast                              | route class
- *   120     | the Todo pickers, a phone sheet over other sheets  | route class
+ *   120     | the Todo pickers, a phone sheet over other sheets, | route class
+ *           | and the private-board move confirmation over them  |
  *   100     | media preview, thread peek, phone sheets           | route classes
  *   70      | notices (the app's and plugins')                   | notices.tsx
  *   60      | the dictation-unavailable modal                    | dictation-unavailable-modal.tsx

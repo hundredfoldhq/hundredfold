@@ -27,17 +27,22 @@ function outcomeText(retry: LoginRetry, waiting: number, renew: string | undefin
   return restartText(retry, waiting > 0 ? ` ${count(waiting)} still waiting.` : "")
 }
 
+function unprovenText(retry: LoginRetry): string {
+  if (retry.proof) return `${quoted(retry.proof)} has not shown that the login works; open it to see why.`
+  return retry.hidden ? "The session that was tried has not shown that the login works." : "Nothing could be restarted."
+}
+
 /** The same for a login that was not read as signed out. `rest`: how many sessions still wait. */
 function restartText(retry: LoginRetry, rest: string): string {
   switch (retry.outcome) {
     case "restarted":
-      return `Restarted ${count(retry.restarted.length)}.`
+      return retry.hidden && retry.restarted.length === 0 ? "The login works." : `Restarted ${count(retry.restarted.length)}.`
     case "refused":
       return `The provider refused this login again when ${quoted(retry.proof)} was restarted.${rest} Sign in, then try again.`
     case "unreachable":
       return `The host or the provider could not be reached when ${quoted(retry.proof)} was restarted.${rest} Try again once it is back.`
     case "unproven":
-      return `${retry.proof ? `${quoted(retry.proof)} has not shown that the login works; open it to see why.` : "Nothing could be restarted."}${rest}`
+      return `${unprovenText(retry)}${rest}`
     case "signed-in":
       return "Signed in. No stopped sessions to restart."
     case "unreadable":
@@ -48,6 +53,9 @@ function restartText(retry: LoginRetry, rest: string): string {
 }
 
 const isDown = (login: EngineLogin): boolean => login.state === "expired" || login.state === "refused"
+
+/** Whether signing in has something to bring back, or has yet to be done. */
+const needsRetry = (login: EngineLogin): boolean => isDown(login) || (login.stopped ?? []).length > 0 || login.stoppedHidden === true
 
 /** A finished run is old news once the login has stopped something after it. */
 function currentReport(login: EngineLogin): LoginRetry | undefined {
@@ -87,10 +95,21 @@ function StoppedList({ sessions, now }: { sessions: StoppedSession[]; now: numbe
   )
 }
 
+/** That a login stopped sessions this reader may not open, which are not named. */
+function HiddenStops({ login }: { login: EngineLogin }) {
+  if (!login.stoppedHidden) return null
+  return (
+    <p className="pb-[var(--space-3)]">
+      This sign-out {login.stopped?.length ? "also " : ""}stopped sessions on private boards you are not on. Trying again restarts them too.
+    </p>
+  )
+}
+
 function Report({ retry, waiting, renew }: { retry: LoginRetry; waiting: number; renew: string | undefined }) {
   return (
     <div className="pt-[var(--space-3)]" data-testid="login-retry-report">
       <p className="text-[var(--text-primary)] [overflow-wrap:anywhere]">{running(retry) ? progressText(retry, waiting) : outcomeText(retry, waiting, renew)}</p>
+      {retry.hidden ? <p>It also tried sessions on private boards you are not on, which are not listed here.</p> : null}
       {retry.skipped.length > 0 ? (
         <ul className="mt-[var(--space-1)] space-y-[var(--space-1)]" aria-label="Not restarted">
           {retry.skipped.map((session) => <li key={session.id}>Not restarted: <SessionLink session={session} />, {session.reason}.</li>)}
@@ -133,12 +152,13 @@ function RetryButton({ busy, onPress }: { busy: boolean; onPress: () => void }) 
 export function LoginRetryPanel({ login, renewShown, now, onRetry }: { login: EngineLogin; renewShown: boolean; now: number; onRetry: () => void }) {
   const { busy, error, press } = useRetry(login, onRetry)
   const stopped = login.stopped ?? []
-  const needed = isDown(login) || stopped.length > 0
+  const needed = needsRetry(login)
   const report = currentReport(login)
   if (!needed && !report) return null
   return (
     <div className="col-span-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] sm:col-span-4" data-testid="login-retry">
       {stopped.length > 0 ? <StoppedList sessions={stopped} now={now} /> : null}
+      <HiddenStops login={login} />
       {needed ? <RetryButton busy={busy} onPress={press} /> : null}
       <div role="status">{report ? <Report retry={report} waiting={stopped.length} renew={renewShown ? undefined : login.renew} /> : null}</div>
       {error ? <p role="alert" className="pt-[var(--space-3)] text-[var(--danger-soft-foreground)]">Could not start the retry: {error}</p> : null}

@@ -1,4 +1,7 @@
+import { sessionReader } from "../../calendar/privacy/session-access.js";
+import { Visibility } from "../../calendar/privacy/readable.js";
 import { getSession, listSessionsByWorkItem } from "../../sessions/registry.js";
+import { initDb } from "../../shared/db.js";
 import type { SessionTreeNode, SessionTreeResponse } from "../../sessions/session-tree.js";
 import { isTodoId } from "../../work-items/id.js";
 import type { WorkItemRelationView } from "../../work-items/relations.js";
@@ -20,7 +23,9 @@ export function serveTodoRead(g: GateRequest): boolean {
   const id = g.rule.params.id;
   const item = isTodoId(id) ? getWorkItem(id) : undefined;
   if (!item) return false;
-  const payload = fullWorkItemPayload(item, { kind: "agent" });
+  const { id: sessionId, employee } = g.caller.session;
+  const privacy = new Visibility(initDb(), { kind: "session", sessionId, employee: employee ?? null });
+  const payload = fullWorkItemPayload(item, { kind: "agent" }, privacy.canSee);
   const relations = (payload.relations ?? []) as WorkItemRelationView[];
   const visible = relations.filter((relation) => todoInDepartment(relation.other.id, g.caller.department));
   json(g.res, { ...payload, relations: visible, hiddenRelations: relations.length - visible.length });
@@ -82,7 +87,9 @@ export function serveTodoSessions(g: GateRequest): boolean {
     return true;
   }
   // The flat form is a bare array, so it carries no count: the tree form does.
-  const linked = listSessionsByWorkItem(id).filter((session) => session.scopeDepartment === g.caller.department);
+  const linked = listSessionsByWorkItem(id)
+    .filter((session) => session.scopeDepartment === g.caller.department)
+    .filter(sessionReader(g.deps.visibility()));
   json(g.res, g.deps.serializeSessions(linked));
   return true;
 }

@@ -8,7 +8,7 @@ import {
   type UpdateSessionFields,
 } from "../registry.js";
 import { notifyParentSessionAndWait } from "../callbacks.js";
-import { notifySessionSettled } from "../settled-listeners.js";
+import { notifyLateTurnCost, notifySessionSettled } from "../settled-listeners.js";
 import type { CompactionStats } from "../../shared/compaction-stats.js";
 import type { TurnSurface } from "./types.js";
 
@@ -84,7 +84,11 @@ export async function settleTurn(input: SettleTurnInput): Promise<Session | unde
   if (input.accounting) recordTurnAccounting(input.sessionId, input.accounting);
 
   const settled = writeReceipt(input, settledAt);
-  if (!settled) return undefined;
+  if (!settled) {
+    // A stop told its listeners before the engine's turn had ended and been priced.
+    if (input.accounting) notifyLateTurnCost(input.sessionId);
+    return undefined;
+  }
   if (input.compaction) input.surface.compacted?.(input.compaction);
 
   const report = {

@@ -352,6 +352,8 @@ export function readTodoSessionTree(
   todoId: string,
   activityFor: ((sessions: readonly Session[]) => SessionTreeActivity) | undefined,
   dispatchFor: (item: WorkItem) => SessionTreeDispatch,
+  /** Absent while every session is the reader's to see; one that is not goes, with all below it. */
+  canSee?: (session: Session) => boolean,
 ): SessionTreeResponse {
   const item = getWorkItem(todoId);
   const referenced = new Set<string>();
@@ -365,7 +367,7 @@ export function readTodoSessionTree(
     if (comment.sessionId) referenced.add(comment.sessionId);
   }
   for (const event of listWorkItemEvents(todoId)) add(event.actor);
-  const sessions = listSessions({ includeArchived: true });
+  const sessions = listSessions({ includeArchived: true }).filter((session) => !canSee || canSee(session));
   const detachments = openTodoDetachments(todoId);
   for (const detachment of detachments) referenced.add(detachment.sessionId);
   return buildSessionTree({

@@ -267,6 +267,17 @@ describe("comments", () => {
     expect((await h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: "about ~10000000 tokens" })).status).toBe(201);
   });
 
+  it("read a ~ tag naming a member's scheduler run as text, as one naming no session", async () => {
+    const registry = await import("../../sessions/registry.js");
+    const { insertRun, updateRun } = await import("../../calendar/runs/store.js");
+    const session = registry.createSession({ engine: "claude", source: "calendar", sourceRef: `run:${crypto.randomUUID()}` });
+    const tag = () => h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: `~${session.id.slice(0, 8)} what are the rules?` });
+    expect((await tag()).status).toBe(403);
+    const run = insertRun(h.db, { owner: `user:${other.userId}`, trigger: "manual", status: "applied", fingerprint: "", startedAt: new Date().toISOString() });
+    updateRun(h.db, run, { sessionId: session.id });
+    expect((await tag()).status).toBe(201);
+  });
+
   it("threads under a parent comment", async () => {
     const parent = (await h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: "q" })).body.comment;
     const reply = await h.as(other, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: "a", parentCommentId: parent.id });

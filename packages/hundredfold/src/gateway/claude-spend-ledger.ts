@@ -1,6 +1,7 @@
 import type { SpendLedger } from "../engines/claude-between-turns.js";
 import { readCostMark } from "../sessions/cost-marks.js";
 import { getSession, recordTurnAccounting } from "../sessions/registry.js";
+import { notifyLateTurnCost } from "../sessions/settled-listeners.js";
 import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 
@@ -12,8 +13,10 @@ export function claudeSpendLedger(emit: GatewayEmit): SpendLedger {
     record: (sessionId, cost) => {
       if (!getSession(sessionId)) return true; // deleted: there is no cost to add to
       const recorded = recordTurnAccounting(sessionId, { ...cost, engine: "claude" });
-      if (recorded) emit("session:updated", { sessionId });
-      return recorded;
+      if (!recorded) return false;
+      emit("session:updated", { sessionId });
+      notifyLateTurnCost(sessionId);
+      return true;
     },
   };
 }

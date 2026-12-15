@@ -35,6 +35,8 @@ export interface WorkItemEditRequest {
   patch: WorkItemEditPatch
   expectedVersion: number
   idempotencyKey: string
+  /** A department change that moves a Todo off a private board, confirmed by its owner. */
+  confirm?: boolean
 }
 
 export interface VersionedWorkItemFullWire extends WorkItemFullWire {

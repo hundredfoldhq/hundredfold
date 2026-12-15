@@ -698,13 +698,15 @@ export interface CronJob {
   prompt: string;
   delivery?: CronDelivery;
   /** A built-in gateway action the job runs instead of an engine session (see
-   *  cron/actions.ts). Such a job has no prompt, and its engine, model,
-   *  employee and delivery fields are not used. */
+   *  cron/actions.ts). Such a job has no prompt. Which of the job's other
+   *  fields it reads is the action's own: both take `engine`, `model` and
+   *  `effortLevel` for the sessions they start, the board walk `employee` too,
+   *  and neither delivers. */
   action?: CronAction;
 }
 
 /** The built-in actions a cron job can run. */
-export type CronAction = "board-walk";
+export type CronAction = "board-walk" | "calendar";
 
 export interface CronDelivery {
   /** Connector instance id, matching the gateway registry key. */
@@ -1107,4 +1109,4 @@ export type { HundredfoldConfig, OperatorAlertEvent, OperatorAlertEvents, Portal
 
 /** A purpose-built hundredfold MCP toolset served instead of the company belt
  *  (mcp/server.ts). */
-export type HundredfoldToolset = "board-walk";
+export type HundredfoldToolset = "board-walk" | "calendar-run";

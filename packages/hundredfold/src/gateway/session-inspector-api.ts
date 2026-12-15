@@ -3,6 +3,7 @@ import { builtinMcpServerName } from "../mcp/builtin-name.js";
 import { isMcpCapableEngine, resolveMcpServers } from "../mcp/resolver.js";
 import { getSession } from "../sessions/registry.js";
 import { listScheduledMessagesFor } from "../sessions/scheduled-messages.js";
+import { readsScheduledMessage } from "./scheduled-messages-api.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
 import { initDb } from "../shared/db.js";
 import type { SessionFallbackView } from "../shared/session-fallback-config.js";
@@ -11,6 +12,7 @@ import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { isTerminalSession } from "../terminals/session.js";
 import { departmentSkillAllowList, scopeDepartmentOfItem, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { toWorkItemLinkRole } from "../work-items/link-role.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { isDetachedFromTodo } from "../work-items/todo-detachments.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
@@ -52,7 +54,7 @@ export interface SessionInspector {
   /**
    * The messages waiting to be sent to this session, earliest first: what
    * `GET /api/sessions/:id/scheduled-messages` lists as pending, to the same readers (the operator
-   * sees every sender's, a session caller only its own). Null where that route would refuse the
+   * sees every sender's whose content it may read, a session caller only its own). Null where that route would refuse the
    * caller (not the operator, not an identified session): the inspector hides the section, as it
    * does for an empty list.
    */
@@ -77,6 +79,8 @@ export interface SessionInspectorOptions {
   claudeProfile: (session: Session) => string | null;
   /** The employee the session runs as. */
   employee: (name: string) => Employee | undefined;
+  /** What the private boards let this request see. */
+  visibility: () => Visibility;
 }
 
 /** The longest preview of a waiting send's text. */
@@ -88,11 +92,11 @@ function previewOf(message: string): string {
 }
 
 /** What the scheduled-messages list route would answer this caller, pending rows only; null where it refuses. */
-function waitingSends(sessionId: string, caller: CallerIdentity): InspectorScheduledSend[] | null {
+function waitingSends(sessionId: string, caller: CallerIdentity, privacy: Visibility): InspectorScheduledSend[] | null {
   if (caller.kind !== "operator" && caller.kind !== "session") return null;
   const rows = listScheduledMessagesFor(sessionId, caller.kind === "session" ? { senderSessionId: caller.callerId } : {});
   return rows
-    .filter((row) => row.status === "pending")
+    .filter((row) => row.status === "pending" && readsScheduledMessage(privacy, row))
     .map((row) => ({ id: row.id, at: row.sendAt, preview: previewOf(row.message) }));
 }
 
@@ -230,7 +234,8 @@ export function sessionInspector(session: Session, options: SessionInspectorOpti
   const caller = options.resolveCaller();
   const scoped = resolveScopedCaller(caller);
   // A scoped caller sees only its department's Todos: the gate's redactor would hide an id but keep its title.
-  const visible = (item: WorkItem) => !scoped || scopeDepartmentOfItem(item, getWorkItem) === scoped.department;
+  const privacy = options.visibility();
+  const visible = (item: WorkItem) => privacy.canReadTodo(item.id) && (!scoped || scopeDepartmentOfItem(item, getWorkItem) === scoped.department);
   const employee = session.employee ? options.employee(session.employee) : undefined;
   const terminal = isTerminalSession(session);
   return {
@@ -247,7 +252,7 @@ export function sessionInspector(session: Session, options: SessionInspectorOpti
     skills: terminal ? [] : sessionSkills(session),
     mcpServers: terminal ? [] : attachedMcpServers(session, config, employee),
     spendUsd: typeof session.totalCost === "number" && Number.isFinite(session.totalCost) ? session.totalCost : null,
-    scheduledSends: waitingSends(session.id, caller),
+    scheduledSends: waitingSends(session.id, caller, privacy),
   };
 }
 

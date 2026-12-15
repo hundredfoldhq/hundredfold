@@ -94,7 +94,7 @@ import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralS
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
-import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopSession } from "./session-stop.js";
+import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
 export { interruptSessionTurn };
@@ -157,6 +157,13 @@ import { todoArchiveEnv } from "./todo-done-archive.js";
 import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
+import { handlePrivateTodos } from "./private-todo-gate.js";
+import { hidePrivateSession, mayMessageSession } from "./private-session-gate.js";
+import { filterPrivateReplies } from "./private-read-filter.js";
+import { recordReceived } from "./private-mark-recorder.js";
+import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
+import { inheritMarks } from "../calendar/privacy/marks.js";
+import { isClosedRun, sessionReader } from "../calendar/privacy/session-access.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -172,7 +179,7 @@ import { clearDelegationCompletionContract, DELEGATION_COMPLETION_TRACKED_META_K
 import { callerMayActOnSession, coordinatorSessionId, isAboveSession, sessionIsWithinReach } from "./session-reach-guard.js";
 import { handleAccountsApi } from "../accounts/routes.js";
 import { buildAuthState } from "../accounts/state.js";
-import { accountEmailOf, requestUserId } from "../accounts/request-account.js";
+import { accountEmailOf, requestAccountId, requestUserId } from "../accounts/request-account.js";
 import { PUBLIC_ACCOUNT_POST_PATHS } from "../accounts/public-paths.js";
 import { signOutUserSession } from "../accounts/logout.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
@@ -214,7 +221,7 @@ import {
 } from "../work-items/store.js";
 import { resolveDelegationLinkRole, WORK_ITEM_LINK_ROLES, type WorkItemLinkRole } from "../work-items/link-role.js";
 import { retiredTodoFieldError } from "../work-items/retired-fields.js";
-import { UNASSIGNED_FILTER } from "../work-items/operator-assignee.js";
+import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "../work-items/operator-assignee.js";
 import { resolveTodoEditAuthority, todoEditRefusal } from "./todo-edit-authority.js";
 import { ownershipEditProblem } from "../accounts/todo-person.js";
 import { isTodoId, resolveTodoIdPrefix } from "../work-items/id.js";
@@ -256,11 +263,11 @@ import { isToolCallMarker, readHookSessionId, wireHeader } from "../shared/wire-
 import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER, type WriteOrigin } from "../work-items/origin.js";
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
 import { DISPATCH_PRESSED_BY_META_KEY, authorizeAssignOverSubTasks, authorizeWorkItemDelegation, authorizeWorkItemOwnerManagerOrRoot, isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
-import { fullWorkItemPayload, openWorkItemPayload, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
-import { outwardComment } from "../work-items/member-identity.js";
+import { fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
+import { memberIdentity, outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
-import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
+import { DepartmentArchivedError, isDepartmentArchived, usableDefaultDepartment } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
 import { cascadeOverrideRefusal, cascadeOverrideShapeError } from "./work-item-cascade-guard.js";
@@ -294,8 +301,9 @@ import { resolveTodoDispatch, setTodoDispatchConfig } from "../work-items/dispat
 import { writeAutoStartRow } from "../work-items/auto-start.js";
 import { TodoDateOrderError } from "../work-items/start-date.js";
 import {
-  ISO_DATE_OR_INSTANT,
+  readDateOnlyFlags,
   readStartAtField,
+  readStoredDate,
   readCleanSearchParam,
   readWorkItemQueryParams,
   SEARCH_QUERY_ROUTE_CHAR_CAP,
@@ -365,7 +373,7 @@ import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleScheduledMessagesApi } from "./scheduled-messages-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
-import { refuseDetachedCaller } from "./detached-caller.js";
+import { isDetachedCaller, refuseDetachedCaller } from "./detached-caller.js";
 import { authorizeDispatch } from "./dispatch-standing.js";
 import { cancelScheduledDispatch, itemForPress, judgeDispatchAt, readDispatchBody, scheduleDispatch, settleArmedPress } from "./dispatch-schedule-routes.js";
 import { scheduledDispatchOf } from "../work-items/dispatch-schedule.js";
@@ -386,6 +394,10 @@ import { handleWorkItemKeptApi } from "./work-item-kept-api.js";
 import { handleSprintsApi } from "./sprints-api.js";
 import { handleReparentApi } from "./work-item-reparent-api.js";
 import { handleDepartmentMoveApi } from "./work-item-department-move-api.js";
+import { todoBoardMoveRefusal } from "./todo-board-move.js";
+import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { privateNoticePrefix } from "../calendar/privacy/notice.js";
+import { armPrivateNotice } from "./private-notice.js";
 import { handleSessionsListApi } from "./sessions-list-api.js";
 import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
@@ -393,13 +405,32 @@ import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
+import { handlePrivateBoardsApi } from "./private-boards-api.js";
+import { ownerPersonalBoard } from "./private-boards.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
 import { decisionReaderOfHeaders, workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
+import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
+import { liveWorkOn } from "../calendar/series-live-work.js";
+import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
+import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
+import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
+import type { CalendarNotices } from "../calendar/notices.js";
+import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
+import { CalendarRepair } from "../calendar/repair-service.js";
+import type { CalendarRuns } from "../calendar/runs/service.js";
+import { forgetConfig } from "../calendar/runs/config.js";
+import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
+import { readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
+import { forgetOwner } from "../calendar/google/disconnect.js";
+import { GoogleAuth } from "../calendar/google/oauth.js";
+import { GoogleSync } from "../calendar/google/sync.js";
+import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
+import { withDateOnly } from "../calendar/precision.js";
 
 /** Max bytes accepted on /api/internal/hook. A tool hook carries the call's whole input and result (the
  *  chat card keeps up to 1M characters of it), which JSON-escaped and UTF-8 encoded can reach a few MB;
@@ -454,6 +485,16 @@ export interface ApiContext {
   gatewayBootId?: string;
   getConfig: () => HundredfoldConfig;
   emit: GatewayEmit;
+  /** Starts, checks and records calendar scheduler runs; made at boot, or by the first calendar request. */
+  calendarRuns?: CalendarRuns;
+  /** Keeps each calendar placed; made at boot, or by the first calendar request. */
+  calendarRepair?: CalendarRepair;
+  /** Tells each owner of their blocks and their day; made at boot. */
+  calendarNotices?: CalendarNotices;
+  /** Google Calendar connections; made on first use, so one holds every connection being made. */
+  googleAuth?: GoogleAuth;
+  /** The two-way sync of those connections; made at boot, or by the first calendar request. */
+  googleSync?: GoogleSync;
   /** Whether voice mode was set up at boot (the voice runtime exists); absent where voice is not wired. */
   voiceRunning?: () => boolean;
   /** Hang up a session's voice call after its goodbye (`end_voice_call`); absent where voice is not wired. */
@@ -625,6 +666,83 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
   return { kind: 'session', callerId: identity.callerId, session, origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
 }
 
+/** The calendar's view of a Todo caller: a person with a slot of their own, or a session. */
+function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller {
+  const { actor } = resolveTodoEditAuthority(caller);
+  if (caller.kind === "session") {
+    return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor, sessionId: caller.callerId };
+  }
+  const account = requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  return { kind: "person", slot: account ? memberIdentity(account) : OPERATOR_ASSIGNEE, operator: true, actor };
+}
+
+/** The zone a date-time without an offset is read in on a Todo route; `todoId` is undefined on create. */
+function dateEntryZone(req: HttpRequest, context: ApiContext, caller: WorkItemCaller, todoId: string | undefined): string {
+  const db = initDb();
+  const item = todoId ? getWorkItem(todoId) : undefined;
+  const owner = item ? scheduleOwnerOf(readScheduleFields(db, item.id), item) : OPERATOR_ASSIGNEE;
+  return entryTimeZone(db, context.getConfig(), calendarCallerOf(req, caller, context), owner);
+}
+
+/** The gateway's one Google sync, and what it works with. */
+export function calendarServices(context: ApiContext) {
+  const home = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
+  const repair = () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() }));
+  const google = () => (context.googleAuth ??= new GoogleAuth({ db: initDb, home, config: () => context.getConfig() }));
+  const googleSync = () => (context.googleSync ??= new GoogleSync({
+    db: initDb, config: () => context.getConfig(), auth: google, repair,
+    personalBoard: (owner) => ownerPersonalBoard({ getConfig: context.getConfig, emit: context.emit }, owner),
+  }));
+  return { home, repair, google, googleSync };
+}
+
+/**
+ * A deleted account's calendar is turned off, its run stopped, and its Google data and scheduler settings deleted.
+ * The account is already gone: a failure here is logged, not answered, and one step failing does not keep the next from being done.
+ */
+function forgetCalendarOf(context: ApiContext, owner: string): void {
+  const quietly = async (what: string, act: () => void | Promise<void>) => {
+    try {
+      await act();
+    } catch (error) {
+      logger.warn(`[calendar] could not ${what} of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const db = initDb();
+  void quietly("turn off the calendar", () => {
+    if (readCalendarOwner(db, owner)) updateOwnerSettings(db, owner, { enabled: false }, context.getConfig());
+  });
+  void quietly("stop the scheduler run", () =>
+    calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")).forget(owner));
+  void quietly("forget the Google connection", () =>
+    forgetOwner({ db, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, auth: calendarServices(context).google(), owner }));
+  void quietly("delete the scheduler settings", () => forgetConfig(owner));
+}
+
+function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext): CalendarApiDeps {
+  let caller: WorkItemCaller | undefined;
+  return {
+    getConfig: context.getConfig,
+    caller: () => {
+      caller = resolveWorkItemCaller(req, res, context);
+      return caller && calendarCallerOf(req, caller, context);
+    },
+    refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
+    mayClose: (todoId) => !!caller && !isDetachedCaller(caller, todoId),
+    liveWork: (todoId) => (caller?.kind === "session" ? liveWorkOn(initDb(), todoId, caller.callerId) : undefined),
+    boardMove: (move, confirmed) => caller && todoBoardMoveRefusal(req, context, caller, move, confirmed),
+    announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
+    runs: () => calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")),
+    provenSession: () => {
+      const identity = resolveCallerIdentity(req.headers, { sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true });
+      return identity.kind === "session" ? identity.callerId : undefined;
+    },
+    turnedOn: () => turnCalendarJobOn(),
+    visibility: () => requestVisibility(req, context),
+    ...calendarServices(context),
+  };
+}
+
 function resolveNeedsAttentionTarget(req: HttpRequest, res: ServerResponse, requested: string, context: ApiContext): NeedsAttentionTarget | undefined {
   const identity = resolveScopedWriteCallerIdentity(req, context);
   if (identity.kind === "unidentified-tool" || identity.kind === "unauthenticated") {
@@ -678,26 +796,41 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
     getConfig: context.getConfig,
     employees: () => orgRegistry(context.getConfig()).values(),
     isOperator: () => scopedOperatorAuthenticated(req, context),
+    isClosed: (sessionId) => isClosedRun(requestVisibility(req, context), sessionId),
     serialize: (session) => serializeSessionResponse(session, context),
     onCreated: (session) => context.emit("session:created", { sessionId: session.id }),
   };
 }
 
 /** The Todo's session tree with its runtime activity and the Dispatch answer the Todo page renders. */
-function readSessionTreeOf(todoId: string, context: ApiContext) {
+function readSessionTreeOf(todoId: string, context: ApiContext, visibility: Visibility) {
   return readTodoSessionTree(
     todoId,
     (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context)),
     (item) => todoDispatchVerdict(item),
+    sessionReader(visibility),
   );
 }
 
-function scopedGateDeps(context: ApiContext): ScopedGateDeps {
+/** Where a Todo nobody placed would land, as the create and delegation routes decide it. */
+function markGateDeps(req: HttpRequest, context: ApiContext): MarkGateDeps {
+  const defaultBoard = () => usableDefaultDepartment(initDb(), resolveTodoDepartments()?.defaultDepartment);
+  return {
+    employees: () => orgRegistry(context.getConfig()).keys(),
+    defaultBoard,
+    visibility: () => requestVisibility(req, context),
+    mintBoard: (employee) => scopedDepartmentOf(employee)
+      ?? (resolveTodoDepartments() ? defaultBoard() : unarchivedDepartment(employee ? orgRegistry(context.getConfig()).get(employee)?.department : undefined)),
+  };
+}
+
+function scopedGateDeps(req: HttpRequest, context: ApiContext): ScopedGateDeps {
   return {
     context,
+    visibility: () => requestVisibility(req, context),
     serializeSessions: (sessions) => serializeSessionList(sessions, context),
     compactSessionSummary,
-    readSessionTree: (todoId) => readSessionTreeOf(todoId, context),
+    readSessionTree: (todoId) => readSessionTreeOf(todoId, context, requestVisibility(req, context)),
   };
 }
 
@@ -712,6 +845,16 @@ function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRe
       verifyGatewayAuth(headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME)
       || (!shouldRequireGatewayAuth(context.getConfig()) && !!request && isSameOriginBrowserRequest(request, context.getConfig())),
   });
+}
+
+/** What the private boards let this request see. */
+function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
+  return new Visibility(initDb(), () => requestReader(req, context));
+}
+
+function requestReader(req: HttpRequest, context: ApiContext): Reader {
+  const account = () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), account);
 }
 
 function scopedOperatorAuthenticated(
@@ -816,7 +959,7 @@ function persistTodoMutationActivity(
         action,
         id: item.id,
         version: item.version,
-        value: item as unknown as JsonObject,
+        value: withDateOnly(initDb(), item) as unknown as JsonObject,
         ...(fromDepartment !== undefined ? { fromDepartment } : {}),
         ...(target.sessionId ? { sessionId: target.sessionId } : {}),
       },
@@ -842,8 +985,13 @@ function commitTodoMetadataPatch(
   context: ApiContext,
   item: WorkItem,
   patch: UpdateWorkItemInput,
-  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin },
+  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin; dateZone?: () => string; caller: WorkItemCaller; confirmed: boolean },
 ): TodoPatchOutcome {
+  // A root's department is its tree's board (FR-073: the board-change rule); a sub-task's is not.
+  const moved = patch.department !== undefined && item.id === item.rootId
+    ? todoBoardMoveRefusal(req, context, opts.caller, { from: item.department, to: patch.department }, opts.confirmed)
+    : undefined;
+  if (moved) return { ok: false, ...moved };
   const ownership = ownershipEditProblem(initDb(), item, patch);
   if (ownership) return { ok: false, status: 422, body: ownership };
   try {
@@ -851,7 +999,9 @@ function commitTodoMetadataPatch(
       expectedVersion: opts.expectedVersion,
       ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       actor: opts.actor,
+      ...(opts.caller.kind === "session" ? { sessionId: opts.caller.callerId } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
     });
     if (!result) return { ok: false, status: 404, body: { error: "Not found" } };
     const activityReceiptId = persistTodoMutationActivity(
@@ -1091,8 +1241,9 @@ function rejectScopedIdentityGrant(req: HttpRequest, res: ServerResponse, action
  * id naming no session. The operator surface is unrestricted — it already holds
  * the authority a forged parentless child would be reaching for.
  */
-function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string): string | undefined {
-  const requestedId = typeof requested === "string" ? requested : undefined;
+function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string, seen: Visibility): string | undefined {
+  // A run's session the caller may not open is no parent of theirs: its children's replies would be messages to it.
+  const requestedId = typeof requested === "string" && !isClosedRun(seen, requested) ? requested : undefined;
   if (caller.kind !== "session") return requestedId;
   if (requestedId && getSession(requestedId)) return requestedId;
   if (getSession(caller.callerId)) return caller.callerId;
@@ -1427,13 +1578,24 @@ export async function handleApiRequest(
     }
     // D4: ahead of every handler, a connector anchor reaches only its tool profile's routes.
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
+    // FR-077: what a tool is answered with says so when it carries private-board content (private-notice.ts).
+    if (identifiedCaller) armPrivateNotice(res, { method, pathname, url });
+    // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
+    if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
+    hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context));
+    filterPrivateReplies(res, { method, pathname: url.pathname, url }, () => requestVisibility(req, context));
+    pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
+    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).
+    if (identifiedCaller) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
+    // FR-078: and the writes it may not make once it carries private content (private-mark-gate.ts).
+    if (identifiedCaller && await handleMarkedWrite(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), markGateDeps(req, context))) return;
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
-    if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(context))) return;
-    pathname = url.pathname; // the gate shows a Todo outside the caller's department to the route as an unknown id
+    if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
+    pathname = url.pathname;
     if (await handleTtsApi(req, res, pathname, context.getConfig())) return;
     if (!identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) return;
     if (await handleHeartbeatApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
-    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
+    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context), visibility: () => requestVisibility(req, context) })) return;
     if (await handleSelfCompactionApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       opencodeMode: () => context.getConfig().engines.opencode?.mode,
@@ -1446,6 +1608,7 @@ export async function handleApiRequest(
     })) return;
     if (await handleScheduledMessagesApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
+      visibility: () => requestVisibility(req, context),
       operatorUserId: () => requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
       emit: context.emit,
     })) return;
@@ -1459,13 +1622,20 @@ export async function handleApiRequest(
         return profile ? profile.name ?? profile.key : null;
       },
       employee: (name) => orgRegistry(context.getConfig()).get(name),
+      visibility: () => requestVisibility(req, context),
     })) return;
     if (pathname.startsWith("/api/terminals") && await handleTerminalApi(req, res, { method, pathname, url }, terminalApiOptions(req, context))) return;
+
+    // The calendar's routes, all behind `calendar.enabled` (calendar/routes.ts).
+    if ((pathname.startsWith("/api/calendar") || matchRoute("/api/work-items/:id/schedule", pathname)
+      || matchRoute("/api/work-items/:id/deadline-fixes", pathname))
+      && await handleCalendarApi(req, res, { method, pathname, url }, calendarDeps(req, res, context))) return;
 
     if (method === "GET" && pathname === "/api/features") {
       const config = context.getConfig();
       return json(res, {
         notesEnabled: config.gateway.notesEnabled === true,
+        calendarEnabled: config.calendar?.enabled === true,
         staleChat: resolveStaleChatPolicy(config),
       });
     }
@@ -1513,6 +1683,9 @@ export async function handleApiRequest(
       accounts: context.accounts,
       isOperator: (r) => scopedOperatorAuthenticated(r as HttpRequest, context),
       rejectIdentityGrant: (r, response, action) => rejectScopedIdentityGrant(r as HttpRequest, response, action, context),
+      getConfig: context.getConfig,
+      forgetCalendar: (owner) => forgetCalendarOf(context, owner),
+      resumeCalendar: (owner) => context.calendarNotices?.resume(owner),
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.
@@ -1869,6 +2042,7 @@ export async function handleApiRequest(
       context,
       compactSessionSummary,
       resolveNeedsAttentionTarget: (requested) => resolveNeedsAttentionTarget(req, res, requested, context),
+      visibility: () => requestVisibility(req, context),
     })) return;
 
     // GET /api/cost/report — GRS-020c cost-only read surface. Deterministic
@@ -2026,7 +2200,7 @@ export async function handleApiRequest(
     }
 
     // GET /api/sessions: the list, in its own module (api.ts is over its size budget).
-    if (await handleSessionsListApi(res, { method, pathname, url }, { serialize: (sessions) => serializeSessionList(sessions, context), portalSlug: () => context.getConfig().portal?.portalName })) return;
+    if (await handleSessionsListApi(res, { method, pathname, url }, { serialize: (sessions) => serializeSessionList(sessions, context), portalSlug: () => context.getConfig().portal?.portalName, visibility: () => requestVisibility(req, context) })) return;
 
     // GET /api/sessions/:id/waits: what the session waits on, in its own module (api.ts is over its size budget).
     if (handleSessionWaitsApi(res, { method, pathname, url }, {
@@ -2035,6 +2209,7 @@ export async function handleApiRequest(
       engines: (waiting) => [context.sessionManager.getEngine(waiting.engine), context.ptyViewEngines?.[waiting.engine]],
       employeeDisplayName: (employee) => orgRegistry(context.getConfig()).get(employee)?.displayName ?? null,
       callerDepartment: () => resolveScopedCaller(resolveScopedWriteCallerIdentity(req, context))?.department ?? null,
+      visibility: () => requestVisibility(req, context),
     })) return;
 
     // GET /api/sessions/:id/tool-details/:toolId: a cut tool call's whole input and output, in its own module.
@@ -2304,10 +2479,7 @@ export async function handleApiRequest(
       const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
       // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
-      return json(res, {
-        status: "stopped", sessionId: params.id, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
-        endingBackgroundTasks: stopped.endingTasks, runningBackgroundTasks: stopped.runningTasks, processLeftRunning: stopped.processLeftRunning,
-      });
+      return json(res, stopReply(params.id, stopped, sessionReader(requestVisibility(req, context))(session)));
     }
 
     // POST /api/sessions/:id/reset — clear stuck session state (stale engine IDs, errors)
@@ -2351,6 +2523,8 @@ export async function handleApiRequest(
         // 1. Duplicate session + messages in the registry
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
+        inheritMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, though not its Todo link
+        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through
         //    the interactive PTY fork (no `-p`) so the duplicate bills as
@@ -2403,9 +2577,10 @@ export async function handleApiRequest(
       const ids: string[] = body.ids;
       if (!Array.isArray(ids) || ids.length === 0) return badRequest(res, "ids array is required");
 
+      const seen = requestVisibility(req, context);
       const sessions = ids.flatMap((id) => {
         const session = getSession(id);
-        return session ? [session] : [];
+        return session && !isClosedRun(seen, id) ? [session] : [];
       });
       const preserved = sessions.filter((session) => session.workItemId || hasTodoDetachmentRow(session.id));
       const deletable = sessions.filter((session) => !preserved.includes(session));
@@ -2443,7 +2618,7 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       const session = getSession(params.id);
       if (!session) return notFound(res);
-      const children = listChildSessions(params.id);
+      const children = listChildSessions(params.id).filter(sessionReader(requestVisibility(req, context)));
       return json(res, serializeSessionList(children, context));
     }
 
@@ -2483,10 +2658,11 @@ export async function handleApiRequest(
         if (ids.some((id) => !isTodoId(id))) {
           return badRequest(res, "ids must be a comma-separated list of Todo IDs in <AAA>-N format");
         }
-        const workItems = getWorkItems(ids);
+        const visibility = requestVisibility(req, context);
+        const workItems = getWorkItems(ids).filter((item) => visibility.canReadTodo(item.id));
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [], decisionReaderOfHeaders(req.headers))),
+          workItems: openWorkItemPayloads(workItems, eventsById, decisionReaderOfHeaders(req.headers), visibility.canSee),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2498,7 +2674,7 @@ export async function handleApiRequest(
         if (!target) return;
         Object.assign(filter, target);
       }
-      return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }));
+      return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }, requestVisibility(req, context)));
     }
 
     // POST /api/work-items — GRS-021c create. Tool callers must carry identity.
@@ -2522,14 +2698,12 @@ export async function handleApiRequest(
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
       // Placing work under a Todo is working it: a session detached from that Todo, or one above it, may not (T5).
       if (parentId && refuseDetachedCaller(res, caller, parentId)) return;
-      let dueAt = typeof body.dueAt === 'string' && body.dueAt.trim() ? body.dueAt.trim() : null;
-      if (dueAt !== null) {
-        if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
-          return badRequest(res, 'dueAt must be an ISO 8601 timestamp');
-        }
-        dueAt = new Date(dueAt).toISOString();
-      }
-      const startAt = readStartAtField(body, { blankIsNone: true }); // like dueAt: blank on create is no date
+      const zone = () => dateEntryZone(req, context, caller, undefined);
+      const dueRaw = typeof body.dueAt === 'string' ? body.dueAt.trim() : '';
+      const due = dueRaw ? readStoredDate(dueRaw, zone) : undefined;
+      if (dueRaw && !due) return badRequest(res, 'dueAt must be an ISO 8601 timestamp');
+      const dueAt = due?.instant ?? null;
+      const startAt = readStartAtField(body, { blankIsNone: true, zone }); // like dueAt: blank on create is no date
       if (!startAt.ok) return badRequest(res, startAt.error);
       let priority: number | undefined;
       if (body.priority !== undefined) {
@@ -2591,7 +2765,10 @@ export async function handleApiRequest(
           : null,
         parentId,
         dueAt,
+        dateZone: zone,
+        ...(due?.dateOnly ? { dueDateOnly: true } : {}),
         ...(startAt.value ? { startAt: startAt.value } : {}),
+        ...(startAt.dateOnly ? { startDateOnly: true } : {}),
         ...(priority !== undefined ? { priority } : {}),
         // Slice-5 decision 7: a session with a resolved employee creates AS
         // that employee (the comments identity model); `session:<uuid>` remains
@@ -2624,7 +2801,7 @@ export async function handleApiRequest(
             if (!result.replayed && autoStartOptOut) writeAutoStartRow(initDb(), result.item.id, false, result.item.createdAt);
             return result;
           })();
-        if (created.replayed) return json(res, { workItem: created.item, replayed: true }, 200);
+        if (created.replayed) return json(res, { workItem: withDateOnly(initDb(), created.item), replayed: true }, 200);
         if (parentId && caller.kind === "session") armChildWatch(caller.callerId);
         const activityReceiptId = persistTodoMutationActivity(req, context, created.item, "created");
         // Placed inside the create transaction (named, or the default), so a sprint that cannot take the
@@ -2634,7 +2811,7 @@ export async function handleApiRequest(
           emitTodoProjectionEvent(context, created.item.id, "sprint-updated");
           context.emit("company:changed", { entity: "sprint", action: "moved", id: created.item.id });
         }
-        return json(res, withActivityReceipt({ workItem: created.item, ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), created.item), ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
       } catch (err) {
         if (err instanceof WorkItemCreateIdempotencyConflictError) {
           return json(res, { error: err.message, code: "todo_create_idempotency_conflict", workItemId: err.workItemId }, 409);
@@ -2655,7 +2832,8 @@ export async function handleApiRequest(
       if (ids.some((id) => !isTodoId(id))) {
         return badRequest(res, "ids must be a comma-separated list of Todo IDs in <AAA>-N format");
       }
-      return json(res, { trees: workItemTreesPayload(getWorkItemTrees(ids)) });
+      const visibility = requestVisibility(req, context);
+      return json(res, { trees: workItemTreesPayload(getWorkItemTrees(ids.filter((id) => visibility.canReadTodo(id))), visibility.canSee) });
     }
 
     // GET /api/work-items/:id — full Todo detail.
@@ -2664,7 +2842,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
-      return json(res, fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers)));
+      return json(res, fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee));
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
@@ -2712,7 +2890,7 @@ export async function handleApiRequest(
       const retired = retiredTodoFieldError(body);
       if (retired) return todoEditValidationError(res, retired);
       const metadataFields = ["title", "body", "assignee", "humanAssignee", "department", "priority", "rank", "dueAt", "startAt"] as const;
-      const allowed = new Set([...metadataFields, "expectedVersion", "idempotencyKey"]);
+      const allowed = new Set([...metadataFields, "dueDateOnly", "startDateOnly", "expectedVersion", "idempotencyKey", "confirm"]);
       const unsupported = Object.keys(body).filter((key) => !allowed.has(key));
       if (unsupported.length > 0) {
         return todoEditValidationError(res, "Todo edit request contains unsupported fields.");
@@ -2720,6 +2898,7 @@ export async function handleApiRequest(
       if (!metadataFields.some((key) => Object.prototype.hasOwnProperty.call(body, key))) {
         return todoEditValidationError(res, "Todo edit request must contain at least one editable field.");
       }
+      if (body.confirm !== undefined && typeof body.confirm !== "boolean") return todoEditValidationError(res, "confirm must be a boolean");
 
       let idempotencyKey: string | undefined;
       if (Object.prototype.hasOwnProperty.call(body, "idempotencyKey")) {
@@ -2789,23 +2968,26 @@ export async function handleApiRequest(
         }
         patch.rank = body.rank as number | null;
       }
+      const flags = readDateOnlyFlags(body);
+      if (!flags.ok) return todoEditValidationError(res, flags.error);
+      const zone = () => dateEntryZone(req, context, caller, params!.id);
       if (Object.prototype.hasOwnProperty.call(body, "dueAt")) {
         if (body.dueAt !== null && typeof body.dueAt !== "string") {
           return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
         }
         if (typeof body.dueAt === "string") {
-          const dueAt = body.dueAt.trim();
-          if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
-            return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
-          }
-          patch.dueAt = new Date(dueAt).toISOString(); // normalized like the create route
+          const due = readStoredDate(body.dueAt.trim(), zone, flags.dueDateOnly); // normalized like the create route
+          if (!due) return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
+          patch.dueAt = due.instant;
+          if (due.dateOnly) patch.dueDateOnly = true;
         } else {
           patch.dueAt = null;
         }
       }
-      const startAt = readStartAtField(body);
+      const startAt = readStartAtField(body, { zone, dateOnly: flags.startDateOnly });
       if (!startAt.ok) return todoEditValidationError(res, startAt.error);
       if (startAt.value !== undefined) patch.startAt = startAt.value;
+      if (startAt.dateOnly) patch.startDateOnly = true;
 
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
@@ -2819,13 +3001,16 @@ export async function handleApiRequest(
 
       const committed = commitTodoMetadataPatch(req, context, item, patch, {
         expectedVersion: precondition.expectedVersion,
+        dateZone: zone,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         actor: authority.actor,
+        caller,
+        confirmed: body.confirm === true,
       });
       if (!committed.ok) return json(res, committed.body, committed.status);
       // The armed dispatch as the edit left it (a changed start date moves or disarms it), so the answer carries what a read would.
       const armed = scheduledDispatchOf(initDb(), committed.item.id);
-      return json(res, withActivityReceipt({ workItem: committed.item, replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
+      return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), committed.item), replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
     }
 
     // POST|PUT /api/work-items/:id/status — GRS-021c guarded status update.
@@ -2950,7 +3135,7 @@ export async function handleApiRequest(
           result.item.version !== item.version,
           item.status,
         );
-        return json(res, withActivityReceipt({ workItem: result.item, escalated: result.escalated }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), result.item), escalated: result.escalated }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -3024,7 +3209,7 @@ export async function handleApiRequest(
         if (!assigned) return notFound(res);
         const item = assigned.assignee !== current.assignee ? linkSelfStartedTodo(caller, assigned, workItemActor(caller)) : assigned;
         const activityReceiptId = persistTodoMutationActivity(req, context, item, "assigned", item.version !== current.version, undefined, departmentBefore(current));
-        return json(res, withActivityReceipt({ workItem: item }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), item) }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           const statusCode = err.code === "conflict" ? 409 : 400;
@@ -3068,7 +3253,7 @@ export async function handleApiRequest(
           ...(note ? { note } : {}),
         });
         const activityReceiptId = persistTodoMutationActivity(req, context, archived, "archived", true, item.status);
-        return json(res, withActivityReceipt({ workItem: archived, archived: true }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), archived), archived: true }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -3085,8 +3270,8 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       if (!requireTodoRouteId(res, params.id)) return;
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
-      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context));
-      const linked = listSessionsByWorkItem(params.id);
+      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context, requestVisibility(req, context)));
+      const linked = listSessionsByWorkItem(params.id).filter(sessionReader(requestVisibility(req, context)));
       // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
       return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
     }
@@ -3095,6 +3280,7 @@ export async function handleApiRequest(
     if (await handleTodoSessionDetachApi(req, res, { method, pathname }, {
       context,
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      isClosed: (sessionId) => isClosedRun(requestVisibility(req, context), sessionId),
       userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
       effectiveStatus: (session) => effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
       emitProjection: (id, action) => emitTodoProjectionEvent(context, id, action),
@@ -3124,10 +3310,10 @@ export async function handleApiRequest(
         ? getSession(caller.callerId)?.userId ?? undefined
         : requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader);
 
-      const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at);
-      if (verdict.kind === "refused") return json(res, { error: verdict.error, workItemId: item.id }, verdict.status);
+      const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id));
+      if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
       if (verdict.kind === "later") {
-        const scheduled = scheduleDispatch(item, verdict.at, workItemActor(caller), requesterUserId);
+        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId);
         emitTodoProjectionEvent(context, item.id, "dispatch-scheduled");
         return json(res, scheduled);
       }
@@ -3173,7 +3359,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const tree = getWorkItemTree(params.id);
       if (!tree) return notFound(res);
-      return json(res, { tree: workItemTreePayload(tree) });
+      return json(res, { tree: workItemTreePayload(tree, requestVisibility(req, context).canSee) });
     }
 
     // GET /api/work-items/:id/comments — chronological thread page (any caller).
@@ -3597,6 +3783,7 @@ export async function handleApiRequest(
     // PUT /api/work-items/:id/parent — make a Todo a sub-task of another, or detach it to a root.
     if (await handleReparentApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      boardMove: (caller, move, confirmed) => todoBoardMoveRefusal(req, context, caller, move, confirmed),
       emitProjection: (id, fromDepartment, fromRootId) => emitTodoProjectionEvent(context, id, "reparented", fromDepartment, fromRootId),
     })) return;
 
@@ -3634,7 +3821,8 @@ export async function handleApiRequest(
     }
 
     // GET /api/departments, GET and PATCH /api/departments/:slug, POST .../archive and .../unarchive.
-    if (await handleDepartmentsApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleDepartmentsApi(req, res, { method, pathname, url }, context, () => requestReader(req, context))) return;
+    if (await handlePrivateBoardsApi(req, res, { method, pathname, url }, context)) return;
 
     // POST /api/labels — create a label (operator or a manager: an employee
     // with direct reports in the org hierarchy).
@@ -3746,7 +3934,7 @@ export async function handleApiRequest(
       // Parent resolution must outrank durable idempotency replay: a historical
       // Workflow run projection stays read-only even when the key already owns
       // an ordinary delegation receipt.
-      const parentSessionId = resolveSpawnParentSessionId(delegationCaller, body.parentSessionId, "delegation");
+      const parentSessionId = resolveSpawnParentSessionId(delegationCaller, body.parentSessionId, "delegation", requestVisibility(req, context));
       const delegatorSession = parentSessionId ? getSession(parentSessionId) : undefined;
       // The flag is judged before a replay is answered: a retry cannot get through what the first call would be refused.
       const notify = parseNotifyParent(body.notifyParent);
@@ -3841,8 +4029,9 @@ export async function handleApiRequest(
       // A named engine with no model resolves that engine's default, so the
       // previous engine's model is not carried across.
       const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
-        ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null)
-        : { ok: true as const, preamble: { prefix: "", engine: null, model: null } };
+        ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null, delegatorSession)
+        // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
+        : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { sessions: delegatorSession ? [delegatorSession] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);
       const todoOverride = todoDispatch.preamble;
       const fallbackMode = childFallbackMode(config, delegatorSession, fallbackParam.mode);
@@ -3896,6 +4085,9 @@ export async function handleApiRequest(
           );
           if (!authorized.ok) return json(res, { error: authorized.error }, authorized.status);
         }
+        // FR-070, before anything is claimed or assigned: a private board's Todo goes only to an employee on it.
+        const barred = dispatchRefusal(initDb(), workItem, employeeName ?? null);
+        if (barred) return json(res, { error: barred.message, code: barred.code, workItemId: workItem.id }, 409);
       } else {
         try {
           workItem = createWorkItem({
@@ -3953,6 +4145,11 @@ export async function handleApiRequest(
       }
       const replaced = fresh.fresh ? live : undefined;
       const reused = replaced ? undefined : live;
+      // The brief would land in a session whose answer comes back here (FR-078).
+      if (reused && delegationCaller.kind === "session" && !mayMessageSession(requestVisibility(req, context), reused)) {
+        const error = `${employeeName}'s session on Todo ${workItem.id} holds private-board content you may not read; delegate with freshSession: true to start another`;
+        return json(res, { error, code: "private_session", workItemId: workItem.id }, 409);
+      }
       const loop = reused && delegationLoopError(workItem.id, reused, parentSessionId);
       if (loop) return json(res, { error: loop }, 409);
       const freshRefusal = replaced && freshSessionRefusal(workItem.id, replaced, {
@@ -4070,6 +4267,7 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
+        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
         chargeAccountStart(selection);
       } catch (spawnErr) {
         claim.release();
@@ -4191,13 +4389,14 @@ export async function handleApiRequest(
         res.end(JSON.stringify({ error: UNIDENTIFIED_TOOL_CALL_ERROR }));
         return;
       }
-      body.parentSessionId = resolveSpawnParentSessionId(spawnCaller, body.parentSessionId, "session spawn");
+      const askedParent = body.parentSessionId;
+      body.parentSessionId = resolveSpawnParentSessionId(spawnCaller, body.parentSessionId, "session spawn", requestVisibility(req, context));
       // After the resolver, not before: a SESSION caller's unknown parent has
       // already collapsed to the caller, which is the documented fallback. What
       // survives to here is an operator-supplied id naming no row, which would
       // persist a child whose lineage dead-ends.
-      if (typeof body.parentSessionId === "string" && !getSession(body.parentSessionId)) {
-        return badRequest(res, `unknown parentSessionId "${body.parentSessionId}"`);
+      if (spawnCaller.kind !== "session" && typeof askedParent === "string" && !getSession(body.parentSessionId ?? "")) {
+        return badRequest(res, `unknown parentSessionId "${askedParent}"`);
       }
       const notifyParent = parseNotifyParent(body.notifyParent);
       if (!notifyParent.ok) return badRequest(res, notifyParent.error);
@@ -4231,6 +4430,7 @@ export async function handleApiRequest(
         parentSessionId: body.parentSessionId,
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
+        requester: requesterFromCaller(initDb(), spawnCaller, () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)),
         attachments: body.attachments,
         interactive: body.mode === "interactive",
         speech: body.speech === true,
@@ -4860,7 +5060,7 @@ export async function handleApiRequest(
     if (await handleSessionFileRoutes(req, res, { method, pathname, url }, () => resolveScopedWriteCallerIdentity(req, context), context)) return;
 
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleTodoCaptureApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleTodoCaptureApi(req, res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
     if (await handleOrgApi(req, res, { method, pathname, url }, context)) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;
@@ -4906,7 +5106,7 @@ export async function handleApiRequest(
       return json(res, enginesPayload(config));
     }
 
-    if (await handleEngineLimitsApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleEngineLimitsApi(req, res, { method, pathname, url }, context, () => sessionReader(requestVisibility(req, context)))) return;
     if (await handleBoardWalkApi(req, res, { method, pathname, url }, context)) return;
     if (await handleBoardHooksApi(req, res, { method, pathname, url }, context)) return;
 

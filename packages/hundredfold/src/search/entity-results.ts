@@ -1,8 +1,11 @@
+import type { Visibility } from "../calendar/privacy/readable.js";
+import { hiddenSessionIds } from "../calendar/privacy/session-access.js";
 import { loadJobs } from "../cron/jobs.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { listSkills } from "../gateway/skills-api.js";
 import { listNotes } from "../notes/store.js";
 import { searchSessionsFiltered, type SearchSessionsFilter } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig, NoteSummary, Session } from "../shared/types.js";
 import { facetReasons, snippetAround, withoutMarks } from "./match-reason.js";
 import type { GlobalSearchResult, ParsedQuery, SearchKind, SearchMatchField, SearchMatchReason } from "./types.js";
@@ -161,6 +164,7 @@ export function noteCandidates(home?: string): Candidate[] {
 const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: string }[] = [
   { id: "page-chat", title: "Chat", url: "/", keywords: "chat conversation sessions" },
   { id: "page-todos", title: "Todos", url: "/todos", keywords: "todos work items board kanban ledger" },
+  { id: "page-calendar", title: "Calendar", url: "/calendar", keywords: "calendar schedule day week plan deadlines" },
   { id: "page-notes", title: "Notes", url: "/notes", keywords: "notes knowledge documents" },
   { id: "page-org", title: "Organization", url: "/org", keywords: "org employees roster people departments" },
   { id: "page-cron", title: "Cron", url: "/cron", keywords: "cron schedule jobs" },
@@ -170,8 +174,9 @@ const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: st
   { id: "page-settings", title: "Settings", url: "/settings", keywords: "settings configuration preferences" },
 ];
 
-export function pageCandidates(notesEnabled: boolean): Candidate[] {
-  return NAV_PAGES.filter((page) => notesEnabled || page.id !== "page-notes").map((page) => ({
+export function pageCandidates(notesEnabled: boolean, calendarEnabled: boolean): Candidate[] {
+  const off = [...(notesEnabled ? [] : ["page-notes"]), ...(calendarEnabled ? [] : ["page-calendar"])];
+  return NAV_PAGES.filter((page) => !off.includes(page.id)).map((page) => ({
     id: page.id,
     title: page.title,
     url: page.url,
@@ -202,12 +207,16 @@ function sessionCandidate(session: Session): Candidate {
   };
 }
 
+/** The newest `count` matches the searcher may see: a session's title can be its Todo's. */
+const matchingSessions = (filter: SearchSessionsFilter, count: number, visibility: Visibility): Session[] =>
+  searchSessionsFiltered({ ...filter, excludeIds: hiddenSessionIds(initDb(), visibility) }, count);
+
 /**
  * Sessions are filtered in SQL rather than in process — there are far too many
  * to enumerate — so an assignee facet becomes the employee filter and the free
  * text becomes the text filter.
  */
-export function searchSessions(parsed: ParsedQuery, limit: number): { results: GlobalSearchResult[]; total: number } {
+export function searchSessions(parsed: ParsedQuery, limit: number, visibility: Visibility): { results: GlobalSearchResult[]; total: number } {
   const filter: SearchSessionsFilter = {};
   if (parsed.freeText) filter.text = parsed.freeText;
   const assignee = parsed.facets.find((facet) => facet.kind === "assignee");
@@ -216,7 +225,7 @@ export function searchSessions(parsed: ParsedQuery, limit: number): { results: G
 
   // One row past the cap is how truncation is known without a second query, so
   // `total` is a floor for this kind rather than an exact count.
-  const rows = searchSessionsFiltered(filter, limit + 1);
+  const rows = matchingSessions(filter, limit + 1, visibility);
   const words = textWords(parsed.freeText);
   const results = rows.slice(0, limit).map((session) => {
     const candidate = sessionCandidate(session);

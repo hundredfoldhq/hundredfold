@@ -27,6 +27,8 @@ interface ComposerProps {
   announce: (message: string) => void
   visibleToMembers: boolean
   creatorReader: string | null
+  /** The Todo is on a personal board, where nobody can be started on it. */
+  personal: boolean
   /** The box under the comment it answers, on desktop. */
   inThread?: boolean
   phone?: boolean
@@ -104,12 +106,12 @@ function stagePasted(event: ClipboardEvent, stage: (files: File[]) => void) {
 }
 
 export function CommentComposer(props: ComposerProps) {
-  const { workItemId, byName, inThread = false, phone = false, replyTo, onCancelReply, textareaRef } = props
+  const { workItemId, byName, personal, inThread = false, phone = false, replyTo, onCancelReply, textareaRef } = props
   const testId = inThread ? "reply-composer" : "composer"
   const { draft, setDraft, pending, stage, unstage, submit, sending } = useComposer(props)
   const { memberMode } = useTodoCapabilities()
-  // A member's comment wakes no one, so the picker offers no one to mention.
-  const employees = useMemo(() => (memberMode ? [] : [...byName.values()]), [byName, memberMode])
+  // A member's comment wakes no one, and a mention starts nobody on a personal board, so there the picker offers no one to mention.
+  const employees = useMemo(() => (memberMode || personal ? [] : [...byName.values()]), [byName, memberMode, personal])
   const picker = useCommentPicker({ value: draft, setValue: setDraft, employees, todoId: workItemId, sessionTags: !memberMode, textareaRef })
   useGrowWith(draft, textareaRef)
 

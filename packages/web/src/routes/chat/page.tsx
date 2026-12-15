@@ -81,7 +81,7 @@ import { buildFreshChatParams, continuationProfile } from '@/components/chat/new
 import { fetchFallbackChains } from '@/lib/api-fallback-chains'
 import { buildContinuationPrompt } from '@/lib/stale-chat'
 import { PRODUCT_NAME } from "@/lib/brand"
-import { hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
+import { hasCalendarOpenIntent, hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
 import { setTodosTabFocused } from '@/lib/todos-tab-focus'
 import { NavSurfaceProvider } from '@/components/nav-surface'
 import { keyboardOnTabStrip } from '@/components/chat/strip-keyboard-focus'
@@ -152,8 +152,8 @@ function ChatPage() {
   const newChatIntentRef = useRef(!onChatRoute || loadsChatless(location.search, typeof window === 'undefined' ? null : window.localStorage)
     // A window left on the empty workspace stays there on a reload: the newest chat is not opened over it.
     || loadsEmptyWorkspace(location.search, typeof window === 'undefined' ? null : window.localStorage, typeof window === 'undefined' ? 0 : window.innerWidth))
-  // A link to the Todos tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
-  if (!selectedId && (hasTodosOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
+  // A link to the Todos or calendar tab, or to a Todo's sub-board as a tab, names no chat, and nothing the page would select belongs in front of it.
+  if (!selectedId && (hasTodosOpenIntent(location.search) || hasCalendarOpenIntent(location.search) || todoBoardOpenIntent(location.search))) newChatIntentRef.current = true
   // Employee to preselect for a brand-new chat (contacting a session-less
   // employee from the sidebar, or via an ?employee= deep-link). Null = none.
   const [pendingEmployee, setPendingEmployee] = useState<string | null>(null)

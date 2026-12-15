@@ -60,6 +60,13 @@ describe("capabilities", () => {
     expect(OPERATOR_CAPABILITIES.person).toBe(true)
   })
 
+  it("lets a collaborator or owner set the scheduling fields on any Todo on the board, and never a viewer or on a moved Todo", () => {
+    for (const role of ["collaborator", "owner"] as const) expect(memberCapabilities(role, false).schedule).toBe(true)
+    expect(memberCapabilities("viewer", true).schedule).toBe(false)
+    expect(movedCapabilities(true).schedule).toBe(false)
+    expect(OPERATOR_CAPABILITIES.schedule).toBe(true)
+  })
+
   it("never hands a member the operator's controls, at any role", () => {
     for (const role of ["viewer", "collaborator", "owner"] as const) {
       expect(memberCapabilities(role, true).operatorControls).toBe(false)
@@ -88,8 +95,8 @@ describe("capabilities", () => {
 
 describe("a tree the member created that left their boards", () => {
   it("reads, and comments only where a role of theirs allows it, and never edits, closes or adds a sub-task", () => {
-    expect(movedCapabilities(true)).toEqual({ memberMode: true, comment: true, attach: true, create: false, edit: false, close: false, person: false, operatorControls: false })
-    expect(movedCapabilities(false)).toEqual({ memberMode: true, comment: false, attach: false, create: false, edit: false, close: false, person: false, operatorControls: false })
+    expect(movedCapabilities(true)).toEqual({ memberMode: true, comment: true, attach: true, create: false, edit: false, close: false, person: false, schedule: false, operatorControls: false })
+    expect(movedCapabilities(false)).toEqual({ memberMode: true, comment: false, attach: false, create: false, edit: false, close: false, person: false, schedule: false, operatorControls: false })
   })
 
   it("lets them edit and delete only their own comments", () => {

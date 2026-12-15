@@ -44,6 +44,14 @@ describe("a login's stopped sessions", () => {
     expect(within(list).getAllByRole("link")).toHaveLength(6)
   })
 
+  it("on private boards the reader is not on are mentioned, not named, and can be tried again", () => {
+    const { rerender } = render(view({ stoppedHidden: true }))
+    expect(screen.getByTestId("login-retry").textContent).toContain("This sign-out stopped sessions on private boards you are not on")
+    expect(button()).not.toBeNull()
+    rerender(view({ stoppedHidden: true, stopped: sessions(1) }))
+    expect(screen.getByTestId("login-retry").textContent).toContain("also stopped sessions on private boards")
+  })
+
   it("put the button on the row, as does a login that is down; a working or unread one has none", () => {
     const { rerender } = render(view({ stopped: sessions(1) }))
     expect(button()).not.toBeNull()
@@ -111,6 +119,13 @@ describe("what a finished retry says", () => {
     const text = says({ state: "refused", stopped: sessions(3), retry: done({ outcome: "unreachable", proof: session(1) }) })
     expect(text).toContain("could not be reached when “Chat 1” was restarted. 3 sessions still waiting. Try again once it is back.")
     expect(text).not.toContain("Sign in")
+  })
+
+  it("that there were sessions on private boards the reader is not on, and nothing that says they were none", () => {
+    const text = says({ retry: done({ outcome: "restarted", hidden: true }) })
+    expect(text).toContain("The login works.")
+    expect(text).toContain("sessions on private boards you are not on")
+    expect(says({ stoppedHidden: true, retry: done({ outcome: "unproven", hidden: true }) })).not.toContain("Nothing could be restarted")
   })
 
   it("nothing, once the login has stopped something since", () => {

@@ -1,5 +1,5 @@
 import type { ChatWorkingSet } from '../working-set'
-import { isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
+import { isCalendarTabId, isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
 import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst } from './pinned-order'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 import { isSubagentTabId } from './subagent-tab'
@@ -418,7 +418,7 @@ function focusGroupOn(layout: SplitLayout, owner: LayoutGroup, activeTab: string
  * Opens a document (a file preview, a Todo) as a tab beside a chat: in the group holding
  * `ownerSessionId`, else the focused group, just after its shown tab, and shows it. A document
  * already open anywhere is shown where it is. With no group to hold it the layout is returned
- * unchanged, except for the Todos board, a Todo's sub-board and an app page, which make a group of their own.
+ * unchanged, except for the Todos board, the calendar, a Todo's sub-board and an app page, which make a group of their own.
  */
 export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, docTabId: string): SplitLayout {
   if (!isDocTabId(docTabId)) return layout
@@ -430,10 +430,10 @@ export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, d
   return opensAlone(docTabId) ? appendGroup(layout, docTabId) : layout
 }
 
-/** The tabs that need no chat to sit beside, and open a pane of their own with none on screen: the Todos board, a Todo's
- *  sub-board, an app page, and a sub-agent's conversation, which has nowhere else to open (use-subagent-tab-opener.ts). */
+/** The tabs that need no chat to sit beside, and open a pane of their own with none on screen: the Todos board, the
+ *  calendar, a Todo's sub-board, an app page, and a sub-agent's conversation, which has nowhere else to open (use-subagent-tab-opener.ts). */
 function opensAlone(docTabId: string): boolean {
-  return isTodosTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) || isSubagentTabId(docTabId)
+  return isTodosTabId(docTabId) || isCalendarTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) || isSubagentTabId(docTabId)
 }
 
 /**

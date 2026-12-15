@@ -6,8 +6,14 @@ import { ChevronDown } from "@/components/ui/icon"
  * hover and grow a trailing chevron (design-doc §7.3), and keep the wash while
  * their picker is open. */
 
-export function RailKicker({ children, later }: { children: React.ReactNode; later?: boolean }) {
-  return <div className={`mb-1 text-[length:var(--text-footnote)] font-semibold text-[var(--text-tertiary)] ${later ? "mt-6 border-t border-[var(--separator)] pt-4" : ""}`}>{children}</div>
+/** A rail group's heading, with room for a word about the group at its far end. */
+export function RailKicker({ children, later, aside }: { children: React.ReactNode; later?: boolean; aside?: React.ReactNode }) {
+  return (
+    <div className={`mb-1 flex items-center justify-between gap-2 text-[length:var(--text-footnote)] font-semibold text-[var(--text-tertiary)] ${later ? "mt-6 border-t border-[var(--separator)] pt-4" : ""}`}>
+      {children}
+      {aside}
+    </div>
+  )
 }
 
 /** One rail row. Interactive rows are buttons (tabbable, Enter/Space opens);
@@ -69,12 +75,6 @@ export function RailPriorityBars({ priority }: { priority: number }) {
       ))}
     </span>
   )
-}
-
-export function formatDueLong(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
 /** A department's prefix in the rail's icon column. It grows with its text instead of sitting in a fixed box, so the row's own gap always separates it from the name. */

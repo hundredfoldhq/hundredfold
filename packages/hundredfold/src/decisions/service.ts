@@ -1,4 +1,10 @@
 import type { Database } from "better-sqlite3";
+import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/privacy/decision-access.js";
+import { deliveryRefused } from "../calendar/privacy/dispatch-refusal.js";
+import { recordMarks } from "../calendar/privacy/marks.js";
+import { privateNoticePrefix } from "../calendar/privacy/notice.js";
+import { canReadSession } from "../calendar/privacy/session-access.js";
+import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { Employee, Session } from "../shared/types.js";
@@ -38,6 +44,9 @@ import { orphanedOpenTodoDecision, textViewOf, toWire } from "./wire.js";
  * the Todo's move out of `blocked` and the claim of the answer's outbox row. SQLite serialises writers, so the
  * update is the lock: the writer whose update changed the row won, and everyone else reads the row back.
  * The claimed row is sent after the commit; a crash between the two leaves it to the outbox's boot replay.
+ *
+ * A decision on a private board's Todo is that board's content (FR-073): whoever may not read the Todo is answered as for
+ * a decision that does not exist, and an answer goes to no session the board is closed to.
  */
 
 export type DecisionErrorCode =
@@ -92,6 +101,13 @@ function assertCardCarries(db: Database, row: DecisionRow): void {
   if (!checked.ok) throw new DecisionError(400, "decision_invalid", `a decision cannot carry this text: ${checked.error}`);
 }
 
+const unknownDecision = (id: string): DecisionError => new DecisionError(404, "not_found", `decision ${id} not found`);
+
+/** A card on a Todo's decision puts the board's content into the asker's chat, so the asker carries the board from here (FR-078). */
+function markAsker(db: Database, row: Pick<DecisionRow, "askerSessionId" | "workItemId">): void {
+  if (row.workItemId) recordMarks(db, row.askerSessionId, boardsOfTodos(db, [row.workItemId]));
+}
+
 // --- Asking -------------------------------------------------------------------------------
 
 /**
@@ -131,6 +147,9 @@ function commentTodoDecision(item: WorkItem, asker: Session, base: NewDecision) 
   }).comment;
 }
 
+/** Who the Todo waits on: the operator, or on a private board they are not on, the people who may answer there. */
+const answerersOf = (item: WorkItem): string => (operatorMay(initDb(), (seen) => seen.canReadTodo(item.id)) ? "@operator" : "an owner of this board");
+
 /** The Todo stops as any `needs_input` block does, on the decision's comment, with the operator the addressee. */
 function blockTodoOnDecision(item: WorkItem, asker: Session, row: DecisionRow, commentId: string): void {
   try {
@@ -139,7 +158,7 @@ function blockTodoOnDecision(item: WorkItem, asker: Session, row: DecisionRow, c
       callerSessionId: asker.id,
       blockKind: "needs_input",
       decision: row.id,
-      stopCause: { unblockHint: { what: row.question, who: "@operator" } },
+      stopCause: { unblockHint: { what: row.question, who: answerersOf(item) } },
       detail: { blockerCommentId: commentId, decision: row.id, ...(asker.employee ? { actorEmployee: asker.employee } : {}) },
     });
   } catch (error) {
@@ -150,9 +169,17 @@ function blockTodoOnDecision(item: WorkItem, asker: Session, row: DecisionRow, c
 
 type Committed = { row: DecisionRow; comment?: WorkItemComment };
 
-/** The Todo an ask names (it must exist) and the key its one open decision is held under. */
-function askTarget(asker: Session, parsed: ParsedAsk): { item: WorkItem | undefined; targetKey: string } {
-  const item = parsed.workItemId ? getWorkItem(parsed.workItemId) : undefined;
+/** Only the operator answers in a chat, so a question in one they may not open would wait for ever. */
+function assertChatIsAnswerable(db: Database, asker: Session): void {
+  if (operatorMay(db, (seen) => canReadSession(seen, asker))) return;
+  throw new DecisionError(403, "decision_operator_only", "only the operator answers a question in a chat, and this session carries a private board's content that the operator may not read; ask on the Todo instead");
+}
+
+/** The Todo an ask names (it must exist, for this session) and the key its one open decision is held under. */
+function askTarget(db: Database, asker: Session, parsed: ParsedAsk): { item: WorkItem | undefined; targetKey: string } {
+  const named = parsed.workItemId ? getWorkItem(parsed.workItemId) : undefined;
+  const item = named && sessionVisibility(db, asker.id).canReadTodo(named.id) ? named : undefined;
+  if (!parsed.workItemId) assertChatIsAnswerable(db, asker);
   if (parsed.workItemId && !item) throw new DecisionError(404, "not_found", `Todo ${parsed.workItemId} not found`);
   return { item, targetKey: targetKeyOf(item ? { kind: "todo", workItemId: item.id } : { kind: "chat", sessionId: asker.id }) };
 }
@@ -167,7 +194,7 @@ function newDecision(asker: Session, parsed: ParsedAsk, item: WorkItem | undefin
 }
 
 function recordAsk(db: Database, asker: Session, parsed: ParsedAsk): Committed {
-  const { item, targetKey } = askTarget(asker, parsed);
+  const { item, targetKey } = askTarget(db, asker, parsed);
   assertMayAsk(db, asker, item, targetKey);
   const base = newDecision(asker, parsed, item, targetKey);
   const comment = item ? commentTodoDecision(item, asker, base) : undefined;
@@ -175,6 +202,7 @@ function recordAsk(db: Database, asker: Session, parsed: ParsedAsk): Committed {
   const row = getDecision(db, base.id)!;
   assertCardCarries(db, row);
   if (item && comment) blockTodoOnDecision(item, asker, row, comment.id);
+  markAsker(db, row);
   return { row, comment };
 }
 
@@ -209,18 +237,24 @@ export function askDecision(askerSessionId: string, body: Record<string, unknown
 
 // --- Withdrawing --------------------------------------------------------------------------
 
+/** The open decision a session may withdraw: its own, and none it may not read. */
+function decisionToWithdraw(db: Database, id: string, callerSessionId: string): DecisionRow {
+  const row = getDecision(db, id);
+  if (!row || !canReadDecision(sessionVisibility(db, callerSessionId), row)) throw unknownDecision(id);
+  if (row.askerSessionId !== callerSessionId) throw new DecisionError(403, "decision_not_asker", "only the session that asked a decision can withdraw it");
+  // The same standing an ask needs: withdrawing moves the Todo out of blocked, which a session the operator cut off from it may not do.
+  if (row.workItemId && isDetachedFromTodoOrAncestor(callerSessionId, row.workItemId)) {
+    throw new DecisionError(403, "decision_not_executing", `only the session executing ${row.workItemId} can withdraw a decision on it`);
+  }
+  return row;
+}
+
 /** The asker withdraws its own open decision; a Todo blocked on it goes back to `executing`. */
 export function withdrawDecision(id: string, callerSessionId: string): DecisionRow {
   const db = initDb();
   ensureDecisionsTable(db);
   const run = db.transaction((): DecisionRow => {
-    const row = getDecision(db, id);
-    if (!row) throw new DecisionError(404, "not_found", `decision ${id} not found`);
-    if (row.askerSessionId !== callerSessionId) throw new DecisionError(403, "decision_not_asker", "only the session that asked a decision can withdraw it");
-    // The same standing an ask needs: withdrawing moves the Todo out of blocked, which a session the operator cut off from it may not do.
-    if (row.workItemId && isDetachedFromTodoOrAncestor(callerSessionId, row.workItemId)) {
-      throw new DecisionError(403, "decision_not_executing", `only the session executing ${row.workItemId} can withdraw a decision on it`);
-    }
+    const row = decisionToWithdraw(db, id, callerSessionId);
     if (row.state !== "open" || !markWithdrawn(db, id, "asker", new Date().toISOString())) throw resolvedRefusal(getDecision(db, id)!);
     const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
     if (item?.status === "blocked") {
@@ -235,13 +269,23 @@ export function withdrawDecision(id: string, callerSessionId: string): DecisionR
 
 // --- Answering ----------------------------------------------------------------------------
 
-export type DecisionAnswerCaller = { kind: "operator" } | { kind: "member"; userId: string };
+/** Whether the person asking may read this decision. */
+export type SeesDecision = (decision: DecisionRow) => boolean;
 
-/** Whether the asker can no longer be told: deleted, archived, in error or detached. A session the operator only stopped is not gone. */
+/** A member's right to answer is their own route's to settle before it comes here (`accounts/member-decisions.ts`). */
+export type DecisionAnswerCaller = { kind: "operator"; sees: SeesDecision } | { kind: "member"; userId: string };
+
+/** Whether the session may not be told what is on this decision's Todo: its private board is closed to it (FR-070, FR-073). */
+function closedTo(row: DecisionRow, session: Session): boolean {
+  const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
+  return item !== undefined && deliveryRefused(initDb(), session, item);
+}
+
+/** Whether the asker can no longer be told: deleted, archived, in error, detached or off the Todo's private board. A session the operator only stopped is not gone. */
 function askerIsGone(row: DecisionRow, asker: Session | undefined): boolean {
   if (!asker || asker.archivedAt || asker.sessionKey?.startsWith("archived:") || isTerminalSession(asker)) return true;
   // Detachment is a Todo's matter (the operator cut the session off from that Todo or an ancestor): a chat decision is not on a Todo, so a session detached from some Todo is still reachable in its chat.
-  return row.workItemId ? isDetachedFromTodoOrAncestor(asker.id, row.workItemId) : false;
+  return row.workItemId ? isDetachedFromTodoOrAncestor(asker.id, row.workItemId) || closedTo(row, asker) : false;
 }
 
 /** The employee that owns a Todo, as the roster knows them; undefined for an operator-held, unassigned or system-held Todo. */
@@ -280,7 +324,8 @@ function answerTarget(row: DecisionRow, item: WorkItem | undefined, gone: boolea
   // A chat has no owner to hand an answer to: the operator is told, and the decision stays open.
   if (row.targetKind === "chat") throw new DecisionError(410, "decision_asker_gone", "The session that asked this is gone", row);
   const owner = item ? ownerEmployee(contextProvider?.(), item) : undefined;
-  return item && owner ? liveEmployeeSession(item.id, owner.name) : undefined;
+  const live = item && owner ? liveEmployeeSession(item.id, owner.name) : undefined;
+  return live && !closedTo(row, live) ? live : undefined;
 }
 
 function claimAnswer(db: Database, answered: DecisionRow, target: Session, surface: DecisionSurface, ownerNote: string | undefined) {
@@ -295,7 +340,8 @@ function claimAnswer(db: Database, answered: DecisionRow, target: Session, surfa
     sourceVersion: 1,
     deliveryKind: "decision-answer",
     payload: {
-      message: answerDeliveryMessage(view, answered.id, surface, view.answeredBy, ownerNote),
+      message: privateNoticePrefix(db, { todos: answered.workItemId ? [answered.workItemId] : [] })
+        + answerDeliveryMessage(view, answered.id, surface, view.answeredBy, ownerNote),
       displayMessage: `Decision answered: ${phrase}`,
       reachRunningTurn: true,
       block: cardEnvelope("patch", toWire(db, answered, OPERATOR_READER), answered.version),
@@ -308,7 +354,7 @@ function claimAnswer(db: Database, answered: DecisionRow, target: Session, surfa
 /** The decision an answer addresses, if it is one this caller may answer and it is still open. */
 function openDecisionFor(db: Database, id: string, caller: DecisionAnswerCaller): DecisionRow {
   const row = getDecision(db, id);
-  if (!row) throw new DecisionError(404, "not_found", `decision ${id} not found`);
+  if (!row || (caller.kind === "operator" && !caller.sees(row))) throw unknownDecision(id);
   if (caller.kind === "member" && row.targetKind !== "todo") throw new DecisionError(403, "decision_operator_only", "Only the operator can answer chat decisions", row);
   if (row.state !== "open") throw resolvedRefusal(row);
   return row;
@@ -339,6 +385,21 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
 }
 
 /**
+ * The resolved card, in the asker's chat. An asker the Todo's private board is now closed to keeps the question it asked,
+ * shown as answered, without the answer.
+ */
+function showResolved(db: Database, row: DecisionRow): void {
+  const wire = toWire(db, row, OPERATOR_READER);
+  const asker = getSession(row.askerSessionId);
+  if (asker && closedTo(row, asker)) {
+    const { answer: _answer, ...question } = wire;
+    return writeCard("patch", question, row.version);
+  }
+  markAsker(db, row);
+  writeCard("patch", wire, row.version);
+}
+
+/**
  * Record an answer (first one wins), move the Todo back to `executing`, claim the delivery, and send it once committed.
  * A chat decision whose asker is gone is refused 410 and stays open; a Todo decision is delivered to the Todo's owner.
  */
@@ -347,7 +408,7 @@ export function answerDecision(id: string, caller: DecisionAnswerCaller, body: R
   const db = initDb();
   ensureDecisionsTable(db);
   const done = holdLiveSignalsUntilCommit(() => db.transaction(() => recordAnswer(db, id, caller, answer)).immediate());
-  writeCard("patch", toWire(db, done.row, OPERATOR_READER), done.row.version);
+  showResolved(db, done.row);
   if (done.row.state === "withdrawn") throw resolvedRefusal(done.row);
   if (done.claimedDeliveryId) {
     deliverClaimedSessionDelivery(done.claimedDeliveryId).catch((error) => {
@@ -360,6 +421,9 @@ export function answerDecision(id: string, caller: DecisionAnswerCaller, body: R
 }
 
 // --- Delivery to a Todo's owner -----------------------------------------------------------
+
+/** The session a wake told. One that was silenced may not be told, so nobody has the answer yet. */
+const toldSession = (woke: { session: Session; silenced?: true }): string | undefined => (woke.silenced ? undefined : woke.session.id);
 
 /**
  * Deliver an answered Todo decision to the Todo's owner when its asker could not take it (D2): the owner's live
@@ -385,7 +449,7 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow): str
   let sessionId: string | undefined;
   try {
     const woke = employee ? wakeEmployeeOnTodo(context, { ...input, employee }) : wakeRootOnTodo(context, input);
-    if (woke.ok) sessionId = woke.session.id;
+    if (woke.ok) sessionId = toldSession(woke);
     else logger.warn(`decision ${row.id}: the Todo's owner could not be woken: ${woke.error}`);
   } catch (error) {
     logger.warn(`decision ${row.id}: the Todo's owner could not be woken: ${error instanceof Error ? error.message : String(error)}`);
@@ -425,9 +489,9 @@ export function redeliverPendingOwnerAnswers(context: ApiContext, now = Date.now
 
 // --- Reading ------------------------------------------------------------------------------
 
-export function readDecision(id: string, reader: DecisionReader): DecisionWire | undefined {
+export function readDecision(id: string, reader: DecisionReader, sees: SeesDecision): DecisionWire | undefined {
   const db = initDb();
   if (!decisionsTableExists(db)) return undefined;
   const row = getDecision(db, id);
-  return row ? toWire(db, row, reader) : undefined;
+  return row && sees(row) ? toWire(db, row, reader) : undefined;
 }

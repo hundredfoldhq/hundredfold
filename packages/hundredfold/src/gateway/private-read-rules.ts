@@ -1,0 +1,94 @@
+/**
+ * How private boards hold on every route the gateway serves (FR-073, FR-078). Each route literal is named here with
+ * the rule its reads are held by, so a route cannot be added without deciding what a non-member gets from it: the
+ * enumeration test (`private-read-rules.test.ts`) fails on one that is missing.
+ */
+
+export type ReadRule =
+  /** One Todo, answered as unknown to a non-member (private-todo-gate.ts). */
+  | "todo-gate"
+  /** A list, search or feed of Todos, narrowed where it is queried. */
+  | "todo-list"
+  /** One session, answered as unknown to a non-member (private-session-gate.ts). */
+  | "session-gate"
+  /** A list or search of sessions, narrowed where it is queried. */
+  | "session-list"
+  /** One decision, answered as unknown to whoever may not read its Todo or chat (calendar/privacy/decision-access.ts). */
+  | "decision-gate"
+  /** A calendar, its hidden Todos read as busy time (calendar/privacy/calendar-replies.ts). */
+  | "calendar"
+  /** Rows naming a Todo or session the caller may not read are dropped from the reply (private-read-filter.ts). */
+  | "pruned"
+  /** Names, counts, settings or the caller's own: nothing on a Todo or in a session. */
+  | "no-content"
+  /** Files, logs and plugin data, which the gateway cannot sort by board (docs/private-boards.md). */
+  | "not-enforced"
+  /** No GET is served under it. */
+  | "write-only";
+
+const rules = (rule: ReadRule, ...routes: string[]): Array<[string, ReadRule]> => routes.map((route) => [route, rule]);
+
+export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries([
+  ...rules("todo-gate",
+    "/api/work-items/:id", "/api/work-items/:id/*", "/api/work-items/:id/attachments", "/api/work-items/:id/attachments/:aid",
+    "/api/work-items/:id/comments", "/api/work-items/:id/comments/:cid", "/api/work-items/:id/deadline-fixes",
+    "/api/work-items/:id/dispatch-config", "/api/work-items/:id/kept", "/api/work-items/:id/labels",
+    "/api/work-items/:id/relations", "/api/work-items/:id/schedule", "/api/work-items/:id/sessions", "/api/work-items/:id/sprint",
+    "/api/work-items/:id/tree"),
+  ...rules("todo-list", "/api/work-items", "/api/work-items/trees", "/api/search/work-items", "/api/todo-captures",
+    "/api/todo-captures*", "/api/todo-captures/:id", "/api/search/", "/api/search/global", "/api/search*", "/api/search/*"),
+  ...rules("session-gate",
+    "/api/sessions/", "/api/sessions/:id", "/api/sessions/:id/attachments", "/api/sessions/:id/children",
+    "/api/sessions/:id/context", "/api/sessions/:id/context-usage", "/api/sessions/:id/files/:mode",
+    "/api/sessions/:id/inspector", "/api/sessions/:id/messages", "/api/sessions/:id/queue", "/api/sessions/:id/queue*",
+    "/api/sessions/:id/queue/:itemId", "/api/sessions/:id/scheduled-messages", "/api/sessions/:id/subagents/:agentId/transcript",
+    "/api/sessions/:id/tool-details/:toolId", "/api/sessions/:id/transcript", "/api/sessions/:id/waits"),
+  ...rules("session-list", "/api/sessions", "/api/search/sessions", "/api/search/messages", "/api/engine-limits", "/api/engine-limits*"),
+  ...rules("decision-gate", "/api/decisions/:id"),
+  ...rules("calendar", "/api/calendar/changes", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo", "/api/calendar",
+    "/api/calendar*", "/api/calendar/settings", "/api/calendar/series"),
+  ...rules("pruned",
+    "/api/auto-dispatch", "/api/auto-dispatch*", "/api/auto-dispatch/sessions", "/api/board-walk", "/api/board-walk*",
+    "/api/board-walk/ticks", "/api/callback-deliveries*", "/api/callback-deliveries/dead-letter", "/api/cron/:id/runs",
+    "/api/hooks*", "/api/hooks/runs", "/api/hooks/runs/", "/api/hooks/runs/:id"),
+  ...rules("no-content",
+    "/api/", "/api/*", "/api/auth*", "/api/auth/bootstrap", "/api/auth/devices", "/api/auth/devices/", "/api/auth/devices/*",
+    "/api/auth/logout", "/api/auth/pair", "/api/auth/pairing-challenges", "/api/auth/pairing-codes", "/api/auth/state",
+    "/api/boards*", "/api/boards/:department/employees", "/api/boards/personal", "/api/calendar/config", "/api/auto-dispatch/usage", "/api/calendar/google/", "/api/calendar/google/callback", "/api/calendar/google/status", "/api/calendar/google*",
+    "/api/config", "/api/connectors", "/api/connectors*", "/api/connectors/:id/qr", "/api/cost/report", "/api/cron",
+    "/api/cron*", "/api/cron/:id", "/api/departments", "/api/departments/:slug",
+    "/api/engines", "/api/engines*", "/api/fallback-chains", "/api/fallback-chains*", "/api/fallback-preview",
+    "/api/features", "/api/heartbeats", "/api/heartbeats/:id", "/api/hooks", "/api/instances", "/api/instances*", "/api/labels",
+    "/api/labels*", "/api/onboarding", "/api/org", "/api/org*", "/api/org/employees/:name", "/api/pins", "/api/pins*",
+    "/api/pins/:key", "/api/remote-mcp", "/api/skills", "/api/skills*", "/api/skills/:name", "/api/sprints",
+    "/api/sprints*", "/api/sprints/:id", "/api/status", "/api/terminals", "/api/terminals*", "/api/terminals/hosts",
+    "/api/voice*", "/api/voice/*", "/api/voice/config"),
+  ...rules("not-enforced",
+    "/api/files", "/api/files*", "/api/files/", "/api/files/read", "/api/knowledge/read", "/api/knowledge/search",
+    "/api/logs", "/api/notes", "/api/notes/read", "/api/plugins", "/api/plugins*", "/api/plugins/"),
+  ...rules("write-only",
+    "/api/board-walk/tick", "/api/board-walk/turn/", "/api/boards", "/api/boards/:department/employees/:employee",
+    "/api/calendar/run-turn/context", "/api/calendar/run-turn/submit",
+    "/api/calendar/blocks", "/api/calendar/blocks/:id",
+    "/api/calendar/busy", "/api/calendar/busy/:id", "/api/calendar/changes/seen", "/api/calendar/changes/:id/undo", "/api/calendar/day-load/:date/defer",
+    "/api/calendar/google/finish", "/api/calendar/google/start",
+    "/api/calendar/events/:calendarId/:eventId", "/api/calendar/events/:calendarId/:eventId/todo", "/api/calendar/google", "/api/calendar/google/sync", "/api/calendar/google/disconnect", "/api/calendar/overrides/:date",
+    "/api/calendar/replan-from-now", "/api/calendar/schedules/:id", "/api/calendar/time-off",
+    "/api/calendar/series/:id", "/api/calendar/occurrences/:todoId/skip",
+    "/api/callback-deliveries/:id/requeue", "/api/compactions", "/api/connectors/:name/send", "/api/connectors/reload",
+    "/api/cron/:id/trigger", "/api/delegations", "/api/departments/:slug/archive", "/api/departments/:slug/unarchive",
+    "/api/decisions", "/api/decisions/:id/answer", "/api/decisions/:id/withdraw",
+    "/api/engine-limits/refresh", "/api/engine-limits/logins/retry", "/api/engines/refresh", "/api/hooks/:name/enabled", "/api/instances/:id/start",
+    "/api/internal/hook", "/api/plugins/:id/enabled", "/api/plugins/:id/reveal", "/api/plugins/rescan",
+    "/api/sessions/:id/archive", "/api/sessions/:id/compact", "/api/sessions/:id/detach", "/api/sessions/:id/duplicate",
+    "/api/sessions/:id/message", "/api/sessions/:id/queue/:itemId/send-now", "/api/sessions/:id/queue/pause",
+    "/api/sessions/:id/queue/resume", "/api/sessions/:id/queue/send-now", "/api/sessions/:id/reattach",
+    "/api/sessions/:id/reset", "/api/sessions/:id/stop", "/api/sessions/:id/unarchive", "/api/sessions/bulk-delete",
+    "/api/scheduled-messages/:id", "/api/scheduled-messages/:id/send",
+    "/api/sprints/:id/:action", "/api/sprints/:id/complete", "/api/sprints/:id/start", "/api/system/restart", "/api/tts",
+    "/api/voice/end", "/api/voice/install", "/api/voice/transcribe", "/api/work-items/archive-done-sessions",
+    "/api/work-items/:id/archive", "/api/work-items/:id/assign", "/api/work-items/:id/capture-landing",
+    "/api/work-items/:id/department", "/api/work-items/:id/dispatch", "/api/work-items/:id/dispatch-schedule", "/api/work-items/:id/parent",
+    "/api/work-items/:id/sessions/:sessionId/detach", "/api/work-items/:id/sessions/:sessionId/reattach",
+    "/api/work-items/:id/status"),
+]);

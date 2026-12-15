@@ -1,8 +1,10 @@
 import { clearAuthCookieHeaders, currentAuthDeviceId, listAuthSessionsForUser, revokeAuthSession, revokeAuthSessionsForUser } from "../gateway/auth.js";
 import { json, notFound } from "../gateway/route-helpers.js";
 import { notifyTodoChanged } from "../work-items/live-events.js";
+import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
 import { listGrantsForUser } from "./board-members.js";
+import { closedToOperator } from "./routes-boards.js";
 import { initialsOf } from "./initials.js";
 import {
   INVITE_TTL_MS, OWNER_INVITE_TTL_MS, RESET_TTL_MS, getTokenById, issueToken, listPendingInvites, revokeOpenInvites,
@@ -66,6 +68,20 @@ function parsePatch(body: Record<string, unknown>): UserPatch | string {
   return Object.keys(patch).length > 0 ? patch : "Nothing to change: send displayName, status or instanceRole";
 }
 
+/**
+ * What follows a change of status or role. Disabling ends every session; demoting an owner ends the operator devices
+ * their password minted, and promoting a member ends their member sessions so the next sign-in is the operator one.
+ */
+function settleAccess(ctx: AccountRouteContext, before: UserRecord, after: UserRecord): void {
+  const { id } = after;
+  if (after.status !== before.status && after.status === "disabled") revokeEverything(ctx, id);
+  else if (after.instanceRole !== before.instanceRole) {
+    if (after.instanceRole === "member") revokeAuthSessionsForUser(ctx.rt.home, id);
+    else revokeUserSessionsForUser(ctx.rt.getDb(), id, { now: ctx.rt.now() });
+  }
+  if (after.status !== before.status && after.status === "active") ctx.deps.resumeCalendar?.(memberIdentity(id));
+}
+
 async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> {
   const body = await readObjectBody(ctx);
   if (!body) return;
@@ -74,14 +90,7 @@ async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> 
   const patch = parsePatch(body);
   if (typeof patch === "string") return json(ctx.res, { error: patch }, 400);
   const updated = updateUser(ctx.rt.getDb(), id, patch, ctx.rt.now())!;
-  const disabled = patch.status === "disabled" && existing.status !== "disabled";
-  const demoted = patch.instanceRole === "member" && existing.instanceRole === "owner";
-  const promoted = patch.instanceRole === "owner" && existing.instanceRole !== "owner";
-  // Disabling ends every session; demoting an owner ends the operator devices their password minted, and
-  // promoting a member ends their member sessions so the next sign-in is the operator one.
-  if (disabled) revokeEverything(ctx, id);
-  else if (demoted) revokeAuthSessionsForUser(ctx.rt.home, id);
-  else if (promoted) revokeUserSessionsForUser(ctx.rt.getDb(), id, { now: ctx.rt.now() });
+  settleAccess(ctx, existing, updated);
   json(ctx.res, { person: personView(ctx, updated) });
 }
 
@@ -95,6 +104,8 @@ function removePerson(ctx: AccountRouteContext, id: string): void {
       if (item) notifyTodoChanged(item, "metadata-updated");
     }
   });
+  // Their Google tokens, synced events and sync stop with the account.
+  ctx.deps.forgetCalendar?.(memberIdentity(id));
   notifyUserSessionsRevoked();
   json(ctx.res, { status: "ok" });
 }
@@ -159,10 +170,19 @@ async function createInstanceInvite(ctx: AccountRouteContext): Promise<void> {
   json(ctx.res, { invite: inviteView(record), link: origin ? `${origin}/invite#${token}` : null, expiresAt: record.expiresAt });
 }
 
+/** An invite to a board whose sharing is closed to the operator is closed to them here too (C33). */
+const hiddenInvite = (ctx: AccountRouteContext, invite: { department: string | null }): boolean =>
+  invite.department !== null && closedToOperator(ctx, invite.department);
+
+function listInvites(ctx: AccountRouteContext): void {
+  const open = listPendingInvites(ctx.rt.getDb(), { now: ctx.rt.now() }).filter((invite) => !hiddenInvite(ctx, invite));
+  json(ctx.res, { invites: open.map(inviteView) });
+}
+
 function revokeInvite(ctx: AccountRouteContext, id: string): void {
   const db = ctx.rt.getDb();
   const record = getTokenById(db, id);
-  if (!record || record.purpose !== "invite" || tokenState(record, ctx.rt.now()) !== "valid" || !revokeToken(db, id, ctx.rt.now())) {
+  if (!record || record.purpose !== "invite" || hiddenInvite(ctx, record) || tokenState(record, ctx.rt.now()) !== "valid" || !revokeToken(db, id, ctx.rt.now())) {
     return notFound(ctx.res);
   }
   json(ctx.res, { status: "ok" });
@@ -183,7 +203,7 @@ const forPerson = (run: (ctx: AccountRouteContext, params: Record<string, string
 // Literal paths first: `/api/people/invites` must not be read as a person called "invites".
 const ROUTES: readonly OperatorRoute[] = [
   { method: "GET", pattern: "/api/people", run: listPeople },
-  { method: "GET", pattern: "/api/people/invites", run: (ctx) => json(ctx.res, { invites: listPendingInvites(ctx.rt.getDb(), { now: ctx.rt.now() }).map(inviteView) }) },
+  { method: "GET", pattern: "/api/people/invites", run: listInvites },
   { method: "POST", pattern: "/api/people/invites", run: createInstanceInvite },
   { method: "DELETE", pattern: "/api/people/invites/:id", run: (ctx, params) => revokeInvite(ctx, idOf(params)) },
   { method: "GET", pattern: "/api/people/:id", run: showPerson },

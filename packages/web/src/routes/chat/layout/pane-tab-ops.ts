@@ -3,7 +3,7 @@ import { findGroup, paneSessionForTab, placeTab, type LayoutGroup, type SplitLay
 import { fileTabTitle, parseFileTabId } from './file-tab'
 import { parseSubagentTabId, subagentTabTitle } from './subagent-tab'
 import { parseViewTabId, viewTabTitle } from './view-tab'
-import { isNewChatTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId, TODOS_TAB_TITLE } from './tab-kind'
+import { CALENDAR_TAB_TITLE, isCalendarTabId, isNewChatTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId, TODOS_TAB_TITLE } from './tab-kind'
 import { isAppTabId, tabTitle } from '@/components/shell/tabs/registry'
 import { displayOrder, groupStripTabs, runsOf, storedSlot, todoOfTab, type StripEntry } from './tab-groups'
 import type { TabStatus } from './tab-status'
@@ -72,6 +72,7 @@ function paneTabItemsOf(group: LayoutGroup, lookup: PaneTabSessionLookup): PaneT
     const view = parseViewTabId(sessionId)
     if (view) return { id: sessionId, kind: 'view', title: viewTabTitle(view) }
     if (isTodosTabId(sessionId)) return { id: sessionId, kind: 'todos', title: TODOS_TAB_TITLE }
+    if (isCalendarTabId(sessionId)) return { id: sessionId, kind: 'calendar', title: CALENDAR_TAB_TITLE }
     if (isNewChatTabId(sessionId)) return { id: sessionId, kind: 'new-chat', title: 'New chat' }
     if (isAppTabId(sessionId)) return { id: sessionId, kind: 'app', title: tabTitle(sessionId, undefined) }
     return chatTabItem(sessionId, lookup(sessionId), group.previewTab === sessionId)

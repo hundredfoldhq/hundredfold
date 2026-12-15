@@ -218,13 +218,16 @@ export function triagePaneBody(ctx) {
 }
 
 // ================================================================ chat: the split work area
-export function chatScreen(ctx) {
+// Nightly export chat pane body (thread, composer, inspector), shared by the chat screen and the Calendar sidebar screen.
+export function chatPaneBody(ctx) {
   const c = chatParts(ctx);
-  const { k } = c;
-  const body1 = `<div class="h-cpane"><div class="h-thread"><div class="h-chead">${c.todoLinks({ compact: true })}</div><div class="h-thread__scroll"><div class="h-thread__col">${c.earlier({ skipUser: true })}${c.running({ compact: true })}</div></div>
+  return `<div class="h-cpane"><div class="h-thread"><div class="h-chead">${c.todoLinks({ compact: true })}</div><div class="h-thread__scroll"><div class="h-thread__col">${c.earlier({ skipUser: true })}${c.running({ compact: true })}</div></div>
 <div class="h-thread__foot">${c.scheduled()}${c.queued()}${c.composer()}</div></div>
 ${c.inspector({ open: ["todos", "model", "window"] })}</div>`;
-  return shell(ctx, { rail: "chat", sidebar: c.chatList(), a1: "chat", focus: 1, body1, label1: "Nightly export streaming", cls1: "h-pane--chat" });
+}
+export function chatScreen(ctx) {
+  const c = chatParts(ctx);
+  return shell(ctx, { rail: "chat", sidebar: c.chatList(), a1: "chat", focus: 1, body1: chatPaneBody(ctx), label1: "Nightly export streaming", cls1: "h-pane--chat" });
 }
 
 // ================================================================ chat-solo: one pane, inspector, schedule popover, drag to split
@@ -259,11 +262,11 @@ export function mChatScreen(ctx) {
   const T = data.sessionTodos.s1, main = T[0];
   // v4.1: the phone has no panes, but its open-tab strip carries the same mixed set as the desktop strips
   // (chat, console, Todo, image, app tabs), in one row. Each tab opens its phone screen where one is mocked.
-  const { p1, p2 } = openTabs(ctx, { a1: "chat", a2: "", focus: 1 });
+  const { p1, p2 } = openTabs(ctx, { a1: "chat", a2: "", focus: 1, cal: true });
   const MHREF = { todos: "m-board", calendar: "m-calendar", console: "m-console", todo: "m-todo", image: "m-viewer", chat: "m-chat" };
   const pick = key => [...p1.tabs, ...p2.tabs].find(t => t.key === key);
   const order = ["chat", "console", "settings", "triage", "todo", "image", "todos", "calendar"].map(pick).map(t => ({ ...t, href: MHREF[t.key] ? ctx.href(MHREF[t.key]) : "#" }));
-  const KIND = { todo: "listTodo", image: "image", log: "file", console: "terminal" };
+  const KIND = { todo: "listTodo", image: "image", log: "file", console: "terminal", calendar: "calendar" };
   const lead = t => t.kind === "chat" ? `<span class="h-tl h-tl--emo ${t.status === "running" ? "is-running" : ""}" aria-hidden="true"><span class="h-tl__e">${data.avatar[t.who]}</span></span>`
     : `<span class="h-tl ${t.status === "running" ? "is-running" : ""}" aria-hidden="true">${ic(t.kind === "app" ? t.icon : KIND[t.kind], 16)}</span>`;
   const mtab = t => `<a class="h-mstab ${t.active ? "is-active" : ""} ${t.unread ? "is-unread" : ""}" role="tab" href="${t.href}" aria-selected="${!!t.active}">${lead(t)}<span class="h-mstab__t ${t.kind === "todo" || t.kind === "image" ? "h-mono" : ""}">${esc(t.title)}</span>${t.status === "running" ? '<span class="h-sr">, running</span>' : ""}${t.unread ? `<span class="h-tbadge" role="img" aria-label="${t.unread} unread">${t.unread}</span>` : ""}</a>`;

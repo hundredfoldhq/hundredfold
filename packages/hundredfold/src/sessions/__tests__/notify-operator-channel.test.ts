@@ -65,6 +65,18 @@ describe("notifyOperatorChannel", () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("alert dropped: 🔐 something broke"));
   });
 
+  it.each([
+    ["by what it is about", "block start of LON-12", "alert dropped: block start of LON-12"],
+    ["as one, when nobody says what it is about", undefined, "alert dropped: a calendar message"],
+  ])("names a dropped calendar message %s, and never by its words", async (_how, about, logged) => {
+    notifyOperatorChannel("Starting at 10:00: walrus surgery\nwalrus", undefined, "calendar", about);
+    await flush();
+
+    const lines = vi.mocked(logger.warn).mock.calls.join("\n");
+    expect(lines).toContain(logged);
+    expect(lines).not.toContain("walrus");
+  });
+
   it("reports a send the connector refused as not delivered", async () => {
     hoisted.config = { notifications: { connector: "telegram", channel: "1" } };
     globalThis.fetch = vi.fn(async () => ({ ok: false, status: 502 })) as unknown as typeof fetch;

@@ -19,18 +19,28 @@ export const ARCHIVE_EXCLUDES = [
   "*/node_modules", "*/tmp", "*/uploads", "*/.git", "*/.venv", "*/__pycache__",
 ] as const;
 
+export interface ArchiveOptions {
+  /**
+   * Leave `secrets/calendar/`, the calendar's OAuth tokens, out. A restore of such a snapshot has no access to
+   * Google: each user connects again. Off by default, so a restore works as it did.
+   */
+  withoutCalendarSecrets?: boolean;
+}
+
 export interface ArchiveResult {
   uncompressedBytes: number;
   compressedBytes: number;
   sha256: string;
 }
 
-function archiveArgv(home: string): string[] {
+function archiveArgv(home: string, options: ArchiveOptions): string[] {
   const present = ARCHIVE_INCLUDES.filter((entry) => fs.existsSync(path.join(home, entry)));
   if (present.length === 0) throw new Error(`nothing to archive in ${home}`);
   return [
     "-cf", "-", "-C", home,
     ...ARCHIVE_EXCLUDES.map((pattern) => `--exclude=${pattern}`),
+    // The leading `./` is how the entry is named, so a folder of the same name deeper in the home stays.
+    ...(options.withoutCalendarSecrets ? ["--exclude=./secrets/calendar"] : []),
     ...present.map((entry) => `./${entry}`),
   ];
 }
@@ -165,8 +175,10 @@ function readbackBytes(archive: string, codec: ArchiveCodec): Promise<number> {
  * uncompressed bytes are what tells the operator a home is growing, compressed
  * bytes are what fills the disk.
  */
-function streamHomeArchive(home: string, destination: string, codec: ArchiveCodec): Promise<ArchiveResult> {
-  const argv = archiveArgv(home);
+function streamHomeArchive(
+  home: string, destination: string, codec: ArchiveCodec, options: ArchiveOptions,
+): Promise<ArchiveResult> {
+  const argv = archiveArgv(home, options);
   return new Promise<ArchiveResult>((resolve, reject) => {
     const tar = spawn(resolveBin("tar"), argv, { stdio: ["ignore", "pipe", "pipe"] });
     const compressor = spawn(codec.command, codec.compressArgs, { stdio: ["pipe", "pipe", "pipe"] });
@@ -193,8 +205,9 @@ export async function createHomeArchive(
   home: string,
   destination: string,
   codec: ArchiveCodec,
+  options: ArchiveOptions = {},
 ): Promise<ArchiveResult> {
-  const result = await streamHomeArchive(home, destination, codec);
+  const result = await streamHomeArchive(home, destination, codec, options);
   const decoded = await readbackBytes(destination, codec);
   if (decoded !== result.uncompressedBytes) {
     throw new Error(
