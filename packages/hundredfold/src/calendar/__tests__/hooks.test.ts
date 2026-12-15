@@ -63,7 +63,7 @@ afterAll(() => stop?.());
 const flush = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
 const spawnHook = (name: string, event: string | string[], employee = "worker", extra: Record<string, unknown> = {}) =>
   ({ name, event, action: { spawn: { employee, prompt: "{{event}} on {{owner}}" } }, ...extra });
-const commandHook = (name: string, event: string) => ({ name, event, action: { notify: { connector: "chat", channel: "c", text: "{{event}}: {{changes}}" } } });
+const commandHook = (name: string, event: string | string[]) => ({ name, event, action: { notify: { connector: "chat", channel: "c", text: "{{event}}: {{changes}}" } } });
 const rows = () => db.prepare("SELECT hook_id AS hook, event, owner, action, status, chain, payload_digest AS digest, error FROM calendar_hook_runs ORDER BY rowid").all() as
   Array<{ hook: string; event: string; owner: string; action: string; status: string; chain: string; digest: string; error: string | null }>;
 const payloadOf = (call = 0) => {
@@ -266,6 +266,99 @@ describe("a calendar event and private boards (FR-073)", () => {
     write(OPERATOR, "busy", "bz_1", null, busy("bz_1"));
     await flush();
     expect(payloadOf(0).changes[0].title).toBe("Dentist");
+  });
+});
+
+/**
+ * Every event on somebody's calendar by everything that can bring it about, for a member and for an instance owner's
+ * account: of the first a hook learns the owner, the event and the count; of the second all there is.
+ */
+describe("whose calendar it is decides how much a hook is told", () => {
+  const WHEN = { start: "2027-01-04T10:00:00.000Z", end: "2027-01-04T11:00:00.000Z" };
+  const COUNTS = {
+    "calendar.time_off_changed": "2 time off changes", "calendar.busy_changed": "1 busy block change", "calendar.block_changed": "1 work block change",
+    "calendar.synced": "Google Calendar changes were synced", "calendar.at_risk_changed": "1 deadline changed in the at-risk list",
+  } as const;
+  type Event = keyof typeof COUNTS;
+  const COMMITTED: Event[] = ["calendar.time_off_changed", "calendar.busy_changed", "calendar.block_changed"];
+  const ALL = Object.keys(COUNTS) as Event[];
+  type Cause = { author: Author; causes: HookActor[] };
+  const CAUSES: Record<string, (owner: string) => Cause> = {
+    "an employee": () => ({ author: { actor: "employee:worker", source: "tool" }, causes: [{ raw: "employee:worker", kind: "employee", employee: "worker" }] }),
+    "an hourly run": (owner) => {
+      const run = runsStore.insertRun(db, { owner, trigger: "hourly", status: "running", fingerprint: "", startedAt: "2027-01-04T09:00:00.000Z" });
+      return { author: { actor: `run:${run}`, source: "run" }, causes: [{ raw: `run:${run}`, kind: "system" }] };
+    },
+    "their Google": (owner) => ({ author: { actor: "google", source: "sync" }, causes: [googleOf(owner)] }),
+    "time passing": () => ({ author: { actor: "placer", source: "placer" }, causes: [] }),
+  };
+  let googleOf: typeof import("../hooks/actor.js").googleOf;
+  let boss = "";
+  beforeAll(async () => {
+    ({ googleOf } = await import("../hooks/actor.js"));
+    const { createUser } = await import("../../accounts/users.js");
+    boss = `user:${createUser(db, { email: "boss@example.test", displayName: "B", passwordHash: "x", instanceRole: "owner", createdBy: "operator", now: Date.now() }).id}`;
+  });
+
+  function bringAbout(event: Event, owner: string, { author, causes }: Cause, todoId: string): void {
+    const by = { ...author, reason: "walrus reason" };
+    const placed = { todoId, owner, ...WHEN };
+    if (event === "calendar.synced") externalListener!(owner, causes[0]!);
+    else if (event === "calendar.at_risk_changed") changes.announceDeadlineChanges(db, owner, [{ todoId, from: null, to: "at_risk" }], causes);
+    else changes.commitChangeSet(db, owner, by, (set) => {
+      if (event === "calendar.block_changed") set.record("block", "blk_1", block(placed), block({ ...placed, pinned: true }));
+      if (event === "calendar.busy_changed") set.record("busy", "bz_1", null, { id: "bz_1", title: "walrus surgery", ...WHEN, allDay: false });
+      if (event !== "calendar.time_off_changed") return;
+      set.record("busy", "bz_2", null, { id: "bz_2", title: "walrus leave", start: "2027-01-05T00:00:00.000Z", end: "2027-01-06T00:00:00.000Z", allDay: true });
+      set.record("override", `${owner}/2027-01-05`, null, { date: "2027-01-05", kind: "off", ranges: [] });
+    });
+  }
+  const cases = (names: string[], events: Event[]) => names.flatMap((name) => events.map((event) => [event, name] as const));
+  const byAgents = cases(["an employee", "an hourly run"], ALL);
+  const passing = cases(["time passing"], ["calendar.at_risk_changed"]);
+  const listen = () => { hookConfig = [spawnHook("agent", ALL), commandHook("out", ALL)]; };
+
+  it.each([...byAgents, ...passing])("a member's: %s by %s is the owner, the event and the count", async (event, name) => {
+    const { id } = todo("walrus work");
+    listen();
+    bringAbout(event, "user:ada", CAUSES[name]!("user:ada"), id);
+    await flush();
+    const { owner, event: told, summary, changes: entries } = payloadOf();
+    expect({ owner, told, summary, entries }).toEqual({ owner: "user:ada", told: event, summary: COUNTS[event], entries: [] });
+    expect(sent).toEqual([`${event}: []`]);
+    const everything = JSON.stringify([spawnMock.mock.calls.map((call) => call[1]), sent]);
+    expect(everything).not.toMatch(/walrus|2027-01-0[456]|"(todoId|title|reason|start|end|date)"/);
+    expect(everything).not.toContain(id);
+  });
+
+  it.each(cases(["their Google"], ALL))("a member's: %s by %s is the member's doing, and fires nothing", async (event, name) => {
+    listen();
+    bringAbout(event, "user:ada", CAUSES[name]!("user:ada"), todo("walrus work").id);
+    await flush();
+    expect([rows(), sent]).toEqual([[], []]);
+  });
+
+  it.each(cases(["time passing"], COMMITTED))("a member's: %s by %s is the placer's own write, and fires nothing", async (event, name) => {
+    listen();
+    bringAbout(event, "user:ada", CAUSES[name]!("user:ada"), todo("walrus work").id);
+    await flush();
+    expect([rows(), sent]).toEqual([[], []]);
+  });
+
+  it.each([...byAgents, ...passing, ...cases(["their Google"], ALL)])("an instance owner's account: %s by %s is told in full", async (event, name) => {
+    const { id } = todo("walrus work");
+    listen();
+    bringAbout(event, boss, CAUSES[name]!(boss), id);
+    await flush();
+    const payload = payloadOf();
+    expect(payload).toMatchObject({ owner: boss, event, summary: COUNTS[event] });
+    const full: Record<Event, object[]> = {
+      "calendar.time_off_changed": [{ title: "walrus leave", allDay: true }, { date: "2027-01-05", kind: "off" }],
+      "calendar.busy_changed": [{ title: "walrus surgery", ...WHEN }], "calendar.block_changed": [{ todoId: id, title: "walrus work", ops: ["pinned"], ...WHEN }],
+      "calendar.synced": [], "calendar.at_risk_changed": [{ todoId: id, title: "walrus work", to: "at_risk" }],
+    };
+    expect(payload.changes).toMatchObject(full[event]);
+    expect(payload.changes).toHaveLength(full[event].length);
   });
 });
 

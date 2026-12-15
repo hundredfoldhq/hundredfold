@@ -3,11 +3,10 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { actorOfChange } from "./actor.js";
 import type { HookActor } from "../../board-hooks/types.js";
 import type { BoardHookConfig, CalendarHookEvent } from "../../shared/board-hooks-config.js";
-import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem } from "../../work-items/store.js";
 import { hearRunSession } from "../privacy/calendar-replies.js";
 import { dispatchRefusal } from "../privacy/dispatch-refusal.js";
-import { privateBoardOfTodo, Visibility } from "../privacy/readable.js";
+import { boardMemberIdOf, privateBoardOfTodo, Visibility } from "../privacy/readable.js";
 import { readRun } from "../runs/store.js";
 import type { RawEntry, RawEvent } from "./events.js";
 
@@ -18,8 +17,9 @@ import type { RawEntry, RawEvent } from "./events.js";
  * and a run's own words only when it ran on the operator's calendar and its session carried nothing private. To every
  * other hook that time is busy time, with no Todo, title or reason, as it is to a reader who is not on the board.
  *
- * Of a calendar that is not the operator's it is told whose it is, what happened and how many changes there were, and
- * nothing of them: only its owner may open it (`caller.ts`), and a hook is the operator's.
+ * Of a member's calendar it is told whose it is, what happened and how many changes there were, and nothing of them,
+ * whatever board a Todo is on: only its owner may open it (`caller.ts`), and a hook is the operator's. An instance
+ * owner is the operator, so a calendar of their account is told as the operator's own.
  */
 
 export interface CalendarHookBase {
@@ -102,7 +102,7 @@ export function tellHook(db: DatabaseType, hook: Pick<BoardHookConfig, "action">
     return one ? [one] : [];
   });
   if (changes.length === 0 && raw.entries.length > 0) return undefined;
-  const opens = raw.owner === OPERATOR_ASSIGNEE;
+  const opens = boardMemberIdOf(db, raw.owner) === undefined;
   return {
     base: {
       version: 1, event: raw.event, eventId: raw.eventId, at: raw.at, owner: raw.owner,

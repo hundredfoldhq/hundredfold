@@ -279,9 +279,11 @@ nothing. A scheduler run's own words (a block's `reason`) go through the same ch
 left out when the run's session was shown anything private. On a personal board nothing is ever named. A session that is
 given a private Todo is marked with its board from the start, as one that reads it is ([private boards](private-boards.md)).
 
-**Other people's calendars.** Only its owner may open a calendar, and a hook is the operator's. So of any calendar but
-`@operator`'s a hook is told whose it is, which event it was and how many changes there were (`summary`), and `changes`
-is empty: no times, no Todos, no titles.
+**Members' calendars.** Only its owner may open a calendar, and a hook is the operator's. So of a calendar that belongs
+to a member a hook is told whose it is, which event it was and how many changes there were (`summary`), whoever or
+whatever made them, and `changes` is always empty: no block times, Todo titles, busy times, days off or reasons,
+whatever board the Todo is on. The operator's own calendar is told in full, as above, and so is the calendar of an
+instance owner's account, who is the operator.
 
 **Loop guard.** The same chain as for a Todo's events. The payload's `actor` names the session that made the write, so
 the hook that started it, and every hook upstream of it, is `suppressed` for that event, and a loop of several hooks
