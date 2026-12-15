@@ -213,10 +213,11 @@ function DispatchItem({ item, dispatch, keyboard, scope }: { scope?: () => Paren
       className={`${MENU_ITEM_CLASS} ${row.reason ? "items-start py-2" : ""}`}
       disabled={row.disabled}
       data-testid="board-card-dispatch"
+      title={row.reason}
       onSelect={() => dispatch.run(item.id, { refocus: keyboard, scope })}
     >
       <span className="flex flex-col items-start">
-        Dispatch
+        {row.label ?? "Dispatch"}
         {row.reason && <span className="text-[11px] font-normal text-[var(--text-tertiary)]">{row.reason}</span>}
       </span>
     </ContextMenuItem>

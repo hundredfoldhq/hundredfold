@@ -861,7 +861,7 @@ export function updateWorkItemConditional(
         .filter((key) => owned[key] !== undefined)
         .map((key) => ({ column: UPDATE_FIELD_COLUMNS[key], name: key, value: owned[key] }));
       guardWorkItemUpdate(db, current, owned, opts.actor, appendWorkItemEvent);
-      const startDateEdited = applyStartAtEdit(db, current, input);
+      const startDateEdit = applyStartAtEdit(db, current, input);
       if (typeof input.department === 'string') ensureDepartmentRegistered(input.department);
       const now = new Date().toISOString();
       const result = db
@@ -876,8 +876,18 @@ export function updateWorkItemConditional(
       // The person is a label beside the agent: its own `person_changed` event, never `metadata_edited`, which a board hook reads.
       // An assignee the person slot cleared is not an assignment either; one it set (the operator chosen with no agent) is.
       const clearedByPerson = input.assignee === undefined && owned.assignee !== undefined && owned.assignee !== OPERATOR_ASSIGNEE;
-      const updatedFields = [...fields.map((field) => field.name).filter((name) => !(name === 'assignee' && clearedByPerson)), ...(startDateEdited ? ['startAt'] : [])];
+      const updatedFields = [...fields.map((field) => field.name).filter((name) => !(name === 'assignee' && clearedByPerson)), ...(startDateEdit.edited ? ['startAt'] : [])];
       writeOwnership(db, current, plan, { actor: opts.actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+      // Clearing the start date took a scheduled dispatch with it: say so, since nothing will start the Todo now.
+      if (startDateEdit.disarmed) {
+        appendWorkItemEvent({
+          workItemId: id,
+          kind: 'dispatch_schedule_cancelled',
+          actor: opts.actor ?? null,
+          detail: { at: current.startAt, reason: 'start date cleared' },
+          versionEffect: 'companion',
+        });
+      }
       if (updatedFields.length > 0 || input.humanAssignee === undefined) {
         appendWorkItemEvent({
           workItemId: id,

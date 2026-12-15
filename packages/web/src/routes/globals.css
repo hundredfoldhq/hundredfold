@@ -469,6 +469,12 @@ h1, h2, h3, h4, h5, h6 {
 }
 .scroll-area:is(:hover, :focus-within)::-webkit-scrollbar-thumb { background-color: var(--fill-primary); }
 
+/* The transcript's bar lies over the message rows' side inset (CHAT_THREAD_COLUMN), so it must stay narrower than that
+   inset. Firefox does not read the pseudo-elements above, and its default bar can be wider. */
+@supports not selector(::-webkit-scrollbar) {
+  .chat-messages-scroll { scrollbar-width: thin; }
+}
+
 /* Selection */
 ::selection { background: var(--accent-fill); color: var(--text-primary); }
 

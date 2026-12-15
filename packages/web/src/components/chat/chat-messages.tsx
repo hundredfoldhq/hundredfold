@@ -24,6 +24,7 @@ import { SpokenReplyContent, TtfaReadout, useVoiceFacts } from './spoken-reply'
 import { useStreamingFormat } from './streaming-format'
 import { UserMessageSlot } from './user-message-slot'
 import { commsArrivalDelayMs, useMessageArrivals } from './message-arrival'
+import { CHAT_THREAD_COLUMN, CHAT_THREAD_CONTAINER } from './chat-composer-presentation'
 import { JumpToLatestButton } from './jump-to-latest'
 import { TranscriptEmptyState } from './chat-transcript-empty'
 import { TranscriptExpansionProvider, useTranscriptExpansionStore } from './transcript-expansion'
@@ -1247,14 +1248,14 @@ export function ChatMessages({
 
   return (
     <TranscriptExpansionProvider value={expansionStore}>
-    <div className="relative flex-1 min-h-0 bg-[var(--bg)]">
+    <div className={`${CHAT_THREAD_CONTAINER} relative flex-1 min-h-0 bg-[var(--bg)]`}>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {blockAnnouncement}
       </span>
       {/* Not while hydrating: a transcript still on its way is not an empty one. */}
       {messages.length === 0 && !loading && !hydrating && <TranscriptEmptyState>{emptyState}</TranscriptEmptyState>}
       <div ref={setScrollContainerRef} style={{ overflowAnchor: 'auto' }} className="chat-messages-scroll h-full overflow-y-auto overflow-x-hidden bg-[var(--bg)] min-h-0">
-        <div className={`mx-auto w-full max-w-[var(--chat-measure)] pt-[var(--chat-header-band)] ${footer ? 'flex min-h-full flex-col justify-end pb-[var(--composer-overlap,0px)]' : 'pb-[calc(var(--space-6)_+_var(--composer-overlap,0px))]'}`}>
+        <div className={`${CHAT_THREAD_COLUMN} pt-[var(--chat-header-band)] ${footer ? 'flex min-h-full flex-col justify-end pb-[var(--composer-overlap,0px)]' : 'pb-[calc(var(--space-6)_+_var(--composer-overlap,0px))]'}`}>
           {hasOlderMessages && <OlderPageRow loading={loadingOlderMessages} error={olderMessagesError} />}
           {virtualized ? (
             <div ref={virtualBlockRef} style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>

@@ -1,6 +1,5 @@
 import { createContext, useContext, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
 import {
   api,
   type Employee,
@@ -16,6 +15,7 @@ import type { DepartmentRowWire } from "@/lib/department-api"
 import { MemberName } from "../attribution"
 import type { CreatorKeeps, MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerNote, PickerRow } from "./picker-shell"
+import { DateTimePicker } from "./date-time-picker"
 import { heldInPicker, OperatorAssignRow } from "./operator-assign-row"
 import { OPERATOR_ASSIGNEE } from "../util"
 
@@ -197,15 +197,9 @@ export function LabelsPickerContent({
   )
 }
 
-function monthDays(year: number, month: number): Array<number | null> {
-  const first = new Date(Date.UTC(year, month, 1))
-  const lead = (first.getUTCDay() + 6) % 7 // Monday-first grid
-  const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  return [...Array.from({ length: lead }, () => null), ...Array.from({ length: count }, (_, i) => i + 1)]
-}
-
 /** The calendar for either of a Todo's dates: the due date (the default) or
- *  the start date, which the Dispatcher holds the Todo to. */
+ *  the start date, which the Dispatcher holds the Todo to. Date-only; the
+ *  shared `DateTimePicker` adds a time of day where a surface asks for one. */
 export function DuePickerContent({
   detail,
   commit,
@@ -213,93 +207,16 @@ export function DuePickerContent({
   onDone,
   field = "dueAt",
 }: PickerContentProps & { commit: (date: string | null) => void; field?: "dueAt" | "startAt" }) {
-  const value = detail.workItem[field]
-  const testPrefix = field === "dueAt" ? "due" : "start"
-  const current = value ? new Date(value) : null
-  const [view, setView] = useState(() => {
-    const base = current ?? new Date()
-    return { year: base.getUTCFullYear(), month: base.getUTCMonth() }
-  })
-  const days = monthDays(view.year, view.month)
-  const monthLabel = new Date(Date.UTC(view.year, view.month, 1)).toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  })
-  const isCurrent = (day: number) =>
-    !!current &&
-    current.getUTCFullYear() === view.year &&
-    current.getUTCMonth() === view.month &&
-    current.getUTCDate() === day
-  const move = (delta: number) =>
-    setView(({ year, month }) => {
-      const next = new Date(Date.UTC(year, month + delta, 1))
-      return { year: next.getUTCFullYear(), month: next.getUTCMonth() }
-    })
   return (
-    <div className="px-1" data-testid={`${testPrefix}-picker`}>
-      <div className="flex items-center justify-between px-1.5 py-1">
-        <button
-          type="button"
-          aria-label="Previous month"
-          onClick={() => move(-1)}
-          className="focus-outline grid size-7 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
-        >
-          <ChevronLeft size={13} aria-hidden />
-        </button>
-        <span className="text-[12.5px] font-semibold text-[var(--text-secondary)]">{monthLabel}</span>
-        <button
-          type="button"
-          aria-label="Next month"
-          onClick={() => move(1)}
-          className="focus-outline grid size-7 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
-        >
-          <ChevronRight size={13} aria-hidden />
-        </button>
-      </div>
-      <div className="grid grid-cols-7 gap-px px-0.5 pb-1 text-center text-[10px] text-[var(--text-quaternary)]">
-        {["M", "T", "W", "T2", "F", "S", "S2"].map((d) => (
-          <span key={d}>{d.charAt(0)}</span>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-px px-0.5 pb-1">
-        {days.map((day, i) =>
-          day === null ? (
-            <span key={`pad-${i}`} />
-          ) : (
-            <button
-              key={day}
-              type="button"
-              data-testid={`${testPrefix}-day-${day}`}
-              onClick={() => {
-                // A due date lands at midday; a start date at the start of the day, the
-                // same instant a date-only `startAt` means, so "Starts <today>" holds nothing.
-                commit(new Date(Date.UTC(view.year, view.month, day, field === "startAt" ? 0 : 12)).toISOString())
-                onDone()
-              }}
-              className={`grid ${sheet ? "h-10" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${
-                isCurrent(day)
-                  ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent-soft-foreground)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
-              }`}
-            >
-              {day}
-            </button>
-          ),
-        )}
-      </div>
-      {value && (
-        <PickerRow
-          sheet={sheet}
-          label={<span className="text-[var(--text-tertiary)]">Clear {field === "dueAt" ? "due" : "start"} date</span>}
-          onSelect={() => {
-            commit(null)
-            onDone()
-          }}
-          testId={`${testPrefix}-clear`}
-        />
-      )}
-    </div>
+    <DateTimePicker
+      value={detail.workItem[field] ?? null}
+      onCommit={commit}
+      onDone={onDone}
+      sheet={sheet}
+      testPrefix={field === "dueAt" ? "due" : "start"}
+      dayHour={field === "startAt" ? 0 : 12}
+      clearLabel={`Clear ${field === "dueAt" ? "due" : "start"} date`}
+    />
   )
 }
 

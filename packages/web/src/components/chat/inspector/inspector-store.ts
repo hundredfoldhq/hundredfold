@@ -14,7 +14,7 @@ import { onGatewayLayoutSwitch } from '@/lib/native-gateway-layout'
 export const INSPECTOR_STORAGE_KEY = 'hundredfold-chat-inspector'
 export const INSPECTOR_STORE_MAX = 200
 
-export type InspectorSection = 'console' | 'todos' | 'model' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend'
+export type InspectorSection = 'console' | 'todos' | 'model' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend' | 'scheduled'
 
 type OpenMap = Record<string, boolean>
 
