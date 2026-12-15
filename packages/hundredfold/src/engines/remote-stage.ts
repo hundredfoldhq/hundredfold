@@ -145,6 +145,9 @@ export async function sshRun(destination: string, args: string[], opts: SshRunOp
       finish(null);
     }, opts.timeoutMs ?? CONTROL_TIMEOUT_MS);
     timer.unref?.();
+    // Decoded as a stream: a character split between two chunks would otherwise come out as two broken ones.
+    child.stdout.setEncoding("utf-8");
+    child.stderr.setEncoding("utf-8");
     child.stdout.on("data", (d) => { stdout += String(d); });
     child.stderr.on("data", (d) => { stderr += String(d); });
     child.on("error", (err) => {
@@ -437,11 +440,11 @@ function engineFacts(kv: Record<string, string>): Pick<RemoteFacts, "claudeBin" 
   };
 }
 
-export async function gatherFacts(destination: string): Promise<RemoteFacts> {
+export async function gatherFacts(destination: string, timeoutMs?: number): Promise<RemoteFacts> {
   const cached = factsCache.get(destination);
   if (cached) return cached;
 
-  const res = await sshScript(destination, FACTS_SCRIPT);
+  const res = await sshScript(destination, FACTS_SCRIPT, [], { timeoutMs });
   if (res.code !== 0) {
     throw new Error(`could not read host facts from ${destination}: ${res.stderr.trim() || `exit ${res.code}`}`);
   }
@@ -853,7 +856,7 @@ function serializePerHost<T>(destination: string, work: () => Promise<T>): Promi
  *  hook-relay.mjs: `assets/` sits at a different depth relative to this module
  *  depending on whether it is running from `dist/` or a worktree, and guessing
  *  one depth is how the relay went missing before. */
-function assetPath(name: string): string {
+export function assetPath(name: string): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.join(here, "..", "..", "..", "assets", name),

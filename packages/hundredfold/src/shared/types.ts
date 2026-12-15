@@ -364,7 +364,8 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   source?: string;
   /** Interactive engines only: called when a turn that already settled as
    *  failed (API-error StopFailure) later produces a real Stop — the CLI
-   *  retried past the grace window and finished. The gateway should persist
+   *  retried past the grace window and finished. The Stop can land before
+   *  run() has returned the failure. The gateway should persist
    *  `result` as a follow-up assistant message and restore idle status.
    *  `sessionId` is the engine-native session id ("" if unknown). */
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
