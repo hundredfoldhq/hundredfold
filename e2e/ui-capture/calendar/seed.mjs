@@ -36,6 +36,11 @@ function writeConfig() {
     google: { clientId: 'sandbox-client', clientSecret: 'sandbox-secret' },
     runs: { concurrency: 10, deadlineMin: 600, allowed: { engines: ['claude'], models: ['opus', UNPRICED], employees: [] } },
   }
+  // What an employee does to a Todo's scheduling starts a session, whose own edit may not start another.
+  config.hooks = [
+    { name: 'check-the-estimate', event: 'todo.scheduling_changed', match: { actor: 'assistant' }, action: { spawn: { employee: 'assistant', prompt: 'Check the new estimate.' } } },
+    { name: 'note-the-change', event: 'todo.scheduling_changed', match: { actor: 'assistant' }, action: { command: { run: 'true' } } },
+  ]
   fs.writeFileSync(file, yaml.dump(config))
   fs.writeFileSync(path.join(home, '.claude-sandbox', '.credentials.json'), '{"fake":true}')
   const studio = path.join(home, 'org', 'studio')
@@ -226,14 +231,31 @@ const inSandboxDb = (write) => {
   try { return write(db) } finally { db.close() }
 }
 
+/** A session to act as the sandbox's employee with. */
+const employeeSession = () => inSandboxDb((db) => {
+  const { id } = db.prepare("SELECT id FROM sessions WHERE title LIKE '%Design pass'").get()
+  db.prepare("UPDATE sessions SET employee = 'assistant' WHERE id = ?").run(id)
+  return id
+})
+
+/** An employee edits a Todo's estimate, which runs a hook; the session that hook starts edits it too, which is suppressed. */
+async function hookRuns(call) {
+  const id = await todo(call, 'Print the flyers', { department: 'studio', schedule: planned(30) })
+  const edit = async (sessionId, estimateMin) => {
+    const { version } = await call('GET', `/api/work-items/${id}/schedule`)
+    await call('PATCH', `/api/work-items/${id}/schedule`, { expectedVersion: version, estimateMin, estimateKind: 'suggested' }, await sessionHeaders(sessionId))
+  }
+  const runOf = (status) => async () => (await call('GET', '/api/hooks/runs')).runs.find((run) => run.hook === 'check-the-estimate' && (status ? run.status === status : run.sessionId))
+  await edit(employeeSession(), 45)
+  const { sessionId } = await until('the hook to start a session', runOf())
+  await edit(sessionId, 60)
+  await until('the hook to be suppressed', runOf('suppressed'))
+  await call('POST', `/api/sessions/${sessionId}/stop`, {}).catch(() => {})
+}
+
 /** An employee's hand on the calendar, and the calendar's own: series edited, skipped and deleted, and a busy block that can be undone. */
 async function changesByOthers(call) {
-  const sessionId = inSandboxDb((db) => {
-    const { id } = db.prepare("SELECT id FROM sessions WHERE title LIKE '%Design pass'").get()
-    db.prepare("UPDATE sessions SET employee = 'assistant' WHERE id = ?").run(id)
-    return id
-  })
-  const headers = await sessionHeaders(sessionId)
+  const headers = await sessionHeaders(employeeSession())
   const employee = (method, url, body) => call(method, url, body, headers)
   const daily = async (title, kind) => {
     // On the shared board: the operator's own is private, and closed to an employee.
@@ -346,6 +368,7 @@ async function seedWorld() {
   const people = await members(call, baseUrl)
   const shared = await memberStates(call, baseUrl, people)
   await changesByOthers(call)
+  await hookRuns(call)
   const cookies = Object.fromEntries(Object.entries(people).map(([key, { cookie, id }]) => [key, { cookie, id }]))
   breakConfig(`user-${people.priya.id}`)
   const world = { ids, boards, series: made, blocks, runs, people: cookies, shared, account }

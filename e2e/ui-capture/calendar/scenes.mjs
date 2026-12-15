@@ -278,7 +278,16 @@ const notice = (kind) => async (page) => {
   await page.locator('[data-notices]').waitFor()
 }
 
+const hooks = (name, title, query, rest) => ({
+  name, title, url: `/hooks${query}`, root: '[data-testid=run-log]', touch: null,
+  open: async (page) => { await page.getByRole('table', { name: 'Hook run log' }).waitFor(); await page.getByTestId('run-log').evaluate((el) => { el.style.scrollMarginTop = '96px'; el.scrollIntoView({ block: 'start' }) }); await settle(page) }, ...rest,
+})
+
 const STATES = [
+  hooks('hooks-runs', 'The hook history', ''),
+  hooks('hooks-suppressed', 'The hook history: a run held back from a loop', '?outcome=suppressed'),
+  scene('notice-block-member', 'The same for a member', { who: 'mia', root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('block_start') }),
+  scene('notice-plan-member', 'The day\'s plan for a member', { who: 'mia', root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('daily_plan') }),
   scene('notice-block', 'A notification that work starts soon', { root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('block_start') }),
   scene('notice-plan', 'A notification of the day\'s plan', { root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('daily_plan') }),
   scene('turn-on', 'A calendar its owner has not turned on', { who: 'ned', open: showing('Your calendar is not turned on') }),
@@ -313,6 +322,8 @@ const connecting = async (page) => {
 }
 const configFile = (page) => page.getByRole('textbox', { name: 'Config file' })
 
+const notified = answering('**/api/calendar/config', (body) => ({ ...body, settings: { ...body.settings, notify: { blockStart: true, leadMin: 10, dailyPlan: true } } }))
+
 const SETTINGS = [
   settings('settings', 'Settings → Calendar', section('Google Calendar')),
   settings('settings-rules', 'Events that become Todos', section('Events that become Todos')),
@@ -320,6 +331,7 @@ const SETTINGS = [
   settings('settings-plan', 'Planning', section('Planning')),
   settings('settings-runs', 'The scheduler', section('Scheduler')),
   settings('settings-file', 'The config file', async (page) => { await configFile(page).waitFor(); await configFile(page).evaluate((el) => el.scrollIntoView({ block: 'center' })); await settle(page) }),
+  settings('settings-notify', 'Notifications, both on', section('Notifications'), { setup: notified }),
   settings('settings-client', 'The OAuth client', section('Google OAuth client')),
   settings('settings-schedule', 'Editing a schedule', async (page) => { await page.getByRole('button', { name: /^Edit / }).first().click(); await inDialog(page).waitFor() }, { root: DIALOG }),
   settings('settings-disconnect', 'Disconnecting Google', async (page) => { await page.getByRole('button', { name: 'Disconnect' }).click(); await inDialog(page).waitFor() }, { root: DIALOG }),
@@ -331,6 +343,7 @@ const SETTINGS = [
   settings('member-sync-failing', 'A member\'s sync failing', section('Google Calendar'), { who: 'priya' }),
   settings('member-reconnect', 'A member\'s access taken back', section('Google Calendar'), { who: 'ravi' }),
   settings('member-file-problems', 'A config file with problems', async (page) => { await configFile(page).waitFor(); await configFile(page).evaluate((el) => el.scrollIntoView({ block: 'center' })); await settle(page) }, { who: 'priya' }),
+  settings('member-notify', 'A member\'s notifications, both on', section('Notifications'), { who: 'mia', setup: notified }),
   settings('member-held', 'Runs held by a model with no price', section('Scheduler'), { who: 'hana' }),
   settings('member-off', 'A member\'s settings, calendar off', showing('Turn calendar on'), { who: 'ned' }),
 ]
