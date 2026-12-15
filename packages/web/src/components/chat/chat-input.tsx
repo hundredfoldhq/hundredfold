@@ -13,6 +13,7 @@ import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
+import { DeliverySelect } from './delivery-select'
 import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
 // The calendar and the picker load when the first one is opened, not with every chat.
@@ -718,27 +719,6 @@ export function ChatInput({
           textareaRef.current?.focus()
         }}
       >
-        {/* Delivery choice — only meaningful while a turn is running: queue
-            waits for it, send-now cuts it off. Remembered across sessions. */}
-        {loading && (
-          <div className="flex items-center gap-[var(--space-2)] px-1 pb-[var(--space-2)]" role="group" aria-label="Delivery for the next message">
-            <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Next message:</span>
-            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--surface)] p-0.5">
-            {(['queue', 'now'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={sendDelivery === mode}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => setSendDelivery(mode)}
-                className={`h-11 md:h-7 shrink-0 cursor-pointer rounded-full border-none px-[var(--space-3)] text-[length:var(--text-caption1)] transition-colors ${sendDelivery === mode ? 'bg-[var(--fill-primary)] font-[var(--weight-medium)] text-[var(--text-primary)]' : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'}`}
-              >
-                {mode === 'queue' ? 'Queue' : 'Send now'}
-              </button>
-            ))}
-            </span>
-          </div>
-        )}
         {restored && (
           <p role="status" data-testid="draft-restored-notice" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             That scheduled message is no longer scheduled. Your edit is back here as a draft.
@@ -869,6 +849,9 @@ export function ChatInput({
                 • stop      — no draft, a turn running (solid red square)
               The mode comes from sendButtonMode(), fed by the same sendDelivery
               sendText() reads. Glyphs crossfade keyed on the mode. */}
+          {/* Delivery for the next message: only meaningful while a turn runs (queue waits for it, send-now cuts it off).
+              Remembered across sessions. Sits just left of Send. */}
+          {loading && <DeliverySelect value={sendDelivery} onChange={setSendDelivery} />}
           {(() => {
             const mode = sendButtonMode({ running: loading, canInterrupt: !!onInterrupt, hasContent, delivery: sendDelivery })
             // Disabled only when there's genuinely nothing to do: an empty idle

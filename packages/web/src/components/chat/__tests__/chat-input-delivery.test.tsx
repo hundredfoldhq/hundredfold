@@ -1,5 +1,7 @@
+import '@/test/preload-dialogs'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatInput } from '../chat-input'
 import { SEND_DELIVERY_STORAGE_KEY } from '../send-delivery'
 
@@ -8,7 +10,15 @@ vi.mock('@/hooks/use-skills', () => { const data: never[] = []; const refetch = 
 
 const props = { disabled: false, loading: true, onNewSession: vi.fn(), onStatusRequest: vi.fn() }
 
+beforeAll(() => { Element.prototype.scrollIntoView ??= () => {} })
 beforeEach(() => { sessionStorage.clear(); localStorage.clear() })
+
+const select = () => screen.getByRole('combobox', { name: 'Delivery for the next message' })
+
+async function choose(label: 'Queue' | 'Send now') {
+  await userEvent.click(select())
+  await userEvent.click(await screen.findByRole('option', { name: label }))
+}
 
 function typeAndEnter(text: string, init: KeyboardEventInit = {}) {
   fireEvent.change(screen.getByRole('textbox'), { target: { value: text } })
@@ -19,7 +29,7 @@ describe('composer delivery choice while a turn runs', () => {
   it('queues by default: Enter sends with interrupt off', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
     render(<ChatInput {...props} sessionId="s1" onSend={onSend} />)
-    expect(screen.getByRole('button', { name: 'Queue' }).getAttribute('aria-pressed')).toBe('true')
+    expect(select().textContent).toBe('Queue')
 
     typeAndEnter('wait for it')
 
@@ -29,7 +39,7 @@ describe('composer delivery choice while a turn runs', () => {
   it('send-now interrupts, and the choice is remembered', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
     const first = render(<ChatInput {...props} sessionId="s1" onSend={onSend} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+    await choose('Send now')
     expect(localStorage.getItem(SEND_DELIVERY_STORAGE_KEY)).toBe('now')
 
     typeAndEnter('do this instead')
@@ -37,7 +47,7 @@ describe('composer delivery choice while a turn runs', () => {
     first.unmount()
 
     render(<ChatInput {...props} sessionId="s2" onSend={onSend} />)
-    expect(screen.getByRole('button', { name: 'Send now' }).getAttribute('aria-pressed')).toBe('true')
+    expect(select().textContent).toBe('Send now')
   })
 
   it('Alt+Enter sends with the selected delivery, the same as Enter', async () => {
@@ -46,13 +56,13 @@ describe('composer delivery choice while a turn runs', () => {
 
     typeAndEnter('just this once', { altKey: true })
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('just this once', undefined, false))
-    expect(screen.getByRole('button', { name: 'Queue' }).getAttribute('aria-pressed')).toBe('true')
+    expect(select().textContent).toBe('Queue')
 
     onSend.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+    await choose('Send now')
     typeAndEnter('and this', { altKey: true })
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('and this', undefined, true))
-    expect(screen.getByRole('button', { name: 'Send now' }).getAttribute('aria-pressed')).toBe('true')
+    expect(select().textContent).toBe('Send now')
   })
 
   it('does not show an Alt+Enter hint', () => {
@@ -60,11 +70,11 @@ describe('composer delivery choice while a turn runs', () => {
     expect(screen.queryByText(/Alt\+Enter/i)).toBeNull()
   })
 
-  it('the placeholder says what Enter will do', () => {
+  it('the placeholder says what Enter will do', async () => {
     render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} />)
     expect(screen.getByRole('textbox').getAttribute('placeholder')).toMatch(/queue/i)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+    await choose('Send now')
 
     expect(screen.getByRole('textbox').getAttribute('placeholder')).toMatch(/interrupt/i)
     expect(screen.getByRole('textbox').getAttribute('placeholder')).not.toMatch(/queue/i)
@@ -72,7 +82,44 @@ describe('composer delivery choice while a turn runs', () => {
 
   it('shows no delivery choice when no turn is running', () => {
     render(<ChatInput {...props} loading={false} sessionId="s1" onSend={vi.fn()} />)
+    expect(screen.queryByRole('combobox', { name: 'Delivery for the next message' })).toBeNull()
+  })
+})
+
+describe('the delivery select', () => {
+  it('sits immediately left of the send button, and the old Next message toggle is gone', () => {
+    render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} onInterrupt={vi.fn()} />)
+
+    const wrapper = screen.getByTestId('delivery-select')
+    const sendGroup = document.querySelector('[data-send-mode]')!.parentElement!
+    expect(wrapper.nextElementSibling).toBe(sendGroup)
+    expect(screen.queryByText('Next message:')).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Delivery for the next message' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Queue' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Send now' })).toBeNull()
+    expect(document.querySelectorAll('[aria-label="Delivery for the next message"]')).toHaveLength(1)
+  })
+
+  it('opens a list of the two modes, marks the current one, and is operable by keyboard', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    render(<ChatInput {...props} sessionId="s1" onSend={onSend} />)
+
+    select().focus()
+    await userEvent.keyboard('{ArrowDown}')
+    const options = await screen.findAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual(['Queue', 'Send now'])
+    expect(screen.getByRole('option', { name: 'Queue' }).getAttribute('aria-selected')).toBe('true')
+
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+    expect(select().textContent).toBe('Send now')
+    expect(localStorage.getItem(SEND_DELIVERY_STORAGE_KEY)).toBe('now')
+
+    // Escape closes without choosing.
+    await userEvent.click(select())
+    await screen.findAllByRole('option')
+    await userEvent.keyboard('{ArrowUp}{Escape}')
+    await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+    expect(select().textContent).toBe('Send now')
   })
 })

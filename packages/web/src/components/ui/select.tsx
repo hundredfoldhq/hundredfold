@@ -10,6 +10,7 @@ import { Separator } from "react-aria-components/Separator"
 import { cn } from "@/lib/utils"
 import { MENU_SURFACE_ATTR, textOf } from "./menu-parts"
 import { returnFocusTo } from "./menu-focus"
+import { placementOf, type Align, type Side } from "./overlay-placement"
 
 /**
  * A select over React Aria's Select, ListBox and Popover in HeroUI's `select`,
@@ -114,10 +115,12 @@ function SelectTrigger({
   )
 }
 
-function SelectContent({ className, children }: { className?: string; children?: React.ReactNode }) {
+function SelectContent({ className, children, side, align = "start" }: { className?: string; children?: React.ReactNode; side?: Side; align?: Align }) {
   return (
     <Popover
       data-slot="select-content"
+      // Unset, the list opens below the trigger and flips above it when there is no room.
+      placement={side ? placementOf(side, align) : undefined}
       // Marks the list as a surface that is leaving, so focus is returned once it has gone (see `returnFocusTo`).
       {...{ [MENU_SURFACE_ATTR]: "" }}
       offset={4}
