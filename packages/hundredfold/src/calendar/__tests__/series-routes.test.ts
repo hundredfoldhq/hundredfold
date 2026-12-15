@@ -58,6 +58,49 @@ const body = (extra: Record<string, unknown> = {}) =>
 
 const secret = (extra: Record<string, unknown> = {}) => body({ board: "home", template: { title: "zebrafish ledger" }, ...extra });
 
+describe("the boards a person is offered for one", () => {
+  const offered = async (headers?: Record<string, string>) => (await expectStatus(call("GET", "/api/calendar/series?owner=@operator", undefined, headers), 200)).boards;
+  const slugs = async () => ((await offered()) as Array<{ slug: string }>).map((board) => board.slug);
+
+  it("include a department that has never held a Todo, which then takes the series", async () => {
+    fs.mkdirSync(path.join(home, "org", "garden"), { recursive: true });
+    expect(db.prepare("SELECT 1 FROM departments WHERE slug = 'garden'").get()).toBeUndefined();
+    expect(await offered()).toContainEqual({ slug: "garden", displayName: null });
+    const { series } = await expectStatus(call("POST", "/api/calendar/series", body({ board: "garden", rule: { freq: "daily", interval: 1 } })), 201);
+    expect(series).toMatchObject({ board: "garden", problem: null });
+    expect(store.getWorkItem(series.occurrences[0].todoId)?.department).toBe("garden");
+  });
+
+  it("are refused when there is no such department, and never made by asking", async () => {
+    expect(await slugs()).not.toContain("nowhere");
+    expect((await call("POST", "/api/calendar/series", body({ board: "nowhere" }))).status).toBe(404);
+    expect(db.prepare("SELECT 1 FROM departments WHERE slug = 'nowhere'").get()).toBeUndefined();
+  });
+
+  it("leave out an archived one, the gateway's own department and a private one the operator is not on", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const { id } = createUser(db, { email: "offered@example.test", displayName: "Offered", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    expect(await slugs()).toEqual(expect.arrayContaining(["home", "platform"]));
+    expect(await slugs()).not.toContain("system");
+    makePrivate(db, "home", { changedBy: `user:${id}` });
+    upsertGrant(db, { userId: id, department: "home", role: "owner", grantedBy: `user:${id}` });
+    expect(await slugs()).not.toContain("home");
+    db.prepare("INSERT INTO department_archives (slug, archived_at) VALUES ('platform', '2027-01-04T08:00:00.000Z')").run();
+    try {
+      expect(await slugs()).not.toContain("platform");
+    } finally {
+      db.prepare("DELETE FROM department_archives WHERE slug = 'platform'").run();
+    }
+  });
+
+  it("name the owner's personal board as that, and go to no session", async () => {
+    makePrivate(db, "home", { personalOwner: "@operator" });
+    expect(await offered()).toContainEqual({ slug: "home", displayName: null, personal: true });
+    expect(await offered(callerOf("insider").headers)).toBeUndefined();
+  });
+});
+
 describe("making a series", () => {
   it("answers what was made, with its defaults and the stack limit from the owner's config", async () => {
     const reply = await expectStatus(call("POST", "/api/calendar/series", body()), 201);
