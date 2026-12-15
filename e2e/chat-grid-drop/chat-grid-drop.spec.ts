@@ -240,7 +240,8 @@ test('Open beside follows the view toggle and opens the picker in both themes', 
     const { context, page } = await openGridPage(browser, { theme })
     const [sessionId] = await seededSessionIds(page)
     await page.locator(`[data-chat-session-row="${sessionId}"]`).first().click()
-    await page.locator('[data-more-menu]:visible').first().click()
+    // A lone chat draws the same pane bar as a split one, so its menu is the pane's.
+    await page.locator('[data-chat-pane-menu-trigger]').first().click({ force: true })
     const menu = page.getByRole('menu')
     await expect(menu).toBeVisible()
     const labels = await menu.evaluate((element) => (
@@ -250,12 +251,10 @@ test('Open beside follows the view toggle and opens the picker in both themes', 
     const cliIndex = labels.findIndex((label) => label.trim() === 'CLI')
     const openIndex = labels.findIndex((label) => label.trim() === 'Open beside')
     const newTabIndex = labels.findIndex((label) => label.trim() === 'Open in new tab')
-    const pinIndex = labels.findIndex((label) => label.trim() === 'Pin')
-    // CLI, Open beside, Open in new tab, Pin: each directly after the one before.
+    // CLI, Open beside, Open in new tab: each directly after the one before.
     expect(cliIndex).toBeGreaterThanOrEqual(0)
     expect(openIndex).toBe(cliIndex + 1)
     expect(newTabIndex).toBe(openIndex + 1)
-    expect(pinIndex).toBe(newTabIndex + 1)
     await page.screenshot({ path: artifactPath(`chat-grid-drop-${theme}-menu-1440.png`) })
     await menu.getByRole('menuitem', { name: 'Open beside' }).click()
     await expect(page.getByTestId('session-picker-scroll')).toBeVisible()
@@ -263,10 +262,9 @@ test('Open beside follows the view toggle and opens the picker in both themes', 
   }
 })
 
-test('the pane title-bar menu reads the same as the header in both themes', async ({ browser }) => {
-  // The header menu above is the single-pane home of this action; the pane title bar is the
-  // multi-pane one. Checking only the header is how the two came to disagree: an earlier change gave the
-  // pane its own copy under a different name, in a different slot, and nothing compared them.
+test('the pane title-bar menu of a split chat reads the same as a lone one in both themes', async ({ browser }) => {
+  // A lone chat's pane menu is checked above. The two once disagreed, with the action under another name in
+  // another slot, and nothing compared them.
   for (const theme of ['light', 'dark'] as const) {
     const { context, page } = await openGridPage(browser, { theme })
     const ids = await seededSessionIds(page)

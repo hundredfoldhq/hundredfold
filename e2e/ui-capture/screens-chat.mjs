@@ -2,11 +2,12 @@
 // the code block's hover, two panes side by side, the phone's chat list and its session tabs, and the
 // header's menu. They sit in their own file so screens.mjs stays small; it spreads
 // them into SCREENS.
+import { openChatMenu } from './chat-menu.mjs'
 const PLAN_READY = 'Add a step for the changelog'
 const CARDS_READY = 'Review the release checklist for gaps'
 
 async function openBeside(page) {
-  await page.getByRole('button', { name: 'More options' }).first().click()
+  await openChatMenu(page)
   await page.getByText('Open beside').first().click()
   await page.locator('[data-testid="session-picker-row"]').filter({ hasText: 'Delegation flow' }).first().click()
   await page.getByText(CARDS_READY).first().waitFor({ timeout: 10_000 })
@@ -222,7 +223,7 @@ export const CHAT_SCREENS = [
       })
     },
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'More options' }).first().click()
+      await openChatMenu(page)
       await page.getByText('Open beside').first().click()
       await page.getByTestId('session-picker-search').waitFor({ timeout: 10_000 })
       await page.getByText('Padded chat 1', { exact: true }).first().waitFor({ timeout: 10_000 })
@@ -234,13 +235,13 @@ export const CHAT_SCREENS = [
     },
   },
   {
-    // The header's More options menu.
+    // The open chat's menu: the pane's on a wide window, the header's on a phone.
     name: 'chat-header-menu',
-    title: 'Chat header menu',
+    title: 'Chat menu',
     url: (f) => `/?session=${f.chatSession}`,
     ready: PLAN_READY,
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'More options' }).locator('visible=true').first().click()
+      await openChatMenu(page)
       await page.getByText('Open beside').locator('visible=true').first().waitFor({ timeout: 5_000 })
       await page.waitForTimeout(500)
     },
