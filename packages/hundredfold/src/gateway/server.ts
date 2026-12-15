@@ -1051,7 +1051,7 @@ export async function startGateway(
       // its first await, so the reload window fails closed, never stale-open.
       // Employees threaded so a hundredfoldMcp pilot arms the gate too (finding 1).
       void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: attachProbeGatewayUrl(), log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {})
-        // The instance's time zone says when a whole day begins. Only now: a dispatch fired while the probe is in flight is refused, and not tried again.
+        // The instance's time zone says when a whole day begins. Only now: a dispatch that comes due while the probe is in flight waits for it.
         .finally(notifyDispatchScheduleChanged);
       // Accepted callback queue intents survive a temporarily unavailable
       // engine. Re-evaluate them whenever configuration/model availability is

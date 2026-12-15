@@ -198,6 +198,24 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     expect(causes()).toEqual(before);
     expect([statuses("calendar_hook_runs"), statuses("board_hook_runs")]).toEqual([[], []]);
   });
+
+  it("and a cost Claude reports between turns reaches the runs page, once it is recorded", async () => {
+    await guessed();
+    const run = await fireRun(h);
+    const { claudeSpendLedger } = await import("../../gateway/claude-spend-ledger.js");
+    (h.runs as unknown as { expire(id: string): void }).expire(run.runId);
+    await settle();
+    const told: string[] = [];
+    const stop = h.runs.onRuns((owner) => void told.push(owner));
+    const ledger = claudeSpendLedger(() => {});
+    const spent = { cost: 0.02, numTurns: 0, costMark: { conversation: "c1", mark: { from: 0, counted: { r1: 10 } }, after: 0 } };
+    expect(ledger.record(run.sessionId, spent)).toBe(true);
+    expect(told).toEqual(["@operator"]);
+    // Counted already, so nothing is recorded and nobody is told.
+    expect(ledger.record(run.sessionId, spent)).toBe(false);
+    expect(told).toEqual(["@operator"]);
+    stop();
+  });
 });
 
 describe("what follows by itself from a hook's session is that session's doing", () => {

@@ -312,4 +312,4 @@ Producer junior, QA junior. Depends on: B3, E, F, G2, H, I. Docs only, from the 
 
 ## Closing
 
-- [ ] T089 End-to-end run of quickstart.md on a sandbox; evidence on the last PR (principal, after wave 4)
+- [x] T089 End-to-end run of quickstart.md on a sandbox; evidence on the last PR (principal, after wave 4)
