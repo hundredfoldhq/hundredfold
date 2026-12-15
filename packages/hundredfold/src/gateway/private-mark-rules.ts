@@ -340,6 +340,7 @@ export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
   "/api/calendar*": calendar,
   "/api/work-items/:id/deadline-fixes": pathTodo,
   "/api/cost/report": refuse("write cost reports"),
+  "/api/usage/analytics": refuse("write usage analytics"),
   "/api/connectors*": refuse("send through a connector"),
   "/api/remote-mcp": refuse("use the remote connector"),
   "/api/files*": refuse("upload shared files"),
