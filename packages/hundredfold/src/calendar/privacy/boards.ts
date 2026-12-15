@@ -8,7 +8,8 @@ import type { PrivateBoard } from "./readable.js";
 /**
  * Making boards and changing who reads them (FR-075, FR-076; plan calls C16, C29, C30). A board is a department slug;
  * what makes it private is its `board_privacy` row. `changed_by` says who made it what it is, which decides whether the
- * operator is a member (C29), so a change that changes nothing never rewrites it.
+ * operator is a member (C29), so a change that changes nothing never rewrites it. `created_by` says who made the board,
+ * which decides whether a user may make it private (C33).
  */
 
 export interface BoardActor {
@@ -31,18 +32,27 @@ interface PrivacyRow {
   private: number;
   personal_owner: string | null;
   changed_by: string;
+  created_by: string | null;
 }
 
 const privacyRow = (db: DatabaseType, department: string): PrivacyRow | undefined =>
-  db.prepare("SELECT private, personal_owner, changed_by FROM board_privacy WHERE department = ?").get(department) as PrivacyRow | undefined;
+  db.prepare("SELECT private, personal_owner, changed_by, created_by FROM board_privacy WHERE department = ?").get(department) as PrivacyRow | undefined;
 
 const boardOf = (department: string, row: PrivacyRow): PrivateBoard => ({ department, personalOwner: row.personal_owner, changedBy: row.changed_by });
 
-function writePrivacy(db: DatabaseType, department: string, isPrivate: boolean, personalOwner: string | null, by: string): void {
+interface PrivacyWrite {
+  private: boolean;
+  personalOwner: string | null;
+  by: string;
+  /** Set only when the board is made; an existing row keeps its own. */
+  createdBy?: string;
+}
+
+function writePrivacy(db: DatabaseType, department: string, write: PrivacyWrite): void {
   db.prepare(
-    `INSERT INTO board_privacy (department, private, personal_owner, changed_by, changed_at) VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO board_privacy (department, private, personal_owner, changed_by, changed_at, created_by) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(department) DO UPDATE SET private = excluded.private, changed_by = excluded.changed_by, changed_at = excluded.changed_at`,
-  ).run(department, isPrivate ? 1 : 0, personalOwner, by, new Date().toISOString());
+  ).run(department, write.private ? 1 : 0, write.personalOwner, write.by, new Date().toISOString(), write.createdBy ?? null);
 }
 
 function grantOwner(db: DatabaseType, actor: BoardActor, department: string): void {
@@ -61,7 +71,7 @@ export function personalBoardFor(db: DatabaseType, person: string): string | und
 
 /** Write a new board's rows: private, and its creator an owner of it. */
 export function writeNewBoard(db: DatabaseType, actor: BoardActor, department: string, personalOwner: string | null): void {
-  writePrivacy(db, department, true, personalOwner, actor.by);
+  writePrivacy(db, department, { private: true, personalOwner, by: actor.by, createdBy: actor.by });
   // A member's personal board is read through their grant too; the operator needs none (C30).
   if (personalOwner !== OPERATOR_ASSIGNEE) grantOwner(db, actor, department);
 }
@@ -70,6 +80,20 @@ export interface PrivacyChange {
   private: boolean;
   confirm: boolean;
 }
+
+/**
+ * Why the request may not make this board private, or undefined. A user makes private only a board they made, whatever
+ * role they hold on it, so nobody takes a shared department from the operator (C33). The operator may make any private.
+ */
+export function makePrivateRefusal(db: DatabaseType, actor: BoardActor, department: string): BoardAnswer | undefined {
+  if (actor.slots.includes(OPERATOR_ASSIGNEE)) return undefined;
+  const row = privacyRow(db, department);
+  if (row?.private === 1 || row?.created_by === actor.by) return undefined;
+  return refused(403, `Only whoever created ${department} can make it private`, "not_board_creator");
+}
+
+const publicRefusal = (department: string, confirmed: boolean): BoardAnswer | undefined => (confirmed ? undefined
+  : refused(409, `Making ${department} not private shows its Todos to everyone who can read boards. Send confirm: true to do it`, "board_public_confirm"));
 
 /**
  * Make a board private or not. A board that is private is changed by its owner alone; making it not private shows its
@@ -86,10 +110,9 @@ export function changePrivacy(db: DatabaseType, actor: BoardActor, department: s
     return refused(403, "Only this private board's owner can change it", "not_board_owner");
   }
   if (change.private === wasPrivate) return undefined;
-  if (!change.private && !change.confirm) {
-    return refused(409, `Making ${department} not private shows its Todos to everyone who can read boards. Send confirm: true to do it`, "board_public_confirm");
-  }
-  writePrivacy(db, department, change.private, null, actor.by);
+  const refusal = change.private ? makePrivateRefusal(db, actor, department) : publicRefusal(department, change.confirm);
+  if (refusal) return refusal;
+  writePrivacy(db, department, { private: change.private, personalOwner: null, by: actor.by });
   return undefined;
 }
 

@@ -251,6 +251,7 @@ config key, redacted on read and withheld from child processes.
 | private | int 0/1 | |
 | personal_owner | text null | set for a personal board; unique |
 | changed_by, changed_at | text | |
+| created_by | text null | who made it as a board of their own; null for a department made private, never rewritten (C33) |
 
 A personal board is always private (soundness check). A board with no row is not private.
 

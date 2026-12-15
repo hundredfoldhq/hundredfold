@@ -1,5 +1,7 @@
-import { isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
+import { isLastOwner, isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
+import { privateBoards, slotIsMember } from "../calendar/privacy/readable.js";
 import { json, notFound } from "../gateway/route-helpers.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { initialsOf } from "./initials.js";
 import {
   BOARD_ROLES, getGrant, isBoardRole, listGrantsForBoard, removeGrant, upsertGrant,
@@ -40,6 +42,13 @@ function refusePersonal(ctx: AccountRouteContext, department: string, what: stri
   return true;
 }
 
+/** A private board keeps an owner, whoever asks (C33). True once refused. */
+function refuseLastOwner(ctx: AccountRouteContext, userId: string, department: string, next?: BoardRole): boolean {
+  if (next === "owner" || !isLastOwner(ctx.rt.getDb(), userId, department)) return false;
+  json(ctx.res, { error: "A private board keeps at least one owner. Make someone else an owner first", code: "last_owner" }, 409);
+  return true;
+}
+
 /** `{ members, invites }`: the shape the web reads for the operator's Share dialog and its member mirror alike. */
 export function membersAndInvites(ctx: AccountRouteContext, department: string): void {
   const db = ctx.rt.getDb();
@@ -72,6 +81,7 @@ export async function inviteToBoard(ctx: AccountRouteContext, department: string
     if (existing.status !== "active") return json(ctx.res, { error: "That person's account is disabled" }, 409);
     const current = getGrant(db, existing.id, department);
     if (!ownerMayTouch(ctx, actor, { userId: existing.id, instanceRole: existing.instanceRole, boardRole: current?.role })) return;
+    if (refuseLastOwner(ctx, existing.id, department, role)) return;
     // An active account is added straight to the board: there is no link to hand over.
     const grant = upsertGrant(db, { userId: existing.id, department, role, grantedBy: grantedBy(actor), now: ctx.rt.now() });
     return json(ctx.res, { granted: true, user: { id: existing.id, email: existing.email, displayName: existing.displayName }, role: grant.role });
@@ -102,13 +112,23 @@ export async function changeRole(ctx: AccountRouteContext, department: string, u
   const target = current ? getUserById(db, userId) : undefined;
   if (!current || !target) return notFound(ctx.res);
   if (!ownerMayTouch(ctx, actor, { userId, instanceRole: target.instanceRole, boardRole: current.role })) return;
+  if (refuseLastOwner(ctx, userId, department, body.role)) return;
   const grant = upsertGrant(db, { userId, department, role: body.role, grantedBy: grantedBy(actor), now: ctx.rt.now() });
   json(ctx.res, { status: "ok", role: grant.role });
 }
 
-/** A board route: the board must exist before anything else is said about it. */
+/** A private board the operator is not a member of: its sharing is as unknown to them as its Todos (C33). */
+function closedToOperator(ctx: AccountRouteContext, department: string): boolean {
+  const db = ctx.rt.getDb();
+  const board = privateBoards(db).get(department);
+  return board !== undefined && !slotIsMember(db, OPERATOR_ASSIGNEE, board);
+}
+
+/** An operator's board route: the board must exist, and be one of theirs to share, before anything else is said about it. */
 const onBoard = (run: (ctx: AccountRouteContext, department: string, params: Record<string, string>) => void | Promise<void>): OperatorRoute["run"] =>
-  (ctx, params) => (ctx.rt.departmentExists(params.department!) ? run(ctx, params.department!, params) : notFound(ctx.res));
+  (ctx, params) => (ctx.rt.departmentExists(params.department!) && !closedToOperator(ctx, params.department!)
+    ? run(ctx, params.department!, params)
+    : notFound(ctx.res));
 
 const ROUTES: readonly OperatorRoute[] = [
   { method: "GET", pattern: "/api/boards/:department/members", run: onBoard((ctx, department) => membersAndInvites(ctx, department)) },
@@ -125,6 +145,7 @@ export function removeMember(ctx: AccountRouteContext, department: string, userI
   const target = current ? getUserById(db, userId) : undefined;
   if (!current || !target) return notFound(ctx.res);
   if (!ownerMayTouch(ctx, actor, { userId, instanceRole: target.instanceRole, boardRole: current.role })) return;
+  if (refuseLastOwner(ctx, userId, department)) return;
   removeGrant(db, userId, department);
   json(ctx.res, { status: "ok" });
 }

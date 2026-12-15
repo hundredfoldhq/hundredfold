@@ -23,6 +23,7 @@ import { initialsOf } from "./initials.js";
 export function listBoards(ctx: MemberRouteContext): void {
   const db = ctx.deps.accounts.getDb();
   const privacy = privateBoards(db);
+  const made = new Set(db.prepare("SELECT department FROM board_privacy WHERE created_by = ?").pluck().all(`user:${ctx.principal.userId}`) as string[]);
   const boards = listGrantsForUser(db, ctx.principal.userId).map((grant) => {
     const record = departmentRecord(grant.department);
     // A board with no Todos yet has no registry row, and the contract gives every board a prefix, so it is registered on
@@ -31,11 +32,13 @@ export function listBoards(ctx: MemberRouteContext): void {
     if (!record.definitionError) ensureDepartmentRegistered(grant.department);
     const prefix = initDb().prepare("SELECT prefix FROM departments WHERE slug = ?").pluck().get(grant.department) as string | undefined;
     const displayName = record.definition?.displayName;
-    // Flags the switcher reads; a board that is not private carries neither.
+    // Flags the switcher reads; a shared department that is not private carries none of them.
     const board = privacy.get(grant.department);
     return {
       department: grant.department, role: grant.role, ...(prefix ? { prefix } : {}), ...(displayName ? { displayName } : {}),
       ...(board ? { private: true } : {}), ...(board?.personalOwner != null ? { personal: true } : {}),
+      // Theirs to make private: they created it (C33).
+      ...(made.has(grant.department) ? { created: true } : {}),
     };
   });
   json(ctx.res, { boards });

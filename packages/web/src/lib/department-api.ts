@@ -16,6 +16,8 @@ export interface DepartmentRowWire extends DepartmentSummaryWire {
   personal?: boolean
   /** The reader owns this private board, so they may change it. */
   owned?: boolean
+  /** A member created this board, so they may make it private. */
+  created?: boolean
   scope?: DepartmentScopeWire
   displayName?: string | null
   description?: string | null

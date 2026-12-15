@@ -68,7 +68,7 @@ const EMPTY_SESSION_TREE = { roots: [], directory: {}, truncated: { depth: false
 
 const EMPTY_LIST = { workItems: [], total: 0, nextOffset: null, totals: {} }
 
-interface BoardRow { department: string; role?: string; prefix?: string; displayName?: string; private?: boolean; personal?: boolean }
+interface BoardRow { department: string; role?: string; prefix?: string; displayName?: string; private?: boolean; personal?: boolean; created?: boolean }
 
 async function memberBoards(): Promise<BoardRow[]> {
   const res = await gatewayTransport().request("/api/member/boards", { method: "GET" })
@@ -89,6 +89,7 @@ async function departmentsStub(): Promise<Response> {
     departments: boards.map((board) => ({
       slug: board.department, prefix: board.prefix ?? "", displayName: board.displayName ?? null, createdAt: "", todoCount: 0,
       private: board.private === true, personal: board.personal === true, owned: board.private === true && board.role === "owner",
+      created: board.created === true,
     })),
   })
 }

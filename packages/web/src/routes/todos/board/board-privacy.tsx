@@ -14,13 +14,13 @@ import { TODO_CACHE_ROOTS } from "@/lib/todo-caches"
  * everyone who can read boards, so it asks first. A personal board has no switch: it is always private. */
 
 /** Whether the viewer may change this board's setting: on a private board its owner alone; on any other, the operator,
- *  or a member who owns the board. */
+ *  or a member who created it and still owns it. */
 function useMaySetPrivate(department: DepartmentRowWire): boolean {
   const member = useMember()
   const abilities = useBoardAbilities(department.slug)
   if (department.personal || department.archived) return false
   if (department.private) return department.owned === true
-  return member ? abilities?.role === "owner" : true
+  return member ? abilities?.role === "owner" && department.created === true : true
 }
 
 function useSetPrivate(slug: string, onDone: () => void) {
