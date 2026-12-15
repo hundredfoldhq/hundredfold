@@ -254,11 +254,11 @@ describe("a series whose owner lost its board", () => {
     }
     const paused = await expectStatus(call("PATCH", url, { paused: true }), 200);
     expect(JSON.stringify(paused)).not.toContain("zebrafish");
-    expect((await call("DELETE", `${url}?closeOpen=true`)).status).toBe(409);
     const moved = await expectStatus(call("PATCH", url, { board: "platform", template: { title: "Mine" }, paused: false }), 200);
     expect(moved.series).toMatchObject({ board: "platform", template: { title: "Mine" }, problem: null, private: false });
     const again = await lost();
-    await expectStatus(call("DELETE", `/api/calendar/series/${again}`), 200);
+    // What is on a board they cannot read is not theirs to close.
+    expect(await expectStatus(call("DELETE", `/api/calendar/series/${again}?closeOpen=true`), 200)).toMatchObject({ deleted: true, closed: 0, left: 1 });
   });
 
   it("stays unknown to a session", async () => {

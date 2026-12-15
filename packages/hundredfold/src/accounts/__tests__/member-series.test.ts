@@ -78,8 +78,7 @@ describe("a member who loses their role on the board", () => {
     expect(listed).toEqual([expect.objectContaining({ id, private: true, occurrences: [], problem: expect.objectContaining({ code: "board_unreadable" }) })]);
     expect((await h.as(ren, "PATCH", `/api/calendar/series/${id}`, { paused: true })).status).toBe(200);
     expect((await h.as(ren, "PATCH", `/api/calendar/series/${id}`, { board: "design", template: { title: "x" } })).status).toBe(404);
-    expect((await h.as(ren, "DELETE", `/api/calendar/series/${id}?closeOpen=true`)).status).toBe(409);
-    expect((await h.as(ren, "DELETE", `/api/calendar/series/${id}`)).status).toBe(200);
+    expect((await h.as(ren, "DELETE", `/api/calendar/series/${id}?closeOpen=true`)).body).toMatchObject({ deleted: true, closed: 0, left: before });
   });
 
   it("has none made as a viewer either, and cannot close the open ones by deleting the series", async () => {
@@ -91,8 +90,16 @@ describe("a member who loses their role on the board", () => {
     await sweepAt(inThreeDays());
     expect(occurrences(id)).toBe(before);
     expect((await h.as(sol, "GET", "/api/calendar/series")).body.series[0]).toMatchObject({ private: false, problem: { code: "board_read_only" } });
-    expect((await h.as(sol, "DELETE", `/api/calendar/series/${id}?closeOpen=true`)).status).toBe(403);
-    expect((await h.as(sol, "DELETE", `/api/calendar/series/${id}`)).status).toBe(200);
+    expect((await h.as(sol, "DELETE", `/api/calendar/series/${id}?closeOpen=true`)).body).toMatchObject({ deleted: true, closed: 0, left: before });
+  });
+
+  it("closes with the series only the Todos they may change, and says how many it left", async () => {
+    const id = await made(mia);
+    await sweepAt(inThreeDays());
+    const open = h.db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? ORDER BY period_start").pluck().all(id) as string[];
+    h.db.prepare("UPDATE work_items SET department = 'design' WHERE id = ?").run(open[0]);
+    expect((await h.as(mia, "DELETE", `/api/calendar/series/${id}?closeOpen=true`)).body).toMatchObject({ deleted: true, closed: open.length - 1, left: 1 });
+    expect(open.map((todoId) => store.getWorkItem(todoId)!.status)).toEqual(["backlog", ...Array(open.length - 1).fill("cancelled")]);
   });
 });
 

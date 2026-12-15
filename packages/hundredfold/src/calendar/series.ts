@@ -138,6 +138,8 @@ export interface Occurrence {
   periodStart: string;
   todoId: string;
   dueAt: string;
+  /** The series' kind when it was made: changing the series changes only what is not yet made (FR-047). */
+  kind: SeriesKind;
   outcome: OccurrenceOutcome | null;
   closedAt: string | null;
   /** Somebody opened it again after it was closed: the calendar then never skips it by itself. */
@@ -145,13 +147,13 @@ export interface Occurrence {
 }
 
 const OCCURRENCE_SELECT = `SELECT series_id AS seriesId, period_start AS periodStart, todo_id AS todoId, due_at AS dueAt,
-  outcome, closed_at AS closedAt, reopened_at AS reopenedAt FROM calendar_occurrences`;
+  kind, outcome, closed_at AS closedAt, reopened_at AS reopenedAt FROM calendar_occurrences`;
 
 export function occurrenceOfTodo(db: DatabaseType, todoId: string): Occurrence | undefined {
   return db.prepare(`${OCCURRENCE_SELECT} WHERE todo_id = ?`).get(todoId) as Occurrence | undefined;
 }
 
-export const openOccurrences = (db: DatabaseType, seriesId: string): Occurrence[] =>
+const openOccurrences = (db: DatabaseType, seriesId: string): Occurrence[] =>
   db.prepare(`${OCCURRENCE_SELECT} WHERE series_id = ? AND closed_at IS NULL ORDER BY period_start`).all(seriesId) as Occurrence[];
 
 const countOpen = (db: DatabaseType, seriesId: string): number =>
@@ -268,8 +270,8 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
     if (member) writeTodoPerson(db, item.id, series.owner, SERIES_ACTOR, item.createdAt);
     const fields = fieldsOf(series, zone, owed.date, estimate);
     writeScheduleFields(db, item.id, fields, set.at);
-    db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at) VALUES (?, ?, ?, ?)")
-      .run(series.id, owed.date, item.id, new Date(owed.end).toISOString());
+    db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at, kind) VALUES (?, ?, ?, ?, ?)")
+      .run(series.id, owed.date, item.id, new Date(owed.end).toISOString(), series.kind);
     set.record("todo_schedule", item.id, null, { seriesId: series.id, autoSchedule: fields.autoSchedule, fixedStart: fields.fixedStart });
     set.record("series", series.id, null, { occurrence: owed.date, todoId: item.id }, `Repeating Todo made for ${owed.date}`);
     return item.id;
@@ -348,11 +350,11 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
 
 /**
  * Skippable: an open occurrence whose period is over, its successor being due, is closed as skipped (FR-045, research R10).
- * One somebody opened again is theirs to close. Must-do: nothing is closed. A paused series closes nothing either, its open occurrences staying as they are (FR-048).
+ * One somebody opened again is theirs to close. Must-do: nothing is closed. Which it is was settled when it was made. A paused series closes nothing either, its open occurrences staying as they are (FR-048).
  */
 export function skipSuperseded(ctx: SweepContext, series: Series): number {
-  if (series.kind !== "skippable" || series.paused || series.endedAt !== null) return 0;
-  const due = openOccurrences(ctx.db, series.id).filter((occurrence) => occurrence.reopenedAt === null && Date.parse(occurrence.dueAt) <= ctx.now);
+  if (series.paused || series.endedAt !== null) return 0;
+  const due = openOccurrences(ctx.db, series.id).filter((occurrence) => occurrence.kind === "skippable" && occurrence.reopenedAt === null && Date.parse(occurrence.dueAt) <= ctx.now);
   if (due.length === 0) return 0;
   return commitChangeSet(ctx.db, series.owner, SERIES_AUTHOR, (set) =>
     due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { outcome: "skipped", actor: SERIES_ACTOR })).length);
@@ -370,21 +372,24 @@ export function skipByHand(db: DatabaseType, author: ChangeAuthor, todoId: strin
   if (!occurrence || !series) return { ok: false, refusal: "not_an_occurrence" };
   reconcileOccurrences(db, Date.now(), series.id);
   if (occurrenceOfTodo(db, todoId)?.closedAt) return { ok: false, refusal: "not_open" };
-  const outcome: OccurrenceOutcome = series.kind === "must_do" ? "skipped_by_person" : "skipped";
+  const outcome: OccurrenceOutcome = occurrence.kind === "must_do" ? "skipped_by_person" : "skipped";
   const done = commitChangeSet(db, series.owner, author, (set) =>
     cancelOccurrence(db, set, occurrence, { outcome, actor: author.actor, reason: author.reason ?? undefined }) ? changeVersion(db, "series", series.id) : undefined);
   if (done === undefined) return { ok: false, refusal: "not_open" };
   return { ok: true, occurrence: occurrenceOfTodo(db, todoId)!, version: done };
 }
 
-/** Delete a series: it makes nothing more and its open occurrences stay, or are closed with it when asked (edge cases). */
-export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series, closeOpen: boolean): { closed: number; version: number } {
+/**
+ * Delete a series: it makes nothing more and its open occurrences stay, or with `mayClose` are closed with it where
+ * that allows (edge cases). `left` is how many stay open.
+ */
+export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series, mayClose?: (todoId: string) => boolean): { closed: number; left: number; version: number } {
   return commitChangeSet(db, series.owner, author, (set) => {
     reconcileOccurrences(db, Date.now(), series.id);
-    const open = closeOpen ? openOccurrences(db, series.id) : [];
-    const closed = open.filter((occurrence) => cancelOccurrence(db, set, occurrence, { outcome: "skipped_by_person", actor: author.actor, reason: author.reason ?? "The repeating Todo was deleted" })).length;
+    const open = openOccurrences(db, series.id);
+    const closed = open.filter((occurrence) => mayClose?.(occurrence.todoId) === true && cancelOccurrence(db, set, occurrence, { outcome: "skipped_by_person", actor: author.actor, reason: author.reason ?? "The repeating Todo was deleted" })).length;
     const version = writeSeries(db, set, { ...series, endedAt: set.at });
-    return { closed, version };
+    return { closed, left: open.length - closed, version };
   });
 }
 
@@ -452,7 +457,7 @@ export const RECENT_CLOSED_DAYS = 14;
 function recentOccurrences(db: DatabaseType, seriesId: string, now: number): OccurrenceView[] {
   const since = new Date(now - RECENT_CLOSED_DAYS * 24 * 60 * MINUTE_MS).toISOString();
   return db.prepare(
-    `SELECT o.series_id AS seriesId, o.period_start AS periodStart, o.todo_id AS todoId, o.due_at AS dueAt, o.outcome AS outcome,
+    `SELECT o.series_id AS seriesId, o.period_start AS periodStart, o.todo_id AS todoId, o.due_at AS dueAt, o.kind AS kind, o.outcome AS outcome,
             o.closed_at AS closedAt, o.reopened_at AS reopenedAt, w.status AS status
        FROM calendar_occurrences o LEFT JOIN work_items w ON w.id = o.todo_id
       WHERE o.series_id = ? AND (o.closed_at IS NULL OR o.closed_at >= ?) ORDER BY o.period_start`,

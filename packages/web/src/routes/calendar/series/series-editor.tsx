@@ -138,7 +138,7 @@ export function SeriesEditor({ series, day, owner, sheet, onClose }: {
         <Choice label="If one is missed" value={form.kind} options={(["must_do", "skippable"] as const).map((kind) => [kind, `${KIND_LABEL[kind]}: ${kindHint(kind).toLowerCase()}`])} onChange={(kind) => change({ kind: kind as SeriesForm["kind"] })} />
         <Rule form={form} change={change} />
         <Timing form={form} change={change} />
-        {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
+        {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
         {series && (
           <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
             <span>Paused</span>

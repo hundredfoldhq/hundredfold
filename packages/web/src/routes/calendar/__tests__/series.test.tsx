@@ -147,9 +147,10 @@ describe("the series editor", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     expect(calls.createSeries).toHaveBeenCalledWith(undefined, expect.objectContaining({
-      board: "ops", kind: "must_do", stackLimit: 5, template: { title: "Pay invoices", estimateMin: 30 },
+      board: "ops", kind: "must_do", template: { title: "Pay invoices", estimateMin: null },
       rule: { freq: "weekly", interval: 1, days: ["fri"] }, fixedTime: null,
     }))
+    expect(calls.createSeries.mock.calls[0]![1]).not.toHaveProperty("stackLimit")
   })
 
   it("says what is wrong instead of sending", async () => {

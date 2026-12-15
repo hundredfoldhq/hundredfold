@@ -7,12 +7,13 @@ import { seriesFixture } from "./series-fixtures"
 describe("the series form", () => {
   const filled = { ...seriesForm(undefined, "2026-03-06", "ops"), title: "Weekly review" }
 
-  it("sends the gateway what it holds, with the stack limit only for a must-do", () => {
+  it("sends the gateway what it holds, leaving the owner's defaults to it and the stack limit to a must-do", () => {
     expect(seriesInput(filled)).toEqual({
-      board: "ops", template: { title: "Weekly review", estimateMin: 30 }, rule: { freq: "weekly", interval: 1 }, fixedTime: null,
-      kind: "must_do", stackLimit: 5, startsOn: "2026-03-06", endsOn: null, paused: false,
+      board: "ops", template: { title: "Weekly review", estimateMin: null }, rule: { freq: "weekly", interval: 1 }, fixedTime: null,
+      kind: "must_do", startsOn: "2026-03-06", endsOn: null, paused: false,
     })
-    const skippable = seriesInput({ ...filled, kind: "skippable", freq: "weekly", days: ["mon", "fri"], fixedTime: "07:00", estimateMin: "" })
+    expect(seriesInput({ ...filled, stackLimit: "3", estimateMin: "45" })).toMatchObject({ stackLimit: 3, template: { estimateMin: 45 } })
+    const skippable = seriesInput({ ...filled, kind: "skippable", freq: "weekly", days: ["mon", "fri"], fixedTime: "07:00", stackLimit: "3" })
     expect(skippable).toEqual(expect.objectContaining({ kind: "skippable", fixedTime: "07:00", rule: { freq: "weekly", interval: 1, days: ["mon", "fri"] }, template: { title: "Weekly review", estimateMin: null } }))
     expect(skippable).not.toHaveProperty("stackLimit")
   })

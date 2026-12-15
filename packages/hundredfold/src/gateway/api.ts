@@ -371,7 +371,7 @@ import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
-import { refuseDetachedCaller } from "./detached-caller.js";
+import { isDetachedCaller, refuseDetachedCaller } from "./detached-caller.js";
 import { sessionTagRefusal } from "./todo-session-tags.js";
 import { hasTodoDetachmentRow, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
@@ -690,7 +690,7 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
       return caller && calendarCallerOf(req, caller, context);
     },
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
-    refuseClose: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
+    mayClose: (todoId) => !!caller && !isDetachedCaller(caller, todoId),
     boardMove: (move, confirmed) => caller && todoBoardMoveRefusal(req, context, caller, move, confirmed),
     announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
     runs: () => calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")),

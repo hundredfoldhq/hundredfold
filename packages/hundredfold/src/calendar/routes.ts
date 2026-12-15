@@ -51,8 +51,8 @@ export interface CalendarApiDeps {
   visibility(): Visibility;
   /** True once a session detached from the Todo has been refused. */
   refuseDetached(todoId: string): boolean;
-  /** True once a caller who may not close the Todo has been refused. */
-  refuseClose(todoId: string): boolean;
+  /** Whether the caller may close a Todo they read. */
+  mayClose(todoId: string): boolean;
   /** Why content may not move from one board to another for this caller (FR-073), or undefined. */
   boardMove(move: BoardMove, confirmed: boolean): BoardMoveRefusal | undefined;
   /** Tell the gateway's listeners a Todo's scheduling fields changed. */

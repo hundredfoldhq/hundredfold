@@ -12,7 +12,7 @@ import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
 import { readSeries, type Series } from "../calendar/series.js";
 import {
-  answerNotMemberEditable, assertCollaborator, assertWritableTodo, grantedTodo, NotVisibleError, requireBoardRole, roleAtLeast, RoleRefusedError,
+  answerNotMemberEditable, assertCollaborator, assertWritableTodo, grantedTodo, NotMemberEditableError, NotVisibleError, requireBoardRole, roleAtLeast, RoleRefusedError,
   ROLE_REFUSAL, todoAccess,
 } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
@@ -52,7 +52,7 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     caller: () => ({ kind: "person", slot: identity, operator: false, actor: identity }),
     visibility: () => ownerVisibility(ctx.deps.accounts.getDb(), identity),
     refuseDetached: () => false,
-    refuseClose: (todoId) => !permitted(ctx, () => void assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, todoId)),
+    mayClose: (todoId) => writable(ctx, todoId),
     boardMove: (move, confirmed) => {
       const db = ctx.deps.accounts.getDb();
       return boardMoveRefusal(db, move, {
@@ -69,6 +69,17 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     googleSync: googleClosed,
     home: ctx.deps.home,
   };
+}
+
+/** Whether the member may change this Todo, asked without answering the request. */
+function writable(ctx: MemberRouteContext, todoId: string): boolean {
+  try {
+    assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, todoId);
+    return true;
+  } catch (err) {
+    if (err instanceof RoleRefusedError || err instanceof NotVisibleError || err instanceof NotMemberEditableError) return false;
+    throw err;
+  }
 }
 
 /** A change's author, named as the rest of the member API names one. */

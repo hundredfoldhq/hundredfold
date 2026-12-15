@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS calendar_occurrences (
   period_start TEXT NOT NULL,
   todo_id      TEXT NOT NULL,
   due_at       TEXT NOT NULL,
+  kind         TEXT NOT NULL CHECK (kind IN ('must_do', 'skippable')),
   outcome      TEXT CHECK (outcome IN ('done', 'skipped', 'skipped_by_person')),
   closed_at    TEXT,
   reopened_at  TEXT,

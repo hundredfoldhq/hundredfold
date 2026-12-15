@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { config, context, home } from "../../gateway/__tests__/todo-route-harness.js";
 import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
-import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, settle, startCalendar, stopCalendar } from "./placement-harness.js";
+import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, readCalendar, sent, settle, startCalendar, stopCalendar } from "./placement-harness.js";
 
 /**
  * Repeating Todos (FR-040 to FR-048, research R10), on a clock the tests set. The materialiser is asked directly, as
@@ -81,6 +81,18 @@ describe("making occurrences", () => {
     }
   });
 
+  it("is on time when a daily one is placed in its own day, and warns nobody (FR-032)", async () => {
+    sent.length = 0;
+    const auto = rows((await make({ leadMin: 0, template: { title: "Tidy", estimateMin: 30 } })).id)[0]!.todoId;
+    const fixed = rows((await make({ leadMin: 0, fixedTime: "11:00", template: { title: "Stretch", estimateMin: 30 } })).id)[0]!.todoId;
+    const calendar = await readCalendar();
+    await settle();
+    const states = Object.fromEntries(calendar.deadlines.map((row: { todoId: string; state: string }) => [row.todoId, row.state]));
+    expect(states).toMatchObject({ [auto]: "on_track", [fixed]: "on_track" });
+    expect(calendar.atRisk).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
   it("is a fixed-time Todo at its time of day when the series has one, across a clock change (FR-042, scenario 3)", async () => {
     // 2027-03-28 is the first day of summer time in London: 07:00 is then 06:00 UTC.
     vi.setSystemTime(new Date(at("2027-03-26", "08:00")));
@@ -145,7 +157,7 @@ describe("making occurrences", () => {
 
   it("cannot hold a second row for a period, whoever writes it", async () => {
     const created = await make();
-    const insert = () => db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at) VALUES (?, ?, 'LON-9999', ?)").run(created.id, MONDAY, at("2027-01-05", "00:00"));
+    const insert = () => db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at, kind) VALUES (?, ?, 'LON-9999', ?, 'must_do')").run(created.id, MONDAY, at("2027-01-05", "00:00"));
     expect(insert).toThrow(/UNIQUE|PRIMARY KEY/);
   });
 });
@@ -282,6 +294,18 @@ describe("editing, pausing and ending (FR-047, FR-048)", () => {
       template: { title: "Renamed" }, rule: { days: ["mon"], interval: 1, freq: "weekly" }, startsOn: MONDAY, kind: "must_do", paused: false, stackLimit: 3,
     }), 200);
     expect(rows(created.id).map((row) => row.period)).toEqual(["2027-01-04", "2027-01-11", "2027-01-18"]);
+  });
+
+  it("leaves the overdue occurrences of a must-do open when it becomes skippable, and skips only later ones", async () => {
+    const created = await make({ leadMin: 0 });
+    sweep(at("2027-01-07", "09:00"));
+    await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, { kind: "skippable" }), 200);
+    expect(rows(created.id).map((row) => statusOf(row.todoId))).toEqual(Array(4).fill("backlog"));
+    sweep(at("2027-01-08", "09:00"));
+    sweep(at("2027-01-09", "09:00"));
+    expect(rows(created.id).map((row) => [row.period, row.outcome])).toEqual([
+      ["2027-01-04", null], ["2027-01-05", null], ["2027-01-06", null], ["2027-01-07", null], ["2027-01-08", "skipped"], ["2027-01-09", null],
+    ]);
   });
 
   it("owes none of the periods a skippable series left unmade once it becomes a must-do", async () => {

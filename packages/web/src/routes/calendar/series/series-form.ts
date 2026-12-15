@@ -21,13 +21,12 @@ export interface SeriesForm {
   paused: boolean
 }
 
-export const DEFAULT_ESTIMATE = "30"
-
 export function seriesForm(series: SeriesWire | undefined, today: string, board: string): SeriesForm {
   if (!series) {
     return {
-      title: "", board, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "", estimateMin: DEFAULT_ESTIMATE,
-      startsOn: today, endsOn: "", stackLimit: "5", paused: false,
+      title: "", board, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
+      // Left blank, both are the owner's configured defaults.
+      estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false,
     }
   }
   return {
@@ -77,7 +76,7 @@ function estimateOf(text: string): number | null | string {
 function problemWith(form: SeriesForm): string | undefined {
   if (!form.title.trim()) return "Give it a title"
   if (!form.board) return "Choose a board"
-  if (form.kind === "must_do" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
+  if (form.kind === "must_do" && form.stackLimit.trim() !== "" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
   if (!form.startsOn) return "Choose the first day"
   return form.endsOn && form.endsOn < form.startsOn ? "It cannot end before it starts" : undefined
 }

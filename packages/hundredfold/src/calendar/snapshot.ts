@@ -36,6 +36,7 @@ interface TodoRow {
   deadlineKind: "soft" | "hard" | null;
   fixedStart: string | null;
   fixedDurationMin: number | null;
+  periodStart: string | null;
 }
 
 const flag = (field: "due" | "start") =>
@@ -52,7 +53,8 @@ const TODOS_SQL = `
     ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind, ts.progress_min AS progressMin,
     ts.auto_schedule AS autoSchedule, ts.min_chunk_min AS minChunkMin, ts.no_chunks AS noChunks,
     ts.daily_cap_min AS dailyCapMin, ts.schedule_id AS scheduleId, ts.deadline_kind AS deadlineKind,
-    ts.fixed_start AS fixedStart, ts.fixed_duration_min AS fixedDurationMin
+    ts.fixed_start AS fixedStart, ts.fixed_duration_min AS fixedDurationMin,
+    (SELECT period_start FROM calendar_occurrences o WHERE o.todo_id = work_items.id) AS periodStart
   FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
   WHERE work_items.id IN (SELECT todo_id FROM calendar_work_blocks WHERE owner = @owner)
     OR (work_items.status NOT IN ('done', 'cancelled') AND ${CALENDAR_OF_TODO_SQL} = @owner
@@ -106,7 +108,7 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
   const known = new Set(schedules.map((schedule) => schedule.id));
   const rows = db.prepare(TODOS_SQL).all({ owner }) as TodoRow[];
   const removed = removedSlots(db, owner);
-  const todos = rows.map((row) => ({ ...placerTodo(row, owner, known), avoid: removed.get(row.id) ?? [] }));
+  const todos = rows.map((row) => ({ ...placerTodo(row, owner, known), periodStart: row.periodStart ?? undefined, avoid: removed.get(row.id) ?? [] }));
   const timeZone = ownerTimeZone(db, owner, config);
   const events = given ?? readExternalEvents(db, owner, timeZone);
   const own = ownerSettings(owner);

@@ -13,8 +13,8 @@ import { ownerSettings } from "./runs/config.js";
 import { ownerStanding } from "./series-access.js";
 import { isSeriesRule, runningPeriodStart, type SeriesRule } from "./series-rule.js";
 import {
-  DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, openOccurrences, owedFromAfter,
-  readSeries, reconcileOccurrences, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
+  DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
+  readSeries, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
@@ -287,17 +287,6 @@ async function patchSeries(r: CalendarRequest): Promise<void> {
   json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version });
 }
 
-/** Whether this caller may close every open occurrence of a series; false once one was refused. */
-function mayCloseOpen(write: Write, series: Series): boolean {
-  reconcileOccurrences(write.db, Date.now(), series.id);
-  const visibility = write.r.deps.visibility();
-  const open = openOccurrences(write.db, series.id);
-  if (open.some(({ todoId }) => !visibility.canReadTodo(todoId))) {
-    throw new CalendarError(409, "calendar_occurrence_unreadable", "Some of its open Todos are on a board you cannot read: delete it without closing them");
-  }
-  return !open.some(({ todoId }) => write.r.deps.refuseClose(todoId));
-}
-
 async function removeSeries(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r, true);
   const named = write && namedSeries(write);
@@ -306,9 +295,10 @@ async function removeSeries(r: CalendarRequest): Promise<void> {
   const query = r.route.url.searchParams.get("closeOpen");
   const closeOpen = write.body.closeOpen !== undefined ? readBool(write.body.closeOpen, "closeOpen") : query === "true";
   const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
-  if (closeOpen && !mayCloseOpen(write, series)) return;
-  const { closed, version } = endSeries(write.db, authorOf(write.caller, series.owner, reason), series, closeOpen);
-  json(r.res, { deleted: true, closed, version });
+  // One that has gone to a board the caller may not read or write is left open, as skipping it would be refused.
+  const visibility = r.deps.visibility();
+  const mayClose = closeOpen ? (todoId: string) => visibility.canReadTodo(todoId) && r.deps.mayClose(todoId) : undefined;
+  json(r.res, { deleted: true, ...endSeries(write.db, authorOf(write.caller, series.owner, reason), series, mayClose) });
 }
 
 function listOwnSeries(r: CalendarRequest): void {
