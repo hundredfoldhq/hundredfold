@@ -3,7 +3,7 @@
  * the attributes the shell state puts on <html>, so a browser, a phone and a shell that predates
  * the controls match none of it and render as before.
  *
- *   html[data-window-chrome="macos-overlay"]   the native window buttons sit over the rail's top, the page's top left
+ *   html[data-window-chrome="macos-overlay"]   the native window buttons sit in the page's top left, which it keeps clear
  *   html[data-window-chrome="custom-controls"] the page draws minimise / maximise / close at the top right
  *   html[data-window-fullscreen]               macOS hides its buttons in native fullscreen
  *
@@ -14,6 +14,17 @@
 :root {
   --window-top-row-height: 42px;
   --window-controls-inset-right: 0px;
+  --window-controls-inset-left: 0px;
+}
+
+/*
+ * macOS: the native buttons end 64px from the window's left edge (the close button's left edge at 10px, then the
+ * three buttons' 54px; window_chrome.rs TRAFFIC_LIGHT_X and TRAFFIC_LIGHTS_WIDTH), a little past the 56px icon rail.
+ * The rail takes that inset's width (pill-nav.tsx) so the first pane starts clear of them, a gutter as wide as the one
+ * between panes after the last button. Native fullscreen hides the buttons and the inset with them.
+ */
+html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
+  --window-controls-inset-left: calc(64px + 8px);
 }
 
 /* Windows and Linux: three 44px caption buttons. */
@@ -28,10 +39,12 @@ html[data-window-chrome="custom-controls"] {
 
 /*
  * Below 64rem the workspace is the phone's, edge to edge, and its headers fill the top row. The controls get a row of
- * their own there: the phone's top inset, which every phone surface already clears for a notch, becomes that row.
+ * their own there, on macOS's left as on Windows' and Linux's right: the phone's top inset, which every phone surface
+ * already clears for a notch, becomes that row.
  */
 @media (max-width: 63.999rem) {
-  html[data-window-chrome="custom-controls"] {
+  html[data-window-chrome="custom-controls"],
+  html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
     --safe-top: var(--window-top-row-height);
   }
 }
@@ -75,7 +88,7 @@ html[data-window-chrome="custom-controls"] {
 html[data-window-chrome="custom-controls"] nav[aria-label="Primary"] {
   padding-top: 4px;
 }
-/* macOS: the native buttons sit over the rail's top, so its icons start below them (none in native fullscreen). */
+/* macOS: the native buttons sit in the rail's top, so its icons start below them (none in native fullscreen). */
 html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) nav[aria-label="Primary"] {
   padding-top: calc(var(--window-top-row-height) + 8px);
 }
