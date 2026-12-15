@@ -32,9 +32,11 @@ export function dispatchRefusal(db: DatabaseType, item: TodoRef, employee: strin
   if (board.personalOwner !== null) return personal(item.id);
   if (employee !== null && employeeIsMember(db, employee, board)) return undefined;
   const who = employee === null ? "a session with no employee" : `"${employee}"`;
+  const granted = db.prepare("SELECT employee FROM board_employee_grants WHERE department = ? ORDER BY employee").pluck().all(board.department) as string[];
+  const members = `an employee of the "${board.department}" department${granted.length > 0 ? ` or one granted the board (${granted.join(", ")})` : " or one granted the board"}`;
   return {
     code: NOT_A_BOARD_MEMBER_CODE,
-    message: `Todo ${item.id} is on the private board "${board.department}": only an employee on that board takes it, not ${who}`,
+    message: `Todo ${item.id} is on the private board "${board.department}": only ${members} takes it, not ${who}`,
   };
 }
 

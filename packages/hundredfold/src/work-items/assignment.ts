@@ -1,4 +1,4 @@
-import { isPrivateBoard } from '../accounts/privacy-schema.js';
+import { isPrivateBoard } from '../calendar/privacy/private-board.js';
 import { initDb } from '../shared/db.js';
 import { isNonOpenDepartment, scopeDepartmentOfItem } from './department-scope.js';
 import { assertMayHold } from './department-guard.js';

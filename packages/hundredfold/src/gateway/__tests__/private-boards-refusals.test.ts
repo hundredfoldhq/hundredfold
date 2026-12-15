@@ -1,0 +1,246 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { call, context, firstUserMessage, home, startRouteHarness, stopRouteHarness } from "./todo-route-harness.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
+
+/**
+ * A Todo on a personal board is never given to an employee, by any route (SC-009), and on another private board only an
+ * employee on the board takes it (FR-070). `household` is private here; `route-worker` is not on it, `insider` is once
+ * granted.
+ */
+
+fs.writeFileSync(path.join(home, "org", "insider.yaml"),
+  "name: insider\ndisplayName: Insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
+
+let registry: Awaited<ReturnType<typeof startRouteHarness>>["registry"];
+let store: Awaited<ReturnType<typeof startRouteHarness>>["workItems"];
+let db: import("better-sqlite3").Database;
+let identity: typeof import("../../mcp/identity.js");
+
+beforeAll(async () => {
+  ({ registry, workItems: store } = await startRouteHarness());
+  db = (await import("../../shared/db.js")).initDb();
+  identity = await import("../../mcp/identity.js");
+});
+afterAll(stopRouteHarness);
+beforeEach(() => clearPrivacy(db));
+
+const personal = () => makePrivate(db, "household", { personalOwner: "@operator" });
+const shared = () => makePrivate(db, "household");
+
+const as = (sessionId: string) => ({
+  [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+  [identity.CALLER_SESSION_HEADER]: sessionId,
+  [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
+});
+const session = (employee?: string) =>
+  registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, ...(employee ? { employee } : {}) } as never).id;
+const todo = (title: string, extra: Record<string, unknown> = {}) =>
+  store.createWorkItem({ title, department: "household", createdBy: "operator", ...extra }).id;
+const assignee = (id: string) => store.getWorkItem(id)!.assignee;
+const employeesOn = (id: string) => registry.listSessionsByWorkItem(id).map((s) => s.employee);
+
+async function employee(name: string) {
+  const { orgRegistry } = await import("../org-registry.js");
+  return orgRegistry(context.getConfig()).get(name)!;
+}
+async function wake(workItemId: string, name: string) {
+  const { wakeEmployeeOnTodo } = await import("../todo-employee-session.js");
+  return wakeEmployeeOnTodo(context, {
+    workItemId, employee: await employee(name), message: "look at this", displayMessage: "look", deliveryKind: "wake",
+    sourceAttempt: `test:${Math.random()}`, role: "consult", actor: "operator", title: "wake",
+  } as never);
+}
+
+describe("a Todo on a personal board is never dispatched", () => {
+  beforeEach(personal);
+
+  it("by the Dispatch button", async () => {
+    const id = todo("mine");
+    const reply = await call("POST", `/api/work-items/${id}/dispatch`, {});
+    expect([reply.status, reply.body.code]).toEqual([409, "personal_board"]);
+    expect(employeesOn(id)).toEqual([]);
+  });
+
+  it("by the board walk: it refuses every automatic start, and its digest never holds the Todo", async () => {
+    const id = todo("mine", { status: "backlog" });
+    const { listOpenTodos, noAutoStartReason, walkableTodo } = await import("../../board-walk/board.js");
+    expect(noAutoStartReason(store.getWorkItem(id)!)).toBe("on a personal board");
+    expect(walkableTodo(id)).toBeUndefined();
+    expect(listOpenTodos().map((item) => item.id)).not.toContain(id);
+    const { startTodoDispatcher } = await import("../todo-dispatch.js");
+    startTodoDispatcher(store.getWorkItem(id)!, context, { actor: "board-walk" });
+    expect(employeesOn(id)).toEqual([]);
+  });
+
+  it("by delegation to an existing Todo, to an employee or a bare engine", async () => {
+    const id = todo("mine");
+    for (const body of [{ employee: "route-worker" }, { engine: "codex" }]) {
+      const reply = await call("POST", "/api/delegations", { workItemId: id, task: "do it", ...body });
+      expect([reply.status, reply.body.code]).toEqual([409, "personal_board"]);
+    }
+    expect([assignee(id), employeesOn(id), store.getWorkItem(id)!.department]).toEqual([null, [], "household"]);
+  });
+
+  it("by waking an employee on it", async () => {
+    const id = todo("mine");
+    expect(await wake(id, "route-worker")).toMatchObject({ ok: false });
+    expect(employeesOn(id)).toEqual([]);
+  });
+
+  it("by a comment that mentions one", async () => {
+    const id = todo("mine");
+    const { routeTodoComment } = await import("../todo-comment-routing.js");
+    const { addComment } = await import("../../work-items/comments.js");
+    routeTodoComment(context, addComment({ workItemId: id, body: "@route-worker please", author: "operator", authorKind: "operator" } as never));
+    expect(employeesOn(id)).toEqual([]);
+  });
+
+  it("by a delivery into a session already running", async () => {
+    const id = todo("mine");
+    const live = registry.getSession(session("route-worker"))!;
+    const { deliverIntoSessionOutcome } = await import("../todo-employee-session.js");
+    expect(deliverIntoSessionOutcome(live, { workItemId: id, message: "do it", displayMessage: "d", deliveryKind: "wake", sourceAttempt: "p1" } as never)).toBe("private");
+    expect(registry.getMessages(live.id)).toEqual([]);
+  });
+
+  it("by a capture landing on it", async () => {
+    const id = todo("mine");
+    const shaper = session("route-worker");
+    // It acts for the operator, so it reads the board; it is still an employee's session landing on a Todo.
+    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+    recordRequester(db, shaper, { person: "@operator", source: "started", scopeBoard: null });
+    expect((await call("GET", `/api/work-items/${id}`, undefined, as(shaper))).status).toBe(200);
+    const reply = await call("POST", `/api/work-items/${id}/capture-landing`, {}, as(shaper));
+    expect([reply.status, reply.body.code]).toEqual([409, "personal_board"]);
+    expect(employeesOn(id)).toEqual([]);
+  });
+});
+
+describe("a Todo on another private board", () => {
+  beforeEach(shared);
+
+  it("is not dispatched to an assignee who is not on the board", async () => {
+    const id = todo("ours", { assignee: "route-worker" });
+    const reply = await call("POST", `/api/work-items/${id}/dispatch`, {});
+    expect([reply.status, reply.body.code]).toEqual([409, "private_board_member"]);
+    expect(employeesOn(id)).toEqual([]);
+  });
+
+  it("is not delegated to, or woken for, an employee who is not on the board", async () => {
+    const id = todo("ours");
+    for (const body of [{ employee: "route-worker" }, { engine: "codex" }]) {
+      const reply = await call("POST", "/api/delegations", { workItemId: id, task: "do it", ...body });
+      expect([reply.status, reply.body.code]).toEqual([409, "private_board_member"]);
+    }
+    expect(await wake(id, "route-worker")).toMatchObject({ ok: false });
+    expect([assignee(id), employeesOn(id)]).toEqual([null, []]);
+  });
+
+  it("goes to an employee on the board, and stays on it", async () => {
+    grantEmployee(db, "household", "insider");
+    const id = todo("ours");
+    const reply = await call("POST", "/api/delegations", { workItemId: id, employee: "insider", task: "do it" });
+    expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
+    // The delegate is in another department: the Todo must not follow them off the private board.
+    expect([assignee(id), store.getWorkItem(id)!.department]).toEqual(["insider", "household"]);
+    expect(firstUserMessage(registry, reply.body.sessionId)).toMatch(/^PRIVATE BOARD "household"/);
+    const dispatched = todo("ours too", { assignee: "insider" });
+    const started = await call("POST", `/api/work-items/${dispatched}/dispatch`, {});
+    expect(firstUserMessage(registry, started.body.sessionId)).toMatch(/^PRIVATE BOARD "household"/);
+  });
+});
+
+describe("the board walk and another private board", () => {
+  beforeEach(shared);
+
+  it("sees none of it: not the Todo, its count in review, or a relation to it", async () => {
+    const hidden = todo("ours", { status: "backlog" });
+    const reviewing = todo("ours in review", { status: "in_review" });
+    const open = store.createWorkItem({ title: "open", department: "platform", createdBy: "operator", status: "backlog" } as never);
+    const { addRelation } = await import("../../work-items/relations.js");
+    addRelation(open.id, hidden, "relates", "operator");
+    const { digestTodo, listOpenTodos, listWalkable, walkableTodo } = await import("../../board-walk/board.js");
+    expect([hidden, reviewing].map(walkableTodo)).toEqual([undefined, undefined]);
+    expect(listOpenTodos().map((item) => item.id)).not.toContain(hidden);
+    expect(listWalkable("in_review").map((item) => item.id)).not.toContain(reviewing);
+    expect((await digestTodo(store.getWorkItem(open.id)!, { resolveLink: async (url) => ({ url }) as never })).relations).toEqual([]);
+  });
+});
+
+describe("moving a Todo between boards", () => {
+  beforeEach(shared);
+  const root = () => store.createWorkItem({ title: "company work", department: "platform", createdBy: "operator" }).id;
+  const reparent = (id: string, parentId: string | null, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
+    call("PUT", `/api/work-items/${id}/parent`, { parentId, ...extra }, headers);
+
+  it("by reparenting under a shared root needs the board's owner and a confirmation", async () => {
+    grantEmployee(db, "household", "insider");
+    const id = todo("ours", { assignee: "insider" });
+    const parent = store.createWorkItem({ title: "company work", department: "platform", assignee: "insider", createdBy: "operator" }).id;
+    for (const [headers, extra] of [[as(session("insider")), { confirm: true }], [{}, {}]] as const) {
+      const refused = await reparent(id, parent, extra, headers);
+      expect([refused.status, refused.body.code]).toEqual([409, "private_board_move"]);
+    }
+    expect(store.getWorkItem(id)!.parentId).toBeNull();
+    expect((await reparent(id, parent, { confirm: true })).status).toBe(200);
+  });
+
+  it("by detaching a sub-task from a private root onto its own open department", async () => {
+    const parent = todo("ours");
+    const child = todo("ours sub", { parentId: parent });
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(child);
+    const refused = await reparent(child, null);
+    expect([refused.status, refused.body.code]).toEqual([409, "private_board_move"]);
+    expect((await reparent(child, null, { confirm: true })).status).toBe(200);
+  });
+
+  it("by the department move and the pen", async () => {
+    const moved = todo("ours");
+    const edited = todo("ours too");
+    const move = (confirm?: boolean) => call("POST", `/api/work-items/${moved}/department`, { department: "platform", ...(confirm ? { confirm } : {}) });
+    const pen = (confirm?: boolean) => {
+      const version = store.getWorkItem(edited)!.version;
+      return call("PATCH", `/api/work-items/${edited}`, { department: "platform", expectedVersion: version, ...(confirm ? { confirm } : {}) });
+    };
+    for (const attempt of [move, pen]) {
+      const refused = await attempt();
+      expect([refused.status, refused.body.code]).toEqual([409, "private_board_move"]);
+      expect((await attempt(true)).status).toBe(200);
+    }
+    expect([moved, edited].map((id) => store.getWorkItem(id)!.department)).toEqual(["platform", "platform"]);
+  });
+
+  it("onto a personal board is the owner's alone", async () => {
+    clearPrivacy(db);
+    makePrivate(db, "household", { personalOwner: "@operator" });
+    const id = root();
+    const parent = todo("mine");
+    const refused = await reparent(id, parent, { confirm: true }, as(session("route-worker")));
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(store.getWorkItem(id)!.parentId).toBeNull();
+    expect((await reparent(id, parent)).status).toBe(200);
+  });
+});
+
+describe("the private-board notice", () => {
+  beforeEach(() => {
+    shared();
+    grantEmployee(db, "household", "insider");
+  });
+
+  it("opens every answer that carries private content, and no other", async () => {
+    const id = todo("ours");
+    const open = store.createWorkItem({ title: "open", department: "platform", createdBy: "operator" }).id;
+    const who = as(session("insider"));
+    await call("POST", `/api/work-items/${id}/comments`, { body: "a note" }, who);
+    for (const url of [`/api/work-items/${id}`, `/api/work-items/${id}/comments`, "/api/work-items?sprint=all&department=household"]) {
+      const { body } = await call("GET", url, undefined, who);
+      expect([url, Object.keys(body)[0]]).toEqual([url, "privateNotice"]);
+    }
+    expect((await call("GET", `/api/work-items/${open}`, undefined, who)).body).not.toHaveProperty("privateNotice");
+    // People in the app are not instructed.
+    expect((await call("GET", `/api/work-items/${id}`)).body).not.toHaveProperty("privateNotice");
+  });
+});
