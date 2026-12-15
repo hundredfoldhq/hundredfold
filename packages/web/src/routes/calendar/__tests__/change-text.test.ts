@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest"
+import type { RecentChangeWire } from "@/lib/calendar-api"
+import { changeWords, recentRows, setText, whyNotUndoable } from "../runs/change-text"
+import { recentChange } from "./fixtures"
+
+/** FR-072: what somebody else changed, in words, whichever part of the calendar it was. */
+
+const words = (patch: Partial<RecentChangeWire>) => changeWords(recentChange(patch), { zone: "UTC", calendar: "Europe/Paris" })
+const block = { todoId: "TSK-1", start: "2026-03-06T08:00:00.000Z", end: "2026-03-06T09:00:00.000Z", source: "placer", pinned: false, doneMin: 0 }
+const busy = { title: "Roofer", start: "2026-03-06T08:00:00.000Z", end: "2026-03-06T09:00:00.000Z", allDay: false, repeat: null, bufferBeforeMin: null, bufferAfterMin: null }
+
+describe("a change in words", () => {
+  it.each<[string, Partial<RecentChangeWire>, object]>([
+    ["a moved block", {}, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Fri 6 Mar, 14:00–15:00 · Pinned" }],
+    ["a block's done time", { before: block, after: { ...block, doneMin: 30 } }, { title: "Write the plan", to: "30m done, was 0m" }],
+    ["an added block", { before: null, after: block }, { title: "Write the plan", to: "Added · Fri 6 Mar, 08:00–09:00" }],
+    ["a removed block", { before: block, after: null }, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Removed" }],
+    ["renamed busy time", { entity: "busy", before: busy, after: { ...busy, title: "Plumber", bufferAfterMin: 15 } }, { title: "Plumber", to: "Was “Roofer” · Buffers changed" }],
+    // Midnight to midnight where the calendar is, which is not where the reader is.
+    ["a whole day's busy time", { entity: "busy", before: null, after: { ...busy, allDay: true, start: "2026-03-08T23:00:00.000Z", end: "2026-03-10T23:00:00.000Z" } }, { title: "Roofer", to: "Added · Mon 9 Mar to Tue 10 Mar, all day" }],
+    ["a day off", { entity: "override", before: null, after: { date: "2026-03-09", kind: "off", ranges: [] } }, { title: "Mon 9 Mar", from: "Usual hours", to: "No tasks" }],
+    ["a day given back", { entity: "override", before: { date: "2026-03-09", kind: "block", ranges: [["00:00", "13:00"], ["15:00", "24:00"]] }, after: null }, { title: "Mon 9 Mar", from: "Open 00:00–13:00, 15:00–24:00", to: "Usual hours" }],
+    ["a schedule's hours", { entity: "schedule", before: { name: "Work", timeZone: null, weekly: {} }, after: { name: "Work", timeZone: null, weekly: { mon: [["09:00", "10:00"]] } } }, { title: "Schedule “Work”", to: "Hours changed" }],
+    ["a Todo's fields", { entity: "todo_schedule", before: { estimateMin: 30, estimateKind: "default", fixedStart: null }, after: { estimateMin: 90, estimateKind: "confirmed", fixedStart: "2026-03-09T09:00:00.000Z" } },
+      { title: "Write the plan", to: "Estimate ~30m → 1h 30m · Fixed time none → Mon 9 Mar, 09:00" }],
+    ["an estimate's mark alone", { entity: "todo_schedule", before: { estimateKind: "suggested" }, after: { estimateKind: "confirmed" } }, { title: "Write the plan", to: "Estimate confirmed" }],
+    ["the config file", { entity: "config", before: { version: "a" }, after: { version: "b" } }, { title: "The scheduler's config file", to: "Edited" }],
+    ["a repeating Todo", { entity: "series", before: null, after: { template: { title: "Water the plants" } } }, { title: "Water the plants", to: "Added" }],
+  ])("says %s", (_name, patch, said) => expect(words(patch)).toEqual(said))
+})
+
+it("takes one automatic pass as one row, and each person's change as its own", () => {
+  const placer = (id: string, patch: Partial<RecentChangeWire> = {}) => recentChange({ id, actor: "placer", source: "placer", undoable: false, ...patch })
+  const rows = recentRows([recentChange({ id: "a" }), recentChange({ id: "b" }), placer("c"), placer("d", { before: null }), placer("e", { at: "2026-03-06T09:00:00.000Z" })])
+  expect(rows.map((row) => (row.kind === "one" ? row.change.id : row.changes.map(({ id }) => id)))).toEqual(["a", "b", ["c", "d"], "e"])
+  expect(setText([placer("c"), placer("d", { before: null }), placer("f", { entity: "todo_schedule" })])).toBe("1 block added, 1 moved, 1 other change")
+})
+
+it("says why a change has no Undo without claiming an edit that may not have happened", () => {
+  const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }))
+  expect(why({})).toContain("undone already, or its Todo is closed")
+  expect(why({ entity: "busy" })).toBe("Can't be undone: it has changed since or was undone already.")
+  for (const patch of [{ entity: "config" }, { entity: "todo_schedule", before: { seriesId: null } }] as const) expect(why(patch)).toContain("This kind of change")
+})

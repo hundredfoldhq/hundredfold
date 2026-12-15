@@ -60,6 +60,8 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
     return {
       id, at, actor, source, entity, entityId, before: unworded(change.before), after: unworded(change.after),
       reason: reasonFor(db, visibility, change, heard), undoable: isUndoable(db, change),
+      // Named apart from the actor, which a member reads as a plain word.
+      ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
       ...(todoId === undefined ? {} : { todoId, title: getWorkItem(todoId)?.title ?? null }),
     };
   });

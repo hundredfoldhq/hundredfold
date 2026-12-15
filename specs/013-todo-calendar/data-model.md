@@ -180,7 +180,7 @@ starts, an open predecessor is closed `cancelled` with outcome `skipped` (resear
 | fail_reason | text null | `deadline` \| `no_submit` \| `session_error` |
 | deadline_at | text null | set when `running`; past it the run fails and its session is stopped |
 | fingerprint | text | of the inputs FR-053 lists |
-| session_id, employee, engine, model, effort | text null | |
+| session_id, employee, engine, model, effort | text null | `session_id` is written in the transaction that creates the session, and with `owner` decides who may read it (C38) |
 | cost_usd | real null | |
 | started_at, ended_at | text | |
 | summary | text null | the session's one-paragraph explanation |

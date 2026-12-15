@@ -148,12 +148,13 @@ async function startRun(r: CalendarRequest): Promise<void> {
   json(r.res, result, "skipped" in result ? 200 : 202);
 }
 
-/** What an undo did or would do, of the Todos the reader may read. */
+/** What an undo did or would do, of the Todos the reader may read, and whether there was more than that. */
 function undoReply(r: CalendarRequest, { restored, notRestored }: Undone) {
   const visibility = r.deps.visibility();
   const mine = <T extends { todoId: string }>(items: readonly T[]) =>
     titled(initDb(), items.filter((item) => visibility.canReadTodo(item.todoId)));
-  return { restored: mine(restored), notRestored: mine(notRestored) };
+  const hidden = [...restored, ...notRestored].some((item) => !visibility.canReadTodo(item.todoId));
+  return { restored: mine(restored), notRestored: mine(notRestored), ...(hidden ? { hidden: true } : {}) };
 }
 
 function previewUndo(r: CalendarRequest): void {

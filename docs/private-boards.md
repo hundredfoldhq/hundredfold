@@ -50,6 +50,8 @@ sessions on the board leave private boards out of their lists and searches unles
 **Sessions.** A session linked to a private Todo, or one that has received private content, is
 read only by members (and by itself): its transcript, files, queue, waits and the sockets that
 stream it, and it is left out of session lists and searches for everyone else.
+A scheduler run on a member's calendar is stricter: only that member reads it, whatever boards it
+touched. See [Who can open a run](calendar.md#privacy).
 
 Its answers go back to whoever asked, so a session off those boards cannot message it or land a
 delegation in it, unless it is the session it reports to or one of its own children.
