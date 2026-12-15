@@ -241,15 +241,24 @@ export class CalendarRuns {
 
   /* ── Starting one ─────────────────────────────────────────────────────────── */
 
-  /**
-   * Start a run for this calendar now, or record why not. From the first check to the row that locks the calendar
-   * nothing yields, so two triggers cannot both pass the checks.
-   */
+  /** A run is decided against the calendar as it is now (FR-054): what comes from outside is read first. */
+  private async bringUpToDate(owner: string): Promise<void> {
+    if (this.options.beforeRun && isPlaced(initDb(), owner, this.options.config())) await this.options.beforeRun(owner);
+  }
+
+  /** Start a run for this calendar now, or record why not. */
   async fire(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
     if (!this.enabled()) return undefined;
+    await this.bringUpToDate(owner);
+    return this.decide(owner, trigger);
+  }
+
+  /**
+   * From the first check to the row that locks the calendar nothing yields, so two triggers cannot both pass the
+   * checks.
+   */
+  private async decide(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
     const db = initDb();
-    // Before the checks: a run is decided against the calendar as it is now (FR-054).
-    if (this.options.beforeRun && isPlaced(db, owner, this.options.config())) await this.options.beforeRun(owner);
     const config = this.options.config();
     if (!isPlaced(db, owner, config)) return this.skip(owner, trigger, "disabled");
     if (runningRun(db, owner)) {
