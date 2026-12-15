@@ -146,6 +146,13 @@ describe('the Sessions tab', () => {
     expect(screen.getByText('1 session')).toBeTruthy()
   })
 
+  it('keeps a root from a source the sidebar does not list, and the other branches it holds', () => {
+    loaded.sessions = [s('root', null, { source: 'telegram' }), s('dev1', 'root', { source: 'web' }), s('dev2', 'root', { source: 'web', status: 'running' })]
+    renderPanel()
+    expect(rowIds().sort()).toEqual(['dev1', 'dev2', 'root'])
+    expect(screen.getByText('1 working')).toBeTruthy()
+  })
+
   it('clears a row\'s unread mark when that session is read in another pane', () => {
     renderPanel()
     const unread = row('dev2').innerHTML

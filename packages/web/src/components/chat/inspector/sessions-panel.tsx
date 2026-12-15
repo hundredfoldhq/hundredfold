@@ -5,12 +5,12 @@ import { useSessions } from '@/hooks/use-sessions'
 import { useSettings } from '@/routes/settings-provider'
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from '@/lib/brand'
 import type { Employee } from '@/lib/api'
+import { isTerminalSession } from '@/lib/terminal-session'
 import { cn } from '@/lib/utils'
 import { useOpenSession } from '@/components/chat/file-open-context'
 import { FlatSessionRow, fixSessionTitle } from '@/components/chat/flat-session-row'
 import { hiddenTreeSignal, isDispatchedRoot, resolveRowIdentity } from '@/components/chat/session-row-identity'
 import { useReadSessions } from '@/components/chat/use-read-sessions'
-import { isChatListSession } from '@/components/chat/session-sources'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { isArchivedSession, type Session } from '@/components/chat/session-signals'
 import { flattenSessionForest, subtreeSessions, type SessionTreeRow } from '@/components/chat/session-tree'
@@ -53,11 +53,12 @@ function useSessionsScope(): [SessionsScope, (scope: SessionsScope) => void] {
   return [scope, choose]
 }
 
-/** The list the tree is cut from: what the sidebar lists (so no consoles), and always the chat's own row, loaded or not. */
+/** The list the tree is cut from: every loaded session but consoles, and always the chat's own row, loaded or not. A
+ *  source the sidebar does not list (telegram, a hook) stays, since it can be the parent that holds the tree together. */
 function useLoadedSessions(sessionId: string, current: Session | undefined): Session[] {
   const { data } = useSessions()
   return useMemo(() => {
-    const loaded = ((data ?? []) as Session[]).filter((session) => session.id === sessionId || isChatListSession(session))
+    const loaded = ((data ?? []) as Session[]).filter((session) => session.id === sessionId || !isTerminalSession(session))
     return current && !loaded.some((session) => session.id === current.id) ? [...loaded, current] : loaded
   }, [data, current, sessionId])
 }
