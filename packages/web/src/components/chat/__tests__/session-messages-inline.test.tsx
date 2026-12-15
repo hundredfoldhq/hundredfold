@@ -245,7 +245,7 @@ describe('session messages stay in the thread', () => {
     { id: 'answer', role: 'assistant', content: 'Done.', timestamp: T0 + 5, meta: { assistantPhase: 'final' } },
   ]
 
-  const folded = (list: Message[]) => partitionForFold(groupMessages(list), list, new Set(), null, new Set())
+  const folded = (list: Message[]) => partitionForFold(groupMessages(list), list, new Set(), null)
     .flatMap((group) => group.kind === 'fold' ? group.items : [])
 
   it('is never filed away behind the turn\'s fold', () => {

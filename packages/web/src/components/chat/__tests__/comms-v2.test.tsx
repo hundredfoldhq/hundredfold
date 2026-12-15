@@ -499,7 +499,7 @@ describe('fold region boundary (turn structure)', () => {
       { id: 'a1', role: 'assistant', content: 'All done.', timestamp: T0 + 4_000 },
     ]
 
-    const groups = partitionForFold(groupMessages(messages), messages, new Set(), null, new Set())
+    const groups = partitionForFold(groupMessages(messages), messages, new Set(), null)
     expect(groups.map((group) => group.kind)).toEqual(['plain', 'fold', 'plain', 'fold', 'plain'])
     expect(groups[2]).toMatchObject({ kind: 'plain', item: { kind: 'message', msg: { id: 'm1' } } })
     expect(groups[1]).toMatchObject({ kind: 'fold', summary: { tools: 1 } })

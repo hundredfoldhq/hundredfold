@@ -1325,7 +1325,7 @@ describe("useLiveSession (read-only)", () => {
     expect(result.current.blockArrivals.size).toBe(0)
   })
 
-  it("marks a live active-to-terminal patch for one anchored fold cycle", async () => {
+  it("keeps a delegation's payload through a live active-to-terminal patch", async () => {
     getSession.mockResolvedValue({ status: "running", messages: [] })
     const { subscribe, emit } = makeBus()
     const { result } = renderHook(() => useLiveSession("s-settlement", { subscribe, readOnly: true }))
@@ -1345,7 +1345,6 @@ describe("useLiveSession (read-only)", () => {
         },
       },
     }))
-    expect(result.current.liveTerminalDelegationIds.has("d-settle")).toBe(false)
 
     act(() => emit("session:delta", {
       sessionId: "s-settlement",
@@ -1355,7 +1354,6 @@ describe("useLiveSession (read-only)", () => {
         block: { id: "d-settle", type: "delegation", version: 2, status: "done", payload: {} },
       },
     }))
-    expect(result.current.liveTerminalDelegationIds.has("d-settle")).toBe(true)
     const settled = result.current.messages.flatMap((message) => message.blocks ?? []).find((block) => block.id === "d-settle")
     expect(settled?.payload).toMatchObject({ employee: "dev", employeeDisplay: "Dev", title: "Audit transitions" })
     expect(result.current.messages.flatMap((message) => message.blocks ?? []).filter((block) => block.id === "d-settle")).toHaveLength(1)

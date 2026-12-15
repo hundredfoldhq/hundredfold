@@ -353,7 +353,6 @@ export function partitionForFold(
   messages: Message[],
   incompleteTurnIds: ReadonlySet<string>,
   liveFinalResponseId: string | null,
-  liveTerminalDelegationIds: ReadonlySet<string>,
 ): RenderGroup[] {
   const answerIdx = finalAnswerIndices(messages)
   const turnIds = turnIdByIndex(messages)
@@ -420,10 +419,7 @@ export function partitionForFold(
       id: `${anchorId}-${seq}`,
       items: run,
       answered,
-      liveCompletion: messages[answer]?.id === liveFinalResponseId || run.some((item) => {
-        const rows = item.kind === 'tool-group' || item.kind === 'todo-burst' ? item.msgs : [item.msg]
-        return rows.some((message) => message.blocks?.some((block) => liveTerminalDelegationIds.has(block.id)))
-      }),
+      liveCompletion: messages[answer]?.id === liveFinalResponseId,
       collapseRequested: hasLaterAsk(messages, answer),
       summary: buildFoldSummary(run, messages, answer),
       answerIdx: answer,
@@ -767,7 +763,6 @@ interface ChatMessagesProps {
   /** Opens a finished background sub-agent's transcript from its Agent tool card. */
   onOpenSubagent?: OpenSubagentCard
   blockArrivals?: ReadonlyMap<string, LiveBlockArrival>
-  liveTerminalDelegationIds?: ReadonlySet<string>
   blockAnnouncement?: string
   /** Messages waiting for the running turn, in the order they will be read: shown below it, not inside it. */
   parkedMessages?: Message[]
@@ -847,7 +842,6 @@ export function ChatMessages({
   onPeek,
   onOpenSubagent,
   blockArrivals = new Map(),
-  liveTerminalDelegationIds = new Set(),
   blockAnnouncement = '',
   parkedMessages = NO_PARKED_MESSAGES,
   footer,
@@ -899,7 +893,6 @@ export function ChatMessages({
     messages,
     incompleteTurnIds,
     effectiveLiveFinalResponseId,
-    liveTerminalDelegationIds,
   )
 
   // Windowing. The threshold counts ROWS, not groups: three groups can be 500
