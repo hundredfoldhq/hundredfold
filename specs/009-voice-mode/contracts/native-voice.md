@@ -10,9 +10,16 @@ client handles audio itself.
 | `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
 | `voice_stop` | `{ token? }`, or nothing | `{ ok }` (`invalid-request` for a malformed token) |
 | `voice_ptt` | `{ down: boolean }` | `{ ok }` |
+| `voice_decision_reply` | `{ decisionId: string, reply: "yes" \| "no" \| "cancel" }` | `{ ok }` (`invalid-request` for any other word or an id that is not 1-64 letters, digits, `-` or `_`) |
 | `voice_pause` | — | `{ ok }` |
 | `voice_resume` | — | `{ ok }` |
 | `voice_status` | — | `{ running, state }` |
+
+`voice_decision_reply` is a tap on the decision confirmation's Yes, No or Cancel: the Rust core sends a
+`decision_reply` frame (see `voice-socket.md`) on the live connection and nothing else. It is dropped, not held, when
+there is no live connection (before `ready`, or while one is being got back: the gateway tells the page where the
+decision stands again once it is back), and it never changes the audio or the run. Its web entry,
+`voiceDecisionReply`, is absent on a shell that predates it; the page then shows the words to say instead of buttons.
 
 `voice_start` opens `/ws/voice/:sessionId` through the existing `stream` machinery (same
 pairing credential, same origin rules), sends `hello {client: "native"}`, and starts

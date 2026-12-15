@@ -4,6 +4,7 @@
  * gateway supplies the real ones in one place (`runtime.ts`).
  */
 import type { Engine, JsonObject } from "../shared/types.js";
+import type { VoiceDecisionView } from "./decision-voice.js";
 import type { SttProvider, TtsProvider, VadStream } from "./provider.js";
 import type { ResolvedVoiceConfig } from "../shared/voice-config.js";
 
@@ -92,6 +93,19 @@ export interface VoiceLog {
   debugEnabled?(): boolean;
 }
 
+/** What answering one decision by voice came to, as the call needs it. */
+export type DecisionAnswerResult =
+  | { ok: true }
+  | { ok: false; code: string; resolved?: { state: "answered" | "withdrawn"; by?: string } };
+
+/** Answering the decisions the attached session asked, for the operator on the call. */
+export interface VoiceDecisionPort {
+  /** Record the operator's spoken answer (surface `voice`) exactly as a click is. Never throws. */
+  answer(decisionId: string, body: { option: number } | { text: string }): DecisionAnswerResult;
+  /** The decision the session already has open, as the call reads it; null when there is none. Never throws. */
+  openFor(sessionId: string): VoiceDecisionView | null;
+}
+
 export interface VoiceHubDeps {
   /** The live resolved config, or null while voice is off. */
   config(): ResolvedVoiceConfig | null;
@@ -114,6 +128,8 @@ export interface VoiceHubDeps {
    * tab leaves nothing behind. Absent: nothing is discarded.
    */
   discardIfEmptySpokenStart?(sessionId: string): void;
+  /** Absent: a call does not read or take decisions. */
+  decisions?: VoiceDecisionPort;
   clock: VoiceClock;
   log: VoiceLog;
   newId(): string;

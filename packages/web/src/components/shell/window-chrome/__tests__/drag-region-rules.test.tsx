@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
-import { DocPane, DocPaneTitle } from '@/routes/chat/layout/doc-pane'
-import { PaneTabStrip } from '@/routes/chat/layout/pane-tab-strip'
+import { DocPane } from '@/routes/chat/layout/doc-pane'
+import { PaneTabStrip, type PaneTabItem } from '@/routes/chat/layout/pane-tab-strip'
 import { fakeWindow, installBridge, removeBridge } from './bridge'
 
 /**
@@ -49,11 +49,10 @@ function expectOnlyEmptySpace(root: ParentNode) {
 }
 
 const TABS = [{ id: 'a', title: 'Alpha' }, { id: 'b', title: 'Beta' }]
-const strip = () => <PaneTabStrip groupId="g1" tabs={TABS} activeId="a" onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} onCloseAll={vi.fn()} focused />
+const strip = (tabs: PaneTabItem[] = TABS) => <PaneTabStrip groupId="g1" tabs={tabs} activeId={tabs[0].id} onActivate={vi.fn()} onClose={vi.fn()} onReorder={vi.fn()} onMoveIn={vi.fn()} onCloseAll={vi.fn()} focused />
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-const binding: PaneTabsBinding = { renderStrip: () => null, hasStrips: false, keep: () => {}, shownDoc: () => null, closable: () => true, closeAll: () => {} }
-const DRAG = { draggable: true as const, onDragStart: () => {}, onDragEnd: () => {} }
+const binding: PaneTabsBinding = { renderStrip: () => null, hasStrips: false, keep: () => {}, shownDoc: () => null, closeAll: () => {} }
 
 describe('where a press moves the window', () => {
   afterEach(removeBridge)
@@ -68,23 +67,21 @@ describe('where a press moves the window', () => {
     for (const tab of Array.from(container.querySelectorAll<HTMLElement>('[role=tab]'))) expect(pressMovesWindow(tab)).toBe(false)
   })
 
-  it('is the space after a lone document\'s label, which stays draggable as a tab', () => {
+  it('is the empty space of a lone document\'s strip, whose tab stays draggable as any other', () => {
     installBridge('windows', fakeWindow().controls)
     const { container } = render(
       <QueryClientProvider client={queryClient}>
         <PaneTabsContext.Provider value={binding}>
-          <DocPane doc={{ kind: 'todo', todoId: 'SAN-1' }} active header={<DocPaneTitle doc={{ kind: 'todo', todoId: 'SAN-1' }} active drag={DRAG} onClose={vi.fn()} />} />
+          <DocPane doc={{ kind: 'todo', todoId: 'SAN-1' }} active header={strip([{ id: 'todo:SAN-1', title: 'SAN-1', kind: 'todo' }])} />
         </PaneTabsContext.Provider>
       </QueryClientProvider>,
     )
     expectOnlyEmptySpace(container)
-    const title = container.querySelector<HTMLElement>('[data-testid=doc-pane-title]')!
-    expect(title.getAttribute('draggable')).toBe('true')
-    expect(title.hasAttribute('data-tauri-drag-region')).toBe(false)
-    const space = container.querySelector<HTMLElement>('[data-window-drag-space]')!
-    expect(pressMovesWindow(space)).toBe(true)
-    // The label, the close-all and the close buttons are not the space.
-    expect(pressMovesWindow(container.querySelector<HTMLElement>('[data-pane-tab-title]')!)).toBe(false)
+    expect(pressMovesWindow(container.querySelector<HTMLElement>('[data-window-top-row]')!)).toBe(true)
+    expect(pressMovesWindow(container.querySelector<HTMLElement>('[role=tablist]')!)).toBe(true)
+    const cell = container.querySelector<HTMLElement>('[data-pane-tab-cell]')!
+    expect(cell.getAttribute('draggable')).toBe('true')
+    expect(pressMovesWindow(cell)).toBe(false)
   })
 
   it('never exists in a browser: the same rows carry no attribute', () => {

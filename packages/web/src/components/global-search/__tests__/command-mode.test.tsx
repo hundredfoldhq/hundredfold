@@ -35,7 +35,7 @@ import { EMPLOYEES, TODO_ID, todoDetail, treeOf } from "./workbench-harness"
 import { resetFakeCommands, runs } from "./fake-commands"
 
 /* The verbs, as commands. The rules they keep: a plain query is a search whatever
- * words are in it, and ">" only switches to the command list. A verb's form opens
+ * words are in it, with the commands it names above the results. A verb's form opens
  * when its command is picked and at no other time. */
 
 const CRON_ID = "nightly-sweep"
@@ -80,9 +80,12 @@ function typeArgument(text: string) {
   fireEvent.change(searchField(), { target: { value: text } })
 }
 
-/** Pick a verb the way an operator does: the command list, then the row. */
+/** What finds each verb in a plain search. */
+const WORDS: Record<string, string> = { "todo-assign": "assign", "todo-move": "move", "todo-new": "new", "cron-run": "run now" }
+
+/** Pick a verb the way an operator does: search for it, then the row. */
 function enterVerb(commandId: string) {
-  type(">")
+  type(WORDS[commandId])
   fireEvent.click(screen.getByTestId(`command-row-${commandId}`))
 }
 
@@ -124,22 +127,21 @@ describe("the overlay's verbs layer", () => {
     )
   })
 
-  it("names the prefix before anyone has typed", () => {
+  it("says commands are searched before anyone has typed", () => {
     renderOverlay()
-    expect(screen.getByTestId("search-preview-hint").textContent).toContain(">")
+    expect(screen.getByTestId("search-preview-hint").textContent).toContain("find a command")
   })
 
-  it("lists the four verbs among the commands for a bare '>'", () => {
-    renderOverlay()
-    type(">")
+  it("lists the four verbs among the commands", () => {
+    renderOverlay({ initialMode: "commands" })
     const ids = screen.getAllByRole("option").map(node => node.getAttribute("data-testid"))
     for (const verb of ["todo-assign", "todo-move", "cron-run", "todo-new"]) expect(ids).toContain(`command-row-${verb}`)
     expect(screen.getByTestId("command-row-todo-assign").textContent).toBe("Todo: Assign…")
   })
 
   it("moves the command list with the arrows, picks a verb with ⏎, and leaves with Esc", () => {
-    renderOverlay()
-    type(">todo")
+    renderOverlay({ initialMode: "commands" })
+    type("todo")
     const order = () => screen.getAllByRole("option").map(node => node.getAttribute("data-testid"))
     const selectedRow = () => screen.getAllByRole("option").find(node => node.getAttribute("aria-selected") === "true")?.getAttribute("data-testid")
     expect(order()).toHaveLength(3)
@@ -163,9 +165,9 @@ describe("the overlay's verbs layer", () => {
     return waitFor(() => expect(document.querySelector("input[aria-label^='Search']")).toBeNull())
   })
 
-  it("never commits a verb from typing: '>new chat' finds New Chat and creates no Todo", async () => {
+  it("never commits a verb from typing: 'new chat' finds New Chat and creates no Todo", async () => {
     renderOverlay()
-    type(">new chat")
+    type("new chat")
 
     expect(screen.queryByTestId("command-verb-pill")).toBeNull()
     expect(screen.queryByTestId("command-pane")).toBeNull()
@@ -180,13 +182,13 @@ describe("the overlay's verbs layer", () => {
 
   it("types a verb's whole name without opening its form", () => {
     renderOverlay()
-    type(">todo: assign")
+    type("todo: assign")
     expect(screen.queryByTestId("command-verb-pill")).toBeNull()
     expect(screen.getByTestId("command-row-todo-assign")).toBeTruthy()
   })
 
   it("leaves the form on Backspace in an empty field, and not while a title is there", () => {
-    renderOverlay()
+    renderOverlay({ initialMode: "commands" })
     enterVerb("todo-new")
     typeArgument("abc")
     fireEvent.keyDown(searchField(), { key: "Backspace" })
@@ -196,13 +198,14 @@ describe("the overlay's verbs layer", () => {
     fireEvent.keyDown(searchField(), { key: "Backspace" })
     expect(screen.queryByTestId("command-verb-pill")).toBeNull()
     expect(screen.queryByTestId("command-pane")).toBeNull()
-    // Back on the list, with the ">" still in the field.
-    expect(searchField().value).toBe(">")
+    // Back on the list it was picked from: the commands alone.
+    expect(screen.getByTestId("command-mode-pill")).toBeTruthy()
+    expect(searchField().value).toBe("")
     expect(screen.getByTestId("command-row-todo-new")).toBeTruthy()
   })
 
   it("leaves the form on the pill too", () => {
-    renderOverlay()
+    renderOverlay({ initialMode: "commands" })
     enterVerb("todo-move")
     fireEvent.click(screen.getByTestId("command-verb-pill"))
     expect(screen.queryByTestId("command-pane")).toBeNull()

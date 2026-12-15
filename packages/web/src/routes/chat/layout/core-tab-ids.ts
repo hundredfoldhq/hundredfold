@@ -10,7 +10,7 @@ const NEW_CHAT_TAB_PREFIX = 'new:'
 /** The Todos board's tab. There is only ever one, so its id is fixed: opening it again shows it. */
 export const TODOS_TAB_ID = 'todos:'
 
-/** What the Todos board's tab is called, in a strip and in a lone pane's title bar. */
+/** What the Todos board's tab is called, in a pane's tab strip. */
 export const TODOS_TAB_TITLE = 'Todos'
 
 /** The calendar's tab: one at most, like the Todos board's. */

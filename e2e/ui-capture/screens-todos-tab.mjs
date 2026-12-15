@@ -2,13 +2,14 @@
 // menu, and on a phone (the tab switcher with the Todos entry, and the Todos screen itself). The `board`
 // and `board-phone` screens are the board reached by its address, which now opens the same tab. They sit
 // in their own file so screens.mjs stays small; it spreads them into SCREENS.
+import { openChatMenu } from './chat-menu.mjs'
 const PLAN_READY = 'Add a step for the changelog'
 const BOARD_READY = 'Draft the release checklist'
 const NARROW = { width: 390, height: 844 }
 const WIDE = { width: 1440, height: 900 }
 
 async function openBeside(page) {
-  await page.getByRole('button', { name: 'More options' }).first().click()
+  await openChatMenu(page)
   await page.getByText('Open beside').first().click()
   await page.locator('[data-testid="session-picker-row"]').filter({ hasText: 'Delegation flow' }).first().click()
   await page.getByText('Review the release checklist for gaps').first().waitFor({ timeout: 10_000 })

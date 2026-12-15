@@ -42,11 +42,8 @@ import {
 } from '@/lib/conversations'
 import {
   applyBlockEnvelopeToMessages,
-  isActiveDelegationStatus,
   isBlockEnvelope,
   isChatBlock,
-  isTerminalDelegationStatus,
-  type ChatBlockStatus,
   type ChatBlockType,
   type LiveBlockArrival,
 } from '@/lib/blocks'
@@ -179,8 +176,6 @@ export interface UseLiveSessionResult {
   olderMessagesError: Error | null
   /** One-use, UI-only provenance for first-time live delegation/dispatch puts. */
   blockArrivals: ReadonlyMap<string, LiveBlockArrival>
-  /** Delegations that settled live while this pane was mounted. */
-  liveTerminalDelegationIds: ReadonlySet<string>
   /** Coalesced polite live-region copy for rapid live-block batches. */
   blockAnnouncement: string
   /** Re-load (reconcile) a session from the server. */
@@ -363,16 +358,6 @@ function normalizeHistoryMessages(history: unknown): { messages: Message[]; firs
     } satisfies Message
   })
   return { messages, firstPartialIndex }
-}
-
-function delegationStatesOf(messages: Message[]): Map<string, ChatBlockStatus | undefined> {
-  const states = new Map<string, ChatBlockStatus | undefined>()
-  for (const message of messages) {
-    for (const block of message.blocks || []) {
-      if (block.type === 'delegation') states.set(block.id, block.status)
-    }
-  }
-  return states
 }
 
 function liveArrivalBlockIdsOf(messages: Message[]): Set<string> {
@@ -615,24 +600,17 @@ export function useLiveSession(
   const messagesRef = useRef<Message[]>(messages)
   const hasOlderMessagesRef = useRef(hasOlderMessages)
   const loadingOlderMessagesRef = useRef(false)
-  const initialDelegationStates = delegationStatesOf(initialSnapshot?.messages ?? [])
   const seenArrivalBlockIdsRef = useRef(liveArrivalBlockIdsOf(initialSnapshot?.messages ?? []))
-  const delegationStatusRef = useRef(initialDelegationStates)
   const blockNonceRef = useRef(0)
   const blockBatchRef = useRef({ startedAt: 0, count: 0 })
   const blockArrivalTimersRef = useRef(new Map<string, number>())
-  const terminalDelegationTimersRef = useRef(new Map<string, number>())
   const blockAnnouncementTimerRef = useRef<number | undefined>(undefined)
   const blockAnnouncementCountRef = useRef({ delegation: 0, dispatch: 0 })
   const [blockArrivals, setBlockArrivals] = useState<Map<string, LiveBlockArrival>>(() => new Map())
-  const [liveTerminalDelegationIds, setLiveTerminalDelegationIds] = useState<Set<string>>(() => new Set())
   const [blockAnnouncement, setBlockAnnouncement] = useState('')
 
   const rememberLiveBlockStates = useCallback((nextMessages: Message[]) => {
     for (const id of liveArrivalBlockIdsOf(nextMessages)) seenArrivalBlockIdsRef.current.add(id)
-    for (const [id, status] of delegationStatesOf(nextMessages)) {
-      delegationStatusRef.current.set(id, status)
-    }
   }, [])
 
   const markLiveBlockArrival = useCallback((blockId: string, blockType: ChatBlockType) => {
@@ -677,20 +655,6 @@ export function useLiveSession(
     }, 80)
   }, [])
 
-  const markLiveTerminalDelegation = useCallback((blockId: string) => {
-    setLiveTerminalDelegationIds((current) => new Set(current).add(blockId))
-    window.clearTimeout(terminalDelegationTimersRef.current.get(blockId))
-    terminalDelegationTimersRef.current.set(blockId, window.setTimeout(() => {
-      terminalDelegationTimersRef.current.delete(blockId)
-      setLiveTerminalDelegationIds((current) => {
-        if (!current.has(blockId)) return current
-        const next = new Set(current)
-        next.delete(blockId)
-        return next
-      })
-    }, 1_200))
-  }, [])
-
   const clearLiveBlockArrivalState = useCallback(() => {
     for (const timer of blockArrivalTimersRef.current.values()) window.clearTimeout(timer)
     blockArrivalTimersRef.current.clear()
@@ -704,7 +668,6 @@ export function useLiveSession(
 
   useEffect(() => () => {
     for (const timer of blockArrivalTimersRef.current.values()) window.clearTimeout(timer)
-    for (const timer of terminalDelegationTimersRef.current.values()) window.clearTimeout(timer)
     window.clearTimeout(blockAnnouncementTimerRef.current)
   }, [])
 
@@ -1076,21 +1039,6 @@ export function useLiveSession(
           }
           if (liveArrivalBlock && envelope.op !== 'remove') {
             seenArrivalBlockIdsRef.current.add(envelope.block.id)
-          }
-          if (envelope.block.type === 'delegation') {
-            const id = envelope.block.id
-            const previousStatus = delegationStatusRef.current.get(id)
-            if (envelope.op !== 'remove') {
-              const nextStatus = envelope.block.status ?? previousStatus
-              delegationStatusRef.current.set(id, nextStatus)
-              if (
-                seenArrival
-                && isActiveDelegationStatus(previousStatus)
-                && isTerminalDelegationStatus(nextStatus)
-              ) {
-                markLiveTerminalDelegation(id)
-              }
-            }
           }
           rowFramesRef.current += 1
           // A block from the turn's stream ends the text block, at the gateway and here. One the
@@ -1857,7 +1805,6 @@ export function useLiveSession(
     loadingOlderMessages,
     olderMessagesError,
     blockArrivals,
-    liveTerminalDelegationIds,
     blockAnnouncement,
     reload: loadSession,
     loadOlderMessages,

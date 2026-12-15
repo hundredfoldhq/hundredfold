@@ -14,6 +14,7 @@ import type { WorkItemSchemaPreflight } from '../work-items/migrate.js';
 import { migrateWorkItemSearchIndex } from '../work-items/search-index.js';
 import { migrateHeartbeatsSchema } from '../heartbeats/migrate.js';
 import { migrateBoardHooksSchema } from '../board-hooks/migrate.js';
+import { LOGIN_STOPS_DDL } from '../sessions/login-stops-schema.js';
 import { migratePluginsSchema } from '../plugins/migrate.js';
 import { migrateFilesSchema } from '../sessions/migrate-files.js';
 import { CREATE_ENGINE_SPEND_TABLE } from '../sessions/engine-spend.js';
@@ -275,6 +276,7 @@ export function initDb(): Database.Database {
     database.exec(CREATE_QUEUE_ITEMS_TABLE);
     migrateQueueItemsSchema(database);
     migrateCallbackDeliveriesSchema(database);
+    database.exec(LOGIN_STOPS_DDL);
     database.exec(CREATE_FILES_TABLE);
     migrateFilesSchema(database);
     database.exec(CREATE_CHAT_PINS_TABLE);

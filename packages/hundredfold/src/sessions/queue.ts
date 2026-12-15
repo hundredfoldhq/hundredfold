@@ -182,7 +182,7 @@ export class SessionQueue {
       if (this.queues.get(sessionKey) === next) {
         this.queues.delete(sessionKey);
       }
-    });
+    }).catch(() => { /* the caller holds `next`, and its failure */ });
     return next;
   }
 

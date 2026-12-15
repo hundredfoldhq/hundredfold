@@ -70,7 +70,7 @@ export function PillButton({
 export { isNavItemActive } from "@/components/nav-surface"
 
 // ---------------------------------------------------------------------------
-// NavRibbon — the chat route's permanent slim icon rail (~56px). Always mounted
+// NavRibbon — the chat route's permanent slim icon rail (~56px; wider on macOS, past the window buttons). Always mounted
 // (desktop only). Icons-only at rest; the rail NEVER widens, so the chat list is
 // never covered. Hovering/focusing a single icon springs ONLY that icon's label
 // out as a small overlay pill to its right — a per-key "piano" reveal — while the
@@ -276,16 +276,17 @@ export function NavRibbon({
     }
   }
   return (
-    // The placeholder reserves the rail width (w-14 = 56px) in the flex row; the
-    // real rail floats above it so the per-icon label pills can escape to the
+    // The placeholder reserves the rail width (w-14 = 56px, or the macOS window buttons' inset when that is wider:
+    // window-chrome.css) in the flex row; the real rail floats above it so the per-icon label pills can escape to the
     // right (over the list / thread) without widening the rail or reflowing it.
-    <div className="relative hidden h-full w-14 shrink-0 lg:block">
+    <div className="relative hidden h-full w-[max(3.5rem,var(--window-controls-inset-left))] shrink-0 lg:block">
       {/* Named so a route change snapshots the rail apart from the page — globals.css. */}
       <nav aria-label="Primary"
-        className="absolute inset-y-0 left-0 z-30 flex w-14 flex-col items-center gap-0.5 px-1.5 pb-2.5 pt-3.5 [view-transition-name:hundredfold-nav-rail]"
+        className="absolute inset-y-0 left-0 z-30 flex w-[max(3.5rem,var(--window-controls-inset-left))] flex-col items-center gap-0.5 px-1.5 pb-2.5 pt-3.5 [view-transition-name:hundredfold-nav-rail]"
       >
         {/* Where the desktop shell has no OS title bar this is its top-left: empty space that moves the window, and on
-            macOS the native window buttons sit over it (window-chrome.css pushes the rail's icons below them). */}
+            macOS the native window buttons sit in it (window-chrome.css pushes the rail's icons below them and widens it
+            past them). */}
         {currentWindowChromeKind() !== null ? <div aria-hidden data-window-top-row="" {...dragRegionProps()} className="absolute inset-x-0 top-0 h-[var(--window-top-row-height)]" /> : null}
         {/* Top slot — a plain, button-sized Hundredfold brand mark that fills the rail
             top (no pill chrome). It morphs to the sidebar.left toggle

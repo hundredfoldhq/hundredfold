@@ -29,10 +29,9 @@ vi.mock('@/components/chat/file-view', () => ({
 
 function binding(overrides: Partial<PaneTabsBinding> = {}): PaneTabsBinding {
   return {
-    renderStrip: () => null,
+    renderStrip: () => <span data-testid="pane-tab-strip-stub" />,
     hasStrips: true,
     keep: () => undefined,
-    closable: () => true,
     shownDoc: (tabId) => (tabId === 's1' ? { kind: 'file', file: { path: 'docs/report.md', sessionId: 's1' } } : null),
     ...overrides,
   }
@@ -63,10 +62,8 @@ describe('ChatPane with a file tab shown', () => {
     expect(container.querySelector('[data-chat-pane-body]')!.hasAttribute('inert')).toBe(false)
   })
 
-  it('offers no close button for the only chat on screen', () => {
-    const { rerender } = render(pane(binding()))
-    expect(screen.getByRole('button', { name: 'Close Release check' })).toBeTruthy()
-    rerender(pane(binding({ closable: () => false })))
+  it('draws no header close button: a tabbed pane closes its chat from the tab', () => {
+    render(pane(binding()))
     expect(screen.queryByRole('button', { name: 'Close Release check' })).toBeNull()
     expect(screen.getByTestId('chat-pane-title-bar')).toBeTruthy()
   })
