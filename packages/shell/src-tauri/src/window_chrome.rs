@@ -21,16 +21,12 @@
 pub const TOP_ROW_HEIGHT: f64 = 42.0;
 pub const TOP_ROW_MIDDLE: f64 = 25.0;
 
-/// Where the macOS window buttons go: the close button's left edge (the three buttons then end
-/// `TRAFFIC_LIGHTS_WIDTH` further right, a little past the page's 56px icon rail, which widens to keep
-/// the first pane clear of them: `--window-controls-inset-left` in `window-chrome.css`), and the vertical
-/// middle of the buttons measured from the top of the window (tao's `traffic_light_position` takes that
-/// as its y).
+/// Where the macOS window buttons go: the close button's left edge (the three buttons then end 54px
+/// further right, a little past the page's 56px icon rail, which widens to keep the first pane clear of
+/// them: `--window-controls-inset-left` in `window-chrome.css`), and the vertical middle of the buttons
+/// measured from the top of the window (tao's `traffic_light_position` takes that as its y).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const TRAFFIC_LIGHT_X: f64 = 10.0;
-/// What the three buttons span, from the close button's left edge to the zoom button's right edge.
-#[cfg_attr(not(test), allow(dead_code))]
-pub const TRAFFIC_LIGHTS_WIDTH: f64 = 54.0;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const TRAFFIC_LIGHT_CENTER_Y: f64 = TOP_ROW_MIDDLE;
 

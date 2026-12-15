@@ -118,8 +118,12 @@ describe("bundled Tauri shell", () => {
     const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
     const css = readFileSync(resolve(here, "../web/src/components/shell/window-chrome/window-chrome.css"), "utf8")
     const rust = (name: string) => Number(new RegExp(`pub const ${name}: f64 = ([0-9.]+);`).exec(chrome)?.[1])
-    const right = rust("TRAFFIC_LIGHT_X") + rust("TRAFFIC_LIGHTS_WIDTH")
-    expect(css).toContain(`--window-controls-inset-left: calc(${right}px + 8px);`)
+    // The three native buttons span 54px from the close button's left edge; the gutter is the one between panes.
+    const BUTTONS_WIDTH = 54
+    const GUTTER = 8
+    const [, buttonsEnd, gutter] = /--window-controls-inset-left:\s*calc\(\s*(\d+)px\s*\+\s*(\d+)px\s*\)/.exec(css) ?? []
+    expect(Number(buttonsEnd)).toBe(rust("TRAFFIC_LIGHT_X") + BUTTONS_WIDTH)
+    expect(Number(gutter)).toBe(GUTTER)
   })
 
   it("registers the workspace record commands next to the gateway commands, for the main window only", () => {

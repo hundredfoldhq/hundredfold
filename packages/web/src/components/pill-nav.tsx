@@ -69,7 +69,7 @@ export function PillButton({
 export { isNavItemActive } from "@/components/nav-surface"
 
 // ---------------------------------------------------------------------------
-// NavRibbon — the chat route's permanent slim icon rail (~56px). Always mounted
+// NavRibbon — the chat route's permanent slim icon rail (~56px; wider on macOS, past the window buttons). Always mounted
 // (desktop only). Icons-only at rest; the rail NEVER widens, so the chat list is
 // never covered. Hovering/focusing a single icon springs ONLY that icon's label
 // out as a small overlay pill to its right — a per-key "piano" reveal — while the
