@@ -361,8 +361,6 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   sessionId?: string;
   /** Session source ("cron", "web", "slack", …) — used by the interactive engine for lifecycle policy. */
   source?: string;
-  /** Report what a turn that failed or was stopped had spent by then, for an engine that otherwise prices only answered turns (claude). */
-  costWhenStopped?: boolean;
   /** Interactive engines only: called when a turn that already settled as
    *  failed (API-error StopFailure) later produces a real Stop — the CLI
    *  retried past the grace window and finished. The gateway should persist

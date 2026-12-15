@@ -369,23 +369,23 @@ describe("what holds one", () => {
   });
 
   it("is a model whose price is not known, named to the owner and, once a day, to the operator", async () => {
-    settings.model = "fable";
+    settings.model = "claude-mystery";
     await placedTodo("x");
     expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "unpriced_model" });
     expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "unpriced_model" });
     expect(h.spawned).toEqual([]);
     expect(h.told).toHaveLength(1);
-    expect(h.told[0]).toContain("The price of the model fable is not known");
+    expect(h.told[0]).toContain("The price of the model claude-mystery is not known");
     const read = (url: string) => expectStatus(call("GET", url), 200);
     // The file is not at fault, so it has no problem and can still be changed.
-    expect(await read("/api/calendar/settings")).toMatchObject({ configProblems: [], runsHeld: expect.stringContaining("fable") });
+    expect(await read("/api/calendar/settings")).toMatchObject({ configProblems: [], runsHeld: expect.stringContaining("claude-mystery") });
     const file = await read("/api/calendar/config");
     expect(file).toMatchObject({ problems: [], runsHeld: expect.stringContaining("monthly limit can't be applied") });
     await expectStatus(call("PUT", "/api/calendar/config", { text: "---\nhorizonDays: 7\n---\n", expectedVersion: file.version }), 200);
   });
 
   it("is not an unpriced model the operator allows, and the daily limit still applies to it", async () => {
-    settings.model = "fable";
+    settings.model = "claude-mystery";
     settings.calendar = { ...settings.calendar, maxRunsPerUserPerDay: 1, runs: { allowUnpricedModels: true } };
     await placedTodo("x");
     const run = await fireRun(h);
@@ -404,10 +404,10 @@ describe("what holds one", () => {
     [{ engine: "opencode", model: "some-provider/new-model" }, null],
     [{ engine: "claude", model: "claude-unheard-of" }, "claude-unheard-of"],
     // With no model of its own, a turn is on the engine's.
-    [{ engine: "claude", model: undefined }, "fable"],
+    [{ engine: "claude", model: undefined }, "claude-mystery"],
   ])("counts the cost of %j, or names what it cannot", async (runner, named) => {
     const { unpricedProblem } = await import("../runs/gates.js");
-    settings.model = "fable";
+    settings.model = "claude-mystery";
     const problem = unpricedProblem(runConfig(), { employee: undefined, effort: undefined, ...runner });
     if (named) expect(problem).toContain(`the model ${named} is not known`);
     else expect(problem).toBeNull();

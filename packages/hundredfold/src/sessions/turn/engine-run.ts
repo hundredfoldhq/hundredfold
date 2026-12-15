@@ -1,4 +1,3 @@
-import { isCalendarRunSession } from "../../calendar/runs/confine.js";
 import { sessionClaudeProfile, sessionRemoteTarget } from "../session-account.js";
 import { remoteScopeFor, spawnCwd } from "../session-cwd.js";
 import { isRemoteTarget } from "../../shared/remote-target.js";
@@ -81,8 +80,6 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
     attachments: input.attachments.length ? input.attachments : undefined,
     sessionId,
     source: plan.runtimeSource,
-    // A scheduler run stopped at its deadline still counts toward its calendar's monthly limit.
-    ...(isCalendarRunSession(input.session) ? { costWhenStopped: true } : {}),
     onStream: (delta) => handleStreamDelta(args, delta),
     onLateRecovery: ({ result: lateText, sessionId: engineSid }) => {
       void recoverLateTurn({ input, plan, surface, lateText, engineSid, fingerprint: prepared.fingerprint });

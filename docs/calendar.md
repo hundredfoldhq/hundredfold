@@ -328,10 +328,10 @@ that engine's default model, and no employee.
 - **Failed runs count** towards the daily limit. Skipped ones do not.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
 - **Claude runs are counted at API prices**, even when you pay by subscription.
-- **A run stopped early counts** what it had spent by then. A reply cut off partway is not counted, nor is what a run had
-  spent when a usage limit paused it.
-- **A model with no known price holds the runs**, because the monthly limit cannot be applied to it. The `fable` model is
-  one. The **Scheduler** line names the model, and the operator is told once a day. Choose a model with a price, or turn on
+- **A run stopped early counts** what it had spent by then, and so does one a usage limit paused. A reply cut off partway
+  may not be counted, nor what a second attempt had spent if the limit stopped that one too.
+- **A model with no known price holds the runs**, because the monthly limit cannot be applied to it. The **Scheduler**
+  line names the model, and the operator is told once a day. Choose a model with a price, or turn on
   **Allow models without a known price** in **Settings → Calendar** (`allowUnpricedModels: true`): the monthly limit then
   does nothing for such runs, and the daily limit still applies. Runs on `opencode` report their own cost, and local `ollama/` models are free, so neither is held.
 - **An employee's own budget** also stops runs that work as that employee.

@@ -3206,11 +3206,6 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // headless claude.ts so interactive/CLI-view turns also populate the meter.
       const ctx = lastTurnContextTokens(transcriptPath, turnTranscriptFrom);
       if (ctx) result.contextTokens = ctx;
-    } else if (opts.costWhenStopped && (transcriptPath ?? entry.transcriptPath)) {
-      // A stopped turn has no Stop hook to name its transcript, but an earlier one did. Every response it had finished is
-      // on disk; one cut off partway is not, and goes uncounted.
-      const spent = computeInteractiveCost((transcriptPath ?? entry.transcriptPath)!, opts.model, turnTranscriptFrom);
-      if (spent) { result.cost = spent.cost; result.numTurns = spent.turns; }
     }
     // An interrupted turn has no Stop or StopFailure to name its transcript, but its earlier hooks did.
     // Scope to THIS turn: the transcript is cumulative and the caller adds
