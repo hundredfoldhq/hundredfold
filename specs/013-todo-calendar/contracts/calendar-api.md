@@ -127,12 +127,17 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 
 ## Repeating Todos
 
-| Method and path | Body |
-|---|---|
-| `POST /api/calendar/series` | `owner?, board, template, rule, fixedTime?, kind, stackLimit?, leadMin?, startsOn` |
-| `PATCH /api/calendar/series/:id` | any field, including `paused` and `endsOn` (affects occurrences not yet created, FR-047, FR-048) |
-| `DELETE /api/calendar/series/:id` | `closeOpen?: boolean` |
-| `POST /api/calendar/occurrences/:todoId/skip` | `reason?` |
+| Method and path | Body / query | Response |
+|---|---|---|
+| `GET /api/calendar/series` | `owner?`, `board?` | `{owner, series[]}`: the owner's series that the caller may read, deleted ones left out. A session is shown a private board's only when it names the board |
+| `POST /api/calendar/series` | `owner?, board, template, rule, fixedTime?, kind, stackLimit?, leadMin?, startsOn, endsOn?, paused?` | `201 {series, version}`; `409 calendar_owner_off` while the owner's calendar is off |
+| `PATCH /api/calendar/series/:id` | any field, including `paused` and `endsOn` (affects occurrences not yet created, FR-047, FR-048) | `{series, version}` |
+| `DELETE /api/calendar/series/:id` | `closeOpen?: boolean` | `{deleted, closed, version}` |
+| `POST /api/calendar/occurrences/:todoId/skip` | `reason?` | `{skipped, todoId, seriesId, periodStart, outcome, version}`; `409 calendar_occurrence_closed` |
+
+`template`: `title` and, optionally, `body, priority, assignee` (the operator's to set), `estimateMin, deadlineKind, minChunkMin, noChunks, scheduleId, dailyCapMin`; without `estimateMin` each occurrence takes the owner's configured default estimate, marked `default` (FR-013). `rule`: `{freq: daily|weekly|monthly, interval: 1..99, days?: weekdays (weekly), monthDay?: 1..31 (monthly)}`.
+`series`: the series' fields plus `openCount`, `overdueCount` (open occurrences past their deadline: the "×2 overdue" of a stack), `atRisk` (`null`, or `{kind: "stack_full", open, limit, waiting}` for a must-do series with periods owed and no room, FR-044), `problem` (`null`, or `{code: "board_unreadable", message}` when its owner can no longer read its board: it then makes nothing and never moves to another board), `nextPeriod`, `occurrences[]` (`seriesId, periodStart, todoId, dueAt, outcome, closedAt, status`: the open ones and those closed in the last 14 days) and `version`.
+An occurrence is an ordinary Todo on the series' board with `seriesId` on its schedule; a skipped one is `cancelled` with outcome `skipped` (the calendar's own skip, or a skippable occurrence skipped by hand) or `skipped_by_person` (a must-do skipped by hand, or closed with its series).
 
 ## Google
 

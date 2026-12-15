@@ -1,0 +1,104 @@
+import type { SeriesInput, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
+
+/* A repeating Todo as its editor holds it, and as the gateway is sent it. */
+
+export type RepeatFreq = SeriesRuleWire["freq"]
+
+export interface SeriesForm {
+  title: string
+  board: string
+  kind: SeriesInput["kind"]
+  freq: RepeatFreq
+  interval: string
+  days: Weekday[]
+  monthDay: string
+  /** "" for an auto-scheduled series. */
+  fixedTime: string
+  estimateMin: string
+  startsOn: string
+  endsOn: string
+  stackLimit: string
+  paused: boolean
+}
+
+export const DEFAULT_ESTIMATE = "30"
+
+export function seriesForm(series: SeriesWire | undefined, today: string, board: string): SeriesForm {
+  if (!series) {
+    return {
+      title: "", board, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "", estimateMin: DEFAULT_ESTIMATE,
+      startsOn: today, endsOn: "", stackLimit: "5", paused: false,
+    }
+  }
+  return {
+    title: series.template.title,
+    board: series.board,
+    kind: series.kind,
+    freq: series.rule.freq,
+    interval: String(series.rule.interval),
+    days: series.rule.days ?? [],
+    monthDay: series.rule.monthDay ? String(series.rule.monthDay) : "",
+    fixedTime: series.fixedTime ?? "",
+    estimateMin: series.template.estimateMin ? String(series.template.estimateMin) : "",
+    startsOn: series.startsOn,
+    endsOn: series.endsOn ?? "",
+    stackLimit: String(series.stackLimit),
+    paused: series.paused,
+  }
+}
+
+const whole = (text: string): number | undefined => (/^\d+$/.test(text.trim()) ? Number(text) : undefined)
+
+const inRange = (value: number | undefined, min: number, max: number): value is number => value !== undefined && value >= min && value <= max
+
+function monthlyRule(form: SeriesForm, interval: number): SeriesRuleWire | string {
+  if (form.monthDay.trim() === "") return { freq: "monthly", interval }
+  const day = whole(form.monthDay)
+  return inRange(day, 1, 31) ? { freq: "monthly", interval, monthDay: day } : "The day of the month is from 1 to 31"
+}
+
+function ruleOf(form: SeriesForm): SeriesRuleWire | string {
+  const interval = whole(form.interval)
+  if (!inRange(interval, 1, 99)) return "Repeat every a number from 1 to 99"
+  if (form.freq === "monthly") return monthlyRule(form, interval)
+  if (form.freq === "weekly") return form.days.length > 0 ? { freq: "weekly", interval, days: form.days } : { freq: "weekly", interval }
+  return { freq: "daily", interval }
+}
+
+/** The estimate in minutes, null for none, or what is wrong with it. */
+function estimateOf(text: string): number | null | string {
+  if (text.trim() === "") return null
+  const minutes = whole(text)
+  return inRange(minutes, 1, 1440) ? minutes : "The estimate is minutes, from 1 to 1440"
+}
+
+/** What is wrong with the form outside its rule and estimate, if anything. */
+function problemWith(form: SeriesForm): string | undefined {
+  if (!form.title.trim()) return "Give it a title"
+  if (!form.board) return "Choose a board"
+  if (form.kind === "must_do" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
+  if (!form.startsOn) return "Choose the first day"
+  return form.endsOn && form.endsOn < form.startsOn ? "It cannot end before it starts" : undefined
+}
+
+/** The body for the gateway, or what is wrong with the form. */
+export function seriesInput(form: SeriesForm): SeriesInput | string {
+  const problem = problemWith(form)
+  if (problem) return problem
+  const rule = ruleOf(form)
+  const estimate = estimateOf(form.estimateMin)
+  if (typeof rule === "string") return rule
+  if (typeof estimate === "string") return estimate
+  const stack = whole(form.stackLimit)
+  return {
+    board: form.board,
+    template: { title: form.title.trim(), estimateMin: estimate },
+    rule,
+    fixedTime: form.fixedTime || null,
+    kind: form.kind,
+    ...(form.kind === "must_do" && stack !== undefined ? { stackLimit: stack } : {}),
+    startsOn: form.startsOn,
+    endsOn: form.endsOn || null,
+    paused: form.paused,
+  }
+}

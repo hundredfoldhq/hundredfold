@@ -185,6 +185,75 @@ export interface FixesWire {
   version: number
 }
 
+export type SeriesKindWire = "must_do" | "skippable"
+
+/** A series' rule (FR-040): the weekdays of a weekly one, the day of the month of a monthly one. */
+export interface SeriesRuleWire {
+  freq: "daily" | "weekly" | "monthly"
+  interval: number
+  days?: Weekday[]
+  monthDay?: number
+}
+
+export interface SeriesTemplateWire {
+  title: string
+  body?: string | null
+  priority?: number
+  estimateMin?: number | null
+}
+
+export type OccurrenceOutcomeWire = "done" | "skipped" | "skipped_by_person"
+
+export interface OccurrenceWire {
+  seriesId: string
+  /** The local date the occurrence's period starts. */
+  periodStart: string
+  todoId: string
+  dueAt: string
+  outcome: OccurrenceOutcomeWire | null
+  closedAt: string | null
+  /** The Todo's status, or null once it is gone. */
+  status: string | null
+}
+
+export interface SeriesWire {
+  id: string
+  owner: string
+  board: string
+  template: SeriesTemplateWire
+  rule: SeriesRuleWire
+  /** `HH:MM` in the owner's zone; null for an auto-scheduled series. */
+  fixedTime: string | null
+  kind: SeriesKindWire
+  stackLimit: number
+  leadMin: number
+  startsOn: string
+  endsOn: string | null
+  paused: boolean
+  openCount: number
+  /** Open occurrences past their deadline: the "×2 overdue" of a must-do stack. */
+  overdueCount: number
+  /** A must-do series with periods owed and no room for them (FR-044). */
+  atRisk: { kind: "stack_full"; open: number; limit: number; waiting: number } | null
+  problem: { code: "board_unreadable"; message: string } | null
+  nextPeriod: string | null
+  /** The open ones, and the ones closed in the last two weeks, so a skipped one can be shown faded on its day. */
+  occurrences: OccurrenceWire[]
+  version: number
+}
+
+export interface SeriesInput {
+  board: string
+  template: SeriesTemplateWire
+  rule: SeriesRuleWire
+  fixedTime: string | null
+  kind: SeriesKindWire
+  stackLimit?: number
+  startsOn: string
+  endsOn: string | null
+  paused?: boolean
+}
+
 const query = (params: Record<string, string | undefined>): string => {
   const set = Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)
   return set.length > 0 ? `?${new URLSearchParams(set)}` : ""
@@ -241,3 +310,9 @@ export function applyDeadlineFix(todoId: string, fix: FixWire): Promise<FixesWir
   const { state: _state, shortfallMin: _shortfallMin, title: _title, ...body } = fix
   return post<FixesWire>(`/api/work-items/${enc(todoId)}/deadline-fixes`, body)
 }
+
+export const getSeries = (owner?: string) => get<{ owner: string; series: SeriesWire[] }>(`/api/calendar/series${query({ owner })}`)
+export const createSeries = (owner: string | undefined, input: SeriesInput) => post<{ series: SeriesWire }>("/api/calendar/series", owned(owner, input))
+export const patchSeries = (id: string, input: Partial<SeriesInput>) => patch<{ series: SeriesWire }>(`/api/calendar/series/${enc(id)}`, input)
+export const deleteSeries = (id: string, closeOpen: boolean) => del(`/api/calendar/series/${enc(id)}${query({ closeOpen: closeOpen ? "true" : undefined })}`)
+export const skipOccurrence = (todoId: string) => post(`/api/calendar/occurrences/${enc(todoId)}/skip`, {})
