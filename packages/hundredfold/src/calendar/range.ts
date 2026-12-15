@@ -83,6 +83,15 @@ function unscheduled(db: DatabaseType, owner: string, placed: PlacementView) {
     .filter((row) => row.remainingMin !== 0);
 }
 
+/** The last run that had a session, without its words: the run routes give those, narrowed to the reader. */
+function lastRunOf(db: DatabaseType, owner: string) {
+  const run = db.prepare(
+    `SELECT id, "trigger" AS "trigger", status, started_at AS startedAt, ended_at AS endedAt FROM calendar_runs
+      WHERE owner = ? AND status <> 'skipped' ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+  ).get(owner);
+  return run ?? null;
+}
+
 /** When the external calendar last synced and, while it is failing, why (FR-009). */
 function syncState(db: DatabaseType, owner: string) {
   const connection = readConnection(db, owner);
@@ -91,7 +100,7 @@ function syncState(db: DatabaseType, owner: string) {
   return { connected: true, lastSyncAt, status, lastError };
 }
 
-/** The `GET /api/calendar` body. Run state comes with the unit that stores it. */
+/** The `GET /api/calendar` body. */
 export function calendarView(db: DatabaseType, owner: string, range: Range, config: CalendarConfigSource, now = Date.now()) {
   const timeZone = ownerTimeZone(db, owner, config);
   const placed = placementView({ db, owner, range, config, now });
@@ -109,7 +118,7 @@ export function calendarView(db: DatabaseType, owner: string, range: Range, conf
     unscheduled: unscheduled(db, owner, placed),
     atRisk: placed.atRisk,
     days: placed.days,
-    lastRun: null,
+    lastRun: lastRunOf(db, owner),
     sync: syncState(db, owner),
     changedSinceSeen: placed.changedSinceSeen,
   };

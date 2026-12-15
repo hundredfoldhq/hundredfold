@@ -2,19 +2,12 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
 import { readExternalEvents, removedSlots } from "./google/events-store.js";
 import { listBlocks, listBusy, listOverrides } from "./placement-store.js";
-import type { PlacerBuffers, PlacerDate, PlacerExternalEvent, PlacerSettings, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import type { PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
-import { CALENDAR_OF_TODO_SQL, DEFAULT_ESTIMATE_MIN } from "./todo-schedule.js";
+import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
 
 /** The placer's input, filled from the tables (plan §2). The placer itself reads nothing. */
-
-/** The owner's placement rules: the config file's defaults (contracts/config-file.md), until runs read the file. */
-export const DEFAULT_BUFFERS: PlacerBuffers =
-  { beforeMeetingMin: 0, afterMeetingMin: 10, betweenBlocksMin: 0, breakAfterMin: null, breakMin: null };
-export const DEFAULT_SETTINGS: PlacerSettings = {
-  defaultEstimateMin: DEFAULT_ESTIMATE_MIN, defaultMinChunkMin: 30, freezeWindowMin: 60, horizonDays: 14,
-  warnMarginDays: { soft: 1, hard: 2 }, dayLoadWarnPercent: 85,
-};
 
 /** An external calendar's event as the calendar keeps it, with the Todo it was turned into, if any. */
 export interface ExternalEvent extends Omit<PlacerExternalEvent, "ignored"> {
@@ -116,6 +109,7 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
   const todos = rows.map((row) => ({ ...placerTodo(row, owner, known), avoid: removed.get(row.id) ?? [] }));
   const timeZone = ownerTimeZone(db, owner, config);
   const events = given ?? readExternalEvents(db, owner, timeZone);
+  const own = ownerSettings(owner);
   const snapshot: PlacerSnapshot = {
     timeZone,
     defaultScheduleId: readCalendarOwner(db, owner)?.defaultScheduleId ?? schedules[0]?.id ?? "",
@@ -125,8 +119,8 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
     external: placerExternal(events, todos),
     blocks: listBlocks(db, owner),
     todos,
-    buffers: DEFAULT_BUFFERS,
-    settings: DEFAULT_SETTINGS,
+    buffers: placerBuffers(own),
+    settings: placerSettings(own),
   };
   const moved = new Set(rows.filter((row) => !isClosed(row.status) && row.calendar !== owner).map((row) => row.id));
   return { snapshot, moved };

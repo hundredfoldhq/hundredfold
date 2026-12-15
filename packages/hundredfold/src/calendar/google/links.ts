@@ -66,9 +66,12 @@ export function createLinkedTodo({ db, owner, event, detail, board, context }: N
       department: board ?? context.personalBoard(),
     });
     const at = new Date().toISOString();
-    // A meeting is not work to hand out: nothing starts it by itself.
+    // A meeting is not work to hand out: nothing starts it by itself, and nothing plans time for it. A new Todo on a
+    // personal board is auto-scheduled as it is created, so that is taken back before the meeting's time is set.
     writeAutoStartRow(db, item.id, false, at);
-    writeScheduleFields(db, item.id, { ...readScheduleFields(db, item.id), owner }, at);
+    writeScheduleFields(db, item.id, {
+      ...readScheduleFields(db, item.id), owner, autoSchedule: false, estimateMin: null, estimateKind: null,
+    }, at);
     applyTodoTime(context, item.id, onGrid(event.start, event.end), "Turned into a Todo from Google Calendar");
     saveSyncRow(db, {
       owner, kind: "link", ref: linkRef(event.calendarId, event.eventId), calendarId: event.calendarId,

@@ -2,12 +2,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { initDb } from "../shared/db.js";
+import { logger } from "../shared/logger.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { BLOCK_ROUTES } from "./block-routes.js";
 import { BUSY_ROUTES } from "./busy-routes.js";
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { EVENT_ROUTES } from "./google/event-routes.js";
+import { configPathOf } from "./config-path.js";
 import type { GoogleAuth } from "./google/oauth.js";
 import {
   googleDisconnect, googleFinish, googleSettings, googleStart, googleStatus, googleSyncNow, type GoogleCall,
@@ -19,10 +22,14 @@ import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
 import { CalendarError, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
+import { seedConfigFile } from "./runs/config.js";
+import { checkConfig } from "./runs/gates.js";
+import { RUN_ROUTES } from "./runs/routes.js";
+import type { CalendarRuns } from "./runs/service.js";
 import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
 import {
-  configPathOf, ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
-  type CalendarConfigSource, type OwnerSettingsPatch,
+  ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
+  type OwnerSettingsPatch,
 } from "./store.js";
 import { canonicalTimeZone } from "./time.js";
 import { scheduleView } from "./todo-schedule.js";
@@ -35,7 +42,7 @@ import { scheduleView } from "./todo-schedule.js";
 export { readCalendarBody };
 
 export interface CalendarApiDeps {
-  getConfig(): CalendarConfigSource;
+  getConfig(): HundredfoldConfig;
   /** Who is asking; undefined once the refusal is written. */
   caller(): CalendarCaller | undefined;
   /** What private boards let this caller see. */
@@ -52,6 +59,12 @@ export interface CalendarApiDeps {
   googleSync(): GoogleSync;
   /** The instance home. */
   home: string;
+  /** The gateway's scheduler runs. */
+  runs(): CalendarRuns;
+  /** The calling session, when it proves which one it is. */
+  provenSession(): string | undefined;
+  /** A calendar was just turned on: the hourly job is switched on the first time. */
+  turnedOn(): void;
 }
 
 export function refuseCalendarDisabled(res: ServerResponse): void {
@@ -77,7 +90,7 @@ function readCalendar(r: CalendarRequest): void {
   json(r.res, calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config)));
 }
 
-function settingsBody(owner: string, config: CalendarConfigSource) {
+function settingsBody(owner: string, config: HundredfoldConfig) {
   const db = initDb();
   const row = readCalendarOwner(db, owner);
   return {
@@ -86,8 +99,7 @@ function settingsBody(owner: string, config: CalendarConfigSource) {
     timeZone: ownerTimeZone(db, owner, config),
     defaultScheduleId: row?.defaultScheduleId ?? null,
     configPath: configPathOf(owner),
-    // The config file is read by scheduler runs; until it exists nothing can be wrong with it.
-    configProblems: [] as string[],
+    configProblems: checkConfig(config, owner).problems,
   };
 }
 
@@ -118,6 +130,17 @@ function parseSettings(body: Record<string, unknown>): OwnerSettingsPatch | stri
   return Object.keys(patch).length > 0 ? patch : "Name at least one setting to change";
 }
 
+/** What a calendar gets when it is turned on: its config file and, the first time, the hourly job (FR-051, FR-052). */
+function turnOn(r: CalendarRequest, owner: string): void {
+  try {
+    seedConfigFile(owner);
+  } catch (error) {
+    // The calendar works on the defaults without the file.
+    logger.warn(`[calendar] could not seed the config file of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  r.deps.turnedOn();
+}
+
 async function writeSettings(r: CalendarRequest): Promise<void> {
   const caller = r.deps.caller();
   if (!caller) return;
@@ -134,6 +157,7 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
     if (err instanceof UnknownScheduleError) return badRequest(r.res, err.message);
     throw err;
   }
+  if (patch.enabled === true) turnOn(r, owner);
   // Turned on, or moved to another zone: what is placed depends on both.
   r.deps.repair().request(owner);
   json(r.res, settingsBody(owner, config));
@@ -221,6 +245,7 @@ const ROUTES: readonly CalendarRoute[] = [
   ...BUSY_ROUTES,
   ...BLOCK_ROUTES,
   ...PLAN_ROUTES,
+  ...RUN_ROUTES,
 ];
 
 /** True when the request was answered. The caller hands over only calendar paths. */

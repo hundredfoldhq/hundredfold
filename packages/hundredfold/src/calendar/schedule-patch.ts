@@ -8,10 +8,11 @@ import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./
 import { commitChangeSet, type ChangeSource } from "./changes.js";
 import { followsGoogle } from "./google/events-store.js";
 import { sessionActor } from "./request.js";
+import { ownerSettings } from "./runs/config.js";
 import { ownsSchedule } from "./store.js";
 import { GRID_MIN, isOnGrid, localDate, readDateInput } from "./time.js";
 import {
-  DEFAULT_ESTIMATE_MIN, readScheduleFields, SCHEDULE_COLUMNS, scheduleOwnerOf, writeScheduleFields, type ScheduleFields,
+  readScheduleFields, SCHEDULE_COLUMNS, scheduleOwnerOf, writeScheduleFields, type ScheduleFields,
 } from "./todo-schedule.js";
 
 /** The write behind `PATCH /api/work-items/:id/schedule`: its body, its rules and its transaction. */
@@ -126,11 +127,11 @@ const ownerRule: Rule = ({ db, item, patch, current, ctx }) => {
   return ctx.mayChooseOwner(owner) ? undefined : forbidden("You may not put a Todo on that calendar");
 };
 
-const estimateRule: Rule = ({ patch, current, next, ctx }) => {
+const estimateRule: Rule = ({ item, patch, current, next, ctx }) => {
   if (next.estimateMin === null) {
     if (patch.estimateKind) return invalid("estimateKind needs an estimateMin");
-    // An auto-scheduled Todo is never left without a length: it falls back to the default (FR-013).
-    next.estimateMin = next.autoSchedule ? DEFAULT_ESTIMATE_MIN : null;
+    // An auto-scheduled Todo is never left without a length: it falls back to its calendar's default (FR-013).
+    next.estimateMin = next.autoSchedule ? ownerSettings(scheduleOwnerOf(next, item)).defaultEstimateMin : null;
     next.estimateKind = next.autoSchedule ? "default" : null;
     return undefined;
   }

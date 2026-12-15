@@ -27,6 +27,8 @@ export interface BoardShareDialogProps {
   ownRole?: BoardRole
   /** The caller's user id, so a member owner can still take themselves off the board. */
   selfUserId?: string
+  /** The caller made this board, so they may take anyone off it. Only read in member mode. */
+  isCreator?: boolean
   open: boolean
   onClose: () => void
   /** The caller took themselves off the board: the dialog has closed, and the page should leave the board too. */
@@ -95,7 +97,7 @@ function ErrorBanner({ message }: { message: string }) {
   )
 }
 
-export function BoardShareDialog({ department, mode, ownRole, selfUserId, open, onClose, onLeft }: BoardShareDialogProps) {
+export function BoardShareDialog({ department, mode, ownRole, selfUserId, isCreator, open, onClose, onLeft }: BoardShareDialogProps) {
   const ceiling = ceilingOf(mode, ownRole)
   const roster = useQuery<BoardRosterWire>({ queryKey: rosterKey(mode, department), queryFn: () => endpoints(mode).roster(department), enabled: open })
   const [error, setError] = useState<string | null>(null)
@@ -122,6 +124,7 @@ export function BoardShareDialog({ department, mode, ownRole, selfUserId, open, 
           mode={mode}
           ceiling={ceiling}
           selfUserId={selfUserId}
+          isCreator={mode === "member" && isCreator === true}
           busy={busy}
           onRole={(userId, role) => { setError(null); writes.setRole.mutate({ userId, role }) }}
           onRemove={(userId) => { setError(null); writes.remove.mutate(userId) }}
@@ -142,11 +145,12 @@ export function BoardShareDialog({ department, mode, ownRole, selfUserId, open, 
   )
 }
 
-function MembersList({ roster, mode, ceiling, selfUserId, busy, onRole, onRemove }: {
+function MembersList({ roster, mode, ceiling, selfUserId, isCreator, busy, onRole, onRemove }: {
   roster: UseQueryResult<BoardRosterWire>
   mode: ShareMode
   ceiling: BoardRole
   selfUserId: string | undefined
+  isCreator: boolean
   busy: boolean
   onRole: (userId: string, role: BoardRole) => void
   onRemove: (userId: string) => void
@@ -163,7 +167,7 @@ function MembersList({ roster, mode, ceiling, selfUserId, busy, onRole, onRemove
           <MemberRow
             key={member.userId}
             member={member}
-            reach={reachOf(member, mode, ceiling, member.userId === selfUserId)}
+            reach={reachOf(member, mode, ceiling, member.userId === selfUserId, isCreator)}
             ceiling={ceiling}
             busy={busy}
             onRole={(role) => onRole(member.userId, role)}
@@ -183,11 +187,12 @@ interface Reach {
   remove: boolean
 }
 
-/** A board owner cannot reach above their own role, nor any other owner; they can still take themselves off. */
-function reachOf(member: BoardMemberWire, mode: ShareMode, ceiling: BoardRole, isSelf: boolean): Reach {
+/** A board owner cannot reach above their own role, nor any other owner; they can still take themselves off.
+ *  The board's creator can take anyone off. */
+function reachOf(member: BoardMemberWire, mode: ShareMode, ceiling: BoardRole, isSelf: boolean, isCreator: boolean): Reach {
   const otherOwner = mode === "member" && member.role === "owner" && !isSelf
   const role = rank(member.role) <= rank(ceiling) && !otherOwner
-  return { isSelf, role, remove: isSelf || role }
+  return { isSelf, role, remove: isSelf || isCreator || role }
 }
 
 function MemberRow({ member, reach, ceiling, busy, onRole, onRemove }: {

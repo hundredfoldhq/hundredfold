@@ -1,5 +1,6 @@
 import type { HundredfoldMcpTool } from "./toolkit.js";
 import { buildBoardWalkTools } from "./board-walk-tools.js";
+import { buildCalendarRunTools } from "./calendar-run-tools.js";
 
 /**
  * The tools a hundredfold server serves: the company belt, or the purpose-built
@@ -10,6 +11,7 @@ import { buildBoardWalkTools } from "./board-walk-tools.js";
 export function toolsFor(toolset: string | undefined, belt: () => HundredfoldMcpTool[], log: (message: string) => void = () => {}): HundredfoldMcpTool[] {
   if (!toolset) return belt();
   if (toolset === "board-walk") return buildBoardWalkTools();
+  if (toolset === "calendar-run") return buildCalendarRunTools();
   log(`unknown toolset ${JSON.stringify(toolset)}: serving no tools`);
   return [];
 }

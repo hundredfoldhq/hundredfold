@@ -4,6 +4,7 @@ import { departmentMcpEnv } from "../gateway/department-scope/session-env.js";
 import { confineMcpToDepartment } from "../gateway/department-scope/mcp-servers.js";
 import { logger } from "../shared/logger.js";
 import { getSession } from "./registry.js";
+import { confineRunEmployee } from "../calendar/runs/confine.js";
 import { sessionScopeDepartment } from "./session-scope.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
 import { builtinMcpServerName } from "../mcp/builtin-name.js";
@@ -70,9 +71,10 @@ export function resolveSessionEngineMcp(opts: {
   employee?: Employee;
   engine: string;
 }): EngineRunMcp {
+  const session = getSession(opts.session.id);
   return resolveEngineRunMcp({
     config: opts.config,
-    employee: opts.employee,
+    employee: session ? confineRunEmployee(session, opts.employee) : opts.employee,
     engine: opts.engine,
     sessionId: opts.session.id,
   });
