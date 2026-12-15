@@ -121,15 +121,16 @@ const message: WriteRule = ({ marked, id }) => {
 const EVENT_TODO = /^\/api\/calendar\/events\/[^/]+\/[^/]+\/todo$/;
 const BLOCK_TODO_SQL = "SELECT todo_id FROM calendar_work_blocks WHERE id = ?";
 
+/** An event made a Todo takes the event's words to the board named; left unnamed, that is its owner's own. */
+function eventTodo(write: MarkedWrite, board: string | undefined): string | undefined {
+  return board === undefined || write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
+}
+
 /** The calendar is read by people off the board: free text on it must be on a Todo the content may go to. */
 const calendar: WriteRule = async (write) => {
   if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
   const body = await write.body();
-  // An event made a Todo takes the event's words to the board named; left unnamed, that is its owner's own.
-  if (write.method === "POST" && EVENT_TODO.test(write.pathname)) {
-    const board = text(body.board);
-    return board === undefined || write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
-  }
+  if (write.method === "POST" && EVENT_TODO.test(write.pathname)) return eventTodo(write, text(body.board));
   const written = [body.title, body.reason, body.name, write.query.get("reason")].some((value) => text(value));
   if (!written) return undefined;
   const block = write.pathname.match(/^\/api\/calendar\/blocks(?:\/([^/]+))?$/);
