@@ -96,33 +96,81 @@ export interface ParsedConfig {
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n?---[ \t]*(?:\r?\n|$)/;
 const COMMENT = /<!--[\s\S]*?-->/g;
 
-function frontmatterOf(text: string): { mapping: Obj; body: string } | string {
-  const match = FRONTMATTER.exec(text);
-  if (!match) return text.startsWith("---") ? "the settings block between the --- lines is not closed" : { mapping: {}, body: text };
-  let parsed: unknown;
-  try {
-    parsed = yaml.load(match[1]!, { schema: yaml.JSON_SCHEMA }) ?? {};
-  } catch (error) {
-    return `the settings are not valid YAML: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}`;
-  }
-  return isObject(parsed) ? { mapping: parsed, body: text.slice(match[0].length) } : "the settings must be a mapping of keys to values";
+/** Something wrong with the file: what, and where when that is known. */
+export interface ConfigIssue {
+  message: string;
+  /** The setting it is about; null when it is about the block as a whole. */
+  key: string | null;
+  /** The line of the file, from 1. */
+  line: number | null;
 }
 
-export function parseRunConfig(text: string): ParsedConfig {
-  const read = frontmatterOf(text);
-  if (typeof read === "string") return { set: {}, rules: "", problems: [read] };
+/** The file taken apart: joined in this order, its parts are the file again. */
+export interface ConfigParts { open: string; yaml: string; close: string; body: string }
+
+/** Undefined when the file has no settings block. */
+export function splitConfig(text: string): ConfigParts | undefined {
+  const match = FRONTMATTER.exec(text);
+  if (!match) return undefined;
+  const open = match[0].slice(0, match[0].indexOf("\n") + 1);
+  const yamlText = match[1]!;
+  return { open, yaml: yamlText, close: match[0].slice(open.length + yamlText.length), body: text.slice(match[0].length) };
+}
+
+export interface InspectedConfig {
+  /** Every setting in the file as it stands, good or not; empty when the block cannot be read. */
+  mapping: Obj;
+  /** The keys set to a usable value, and no others. */
+  set: Partial<RunSettings>;
+  /** The text below the settings block, untouched. */
+  body: string;
+  issues: ConfigIssue[];
+}
+
+const unreadable = (message: string, line: number): InspectedConfig => ({ mapping: {}, set: {}, body: "", issues: [{ message, key: null, line }] });
+
+/** The first line of a YAML error, and its line in the file: the block starts on the second. */
+function yamlError(error: unknown): InspectedConfig {
+  const mark = (error as { mark?: { line?: number } }).mark;
+  const message = (error instanceof Error ? error.message : String(error)).split("\n")[0];
+  return unreadable(`the settings are not valid YAML: ${message}`, (mark?.line ?? 0) + 2);
+}
+
+function inspectMapping(mapping: Obj, body: string): InspectedConfig {
   const set: Obj = {};
-  const problems: string[] = [];
-  for (const [key, value] of Object.entries(read.mapping)) {
+  const issues: ConfigIssue[] = [];
+  for (const [key, value] of Object.entries(mapping)) {
     if (!Object.hasOwn(RULES, key)) {
-      problems.push(`unknown setting: ${key}`);
+      issues.push({ message: `unknown setting: ${key}`, key, line: null });
       continue;
     }
     const [ok, wanted] = RULES[key as keyof RunSettings];
     if (ok(value)) set[key] = value;
-    else problems.push(`${key} must be ${wanted}`);
+    else issues.push({ message: `${key} must be ${wanted}`, key, line: null });
   }
-  return { set: set as Partial<RunSettings>, rules: read.body.replace(COMMENT, "").trim(), problems };
+  return { mapping, set: set as Partial<RunSettings>, body, issues };
+}
+
+/** Read the file. An issue about one setting has no line yet: `locateIssues` finds it (config-edit.ts). */
+export function inspectConfig(text: string): InspectedConfig {
+  const parts = splitConfig(text);
+  if (!parts) {
+    return text.startsWith("---") ? unreadable("the settings block between the --- lines is not closed", 1) : inspectMapping({}, text);
+  }
+  let parsed: unknown;
+  try {
+    parsed = yaml.load(parts.yaml, { schema: yaml.JSON_SCHEMA }) ?? {};
+  } catch (error) {
+    return yamlError(error);
+  }
+  return isObject(parsed) ? inspectMapping(parsed, parts.body) : unreadable("the settings must be a mapping of keys to values", 2);
+}
+
+export const rulesOf = (body: string): string => body.replace(COMMENT, "").trim();
+
+export function parseRunConfig(text: string): ParsedConfig {
+  const { set, body, issues } = inspectConfig(text);
+  return { set, rules: rulesOf(body), problems: issues.map((issue) => issue.message) };
 }
 
 /** A whole set of settings: what is given over the defaults, with the nested mappings filled key by key. */
