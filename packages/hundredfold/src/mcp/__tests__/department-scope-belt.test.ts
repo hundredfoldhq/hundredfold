@@ -13,15 +13,15 @@ const names = (tools: Array<{ name: string }>) => tools.map((tool) => tool.name)
 const scoped = { HUNDREDFOLD_DEPARTMENT: "side-project" } as NodeJS.ProcessEnv;
 
 describe("departmentBelt", () => {
-  it("omits exactly the eight refused tools", () => {
+  it("omits exactly the nine refused tools", () => {
     expect([...DEPARTMENT_REFUSED_TOOLS].sort()).toEqual([
-      "archive_work_item", "cost_report", "create_label", "get_cron_run_history", "list_cron_jobs", "list_files", "read_file", "send_connector_message",
+      "archive_work_item", "calendar", "cost_report", "create_label", "get_cron_run_history", "list_cron_jobs", "list_files", "read_file", "send_connector_message",
     ]);
-    const full = buildTools({ notesEnabled: true });
+    const full = buildTools({ notesEnabled: true, calendarEnabled: true });
     for (const refused of DEPARTMENT_REFUSED_TOOLS) expect(names(full), `${refused} exists in the full manifest`).toContain(refused);
-    const belt = departmentBelt(buildTools, { notesEnabled: true }, scoped);
+    const belt = departmentBelt(buildTools, { notesEnabled: true, calendarEnabled: true }, scoped);
     expect(names(belt)).toEqual(names(full).filter((name) => !DEPARTMENT_REFUSED_TOOLS.has(name)));
-    expect(belt).toHaveLength(full.length - 8);
+    expect(belt).toHaveLength(full.length - 9);
   });
 
   it("includes the note tools even when Notes are disabled, and keeps list_departments", () => {

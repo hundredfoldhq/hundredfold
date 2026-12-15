@@ -310,6 +310,25 @@ export function hasDelegationEventBy(workItemId: string, actor: string): boolean
   return row !== undefined;
 }
 
+/**
+ * Who has delegated this Todo to `sessionId`, by the actors of the hand-offs that hold: one the session has since
+ * undone by linking itself to the Todo some other way (after a detach, or by starting it) no longer counts.
+ */
+export function delegationActorsTo(workItemId: string, sessionId: string): string[] {
+  return initDb()
+    .prepare(
+      `WITH links AS (
+         SELECT rowid AS seq, actor, kind = 'delegation_landed' OR json_extract(detail, '$.via') IS 'delegation' AS delegated
+           FROM work_item_events
+          WHERE work_item_id = ? AND kind IN ('session_linked', 'delegation_landed')
+            AND (CASE WHEN json_valid(detail) THEN json_extract(detail, '$.sessionId') END) = ?)
+       SELECT DISTINCT actor FROM links
+        WHERE delegated AND actor IS NOT NULL AND seq > COALESCE((SELECT MAX(seq) FROM links WHERE NOT delegated), 0)`,
+    )
+    .pluck()
+    .all(workItemId, sessionId) as string[];
+}
+
 /** The later of two instants, either of which may be absent. ISO-8601 strings sort as time does. */
 function maxInstant(a: string | undefined, b: string | undefined): string | undefined {
   return a && b ? (a >= b ? a : b) : a ?? b;

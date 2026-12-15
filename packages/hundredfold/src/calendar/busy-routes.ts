@@ -13,7 +13,8 @@ import type { OverrideKind, PlacerRepeat } from "./placer/types.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
-import { ownerTimeZone, readCalendarOwner } from "./store.js";
+import { refuseTakenName, refuseUsedSchedule } from "./schedule-rules.js";
+import { ownerTimeZone } from "./store.js";
 import { addDays, canonicalTimeZone, DAY_MS, parseWeekly, startOfDay } from "./time.js";
 
 /** Busy time, time off, day overrides and schedules (contracts/calendar-api.md, "Calendar edits"). */
@@ -227,23 +228,11 @@ async function putSchedule(r: CalendarRequest): Promise<void> {
   const owner = scheduleOwner(write, stored);
   if (!owner) return;
   const schedule: ScheduleRow = { id, owner, ...readScheduleBody(write.body) };
-  const taken = write.db.prepare("SELECT 1 FROM calendar_schedules WHERE owner = ? AND name = ? AND id <> ?").get(owner, schedule.name, id);
-  if (taken) throw new CalendarError(409, "calendar_schedule_name_taken", "That calendar already has a schedule of this name");
+  refuseTakenName(write.db, schedule);
   const version = commitChangeSet(write.db, owner, authorOf(write.caller, owner, readReason(write.body.reason)), (set) =>
     writeScheduleRow(write.db, set, schedule));
   const { owner: _owner, ...view } = schedule;
   json(r.res, { schedule: view, version });
-}
-
-function refuseUsedSchedule(db: DatabaseType, schedule: ScheduleRow): void {
-  if (readCalendarOwner(db, schedule.owner)?.defaultScheduleId === schedule.id) {
-    throw new CalendarError(409, "calendar_schedule_default", "That is the calendar's default schedule: choose another default first");
-  }
-  const users = db.prepare(
-    `SELECT COUNT(*) FROM todo_schedule ts JOIN work_items w ON w.id = ts.todo_id
-      WHERE ts.schedule_id = ? AND w.status NOT IN ('done', 'cancelled')`,
-  ).pluck().get(schedule.id) as number;
-  if (users > 0) throw new CalendarError(409, "calendar_schedule_in_use", `Open Todos use that schedule (${users})`);
 }
 
 async function removeSchedule(r: CalendarRequest): Promise<void> {
