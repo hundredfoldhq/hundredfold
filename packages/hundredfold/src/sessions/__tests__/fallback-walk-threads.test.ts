@@ -28,6 +28,17 @@ describe("what a hop's thread carries (docs/fallback-chains.md, Context across a
     expect(calls).toEqual([{ engine: "opencode", profileDir: null, model: "y-provider/model-y", resume: "oc-thread", prompt: "now publish them" }]);
   });
 
+  it("carries the opencode session a limited first turn made to the provider it hops to", async () => {
+    const { engines, calls } = scripted((call) => answer(`on ${who(call)}`, "oc-first"));
+    // The row has no thread yet: the limit came on the session's first turn, and the failed turn is what names its opencode session.
+    const id = newSession({ ref: "web:oc-first", employeeName: "oc-worker", engine: "opencode", model: "x-provider/model-x", firstTurn: true });
+    const worker = { name: "oc-worker", engine: "opencode", fallback: [OPENCODE_Y] } as Employee;
+    await handleRateLimit(limitedTurn(id, worker, engines, { limitedSessionId: "oc-first" }).opts);
+
+    expect(calls.map((call) => [call.model, call.resume])).toEqual([["y-provider/model-y", "oc-first"]]);
+    expect(reg.getSession(id)!.engineSessionId).toBe("oc-first");
+  });
+
   it("hops from one provider to another for the same model, in the same opencode session, and records who served", async () => {
     const { engines, calls } = scripted((call) => (call.model === "openrouter/glm-5" ? answer("served", "oc-thread") : limited()));
     const id = newSession({ ref: "web:oc-provider", employeeName: "oc-worker", engine: "opencode", model: "opencode-go/glm-5" });
