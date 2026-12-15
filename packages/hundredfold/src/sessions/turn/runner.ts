@@ -38,6 +38,7 @@ import {
 import { COMPACT_STARTED_STATUS } from "../compact-command.js";
 import { clearSupersededTurnMeta, isTurnSuperseded } from "./superseded.js";
 import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
+import { confineRunEmployee } from "../../calendar/runs/confine.js";
 import { recordEngineReached } from "../engine-reach.js";
 import { noteTurnServed } from "./served-health.js";
 
@@ -49,7 +50,8 @@ import { noteTurnServed } from "./served-health.js";
  * the only thing they supply differently is the `TurnSurface`.
  */
 export async function runTurn(input: TurnInput, surface: TurnSurface): Promise<void> {
-  let turn: TurnInput | undefined = input;
+  // A scheduler run's session is clamped to its own tools on every turn and transport.
+  let turn: TurnInput | undefined = { ...input, employee: confineRunEmployee(input.session, input.employee) };
   try {
     while (turn) turn = await runTurnOnce(turn, surface);
   } finally {

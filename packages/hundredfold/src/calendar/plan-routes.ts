@@ -53,6 +53,7 @@ async function replanFromNow(r: CalendarRequest): Promise<void> {
   const author = authorOf(write.caller, owner, readReason(body.reason));
   const released = commitChangeSet(db, owner, author, (set) => releaseUnfinished(db, set, Date.now()));
   const applied = r.deps.repair().run(owner);
+  r.deps.runs().request(owner, "manual");
   json(r.res, { owner, released, added: applied?.added ?? 0, moved: applied?.moved ?? 0, removed: applied?.removed ?? 0 });
 }
 

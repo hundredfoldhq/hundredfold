@@ -164,6 +164,20 @@ function chainAfter(work: Workload, at: number, breakMin: number): { length: num
   return { length, start: work.spans[first].start }
 }
 
+/**
+ * Whether a block put at `span` would run on past the stretch of work a break is owed after (FR-025). Alone, a block
+ * may be as long as `single`: one that cannot be cut is as long as its work.
+ */
+export function owesBreak(calendar: Calendar, work: Workload, span: Span, single: number): boolean {
+  const { breakAfterMin, breakMin } = calendar.snapshot.buffers
+  if (breakAfterMin === null || breakMin === null) return false
+  const before = chainBefore(work, span.start, breakMin)
+  const after = chainAfter(work, span.end, breakMin)
+  const joined = before.length + (after !== null && after.start - span.end < breakMin ? after.length : 0)
+  const length = span.end - span.start
+  return joined > 0 ? joined + length > breakAfterMin : length > Math.max(breakAfterMin, single)
+}
+
 /** The part of `window` a block may use once the break rule is applied (FR-025). */
 function restedWindow(calendar: Calendar, work: Workload, window: Span, minimum: number): Span {
   const { breakAfterMin, breakMin } = calendar.snapshot.buffers

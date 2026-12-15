@@ -201,7 +201,7 @@ calendar month.
 | at | text | |
 | actor | text | `user:<id>`, `@operator`, `employee:<slug>`, `session:<id>`, `placer`, `run:<id>`, `google` |
 | source | text | `web` \| `tool` \| `api` \| `sync` \| `placer` \| `run` |
-| entity, entity_id | text | `block`, `busy`, `override`, `todo_schedule`, `schedule`, `series` |
+| entity, entity_id | text | `block`, `busy`, `override`, `todo_schedule`, `schedule`, `series`, `config` (a config file write: the id is the owner, `after` its version) |
 | before, after | json null | |
 | reason | text null | |
 | undone_by | text null | the change that undid it |

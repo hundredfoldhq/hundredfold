@@ -403,6 +403,8 @@ import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
+import type { CalendarRuns } from "../calendar/runs/service.js";
+import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
@@ -451,6 +453,8 @@ export interface ApiContext {
   gatewayBootId?: string;
   getConfig: () => HundredfoldConfig;
   emit: GatewayEmit;
+  /** Starts, checks and records calendar scheduler runs; made at boot, or by the first calendar request. */
+  calendarRuns?: CalendarRuns;
   /** Keeps each calendar placed; made at boot, or by the first calendar request. */
   calendarRepair?: CalendarRepair;
   /** Google Calendar connections; made on first use, so one holds every connection being made. */
@@ -653,6 +657,12 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
     repair: () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() })),
+    runs: () => calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")),
+    provenSession: () => {
+      const identity = resolveCallerIdentity(req.headers, { sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true });
+      return identity.kind === "session" ? identity.callerId : undefined;
+    },
+    turnedOn: () => turnCalendarJobOn(),
     visibility: () => requestVisibility(req, context),
     google: () => (context.googleAuth ??= new GoogleAuth({
       db: initDb, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, config: () => context.getConfig(),

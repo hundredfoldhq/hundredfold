@@ -48,6 +48,8 @@ An agent's Todo list and search now read the running sprint by default: `list_wo
 
 Agents are pointed at Hundredfold delegation, not at the engines' native sub-agents, which are now off by default. `CLAUDE.md`'s "Company contracts" bullet on delegation says so (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`): delegate with `delegate_task` or `spawn_session`, never with Claude Code's Agent and Task tools, OpenCode's task tool or Explore, and still do so if one of them is available or a skill says to fan out with it; merge that one bullet into the instance's copy. The `delegation` skill's opening paragraph and a new "Instead of a native sub-agent" table say the same; the skill record is informational because shipped skills are rewritten from the template on every gateway start.
 
+
+The calendar's scheduler adds a shipped skill, `skills/calendar-scheduler` (listed in `CLAUDE.md` and `docs/skills.md`), which only the gateway's scheduler runs use. `calendar.md` is the template a user's own `calendar/<owner>.md` is seeded from when they turn their calendar on: its record is informational, so never create it in the instance or merge it into a user's file.
 <!-- END RELEASE RATIONALE -->
 
 This file is generated. The manifest is authoritative; each record below appears exactly once.
@@ -69,6 +71,13 @@ Merge Markdown by heading. When the target adds a section whose heading the inst
 - Base payload: none (file did not exist)
 - Target payload: `files/target/board-walk.md`
 - Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `board-walk.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
+
+## `calendar.md`
+
+- Operation: `add`
+- Base payload: none (file did not exist)
+- Target payload: `files/target/calendar.md`
+- Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `calendar.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
 
 ## `docs/architecture.md`
 
@@ -139,6 +148,13 @@ Merge Markdown by heading. When the target adds a section whose heading the inst
 - Base payload: `files/base/scripts/workflow-triggers/README.md`
 - Target payload: none (file is removed from stock)
 - Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `scripts/workflow-triggers/README.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
+
+## `skills/calendar-scheduler/SKILL.md`
+
+- Operation: `add`
+- Base payload: none (file did not exist)
+- Target payload: `files/target/skills/calendar-scheduler/SKILL.md`
+- Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `skills/calendar-scheduler/SKILL.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
 
 ## `skills/cron-manager/SKILL.md`
 

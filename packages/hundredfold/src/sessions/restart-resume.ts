@@ -20,7 +20,7 @@ import {
   updateSession,
 } from "./registry.js";
 import { recordRestartInterruption, recordRestartResume, type RestartRecordGateway } from "./restart-record.js";
-import { isBoardWalkTurn } from "../board-walk/started-sessions.js";
+import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { clearRestartResumeDue, stampRestartResumeDue } from "./restart-resume-window.js";
 import { withPauseStamp } from "./pause-notice.js";
 
@@ -435,7 +435,7 @@ function notifyMarkedRestartResume(
  *  nobody reads. Recorded, then dropped from the plan. */
 function withoutBoardWalkTurns<T extends { session: Session }>(gateway: RestartRecordGateway, candidates: T[]): T[] {
   return candidates.filter(({ session }) => {
-    if (!isBoardWalkTurn(session)) return true;
+    if (!isConfinedTurn(session)) return true;
     recordRestartResume(gateway, session, "board-walk-turn");
     logger.info(`Interrupted board walk turn ${session.id} is not resumed; the next tick replaces it`);
     return false;
