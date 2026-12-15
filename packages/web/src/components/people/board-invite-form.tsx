@@ -73,10 +73,12 @@ export function BoardInviteForm({ department, mode, ceiling, onSent }: {
             onChange={(e) => invite.setEmail(e.target.value)}
             className="min-h-[40px] min-w-0 flex-1 md:min-h-0"
           />
-          <div className="sm:w-[150px]">
-            <SettingsSelect ariaLabel="Role" value={invite.role} onChange={(v) => invite.setRole(v as BoardRole)} options={roleOptions(ceiling)} />
+          <div className="flex gap-2">
+            <div className="min-w-0 flex-1 sm:w-[150px] sm:flex-none">
+              <SettingsSelect ariaLabel="Role" value={invite.role} onChange={(v) => invite.setRole(v as BoardRole)} options={roleOptions(ceiling)} />
+            </div>
+            <Button type="submit" disabled={invite.pending || !invite.email.trim()}>{invite.pending ? "Inviting…" : "Invite"}</Button>
           </div>
-          <Button type="submit" disabled={invite.pending || !invite.email.trim()}>{invite.pending ? "Inviting…" : "Invite"}</Button>
         </div>
         <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{BOARD_ROLE_HINT[invite.role]}</p>
       </form>

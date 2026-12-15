@@ -119,11 +119,19 @@ export function BoardShareDialog({ people = true, employees = false, personal = 
   const name = personal ? "Personal" : departmentName(department)
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
-      {/* One column held to the box: an automatic one grows to the longest email or name, and takes the controls past the edge. */}
-      <DialogContent className="max-h-[85dvh] grid-cols-1 max-w-[520px] overflow-y-auto border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton>
+      {/* As tall as a phone allows before it scrolls. Only the body scrolls, so the title, Close and the box's own padding
+          stay put and no control ends up against the edge; the fade says there is more. A column, not the box's grid, whose
+          automatic track would grow to the longest email. */}
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col overflow-hidden border-0 sm:max-h-[85dvh]" overlayClassName="bg-[var(--scrim)]" showCloseButton>
         <DialogTitle>{people ? `Share ${name}` : `Employees on ${name}`}</DialogTitle>
-        {people && <BoardPeople {...props} />}
-        {employees && <BoardEmployees department={department} mode={mode} personal={personal} titled={!people} />}
+        <div
+          data-testid="share-body"
+          data-scroll-shadow-mode="auto"
+          className="scroll-shadow scroll-shadow--vertical scroll-shadow--fade -mx-6 flex min-h-0 flex-col gap-4 px-6 [--scroll-shadow-size:24px]"
+        >
+          {people && <BoardPeople {...props} />}
+          {employees && <BoardEmployees department={department} mode={mode} personal={personal} titled={!people} />}
+        </div>
       </DialogContent>
     </Dialog>
   )
