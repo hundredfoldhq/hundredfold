@@ -1,0 +1,154 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
+import { REFUSED_ROUTES } from "../department-scope/rules.js";
+import { call, home, startRouteHarness, stopRouteHarness, type Registry } from "./todo-route-harness.js";
+
+/** FR-078: what a session carrying private content may not write, and what it still may. */
+
+fs.writeFileSync(path.join(home, "org", "insider.yaml"),
+  "name: insider\ndisplayName: Insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
+
+let registry: Registry;
+let db: ReturnType<typeof import("../../shared/db.js")["initDb"]>;
+let identity: typeof import("../../mcp/identity.js");
+let privateTodo: string;
+let openTodo: string;
+let marked: string;
+let parent: string;
+
+const newSession = (employee: string, parentSessionId?: string): string => registry.createSession({
+  engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee, ...(parentSessionId ? { parentSessionId } : {}),
+} as never).id;
+
+const asSession = (id: string): Record<string, string> => ({
+  [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+  [identity.CALLER_SESSION_HEADER]: id,
+  [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+});
+
+const createTodo = async (body: Record<string, unknown>): Promise<string> =>
+  (await call("POST", "/api/work-items", body)).body.workItem.id as string;
+
+beforeAll(async () => {
+  ({ registry } = await startRouteHarness());
+  db = (await import("../../shared/db.js")).initDb();
+  identity = await import("../../mcp/identity.js");
+  privateTodo = await createTodo({ title: "roof", department: "home" });
+  openTodo = await createTodo({ title: "release", department: "platform" });
+}, 60_000);
+afterAll(stopRouteHarness);
+
+beforeEach(() => {
+  clearPrivacy(db);
+  makePrivate(db, "home");
+  grantEmployee(db, "home", "insider");
+  parent = newSession("route-worker");
+  marked = newSession("insider", parent);
+  markSession(db, marked, "home");
+});
+
+type Write = [string, string, () => Record<string, unknown>];
+
+const send = ([method, url, body]: Write, from = marked) =>
+  call(method, url.replace(":private", privateTodo).replace(":open", openTodo), body(), asSession(from));
+
+const refused = async (write: Write, from?: string): Promise<boolean> => (await send(write, from)).body?.code === "private_mark";
+
+const REFUSED: Write[] = [
+  ["POST", "/api/notes", () => ({ path: "knowledge/roof.md", content: "quote" })],
+  ["POST", "/api/work-items/:open/comments", () => ({ body: "the quote is in" })],
+  ["PATCH", "/api/work-items/:open", () => ({ title: "quote" })],
+  ["POST", "/api/work-items", () => ({ title: "quote", department: "platform" })],
+  ["POST", "/api/work-items", () => ({ title: "quote" })],
+  ["POST", "/api/work-items", () => ({ title: "quote", parentId: openTodo })],
+  ["PUT", "/api/work-items/:private/parent", () => ({ parentId: openTodo })],
+  ["POST", "/api/work-items/:private/relations", () => ({ dstId: openTodo, type: "blocks" })],
+  ["POST", "/api/work-items/:private/department", () => ({ department: "platform" })],
+  ["POST", "/api/work-items/:private/assign", () => ({ assignee: "route-worker" })],
+  ["POST", "/api/sessions", () => ({ prompt: "quote", employee: "route-worker" })],
+  ["POST", "/api/sessions", () => ({ prompt: "quote", employee: "insider", workItemId: openTodo })],
+  ["POST", "/api/delegations", () => ({ employee: "route-worker", task: "quote", workItemId: privateTodo })],
+  ["POST", "/api/delegations", () => ({ employee: "insider", task: "quote", workItemId: openTodo })],
+  ["POST", "/api/delegations", () => ({ employee: "insider", task: "quote" })],
+  ["POST", "/api/calendar/busy", () => ({ owner: "@operator", title: "roofer" })],
+  ["POST", "/api/calendar/blocks", () => ({ todoId: openTodo, reason: "roofer first" })],
+  ["PATCH", "/api/calendar/blocks/nothing", () => ({ reason: "roofer first" })],
+  ["POST", "/api/connectors/telegram/send", () => ({ text: "quote" })],
+  ["POST", "/api/cron", () => ({ name: "quote", prompt: "quote" })],
+  ["POST", "/api/labels", () => ({ name: "quote" })],
+  ["POST", "/api/sprints", () => ({ name: "quote" })],
+  ["PUT", "/api/skills/quote", () => ({ content: "quote" })],
+  ["POST", "/api/a-route-nobody-classified", () => ({})],
+];
+
+const ALLOWED: Write[] = [
+  ["POST", "/api/work-items/:private/comments", () => ({ body: "the quote is in" })],
+  ["PATCH", "/api/work-items/:private", () => ({ title: "roof quote" })],
+  ["POST", "/api/work-items", () => ({ title: "gutter", department: "home" })],
+  ["POST", "/api/work-items", () => ({ title: "gutter", parentId: privateTodo })],
+  ["POST", "/api/sessions", () => ({ prompt: "quote", employee: "insider", workItemId: privateTodo })],
+  ["POST", "/api/delegations", () => ({ employee: "insider", task: "quote", workItemId: privateTodo })],
+  ["POST", "/api/calendar/blocks", () => ({ todoId: privateTodo, reason: "roofer first" })],
+  ["POST", "/api/calendar/blocks", () => ({ todoId: openTodo })],
+  ["POST", "/api/heartbeats", () => ({})],
+  ["POST", "/api/compactions", () => ({})],
+];
+
+const label = ([method, url, body]: Write) => `${method} ${url} ${body.toString().replace(/^\(\) => /, "")}`;
+
+describe("a session carrying private content", () => {
+  it.each(REFUSED.map((write) => [label(write), write] as const))("may not %s", async (_name, write) => {
+    const reply = await send(write);
+    expect(reply.status, JSON.stringify(reply.body)).toBe(403);
+    expect(reply.body.code).toBe("private_mark");
+    expect(reply.body.error).toContain("private board (home)");
+  });
+
+  it.each(ALLOWED.map((write) => [label(write), write] as const))("may %s", async (_name, write) => {
+    expect(await refused(write)).toBe(false);
+  });
+
+  it("messages itself, its requester and members, and nobody else", async () => {
+    const [member, outsider] = [newSession("insider"), newSession("route-worker")];
+    const to = (id: string): Write => ["POST", `/api/sessions/${id}/message`, () => ({ message: "the quote is in" })];
+    for (const id of [marked, parent, member]) expect(await refused(to(id)), id).toBe(false);
+    expect(await refused(to(outsider))).toBe(true);
+  });
+
+  it("records each refusal where the session and the operator can read it", async () => {
+    await send(REFUSED[0]);
+    const notices = registry.getMessages(marked).filter((message) => message.role === "notification");
+    expect(notices.map((message) => message.content).join()).toContain("Refused: POST /api/notes");
+  });
+
+  it("writes to another private board only while all of its readers are members", async () => {
+    makePrivate(db, "vault");
+    grantEmployee(db, "vault", "insider");
+    const write: Write = ["POST", "/api/work-items", () => ({ title: "deed", department: "vault" })];
+    expect(await refused(write)).toBe(false);
+    grantEmployee(db, "vault", "route-worker");
+    expect(await refused(write)).toBe(true);
+  });
+});
+
+describe("a session carrying nothing private", () => {
+  it("is refused none of it", async () => {
+    const plain = newSession("insider");
+    for (const write of REFUSED) expect(await refused(write, plain), label(write)).toBe(false);
+  });
+
+  it("nor is any session once no board is private", async () => {
+    clearPrivacy(db);
+    markSession(db, marked, "home");
+    for (const write of REFUSED) expect(await refused(write), label(write)).toBe(false);
+  });
+});
+
+describe("the write classification", () => {
+  it("names every route the department-scope table refuses", async () => {
+    const { WRITES_BY_REFUSED_ROUTE } = await import("../private-mark-rules.js");
+    expect(Object.keys(WRITES_BY_REFUSED_ROUTE).sort()).toEqual(Object.keys(REFUSED_ROUTES).sort());
+  });
+});
