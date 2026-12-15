@@ -124,6 +124,30 @@ describe("a session carrying private content", () => {
     }
   });
 
+  // The board a Todo lands on is its parent's, the company board included, whatever department the body names.
+  it("may not file a Todo under a company-board one by naming the private board beside it", async () => {
+    const company = await createTodo({ title: "company work" });
+    expect(await refused(["POST", "/api/work-items", () => ({ title: "quote", parentId: company, department: "home" })])).toBe(true);
+  });
+
+  // The block is on the Todo stored for it: a Todo named in the body does not change that.
+  it("may not write a reason on an open Todo's block by naming a private Todo beside it", async () => {
+    const at = "2027-01-04T09:00:00.000Z";
+    db.prepare(`INSERT OR IGNORE INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, reason, created_at, updated_at)
+      VALUES ('blk_open', ?, '@operator', ?, '2027-01-04T10:00:00.000Z', 'person', '', ?, ?)`).run(openTodo, at, at, at);
+    for (const method of ["DELETE", "PATCH"]) {
+      expect(await refused([method, "/api/calendar/blocks/blk_open", () => ({ todoId: privateTodo, reason: "roofer first" })]), method).toBe(true);
+    }
+  });
+
+  it("may reply to whoever sent what it is answering, and to nobody else off the board", async () => {
+    const [asker, other] = [newSession("route-worker"), newSession("route-worker")];
+    db.prepare("UPDATE sessions SET attempt_token = 'turn-1', transport_meta = ? WHERE id = ?")
+      .run(JSON.stringify({ turnRequester: { attempt: "turn-1", sessionId: asker } }), marked);
+    const say = (to: string) => refused(["POST", `/api/sessions/${to}/message`, () => ({ message: "done" })]);
+    expect([await say(asker), await say(other)]).toEqual([false, true]);
+  });
+
   it("records each refusal where the session and the operator can read it", async () => {
     await send(REFUSED[0]);
     const notices = registry.getMessages(marked).filter((message) => message.role === "notification");

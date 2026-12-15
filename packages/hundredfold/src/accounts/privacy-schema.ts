@@ -43,12 +43,13 @@ CREATE TABLE IF NOT EXISTS session_requesters (
   CHECK (source <> 'dispatch' OR scope_board IS NOT NULL)
 )`;
 
-/** The private boards whose content a session has received. Never removed during the session's life. */
+/** The private boards whose content a session has received, and when. Never removed during the session's life. */
 export const SESSION_PRIVATE_MARKS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS session_private_marks (
   session_id TEXT NOT NULL,
   department TEXT NOT NULL,
   first_at   TEXT NOT NULL,
+  last_at    TEXT NOT NULL,
   PRIMARY KEY (session_id, department)
 )`;
 

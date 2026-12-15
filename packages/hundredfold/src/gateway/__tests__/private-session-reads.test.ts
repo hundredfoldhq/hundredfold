@@ -80,6 +80,55 @@ describe("a session carrying private content", () => {
     }
   });
 
+  it("is left out of the flat list of an open Todo's sessions", async () => {
+    const todo = (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id;
+    db.prepare("UPDATE sessions SET work_item_id = ? WHERE id IN (?, ?)").run(todo, marked, open);
+    try {
+      const reply = await call("GET", `/api/work-items/${todo}/sessions`, undefined, asSession(outsider));
+      expect(reply.status).toBe(200);
+      expect(JSON.stringify(reply.body)).toContain(open);
+      expect(idsIn(reply.body)).toEqual([]);
+      expect(JSON.stringify(reply.body)).not.toContain("marked chat");
+    } finally {
+      db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id IN (?, ?)").run(marked, open);
+    }
+  });
+
+  it("is named to a non-member by nothing its parent waits on", async () => {
+    registry.updateSession(marked, { status: "running" });
+    try {
+      const reply = await call("GET", `/api/sessions/${outsider}/waits`, undefined, asSession(outsider));
+      expect(reply.status).toBe(200);
+      expect(JSON.stringify(reply.body)).not.toContain("marked chat");
+    } finally {
+      registry.updateSession(marked, { status: "idle" });
+    }
+  });
+
+  // Its answer would go back to whoever asked.
+  it("takes no message from a session off the board, but from the one it reports to and its own children", async () => {
+    const [boss, stranger, member] = [newSession("route-worker", "boss"), newSession("route-worker", "stranger"), newSession("insider", "member")];
+    const [asked, child] = [newSession("insider", "asked"), newSession("route-worker", "child")];
+    markSession(db, asked, "home");
+    db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(boss, asked);
+    db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(asked, child);
+    const ask = async (from: string, to = asked) => (await call("POST", `/api/sessions/${to}/message`, { message: "what is the quote?" }, asSession(from))).status;
+    expect([await ask(stranger), await ask(stranger, "11111111-1111-4111-8111-111111111111")]).toEqual([404, 404]);
+    for (const from of [boss, child, member]) expect(await ask(from), from).toBeLessThan(300);
+  });
+
+  it("is not handed a brief by a delegation from off the board, which it would answer", async () => {
+    const todo = (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id;
+    // The delegator is the Todo's assignee, so only the private session stands in the way.
+    db.prepare("UPDATE work_items SET assignee = 'route-worker' WHERE id = ?").run(todo);
+    const working = newSession("insider", "working");
+    markSession(db, working, "home");
+    db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(todo, working);
+    const delegator = newSession("route-worker", "delegator");
+    const reply = await call("POST", "/api/delegations", { workItemId: todo, employee: "insider", task: "what is the quote?" }, asSession(delegator));
+    expect([reply.status, reply.body.code], JSON.stringify(reply.body)).toEqual([409, "private_session"]);
+  });
+
   // A scheduler run is linked to no Todo: its marks are the only record of what its transcript holds.
   it("is decided by its marks alone", async () => {
     const run = registry.createSession({ engine: "codex", source: "cron", sourceRef: "cron:run", employee: "insider" } as never).id;

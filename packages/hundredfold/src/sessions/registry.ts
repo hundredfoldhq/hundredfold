@@ -3090,7 +3090,8 @@ export function claimSessionDelivery(
     && identity.deliveryKind !== TODO_SESSION_TAG_DELIVERY_KIND
     && isDetachedFromTodoOrAncestorRow(database, identity.targetSessionId, identity.sourceId);
   const nowMs = Date.now();
-  const result = database.prepare(`
+  // A claim and the mark it carries are one write: a delivery that could not be marked is not claimed.
+  const claim = database.transaction(() => { const inserted = database.prepare(`
     INSERT INTO callback_deliveries (
       id,
       target_session_id,
@@ -3126,7 +3127,10 @@ export function claimSessionDelivery(
     refused ? TODO_DETACHED_DELIVERY_REASON : null,
     refused ? nowMs : null,
   );
-  if (result.changes === 1 && !refused) markDelivery(database, identity);
+    if (inserted.changes === 1 && !refused) markDelivery(database, identity);
+    return inserted;
+  });
+  const result = claim();
   const delivery = result.changes === 1
     ? getSessionDelivery(id)
     : sessionDeliveryFromRow(database.prepare(`

@@ -1,6 +1,8 @@
 import { Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
 import { getSession } from "../sessions/registry.js";
+import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
+import type { Session } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
 import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 
@@ -22,11 +24,25 @@ function answersWithContent({ method, pathname }: ParsedRoute): boolean {
 /** No session has this id, so the route answers exactly as for one that does not exist. */
 const NO_SESSION = "00000000-0000-4000-8000-000000000000";
 
+/**
+ * Whether a session may be sent something. Its answer goes back to the sender, so one carrying private content takes
+ * nothing from a session off its boards, save the one it reports to and its own children (FR-078). What people and the
+ * gateway deliver is not a session asking.
+ */
+export function mayMessageSession(seen: Visibility, target: Session): boolean {
+  if (seen.reader.kind !== "session" || canReadSession(seen, target)) return true;
+  const asker = seen.reader.sessionId;
+  return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
+}
+
 export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility): void {
-  if (!route.pathname.startsWith("/api/sessions/") || !answersWithContent(route)) return;
+  const message = route.method === "POST" && matchRoute("/api/sessions/:id/message", route.pathname) !== null;
+  if (!route.pathname.startsWith("/api/sessions/") || !(message || answersWithContent(route))) return;
   const id = matchRoute("/api/sessions/:id", route.pathname.split("/").slice(0, 4).join("/"))?.id;
   const session = id ? getSession(id) : undefined;
-  if (!session || canReadSession(visibility(), session)) return;
+  if (!session) return;
+  const seen = visibility();
+  if (message ? mayMessageSession(seen, session) : canReadSession(seen, session)) return;
   const parts = route.url.pathname.split("/");
   parts[3] = NO_SESSION;
   route.url.pathname = parts.join("/");

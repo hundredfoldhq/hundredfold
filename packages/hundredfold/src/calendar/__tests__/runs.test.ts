@@ -529,7 +529,12 @@ describe("private boards (FR-073)", () => {
     for (const view of [list.runs[0], one]) {
       expect(view.summary).toBeNull();
       expect(view.changes.map((item: { todoId: string; why: string }) => [item.todoId, item.why])).toEqual([[open, ""]]);
+      // The blocks' images carry the same words.
+      expect(view.changes.map((item: { before: { reason: string }; after: { reason: string } }) => [item.before.reason, item.after.reason])).toEqual([["", ""]]);
     }
+    // And so does the block as a write on it answers.
+    const written = await expectStatus(call("PATCH", `/api/calendar/blocks/${a!.id}`, { pinned: false }, { ...headers, ...sized }), 200);
+    expect(written.block.reason).toBe("");
     // The same words are on the block the run moved, and in the calendar's list of what changed.
     const words = (await readRuns())[0]!.changes[0]!.why;
     expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).toContain(words);

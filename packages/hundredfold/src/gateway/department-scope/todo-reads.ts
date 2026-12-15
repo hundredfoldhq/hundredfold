@@ -1,3 +1,4 @@
+import { canReadSession } from "../../calendar/privacy/session-access.js";
 import { Visibility } from "../../calendar/privacy/readable.js";
 import { getSession, listSessionsByWorkItem } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
@@ -86,7 +87,9 @@ export function serveTodoSessions(g: GateRequest): boolean {
     return true;
   }
   // The flat form is a bare array, so it carries no count: the tree form does.
-  const linked = listSessionsByWorkItem(id).filter((session) => session.scopeDepartment === g.caller.department);
+  const visibility = g.deps.visibility();
+  const linked = listSessionsByWorkItem(id)
+    .filter((session) => session.scopeDepartment === g.caller.department && canReadSession(visibility, session));
   json(g.res, g.deps.serializeSessions(linked));
   return true;
 }

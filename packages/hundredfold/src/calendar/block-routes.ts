@@ -7,7 +7,7 @@ import type { CalendarCaller } from "./caller.js";
 import { commitChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
-import { isPrivateTodo } from "./privacy/calendar-replies.js";
+import { blockReason, isPrivateTodo } from "./privacy/calendar-replies.js";
 import { addProgress } from "./progress.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
@@ -40,7 +40,11 @@ function blockView({ db, r }: Write, block: WorkBlock) {
   const { id, todoId, start, end, source, pinned, doneMin, reason } = block;
   const state = db.prepare("SELECT state FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(todoId) as string | undefined;
   const title = getWorkItem(todoId)?.title ?? null;
-  return { id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null, private: isPrivateTodo(db, r.deps.visibility(), todoId), reason };
+  const visibility = r.deps.visibility();
+  return {
+    id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null,
+    private: isPrivateTodo(db, visibility, todoId), reason: blockReason(db, visibility, id, reason),
+  };
 }
 
 /** A block's times, checked: on the 5-minute grid, in order and no longer than a day. */

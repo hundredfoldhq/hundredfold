@@ -156,7 +156,7 @@ import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
-import { hidePrivateSession } from "./private-session-gate.js";
+import { hidePrivateSession, mayMessageSession } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
 import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
@@ -745,11 +745,12 @@ function readSessionTreeOf(todoId: string, context: ApiContext, visibility: Visi
 }
 
 /** Where a Todo nobody placed would land, as the create and delegation routes decide it. */
-function markGateDeps(context: ApiContext): MarkGateDeps {
+function markGateDeps(req: HttpRequest, context: ApiContext): MarkGateDeps {
   const defaultBoard = () => usableDefaultDepartment(initDb(), resolveTodoDepartments()?.defaultDepartment);
   return {
     employees: () => orgRegistry(context.getConfig()).keys(),
     defaultBoard,
+    visibility: () => requestVisibility(req, context),
     mintBoard: (employee) => scopedDepartmentOf(employee)
       ?? (resolveTodoDepartments() ? defaultBoard() : unarchivedDepartment(employee ? orgRegistry(context.getConfig()).get(employee)?.department : undefined)),
   };
@@ -1516,7 +1517,7 @@ export async function handleApiRequest(
     // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).
     if (identifiedCaller) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
     // FR-078: and the writes it may not make once it carries private content (private-mark-gate.ts).
-    if (identifiedCaller && await handleMarkedWrite(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), markGateDeps(context))) return;
+    if (identifiedCaller && await handleMarkedWrite(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), markGateDeps(req, context))) return;
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
     if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
     pathname = url.pathname;
@@ -3190,7 +3191,8 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
       if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context, requestVisibility(req, context)));
-      const linked = listSessionsByWorkItem(params.id);
+      const visibility = requestVisibility(req, context);
+      const linked = listSessionsByWorkItem(params.id).filter((session) => canReadSession(visibility, session));
       // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
       return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
     }
@@ -4036,6 +4038,11 @@ export async function handleApiRequest(
       }
       const replaced = fresh.fresh ? live : undefined;
       const reused = replaced ? undefined : live;
+      // The brief would land in a session whose answer comes back here (FR-078).
+      if (reused && delegationCaller.kind === "session" && !mayMessageSession(requestVisibility(req, context), reused)) {
+        const error = `${employeeName}'s session on Todo ${workItem.id} holds private-board content you may not read; delegate with freshSession: true to start another`;
+        return json(res, { error, code: "private_session", workItemId: workItem.id }, 409);
+      }
       const loop = reused && delegationLoopError(workItem.id, reused, parentSessionId);
       if (loop) return json(res, { error: loop }, 409);
       const freshRefusal = replaced && freshSessionRefusal(workItem.id, replaced, {

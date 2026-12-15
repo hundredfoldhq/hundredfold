@@ -6,6 +6,7 @@ import type { Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { isTodoId } from "../work-items/id.js";
+import { isPrunedRoute } from "./private-read-filter.js";
 import { tapSuccess } from "./response-tap.js";
 import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
@@ -24,18 +25,33 @@ interface Named {
   sessions: Set<string>;
 }
 
-function addId(named: Named, value: unknown): void {
+function addId(named: Named, value: unknown, sessions = true): void {
   if (typeof value !== "string") return;
   if (isTodoId(value)) named.todos.add(value);
-  else if (SESSION_ID.test(value)) named.sessions.add(value);
+  else if (sessions && SESSION_ID.test(value)) named.sessions.add(value);
 }
 
-function collect(named: Named, value: unknown): void {
+function collect(named: Named, value: unknown, sessions: boolean): void {
   if (!value || typeof value !== "object") return;
   for (const [key, child] of Object.entries(value)) {
-    if (ID_KEYS.has(key)) addId(named, child);
-    else collect(named, child);
+    if (ID_KEYS.has(key)) addId(named, child, sessions);
+    else collect(named, child, sessions);
   }
+}
+
+/** Replies that carry what sessions hold. A session id in any other (a cron job's last run) hands over nothing of it. */
+function holdsSessionContent(pathname: string): boolean {
+  return ["/api/sessions", "/api/search/", "/api/calendar/runs"].some((prefix) => pathname.startsWith(prefix))
+    || matchRoute("/api/work-items/:id/sessions", pathname) !== null || isPrunedRoute(pathname);
+}
+
+/**
+ * A session's own row in a list of sessions hands it nothing. Reading itself does, which is how a connector's client
+ * reads results back, so that restarts its window (C34).
+ */
+function readsItself(route: ParsedRoute): boolean {
+  return route.method === "GET" && route.pathname !== "/api/sessions"
+    && matchRoute("/api/sessions/:id/children", route.pathname) === null;
 }
 
 /** A read is about what its path names: a file or a log of a Todo or session names neither in its body. */
@@ -90,11 +106,25 @@ function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: u
   if (!(route.method === "POST" && matchRoute("/api/sessions/:id/message", route.pathname))) {
     const named: Named = { todos: new Set(), sessions: new Set() };
     namedByPath(named, route);
-    collect(named, body);
+    collect(named, body, holdsSessionContent(route.pathname));
+    if (!readsItself(route)) named.sessions.delete(sessionId);
     recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
   }
   const target = handedTo(route, body);
   if (target) inheritMarks(db, sessionId, target);
+}
+
+/** A file is streamed, so what a read's path names is recorded as the reply starts, before a byte of it leaves. */
+function recordOnHead(res: ServerResponse, sessionId: string, route: ParsedRoute, seen: Visibility): void {
+  const named: Named = { todos: new Set(), sessions: new Set() };
+  namedByPath(named, route);
+  if (!readsItself(route)) named.sessions.delete(sessionId);
+  if (named.todos.size + named.sessions.size === 0) return;
+  const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => ServerResponse;
+  res.writeHead = ((status: number, ...rest: unknown[]) => {
+    if (status >= 200 && status < 300) recordMarks(initDb(), sessionId, boardsReceived(initDb(), seen, named, undefined));
+    return writeHead(status, ...rest);
+  }) as typeof res.writeHead;
 }
 
 export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: CallerIdentity, visibility: () => Visibility): void {
@@ -113,4 +143,5 @@ export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: 
     }
     return body;
   });
+  recordOnHead(res, sessionId, route, seen);
 }

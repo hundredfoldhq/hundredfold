@@ -18,7 +18,8 @@ export function grantEmployee(db: DatabaseType, department: string, employee: st
 }
 
 export function markSession(db: DatabaseType, sessionId: string, department: string): void {
-  db.prepare("INSERT OR IGNORE INTO session_private_marks (session_id, department, first_at) VALUES (?, ?, ?)").run(sessionId, department, AT);
+  db.prepare("INSERT OR IGNORE INTO session_private_marks (session_id, department, first_at, last_at) VALUES (?, ?, ?, ?)")
+    .run(sessionId, department, AT, AT);
 }
 
 export function clearPrivacy(db: DatabaseType): void {

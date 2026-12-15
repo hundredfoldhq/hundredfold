@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { getSession } from "../sessions/registry.js";
+import { noticeTargetSessionId } from "../sessions/turn-requester.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { isTodoId } from "../work-items/id.js";
@@ -24,6 +25,8 @@ export interface MarkedWrite {
   id: string | undefined;
   /** The JSON body; empty for a body that is none. */
   body(): Promise<Record<string, unknown>>;
+  /** The department a scoped caller is held to, which is where the gate after this one files a Todo it creates. */
+  scopeBoard: string | undefined;
   /** The board a Todo delegated to `employee` without one would be created on. */
   mintBoard(employee: string | null): string | null | undefined;
   defaultBoard(): string | null | undefined;
@@ -64,7 +67,10 @@ const todoWrite: WriteRule = async (write) => {
 
 const todoCreate: WriteRule = async (write) => {
   const body = await write.body();
-  const board = boardOf(body.parentId) ?? text(body.department) ?? write.defaultBoard();
+  // Where the route will put it: under a parent Todo, that one's board (the company board included); else a scoped
+  // caller's own department, else the one named.
+  const under = boardOf(body.parentId);
+  const board = under !== undefined ? under : write.scopeBoard ?? text(body.department) ?? write.defaultBoard();
   if (!write.marked.mayWrite(board)) return OTHER_BOARD;
   const assignee = text(body.assignee);
   return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
@@ -103,10 +109,12 @@ const spawn: WriteRule = async (write) => {
   return boardOf(body.workItemId) !== undefined && !write.marked.mayWrite(boardOf(body.workItemId)) ? OTHER_BOARD : undefined;
 };
 
-/** Itself, its requester's session (a reply), or a session of a member. */
+/** Itself, a reply (to its parent, or to whoever sent what it is answering), or a session of a member. */
 const message: WriteRule = ({ marked, id }) => {
   const target = id ? getSession(id) : undefined;
-  if (!target || target.id === marked.sessionId || target.id === getSession(marked.sessionId)?.parentSessionId) return undefined;
+  if (!target || target.id === marked.sessionId) return undefined;
+  const self = getSession(marked.sessionId);
+  if (self && (target.id === self.parentSessionId || target.id === noticeTargetSessionId(self))) return undefined;
   return marked.isMember({ kind: "session", sessionId: target.id, employee: target.employee ?? null }) ? undefined : NON_MEMBER;
 };
 
@@ -119,7 +127,8 @@ const calendar: WriteRule = async (write) => {
   const written = [body.title, body.reason, body.name, write.query.get("reason")].some((value) => text(value));
   if (!written) return undefined;
   const block = write.pathname.match(/^\/api\/calendar\/blocks(?:\/([^/]+))?$/);
-  const todoId = block ? text(body.todoId) ?? write.db.prepare(BLOCK_TODO_SQL).pluck().get(block[1] ?? "") : undefined;
+  // A block named in the path is on the Todo stored for it, whatever the body says.
+  const todoId = block?.[1] ? write.db.prepare(BLOCK_TODO_SQL).pluck().get(block[1]) : block && text(body.todoId);
   return write.marked.mayWrite(boardOf(todoId))
     ? undefined
     : "put a title, reason or name on a calendar, which people off the private board read; send the change without it";

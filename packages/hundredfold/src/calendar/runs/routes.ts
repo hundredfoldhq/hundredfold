@@ -63,6 +63,9 @@ async function writeConfig(r: CalendarRequest): Promise<void> {
  * A run record for a viewer (FR-073): what it did to a Todo they may not read is left out, and if its session read
  * anything they may not, so are its words, which can name it.
  */
+/** A block's image carries the reason written on it, which is a run's words again. */
+const unworded = <T>(image: T): T => (image && typeof image === "object" && "reason" in image ? { ...image, reason: "" } : image);
+
 export function runView(visibility: Visibility, run: CalendarRun): CalendarRun {
   if (!visibility.active) return run;
   const readable = (todoId: string) => visibility.canReadTodo(todoId);
@@ -71,10 +74,14 @@ export function runView(visibility: Visibility, run: CalendarRun): CalendarRun {
   const atRisk = run.atRisk.filter((item) => readable(item.todoId));
   const narrowed = changes.length !== run.changes.length || rejected.length !== run.rejected.length
     || !visibility.canReadContent({ sessions: run.sessionId ? [{ id: run.sessionId }] : [] });
-  if (!narrowed) return run;
+  if (!narrowed) {
+    // What a block said before this run may be an earlier run's words, which this run's record does not vouch for.
+    const outsideABoard = visibility.hiddenBoards().length > 0;
+    return outsideABoard ? { ...run, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : run;
+  }
   return {
     ...run, summary: null, atRisk,
-    changes: changes.map((change) => ({ ...change, why: "" })),
+    changes: changes.map((change) => ({ ...change, why: "", before: unworded(change.before), after: unworded(change.after) })),
     rejected: rejected.map((item) => ({ ...item, change: { ...item.change, why: "" } })),
   };
 }

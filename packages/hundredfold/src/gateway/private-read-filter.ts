@@ -46,8 +46,11 @@ function hideRun(route: ParsedRoute, visibility: Visibility): void {
   }
 }
 
+/** Whether the path is one of the logs that span boards. */
+export const isPrunedRoute = (pathname: string): boolean => PRUNED.some((pattern) => matchRoute(pattern, pathname) !== null);
+
 export function filterPrivateReplies(res: ServerResponse, route: ParsedRoute, visibility: () => Visibility): void {
-  if (route.method !== "GET" || !PRUNED.some((pattern) => matchRoute(pattern, route.pathname) !== null)) return;
+  if (route.method !== "GET" || !isPrunedRoute(route.pathname)) return;
   const seen = visibility();
   if (!seen.active) return;
   hideRun(route, seen);

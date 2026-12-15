@@ -27,15 +27,19 @@ function mayHearRun(db: DatabaseType, visibility: Visibility, runId: string): bo
   return visibility.canReadContent({ sessions: sessionId ? [{ id: sessionId }] : [] });
 }
 
+/** A block's stored reason as this reader may have it: a run's words only for who may read its session. */
+export function blockReason(db: DatabaseType, visibility: Visibility, blockId: string, reason: string): string {
+  if (!visibility.active) return reason;
+  const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(blockId) as string | null | undefined;
+  return runId && !mayHearRun(db, visibility, runId) ? "" : reason;
+}
+
 const RUN_ACTOR = "run:";
 const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
 
 function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number]) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
-  if (visibility.canReadTodo(block.todoId)) {
-    const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(block.id) as string | null | undefined;
-    return runId && !mayHearRun(db, visibility, runId) ? { ...marked, reason: "" } : marked;
-  }
+  if (visibility.canReadTodo(block.todoId)) return { ...marked, reason: blockReason(db, visibility, block.id, block.reason) };
   const { todoId: _todoId, title: _title, ...busy } = marked;
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };

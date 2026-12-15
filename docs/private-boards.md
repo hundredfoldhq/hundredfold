@@ -51,6 +51,9 @@ private boards out of their lists and searches unless they ask for one.
 read only by members (and by itself): its transcript, files, queue, waits and the sockets that
 stream it, and it is left out of session lists and searches for everyone else.
 
+Its answers go back to whoever asked, so a session off those boards cannot message it or land a
+delegation in it, unless it is the session it reports to or one of its own children.
+
 **A session that has received private content is marked for the rest of its life.** The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
 sends: a reply to its parent, a message, a spawn or a delegation. The gateway refuses such a
@@ -66,6 +69,12 @@ session, with a reason, and records each refusal in the session:
 - sending through a connector, writing a scheduled prompt, and any other write not listed here as
   allowed.
 
+**The remote MCP connector is the one exception, for writing.** It is a single session for each
+person, used by all their conversations, so a mark for life would stop it writing for good. It may
+not write as above for 60 minutes after it last read a private board's content, each new read
+restarting that hour, and the refusal says when writing opens again. Who may read what it received
+does not change.
+
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name
 no Todo.
 
@@ -76,6 +85,8 @@ none of the above does anything.
 
 These are bound by the session's instructions only:
 
+- **What a remote connector's client remembers.** Once the hour has passed, a conversation that read
+  private content may still hold it, and the gateway no longer refuses its writes.
 - **An engine's own memory.** What a session remembers in Claude's, Codex's or another engine's
   local store is outside the gateway.
 - **Files on the host.** A session with a shell can write what it read to any file it can reach,
