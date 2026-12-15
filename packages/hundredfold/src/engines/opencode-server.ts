@@ -641,35 +641,7 @@ export class OpencodeServerPool {
    *  follows the host's facts, read again. */
   private async start(sessionId: string, spec: OpencodeServerSpec, fingerprint: string, knownApi?: OpencodeApi): Promise<OpencodeServer> {
     const password = crypto.randomBytes(24).toString("base64url");
-    let server: OpencodeServer | undefined;
-    // A port is picked, released, and only then bound by the server, so another
-    // process can take it in between; the server then exits at once. That start
-    // (and no other kind of failure) is made again with a new port.
-    for (let attempt = 1; !server; attempt++) {
-      const spawned = isRemoteTarget(spec)
-        ? await this.spawnRemote(sessionId, spec, fingerprint, password)
-        : await this.spawnLocal(sessionId, spec, fingerprint, password, knownApi);
-      this.servers.set(sessionId, spawned);
-      // Adopted as busy, so neither cap can stop it while it is still starting.
-      // A remote server is bounded by `maxIdleByHost` alone; only a local one also
-      // counts toward the gateway's `maxLivePtys`.
-      this.lifecycle.adopt(sessionId, this.handleFor(spawned), {
-        turnRunning: true,
-        hostKey: spawned.hostKey,
-        selfCapped: spawned.hostKey !== LOCAL_HOST_KEY,
-      });
-      this.armSweep();
-      try {
-        await this.checkHealth(sessionId, spawned);
-        server = spawned;
-      } catch (err) {
-        if (!(err instanceof PortTakenError)) throw err;
-        if (attempt >= SERVER_START_PORT_ATTEMPTS) {
-          throw new Error(`opencode server did not start: its port was already taken by another process on each of ${attempt} attempts (${err.message})`);
-        }
-        logger.warn(`opencode server for session ${sessionId} found its port taken by another process (attempt ${attempt} of ${SERVER_START_PORT_ATTEMPTS}); starting again on a new port`);
-      }
-    }
+    const server = await this.spawnHealthy(sessionId, spec, fingerprint, password, knownApi);
     if (await this.stagedForAnotherApi(server)) {
       if (knownApi === undefined) return await this.start(sessionId, spec, fingerprint, server.api);
       throw new Error("opencode server did not start: its config could not be staged for the API it speaks");
@@ -692,6 +664,46 @@ export class OpencodeServerPool {
     for (const listener of this.startedListeners) listener(server);
     this.enforceIdleLimits();
     return server;
+  }
+
+  /**
+   * A spawned server that answers its health check. A port is picked, released,
+   * and only then bound by the server, so another process can take it in
+   * between and the server exits at once. That start, and no other kind of
+   * failure, is made again with a new port.
+   */
+  private async spawnHealthy(
+    sessionId: string,
+    spec: OpencodeServerSpec,
+    fingerprint: string,
+    password: string,
+    knownApi: OpencodeApi | undefined,
+  ): Promise<OpencodeServer> {
+    for (let attempt = 1; ; attempt++) {
+      const server = isRemoteTarget(spec)
+        ? await this.spawnRemote(sessionId, spec, fingerprint, password)
+        : await this.spawnLocal(sessionId, spec, fingerprint, password, knownApi);
+      this.servers.set(sessionId, server);
+      // Adopted as busy, so neither cap can stop it while it is still starting.
+      // A remote server is bounded by `maxIdleByHost` alone; only a local one also
+      // counts toward the gateway's `maxLivePtys`.
+      this.lifecycle.adopt(sessionId, this.handleFor(server), {
+        turnRunning: true,
+        hostKey: server.hostKey,
+        selfCapped: server.hostKey !== LOCAL_HOST_KEY,
+      });
+      this.armSweep();
+      try {
+        await this.checkHealth(sessionId, server);
+        return server;
+      } catch (err) {
+        if (!(err instanceof PortTakenError)) throw err;
+        if (attempt >= SERVER_START_PORT_ATTEMPTS) {
+          throw new Error(`opencode server did not start: its port was already taken by another process on each of ${attempt} attempts (${err.message})`);
+        }
+        logger.warn(`opencode server for session ${sessionId} found its port taken by another process (attempt ${attempt} of ${SERVER_START_PORT_ATTEMPTS}); starting again on a new port`);
+      }
+    }
   }
 
   /** Wait for the server's health check and refuse a server of an unusable version. */
@@ -787,6 +799,10 @@ export class OpencodeServerPool {
     };
   }
 
+  private pickLocalPort(): Promise<number> {
+    return (this.deps.pickPort ?? freeLocalPort)();
+  }
+
   private async spawnLocal(
     sessionId: string,
     spec: OpencodeServerSpec,
@@ -795,7 +811,7 @@ export class OpencodeServerPool {
     knownApi?: OpencodeApi,
   ): Promise<OpencodeServer> {
     const bin = resolveBin("opencode", spec.bin || this.deps.bin?.());
-    const port = await (this.deps.pickPort ?? freeLocalPort)();
+    const port = await this.pickLocalPort();
     // A directory of its own, apart from the one a `run` turn stages: the
     // server reads it for its whole life, and a `run` turn deletes its copy
     // when it settles.
