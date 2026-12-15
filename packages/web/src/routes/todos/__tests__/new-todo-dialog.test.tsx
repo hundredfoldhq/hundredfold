@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Employee } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { NewTodoDialog } from "../new-todo-dialog"
@@ -47,6 +47,11 @@ function renderDialog(overrides: { onCreated?: () => void; departments?: Departm
   )
   return { onCreated, unmount }
 }
+
+// The platform tests spy on navigator.platform; put it back so a later test never inherits a pinned platform.
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
