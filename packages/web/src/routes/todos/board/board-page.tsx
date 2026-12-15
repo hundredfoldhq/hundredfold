@@ -38,6 +38,7 @@ import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archiv
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
+import { useAutoDispatchWorkItem } from "./use-auto-dispatch"
 import {
   BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, OPEN_COLUMN_ORDER, PIPELINE_STATUSES, visibleItemCount,
 } from "./status-scope"
@@ -55,7 +56,7 @@ import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
-import { useBoardCardMenu } from "./card-menu"
+import { LIST_ROW_ANCHORS, useBoardCardMenu } from "./card-menu"
 import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
@@ -535,21 +536,26 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
+  const autoDispatch = useAutoDispatchWorkItem(announce)
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
+  const scopeOfList = useCallback(() => listScrollRef.current, [listScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
-  const cardMenu = useBoardCardMenu({
+  const cardMenuOptions = {
     itemsByStatus,
     enabled: !gate.member && (!mobile || phoneMoves),
     openChildrenOf,
-    scope: scopeOfBoard,
     onViewAsBoard: viewAsBoard,
     subTodosOf,
     onOpen,
     onMove: moveCard,
     onKeep: keep.mutate,
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
+    autoDispatch: autoDispatch.mutate,
     sprints: sprintTools.cardSprints,
-  })
+  }
+  // The same menu for the board's cards and the phone list's rows: each surface names its own anchors and gives focus back inside itself.
+  const cardMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfBoard })
+  const listMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfList, anchors: LIST_ROW_ANCHORS })
   // Clearing goes through the same setter as any other change, so the cleared
   // set is persisted and the storage fallback cannot restore it.
   const clearAllFilters = useCallback(() => setFilters({ status: "open" }), [setFilters])
@@ -752,6 +758,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           <div
             ref={listScrollRef}
             onScroll={onListScroll}
+            onContextMenu={listMenu.onContextMenu}
+            onKeyDown={listMenu.onKeyDown}
             hidden={!mobile || mobileView !== "list"}
             data-testid="todo-list-scroll"
             data-scrollable
@@ -919,6 +927,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       )}
 
       {cardMenu.menu}
+      {listMenu.menu}
     </Frame>
   )
 }

@@ -159,6 +159,30 @@ describe("OpencodeEngine — reading opencode's event stream", () => {
     expect(result.contextTokens).toBe(7567 + 1792);
   });
 
+  it("streams the context reading after every step, so the chat's context window follows the turn", async () => {
+    // Claude, Codex and Grok announce their context size while a turn runs; without this the chat's context
+    // window for an opencode session stayed at the previous turn's figure until the turn settled.
+    hoisted.lines = [
+      step({ input: 49, output: 180, cache: { write: 0, read: 9088 } }, 0.004, "tool-calls"),
+      text("It prints `hi`."),
+      step({ input: 7567, output: 7, cache: { write: 100, read: 1792 } }, 0.002),
+    ];
+    const deltas: StreamDelta[] = [];
+
+    await new OpencodeEngine().run(runOpts({ onStream: (d) => deltas.push(d) }));
+
+    expect(deltas.filter((d) => d.type === "context").map((d) => d.content)).toEqual([String(49 + 9088), String(7567 + 100 + 1792)]);
+  });
+
+  it("streams no context reading for a step that counted no input", async () => {
+    hoisted.lines = [text("hi"), step({ input: 0, output: 3, cache: { write: 0, read: 0 } }, 0)];
+    const deltas: StreamDelta[] = [];
+
+    await new OpencodeEngine().run(runOpts({ onStream: (d) => deltas.push(d) }));
+
+    expect(deltas.some((d) => d.type === "context")).toBe(false);
+  });
+
   it("reports an `error` event as the turn's error, not as an empty answer", async () => {
     // opencode puts failures on STDOUT as JSON and exits 1. Reading only stderr
     // would leave the operator with "exited with code 1:" and nothing after it.
@@ -295,6 +319,7 @@ describe("OpencodeEngine — reading opencode's event stream", () => {
         toolDetail: { input: { filePath: "/proj/main.py" }, output: "print('hi')" },
       },
       { type: "text", content: "It prints `hi`." },
+      { type: "context", content: "1" },
     ]);
   });
 

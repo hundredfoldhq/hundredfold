@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Employee, WorkItemCompactWire, WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { workItemNode } from "./fixtures/task-wire"
+import { AutoDispatchOffMark, AutoDispatchStateMark, autoDispatchApplies } from "../auto-dispatch-mark"
 import { cardDispatchRow } from "../board/dispatch-row"
 import { NewTodoDialog } from "../new-todo-dialog"
 import { AssigneePickerContent } from "../pickers/picker-contents"
@@ -119,6 +120,20 @@ describe("the other places that give a Todo to an employee", () => {
     const card = { ...detailOf({}).workItem } as WorkItemCompactWire
     expect(cardDispatchRow({ ...card, personalBoard: true }, false)).toBeNull()
     expect(cardDispatchRow({ ...card, department: "personal" }, false)).toEqual({ disabled: false })
+  })
+
+  it("marks no card or list row for automatic starts, whichever way the setting is", () => {
+    for (const autoStart of [true, false]) {
+      const item = { ...detailOf({}).workItem, status: "backlog", autoStart } as WorkItemCompactWire
+      expect(autoDispatchApplies({ ...item, personalBoard: true })).toBe(false)
+      const marks = (personalBoard?: true) => render(<><AutoDispatchStateMark item={{ ...item, personalBoard }} /><AutoDispatchOffMark item={{ ...item, personalBoard }} /></>)
+      const personal = marks(true)
+      expect(personal.container.childElementCount).toBe(0)
+      personal.unmount()
+      const other = marks()
+      expect(other.container.childElementCount).toBeGreaterThan(0)
+      other.unmount()
+    }
   })
 
   it("offers the operator alone where a sub-Todo or a search result is assigned", () => {

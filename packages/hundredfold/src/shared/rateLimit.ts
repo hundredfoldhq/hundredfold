@@ -58,6 +58,11 @@ function providerRefused(result: EngineResult): boolean {
   return Boolean(result.rateLimit?.status) || isBillingFailureMessage(result.error) || isOpencodeRefusal(result.error) || isLoginRefusal(result.error);
 }
 
+/** Whether the turn itself was charged for, which only a login that works can be. */
+export function wasCharged({ cost, ownCost }: Pick<EngineResult, "cost" | "ownCost">): boolean {
+  return !!(ownCost ?? cost);
+}
+
 /**
  * Detect whether an engine result indicates a dead/expired session rather than
  * a transient or rate-limit error. A dead session is one where the engine exited

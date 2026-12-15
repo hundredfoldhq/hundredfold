@@ -5,6 +5,7 @@ import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import type { Session } from "../shared/types.js";
 import { boardOfTodo } from "../work-items/board-of.js";
+import { hundredfoldAttachVerdictPending } from "../mcp/attachment.js";
 import { logger } from "../shared/logger.js";
 import { getSession } from "../sessions/registry.js";
 import {
@@ -28,7 +29,10 @@ import type { WorkItemCaller } from "./work-item-arming.js";
  *
  * Every dispatch is claimed by deleting its arm row (`claimDispatchSchedule`), so it fires at most once however many
  * passes race for it, and a failure is recorded rather than retried: a retry loop on a Todo that cannot start is how a
- * scheduled start becomes a flood. What is checked is checked now, not when the dispatch was armed: the Todo must still
+ * scheduled start becomes a flood. The one refusal that is not lasting is the company toolset's own check still running (a
+ * config reload re-runs it, and until it answers no session may start): that is waited out before anything is claimed, so
+ * the dispatch stays armed and fires once the check has answered. A check that then fails refuses the start for a lasting
+ * reason, which is recorded like any other. What is checked is checked now, not when the dispatch was armed: the Todo must still
  * be in `backlog`, and a session that armed it must still exist, still be attached, and still have standing over the Todo.
  * A gateway that was down at the time fires on its first pass after boot, however late; the event says how late.
  */
@@ -36,7 +40,8 @@ import type { WorkItemCaller } from "./work-item-arming.js";
 /** The actor the clock's own events carry. */
 export const DISPATCH_SCHEDULE_ACTOR = "dispatch-schedule";
 
-export type DispatchScheduleOutcome = "fired" | "skipped" | "failed" | "lost";
+/** `deferred`: due, but left armed because the company toolset's check has not answered yet. */
+export type DispatchScheduleOutcome = "fired" | "skipped" | "failed" | "lost" | "deferred";
 
 type Start = (item: WorkItem, context: ApiContext, opts: Parameters<typeof startTodoDispatcher>[2]) => StartTodoDispatcherResult;
 
@@ -142,22 +147,31 @@ function fireClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Requir
 export function fireDispatchSchedules(rows: readonly DueDispatchSchedule[], context: ApiContext, opts: FireOptions = {}): Record<DispatchScheduleOutcome, number> {
   const now = opts.now ?? new Date();
   const start = opts.start ?? startTodoDispatcher;
-  const tally: Record<DispatchScheduleOutcome, number> = { fired: 0, skipped: 0, failed: 0, lost: 0 };
+  const tally: Record<DispatchScheduleOutcome, number> = { fired: 0, skipped: 0, failed: 0, lost: 0, deferred: 0 };
+  // Looked at before any claim, in the same synchronous run as the starts below, so no reload can land between the look and
+  // the start. The arms stay, and the ticker comes back when the check has answered.
+  if (rows.length > 0 && hundredfoldAttachVerdictPending()) {
+    tally.deferred = rows.length;
+    return tally;
+  }
   const db = initDb();
   for (const listed of rows) {
     const row = claimDispatchSchedule(db, listed.workItemId, now);
-    if (!row) { tally.lost += 1; continue; }
-    try {
-      tally[fireClaimed(row, context, { ...opts, now, start })] += 1;
-    } catch (error) {
-      // Claimed, so never retried: say so on the Todo and go on to the next.
-      logger.error(`Scheduled dispatch of ${row.workItemId} failed: ${error instanceof Error ? error.message : String(error)}`);
-      const item = getWorkItem(row.workItemId);
-      if (item) record(item, "dispatch_schedule_failed", row, { error: error instanceof Error ? error.message : String(error) }, now);
-      tally.failed += 1;
-    }
+    tally[row ? fireOneClaimed(row, context, { ...opts, now, start }) : "lost"] += 1;
   }
   return tally;
+}
+
+/** Fire a claimed dispatch, a throw included: claimed, so never retried; it is said on the Todo and the next goes on. */
+function fireOneClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Required<Pick<FireOptions, "now" | "start">> & FireOptions): DispatchScheduleOutcome {
+  try {
+    return fireClaimed(row, context, opts);
+  } catch (error) {
+    logger.error(`Scheduled dispatch of ${row.workItemId} failed: ${error instanceof Error ? error.message : String(error)}`);
+    const item = getWorkItem(row.workItemId);
+    if (item) record(item, "dispatch_schedule_failed", row, { error: error instanceof Error ? error.message : String(error) }, opts.now);
+    return "failed";
+  }
 }
 
 /** One pass: drop arms with no start date behind them, then fire every dispatch that is due. */

@@ -7,6 +7,7 @@ import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.j
 import { getWorkItemSprint, sprintRefs, type SprintRef } from "../work-items/sprints.js";
 import { listWorkItemRuns } from "../work-items/runs.js";
 import { getTodoDispatchConfig } from "../work-items/dispatch-config.js";
+import { autoStartOffSet, readAutoStartRow } from "../work-items/auto-start.js";
 import { blockReasonOf } from "../work-items/block-reason.js";
 import { readStopCause, type TodoStopCause } from "../work-items/stop-cause.js";
 import { isWorkItemKept, keptSet } from "../work-items/kept.js";
@@ -154,6 +155,8 @@ interface PageExtras extends PageLanes {
   labels: Map<string, Label[]>;
   sprints?: Map<string, SprintRef | null>;
   kept: Set<string>;
+  /** The Todos on the page that opted out of automatic starts (`autoStartOffSet`). */
+  autoStartOff?: Set<string>;
   /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
   waitingOn?: Map<string, string[]>;
   /** Which of each Todo's dates name a whole day (`readDateOnlyOf`). */
@@ -177,9 +180,30 @@ export function openDecisionField(item: Pick<WorkItem, "id" | "status">, reader:
   return open ? { openDecision: open } : {};
 }
 
-/** Why a stopped Todo stopped, and what it waits for: other Todos, or an answer. */
-function whatItWaitsFor(item: WorkItem, waitingOn: string[] | undefined, reader: ReaderSource | undefined): Record<string, unknown> {
-  return { ...stopCause(item), ...waitingOnField(waitingOn), ...openDecisionField(item, reader) };
+/** From the page's batch when there is one, else asked of this Todo alone; a Todo with no row is on. */
+function autoStartOf(id: string, extras: { autoStartOff?: Set<string> } | undefined): boolean {
+  if (extras?.autoStartOff) return !extras.autoStartOff.has(id);
+  return readAutoStartRow(initDb(), id)?.auto_start !== 0;
+}
+
+/** The row's batched and per-item state, between its stable identity fields and `updatedAt`. */
+function compactItemState(item: WorkItem, extras: PageExtras | undefined, read: { waitingOn: string[] | undefined; personal: boolean; reader: ReaderSource | undefined }): Record<string, unknown> {
+  return {
+    labels: extras ? extras.labels.get(item.id) ?? [] : getWorkItemLabels(item.id),
+    // A sub-task carries its root's sprint: membership lives on the root.
+    sprint: extras?.sprints ? extras.sprints.get(item.id) ?? null : getWorkItemSprint(item.id),
+    blocked: extras ? extras.blocked.has(item.id) : isBlocked(item.id),
+    kept: extras ? extras.kept.has(item.id) : isWorkItemKept(initDb(), item.id),
+    // Whether the board walk may start this Todo: false only when its dispatch config opted out.
+    autoStart: autoStartOf(item.id, extras),
+    sessionRef: sessionRef(item),
+    attentionLane: attentionLaneFor(item, extras, read.waitingOn),
+    reviewAddressee: reviewAddressee(item),
+    ...stopCause(item),
+    ...waitingOnField(read.waitingOn),
+    ...scheduledDispatchField(scheduledOf(item, extras), read.personal),
+    ...openDecisionField(item, read.reader),
+  };
 }
 
 export function compactWorkItem(
@@ -209,16 +233,7 @@ export function compactWorkItem(
     source: item.source,
     sourceRef: item.sourceRef,
     rank: item.rank,
-    labels: extras ? extras.labels.get(item.id) ?? [] : getWorkItemLabels(item.id),
-    // A sub-task carries its root's sprint: membership lives on the root.
-    sprint: extras?.sprints ? extras.sprints.get(item.id) ?? null : getWorkItemSprint(item.id),
-    blocked: extras ? extras.blocked.has(item.id) : isBlocked(item.id),
-    kept: extras ? extras.kept.has(item.id) : isWorkItemKept(initDb(), item.id),
-    sessionRef: sessionRef(item),
-    attentionLane: attentionLaneFor(item, extras, waitingOn),
-    reviewAddressee: reviewAddressee(item),
-    ...whatItWaitsFor(item, waitingOn, reader),
-    ...scheduledDispatchField(scheduledOf(item, extras), personal),
+    ...compactItemState(item, extras, { waitingOn, personal, reader }),
     updatedAt: item.updatedAt,
   };
 }
@@ -236,6 +251,7 @@ export function workItemPagePayload(
     labels: labelSets(ids),
     sprints: sprintRefs(ids),
     kept: keptSet(initDb(), ids),
+    autoStartOff: autoStartOffSet(initDb(), ids),
     recovery: recoveryByItem(ids),
     // Only a blocked Todo can be a dependency wait, so a page with none asks nothing.
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),

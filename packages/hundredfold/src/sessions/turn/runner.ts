@@ -1,6 +1,6 @@
 import { logger } from "../../shared/logger.js";
 import { LOST_CONVERSATION_NOTICE_KIND } from "../sync-markers.js";
-import { detectRateLimit, isDeadSessionError, rateLimitEngineLabel, type RateLimitDetection } from "../../shared/rateLimit.js";
+import { detectRateLimit, isDeadSessionError, rateLimitEngineLabel, wasCharged, type RateLimitDetection } from "../../shared/rateLimit.js";
 import { observeClaudeTurnOutcome } from "../claude-auth-watch.js";
 import { observeEngineLoginOutcome } from "../login-watch.js";
 import type { EngineResult, Session } from "../../shared/types.js";
@@ -15,6 +15,7 @@ import {
   updateSession,
   type UpdateSessionFields,
 } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { createPartialStreamWriter } from "../partial-stream.js";
 import { runEngineAttempt, resolveModelFallback, type EngineAttempt } from "./engine-run.js";
 import { compactColdSessionFirst, settlePreemptedBeforeEngine } from "./auto-compact.js";
@@ -392,7 +393,7 @@ function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): v
   if (silent) return;
   // A clean turn that produced nothing and cost nothing (a native `/command`)
   // never reached the API, so it is no evidence the login works.
-  if (!result.error && !result.result?.trim() && !result.cost) return;
+  if (!result.error && !result.result?.trim() && !wasCharged(result)) return;
   noteAnswer(run, result);
   if (run.plan.engineName === "claude") observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session);
   // Every other engine's login: a refusal opens its outage, a served turn closes it.
@@ -403,7 +404,7 @@ function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): v
  *  answered, however it ended; one whose model has no known price is not taken as that, since a CLI's own error notice can look the same. */
 function noteAnswer(run: TurnRun, result: EngineResult): void {
   if (isSignedOutError(run.plan.engineName, result.error)) keepSignedOutTurn(run.input);
-  else if (!result.error || result.cost) noteLoginVerdict(run.input, "accepted");
+  else if (!result.error || wasCharged(result)) noteLoginVerdict(run.input, "accepted");
   else if (isUnreachableError(result.error)) noteLoginVerdict(run.input, "unreachable");
 }
 
@@ -438,8 +439,8 @@ async function settleLimitedTurn(
 ): Promise<Session | undefined> {
   // A limit is answered to a login the provider knows; only a dead key is not.
   noteLoginVerdict(run.input, rateLimit.refused === "auth" ? "refused" : "accepted");
-  const { cost, numTurns, unpricedTurns } = attempt.result;
-  if (cost || unpricedTurns) recordTurnAccounting(run.input.session.id, { cost, numTurns, unpricedTurns, ...(model ? { model } : {}) });
+  const { cost, unpricedTurns } = attempt.result;
+  if (cost || unpricedTurns) recordTurnAccounting(run.input.session.id, accountingOf(attempt.result, model));
   if (run.plan.compaction) {
     await settleRateLimitedCompaction(run, rateLimit.resetsAt);
     return undefined;

@@ -7,8 +7,6 @@ import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
  */
 export interface PaneTabsBinding {
   renderStrip: (sessionId: string) => ReactNode | null
-  /** Closes every open tab, in every pane and on the phone's strip. Absent when there is nothing to close. */
-  closeAll?: () => void
   /** Whether the layout holds a pane group, so a single-group layout still gets its pane a title bar (and its strip). */
   hasStrips: boolean
   /** The operator is working in this chat: keep its tab if it is a preview. */
@@ -62,11 +60,6 @@ export function usePaneTabId(sessionId: string | null): string | null {
 export function usePaneTabsStrip(sessionId: string): ReactNode | null {
   const tabId = useContext(PaneTabIdContext) ?? sessionId
   return useContext(PaneTabsContext)?.renderStrip(tabId) ?? null
-}
-
-/** The close-all a bar offers, or null when nothing is open to close. */
-export function usePaneCloseAll(): (() => void) | null {
-  return useContext(PaneTabsContext)?.closeAll ?? null
 }
 
 export function usePaneTabsShown(): boolean {

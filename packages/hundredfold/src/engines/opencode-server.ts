@@ -150,6 +150,8 @@ export interface OpencodeServerPoolDeps {
   /** The declared opencode accounts, read per spawn and per acquire: a server
    *  starts with their provider blocks, and a changed account or key replaces it. */
   accounts?: OpencodeAccountsReader;
+  /** Where a local server's port comes from; absent means {@link freeLocalPort}. A seam for tests that need a port to be taken. */
+  pickPort?: () => Promise<number>;
 }
 
 /**
@@ -183,6 +185,18 @@ const ABORT_SETTLE_MS = 15_000;
 const ABORT_CONFIRM_MS = 1_500;
 const ABORT_POLL_MS = 150;
 const OUTPUT_MAX = 4 * 1024;
+/** How many times a start is made when its port is taken by another process between being picked and bound. */
+export const SERVER_START_PORT_ATTEMPTS = 3;
+/** A server's output saying it could not bind its port: node's `EADDRINUSE`, or ssh's `Address already in use` for a forward it could not make. */
+const PORT_TAKEN_OUTPUT = /EADDRINUSE|address already in use/i;
+
+/** A server that exited because another process had its port; a fresh port may start. */
+class PortTakenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PortTakenError";
+  }
+}
 /** How long after its MCP servers connect a 2.x server is first used (see v2WaitMcpReady). */
 const V2_MCP_SETTLE_MS = 1_000;
 
@@ -261,8 +275,9 @@ export function basicAuthHeader(password: string): string {
   return `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
 }
 
-/** A free TCP port on this machine's loopback. The window between this and the
- *  server binding it is covered by a failed start being reported, not hidden. */
+/** A free TCP port on this machine's loopback. Another process can take it
+ *  before the server binds it; a start that finds so is made again with a new
+ *  port (see {@link OpencodeServerPool.start}). */
 export async function freeLocalPort(): Promise<number> {
   return await new Promise<number>((resolve, reject) => {
     const srv = net.createServer();
@@ -626,21 +641,7 @@ export class OpencodeServerPool {
    *  follows the host's facts, read again. */
   private async start(sessionId: string, spec: OpencodeServerSpec, fingerprint: string, knownApi?: OpencodeApi): Promise<OpencodeServer> {
     const password = crypto.randomBytes(24).toString("base64url");
-    const server = isRemoteTarget(spec)
-      ? await this.spawnRemote(sessionId, spec, fingerprint, password)
-      : await this.spawnLocal(sessionId, spec, fingerprint, password, knownApi);
-    this.servers.set(sessionId, server);
-    // Adopted as busy, so neither cap can stop it while it is still starting.
-    // A remote server is bounded by `maxIdleByHost` alone; only a local one also
-    // counts toward the gateway's `maxLivePtys`.
-    this.lifecycle.adopt(sessionId, this.handleFor(server), {
-      turnRunning: true,
-      hostKey: server.hostKey,
-      selfCapped: server.hostKey !== LOCAL_HOST_KEY,
-    });
-    this.armSweep();
-
-    await this.checkHealth(sessionId, server);
+    const server = await this.spawnHealthy(sessionId, spec, fingerprint, password, knownApi);
     if (await this.stagedForAnotherApi(server)) {
       if (knownApi === undefined) return await this.start(sessionId, spec, fingerprint, server.api);
       throw new Error("opencode server did not start: its config could not be staged for the API it speaks");
@@ -665,6 +666,46 @@ export class OpencodeServerPool {
     return server;
   }
 
+  /**
+   * A spawned server that answers its health check. A port is picked, released,
+   * and only then bound by the server, so another process can take it in
+   * between and the server exits at once. That start, and no other kind of
+   * failure, is made again with a new port.
+   */
+  private async spawnHealthy(
+    sessionId: string,
+    spec: OpencodeServerSpec,
+    fingerprint: string,
+    password: string,
+    knownApi: OpencodeApi | undefined,
+  ): Promise<OpencodeServer> {
+    for (let attempt = 1; ; attempt++) {
+      const server = isRemoteTarget(spec)
+        ? await this.spawnRemote(sessionId, spec, fingerprint, password)
+        : await this.spawnLocal(sessionId, spec, fingerprint, password, knownApi);
+      this.servers.set(sessionId, server);
+      // Adopted as busy, so neither cap can stop it while it is still starting.
+      // A remote server is bounded by `maxIdleByHost` alone; only a local one also
+      // counts toward the gateway's `maxLivePtys`.
+      this.lifecycle.adopt(sessionId, this.handleFor(server), {
+        turnRunning: true,
+        hostKey: server.hostKey,
+        selfCapped: server.hostKey !== LOCAL_HOST_KEY,
+      });
+      this.armSweep();
+      try {
+        await this.checkHealth(sessionId, server);
+        return server;
+      } catch (err) {
+        if (!(err instanceof PortTakenError)) throw err;
+        if (attempt >= SERVER_START_PORT_ATTEMPTS) {
+          throw new Error(`opencode server did not start: its port was already taken by another process on each of ${attempt} attempts (${err.message})`);
+        }
+        logger.warn(`opencode server for session ${sessionId} found its port taken by another process (attempt ${attempt} of ${SERVER_START_PORT_ATTEMPTS}); starting again on a new port`);
+      }
+    }
+  }
+
   /** Wait for the server's health check and refuse a server of an unusable version. */
   private async checkHealth(sessionId: string, server: OpencodeServer): Promise<void> {
     let health: HealthReading;
@@ -673,8 +714,10 @@ export class OpencodeServerPool {
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       const output = server.output.trim().split("\n").slice(-5).join(" | ");
+      const portTaken = server.exited && PORT_TAKEN_OUTPUT.test(server.output);
       await this.stop(sessionId);
-      throw new Error(`opencode server did not start: ${why}${output ? ` (${output})` : ""}`);
+      const message = `opencode server did not start: ${why}${output ? ` (${output})` : ""}`;
+      throw portTaken ? new PortTakenError(message) : new Error(message);
     }
     const refusal = healthRefusal(health);
     if (refusal) {
@@ -756,6 +799,10 @@ export class OpencodeServerPool {
     };
   }
 
+  private pickLocalPort(): Promise<number> {
+    return (this.deps.pickPort ?? freeLocalPort)();
+  }
+
   private async spawnLocal(
     sessionId: string,
     spec: OpencodeServerSpec,
@@ -764,7 +811,7 @@ export class OpencodeServerPool {
     knownApi?: OpencodeApi,
   ): Promise<OpencodeServer> {
     const bin = resolveBin("opencode", spec.bin || this.deps.bin?.());
-    const port = await freeLocalPort();
+    const port = await this.pickLocalPort();
     // A directory of its own, apart from the one a `run` turn stages: the
     // server reads it for its whole life, and a `run` turn deletes its copy
     // when it settles.
@@ -953,10 +1000,19 @@ export class OpencodeServerPool {
   private async waitHealthy(server: OpencodeServer, timeoutMs: number): Promise<HealthReading> {
     const deadline = Date.now() + timeoutMs;
     let last = "no answer";
+    // A server that lost its port exits at once, while the port's new owner may
+    // never answer a health check: an exit must end the wait, not the check's timeout.
+    const exited = new Promise<never>((_, reject) => {
+      const gone = () => reject(new Error("the server process exited"));
+      if (server.exited) gone();
+      server.proc.on("exit", gone);
+      server.proc.on("error", gone);
+    });
+    exited.catch(() => undefined);
     while (Date.now() < deadline) {
       if (server.exited) throw new Error("the server process exited");
       try {
-        const reading = await this.readHealth(server);
+        const reading = await Promise.race([this.readHealth(server), exited]);
         if ("failed" in reading) last = reading.failed;
         else return reading;
       } catch (err) {

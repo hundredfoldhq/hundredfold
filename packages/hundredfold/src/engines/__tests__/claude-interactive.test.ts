@@ -8,7 +8,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 vi.mock("node-pty", () => ({ spawn: vi.fn() }));
 
 import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeHookToDeltas, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks } from "../claude-interactive.js";
-import { transcriptRequests, turnSpend } from "../claude-turn-cost.js";
+import { turnSpend } from "../claude-turn-cost.js";
 import { costOfUsage } from "../../shared/model-pricing.js";
 import { MAIN_AGENT_SENTINEL } from "../sse-pty-proxy.js";
 import { buildPromptWithPlatformContext } from "../platform-context.js";
@@ -873,20 +873,17 @@ describe("neutralizeImagePathsForPaste", () => {
  */
 /** What a whole transcript came to, with no sub-agents. */
 const spendOf = (main: string, model: string) =>
-  turnSpend({ main, subagents: "", clockOffsetMs: 0 }, model, { from: 0, subagentsFrom: 0, until: 0 }).all;
+  turnSpend({ main, subagents: "", calls: "", clockOffsetMs: 0 }, model, { turnFrom: 0, conversation: "c" }).all;
 
-describe("transcriptRequests — per-turn scoping", () => {
-  const sumTranscriptUsage = (content: string, afterMs?: number) => {
-    const requests = transcriptRequests(content, afterMs);
-    const sum = (key: "inputTokens" | "outputTokens") => requests.reduce((total, r) => total + (r.usage[key] ?? 0), 0);
-    return { assistantTurns: requests.length, inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens") };
-  };
+describe("turnSpend — per-turn scoping", () => {
   const line = (id: string, ts: string, input: number, output: number) =>
     JSON.stringify({
       type: "assistant",
       timestamp: ts,
-      message: { id, usage: { input_tokens: input, output_tokens: output } },
+      message: { id, model: "claude-opus-5", usage: { input_tokens: input, output_tokens: output } },
     });
+  const spentSince = (main: string, turnFrom = 0) => turnSpend({ main, subagents: "", calls: "", clockOffsetMs: 0 }, "opus", { turnFrom, conversation: "c" }).all;
+  const priced = (inputTokens: number, outputTokens: number) => costOfUsage("claude-opus-5", { inputTokens, outputTokens })!;
 
   // A two-turn session: turn 1 at 10:00, turn 2 at 10:05.
   const TRANSCRIPT = [
@@ -896,19 +893,14 @@ describe("transcriptRequests — per-turn scoping", () => {
 
   const TURN_2_START = Date.parse("2026-07-25T10:04:00.000Z");
 
-  it("sums the whole session when unscoped", () => {
-    const u = sumTranscriptUsage(TRANSCRIPT);
-    expect(u.assistantTurns).toBe(2);
-    expect(u.inputTokens).toBe(4000);
-    expect(u.outputTokens).toBe(400);
+  it("sums the whole session when counted from its start", () => {
+    expect(spentSince(TRANSCRIPT).turns).toBe(2);
+    expect(spentSince(TRANSCRIPT).cost).toBeCloseTo(priced(4000, 400), 10);
   });
 
   it("counts only the current turn when scoped to its start", () => {
-    const u = sumTranscriptUsage(TRANSCRIPT, TURN_2_START);
     // Turn 1's 1000/100 must NOT be re-counted into turn 2.
-    expect(u.assistantTurns).toBe(1);
-    expect(u.inputTokens).toBe(3000);
-    expect(u.outputTokens).toBe(300);
+    expect(spentSince(TRANSCRIPT, TURN_2_START)).toEqual({ cost: priced(3000, 300), turns: 1, unpricedTurns: 0 });
   });
 
   it("does not attribute an untimestamped line to the current turn", () => {
@@ -916,9 +908,7 @@ describe("transcriptRequests — per-turn scoping", () => {
       type: "assistant",
       message: { id: "m3", usage: { input_tokens: 9999, output_tokens: 9999 } },
     })}`;
-    const u = sumTranscriptUsage(withUndated, TURN_2_START);
-    expect(u.inputTokens).toBe(3000);
-    expect(u.assistantTurns).toBe(1);
+    expect(spentSince(withUndated, TURN_2_START)).toEqual(spentSince(TRANSCRIPT, TURN_2_START));
   });
 
   it("still dedupes the double assistant line that --effort high emits", () => {
@@ -927,9 +917,7 @@ describe("transcriptRequests — per-turn scoping", () => {
       line("m9", "2026-07-25T10:05:00.000Z", 500, 50),
       line("m9", "2026-07-25T10:05:01.000Z", 500, 50),
     ].join("\n");
-    const u = sumTranscriptUsage(dup, TURN_2_START);
-    expect(u.assistantTurns).toBe(1);
-    expect(u.inputTokens).toBe(500);
+    expect(spentSince(dup, TURN_2_START)).toEqual({ cost: priced(500, 50), turns: 1, unpricedTurns: 0 });
   });
 
   it("includes cache reads and writes in the turn cost", () => {

@@ -1,5 +1,6 @@
 import { linkHealthKey } from "../../shared/fallback-chain-health.js";
 import { recordTurnServed } from "../../shared/engine-health-opencode.js";
+import { wasCharged } from "../../shared/rateLimit.js";
 import { isRemoteTarget } from "../../shared/remote-target.js";
 import type { EngineResult } from "../../shared/types.js";
 import { rateLimitAccount } from "../rate-limit-account.js";
@@ -24,7 +25,7 @@ export function noteTurnServed(
 ): void {
   const { result, silent } = outcome;
   if (silent || result.error) return;
-  if (!result.result?.trim() && !result.cost) return;
+  if (!result.result?.trim() && !wasCharged(result)) return;
   const started = run.input.session;
   const { account } = rateLimitAccount(run.plan.engineName, run.input.employee, started);
   const served = model ?? started.model ?? run.plan.engineConfig.model;

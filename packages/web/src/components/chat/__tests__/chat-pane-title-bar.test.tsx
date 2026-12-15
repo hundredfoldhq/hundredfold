@@ -318,51 +318,23 @@ describe('paneViewControls', () => {
   })
 })
 
-describe('the close-all a pane with no strip carries', () => {
+describe('the bar with and without a strip', () => {
   /** The binding the layout gives a pane's bar; `strip` draws a tab strip for the pane. */
-  function binding({ closeAll, strip = null }: { closeAll?: () => void; strip?: ReactNode | null }): PaneTabsBinding {
-    return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null, closeAll }
+  function binding(strip: ReactNode | null): PaneTabsBinding {
+    return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null }
   }
-  const bar = (active: boolean) => (
-    <ChatPaneTitleBar active={active} title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
+  const bar = () => (
+    <ChatPaneTitleBar active title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
   )
-
-  it('sits in the focused bar when the pane shows no strip, and runs', () => {
-    const closeAll = vi.fn()
-    render(<PaneTabsContext.Provider value={binding({ closeAll })}>{bar(true)}</PaneTabsContext.Provider>)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close all tabs' }))
-    expect(closeAll).toHaveBeenCalledTimes(1)
-  })
-
-  it('is left to the strip when the pane has one, so one bar carries it', () => {
-    render(
-      <PaneTabsContext.Provider value={binding({ closeAll: vi.fn(), strip: <span data-testid="strip" /> })}>
-        {bar(true)}
-      </PaneTabsContext.Provider>,
-    )
-
-    expect(screen.getByTestId('strip')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
-  })
 
   it('lets the strip run to the bar\'s left edge, where a lone tab keeps its inset', () => {
     const { unmount } = render(
-      <PaneTabsContext.Provider value={binding({ strip: <span data-testid="strip" /> })}>{bar(true)}</PaneTabsContext.Provider>,
+      <PaneTabsContext.Provider value={binding(<span data-testid="strip" />)}>{bar()}</PaneTabsContext.Provider>,
     )
+    expect(screen.getByTestId('strip')).toBeTruthy()
     expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-0')
     unmount()
-    render(<PaneTabsContext.Provider value={binding({})}>{bar(true)}</PaneTabsContext.Provider>)
+    render(<PaneTabsContext.Provider value={binding(null)}>{bar()}</PaneTabsContext.Provider>)
     expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-[12px]')
-  })
-
-  it('is offered by the focused pane only', () => {
-    render(<PaneTabsContext.Provider value={binding({ closeAll: vi.fn() })}>{bar(false)}</PaneTabsContext.Provider>)
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
-  })
-
-  it('is absent when nothing is open to close', () => {
-    render(<PaneTabsContext.Provider value={binding({})}>{bar(true)}</PaneTabsContext.Provider>)
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
   })
 })

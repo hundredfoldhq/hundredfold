@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
-import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { useScrollEdgeFade } from '@/hooks/use-scroll-edge-fade'
 import { handKeyboardOn } from '@/components/chat/strip-keyboard-focus'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
@@ -67,8 +66,6 @@ export interface PaneTabStripProps {
   onRename?: (tabId: string, title: string) => void
   /** Whether this strip's group is the focused one; only its shown tab carries the marker, in the accent. */
   focused?: boolean
-  /** Closes every open tab. Offered by the focused strip only: one bar carries the action. */
-  onCloseAll?: () => void
   /** The layout menu (layout-menu.tsx), at the end of the focused strip only. */
   layoutMenu?: ReactNode
 }
@@ -541,7 +538,7 @@ function StripTabs(props: PaneTabStripProps & { tabStop: number; dropSlot: numbe
 }
 
 export function PaneTabStrip(props: PaneTabStripProps) {
-  const { groupId, tabs, activeId, onCloseAll } = props
+  const { groupId, tabs, activeId } = props
   const listRef = useRef<HTMLDivElement>(null)
   const drop = useStripDrop(listRef, props)
   const setFocusId = useTabVisibility(listRef, groupId, activeId, tabs)
@@ -550,8 +547,6 @@ export function PaneTabStrip(props: PaneTabStripProps) {
   const onKeyDown = (event: KeyboardEvent, index: number) => handleTabKey(event, index, props, setFocusId)
 
   const tabStop = Math.max(0, tabs.findIndex((tab) => tab.id === activeId))
-  // The button is a sibling of the tablist, not a child: a tablist's children are its tabs.
-  const showCloseAll = Boolean(onCloseAll && props.focused)
   return (
     <div {...dragRegionProps()} className="flex h-full min-w-0 flex-1 items-stretch">
       <div
@@ -570,7 +565,6 @@ export function PaneTabStrip(props: PaneTabStripProps) {
         <StripTabs {...props} tabStop={tabStop} dropSlot={drop.dropSlot} onKeyDown={onKeyDown} />
       </div>
       {props.focused && props.layoutMenu ? props.layoutMenu : null}
-      {showCloseAll && onCloseAll ? <CloseAllTabsButton onClick={onCloseAll} /> : null}
     </div>
   )
 }

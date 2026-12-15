@@ -3,6 +3,7 @@ import { isInterruptibleEngine, type EngineResult, type Session, type StreamDelt
 import { rateLimitEngineLabel } from "../../shared/rateLimit.js";
 import type { EngineName } from "../../shared/models.js";
 import { getSession, insertMessage, type UpdateSessionFields } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { notifyOperatorChannel, notifyRateLimited, notifyRateLimitResumed } from "../callbacks.js";
 import { handleRateLimit, type RateLimitHandlerHooks, type RateLimitInfo } from "../rate-limit-handler.js";
 import { remoteScopeFor } from "../session-cwd.js";
@@ -67,7 +68,7 @@ async function settleRecoveredTurn(
     error: recovered.error ?? null,
     cost: recovered.cost,
     durationMs: recovered.durationMs,
-    accounting: { cost: recovered.cost, numTurns: recovered.numTurns, unpricedTurns: recovered.unpricedTurns, ...(served.ranOn ? { model: served.ranOn } : {}) },
+    accounting: accountingOf(recovered, served.ranOn),
     ...(engineSession ? { engineSession } : {}),
     fields: recoveredFields(args, recovered, served),
     employee: args.input.employee,

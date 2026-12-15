@@ -458,6 +458,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   sprint?: WorkItemSprintRefWire | null
   blocked?: boolean
   kept?: boolean
+  /** False when the Todo opted out of the board walk's automatic starts. Optional: older gateways omit it, which reads as on. */
+  autoStart?: boolean
   /** Optional: older gateways omit it, which reads as the operator. */
   reviewAddressee?: ReviewAddresseeWire
   /** A dependency wait only (blocked on other work): the open blockers, then the open sub-tasks, at most five Todo ids. Absent otherwise, and on a member's read when they may read none of them. */
