@@ -79,6 +79,21 @@ const todoWrite: WriteRule = async (write) => {
   return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
 };
 
+const SCHEDULING_REASON = "put a reason on a Todo whose board has readers who are not members of the private board; send the change without it";
+
+/**
+ * When a Todo is worked on may be changed whatever board it is on (plan call C49). Every field of that body but `reason`
+ * takes a number, a flag, a time that is parsed, or the name of something already there (calendar/schedule-patch.ts), so
+ * only a reason carries words. Whose calendar it may be on is still the route's to decide. The query is not read there.
+ */
+const scheduling: WriteRule = async (write) => {
+  if ((await write.body()).reason === undefined) return undefined;
+  return (await pathTodo(write)) && SCHEDULING_REASON;
+};
+
+const todoEdit: WriteRule = (write) =>
+  (write.method === "PATCH" && idOn(write.pathname, "/api/work-items/:id/schedule") ? scheduling : todoWrite)(write);
+
 const todoCreate: WriteRule = async (write) => {
   const body = await write.body();
   // Where the route will put it: under a parent Todo, that one's board (the company board included); else a scoped
@@ -273,7 +288,7 @@ const calendar: WriteRule = async (write) => {
 };
 
 export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {
-  "todo": todoWrite,
+  "todo": todoEdit,
   "todo-relation": todoWrite,
   "todo-reparent": todoWrite,
   "todo-assign": todoWrite,

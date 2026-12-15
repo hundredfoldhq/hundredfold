@@ -86,6 +86,9 @@ or one a person handed it to) may also `PATCH` that Todo's schedule, whoever's c
 session gets `403 calendar_owner_forbidden` for a Todo on a calendar that is not open to it; a Todo with no
 calendar owner is anyone's to schedule.
 
+A session that carries private content may `PATCH` a Todo's schedule whatever board the Todo is on, as long as the
+body has no `reason`; with one it is `403 private_mark` unless that board may take the content (call C49).
+
 ## Feature flag (existing route, one added key)
 
 | Method and path | Query / body | 200 response keys |
