@@ -61,7 +61,7 @@ export function migrateUsageLedger(database: Database.Database): void {
 
 /** What a turn used, as `recordTurnAccounting` has it. */
 export interface TurnUsageRecord {
-  /** Turns it adds to the session's `total_turns`; the sum over the ledger is that count. */
+  /** 1 for a turn's own receipt, whatever the engine's turn count says, else 0: the screen shows this number as turns. */
   turns: number;
   /** What `engine.run()` took. Absent for work recorded between turns. */
   durationMs?: number;
@@ -82,6 +82,8 @@ export function recordTurnUsage(
   ran: { engine?: string; model?: string },
   turn: TurnUsageRecord,
 ): void {
+  // Nothing to say: not a turn, and no tokens, cost or time either.
+  if (turn.turns === 0 && !turn.usage?.length && !turn.cost && turn.durationMs === undefined) return;
   const entries: Array<TurnTokenUsage | undefined> = turn.usage?.length ? turn.usage : [undefined];
   const turnId = randomUUID();
   const insert = database.prepare(

@@ -2199,6 +2199,9 @@ export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedT
  *
  * The usage ledger (usage-ledger.ts) is written in the same transaction: its tokens
  * cover the requests `cost` covers, so a cost that is refused records no tokens either.
+ * It counts one turn for the receipt (`receipt`) whatever `numTurns` says, and none for
+ * anything else recorded: spend before a usage limit cut a turn off, a compaction run
+ * ahead of a turn, what a session spent between turns.
  *
  * Returns false, and records nothing, when the requests it covers have been
  * counted since it was worked out (CostMarkUpdate).
@@ -2206,6 +2209,8 @@ export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedT
 export function recordTurnAccounting(
   sessionId: string,
   result: TurnAccounting,
+  /** `receipt`: this is the turn's own receipt (`settleTurn`), the one record that counts a turn in the usage ledger. */
+  { receipt = false }: { receipt?: boolean } = {},
 ): boolean {
   const db = initDb();
   const turns = result.numTurns ?? 1;
@@ -2217,7 +2222,7 @@ export function recordTurnAccounting(
     accumulateSessionCost(sessionId, result.cost ?? 0, turns, unpricedTurns);
     const now = Date.now();
     recordEngineSpend(db, sessionId, result.cost ?? 0, now, result);
-    recordTurnUsage(db, sessionId, now, result, { turns, cost: result.cost, durationMs: result.durationMs, usage: result.usage });
+    recordTurnUsage(db, sessionId, now, result, { turns: receipt ? 1 : 0, cost: result.cost, durationMs: result.durationMs, usage: result.usage });
     recordCostMark(db, sessionId, result.costMark, turns);
     return true;
   })();

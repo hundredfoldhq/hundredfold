@@ -30,15 +30,19 @@ copied in from `engine_spend`. Sessions and messages have their full history.
   meanwhile, so are its tokens.
 - An entry's `cost` goes on its own row. When no entry has one, the turn's cost goes on the first row.
 - A turn with no usage is still one row, with NULL tokens, so the screen can say how many turns are missing.
-- `turns` is what the record adds to `sessions.total_turns`: one for most engines, and for Claude and opencode the
-  model requests the turn made. It sits on the first row only, so the ledger's sum is the sessions' count.
+- `turns` counts gateway turns, because the screen shows it to a person as "turns". The receipt `settleTurn` writes
+  records `turns = 1` on its first row, whatever the engine's own turn count (Claude's model requests, say) is.
+  Everything else that records writes `turns = 0`: what a turn spent before a usage limit cut it off, a compaction
+  run ahead of a turn, and what a Claude session spent between turns. Their tokens, cost and any engine time still
+  count. A record with `turns = 0` and no tokens, cost or duration writes no row. A turn a usage limit cut off and
+  another engine finished is one turn in all, with each engine's tokens on its own rows. `sessions.total_turns` and
+  `unpriced_turns` keep their own counts and do not follow this one.
 - `duration_ms` is the time the engine's `run()` took, measured by the gateway where it calls the engine
   (`EngineResult.runMs`; an engine's own `durationMs` is not used). Waiting in a queue or for a usage limit to lift is
   not in it, and a turn that ran on a fallback engine has its time on that engine's row. Work recorded between turns
   (what a Claude session spends while no turn runs) has no duration.
 - `at_ms` is when the turn was recorded, which is when it ended.
-- A turn that failed, or was interrupted, after spending tokens is recorded with them. A turn a usage limit cut off is
-  recorded where it stopped, as its own rows, and the engine that answers it afterwards adds its own.
+- A turn that failed, or was interrupted, after spending tokens is recorded with them.
 
 ### What each engine reports
 

@@ -70,7 +70,7 @@ describe("the usage ledger over whole turns", () => {
     const id = await runTurn(testConfig(), [engineResult({ result: "done", sessionId: "n1", cost: 0.25, numTurns: 3, usage: [{ model: "claude-opus-5-5", inputTokens: 11, outputTokens: 2, cost: 0.25 }] })]);
     const [row, ...rest] = ledger(id);
     expect(rest).toEqual([]);
-    expect(row).toMatchObject({ engine: "claude", model: "claude-opus-5-5", turns: 3, input_tokens: 11, output_tokens: 2, cost: 0.25 });
+    expect(row).toMatchObject({ engine: "claude", model: "claude-opus-5-5", turns: 1, input_tokens: 11, output_tokens: 2, cost: 0.25 });
     expect(row!.duration_ms).toBeGreaterThanOrEqual(0);
   });
 
@@ -85,9 +85,11 @@ describe("the usage ledger over whole turns", () => {
     const id = await runTurn(fallbackConfig(), [limited], [recovered]);
 
     expect(ledger(id)).toMatchObject([
-      { engine: "claude", model: "claude-opus-5-5", turns: 4, input_tokens: 900, output_tokens: 40, cost: 0.5 },
+      { engine: "claude", model: "claude-opus-5-5", turns: 0, input_tokens: 900, output_tokens: 40, cost: 0.5 },
       { engine: "codex", model: "gpt-5.5", turns: 1, input_tokens: 70, output_tokens: 5, cost: 0.25 },
     ]);
+    // One turn in all, however many requests each engine made: what a person is shown as a turn.
+    expect(ledger(id).reduce((sum, row) => sum + row.turns, 0)).toBe(1);
     // The fallback's own run was timed, and it is its row that has the time.
     expect(ledger(id)[1]!.duration_ms).not.toBeNull();
   });
