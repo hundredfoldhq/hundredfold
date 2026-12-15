@@ -242,7 +242,7 @@ describe("Todo rules", () => {
     const { auth, sync, config } = h.services();
     updateOwnerSettings(h.db, owner, { enabled: true }, config);
     const { state } = auth.start(owner);
-    await auth.finish(state, `http://127.0.0.1:7799/api/calendar/google/callback?state=${state}&code=SECRET-code`);
+    await auth.finish(state, `http://127.0.0.1:7799/api/calendar/google/callback?state=${state}&code=SECRET-code`, owner);
     saveConnectionSettings(h.db, owner, { readCalendars: [{ id: WORK, name: "Work" }], todoRules: { titleTag: "#todo" } });
     h.google.userAdds(WORK, "r1", timed(MONDAY, "13:00", "14:00", "Water the plants #todo"));
     await sync.sync(owner);

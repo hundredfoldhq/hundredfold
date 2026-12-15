@@ -130,16 +130,29 @@ describe("a member's calendar", () => {
   });
 
   it("opens nothing else", async () => {
-    for (const url of ["/api/work-items", "/api/sessions", "/api/calendar/google/status", "/api/status"]) {
+    for (const url of ["/api/work-items", "/api/sessions", "/api/status"]) {
       expect((await h.as(mia, "GET", url)).status, url).toBe(403);
     }
     expect((await h.as(mia, "POST", "/api/features")).status).toBe(403);
-    // Connecting Google and acting on its events are not a member's yet.
+    // The address Google redirects to is served by nothing, and Google's own routes are open one by one: not by prefix.
     for (const [method, url] of [
-      ["POST", "/api/calendar/google/start"], ["POST", "/api/calendar/google/finish"], ["PATCH", "/api/calendar/google"],
-      ["POST", "/api/calendar/google/sync"], ["POST", "/api/calendar/google/disconnect"],
-      ["POST", "/api/calendar/events/primary/evt/todo"], ["DELETE", "/api/calendar/events/primary/evt/todo"],
-      ["PATCH", "/api/calendar/events/primary/evt"],
-    ] as const) expect((await h.as(mia, method, url, {})).status, `${method} ${url}`).toBe(403);
+      ["GET", "/api/calendar/google/callback"], ["POST", "/api/calendar/google/other"], ["GET", "/api/calendar/google/"],
+      ["PUT", "/api/calendar/google/status"], ["GET", "/api/calendar/events"],
+    ] as const) {
+      const reply = await h.as(mia, method, url, method === "GET" ? undefined : {});
+      expect([method, url, reply.status >= 400 && reply.status < 500]).toEqual([method, url, true]);
+    }
+  });
+
+  it("opens Google's routes, each on the member's own calendar", async () => {
+    expect((await h.as(mia, "GET", "/api/calendar/google/status")).status).toBe(200);
+    expect((await h.as(mia, "POST", "/api/calendar/google/sync", {})).status).toBe(409);
+    expect((await h.as(mia, "POST", "/api/calendar/google/disconnect", { deleteCalendar: false })).status).toBe(200);
+    for (const [method, url] of [
+      ["POST", "/api/calendar/google/start"], ["PATCH", "/api/calendar/google"], ["POST", "/api/calendar/events/primary/evt/todo"],
+      ["DELETE", "/api/calendar/events/primary/evt/todo"], ["PATCH", "/api/calendar/events/primary/evt"],
+    ] as const) {
+      expect((await h.as(mia, method, url, { owner: "@operator" })).status, `${method} ${url}`).toBe(403);
+    }
   });
 });

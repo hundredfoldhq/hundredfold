@@ -5,16 +5,19 @@ import { FieldBlock, Section } from "../shared"
 import { CalendarChoices, PrivacyChoice } from "./calendar-choices"
 import { ClientSettings, type GoogleClient } from "./client-settings"
 import { ConnectionCard } from "./connection-card"
-import { TodoRules } from "./todo-rules"
+import { TodoRules, type BoardOption } from "./todo-rules"
 import { useGoogleCalendar } from "./use-google-calendar"
 
 interface Props {
-  client: GoogleClient
-  onSaveClient: (next: GoogleClient) => void
+  /** The instance's OAuth client and how to save it: the operator's alone. A member's page names neither. */
+  client?: GoogleClient
+  onSaveClient?: (next: GoogleClient) => void
   /** Changes when the gateway config has been written, so what depends on it is read again. */
   savedKey: unknown
   /** The planning settings, shown once the calendar is on. */
   children?: React.ReactNode
+  /** The boards new Todos may go to, when the caller has its own list of them (a member's boards). */
+  boards?: BoardOption[]
 }
 
 const Note = ({ children }: { children: React.ReactNode }) => (
@@ -24,7 +27,7 @@ const Note = ({ children }: { children: React.ReactNode }) => (
 )
 
 /** Settings → Calendar: the Google connection and what it reads and writes. */
-export function CalendarSettingsSection({ client, onSaveClient, savedKey, children }: Props) {
+export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards, children }: Props) {
   const { data, loadError, actionError, busy, reload, run, awaitSync } = useGoogleCalendar(savedKey)
   const actions = { busy, run, awaitSync }
 
@@ -45,6 +48,7 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, childr
   }
 
   const { settings, status } = data
+  const canSetUpClient = client !== undefined && onSaveClient !== undefined
   return (
     <>
       {actionError && <Note>{actionError}</Note>}
@@ -60,16 +64,16 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, childr
           </FieldBlock>
         </Section>
       )}
-      <ConnectionCard status={status} actions={actions} />
+      <ConnectionCard status={status} actions={actions} canSetUpClient={canSetUpClient} />
       {status.connected && (
         <>
           <CalendarChoices status={status} actions={actions} />
           <PrivacyChoice status={status} actions={actions} />
-          <TodoRules status={status} actions={actions} />
+          <TodoRules status={status} actions={actions} boards={boards} />
         </>
       )}
       {settings.enabled && children}
-      <ClientSettings key={client.clientId ?? ""} client={client} onSave={onSaveClient} />
+      {canSetUpClient && <ClientSettings key={client.clientId ?? ""} client={client} onSave={onSaveClient} />}
     </>
   )
 }

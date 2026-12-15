@@ -3,6 +3,7 @@ import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
 import { logger } from "../../shared/logger.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { isPlaced } from "../apply.js";
+import { ownerIsActive } from "../owner-active.js";
 import type { CalendarRepair } from "../repair-service.js";
 import { ownerTimeZone, type CalendarConfigSource } from "../store.js";
 import {
@@ -154,7 +155,7 @@ export class GoogleSync {
     return {
       db, owner, hideTitles, now: this.now(), config: this.deps.config(), client: this.deps.auth().calendar(owner),
       ifStillConnected: (write) => db.transaction(() => {
-        if (readConnection(db, owner)?.account !== account) throw new Disconnected();
+        if (readConnection(db, owner)?.account !== account || !ownerIsActive(db, owner)) throw new Disconnected();
         write(db);
       }).immediate(),
       personalBoard: () => this.deps.personalBoard(owner),
@@ -189,6 +190,8 @@ export class GoogleSync {
     const db = this.deps.db();
     const connection = readConnection(db, owner);
     if (!connection || connection.status === "auth_expired" || !isPlaced(db, owner, this.deps.config())) return false;
+    // A disabled account is not synced: its tokens and events wait, and the next sync after it is enabled goes on from them.
+    if (!ownerIsActive(db, owner)) return false;
     this.deps.repair().flush(owner);
     const context = this.contextFor(owner);
     const calendarId = await this.dedicated(context, connection);
@@ -209,6 +212,7 @@ export class GoogleSync {
   private tick(): void {
     if (this.deps.config().calendar?.enabled !== true) return;
     for (const owner of listConnectedOwners(this.deps.db())) {
+      if (!ownerIsActive(this.deps.db(), owner)) continue;
       if ((this.due.get(owner) ?? 0) <= this.now()) void this.sync(owner);
     }
   }
