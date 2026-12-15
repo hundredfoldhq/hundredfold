@@ -87,11 +87,8 @@ const GROUPS: Record<GroupKind, { noun: string; Icon: typeof Pencil }> = {
   comment: { noun: "comments", Icon: MessageSquare },
 }
 
-function GroupRow({ row, defaultOpen, byName, isDark }: RowContext & {
-  row: Extract<ActivityRow, { kind: "group" }>
-  defaultOpen: boolean
-}) {
-  const [open, setOpen] = useState(defaultOpen)
+function GroupRow({ row, byName, isDark }: RowContext & { row: Extract<ActivityRow, { kind: "group" }> }) {
+  const [open, setOpen] = useState(false)
   const { noun, Icon } = GROUPS[row.group]
   return (
     <div data-testid={`feed-group-${row.id}`}>
@@ -120,11 +117,7 @@ function GroupRow({ row, defaultOpen, byName, isDark }: RowContext & {
   )
 }
 
-export function FeedRow({ row, openFields, byName, isDark }: RowContext & {
-  row: ActivityRow
-  /** Field groups load open: the History filter is a request to read the changes. */
-  openFields: boolean
-}) {
+export function FeedRow({ row, byName, isDark }: RowContext & { row: ActivityRow }) {
   if (row.kind === "item") return <ItemRow item={row.item} byName={byName} isDark={isDark} />
-  return <GroupRow row={row} defaultOpen={openFields && row.group === "field"} byName={byName} isDark={isDark} />
+  return <GroupRow row={row} byName={byName} isDark={isDark} />
 }

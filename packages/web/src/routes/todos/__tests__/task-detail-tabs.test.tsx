@@ -328,10 +328,9 @@ describe("Todo detail: Activity", () => {
     expect(within(activity).getByTestId("run-handoff-r1").textContent).toContain("Peak memory down")
     expect(within(activity).getByTestId("whisper-e2").textContent).toMatch(/changed status To do → In progress/)
     expect(activity.textContent).not.toMatch(/Run \d|Run started/)
-    // History leaves comments out, and the filter is not a second tab row.
-    fireEvent.click(within(activity).getByRole("button", { name: "History" }))
-    expect(within(activity).queryByText("A comment body")).toBeNull()
-    expect(within(activity).queryByRole("tablist")).toBeNull()
+    // The top row is the only one: no second tab row or filter bar under Activity.
+    expect(screen.getAllByRole("tablist")).toHaveLength(1)
+    expect(activity.querySelector("[aria-pressed]")).toBeNull()
   })
 
   it("names an attempt still in flight as working, with no outcome", async () => {

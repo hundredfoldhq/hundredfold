@@ -6,8 +6,8 @@ import type { LinkedSessionWire, WorkItemDetailWire, WorkItemFullWire } from "@/
 import type { SessionDirectoryEntryWire } from "@/lib/session-tree-api"
 import { comment, event, run } from "./fixtures/task-wire"
 
-/* The Activity tab as rendered: the four filters, the day headings, and a
- * group opening and closing. */
+/* The Activity tab as rendered: one feed under day headings with no second
+ * row of tabs, and a group opening and closing. */
 
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { operatorEmoji: null, employeeOverrides: {} } }) }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
@@ -51,40 +51,31 @@ function renderTab(of?: WorkItemDetailWire) {
   return screen.getByTestId("task-activity")
 }
 
-const choose = (name: string) => fireEvent.click(within(screen.getByRole("group", { name: "Filter activity" })).getByRole("button", { name }))
 const has = (testId: string) => screen.queryByTestId(testId) !== null
 const present = () => ["feed-group-e1", "whisper-e3", "run-r1", "feed-group-c1"].filter(has)
 
-describe("the Activity filters", () => {
-  it("opens on All, under a day heading, with everything", () => {
+describe("the Activity tab", () => {
+  it("is one feed of everything, under a day heading", () => {
     const tab = renderTab()
-    expect(within(tab).getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true")
     expect(within(tab).getByRole("heading", { name: "Today" })).toBeTruthy()
     expect(present()).toEqual(["feed-group-e1", "whisper-e3", "run-r1", "feed-group-c1"])
-  })
-
-  it("History shows the field changes, open, and the links", () => {
-    renderTab()
-    choose("History")
-    expect(present()).toEqual(["feed-group-e1", "whisper-e3"])
-    expect(has("whisper-e1") && has("whisper-e2")).toBe(true)
     expect(within(screen.getByTestId("whisper-e3")).getByTestId("session-link-s1").textContent).toBe("Mason")
   })
 
-  it("Runs shows each run as a card", () => {
+  // Todo detail has one tab row (spec 014 FR-040, FR-042): nothing under Activity may split the feed again.
+  it("carries no sub-tabs and no filter bar", () => {
+    const tab = renderTab()
+    for (const role of ["tablist", "tab", "group", "radiogroup", "toolbar"]) expect(within(tab).queryByRole(role)).toBeNull()
+    expect(tab.querySelector("[aria-pressed]")).toBeNull()
+    for (const name of ["All", "History", "Runs", "Sessions"]) expect(within(tab).queryByRole("button", { name })).toBeNull()
+  })
+
+  it("reads a run as a card with its session and handoff", () => {
     renderTab()
-    choose("Runs")
-    expect(present()).toEqual(["run-r1"])
     const card = screen.getByTestId("run-r1")
     expect(card.textContent).toMatch(/Mason worked on this.*Completed/)
     expect(card.textContent).toContain("Guest checkout shipped")
     expect(within(card).getByTestId("session-chip-s1")).toBeTruthy()
-  })
-
-  it("Sessions shows the linked sessions", () => {
-    renderTab()
-    choose("Sessions")
-    expect(present()).toEqual(["whisper-e3"])
   })
 })
 
