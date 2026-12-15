@@ -22,12 +22,8 @@ html[data-window-chrome="custom-controls"] {
   /* The cutout they sit in: the buttons plus a gutter as wide as the one between panes. */
   --window-controls-gutter: 8px;
   --window-controls-cutout-width: calc(var(--window-controls-inset-right) + var(--window-controls-gutter));
-}
-
-/* The top row, per kind of window. */
-/* The caption buttons are 42px tall, flush with the top of the window, and draw their glyph on the bar's middle. */
-html[data-window-chrome="custom-controls"] [data-window-control] {
-  padding-top: 8px;
+  /* A caption button under the pointer: a shade off the canvas it sits on, in either theme. */
+  --window-control-hover: color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 
 /*

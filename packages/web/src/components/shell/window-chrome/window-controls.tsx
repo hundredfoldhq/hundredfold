@@ -5,13 +5,17 @@ import { currentWindowControls } from './window-chrome'
 import { dragRegionProps } from './window-chrome'
 import { useWindowChrome } from './window-chrome-state'
 
-/** A caption button: HeroUI's ghost icon button, as wide as the OS's are (44px) and as tall as the top row. */
+/**
+ * A caption button: HeroUI's ghost icon button, as wide as the OS's are (44px) and as tall as the top row, its glyph in
+ * the middle. All three, close included, answer the pointer with the same slight lift off the canvas.
+ */
 const CAPTION_BUTTON = cn(
   buttonVariants({ variant: 'ghost', size: 'icon' }),
   'h-[var(--window-top-row-height)] w-11 min-w-11 rounded-none border-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)] [&_svg]:size-[15px]',
+  '[--button-bg-hover:var(--window-control-hover)] [--button-bg-pressed:var(--window-control-hover)]',
+  // Inside the button: drawn outside it, the window's edges would cut the focus ring off.
+  'focus-visible:ring-inset focus-visible:ring-offset-0',
 )
-/** Close turns red under the pointer and on keyboard focus as on Windows, with white glyph for contrast. */
-const CLOSE_BUTTON = cn(CAPTION_BUTTON, 'hover:!bg-[#e81123] hover:!text-white focus-visible:!bg-[#e81123] focus-visible:!text-white')
 
 /**
  * Minimise, maximise or restore, and close, at the window's top right where the page draws its own title bar
@@ -41,7 +45,7 @@ export function WindowControls() {
       >
         {maximized ? <Copy aria-hidden /> : <Square aria-hidden />}
       </button>
-      <button type="button" aria-label="Close" title="Close" data-window-control="close" className={CLOSE_BUTTON} onClick={run(controls.close)}>
+      <button type="button" aria-label="Close" title="Close" data-window-control="close" className={CAPTION_BUTTON} onClick={run(controls.close)}>
         <X aria-hidden />
       </button>
     </div>

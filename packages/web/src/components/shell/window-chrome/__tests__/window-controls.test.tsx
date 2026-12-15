@@ -38,10 +38,22 @@ describe('WindowControls', () => {
     expect(buttons.every((button) => button.className.includes('w-11') && button.className.includes('h-[var(--window-top-row-height)]'))).toBe(true)
   })
 
-  it('turns close red on hover and focus', async () => {
+  it('gives every button, close included, the same slight grey lift under the pointer', async () => {
     await mount('linux')
-    expect(screen.getByRole('button', { name: 'Close' }).className).toMatch(/hover:!bg-\[#e81123\]/)
-    expect(screen.getByRole('button', { name: 'Minimize' }).className).not.toMatch(/e81123/)
+    const buttons = screen.getAllByRole('button')
+    expect(new Set(buttons.map((button) => button.className)).size).toBe(1)
+    expect(buttons[0].className).toContain('[--button-bg-hover:var(--window-control-hover)]')
+    expect(buttons[0].className).not.toMatch(/(?:hover|focus-visible|active):!?bg-/)
+    // The focus ring is inside the button, where the window's edges don't cut it off.
+    expect(buttons[0].classList.contains('focus-visible:ring-inset')).toBe(true)
+    // A tint of the theme's foreground, so it lightens a dark canvas and darkens a light one.
+    expect(chromeCss).toMatch(/--window-control-hover: color-mix\(in oklab, var\(--foreground\) \d%, transparent\);/)
+  })
+
+  it('keeps each glyph in the middle of its button', async () => {
+    await mount('linux')
+    expect(screen.getAllByRole('button').some((button) => /(?:^|\s)p[tby]-/.test(button.className))).toBe(false)
+    expect(chromeCss).not.toMatch(/\[data-window-control\][^{]*\{/)
   })
 
   it('draws nothing on macOS, where the OS keeps its buttons, nor in a browser or on a phone', async () => {
