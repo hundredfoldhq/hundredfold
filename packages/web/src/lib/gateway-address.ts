@@ -111,13 +111,13 @@ export function canonicalGatewayOrigin(raw: string): string {
   try {
     url = new URL(raw)
   } catch {
-    throw new GatewayAddressError()
+    throw new Error("Invalid native gateway origin")
   }
   if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname) {
-    throw new GatewayAddressError()
+    throw new Error("Invalid native gateway origin")
   }
   if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
-    throw new GatewayAddressError()
+    throw new Error("Native gateway profiles require a bare origin")
   }
   return url.origin
 }

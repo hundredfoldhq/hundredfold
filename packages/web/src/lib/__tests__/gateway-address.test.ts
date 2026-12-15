@@ -94,7 +94,7 @@ describe("gateway address normaliser", () => {
 
   it("keeps the strict stored-origin parser separate from typed addresses", () => {
     expect(canonicalGatewayOrigin("https://gateway.example.com:7780")).toBe("https://gateway.example.com:7780")
-    expect(() => canonicalGatewayOrigin("gateway.example.com")).toThrow(/Invalid gateway address/)
-    expect(() => canonicalGatewayOrigin("https://gateway.example.com/todos")).toThrow(/Invalid gateway address/)
+    expect(() => canonicalGatewayOrigin("gateway.example.com")).toThrow("Invalid native gateway origin")
+    expect(() => canonicalGatewayOrigin("https://gateway.example.com/todos")).toThrow("Native gateway profiles require a bare origin")
   })
 })
