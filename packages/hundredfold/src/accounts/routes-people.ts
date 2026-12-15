@@ -68,6 +68,20 @@ function parsePatch(body: Record<string, unknown>): UserPatch | string {
   return Object.keys(patch).length > 0 ? patch : "Nothing to change: send displayName, status or instanceRole";
 }
 
+/**
+ * What follows a change of status or role. Disabling ends every session; demoting an owner ends the operator devices
+ * their password minted, and promoting a member ends their member sessions so the next sign-in is the operator one.
+ */
+function settleAccess(ctx: AccountRouteContext, before: UserRecord, after: UserRecord): void {
+  const { id } = after;
+  if (after.status !== before.status && after.status === "disabled") revokeEverything(ctx, id);
+  else if (after.instanceRole !== before.instanceRole) {
+    if (after.instanceRole === "member") revokeAuthSessionsForUser(ctx.rt.home, id);
+    else revokeUserSessionsForUser(ctx.rt.getDb(), id, { now: ctx.rt.now() });
+  }
+  if (after.status !== before.status && after.status === "active") ctx.deps.resumeCalendar?.(memberIdentity(id));
+}
+
 async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> {
   const body = await readObjectBody(ctx);
   if (!body) return;
@@ -76,15 +90,7 @@ async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> 
   const patch = parsePatch(body);
   if (typeof patch === "string") return json(ctx.res, { error: patch }, 400);
   const updated = updateUser(ctx.rt.getDb(), id, patch, ctx.rt.now())!;
-  const disabled = patch.status === "disabled" && existing.status !== "disabled";
-  const demoted = patch.instanceRole === "member" && existing.instanceRole === "owner";
-  const promoted = patch.instanceRole === "owner" && existing.instanceRole !== "owner";
-  // Disabling ends every session; demoting an owner ends the operator devices their password minted, and
-  // promoting a member ends their member sessions so the next sign-in is the operator one.
-  if (disabled) revokeEverything(ctx, id);
-  else if (demoted) revokeAuthSessionsForUser(ctx.rt.home, id);
-  else if (promoted) revokeUserSessionsForUser(ctx.rt.getDb(), id, { now: ctx.rt.now() });
-  if (patch.status === "active" && existing.status === "disabled") ctx.deps.resumeCalendar?.(memberIdentity(id));
+  settleAccess(ctx, existing, updated);
   json(ctx.res, { person: personView(ctx, updated) });
 }
 
