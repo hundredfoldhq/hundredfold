@@ -34,7 +34,7 @@ export function calendarRunsOf(context: ApiContext, announce: (todoId: string) =
 
 /** A change read from Google, to busy time or to which calendars are read, is something to plan around (FR-054). */
 export function followGoogle(runs: CalendarRuns, sync: GoogleSync): () => void {
-  return sync.onExternalChanges((owner) => runs.request(owner, "sync"));
+  return sync.onExternalChanges((owner, cause) => runs.request(owner, "sync", cause));
 }
 
 /**

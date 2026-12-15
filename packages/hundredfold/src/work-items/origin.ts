@@ -39,6 +39,12 @@ export function readWriteOrigin(header: string | string[] | undefined): WriteOri
   return (WRITE_ORIGINS as readonly string[]).includes(header) ? (header as WriteOrigin) : undefined;
 }
 
+/** The session behind an event whose actor is its employee's name, which is what the hooks' loop guard follows. */
+export const actorSession = (sessionId: string | undefined): { actorSessionId?: string } => (sessionId ? { actorSessionId: sessionId } : {});
+
+/** The person an event recorded under a service's name was done for: whose Google account a change came from. */
+export const onBehalfOf = (person: string | undefined): { onBehalfOf?: string } => (person ? { onBehalfOf: person } : {});
+
 /** An event's detail with the caller's origin folded in. Stays undefined when
  *  there is nothing to say, because an empty object in the audit row reads as a
  *  payload that was lost rather than one that was never there. */

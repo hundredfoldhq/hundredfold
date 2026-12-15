@@ -24,6 +24,8 @@ export interface AccountsApiDeps {
   getConfig?(): CalendarConfigSource;
   /** A person's account was deleted: whatever the calendar holds for them goes too. */
   forgetCalendar?(owner: string): void;
+  /** A disabled account was enabled again: their calendar notices go on from now. */
+  resumeCalendar?(owner: string): void;
 }
 
 export interface AccountRouteContext {

@@ -8,7 +8,15 @@ import { patchSessionTagStatus, refreshSessionTagOn } from '@/lib/session-tag-qu
 import { patchSessionBackgroundActivity, removeFromSessionsCache } from '@/hooks/use-sessions'
 import { mergeTodoIntoCaches } from '@/routes/todos/todo-edit-request'
 import type { BackgroundActivity, SessionsResponse } from '@/lib/api'
+import { presentCalendarNotice, type CalendarNotice } from '@/platform/notices'
 import { GATEWAY_EVENTS, type GatewayEvent } from '@hundredfold/gateway-events'
+
+/** A notification for this person's calendar changes nothing a read holds; it is only shown. */
+function presentNotice(value: unknown): void {
+  const notice = value as Partial<CalendarNotice> | null
+  if (!notice || typeof notice.title !== 'string' || typeof notice.body !== 'string' || typeof notice.key !== 'string') return
+  void presentCalendarNotice({ kind: String(notice.kind), title: notice.title, body: notice.body, key: notice.key, at: String(notice.at) })
+}
 
 /** The company mutation event: a Todo, a sprint the Todos embed, or a department. */
 function handleCompanyChanged(
@@ -37,7 +45,8 @@ function handleCompanyChanged(
     pending.add('todo-details')
   }
   // A calendar's own writes: its reads for that owner, and for whoever asked for their own.
-  if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
+  if (entity === 'calendar' && p.kind === 'notice') presentNotice(p.notice)
+  else if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
   // A department's definition or scope: the board switcher, the org tree and the panel all read it. Its private
   // setting and who is on it decide which Todos the viewer reads, so the Todo reads are refetched too.
   if (entity === 'department') {

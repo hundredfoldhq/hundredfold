@@ -1,8 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import type { HookActor } from "../../board-hooks/types.js";
 import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
 import { logger } from "../../shared/logger.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { isPlaced } from "../apply.js";
+import { googleOf } from "../hooks/actor.js";
 import { ownerIsActive } from "../owner-active.js";
 import type { CalendarRepair } from "../repair-service.js";
 import { ownerTimeZone, type CalendarConfigSource } from "../store.js";
@@ -59,6 +61,8 @@ function tellByChannel(owner: string, message: string): Promise<boolean> {
 class Disconnected extends Error {}
 
 type Listener = (owner: string) => void;
+/** `cause` is who made the change: the person whose Google it is, or whoever changed here what is read from it. */
+type ChangeListener = (owner: string, cause: HookActor) => void;
 
 export class GoogleSync {
   private readonly queue = new Map<string, Promise<void>>();
@@ -66,7 +70,7 @@ export class GoogleSync {
   private readonly waiting = new Map<string, Promise<void>>();
   private readonly due = new Map<string, number>();
   private readonly failures = new Map<string, number>();
-  private readonly listeners = new Set<Listener>();
+  private readonly listeners = new Set<ChangeListener>();
   private readonly syncedListeners = new Set<Listener>();
   private timer: NodeJS.Timeout | undefined;
 
@@ -77,7 +81,7 @@ export class GoogleSync {
   }
 
   /** Hear when a sync brought changes from Google in: what a scheduler run and open views follow (FR-054). */
-  onExternalChanges(listener: Listener): () => void {
+  onExternalChanges(listener: ChangeListener): () => void {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   }
@@ -88,9 +92,9 @@ export class GoogleSync {
     return () => void this.syncedListeners.delete(listener);
   }
 
-  announce(owner: string): void {
-    this.deps.repair().request(owner);
-    for (const listener of this.listeners) listener(owner);
+  announce(owner: string, cause: HookActor = googleOf(owner)): void {
+    this.deps.repair().request(owner, cause);
+    for (const listener of this.listeners) listener(owner, cause);
   }
 
   /** Run `task` when nothing else is working on this owner's connection. */

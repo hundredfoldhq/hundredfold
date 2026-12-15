@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { config, context, home } from "../../gateway/__tests__/todo-route-harness.js";
 import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
 import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, readCalendar, sent, settle, startCalendar, stopCalendar } from "./placement-harness.js";
@@ -481,3 +481,74 @@ describe("while the calendar is off", () => {
 });
 
 void path;
+
+describe("what its owner is told of one (FR-037)", () => {
+  const notices = async () => {
+    const { CalendarNotices } = await import("../notices.js");
+    fs.mkdirSync(path.join(home, "calendar"), { recursive: true });
+    fs.writeFileSync(path.join(home, "calendar", "operator.md"), "---\nnotify:\n  blockStart: true\n  leadMin: 5\n  dailyPlan: true\n---\n");
+    db.prepare("DELETE FROM calendar_notices").run();
+    const told: string[] = [];
+    const notice = new CalendarNotices({
+      config: () => context.getConfig(), home, emit: ({ notice: { title, body } }) => void told.push(`${title} ${body}`),
+      setTimer: () => 1, clearTimer: () => undefined,
+    });
+    return { told, at: (clock: string) => { vi.setSystemTime(new Date(at(MONDAY, clock))); notice.tick(); } };
+  };
+  afterEach(() => fs.rmSync(path.join(home, "calendar"), { recursive: true, force: true }));
+  const daily = { kind: "skippable", leadMin: 0, template: { title: "Tidy", estimateMin: 30 } };
+
+  it("is its start and its place in the day's plan while it is open", async () => {
+    await make({ ...daily, fixedTime: "09:30" });
+    await settle();
+    const owner = await notices();
+    owner.at("09:00");
+    owner.at("09:25");
+    expect(owner.told).toEqual(["Today's plan: 1 block 09:30–10:00 Tidy", expect.stringMatching(/^Starting at 09:30: Tidy /)]);
+  });
+
+  it.each([
+    ["after its block went", true],
+    ["before that, its notice having fallen due while it was closed", false],
+  ])("is all of that again once it is opened again, %s", async (_when, repaired) => {
+    const { transition } = await import("../../work-items/transitions.js");
+    const { id } = await make({ ...daily, fixedTime: "09:30" });
+    await settle();
+    const { todoId } = rows(id)[0]!;
+    const owner = await notices();
+    const blocks = () => db.prepare("SELECT count(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(todoId);
+    await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}), 200);
+    if (repaired) await settle();
+    expect(blocks()).toBe(repaired ? 0 : 1);
+    if (!repaired) owner.at("09:26");
+    db.prepare("DELETE FROM calendar_notices WHERE kind = 'daily_plan'").run();
+    owner.told.length = 0;
+    transition(todoId, "backlog", "operator", { human: true });
+    await settle();
+    expect(blocks()).toBe(1);
+    owner.at(repaired ? "09:00" : "09:27");
+    owner.at("09:28");
+    expect(owner.told.sort()).toEqual([expect.stringMatching(/^Starting at 09:30: Tidy /), "Today's plan: 1 block 09:30–10:00 Tidy"]);
+  });
+
+  it.each([
+    ["skipped by hand", async (_id: string, todoId: string) => void await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}), 200)],
+    ["closed with its series", async (id: string) => void await expectStatus(call("DELETE", `/api/calendar/series/${id}?closeOpen=true`), 200)],
+    ["skipped by the calendar", async (_id: string, todoId: string) => {
+      db.prepare("UPDATE calendar_occurrences SET due_at = ? WHERE todo_id = ?").run(at(MONDAY, "07:00"), todoId);
+      expect(sweep(at(MONDAY, "08:00")).skipped).toBe(1);
+    }],
+    ["done", async (_id: string, todoId: string) => void done(todoId)],
+  ])("is nothing once it is %s, even before its block is gone", async (_how, close) => {
+    const { id } = await make({ ...daily, fixedTime: "09:30" });
+    await settle();
+    const { todoId } = rows(id)[0]!;
+    await close(id, todoId);
+    const blocks = () => db.prepare("SELECT count(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(todoId);
+    expect(blocks()).toBe(1);
+    const owner = await notices();
+    owner.at("09:00");
+    owner.at("09:25");
+    expect(owner.told).toEqual(["Today's plan: nothing planned "]);
+  });
+});
