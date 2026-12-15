@@ -11,6 +11,7 @@ import { hasStopLead, StopCauseLead, stopLeadKey } from "./stop-cause"
 import { KeepToggle } from "./keep-control"
 import { MoveToMenu } from "./move-menu"
 import { useMember } from "@/hooks/use-principal"
+import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
 
 /* The board card, Variant A: four rows, the same four on every card.
@@ -70,7 +71,7 @@ export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWi
  *  bars, a roll-up chip — can change a card's height any more. What is left is
  *  the stop lead, and that arrives on the compact wire with the first paint. */
 export function cardLayoutKey(item: WorkItemCompactWire, _enrichment: CardEnrichment | undefined): string {
-  return stopLeadKey(item)
+  return `${stopLeadKey(item)}${Number(!!item.openDecision)}`
 }
 
 function formatDue(iso: string): string {
@@ -191,7 +192,8 @@ export const BoardCard = memo(function BoardCard({
         dragging ? "opacity-0" : "",
       ].join(" ")}
     >
-      {hasStopLead(item) && <StopCauseLead item={item} />}
+      {/* The gateway files the question as the Todo's unblock hint, so the stop lead would say it a second time above the decision row. */}
+      {hasStopLead(item) && !item.openDecision && <StopCauseLead item={item} />}
 
       {/* Row 1 — which Todo, and whose (the person's circle, then the agent's). The row is as tall as the ID's own line
        *  rather than as tall as the avatar: centring 11px text inside a 20px
@@ -249,6 +251,9 @@ export const BoardCard = memo(function BoardCard({
           </button>
         )}
       </div>
+
+      {/* A waiting decision: its question and whose move it is, in words. The board card's own fixed grid takes it as one row. */}
+      {item.openDecision && <DecisionStatusRow decision={item.openDecision} clamp />}
 
       {/* Row 3 — priority, labels, roll-up, sprint. Fixed height so a chip arriving with
        *  enrichment fills the row instead of growing it.

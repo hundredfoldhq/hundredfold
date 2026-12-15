@@ -40,7 +40,7 @@ import { matchRoute } from "../route-helpers.js";
 export type ScopedRouteKind =
   | "todo-list" | "todo-trees" | "todo-create" | "todo-read" | "todo" | "todo-attach" | "todo-relation"
   | "todo-sessions" | "todo-reparent" | "todo-assign" | "todo-dispatch" | "dispatch-config"
-  | "delegation" | "spawn"
+  | "delegation" | "spawn" | "decision-ask"
   | "sessions-list" | "session-search" | "message-search" | "session" | "session-children" | "session-message" | "own-session" | "own-scheduled-message"
   | "org" | "org-employee" | "departments" | "knowledge" | "pass";
 
@@ -81,6 +81,9 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   { method: "POST", route: "/api/work-items/:id/capture-landing", kind: "todo", namedNotFound: true },
   ...rows("dispatch-config", ["PUT"], "/api/work-items/:id/dispatch-config"),
   ...rows("delegation", ["POST"], "/api/delegations"),
+  // A decision is asked on a Todo of the caller's own department (or in its own chat); the asker check is the whole of withdrawing one.
+  ...rows("decision-ask", ["POST"], "/api/decisions"),
+  ...rows("pass", ["POST"], "/api/decisions/:id/withdraw"),
   ...rows("spawn", ["POST"], "/api/sessions"),
   ...rows("sessions-list", ["GET"], "/api/sessions"),
   ...rows("session-search", ["GET"], "/api/search/sessions"),
@@ -159,6 +162,8 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/sessions/:id/unarchive": "session administration",
   "/api/sessions/:id/reset": "session administration",
   "/api/labels*": "label administration",
+  "/api/decisions/:id/answer": "decisions are answered by people",
+  "/api/decisions/:id": "decisions are answered by people",
 };
 
 /** A table pattern as a regular expression: `:param` is one segment, a trailing `*` any rest. */

@@ -104,6 +104,11 @@ export interface HundredfoldNativeBridge {
   voiceStart?(input: NativeVoiceStartInput, onFrame: (frame: unknown) => void): Promise<{ ok: boolean }>
   voiceStop?(input?: NativeVoiceStopInput): Promise<{ ok: boolean }>
   voicePtt?(input: { down: boolean }): Promise<{ ok: boolean }>
+  /**
+   * A tap on the decision confirmation's Yes, No or Cancel, sent to the gateway as a `decision_reply` frame (absent on
+   * a shell that predates it: the panel then shows the words to say instead of buttons).
+   */
+  voiceDecisionReply?(input: { decisionId: string; reply: "yes" | "no" | "cancel" }): Promise<{ ok: boolean }>
   /** Pause / resume voice mode as a headset press does (absent on a shell that predates them). */
   voicePause?(): Promise<{ ok: boolean }>
   voiceResume?(): Promise<{ ok: boolean }>

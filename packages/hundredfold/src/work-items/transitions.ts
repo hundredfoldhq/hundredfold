@@ -6,7 +6,9 @@ import { clearWorkItemRecovery } from './recovery-rows.js';
 import { isChildSettle, recordChildSettle } from './child-settles.js';
 import { clearBlockRecord, DEFAULT_BLOCK_KIND, recordBlock, resolveBlock, restateBlockKind, type BlockKind } from './blocks.js';
 import { cascadeCloseDescendants } from './cascade.js';
-import { holdLiveSignalsUntilCommit, notifyTodoChanged, notifyTodoCommittedStatus, notifyTodoStatusChange } from './live-events.js';
+import { holdLiveSignalsUntilCommit, notifyTodoChanged, notifyTodoCommittedStatus, notifyTodoStatusChange, runAfterCommit } from './live-events.js';
+import { withdrawOpenDecisionOfTodo } from '../decisions/todo-hook.js';
+import { announceResolvedDecision } from '../decisions/announce.js';
 import { clearStopCause, writeStopCause, type TodoStopCause } from './stop-cause.js';
 import { changedStopCause, restateStopCause } from './stop-cause-restate.js';
 export { changedStopCause } from './stop-cause-restate.js';
@@ -101,6 +103,9 @@ export interface TransitionOptions {
    *  has to happen and who has to do it. Stored only when the move lands in
    *  `blocked`; leaving it deletes whatever was stored. */
   stopCause?: TodoStopCause;
+  /** The decision this move is the answer to or the withdrawal of: it leaves `blocked` on the decision's own say-so, so the
+   *  decision is not withdrawn by it. Set only by `decisions/service.ts`. */
+  decision?: string;
   /** Free-form audit payload (critique text, verdict, reason) stored on the event. */
   detail?: Record<string, unknown>;
 }
@@ -145,6 +150,7 @@ export function todoProvenanceSnapshot(
  */
 export function transition(id: string, to: WorkItemStatus, actor: string, opts: TransitionOptions = {}): TransitionResult {
   const db = initDb();
+  const effects: { withdrawn?: ReturnType<typeof withdrawOpenDecisionOfTodo> } = {};
   const txn = db.transaction((): TransitionResult => {
     const item = getWorkItem(id);
     if (!item) throw new TransitionError('not-found', `work item ${id} not found`);
@@ -244,6 +250,10 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     // Only a successful completion resets the block history; `cancelled` keeps
     // it, because abandoning work is not evidence its blocks were resolved.
     if (target === 'done') clearBlockRecord(db, id);
+    // A decision the Todo was blocked on is withdrawn with the wait, in this transaction, unless the move is the decision's own.
+    if (from === 'blocked' && target !== 'blocked' && !opts.decision) {
+      effects.withdrawn = withdrawOpenDecisionOfTodo(db, id, closing ? 'todo-closed' : 'todo-moved', now);
+    }
     // The stop's cause belongs to the stop, so it is written with the
     // status that made it true and deleted the moment the Todo is no longer
     // stopped — a countdown can never outlive the wait it was counting.
@@ -283,6 +293,9 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     return { item: getWorkItem(id)!, escalated, event };
   });
   const result = holdLiveSignalsUntilCommit(txn);
+  // The resolved card reaches the asker's chat once the move has committed (a rollback of an enclosing transaction drops it).
+  const withdrawn = effects.withdrawn;
+  if (withdrawn) runAfterCommit(() => announceResolvedDecision(withdrawn));
   // The board's live signal belongs to the status write, not to the HTTP
   // routes. The reconciler, a cascade and the recovery controller all commit
   // here with no route to announce them, so the dashboard stayed stale until a

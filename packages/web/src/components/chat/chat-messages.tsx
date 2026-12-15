@@ -7,6 +7,7 @@ import { MessageMedia } from './message-media'
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom'
 import { useMessageTts, stopMessageTts } from './use-message-tts'
 import { ChatBlockInline } from './chat-blocks'
+import { parseDecisionWire } from '@/lib/decision-wire'
 import { blockFallbackContent, isActiveDelegationStatus, type LiveBlockArrival } from '@/lib/blocks'
 import { isToolDone, ToolGroup, type OpenSubagentCard } from './tool-group'
 import { exchangeHalves, exchangeKey, isToolNamed, pairExchanges, saidByBlock, type Exchange } from './exchange'
@@ -370,6 +371,8 @@ export function partitionForFold(
     // What passed between this chat and others is read in the thread, not filed away behind the
     // turn's fold. A banner is addressed to the reader, not part of the model's work.
     if (item.kind === 'exchange' || (item.kind === 'message' && msg.role === 'notification')) return false
+    // A question put to the operator, open or answered, is read in the thread: the turn that follows must not file it away.
+    if (item.kind === 'message' && item.msg.blocks?.some((block) => block.type === 'decision')) return false
     if (itemHasAssistantMedia(item)) return false
     if (itemHasActiveDelegation(item)) return false
     if (incompleteTurnIds.has(turnIds[itemFirstRawIndex(item)])) return false
@@ -451,12 +454,13 @@ export function partitionForFold(
 // never move the text) holds because both sides render THIS component — no
 // hand-copied class strings that can drift apart.
 
-export function AssistantRowShell({ transcript, entering, children }: { transcript?: React.ReactNode; entering?: boolean; children?: React.ReactNode }) {
+export function AssistantRowShell({ transcript, entering, wide, children }: { transcript?: React.ReactNode; entering?: boolean; wide?: boolean; children?: React.ReactNode }) {
   return (
     <div className="assistant-msg-row flex min-w-0 justify-start mb-[var(--space-1)]">
       {/* A row that is all blocks has no transcript to carry the enter mark,
-          so the bubble carries it — the same keyframe, one element out. */}
-      <div data-msg-enter={(transcript == null && entering) || undefined} className="assistant-msg-bubble flex min-w-0 flex-col">
+          so the bubble carries it — the same keyframe, one element out. A card that frames itself (a decision)
+          takes the whole column, as an exchange card does, rather than the width of its content. */}
+      <div data-msg-enter={(transcript == null && entering) || undefined} className={`assistant-msg-bubble flex min-w-0 flex-col ${wide ? 'flex-1' : ''}`}>
         {transcript != null && (
           <div data-msg-enter={entering || undefined} className="assistant-transcript py-[var(--space-1)] text-[var(--text-primary)] text-[length:var(--text-body)]">
             {transcript}
@@ -618,7 +622,9 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
       || content === (block.title || '').trim()
       || content === (block.summary || '').trim()
   })
-  if (isBlockFallbackText) textContent = ''
+  // A decision block the card can draw is the whole message: the card says everything its plain-text rendering does.
+  // One it cannot read draws nothing, so the text stays as the reader's only way to see the question.
+  if (isBlockFallbackText || blocks.some((block) => block.type === 'decision' && parseDecisionWire(block.payload) !== null)) textContent = ''
 
   // Memoize the expensive formatting — re-runs only when textContent changes.
   // User bubbles render tight lines (a single Enter is a line break, not a
@@ -675,7 +681,7 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
 
       {/* Assistant message — same shell as the streaming container. */}
       {!isUser && !isNotification && (
-        <AssistantRowShell transcript={textContent ? (voiceFacts.unheard ? <SpokenReplyContent split={voiceFacts.unheard} /> : formattedContent) : undefined} entering={entering}>
+        <AssistantRowShell transcript={textContent ? (voiceFacts.unheard ? <SpokenReplyContent split={voiceFacts.unheard} /> : formattedContent) : undefined} entering={entering} wide={blocks.some((block) => block.type === 'decision')}>
           {blocks.length > 0 && (
             <div className="mt-1.5 flex min-w-0 max-w-full flex-col items-start gap-1.5">
               {blocks.map((block) => (

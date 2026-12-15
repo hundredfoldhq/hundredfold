@@ -64,6 +64,11 @@ function releaseHeldSignals(committed: boolean): void {
   for (const signal of pending) signal();
 }
 
+/** Run `signal` once the enclosing transaction commits (at once when there is none); dropped on a rollback. */
+export function runAfterCommit(signal: () => void): void {
+  emitOrHold(signal);
+}
+
 function emitOrHold(signal: () => void): void {
   if (openTransactions === 0) signal();
   else heldSignals.push(signal);

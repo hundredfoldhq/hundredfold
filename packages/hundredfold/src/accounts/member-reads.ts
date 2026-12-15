@@ -121,7 +121,7 @@ export function listTodoComments(ctx: MemberRouteContext): void {
     if (name === "limit") limit = Math.min(Math.max(value, 1), COMMENT_PAGE_MAX_LIMIT);
     else offset = value;
   }
-  json(ctx.res, { ...memberCommentPage(listComments(granted.item.id, { limit, offset }), viewerOf(ctx)), limit, offset });
+  json(ctx.res, { ...memberCommentPage(listComments(granted.item.id, { limit, offset }), viewerOf(ctx), granted.item), limit, offset });
 }
 
 export function listTodoAttachments(ctx: MemberRouteContext): void {

@@ -23,6 +23,7 @@ import { offerHandoff, type VoiceSessionStarter } from '@/lib/voice/controller'
 import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
 import { VoiceControl } from '@/components/chat/voice-control'
+import { VoiceDecision } from '@/components/chat/voice-decision'
 import { QueuedBar } from '@/components/chat/queued-bar'
 import { useReloadOnDelivery, useScheduledMessages } from '@/components/chat/use-scheduled-messages'
 import { CHAT_COMPOSER_MEASURE } from '@/components/chat/chat-composer-presentation'
@@ -784,6 +785,7 @@ export function ChatPane({
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}
       {sessionId && scheduled.items.length > 0 ? <Suspense fallback={null}><ScheduledBar scheduled={scheduled} sessionId={sessionId} /></Suspense> : null}
       <VoiceCaption voice={voice} />
+      <VoiceDecision voice={voice} />
       {/* The phone's context line, above the composer; the sheet it opens portals itself. */}
       {phoneInspector ? (
         <PhoneInspector

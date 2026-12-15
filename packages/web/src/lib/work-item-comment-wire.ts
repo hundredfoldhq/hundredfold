@@ -7,6 +7,8 @@
  * no caller had to move with it.
  */
 
+import type { DecisionWire } from "./decision-wire"
+
 /** `member` is a board member (author `user:<id>`); older gateways wrote them as `system`. */
 export type WorkItemCommentAuthorKindWire = "operator" | "employee" | "system" | "member"
 
@@ -27,6 +29,8 @@ export interface WorkItemCommentWire {
   /** The comment a reply actually answered, before the thread was flattened to
    *  its root; absent when unknown. */
   repliedToId?: string
+  /** On a decision comment only: the decision as this reader may read it (answerable or not). The thread draws the card from it. */
+  decision?: DecisionWire
 }
 
 /** A chronological comment page; `total` is the exact per-item count. */

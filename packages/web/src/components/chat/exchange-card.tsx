@@ -10,6 +10,7 @@ import { useOpenSession } from './file-open-context'
 import { formatMessage } from './message-markdown'
 import { validTimestamp } from './message-timestamps'
 import { SessionLink, useSessionName } from './session-link'
+import { THREAD_CARD_RULE, ThreadCardBand, threadCardClass } from './thread-card-frame'
 import type { CommsPeekData } from './thread-peek'
 import { usePersistentExpansion } from './transcript-expansion'
 
@@ -27,7 +28,7 @@ const CLIPPED_STYLE: CSSProperties = {
   WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 2.2em), transparent 100%)',
 }
 
-const RULE = 'border-[color:color-mix(in_oklab,var(--foreground)_10%,var(--surface))]'
+const RULE = THREAD_CARD_RULE
 const FOCUS = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)]'
 const BARE = `cursor-pointer border-none bg-transparent font-[inherit] ${FOCUS}`
 
@@ -214,9 +215,8 @@ interface HeaderProps {
 function CardHeader({ halves, state, peer, open, bodyId, onToggle, onOpenTab, chevron }: HeaderProps) {
   const failed = state === 'failed'
   const pill = PILLS[state]
-  const band = failed ? 'bg-[color-mix(in_oklab,var(--danger)_10%,var(--surface))]' : 'bg-[color-mix(in_oklab,var(--foreground)_6%,var(--surface))]'
   return (
-    <div data-exchange-header className={`flex min-w-0 items-start gap-1 border-b p-2 ${RULE} ${band}`}>
+    <ThreadCardBand data-exchange-header tone={failed ? 'danger' : 'default'}>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
         <PeerTab peer={peer} failed={failed} onOpen={onOpenTab} />
         <Badge variant={pill.variant}>
@@ -237,7 +237,7 @@ function CardHeader({ halves, state, peer, open, bodyId, onToggle, onOpenTab, ch
       >
         <ChevronDown size={14} aria-hidden="true" className={open ? 'rotate-180' : ''} />
       </button>
-    </div>
+    </ThreadCardBand>
   )
 }
 
@@ -302,7 +302,6 @@ export function ExchangeCard({ exchange, onPeek, arrival }: ExchangeCardProps) {
   }
   const failed = state === 'failed'
   const bodyId = `exchange-body-${exchange.id}`
-  const edge = failed ? 'border-[color:color-mix(in_oklab,var(--danger)_55%,var(--surface))]' : 'border-[color:color-mix(in_oklab,var(--foreground)_14%,var(--surface))]'
 
   return (
     <Arriving arrival={arrival}>
@@ -311,7 +310,7 @@ export function ExchangeCard({ exchange, onPeek, arrival }: ExchangeCardProps) {
         aria-label={cardLabel(exchange, peer, state)}
         data-exchange={state}
         data-source-message-id={halves[halves.length - 1].messageId}
-        className={`my-0.5 min-w-0 overflow-hidden rounded-[var(--radius-lg)] border bg-[var(--surface)] shadow-[var(--shadow-subtle)] ${edge}`}
+        className={threadCardClass(failed ? 'danger' : 'default')}
       >
         <CardHeader halves={halves} state={state} peer={peer} open={open} bodyId={bodyId} onToggle={() => setOpen(!open)} onOpenTab={openTab} chevron={chevron} />
         <div id={bodyId}>

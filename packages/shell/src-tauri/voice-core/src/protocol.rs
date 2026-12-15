@@ -76,7 +76,34 @@ pub enum ClientFrame {
     Ping {
         id: u32,
     },
+    /// A tap on the confirmation's Yes, No or Cancel: the gateway handles it exactly as the spoken word, and ignores
+    /// one that is not for the decision it is waiting on.
+    DecisionReply {
+        #[serde(rename = "decisionId")]
+        decision_id: String,
+        reply: &'static str,
+    },
     Bye,
+}
+
+/// The `reply` values of a `decision_reply` frame, as the web page names them.
+pub fn decision_reply_word(reply: &str) -> Option<&'static str> {
+    match reply {
+        "yes" => Some("yes"),
+        "no" => Some("no"),
+        "cancel" => Some("cancel"),
+        _ => None,
+    }
+}
+
+/// A decision id as the gateway makes them (`dec_` and letters or digits): short, and nothing a frame could be
+/// built out of. Anything else is not sent.
+pub fn valid_decision_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 /// The `kind` values of a `playback_issue` frame, as the platform audio code names them.
@@ -291,6 +318,12 @@ mod tests {
             GatewayFrame::parse(r#"{"type":"keepalive"}"#),
             Some(GatewayFrame::Other)
         );
+    }
+
+    #[test]
+    fn a_decision_frame_is_an_unknown_type_the_client_ignores() {
+        let text = r#"{"type":"decision","decisionId":"dec_000000000001","phase":"confirm","question":"Which?","choice":{"option":2,"label":"Two","text":null}}"#;
+        assert_eq!(GatewayFrame::parse(text), Some(GatewayFrame::Other));
     }
 
     #[test]
