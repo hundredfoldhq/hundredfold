@@ -19,6 +19,26 @@ export interface DispatchTickerOptions extends FireOptions {
 }
 
 /**
+ * Due dispatches were left armed because the company toolset's check had not answered. Looking again at the next 250 ms
+ * floor would spin for as long as the check takes, so the ticker waits for its verdict (the 30-second pass is the backstop).
+ */
+function lookAgainWhenToolsetAnswers(now: () => void, soon: () => void): { whenToolsetAnswers(): void } {
+  let waiting = false;
+  return {
+    whenToolsetAnswers() {
+      if (waiting) return;
+      const settling = settleHundredfoldAttachGate();
+      if (!settling) { soon(); return; }
+      waiting = true;
+      void settling.then(() => {
+        waiting = false;
+        now();
+      });
+    },
+  };
+}
+
+/**
  * The clock for scheduled dispatches: looks at the armed ones after boot, every 30 seconds, whenever one is armed or its
  * date moved, and at the earliest armed date, so a dispatch fires when it is due rather than at the next 30-second pass.
  * A dispatch that came due while the gateway was down fires on the first look after boot, however late.
@@ -27,7 +47,6 @@ export function startDispatchScheduleTicker(context: ApiContext, opts: DispatchT
   const tickMs = opts.tickMs ?? DISPATCH_TICK_MS;
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
-  let waitingOnToolset = false;
 
   const arm = (delayMs: number): void => {
     if (stopped) return;
@@ -61,22 +80,10 @@ export function startDispatchScheduleTicker(context: ApiContext, opts: DispatchT
     } catch {
       arm(tickMs);
     }
-    if (deferredTally) lookAgainWhenToolsetAnswers();
+    if (deferredTally) lookAgain.whenToolsetAnswers();
   }
 
-  // Due dispatches were left armed because the company toolset's check had not answered. Looking again at the next 250 ms
-  // floor would spin for as long as the check takes, so the ticker waits for its verdict (the 30-second pass is the backstop).
-  function lookAgainWhenToolsetAnswers(): void {
-    if (waitingOnToolset) return;
-    const settling = settleHundredfoldAttachGate();
-    if (!settling) { arm(MIN_SLEEP_MS); return; }
-    waitingOnToolset = true;
-    void settling.then(() => {
-      waitingOnToolset = false;
-      arm(0);
-    });
-  }
-
+  const lookAgain = lookAgainWhenToolsetAnswers(() => arm(0), () => arm(MIN_SLEEP_MS));
   const unsubscribe = onDispatchScheduleChanged(() => arm(0));
   arm(opts.bootDelayMs ?? DISPATCH_BOOT_DELAY_MS);
   return () => {

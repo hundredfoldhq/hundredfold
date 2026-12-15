@@ -121,18 +121,21 @@ export function fireDispatchSchedules(rows: readonly DueDispatchSchedule[], cont
   const db = initDb();
   for (const listed of rows) {
     const row = claimDispatchSchedule(db, listed.workItemId, now);
-    if (!row) { tally.lost += 1; continue; }
-    try {
-      tally[fireClaimed(row, context, { ...opts, now, start })] += 1;
-    } catch (error) {
-      // Claimed, so never retried: say so on the Todo and go on to the next.
-      logger.error(`Scheduled dispatch of ${row.workItemId} failed: ${error instanceof Error ? error.message : String(error)}`);
-      const item = getWorkItem(row.workItemId);
-      if (item) record(item, "dispatch_schedule_failed", row, { error: error instanceof Error ? error.message : String(error) }, now);
-      tally.failed += 1;
-    }
+    tally[row ? fireOneClaimed(row, context, { ...opts, now, start }) : "lost"] += 1;
   }
   return tally;
+}
+
+/** Fire a claimed dispatch, a throw included: claimed, so never retried; it is said on the Todo and the next goes on. */
+function fireOneClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Required<Pick<FireOptions, "now" | "start">> & FireOptions): DispatchScheduleOutcome {
+  try {
+    return fireClaimed(row, context, opts);
+  } catch (error) {
+    logger.error(`Scheduled dispatch of ${row.workItemId} failed: ${error instanceof Error ? error.message : String(error)}`);
+    const item = getWorkItem(row.workItemId);
+    if (item) record(item, "dispatch_schedule_failed", row, { error: error instanceof Error ? error.message : String(error) }, opts.now);
+    return "failed";
+  }
 }
 
 /** One pass: drop arms with no start date behind them, then fire every dispatch that is due. */
