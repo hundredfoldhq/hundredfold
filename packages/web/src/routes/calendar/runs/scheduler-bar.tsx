@@ -8,7 +8,7 @@ import { Anchored } from "../detail/anchored"
 import { changesTitle } from "../labels"
 import { useCalendarSettings, useToday } from "../use-calendar"
 import { Review } from "./review"
-import { schedulerState, type SchedulerState } from "./run-text"
+import { answerBeside, schedulerState, type SchedulerState } from "./run-text"
 import { RunsDialog, type RunsView } from "./runs-dialog"
 import { useRunNow } from "./use-runs"
 
@@ -81,6 +81,7 @@ export function SchedulerBar({ data, owner, sheet }: BarProps) {
   const { lastRun, nextRunAt } = data
   const now = useRunNow(owner, lastRun)
   const state = schedulerState({ lastRun, nextRunAt, configProblems, runsHeld }, at)
+  const answer = answerBeside(now.message, state.held)
   const runId = undoableOf(lastRun)
   return (
     <section
@@ -95,7 +96,7 @@ export function SchedulerBar({ data, owner, sheet }: BarProps) {
       </div>
       <Moved data={data} owner={owner} sheet={sheet} onUndo={runId ? () => setView({ at: "undo", runId }) : undefined} />
       {state.held && <Problems problems={configProblems} runsHeld={runsHeld} />}
-      {now.message && <p role="alert" className="w-full text-[12px] text-[var(--text-primary)]">{now.message}</p>}
+      {answer && <p role="alert" className="w-full text-[12px] text-[var(--text-primary)]">{answer}</p>}
       {view && <RunsDialog owner={owner} timeZone={data.timeZone} sheet={sheet} start={view} onClose={() => setView(null)} />}
     </section>
   )

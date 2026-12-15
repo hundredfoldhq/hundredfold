@@ -105,7 +105,8 @@ function deadlineField({ deadlineKind }: TodoScheduleWire): ScheduleField {
     ({ key: value, label, sub, checked: deadlineKind === value, patch: { deadlineKind: value } })
   return {
     key: "deadline",
-    label: "Deadline",
+    // Its state, under "Deadline", is a row of its own (deadline-rail.tsx).
+    label: "Deadline type",
     value: deadlineKind === "hard" ? "Hard" : "Soft",
     choices: [
       kind("soft", "Soft", "Work stays inside the schedule"),

@@ -16,6 +16,10 @@ alone. This page says what the gateway enforces about a private board, and what 
 - The Todo Dispatcher the gateway starts for a Todo reads and acts on that one Todo, and nothing
   else on the board.
 
+Nothing on a personal board is given to an employee, by any route. Its Todos carry `personalBoard`,
+by the board of their root, and the app then offers no Dispatch, Dispatch later, auto-start, agent or
+mention on them. An agent a Todo had before it moved there can still be taken off it.
+
 A remote MCP call acts for the account behind its verified email. An allow-listed email with **no
 account acts as the operator**, so `gateway.remoteMcp.allowedEmails` is a trust list: add only
 people who may read everything the operator reads. See [Remote MCP](remote-mcp.md).

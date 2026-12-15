@@ -70,7 +70,7 @@ function RiskDetail({ item, calendarZone, onClose }: { item: AtRiskWire; calenda
       </div>
       {why && <p className="rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] p-2 text-[12px] text-[var(--text-primary)]"><span className="font-semibold">Why: </span>{why}</p>}
       {item.kind === "deadline" && <QuickFixes todoId={item.todoId} />}
-      <Button variant="secondary" onClick={() => { onClose(); void navigate(`/todos/${encodeURIComponent(item.todoId)}`) }} className="max-[700px]:!h-11">
+      <Button variant="secondary" onClick={() => { onClose(); void navigate(`/todos/${encodeURIComponent(item.todoId)}`) }} className="w-full max-[700px]:!h-11">
         <ExternalLink aria-hidden />
         Open Todo
       </Button>

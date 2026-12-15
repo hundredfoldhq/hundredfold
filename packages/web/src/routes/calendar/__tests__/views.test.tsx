@@ -65,6 +65,33 @@ beforeEach(() => {
   calls.zone = "UTC"
 })
 
+/** Four deadlines today that can wait and one that will be missed. */
+const FULL_DAY: CalendarWire["deadlines"] = ["One", "Two", "Three", "Four", "Late"].map((title, index) => ({
+  todoId: `TSK-${index + 20}`, title, dueAt: `${TODAY}T00:00:00.000Z`, dateOnly: true, kind: "soft", state: title === "Late" ? "will_miss" : "on_track",
+}))
+const dueTitles = () => screen.getAllByTestId("deadline-chip").map((chip) => /^Deadline: (\w+)/.exec(chip.getAttribute("aria-label")!)![1])
+
+describe("a day with many deadlines", () => {
+  it.each([["the grid", () => <DesktopCalendar withLists={false} />], ["a phone", () => <PhoneCalendar />]])("folds them on %s, and opens them in place by keyboard", async (_where, view) => {
+    show(view(), { deadlines: FULL_DAY })
+    const more = await screen.findByRole("button", { name: "2 more deadlines, Friday 6 Mar" })
+    expect(dueTitles()).toEqual(["Late", "One", "Two"])
+    expect(more.getAttribute("aria-expanded")).toBe("false")
+
+    const user = userEvent.setup()
+    more.focus()
+    await user.keyboard("{Enter}")
+    expect(dueTitles()).toEqual(["Late", "One", "Two", "Three", "Four"])
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Deadline: Three/ }))
+
+    await user.tab()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show fewer deadlines, Friday 6 Mar" }))
+    await user.keyboard("{Enter}")
+    expect(dueTitles()).toEqual(["Late", "One", "Two"])
+  })
+})
+
 describe("the calendar tab", () => {
   it("draws a date-only deadline on its own day for a reader west of UTC", async () => {
     calls.zone = "America/Los_Angeles"

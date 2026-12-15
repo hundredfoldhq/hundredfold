@@ -1,16 +1,21 @@
-import { LargeTitleHeader } from '@/components/shell/large-title-header'
 import { PageScaffold } from '@/components/shell/page-scaffold'
 import { CALENDAR_SECTION, useShellSection } from '@/components/shell/shell-section'
 import { useIsBoardMobile } from '@/routes/todos/board/phone-board'
 import { CalendarPlaceholder } from './calendar-placeholder'
 import { DesktopCalendar } from './desktop-calendar'
+import { CalendarHeading } from './heading'
 import { PhoneCalendar } from './phone/phone-calendar'
 import { TurnOn } from './turn-on'
 import { useCalendarOwner, useCalendarSettings } from './use-calendar'
 import { useCalendarState } from './use-calendar-state'
 
 const Bare = ({ children }: { children?: React.ReactNode }) => (
-  <PageScaffold contentWidth="1080px" scrollLabel="Calendar" header={<LargeTitleHeader title="Calendar" />}>{children}</PageScaffold>
+  <PageScaffold contentWidth="1080px" scrollLabel="Calendar">
+    <div className="flex min-w-0 flex-col gap-2">
+      <CalendarHeading />
+      {children}
+    </div>
+  </PageScaffold>
 )
 
 /** A calendar that is on for the instance: the turn-on state until its owner has turned theirs on. */

@@ -9,6 +9,7 @@ import { MoveFields } from "../detail/move-fields"
 import { startDrag, type DragSpec } from "../grid/drag"
 import { useDrop } from "../grid/use-drop"
 import { UNPLACED_WHY } from "../labels"
+import { DAY_MIN, zoned } from "../time"
 import { useToday } from "../use-calendar"
 import { Section } from "./section"
 
@@ -18,6 +19,11 @@ const BLOCK_STEP = 5
 /** What a Todo placed by hand takes when it says nothing about its length. */
 const DEFAULT_MIN = 30
 const NINE = 9 * 60
+const QUARTER = 15
+
+/** The time first offered for today: nine, or the next quarter of an hour once that has gone. */
+export const firstOffer = (nowMinute: number): number =>
+  Math.min(DAY_MIN - QUARTER, Math.max(NINE, Math.ceil(nowMinute / QUARTER) * QUARTER))
 
 export function unscheduledLine(item: UnscheduledWire): string {
   if (item.remainingMin === null) return "Needs an estimate"
@@ -33,7 +39,7 @@ const placeSpec = (item: UnscheduledWire): DragSpec =>
 
 function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; drop: ReturnType<typeof useDrop>["drop"] }) {
   const navigate = useNavigate()
-  const { today } = useToday()
+  const { today, now, zone } = useToday()
   const spec = placeSpec(item)
   return (
     <li
@@ -49,7 +55,7 @@ function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; dro
           <span className="font-[family-name:var(--font-code)] text-[11px] text-[var(--text-secondary)]">{item.todoId} </span>
           {item.title}
         </span>
-        <span className="block truncate text-[11.5px] text-[var(--text-secondary)]">{unscheduledLine(item)}</span>
+        <span className="block break-words text-[11.5px] text-[var(--text-secondary)]">{unscheduledLine(item)}</span>
       </span>
       {item.remainingMin === null ? (
         <Button variant="ghost" size="sm" onClick={() => void navigate(`/todos/${encodeURIComponent(item.todoId)}`)} className="flex-none max-[700px]:!h-11">Add estimate</Button>
@@ -58,7 +64,7 @@ function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; dro
           {(close) => (
             <div className="flex flex-col gap-2">
               <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">{item.title}</h3>
-              <MoveFields today={today} day={today} minute={NINE} action="Place" onMove={(day, minute) => { drop(spec, { day, minute, length: spec.length }); close() }} />
+              <MoveFields today={today} day={today} minute={firstOffer(zoned(now, zone).minute)} action="Place" onMove={(day, minute) => { drop(spec, { day, minute, length: spec.length }); close() }} />
             </div>
           )}
         </Anchored>

@@ -42,10 +42,10 @@ describe("deadline states", () => {
     expect(view.deadlines).toEqual([expect.objectContaining({ todoId: id, state: "will_miss" })]);
     expect(view.blocks.every((block: { deadlineState: string }) => block.deadlineState === "will_miss")).toBe(true);
     expect(view.atRisk).toContainEqual(expect.objectContaining({
-      kind: "deadline", todoId: id, title: "too much", state: "will_miss", shortfallMin: 90, reason: expect.stringContaining("needs 10 h"),
+      kind: "deadline", todoId: id, title: "too much", state: "will_miss", shortfallMin: 90, reason: expect.stringContaining("Needs 10h"),
     }));
     expect(await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).toMatchObject({
-      deadlineState: "will_miss", riskReason: expect.stringContaining("8 h 30 min free"),
+      deadlineState: "will_miss", riskReason: expect.stringContaining("8h 30m free"),
     });
   });
 
@@ -64,7 +64,7 @@ describe("warnings", () => {
     await settle();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain(`Deadline will be missed: ${id} report`);
-    expect(sent[0]).toContain("short by 1 h 30 min");
+    expect(sent[0]).toContain("short by 1h 30m");
     expect(sent[0]).toContain("Quick fixes: move the deadline to");
     repair.run("@operator");
     repair.sweep();

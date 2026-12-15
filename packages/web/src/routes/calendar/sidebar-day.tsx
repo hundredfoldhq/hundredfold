@@ -11,7 +11,7 @@ import { ReadState } from "./read-state"
 import { SchedulerBar } from "./runs/scheduler-bar"
 import { OverCapacity } from "./status"
 import { TurnOn } from "./turn-on"
-import { addDays, dayLong, dayMonth } from "./time"
+import { addDays, dayLong, dayMonth, weekdayShort } from "./time"
 import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "./use-calendar"
 
 const PX_PER_HOUR = 52
@@ -21,7 +21,7 @@ function Heading({ day, today, onSelect }: { day: string; today: string; onSelec
     <header className="flex items-center gap-1 px-2 pb-2">
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{day === today ? "Today" : dayLong(day)}</h2>
-        {day === today && <p className="text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">{dayMonth(day)}</p>}
+        {day === today && <p className="text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">{`${weekdayShort(day)} ${dayMonth(day)}`}</p>}
       </div>
       {day !== today && <Button variant="secondary" size="sm" onClick={() => onSelect(undefined)}>Today</Button>}
       <Button variant="ghost" size="icon-sm" aria-label="Previous day" onClick={() => onSelect(addDays(day, -1))}><ChevronLeft aria-hidden /></Button>
@@ -60,7 +60,7 @@ export default function SidebarDay() {
     <>
       <Heading day={day} today={today} onSelect={setStepped} />
       {read.data
-        ? <Day data={read.data} day={dayModel(read.data, day, zone, today)} owner={owner} />
+        ? <Day data={read.data} day={dayModel(read.data, day, zone, today, settings.data?.defaultScheduleId)} owner={owner} />
         : <ReadState failed={read.isError} error={read.error} onRetry={() => void read.refetch()} />}
     </>
   )

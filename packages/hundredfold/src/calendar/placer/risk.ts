@@ -146,8 +146,8 @@ function statusOf(plan: Plan, job: Job, dueAt: number): DeadlineStatus {
   const when = dueText(calendar, job, dueAt)
   const text =
     state === "missed"
-      ? `deadline passed: ${when}`
-      : `needs ${formatDuration(why.neededMin)} before ${when}, ${formatDuration(why.freeMin)} free`
+      ? `Deadline passed: ${when}`
+      : `Needs ${formatDuration(why.neededMin)} before ${when}, ${formatDuration(why.freeMin)} free`
   return { ...status, why: { ...why, text } }
 }
 

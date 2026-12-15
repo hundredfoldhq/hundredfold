@@ -4,14 +4,14 @@ import { Button } from "@/components/ui/button"
 import { ArrowRight, Check, Globe, TriangleAlert } from "@/components/ui/icon"
 import { useMember } from "@/hooks/use-principal"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { sentence, whenText } from "./labels"
+import { ACCESS_GONE, sentence, whenText } from "./labels"
 import type { DayModel } from "./model"
 import { dayShort } from "./time"
 import { useCalendarWrite, useToday } from "./use-calendar"
 
-/** What puts a failing sync right: consent given again, or for a passing fault nothing but time. */
-const syncFix = (sync: SyncWire, where: string): string =>
-  (sync.status === "auth_expired" ? `Reconnect it in ${where}.` : `It is tried again by itself. If it goes on failing, see ${where}.`)
+/** Why a sync fails, and what puts it right: consent given again, or for a passing fault nothing but time. */
+const syncFault = (sync: SyncWire, where: string): string =>
+  (sync.status === "auth_expired" ? `${ACCESS_GONE} Reconnect it in ${where}.` : `${sentence(sync.lastError!)} It is tried again by itself. If it goes on failing, see ${where}.`)
 
 /** When the external calendar last synced, or why it is not (FR-009). Nothing when none is connected. */
 export function SyncStatus({ sync }: { sync: SyncWire }) {
@@ -24,7 +24,7 @@ export function SyncStatus({ sync }: { sync: SyncWire }) {
     return (
       <p role="alert" className="flex items-start gap-1.5 text-[12px] text-[var(--text-primary)]">
         <TriangleAlert size={13} aria-hidden className="mt-0.5 flex-none" />
-        <span className="min-w-0 break-words"><span className="font-semibold">Google Calendar isn&apos;t syncing:</span> {sentence(sync.lastError)} {syncFix(sync, where)} {sync.lastSyncAt ? `Last ${at.toLowerCase()}` : at}.</span>
+        <span className="min-w-0 break-words"><span className="font-semibold">Google Calendar isn&apos;t syncing:</span> {syncFault(sync, where)} {sync.lastSyncAt ? `Last ${at.toLowerCase()}` : at}.</span>
       </p>
     )
   }
@@ -47,7 +47,7 @@ export function OverCapacity({ days, owner }: { days: DayModel[]; owner: string 
   return (
     <section aria-label="Over capacity" className="flex min-w-0 flex-wrap items-center gap-2 rounded-[var(--radius-lg)] bg-[var(--danger-soft)] px-3 py-2">
       <TriangleAlert size={15} aria-hidden className="flex-none" />
-      <p className="min-w-0 flex-1 text-[12.5px] text-[var(--text-primary)]">
+      <p className="min-w-0 flex-1 basis-56 text-[12.5px] text-[var(--text-primary)]">
         <span className="font-semibold">{dayShort(day.day)} is over capacity{over === "0m" ? "" : ` by ${over}`}.</span>
         {write.error && <span role="alert"> {write.error}</span>}
       </p>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { LastRunWire, RunWire } from "@/lib/calendar-api"
-import { changeSpan, historyRows, schedulerState, startedText, undoableRun, undoText } from "../runs/run-text"
+import { answerBeside, changeSpan, historyRows, schedulerState, startedText, undoableRun, undoText } from "../runs/run-text"
 import { lastRun, run } from "./fixtures"
 
 const NOW = { zone: "UTC", now: Date.parse("2026-03-06T12:00:00.000Z") }
@@ -18,7 +18,7 @@ describe("the scheduler's line", () => {
     ["stopped at its deadline", { status: "failed", failReason: "deadline" }, "Stopped", "Last run 11:02 · Stopped at its deadline · next\u00a0~13:00"],
     ["not started", { status: "refused" }, "Not started", "Last run 11:02 · Its session could not be started · next\u00a0~13:00"],
     ["cut off by a restart", { status: "interrupted" }, "Interrupted", "Last run 11:02 · The gateway restarted during it · next\u00a0~13:00"],
-    ["undone", { status: "undone" }, "Undone", "Last run 11:02 · Undone · next\u00a0~13:00"],
+    ["undone", { status: "undone" }, "Undone", "Last run 11:02 · What it changed was put back · next\u00a0~13:00"],
   ])("says in words: %s", (_name, patch, label, line) => {
     expect(state(patch)).toMatchObject({ label, line })
   })
@@ -52,6 +52,12 @@ describe("the answer to Run now", () => {
     // The two cases in which the gateway does owe a run say so.
     expect(startedText({ skipped: "concurrency" })).toContain("starts shortly after one of them finishes")
     expect(startedText({ followUp: true })).toContain("Another follows")
+    // Beside a line that already says what holds it, the reason is not said again; any other answer stands.
+    const held = startedText({ skipped: "unpriced_model" })
+    expect(answerBeside(held, true)).toBe("Not started: it is on hold until this is put right.")
+    expect(answerBeside(held, false)).toBe(held)
+    expect(answerBeside(startedText({ skipped: "daily_cap" }), true)).toContain("used its runs for today")
+    expect(answerBeside(null, true)).toBeNull()
   })
 })
 

@@ -43,6 +43,7 @@ describe('Settings, the Google calendar', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     for (const call of [calls.enableCalendar, calls.finishGoogle, calls.patchGoogle, calls.syncGoogle, calls.disconnectGoogle]) {
       call.mockResolvedValue({})
     }
@@ -105,7 +106,7 @@ describe('Settings, the Google calendar', () => {
     show({ ...CONNECTED, status: 'auth_expired', calendars: undefined, lastError: 'Google no longer accepts this connection' })
 
     expect(await screen.findByText('Reconnect needed')).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toContain('no longer accepts')
+    expect(screen.getByRole('alert').textContent).toBe('Google access has expired or was removed. Reconnect to go on syncing.')
     expect(screen.getByRole('button', { name: 'Reconnect Google' })).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(true)
   })

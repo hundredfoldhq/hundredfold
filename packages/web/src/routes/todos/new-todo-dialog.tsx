@@ -25,6 +25,8 @@ import { AssignOnCreateError, assignOnCreate } from "./new-todo-assign"
 import { useOperatorSelf } from "@/hooks/use-operator-self"
 import { MemberName } from "./attribution"
 import { OPERATOR_ASSIGNEE } from "./util"
+import { useTodoById } from "./use-todos"
+import { isTodoId } from "@/lib/todo-id"
 import { TodoDialog } from "./todo-dialog"
 import {
   AssigneePickerContent,
@@ -39,6 +41,13 @@ import { useSprints } from "./sprints/use-sprints"
 import { creatableDepartment, offeredDepartments } from "./pickers/department-filters"
 
 type CreatePicker = "assignee" | "person" | "department" | "priority" | "due" | "labels" | "sprint"
+
+/** Whether the draft is for a personal board, whose Todos are never given to an agent: its parent's board, or the one chosen. */
+function useForPersonalBoard(parentId: string, department: string | null, departments: DepartmentRowWire[] | undefined): boolean {
+  const parent = useTodoById(isTodoId(parentId) ? parentId : null)
+  if (parentId) return parent.data?.workItem.personalBoard === true
+  return departments?.find((row) => row.slug === department)?.personal === true
+}
 
 export function NewTodoDialog({
   onClose,
@@ -70,7 +79,9 @@ export function NewTodoDialog({
   const underSeededParent = seededParent !== "" && parentId.trim() !== ""
   const seededDepartment = seededParent ? null : creatableDepartment(defaults?.departments ?? [], defaults?.department)
   const [department, setDepartment] = useState<string | null>(seededDepartment)
-  const [assignee, setAssignee] = useState<string | null>(null)
+  const [chosenAgent, setAssignee] = useState<string | null>(null)
+  const personal = useForPersonalBoard(parentId.trim(), department, defaults?.departments)
+  const assignee = personal ? null : chosenAgent
   const [person, setPerson] = useState<string | null>(null)
   const operatorSelf = useOperatorSelf(person === OPERATOR_ASSIGNEE)
   const [priority, setPriority] = useState(0)
@@ -142,7 +153,7 @@ export function NewTodoDialog({
     if (!nextTitle || busy) return
     if (defaults?.askAssignee && !assignee && !person) {
       setError("Pick who this is assigned to")
-      setPicker("assignee")
+      setPicker(personal ? "person" : "assignee")
       return
     }
     setBusy(true)
@@ -180,7 +191,7 @@ export function NewTodoDialog({
       setBusy(false)
       setError(operatorSafeTodoError(caught, "Failed to create"))
     }
-  }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, sprintChoice, sprintId])
+  }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId])
 
   const closePicker = () => setPicker(null)
   const togglePicker = (next: CreatePicker) => setPicker((current) => current === next ? null : next)
@@ -273,7 +284,7 @@ export function NewTodoDialog({
               ))}
             </select>
           )}
-          <PropertyChip
+          {!personal && <PropertyChip
             icon={<UserRound size={13} aria-hidden />}
             label={employee?.displayName ?? (defaults?.askAssignee && !person ? "Agent required" : "Agent")}
             testId="todo-new-assignee-chip"
@@ -281,7 +292,7 @@ export function NewTodoDialog({
             onClick={() => togglePicker("assignee")}
           >
             {desktopPicker("assignee")}
-          </PropertyChip>
+          </PropertyChip>}
           <PropertyChip
             icon={<UserRound size={13} aria-hidden />}
             label={person ? (person === OPERATOR_ASSIGNEE ? operatorSelf.label : <MemberName identity={person} />) : "Person"}

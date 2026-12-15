@@ -7,7 +7,7 @@ export function ReadState({ failed, error, onRetry }: { failed: boolean; error: 
   return (
     <div role="alert" className="flex flex-col items-center gap-2 p-6 text-center text-[13px] text-[var(--text-primary)]">
       <p>Couldn&apos;t load the calendar. {writeError(error)}</p>
-      <Button variant="secondary" onClick={onRetry}>Try again</Button>
+      <Button variant="secondary" onClick={onRetry} className="max-[700px]:!h-11">Try again</Button>
     </div>
   )
 }

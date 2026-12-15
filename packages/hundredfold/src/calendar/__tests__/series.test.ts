@@ -274,6 +274,33 @@ describe("must-do stacking (FR-043, FR-044)", () => {
   });
 });
 
+describe("the moment a period ends, whatever day its Todo is due on", () => {
+  // Midnight of Tuesday the 5th in each, which the Todo's whole day (Monday the 4th, the same day everywhere) is not.
+  it.each([["Europe/London", "2027-01-05T00:00:00.000Z"], ["America/Los_Angeles", "2027-01-05T08:00:00.000Z"], ["Pacific/Auckland", "2027-01-04T11:00:00.000Z"]])(
+    "is when one is overdue, skipped and missed, and what its warning counts to, in %s", async (timeZone, end) => {
+      const before = new Date(Date.parse(end) - 60_000).toISOString();
+      await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone }), 200);
+      vi.setSystemTime(new Date(Date.parse(end) - 18 * 3_600_000));
+      const [mustDo, skippable] = [await make({ leadMin: 0 }), await make({ leadMin: 0, kind: "skippable" })];
+      const [late, over] = [rows(mustDo.id)[0]!, rows(skippable.id)[0]!];
+      expect([late.period, late.dueAt, over.dueAt]).toEqual([MONDAY, end, end]);
+
+      const { buildSnapshot } = await import("../snapshot.js");
+      const { place } = await import("../placer/place.js");
+      const stateAt = (now: string) => place(buildSnapshot(db, "@operator", context.getConfig(), []).snapshot, now, "repair").deadlines.find((status) => status.todoId === late.todoId);
+      const overdueOf = async (id: string) => (await expectStatus(call("GET", "/api/calendar/series"), 200)).series.find((one: { id: string }) => one.id === id).overdueCount;
+
+      sweep(before);
+      expect(stateAt(before)).toMatchObject({ dueAt: end });
+      expect(stateAt(before)!.state).not.toBe("missed");
+      expect([await overdueOf(mustDo.id), statusOf(over.todoId)]).toEqual([0, "backlog"]);
+
+      sweep(end);
+      expect(stateAt(end)).toMatchObject({ dueAt: end, state: "missed" });
+      expect([await overdueOf(mustDo.id), statusOf(over.todoId)]).toEqual([1, "cancelled"]);
+    });
+});
+
 describe("skippable series (FR-045, FR-046, research R10)", () => {
   it("closes an open occurrence as skipped when its successor is due, and shows it still", async () => {
     const created = await make({ kind: "skippable", leadMin: 0 });
@@ -281,6 +308,8 @@ describe("skippable series (FR-045, FR-046, research R10)", () => {
     sweep(at("2027-01-05", "00:00"));
     expect(rows(created.id).map((row) => [row.period, row.outcome])).toEqual([["2027-01-04", "skipped"], ["2027-01-05", null]]);
     expect(statusOf(monday)).toBe("cancelled");
+    // Said in words wherever it is read, as a reason is.
+    expect(db.prepare("SELECT reason FROM calendar_changes WHERE entity = 'series' AND json_extract(after, '$.skipped') = ?").pluck().get(monday)).toBe("The next one was due");
     const view = (await expectStatus(call("GET", "/api/calendar/series"), 200)).series[0];
     expect(view.occurrences.map((occurrence: { periodStart: string; outcome: string | null }) => [occurrence.periodStart, occurrence.outcome])).toEqual([["2027-01-04", "skipped"], ["2027-01-05", null]]);
   });
@@ -531,12 +560,12 @@ describe("a dispatch scheduled on an occurrence that is closed", () => {
     ["Pacific/Auckland", "2027-01-11T11:00:00.000Z"], ["America/New_York", "2027-01-12T05:00:00.000Z"],
   ])("fires on one armed for its whole day as that day begins in %s, and tells readers the day", async (zone, begins) => {
     db.prepare("UPDATE calendar_owners SET time_zone = ?").run(zone);
-    const created = await make({ leadMin: 14 * 24 * 60, startsOn: "2027-01-12" });
+    const created = await make({ leadMin: 14 * 24 * 60, startsOn: "2027-01-12", template: { title: `Whole day in ${zone}`, estimateMin: 60 } });
     const { todoId } = rows(created.id).find((row) => row.period === "2027-01-12")!;
     await expectStatus(call("POST", `/api/work-items/${todoId}/dispatch`, { at: "2027-01-12" }), 200);
     // The board's list and the Todo are told one day, the same for a reader in any zone.
     const day = { startAt: at("2027-01-12", "00:00"), startDateOnly: true, dueAt: at("2027-01-12", "00:00"), dueDateOnly: true };
-    const listed = (await expectStatus(call("GET", "/api/work-items?department=platform&sprint=all&limit=100"), 200)).workItems.find((item: { id: string }) => item.id === todoId);
+    const listed = (await expectStatus(call("GET", `/api/work-items?department=platform&sprint=all&limit=100&text=${encodeURIComponent(`Whole day in ${zone}`)}`), 200)).workItems.find((item: { id: string }) => item.id === todoId);
     expect(listed).toMatchObject({ ...day, scheduledDispatch: { at: "2027-01-12" } });
     const one = await expectStatus(call("GET", `/api/work-items/${todoId}`), 200);
     expect([one.workItem, one.scheduledDispatch]).toMatchObject([day, { at: "2027-01-12" }]);

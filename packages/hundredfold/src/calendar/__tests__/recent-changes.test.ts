@@ -482,6 +482,13 @@ describe("a change to a repeating Todo", () => {
     expect((await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, reader), 200)).privateNotice).toContain('"home"');
   });
 
+  it("gives no reason for a skip by hand that came without one", async () => {
+    const who = await insider();
+    const todoId = (await make(series(), who)).occurrences[0].todoId as string;
+    await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}, { ...who, "content-length": "1" }), 200);
+    expect((await changes()).find((change) => change.after?.skipped === todoId)).toMatchObject({ reason: null });
+  });
+
   it("does not name the private board a skipped Todo was on to a reader of the open one it is on now", async () => {
     const who = await insider();
     const todoId = (await make(series(), who)).occurrences[0].todoId as string;

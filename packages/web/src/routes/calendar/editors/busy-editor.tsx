@@ -102,7 +102,7 @@ export function BusyEditor({ busy, day, owner, zone, sheet, onClose }: {
         <EditorError>{error}</EditorError>
         <div className="flex items-center justify-between gap-2">
           {busy ? (
-            <Button type="button" variant="destructive" disabled={pending} onClick={remove}><Trash2 aria-hidden />Delete</Button>
+            <Button type="button" variant="destructive-soft" disabled={pending} onClick={remove}><Trash2 aria-hidden />Delete</Button>
           ) : <span />}
           <div className="flex gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>

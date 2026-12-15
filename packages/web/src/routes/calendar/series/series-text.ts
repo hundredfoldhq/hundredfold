@@ -26,16 +26,19 @@ const ordinal = (day: number): string => {
   return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`
 }
 
-/** "Every Mon, Wed and Fri", "Every 2 weeks", "Monthly on the 1st". */
-export function ruleText(rule: SeriesRuleWire): string {
-  const every = rule.interval === 1 ? `Every ${UNIT[rule.freq]}` : `Every ${rule.interval} ${UNIT[rule.freq]}s`
-  if (rule.freq === "weekly" && rule.days?.length) {
-    const days = rule.days.map((day) => WEEKDAY_NAME[day])
-    const named = days.length > 1 ? `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}` : days[0]
-    return rule.interval === 1 ? `Every ${named}` : `${every} on ${named}`
-  }
-  if (rule.freq === "monthly" && rule.monthDay) return `${every} on the ${ordinal(rule.monthDay)}`
-  return every
+/** The days a weekly rule names, in the week's order whatever order they were chosen in. */
+function weeklyText(chosen: readonly Weekday[], interval: number, every: string): string {
+  const days = WEEKDAYS.filter((day) => chosen.includes(day)).map((day) => WEEKDAY_NAME[day])
+  if (days.length === WEEKDAYS.length) return interval === 1 ? "Every day" : `${every}, on every day`
+  const named = days.length > 1 ? `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}` : days[0]
+  return interval === 1 ? `Every ${named}` : `${every} on ${named}`
+}
+
+/** "Every Mon, Wed and Fri", "Every day", "Every 2 weeks", "Every month on the 1st". */
+export function ruleText({ freq, interval, days, monthDay }: SeriesRuleWire): string {
+  const every = interval === 1 ? `Every ${UNIT[freq]}` : `Every ${interval} ${UNIT[freq]}s`
+  if (freq === "weekly" && days?.length) return weeklyText(days, interval, every)
+  return freq === "monthly" && monthDay ? `${every} on the ${ordinal(monthDay)}` : every
 }
 
 /** The line under a series' title: how often, when, how long, and what becomes of a missed one. */

@@ -104,6 +104,26 @@ describe("the Hooks page", () => {
     expect(log.textContent).toContain("ok")
   })
 
+  it("says that runs on calendar events are not in the history of a hook that hears them", async () => {
+    const note = "Runs on calendar events aren’t listed here."
+    const planner = { ...hook, name: "planner", events: ["calendar.busy_changed"] }
+    reads.listHooks.mockResolvedValue({ hooks: [hook, planner], problems: [] })
+    reads.listHookRuns.mockResolvedValue({ runs: [], nextBefore: null })
+    const { unmount } = renderPage("/hooks?hook=planner")
+    expect((await screen.findByTestId("hook-row-planner")).textContent).toContain("fired 2m ago")
+    expect(screen.getByText(note)).toBeTruthy()
+    expect((await screen.findByTestId("run-log-empty")).textContent).toBe("No runs on Todos yet.")
+    unmount()
+
+    const all = renderPage("/hooks")
+    expect(await screen.findByText(note)).toBeTruthy()
+    all.unmount()
+
+    renderPage("/hooks?hook=review-merge")
+    expect((await screen.findByTestId("run-log-empty")).textContent).toBe("No runs yet.")
+    expect(screen.queryByText(note)).toBeNull()
+  })
+
   it("links a spawned session and a Todo to their routes", async () => {
     renderPage()
     const details = await screen.findByLabelText("Show details for review-merge")

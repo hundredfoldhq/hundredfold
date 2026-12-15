@@ -147,6 +147,17 @@ describe("the search workbench", () => {
     expect(mocks.addWorkItemComment).not.toHaveBeenCalled()
   })
 
+  it("names no one to mention on a Todo of a personal board", async () => {
+    mocks.getWorkItem.mockImplementation((id: string) => Promise.resolve(todoDetail({ assignee: null, personalBoard: true }, id)))
+    await openOnTheTodo()
+
+    const field = screen.getByTestId("workbench-comment") as HTMLTextAreaElement
+    fireEvent.change(field, { target: { value: "ask @b-l" } })
+    expect(screen.queryByText("B Lead")).toBeNull()
+    fireEvent.keyDown(field, { key: "Enter" })
+    expect(field.value).toBe("ask @b-l")
+  })
+
   it("refuses a gated move with the very string the task page refuses it with", async () => {
     // An open sub-task with a blocked one below it: cancel is gated while they stay open.
     const tree = treeOf(["executing", "blocked"])

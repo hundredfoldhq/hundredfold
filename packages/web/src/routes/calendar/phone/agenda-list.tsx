@@ -1,23 +1,40 @@
+import { cn } from "@/lib/utils"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { ItemCard, type ItemContext } from "../grid/item-card"
 import type { DayModel } from "../model"
 import { clock, zoned } from "../time"
 import { agenda, type AgendaRow } from "./agenda"
 
-function Row({ row, ...context }: ItemContext & { row: AgendaRow }) {
-  if (row.kind === "now") {
-    return (
-      <li data-testid="now-line" className="flex items-center gap-2">
-        <span className="rounded-full border border-[var(--danger)] bg-[var(--danger-soft)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">{clock(row.minute)}</span>
-        <span className="sr-only">Now</span>
-        <span aria-hidden className="h-0.5 flex-1 bg-[var(--danger)]" />
-      </li>
-    )
-  }
-  const start = row.kind === "item" ? row.item.start : row.start
+/** The time it is, and a line from it. */
+function NowMark({ minute }: { minute: number }) {
   return (
-    <li className="flex min-w-0 gap-2">
-      <span className="w-11 flex-none pt-1 text-[11.5px] tabular-nums text-[var(--text-secondary)]">{clock(start)}</span>
+    <>
+      <span className="rounded-full border border-[var(--danger)] bg-[color-mix(in_oklab,var(--danger)_15%,var(--bg))] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">{clock(minute)}</span>
+      <span className="sr-only">Now</span>
+      <span aria-hidden className="h-0.5 flex-1 bg-[var(--danger)]" />
+    </>
+  )
+}
+
+/** Over the card of what is going on, as far down it as the time is through it. The time takes the place of the card's
+ *  start in the margin, and the start stays on the card. */
+function NowOver({ minute, start, end }: { minute: number; start: number; end: number }) {
+  const through = ((minute - start) / (end - start)) * 100
+  return (
+    <div data-testid="now-line" className="pointer-events-none absolute inset-x-0 z-10 flex -translate-y-1/2 items-center gap-2" style={{ top: `clamp(0.625rem, ${through}%, 100% - 0.625rem)` }}>
+      <NowMark minute={minute} />
+    </div>
+  )
+}
+
+function Row({ row, ...context }: ItemContext & { row: AgendaRow }) {
+  if (row.kind === "now") return <li data-testid="now-line" className="flex items-center gap-2"><NowMark minute={row.minute} /></li>
+  const start = row.kind === "item" ? row.item.start : row.start
+  const now = row.kind === "item" ? row.now : undefined
+  return (
+    <li className="relative flex min-w-0 gap-2">
+      <span className={cn("w-11 flex-none pt-1 text-[11.5px] tabular-nums text-[var(--text-secondary)]", now !== undefined && "invisible")}>{clock(start)}</span>
+      {row.kind === "item" && now !== undefined && <NowOver minute={now} start={row.item.start} end={row.item.end} />}
       {row.kind === "item" ? (
         <div className="min-h-11 min-w-0 flex-1">
           <ItemCard {...context} item={row.item} time className="min-h-11 justify-center py-1" />

@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { compactWorkItem, visibleEvents, visibleRelations, workItemTreePayload, type CanSee, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
+import { compactWorkItem, personalBoardOf, visibleEvents, visibleRelations, workItemTreePayload, type CanSee, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listAttachments, type WorkItemAttachment } from "../work-items/attachments.js";
 import { blockReasonOf, type TodoBlockReason } from "../work-items/block-reason.js";
@@ -17,6 +17,7 @@ import { listWorkItemEvents, type WorkItem, type WorkItemEvent, type queryWorkIt
 import { readStopCause } from "../work-items/stop-cause.js";
 import { initDb } from "../shared/db.js";
 import { readDateOnlyOf, withDateOnly } from "../calendar/precision.js";
+import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { boardOfTodo, creatorAccess, isClosedStatus, roleAtLeast } from "./member-access.js";
@@ -251,6 +252,7 @@ export function memberPagePayload(page: ReturnType<typeof queryWorkItems>, viewe
     recovery: recoveryByItem(ids),
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
     dateOnly: readDateOnlyOf(initDb(), ids),
+    personal: onPersonalBoards(initDb(), ids),
   };
   const workItems = page.workItems.map((item) => memberCompact(item, extras, viewer));
   // As the operator's list does: the names of the people the rows name, so a reader can say who they are.
@@ -438,7 +440,7 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
   const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer), viewer.canSeePrivate);
   const comments = memberCommentPage(commentsTail(item.id), viewer, item);
-  const workItem = memberWorkItem(withDateOnly(initDb(), item), viewer);
+  const workItem = { ...memberWorkItem(withDateOnly(initDb(), item), viewer), ...personalBoardOf(item) };
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   const stop = item.status === "blocked" ? readStopCause(initDb(), item.id) ?? {} : {};
   return {

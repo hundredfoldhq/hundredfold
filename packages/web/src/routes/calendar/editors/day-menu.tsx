@@ -62,14 +62,14 @@ export function DayMenu({ day, owner, sheet }: { day: DayModel; owner: string | 
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuLabel>{overrideHeading(day.day)}</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => setEditing("start_later")}><Clock aria-hidden />Start later…</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setEditing("stop_early")}><ArrowRight aria-hidden />Stop early…</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setEditing("block")}><X aria-hidden />Block a time…</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => write.run(() => putOverride(owner, day.day, "off", []))}><Moon aria-hidden />No tasks</DropdownMenuItem>
+          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setEditing("start_later")}><Clock aria-hidden />Start later…</DropdownMenuItem>
+          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setEditing("stop_early")}><ArrowRight aria-hidden />Stop early…</DropdownMenuItem>
+          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setEditing("block")}><X aria-hidden />Block a time…</DropdownMenuItem>
+          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => write.run(() => putOverride(owner, day.day, "off", []))}><Moon aria-hidden />No tasks</DropdownMenuItem>
           {day.override && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => write.run(() => resetOverride(owner, day.day))}><RotateCcw aria-hidden />Reset to normal hours</DropdownMenuItem>
+              <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => write.run(() => resetOverride(owner, day.day))}><RotateCcw aria-hidden />Reset to normal hours</DropdownMenuItem>
             </>
           )}
         </DropdownMenuContent>

@@ -1,9 +1,9 @@
 import { cn } from "@/lib/utils"
-import type { DayModel } from "../model"
+import { isDayOff, type DayModel } from "../model"
 import { dayLong, dayNumber, weekdayShort } from "../time"
 
 function mark(day: DayModel): string {
-  if (day.override?.kind === "off" || day.timeOff.length > 0) return "Off"
+  if (isDayOff(day)) return "Off"
   if (day.items.length > 0 || day.deadlines.length > 0) return "•"
   return ""
 }

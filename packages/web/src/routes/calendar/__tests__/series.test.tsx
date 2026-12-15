@@ -227,6 +227,36 @@ describe("the series editor", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
+  it.each([
+    [0, "It stops making Todos.", ["Delete it"]],
+    [1, "It stops making Todos. 1 open one is left as it is, unless you close it too.", ["Delete, keep the open one", "Delete and close it"]],
+    [3, "It stops making Todos. 3 open ones are left as they are, unless you close them too.", ["Delete, keep open ones", "Delete and close them"]],
+  ])("says what a delete does with %i open", async (openCount, note, choices) => {
+    show(<SidebarDay />, [seriesFixture({ openCount, overdueCount: 0 })])
+    fireEvent.click(await screen.findByRole("button", { name: /Weekly review, repeating\./ }))
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
+    const asked = within(dialog).getByRole("group", { name: "Delete this repeating Todo" })
+    expect(within(asked).getByText(note)).toBeTruthy()
+    expect(within(asked).getAllByRole("button").map((one) => one.textContent)).toEqual([...choices, "Keep it"])
+  })
+
+  it("asks what becomes of a missed one with both answers in full, and counts its unit", async () => {
+    calls.patchSeries.mockResolvedValue({})
+    show(<SidebarDay />, [seriesFixture()])
+    fireEvent.click(await screen.findByRole("button", { name: /Weekly review, repeating\./ }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText("A missed one stays open and stacks with the next")).toBeTruthy()
+    const skippable = within(dialog).getByRole("radio", { name: "Skippable", description: "A missed one is skipped when the next is due" })
+    expect(within(dialog).getAllByText("week").length).toBeGreaterThan(0)
+    fireEvent.change(within(dialog).getByLabelText("Repeat every"), { target: { value: "2" } })
+    await waitFor(() => expect(within(dialog).getAllByText("weeks").length).toBeGreaterThan(0))
+    expect(within(dialog).queryByText("week")).toBeNull()
+    fireEvent.click(skippable)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_1", expect.objectContaining({ kind: "skippable" })))
+  })
+
   it("closes without a word when the open Todos were to be kept", async () => {
     calls.deleteSeries.mockResolvedValue({ deleted: true, closed: 0, left: 2 })
     show(<SidebarDay />, [seriesFixture()])

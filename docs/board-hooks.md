@@ -360,8 +360,10 @@ previous process are marked `interrupted`.
 
 - `GET /api/hooks` → `{ hooks: [{ name, enabled, events, match, actions, allowReentry, lastFiredAt, lastStatus }], problems: string[] }`.
   `actions` summarises each action (`{ kind: "spawn", employee }`, `{ kind: "command", run }`, `{ kind: "notify", connector, channel }`).
+  `lastFiredAt` and `lastStatus` are the hook's newest run, on a Todo or a calendar event.
 - `GET /api/hooks/runs?hook=&status=&todo=&limit=&before=` → `{ runs: HookRun[], nextBefore: string | null }`,
   newest first, `limit` default 50, max 200, `before` a run id cursor. List rows omit `payload` and `output`.
+  Runs on calendar events are not listed.
 - `GET /api/hooks/runs/:id` → `{ run: HookRun }` with `payload` and `output`.
 - `POST /api/hooks/:name/enabled` `{ enabled: boolean }` → `{ ok: true }`. Edits that hook's
   `enabled` key in `config.yaml` in place (comments preserved) and reloads config.

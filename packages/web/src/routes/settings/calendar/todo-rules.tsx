@@ -2,6 +2,8 @@ import { useEffect, useState } from "react"
 import { Trash2 } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
+import type { DepartmentRowWire } from "@/lib/department-api"
+import { departmentTitleOf } from "@/lib/department-name"
 import { patchGoogle, type GoogleStatusWire, type TodoRulesWire } from "@/lib/google-calendar-api"
 import { FieldBlock, FieldRow, Section, SettingsInput, SettingsSelect } from "../shared"
 import type { GoogleCalendarActions } from "./use-google-calendar"
@@ -20,7 +22,7 @@ function useBoards(given: BoardOption[] | undefined): BoardOption[] {
     let cancelled = false
     api.getDepartments()
       .then(({ departments }) => {
-        if (!cancelled) setBoards(departments.filter((board) => board.selectable !== false).map((board) => ({ slug: board.slug, label: board.slug })))
+        if (!cancelled) setBoards((departments as DepartmentRowWire[]).filter((board) => board.selectable !== false).map((board) => ({ slug: board.slug, label: departmentTitleOf(board, board.slug) })))
       })
       .catch(() => {})
     return () => { cancelled = true }

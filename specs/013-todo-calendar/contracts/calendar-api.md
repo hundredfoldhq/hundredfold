@@ -25,8 +25,8 @@ QA diffs each route below, live, for status and response keys (department rule).
 | `GET /api/calendar/runs/:id` | | one run, with the `title` of each Todo in `changes[]`, `rejected[]` and `atRisk[]` |
 | `GET /api/calendar/runs/:id/undo` | | `{restored[], notRestored[], hidden?}`: what undoing it would do now, with nothing written; refused as the `POST` is |
 
-In the config reply, `issues[]` is `problems` with where each is: `{message, key, line}`, `line` from 1, `key` null for a
-problem of the whole settings block. `warnings[]` are worth telling and hold nothing. `settings` are the values the calendar works with now (the last good ones while the
+In the config reply, `issues[]` is `problems` with where each is: `{message, key, line}`, `line` from 1, `key` the setting
+(`runs.hourly` for one inside another) and null for a problem of the whole settings block. `warnings[]` are worth telling and hold nothing. `settings` are the values the calendar works with now (the last good ones while the
 file has problems). `caps` is `{runsPerDay: {used, limit}, monthlyUsd: {used, limit}}`, counted in the owner's time zone.
 `allowed` is `{engines, models, employees}`, what the operator lets users' files name; a member and a session never get it.
 

@@ -18,6 +18,7 @@ import { dateOnlyFields, readDateOnly, readDateOnlyOf, withDateOnly, type DateOn
 import { scheduledDispatchesOf, scheduledDispatchOf, type ScheduledDispatchView } from "../work-items/dispatch-schedule.js";
 import { initDb } from "../shared/db.js";
 import { deadlineLane, deadlineLanesOf } from "../calendar/attention.js";
+import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { openDecisionOf, withComments } from "../decisions/readers.js";
 import type { DecisionReader, DecisionWire } from "../decisions/types.js";
 
@@ -114,14 +115,28 @@ function waitingOnField(waitingOn: string[] | undefined): { waitingOn?: string[]
   return waitingOn ? { waitingOn } : {};
 }
 
+/** Whether a Todo is on a personal board: from the page's batch when there is one, else asked of this Todo alone. */
+function personalOf(item: WorkItem, extras?: { personal?: Set<string> }): boolean {
+  return (extras?.personal ?? onPersonalBoards(initDb(), [item.id])).has(item.id);
+}
+
+/** The wire field, present only on a Todo of a personal board: no screen offers to give it to an employee. */
+function personalBoardField(personal: boolean): { personalBoard?: true } {
+  return personal ? { personalBoard: true } : {};
+}
+
+/** The same field for a Todo on its own, for a payload that is not built here: a member's page. */
+export const personalBoardOf = (item: WorkItem): { personalBoard?: true } => personalBoardField(personalOf(item));
+
 /** The armed dispatch on a Todo: from the page's batch when there is one, else asked of this Todo alone. */
 function scheduledOf(item: WorkItem, extras: { scheduled?: Map<string, ScheduledDispatchView> } | undefined): ScheduledDispatchView | undefined {
   return extras?.scheduled ? extras.scheduled.get(item.id) : scheduledDispatchOf(initDb(), item.id);
 }
 
-/** The wire field, present only while a dispatch is armed on the Todo (its start date is when, `by` is who armed it). */
-function scheduledDispatchField(scheduled: ScheduledDispatchView | undefined): { scheduledDispatch?: ScheduledDispatchView } {
-  return scheduled ? { scheduledDispatch: scheduled } : {};
+/** The wire field, present only while a dispatch is armed on the Todo (its start date is when, `by` is who armed it). One
+ *  armed before the Todo was moved onto a personal board starts nothing, so it is not said to. */
+function scheduledDispatchField(scheduled: ScheduledDispatchView | undefined, personal: boolean): { scheduledDispatch?: ScheduledDispatchView } {
+  return scheduled && !personal ? { scheduledDispatch: scheduled } : {};
 }
 
 /** A review waits on the employee it is addressed to, else on whatever the
@@ -131,6 +146,22 @@ function reviewLaneOf(item: WorkItem, recovery: { lane: string; reason: string }
   if (reviewAddressee(item).kind === "employee") return "manager";
   if (!recovery) return null;
   return isReviewAddresseeReason(recovery.reason) ? "operator" : recovery.lane;
+}
+
+/** What a page reads once for all its compact rows. */
+interface PageExtras extends PageLanes {
+  blocked: Set<string>;
+  labels: Map<string, Label[]>;
+  sprints?: Map<string, SprintRef | null>;
+  kept: Set<string>;
+  /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
+  waitingOn?: Map<string, string[]>;
+  /** Which of each Todo's dates name a whole day (`readDateOnlyOf`). */
+  dateOnly: Map<string, DateOnlyFlags>;
+  /** The armed dispatches on the page (`scheduledDispatchesOf`); a Todo absent from it is not armed. */
+  scheduled?: Map<string, ScheduledDispatchView>;
+  /** The Todos on the page that are on a personal board (`onPersonalBoards`). */
+  personal?: Set<string>;
 }
 
 const OPERATOR_READER: DecisionReader = { kind: "operator" };
@@ -153,22 +184,12 @@ function whatItWaitsFor(item: WorkItem, waitingOn: string[] | undefined, reader:
 
 export function compactWorkItem(
   item: WorkItem,
-  extras?: PageLanes & {
-    blocked: Set<string>;
-    labels: Map<string, Label[]>;
-    sprints?: Map<string, SprintRef | null>;
-    kept: Set<string>;
-    /** What each dependency wait on the page waits on (`dependencyWaitsFor`). */
-    waitingOn?: Map<string, string[]>;
-    /** Which of each Todo's dates name a whole day (`readDateOnlyOf`). */
-    dateOnly: Map<string, DateOnlyFlags>;
-    /** The armed dispatches on the page (`scheduledDispatchesOf`); a Todo absent from it is not armed. */
-    scheduled?: Map<string, ScheduledDispatchView>;
-  },
+  extras?: PageExtras,
   /** Whose view of a decision the row carries; a board member's rows pass their own, and the operator's is the default. */
   reader?: ReaderSource,
 ): Record<string, unknown> {
   const waitingOn = waitingOnOf(item, extras);
+  const personal = personalOf(item, extras);
   return {
     id: item.id,
     title: item.title,
@@ -177,6 +198,7 @@ export function compactWorkItem(
     assignee: item.assignee,
     humanAssignee: item.humanAssignee,
     department: item.department,
+    ...personalBoardField(personal),
     createdBy: item.createdBy,
     parentId: item.parentId,
     rootId: item.rootId,
@@ -196,7 +218,7 @@ export function compactWorkItem(
     attentionLane: attentionLaneFor(item, extras, waitingOn),
     reviewAddressee: reviewAddressee(item),
     ...whatItWaitsFor(item, waitingOn, reader),
-    ...scheduledDispatchField(scheduledOf(item, extras)),
+    ...scheduledDispatchField(scheduledOf(item, extras), personal),
     updatedAt: item.updatedAt,
   };
 }
@@ -220,6 +242,7 @@ export function workItemPagePayload(
     dateOnly: readDateOnlyOf(initDb(), ids),
     deadlineLanes: deadlineLanesOf(ids),
     scheduled: scheduledDispatchesOf(initDb(), ids),
+    personal: onPersonalBoards(initDb(), ids),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
@@ -291,11 +314,12 @@ function isInstanceOwner(identity: string): boolean {
 
 export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPERATOR_READER, canSee?: CanSee): Record<string, unknown> {
   const waitingOn = dependencyWaitOn(item.id);
+  const personal = personalOf(item);
   const events = listWorkItemEvents(item.id);
   const comments = commentsTail(item.id);
   const members = membersNamed([item.createdBy, item.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   return {
-    workItem: withDateOnly(initDb(), item),
+    workItem: { ...withDateOnly(initDb(), item), ...personalBoardField(personal) },
     spendUsd: getWorkItemSpend(item.id),
     events: visibleEvents(events, canSee),
     comments: outwardCommentPage(comments, reader),
@@ -315,7 +339,7 @@ export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPE
     // absent for every other Todo.
     ...waitingOnField(visibleWaits(waitingOn, canSee)),
     // Additive: the dispatch armed on this Todo (`{at, by}`), absent while none is.
-    ...scheduledDispatchField(scheduledDispatchOf(initDb(), item.id)),
+    ...scheduledDispatchField(scheduledDispatchOf(initDb(), item.id), personal),
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),
@@ -356,14 +380,15 @@ export function openWorkItemPayloads(
 
 /** A tree node as the tree routes return it: the store row, its children and
  *  who its review is addressed to, read from the node's parent in the tree. */
-export type WorkItemTreeNodePayload = Omit<WorkItemTreeNode, "children"> & DateOnlyFields & { reviewAddressee: ReviewAddressee; children: WorkItemTreeNodePayload[] };
+export type WorkItemTreeNodePayload = Omit<WorkItemTreeNode, "children"> & DateOnlyFields & { personalBoard?: true; reviewAddressee: ReviewAddressee; children: WorkItemTreeNodePayload[] };
 
-function treeNodePayload(node: WorkItemTreeNode, dateOnly: Map<string, DateOnlyFlags>, parent?: WorkItemTreeNode): WorkItemTreeNodePayload {
+function treeNodePayload(node: WorkItemTreeNode, dateOnly: Map<string, DateOnlyFlags>, personal: boolean, parent?: WorkItemTreeNode): WorkItemTreeNodePayload {
   return {
     ...node,
     ...dateOnlyFields(node, dateOnly.get(node.id)),
+    ...personalBoardField(personal),
     reviewAddressee: parent ? addresseeOfParent(parent) : reviewAddressee(node),
-    children: node.children.map((child) => treeNodePayload(child, dateOnly, node)),
+    children: node.children.map((child) => treeNodePayload(child, dateOnly, personal, node)),
   };
 }
 
@@ -378,11 +403,12 @@ function visibleTree(tree: WorkItemTree, canSee: CanSee | undefined): WorkItemTr
   return { root: { ...tree.root, children: [] }, totals: totals as WorkItemTree["totals"], spendUsd: getWorkItemSpend(tree.root.id) };
 }
 
-/** Subtrees with `reviewAddressee` and the date flags on every node, additive to the store shape. One flag query for them all. */
+/** Subtrees with `reviewAddressee`, the date flags and the personal board on every node, additive to the store shape. One query each for them all. */
 export function workItemTreesPayload(stored: Record<string, WorkItemTree>, canSee?: CanSee): Record<string, TreePayload> {
   const trees = Object.fromEntries(Object.entries(stored).map(([id, tree]) => [id, visibleTree(tree, canSee)]));
   const dateOnly = readDateOnlyOf(initDb(), Object.values(trees).flatMap((tree) => nodeIds(tree.root)));
-  return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, { ...tree, root: treeNodePayload(tree.root, dateOnly) }]));
+  const personal = onPersonalBoards(initDb(), Object.values(trees).map((tree) => tree.root.id));
+  return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, { ...tree, root: treeNodePayload(tree.root, dateOnly, personal.has(tree.root.id)) }]));
 }
 
 export function workItemTreePayload(tree: WorkItemTree, canSee?: CanSee): TreePayload {

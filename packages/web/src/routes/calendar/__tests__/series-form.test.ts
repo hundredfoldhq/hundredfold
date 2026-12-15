@@ -39,6 +39,10 @@ describe("what a series says about itself", () => {
     expect(ruleText({ freq: "daily", interval: 1 })).toBe("Every day")
     expect(ruleText({ freq: "weekly", interval: 1, days: ["mon", "wed", "fri"] })).toBe("Every Mon, Wed and Fri")
     expect(ruleText({ freq: "weekly", interval: 2, days: ["fri"] })).toBe("Every 2 weeks on Fri")
+    // Said in the week's order, whatever order they were chosen in, and all seven as what they are.
+    expect(ruleText({ freq: "weekly", interval: 1, days: ["fri", "mon", "wed"] })).toBe("Every Mon, Wed and Fri")
+    expect(ruleText({ freq: "weekly", interval: 1, days: ["mon", "wed", "fri", "sat", "sun", "tue", "thu"] })).toBe("Every day")
+    expect(ruleText({ freq: "weekly", interval: 2, days: ["mon", "wed", "fri", "sat", "sun", "tue", "thu"] })).toBe("Every 2 weeks, on every day")
     expect(ruleText({ freq: "monthly", interval: 1, monthDay: 1 })).toBe("Every month on the 1st")
     expect(ruleText({ freq: "monthly", interval: 3, monthDay: 22 })).toBe("Every 3 months on the 22nd")
   })

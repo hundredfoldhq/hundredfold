@@ -20,7 +20,7 @@ import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf } from "../util"
 import { useViewer } from "../attribution"
-import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
+import { agentOf, agentRowFor, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { Button } from "@/components/ui/button"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { formatDispatch } from "@/lib/schedule-time"
@@ -101,14 +101,16 @@ export function PropsRail({
 
   // Armed Todos exist only in the backlog: the gateway starts them at the time and disarms on any other move.
   const armed = item.status === "backlog" ? detail.scheduledDispatch ?? null : null
+  // The board walk starts nothing on a personal board, whatever the switch says.
+  const offersAutoStart = operatorControls && !item.personalBoard
   const showHolder = !!railSession && railSession.id !== holderId
-  const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || operatorControls || !!armed
+  const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || offersAutoStart || !!armed
 
   const pick = (row: Parameters<NonNullable<RailPickers["rowFor"]>>[0]) => rowFor?.(row)
 
   const statusPick = pick("status")
   const prioPick = pick("priority")
-  const assigneePick = pick("assignee")
+  const { shown: showAgent, pick: assigneePick } = agentRowFor(pick, item)
   const personPick = personRowFor(pick, item, viewer)
   const removeLabel = removePersonLabel(item, viewer)
   const agent = agentOf(item.assignee)
@@ -132,7 +134,7 @@ export function PropsRail({
         </RailRow>
         {prioPick?.picker}
       </div>
-      <div className="relative">
+      {showAgent && <div className="relative">
         <RailRow testId="rail-assignee" label="Agent" onOpen={assigneePick?.onOpen} open={assigneePick?.open}>
           {agent ? (
             <>
@@ -163,7 +165,7 @@ export function PropsRail({
           />
         )}
         {assigneePick?.picker}
-      </div>
+      </div>}
       <div className="relative">
         <RailRow testId="rail-person" label="Person" onOpen={personPick?.onOpen} open={personPick?.open}>
           <PersonCircle person={item.humanAssignee} size={20} />
@@ -295,7 +297,7 @@ export function PropsRail({
           </div>
         )}
 
-        {operatorControls && <AutoStartRow detail={detail} />}
+        {offersAutoStart && <AutoStartRow detail={detail} />}
       </div>
 
       <ScheduleGroup key={item.id} detail={detail}>

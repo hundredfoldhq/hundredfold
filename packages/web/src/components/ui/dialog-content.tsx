@@ -130,10 +130,11 @@ export function DialogContent({
   )
 }
 
-/** The corner X. Last in the box, so the first control of the content is the first in the tab order. */
+/** The corner X. Last in the box, so the first control of the content is the first in the tab order. For a finger it
+ *  answers 6px further out on every side than it is drawn, which makes it 44px. */
 function DialogCloseButton() {
   return (
-    <DialogClose className="focus-outline absolute top-4 right-4 grid size-8 place-items-center rounded-full text-[var(--text-tertiary)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-primary)] disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0">
+    <DialogClose className="focus-outline absolute top-4 right-4 grid size-8 place-items-center rounded-full text-[var(--text-tertiary)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-primary)] disabled:pointer-events-none pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 pointer-coarse:after:content-[''] [&_svg]:pointer-events-none [&_svg]:shrink-0">
       <XIcon size={16} aria-hidden />
       <span className="sr-only">Close</span>
     </DialogClose>

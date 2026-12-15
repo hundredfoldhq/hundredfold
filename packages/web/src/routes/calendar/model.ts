@@ -30,7 +30,7 @@ export interface DayModel {
   /** All-day events from the external calendar, named beside it. */
   allDay: ExternalWire[]
   override?: OverrideWire
-  /** The working hours that fall on the day. */
+  /** The working hours that fall on the day: the default schedule's. */
   work: Array<[number, number]>
   /** The parts of the day an override or time off closes. */
   closed: Array<[number, number]>
@@ -123,8 +123,11 @@ const timeOffOn = (data: CalendarWire, date: string): BusyWire[] =>
 const isShut = (data: CalendarWire, date: string): boolean =>
   overrideOn(data, date)?.kind === "off" || timeOffOn(data, date).length > 0
 
-function workOn(data: CalendarWire, day: string, zone: string): Array<[number, number]> {
-  return union(data.schedules.flatMap((schedule) =>
+/** The default schedule's hours, which are the ones a day's load is counted in. Every other is somewhere a Todo may name
+ *  to go, and not when the person works. With no default known, all of them. */
+function workOn(data: CalendarWire, day: string, zone: string, defaultScheduleId: string | null | undefined): Array<[number, number]> {
+  const own = data.schedules.filter((schedule) => schedule.id === defaultScheduleId)
+  return union((own.length > 0 ? own : data.schedules).flatMap((schedule) =>
     onReaderDay(day, zone, schedule.timeZone ?? data.timeZone, (date) => (isShut(data, date) ? [] : workRanges(schedule, date)))))
 }
 
@@ -136,7 +139,7 @@ function closedOn(data: CalendarWire, day: string, zone: string): Array<[number,
     (isShut(data, date) ? [[0, DAY_MIN]] : closedBy(overrideOn(data, date)))))
 }
 
-export function dayModel(data: CalendarWire, day: string, zone: string, today: string): DayModel {
+export function dayModel(data: CalendarWire, day: string, zone: string, today: string, defaultScheduleId?: string | null): DayModel {
   return {
     day,
     isToday: day === today,
@@ -147,7 +150,7 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
     timeOff: timeOffOn(data, day),
     allDay: data.external.filter((event) => event.allDay && coversDay(event, day, data.timeZone)),
     override: overrideOn(data, day),
-    work: workOn(data, day, zone),
+    work: workOn(data, day, zone, defaultScheduleId),
     closed: closedOn(data, day, zone),
     calendarZone: data.timeZone,
     load: data.days.find((load) => load.date === day),
@@ -163,8 +166,22 @@ export const daysFrom = (first: string, count: number): string[] =>
 
 export const viewDays = (mode: ViewMode, anchor: string): string[] => daysFrom(anchor, mode === "day" ? 1 : 7)
 
+/** How many deadlines a day shows besides the ones in trouble, before it folds the rest. */
+const CALM_SHOWN = 2
+
+/** A day's deadlines as its strip shows them: every one in trouble, then a few of the others, hard ones first. */
+export function foldDeadlines(deadlines: DeadlineWire[]): { shown: DeadlineWire[]; folded: DeadlineWire[] } {
+  const calm = (deadline: DeadlineWire) => !deadline.state || deadline.state === "on_track"
+  const troubled = deadlines.filter((deadline) => !calm(deadline))
+  const others = deadlines.filter(calm).sort((a, b) => Number(b.kind === "hard") - Number(a.kind === "hard"))
+  return { shown: [...troubled, ...others.slice(0, CALM_SHOWN)], folded: others.slice(CALM_SHOWN) }
+}
+
 /** Whether something covers the whole day, time off or an event, for the strip to name. */
 export const hasAllDay = (day: Pick<DayModel, "timeOff" | "allDay">): boolean => day.timeOff.length > 0 || day.allDay.length > 0
+
+/** A day nothing is planned on: time off, or one marked as having no tasks. */
+export const isDayOff = (day: Pick<DayModel, "override" | "timeOff">): boolean => day.override?.kind === "off" || day.timeOff.length > 0
 
 /** The week view leaves out a day with no working hours and nothing on it; the 7-day view keeps all seven. */
 export function weekColumns(days: DayModel[]): DayModel[] {

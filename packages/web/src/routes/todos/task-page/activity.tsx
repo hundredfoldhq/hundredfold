@@ -145,7 +145,9 @@ export function CommentsSection({
   const caps = useTodoCapabilities()
   const memberId = useMember()?.user.id ?? null
   // A member's comment wakes no one, so the picker offers no one to mention.
-  const allEmployees = useMemo(() => (caps.memberMode ? [] : [...byName.values()]), [byName, caps.memberMode])
+  // A mention starts whoever it names on the Todo, which nobody is on a personal board.
+  const personal = detail.workItem.personalBoard === true
+  const allEmployees = useMemo(() => (caps.memberMode || personal ? [] : [...byName.values()]), [byName, caps.memberMode, personal])
   const picker = useCommentPicker({ value: draft, setValue: setDraft, employees: allEmployees, todoId: id, sessionTags: !caps.memberMode, textareaRef: composerRef })
 
   // Comment edit/delete carried over from the retired sheet (stage-B review
