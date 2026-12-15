@@ -149,6 +149,24 @@ describe("what a Todo says of its board, so that no screen offers to give it to 
     for (const id of [todo("ours"), named]) expect((await seen(id)).flags).toEqual([undefined, undefined, undefined]);
   });
 
+  it("is said to nobody who may not open the Todo, though they read one it is related to", async () => {
+    personal();
+    grantEmployee(db, "household", "insider");
+    const mine = todo("mine");
+    const open = store.createWorkItem({ title: "open", department: "platform", createdBy: "operator" }).id;
+    expect((await call("POST", `/api/work-items/${mine}/relations`, { kind: "blocks", dstId: open })).status).toBeLessThan(300);
+    const told = async (employeeName: string) => {
+      const headers = as(session(employeeName));
+      const paths = [`/api/work-items/${mine}`, `/api/work-items/${mine}/tree`, `/api/work-items/${open}`, "/api/work-items?limit=200", "/api/work-items?department=household"];
+      const replies = await Promise.all(paths.map(async (url) => JSON.stringify((await call("GET", url, undefined, headers)).body)));
+      return replies.map((reply) => [reply.includes(mine), reply.includes("personalBoard")]);
+    };
+    const [, , related, , asked] = await told("insider");
+    expect([related![0], asked]).toEqual([true, [true, true]]);
+    expect((await told("route-worker")).slice(2)).toEqual([[false, false], [false, false], [false, false]]);
+    expect((await told("route-worker")).some(([, flagged]) => flagged)).toBe(false);
+  });
+
   it("no longer says a dispatch is set once the Todo is on a personal board, where it would start nothing", async () => {
     const id = todo("armed", { status: "backlog" });
     expect((await call("POST", `/api/work-items/${id}/dispatch`, { at })).status).toBeLessThan(300);
