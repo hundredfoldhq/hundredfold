@@ -59,7 +59,7 @@ function Days({ form, change }: { form: SeriesForm; change: Change }) {
     <fieldset className="flex flex-wrap gap-1.5 max-[700px]:grid max-[700px]:grid-cols-7 max-[700px]:gap-1">
       <legend className="mb-1 text-[12px] font-semibold text-[var(--text-secondary)]">On</legend>
       {WEEKDAYS.map((day) => (
-        <Button key={day} type="button" size="sm" variant={form.days.includes(day) ? "default" : "secondary"} aria-pressed={form.days.includes(day)} onClick={() => toggle(day)} className="max-[700px]:!px-0">
+        <Button key={day} type="button" size="sm" variant={form.days.includes(day) ? "default" : "secondary"} aria-pressed={form.days.includes(day)} onClick={() => toggle(day)} className="max-[700px]:w-full max-[700px]:!px-0">
           {DAY_LABEL[day]}
         </Button>
       ))}

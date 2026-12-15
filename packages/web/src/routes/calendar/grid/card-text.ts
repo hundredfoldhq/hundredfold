@@ -23,7 +23,7 @@ export const TONE_CLASS: Record<Tone, string> = {
   work: "bg-[color-mix(in_oklab,var(--accent)_15%,var(--bg))] border-[color-mix(in_oklab,var(--accent)_32%,transparent)]",
   pinned: "bg-[color-mix(in_oklab,var(--system-purple)_13%,var(--bg))] border-[color-mix(in_oklab,var(--system-purple)_36%,transparent)]",
   done: "bg-[var(--bg)] border-[var(--separator)]",
-  busy: "bg-[var(--default)] border-[var(--separator)]",
+  busy: "bg-[var(--default)] border-[color-mix(in_oklab,var(--foreground)_10%,transparent)]",
   warning: "bg-[color-mix(in_oklab,var(--accent)_15%,var(--bg))] border-[var(--warning)]",
   danger: "bg-[color-mix(in_oklab,var(--danger)_15%,var(--bg))] border-[var(--danger)]",
   // A skipped occurrence stays on its day, faded and dashed, and says so in words.
