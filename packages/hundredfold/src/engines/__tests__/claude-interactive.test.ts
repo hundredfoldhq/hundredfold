@@ -1,7 +1,4 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
 // claude-interactive.ts imports node-pty at the top level. node-pty loads its
 // native module at import time and that fails on Linux CI runners (looks for
@@ -10,7 +7,8 @@ import path from "node:path";
 // focused and CI-portable.
 vi.mock("node-pty", () => ({ spawn: vi.fn() }));
 
-import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeHookToDeltas, computeInteractiveCost, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks, transcriptRequests } from "../claude-interactive.js";
+import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeHookToDeltas, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks } from "../claude-interactive.js";
+import { transcriptRequests, turnSpend } from "../claude-turn-cost.js";
 import { costOfUsage } from "../../shared/model-pricing.js";
 import { MAIN_AGENT_SENTINEL } from "../sse-pty-proxy.js";
 import { buildPromptWithPlatformContext } from "../platform-context.js";
@@ -873,6 +871,10 @@ describe("neutralizeImagePathsForPaste", () => {
  * already reports a per-run delta; scoping by the turn's start timestamp is
  * what makes the two engines agree.
  */
+/** What a whole transcript came to, with no sub-agents. */
+const spendOf = (main: string, model: string) =>
+  turnSpend({ main, subagents: "", clockOffsetMs: 0 }, model, { from: 0, subagentsFrom: 0, until: 0 }).all;
+
 describe("transcriptRequests — per-turn scoping", () => {
   const sumTranscriptUsage = (content: string, afterMs?: number) => {
     const requests = transcriptRequests(content, afterMs);
@@ -931,9 +933,7 @@ describe("transcriptRequests — per-turn scoping", () => {
   });
 
   it("includes cache reads and writes in the turn cost", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-"));
-    const transcriptPath = path.join(root, "turn.jsonl");
-    fs.writeFileSync(transcriptPath, JSON.stringify({
+    const transcript = JSON.stringify({
       type: "assistant",
       timestamp: "2026-07-25T10:05:00.000Z",
       message: {
@@ -945,39 +945,26 @@ describe("transcriptRequests — per-turn scoping", () => {
           output_tokens: 10_000,
         },
       },
-    }));
+    });
 
-    try {
-      expect(computeInteractiveCost(transcriptPath, "claude-opus-5")).toEqual({
-        cost: costOfUsage("claude-opus-5", {
-          inputTokens: 50_000,
-          cachedInputTokens: 900_000,
-          cacheWriteInputTokens: 50_000,
-          outputTokens: 10_000,
-        }),
-        turns: 1,
-        unpricedTurns: 0,
-      });
-      expect(computeInteractiveCost(transcriptPath, "some-model-nobody-priced")).toEqual({ turns: 1, unpricedTurns: 1 });
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    expect(spendOf(transcript, "claude-opus-5")).toEqual({
+      cost: costOfUsage("claude-opus-5", {
+        inputTokens: 50_000,
+        cachedInputTokens: 900_000,
+        cacheWriteInputTokens: 50_000,
+        outputTokens: 10_000,
+      }),
+      turns: 1,
+      unpricedTurns: 0,
+    });
+    expect(spendOf(transcript, "some-model-nobody-priced")).toEqual({ turns: 1, unpricedTurns: 1 });
   });
 });
 
-describe("computeInteractiveCost — priced by the model each request ran on", () => {
+describe("turnSpend — priced by the model each request ran on", () => {
   const entry = (id: string, model: string, usage: Record<string, unknown>) =>
     JSON.stringify({ type: "assistant", timestamp: "2026-12-15T10:00:00.000Z", message: { id, model, usage } });
-  const costOf = (model: string, ...entries: string[]) => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "claude-request-cost-"));
-    try {
-      const transcriptPath = path.join(root, "turn.jsonl");
-      fs.writeFileSync(transcriptPath, entries.join("\n"));
-      return computeInteractiveCost(transcriptPath, model);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  };
+  const costOf = (model: string, ...entries: string[]) => spendOf(entries.join("\n"), model);
 
   it("charges the model the transcript names, not the alias the turn was started with", () => {
     const ran = costOf("opus", entry("m1", "claude-opus-5", { input_tokens: 1_000_000 }));
@@ -989,12 +976,12 @@ describe("computeInteractiveCost — priced by the model each request ran on", (
       cache_creation_input_tokens: 2_000_000,
       cache_creation: { ephemeral_1h_input_tokens: 1_000_000, ephemeral_5m_input_tokens: 1_000_000 },
     }));
-    expect(ran?.cost).toBe(13);
+    expect(ran.cost).toBe(13);
   });
 
   it("prices each request's prompt on its own, so a long turn of short Haiku prompts is not a long prompt", () => {
     const short = (id: string) => entry(id, "claude-haiku-5-5", { input_tokens: 80_000 });
-    expect(costOf("haiku", short("m1"), short("m2"))?.cost).toBeCloseTo(0.016, 10);
+    expect(costOf("haiku", short("m1"), short("m2")).cost).toBeCloseTo(0.016, 10);
   });
 
   it("keeps what is known when only some requests ran on an unpriced model", () => {

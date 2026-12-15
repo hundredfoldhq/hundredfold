@@ -18,7 +18,8 @@ import { argumentLimitApplies, assertArgumentsFit } from "./argv-limit.js";
 import { PtyStreamManager, createPtyHandle, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyViewEngine, PtyIdleSpawnOpts, PtySnapshotSubscription } from "./pty-view-engine.js";
 import type { HookRegistry, HookPayload } from "../gateway/hook-registry.js";
-import { readRemoteContextTokens } from "./remote-transcript-context.js";
+import { applyTurnCost, transcriptLineTimestampMs } from "./claude-turn-cost.js";
+import { readRemoteTurnTranscripts, readTurnTranscripts, type TurnTranscriptsRead } from "./claude-turn-transcripts.js";
 import { SsePtyProxy, MAIN_AGENT_SENTINEL, type SseDataEvent, type UpstreamActivityInfo } from "./sse-pty-proxy.js";
 import { BackgroundTaskStore, launchedBackgroundTask, launchedSubagentId } from "./background-tasks.js";
 import { finishedTaskNotificationIds } from "./task-notifications.js";
@@ -33,7 +34,6 @@ import { findSessionTranscript } from "./claude-transcript-path.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { toolEndParts, toolStartParts } from "../shared/tool-detail.js";
 import { extractToolImages } from "../shared/tool-images.js";
-import { costOfUsage, type ModelUsage } from "../shared/model-pricing.js";
 import { claudeResetsAtSeconds, type ClaudeResetSource } from "../shared/engine-reset-times.js";
 import { writeMcpConfigFile } from "../mcp/resolver.js";
 import { findBuiltinMcp } from "../mcp/builtin-name.js";
@@ -93,12 +93,6 @@ interface InteractiveArgsOpts {
   appendSystemPrompt?: string;
 }
 
-/** One model request a transcript records: the model that answered it, and its tokens. */
-interface TranscriptRequest {
-  model?: string;
-  usage: ModelUsage;
-}
-
 /** The profile a local PTY runs as, in the form `spawnParams` records it. */
 function profileKeyOf(profile: ClaudeProfile | undefined): string | null {
   return profile?.key ?? null;
@@ -123,70 +117,12 @@ function hasCompanyTools(opts: { resolvedMcp?: ResolvedMcpConfig }): boolean {
   return Boolean(findBuiltinMcp(opts.resolvedMcp?.mcpServers));
 }
 
-/** A request's usage record as priceable tokens. A cache write that does not say how long it is kept counts
- *  as a five-minute one, the API's default. */
-function requestUsage(usage: any): ModelUsage {
-  const cacheWrites = Number(usage.cache_creation_input_tokens ?? 0);
-  const cacheWrites1h = Math.min(cacheWrites, Number(usage.cache_creation?.ephemeral_1h_input_tokens ?? 0));
-  return {
-    inputTokens: Number(usage.input_tokens ?? 0),
-    cachedInputTokens: Number(usage.cache_read_input_tokens ?? 0),
-    cacheWriteInputTokens: cacheWrites - cacheWrites1h,
-    cacheWrite1hInputTokens: cacheWrites1h,
-    outputTokens: Number(usage.output_tokens ?? 0),
-  };
-}
-
-/**
- * The model requests a Claude transcript records, each with its own model and usage.
- *
- * `afterMs` scopes them to ONE turn. A Claude transcript is cumulative — it
- * holds every turn of the session — so an unscoped read returns the session to
- * date. Callers that ADD the result to a running total (accumulateSessionCost)
- * must pass the turn's start time, or an N-turn session is counted
- * quadratically. Codex reports a per-run delta already; this is what makes the
- * two engines agree.
- */
-export function transcriptRequests(content: string, afterMs?: number): TranscriptRequest[] {
-  const requests: TranscriptRequest[] = [];
-  const seen = new Set<string>();
-  for (const line of content.split("\n")) {
-    const t = line.trim();
-    if (!t) continue;
-    let msg: any;
-    try { msg = JSON.parse(t); } catch { continue; }
-    if (msg.type !== "assistant") continue;
-    if (afterMs !== undefined) {
-      const ts = transcriptLineTimestampMs(msg);
-      // An untimestamped line can't be placed in a turn. Skip it rather than
-      // attribute another turn's tokens to this one.
-      if (ts === undefined || ts < afterMs) continue;
-    }
-    const usage = msg?.message?.usage;
-    if (!usage) continue;
-    // Phase 0 finding: --effort high emits two assistant lines per response
-    // (thinking + text) with the same message.id and identical usage. Dedupe
-    // by message.id so tokens aren't double-counted. Lines without an id are
-    // always counted (can't dedupe what we can't key).
-    const id = msg?.message?.id;
-    if (typeof id === "string") {
-      if (seen.has(id)) continue;
-      seen.add(id);
-    }
-    const model = msg.message.model;
-    requests.push({ ...(typeof model === "string" && model ? { model } : {}), usage: requestUsage(usage) });
-  }
-  return requests;
-}
-
 /** The input-context size (input + cache-read + cache-creation tokens) of this
  *  turn's last request — how full the window is — from transcript entries at or
  *  after `afterMs`. Undefined when the transcript has none of this turn's yet:
  *  the newest entry would then be an EARLIER turn's, and the meter the turn
  *  streamed live is the better reading. */
-function lastTurnContextTokens(transcriptPath: string, afterMs: number): number | undefined {
-  let content: string;
-  try { content = fs.readFileSync(transcriptPath, "utf-8"); } catch { return undefined; }
+function lastTurnContextTokens(content: string, afterMs: number): number | undefined {
   let last: number | undefined;
   for (const line of content.split("\n")) {
     const t = line.trim();
@@ -330,6 +266,18 @@ async function awaitTurnAnswerInTranscript(transcriptPath: string, afterMs: numb
   }, TURN_ANSWER_WAIT_MS, TURN_ANSWER_POLL_MS);
 }
 
+/** Whether a transcript holds the end of the turn's answer, written at or after
+ *  `afterMs`. Any entry will do, not only the last: a background re-run may have
+ *  written since. An answer of several text blocks is one entry per block, and
+ *  entries are written in order, so its last block is enough. */
+function holdsTurnAnswer(content: string, afterMs: number, answer: string): boolean {
+  const wanted = promptFingerprint(answer);
+  return content.split("\n").some((line) => {
+    const text = promptFingerprint(sanitizeAssistantText(lastAssistantText(line, afterMs) ?? ""));
+    return text !== "" && wanted.endsWith(text);
+  });
+}
+
 /** Where this turn's transcript entries start. Entries before it belong to a
  *  background re-invocation the prompt waited behind or was queued behind. */
 function turnTranscriptStart(promptWrittenAt: number, resolver: TurnResolver): number {
@@ -343,14 +291,6 @@ export { findTranscriptForSession } from "./claude-transcript-path.js";
  *  carries last_assistant_message) was lost (gateway restart deleting
  *  gateway.json mid-turn, PTY crash, or SSE drop), so the parent-session
  *  callback shows real output instead of "(no output)". Exported for tests. */
-function transcriptLineTimestampMs(msg: any): number | undefined {
-  const raw = msg?.timestamp ?? msg?.created_at ?? msg?.createdAt;
-  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
-  if (typeof raw !== "string" || !raw.trim()) return undefined;
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 export function lastAssistantTextFromTranscript(transcriptPath: string, afterMs?: number): string | undefined {
   let raw: string;
   try { raw = fs.readFileSync(transcriptPath, "utf-8"); } catch { return undefined; }
@@ -504,43 +444,6 @@ export function stripSuggestionBlocks(text: string): string {
  *  apply only one of them. */
 export function sanitizeAssistantText(text: string): string {
   return stripSuggestionBlocks(stripReasoningBlocks(text));
-}
-
-/** One request's cost. Claude Code writes its own notices (an API error, an interruption) as assistant entries
- *  from the model "<synthetic>" with no tokens: those reached no model and cost nothing. */
-function requestCost(request: TranscriptRequest, model: string | undefined): number | undefined {
-  if (!Object.values(request.usage).some((tokens) => tokens > 0)) return 0;
-  return costOfUsage(request.model ?? model, request.usage);
-}
-
-/** Cost for ONE turn. `afterMs` (the turn's start) scopes the cumulative
- *  transcript to this turn — see transcriptRequests. Each request is priced as
- *  the model its entry names, because `model` is often an alias ("opus") that
- *  moves to a newer model at a different price. `unpricedTurns` counts the
- *  requests, in the unit of `turns`, whose model has no known price; `cost` is
- *  what the others came to, and absent when there were none. */
-export function computeInteractiveCost(transcriptPath: string, model?: string, afterMs?: number): { cost?: number; turns: number; unpricedTurns: number } | null {
-  let content: string;
-  try { content = fs.readFileSync(transcriptPath, "utf-8"); } catch { return null; }
-  const costs = transcriptRequests(content, afterMs).map((request) => requestCost(request, model));
-  if (costs.length === 0) return null;
-  const priced = costs.filter((cost) => cost !== undefined);
-  return {
-    ...(priced.length > 0 ? { cost: priced.reduce((sum, cost) => sum + cost, 0) } : {}),
-    turns: costs.length,
-    unpricedTurns: costs.length - priced.length,
-  };
-}
-
-/** Put a turn's cost on its result, however the turn ended: one stopped part-way has spent its tokens too. A failed
- *  turn that reached no model keeps the turn count it settled with, because no cost and no turns is how
- *  `isDeadSessionError` knows a stale resume id. */
-function applyTurnCost(result: EngineResult, transcriptPath: string, model: string | undefined, afterMs: number): void {
-  const spent = computeInteractiveCost(transcriptPath, model, afterMs);
-  if (!spent) return;
-  result.cost = spent.cost;
-  result.unpricedTurns = spent.unpricedTurns;
-  if (!result.error || spent.cost || spent.unpricedTurns > 0) result.numTurns = spent.turns;
 }
 
 /**
@@ -1878,6 +1781,10 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  release (its job is to size the NEXT spawn); growth is bounded by setCapped. */
   private lastGeom = new Map<string, { cols: number; rows: number }>();
   private lastOutputAt = new Map<string, number>();
+  /** Per session, the time up to which its sub-agents' requests are in a turn's
+   *  cost. A sub-agent left running in the background works on between turns, and
+   *  what it spent there goes to the next turn to settle. Growth is bounded by setCapped. */
+  private subagentsCostedTo = new Map<string, number>();
   /** sessions where Claude Code is running a background re-invocation
    *  that started while no gateway turn owned the session. Opened by its
    *  `<task-notification>` UserPromptSubmit, closed by the next Stop/StopFailure.
@@ -3190,34 +3097,34 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       this.maybeEmitBackground(hundredfoldSessionId);
     }
 
-    // Reconstruct cost from the transcript (the Stop hook carries no cost).
-    const transcriptPath = resolver.transcriptPath;
+    // Reconstruct cost from the transcripts (the Stop hook carries no cost). An
+    // interrupted turn has no Stop or StopFailure to name its transcript, but
+    // its earlier hooks did.
+    const transcriptPath = resolver.transcriptPath ?? entry.transcriptPath;
     const turnTranscriptFrom = turnTranscriptStart(promptWrittenAt, resolver);
-    if (transcriptPath && !result.error) {
+    if (transcriptPath) {
       // After the teardown, not before it: the turn has already settled, so a
       // hook arriving while it waited would be taken as its own and lost — and
       // Claude Code starts a background re-run right after a Stop. A turn typed
       // into the terminal meanwhile may add to this cost; the wait ends as soon
       // as the answer is on disk, usually within a poll or two.
-      if (!nativeCommand && result.result?.trim()) {
-        await awaitTurnAnswerInTranscript(transcriptPath, turnTranscriptFrom, result.result);
-      }
+      const answered = !!resolver.transcriptPath && !result.error;
+      const answer = answered && !nativeCommand ? result.result ?? "" : "";
+      const until = Date.now();
+      const subagentsFrom = Math.min(turnTranscriptFrom, this.subagentsCostedTo.get(hundredfoldSessionId) ?? turnTranscriptFrom);
+      const read = await this.readTranscripts(opts, transcriptPath, turnTranscriptFrom, subagentsFrom, answer);
       // Context-meter: most recent turn's input context (input + cache), mirroring
       // headless claude.ts so interactive/CLI-view turns also populate the meter.
-      const ctx = lastTurnContextTokens(transcriptPath, turnTranscriptFrom);
-      if (ctx) result.contextTokens = ctx;
-    }
-    // An interrupted turn has no Stop or StopFailure to name its transcript, but its earlier hooks did.
-    // Scope to THIS turn: the transcript is cumulative and the caller adds
-    // result.cost to the session total, so an unscoped sum over-counts.
-    const spentPath = transcriptPath ?? entry.transcriptPath;
-    if (spentPath) applyTurnCost(result, spentPath, opts.model, turnTranscriptFrom);
-    // A remote session's transcript is on its own host, so the read above found
-    // nothing and there is no live stream either: ask that host.
-    // (A confirmed /compact discards the figure below, so it is not read for one.)
-    if (transcriptPath && !result.error && !compactedBy && result.contextTokens === undefined && isRemoteTarget(opts)) {
-      const remoteCtx = await readRemoteContextTokens(sshDestination(opts), transcriptPath);
-      if (remoteCtx) result.contextTokens = remoteCtx;
+      // (A confirmed /compact replaces the figure below.)
+      if (answered && typeof read === "object") {
+        const ctx = lastTurnContextTokens(read.main, turnTranscriptFrom + read.clockOffsetMs);
+        if (ctx) result.contextTokens = ctx;
+      }
+      // Scope to THIS turn: the transcript is cumulative and the caller adds
+      // result.cost to the session total, so an unscoped sum over-counts.
+      if (applyTurnCost(result, read, opts.model, { from: turnTranscriptFrom, subagentsFrom, until })) {
+        setCapped(this.subagentsCostedTo, hundredfoldSessionId, until);
+      }
     }
     // A `/compact` that Claude Code confirmed. The context meter takes the size
     // after it; the pre-compaction reading streamed during the summary is stale.
@@ -3261,6 +3168,24 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       this.armLateRecovery(hundredfoldSessionId, opts);
     }
     return result;
+  }
+
+  /** The transcripts a settled turn wrote, from wherever it ran. `answer` is
+   *  what its Stop reported, and is waited for: Claude Code fires Stop before it
+   *  has written the turn's last entries. Empty when there is none to wait for. */
+  private async readTranscripts(opts: EngineRunOpts, transcriptPath: string, from: number, since: number, answer: string): Promise<TurnTranscriptsRead> {
+    if (!isRemoteTarget(opts)) {
+      if (answer.trim()) await awaitTurnAnswerInTranscript(transcriptPath, from, answer);
+      return readTurnTranscripts(transcriptPath, since);
+    }
+    const destination = sshDestination(opts);
+    const facts = cachedRemoteFacts(destination);
+    // At shutdown the gateway has seconds left: an ssh round trip could outlive it, and the turn's record with it.
+    if (!facts || this.shuttingDown) return "unreadable";
+    return await readRemoteTurnTranscripts({
+      destination, nodeBin: facts.nodeBin, transcriptPath, since,
+      answered: (read) => !answer.trim() || holdsTurnAnswer(read.main, from + read.clockOffsetMs, answer),
+    });
   }
 
   /** Build the env passed to the claude PTY: inherits process.env but strips

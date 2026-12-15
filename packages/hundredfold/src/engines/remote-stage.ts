@@ -145,6 +145,9 @@ export async function sshRun(destination: string, args: string[], opts: SshRunOp
       finish(null);
     }, opts.timeoutMs ?? CONTROL_TIMEOUT_MS);
     timer.unref?.();
+    // Decoded as a stream: a character split between two chunks would otherwise come out as two broken ones.
+    child.stdout.setEncoding("utf-8");
+    child.stderr.setEncoding("utf-8");
     child.stdout.on("data", (d) => { stdout += String(d); });
     child.stderr.on("data", (d) => { stderr += String(d); });
     child.on("error", (err) => {
@@ -853,7 +856,7 @@ function serializePerHost<T>(destination: string, work: () => Promise<T>): Promi
  *  hook-relay.mjs: `assets/` sits at a different depth relative to this module
  *  depending on whether it is running from `dist/` or a worktree, and guessing
  *  one depth is how the relay went missing before. */
-function assetPath(name: string): string {
+export function assetPath(name: string): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.join(here, "..", "..", "..", "assets", name),
