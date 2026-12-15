@@ -1,0 +1,80 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getWorkItem } from "../../work-items/store.js";
+import type { Deferred } from "../actions.js";
+import type { calendarView } from "../range.js";
+import { privateBoardsCarried } from "./detect.js";
+import type { Visibility } from "./readable.js";
+
+/**
+ * Private boards on what the calendar answers (FR-073, call C23). A calendar holds every Todo of its owner and the
+ * placer sees them all; only the reply is narrowed. For a reader who is not on a Todo's board its blocks read as busy
+ * time, and everything else about it is left out. Who may read what is `Visibility`'s answer, here as everywhere.
+ */
+
+/** Whether the Todo is on a private board, whoever is asking. */
+export const isPrivateTodo = (db: DatabaseType, visibility: Visibility, todoId: string): boolean =>
+  visibility.active && privateBoardsCarried(db, { todos: [todoId] }).length > 0;
+
+type CalendarView = ReturnType<typeof calendarView>;
+
+function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number]) {
+  const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
+  if (visibility.canReadTodo(block.todoId)) return marked;
+  const { todoId: _todoId, title: _title, ...busy } = marked;
+  // The reason can name the deadline, so it goes with the rest.
+  return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
+}
+
+/** A block of `todoId` that overlaps the named one: a conflict pair carries only its first block. */
+const OVERLAPPING_SQL = `
+  SELECT mine.id FROM calendar_work_blocks other JOIN calendar_work_blocks mine
+    ON mine.owner = other.owner AND mine.todo_id = ? AND mine."start" < other."end" AND mine."end" > other."start"
+   WHERE other.id = ? ORDER BY mine."start" LIMIT 1`;
+
+type AtRiskRow = CalendarView["atRisk"][number];
+
+const busyConflict = (todoId: string, title: string | null, blockId: string | null) =>
+  ({ kind: "conflict" as const, todoId, title, blockId, with: { kind: "busy" as const } });
+
+/**
+ * A conflict between two Todos, as this reader may have it. The placer names an overlapping pair once, under the block
+ * that starts first, so it is turned round for a reader who may see only the other side.
+ */
+function pairRow(db: DatabaseType, visibility: Visibility, item: Extract<AtRiskRow, { kind: "conflict" }>) {
+  const first = visibility.canReadTodo(item.todoId);
+  const second = visibility.canReadTodo(item.with.id);
+  if (first === second) return first ? item : undefined;
+  if (first) return busyConflict(item.todoId, item.title, item.blockId);
+  const blockId = db.prepare(OVERLAPPING_SQL).pluck().get(item.with.id, item.blockId) as string | undefined;
+  return busyConflict(item.with.id, getWorkItem(item.with.id)?.title ?? null, blockId ?? null);
+}
+
+function atRiskRow(db: DatabaseType, visibility: Visibility, item: AtRiskRow) {
+  if (item.kind === "conflict" && item.with.kind === "todo") return pairRow(db, visibility, item);
+  return visibility.canReadTodo(item.todoId) ? item : undefined;
+}
+
+/** Items about a hidden Todo go. Several hidden blocks over one of the reader's read as one stretch of busy time. */
+function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarView["atRisk"]) {
+  const rows = items.flatMap((item) => atRiskRow(db, visibility, item) ?? []);
+  return [...new Map(rows.map((row) => [JSON.stringify(row), row])).values()];
+}
+
+export function calendarReply(db: DatabaseType, visibility: Visibility, view: CalendarView) {
+  if (!visibility.active) return view;
+  const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
+  return {
+    ...view,
+    blocks: view.blocks.map((block) => blockReply(db, visibility, block)),
+    deadlines: view.deadlines.filter(readable),
+    unscheduled: view.unscheduled.filter(readable),
+    atRisk: atRiskReply(db, visibility, view.atRisk),
+    changedSinceSeen: view.changedSinceSeen.filter(readable),
+  };
+}
+
+/** What lightening a day answers: the moves of the Todos the reader may see. */
+export function deferReply(visibility: Visibility, done: Deferred): Deferred {
+  const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
+  return { ...done, moved: done.moved.filter(readable), added: done.added.filter(readable) };
+}

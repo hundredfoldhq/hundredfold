@@ -6,7 +6,7 @@
 
 import { overlaps, type Span } from "./intervals.js"
 import type { PlacerBusyBlock, PlacerRepeat, Weekday } from "./types.js"
-import { addDays, dayNumber, toMin, weekdayOf, Zone } from "./zone.js"
+import { addDays, dayNumber, toMin, weekdayOf, Zone } from "../time.js"
 
 export interface BusyOccurrence extends Span {
   block: PlacerBusyBlock

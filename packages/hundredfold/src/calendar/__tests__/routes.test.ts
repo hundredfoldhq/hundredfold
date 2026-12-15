@@ -241,9 +241,36 @@ describe("/api/work-items/:id/schedule", () => {
     expect((await patchSchedule(id, { estimateKind: "confirmed" }, agent)).body.estimateKind).toBe("confirmed");
     expect((await patchSchedule(id, { estimateMin: 45 }, agent)).body.estimateKind).toBe("confirmed");
     expect((await patchSchedule(id, { estimateMin: 50 }, agent)).body.estimateKind).toBe("suggested");
-    expect((await patchSchedule(id, { estimateMin: 30, estimateKind: "default", autoSchedule: true })).body.estimateKind).toBe("default");
+    expect((await patchSchedule(id, { estimateMin: 30, estimateKind: "default" })).body.estimateKind).toBe("default");
     const cleared = await patchSchedule(id, { estimateMin: null });
     expect([cleared.body.estimateMin, cleared.body.estimateKind, cleared.body.remainingMin]).toEqual([null, null, null]);
+  });
+
+  const estimateOf = ({ body }: { body: any }) => [body.estimateMin, body.estimateKind];
+
+  it("gives an auto-scheduled Todo with no estimate the default, in the same write", async () => {
+    const { id, version } = await create({ title: "add to calendar" });
+    const added = await patchSchedule(id, { autoSchedule: true });
+    expect([...estimateOf(added), added.body.remainingMin, added.body.version]).toEqual([30, "default", 30, version + 1]);
+    expect(store.listWorkItemEvents(id).at(-1)!.detail?.updatedFields).toEqual(expect.arrayContaining(["autoSchedule", "estimateMin", "estimateKind"]));
+    const manual = await create({ title: "by hand" });
+    expect(estimateOf(await patchSchedule(manual.id, { progressMin: 5 }))).toEqual([null, null]);
+  });
+
+  it("keeps the estimate the caller sets over the default", async () => {
+    const together = await create({ title: "sized as added" });
+    expect(estimateOf(await patchSchedule(together.id, { autoSchedule: true, estimateMin: 90 }))).toEqual([90, "confirmed"]);
+    const later = await create({ title: "sized later" });
+    await patchSchedule(later.id, { autoSchedule: true });
+    expect(estimateOf(await patchSchedule(later.id, { estimateMin: 45 }, await toolCaller()))).toEqual([45, "suggested"]);
+  });
+
+  it("falls back to the default when an auto-scheduled Todo's estimate is cleared", async () => {
+    const { id } = await create({ title: "cleared" });
+    await patchSchedule(id, { autoSchedule: true, estimateMin: 90 });
+    expect(estimateOf(await patchSchedule(id, { estimateMin: null }))).toEqual([30, "default"]);
+    expect((await patchSchedule(id, { estimateMin: null, estimateKind: "confirmed" })).status).toBe(400);
+    expect(estimateOf(await patchSchedule(id, { estimateMin: null, autoSchedule: false }))).toEqual([null, null]);
   });
 
   it("clears the duration with the fixed time", async () => {
@@ -372,11 +399,17 @@ describe("GET /api/calendar", () => {
     await patchSchedule(manual.id, { estimateMin: 30 });
     const fixed = await create({ title: "fixed" });
     await patchSchedule(fixed.id, { autoSchedule: true, fixedStart: "2026-07-01T09:00Z", fixedDurationMin: 30 });
+    // With the calendar off for its owner nothing is placed, so each still has no block.
+    await call("PATCH", "/api/calendar/settings", { enabled: false });
     const listed = (await read("2026-03-02", "2026-03-08")).unscheduled;
     const ids = listed.map((row: any) => row.todoId);
     expect(ids).toEqual(expect.arrayContaining([waiting.id, unsized.id]));
     for (const absent of [done, manual, fixed]) expect(ids).not.toContain(absent.id);
     expect(listed.find((row: any) => row.todoId === waiting.id)).toMatchObject({ remainingMin: 45, estimateKind: "confirmed", reason: null });
+    // Turned on, the placer gives each a block and it leaves the list.
+    await call("PATCH", "/api/calendar/settings", { enabled: true });
+    const placed = (await read("2026-03-02", "2026-03-08")).unscheduled.map((row: any) => row.todoId);
+    for (const id of [waiting.id, unsized.id]) expect(placed).not.toContain(id);
   });
 });
 

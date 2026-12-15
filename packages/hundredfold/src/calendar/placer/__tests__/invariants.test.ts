@@ -7,7 +7,7 @@ import { covers, overlaps, type Span } from "../intervals.js"
 import { makeJob, type Job } from "../order.js"
 import { place } from "../place.js"
 import type { PlaceMode, PlacerBlock, PlacerSnapshot, PlacerTodo } from "../types.js"
-import { toInstant, toMin } from "../zone.js"
+import { toInstant, toMin } from "../../time.js"
 import { applied, busy, meeting, snapshot, todo } from "./fixtures.js"
 
 function seeded(seed: number) {

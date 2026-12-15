@@ -7,10 +7,9 @@
 import { merge, subtract, without, type Span } from "./intervals.js"
 import { expandBusy } from "./repeat.js"
 import type { BufferOverride, PlacerSchedule, PlacerSnapshot } from "./types.js"
-import { addDays, clockMin, toMin, weekdayOf, Zone } from "./zone.js"
+import { addDays, clockMin, GRID_MIN, toMin, weekdayOf, Zone } from "../time.js"
 
-/** Placement moves in whole steps of this (FR-029). */
-export const GRID_MIN = 5
+export { GRID_MIN }
 
 export const ceilGrid = (min: number) => Math.ceil(min / GRID_MIN) * GRID_MIN
 export const floorGrid = (min: number) => Math.floor(min / GRID_MIN) * GRID_MIN

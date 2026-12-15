@@ -27,9 +27,21 @@ describe("daylight saving", () => {
     expect((autumn.end - autumn.start) / HOUR).toBe(25);
   });
 
-  it("reads a time the spring change skips as after the gap, and a repeated one as its first instant", () => {
-    expect(iso(zonedInstant("2026-03-29", "01:30", "Europe/London"))).toBe("2026-03-29T01:30:00.000Z");
+  it("reads a time the spring change skips as the next valid one, and a repeated one as its first instant", () => {
+    expect(iso(zonedInstant("2026-03-29", "01:30", "Europe/London"))).toBe("2026-03-29T01:00:00.000Z");
+    expect(iso(zonedInstant("2026-03-29", "01:30:45.500", "Europe/London"))).toBe("2026-03-29T01:00:00.000Z");
     expect(iso(zonedInstant("2026-10-25", "01:30", "Europe/London"))).toBe("2026-10-25T00:30:00.000Z");
+  });
+
+  it("never names an earlier instant for a later wall time, so a range inside the gap is empty", () => {
+    const at = (time: string) => zonedInstant("2026-03-29", time, "Europe/London");
+    const times = ["00:30", "01:00", "01:30", "02:00", "02:30"].map(at);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(at("02:00") - at("01:30")).toBe(0);
+  });
+
+  it("keeps the seconds of a time that exists", () => {
+    expect(iso(zonedInstant("2026-03-05", "09:00:30.250", "Europe/London"))).toBe("2026-03-05T09:00:30.250Z");
   });
 
   it("holds either side of the change", () => {

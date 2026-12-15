@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { expandBusy, place } from "../place.js"
 import type { PlacerBusyBlock } from "../types.js"
-import { formatDuration, toInstant, toMin, Zone } from "../zone.js"
+import { formatDuration, toInstant, toMin, Zone } from "../../time.js"
 import { ANY, at, block, busy, hard, meeting, run, schedule, snapshot, timesOf, todo } from "./fixtures.js"
 
 const hours = (minutes: number) => todo("a", { estimateMin: minutes })

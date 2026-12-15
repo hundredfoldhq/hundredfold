@@ -1,0 +1,179 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { json } from "../gateway/route-helpers.js";
+import { initDb } from "../shared/db.js";
+import { isTodoId } from "../work-items/id.js";
+import { getWorkItem, type WorkItem } from "../work-items/store.js";
+import type { CalendarCaller } from "./caller.js";
+import { commitChangeSet } from "./changes.js";
+import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
+import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
+import { isPrivateTodo } from "./privacy/calendar-replies.js";
+import { addProgress } from "./progress.js";
+import {
+  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+} from "./request.js";
+import { ownerTimeZone } from "./store.js";
+import { isOnGrid, MINUTE_MS } from "./time.js";
+import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
+
+/** Work blocks a person places, moves, marks done and deletes, and marking "what moved" as seen. */
+
+const MAX_BLOCK_MIN = 24 * 60;
+
+const minutesBetween = (start: string, end: string): number => (Date.parse(end) - Date.parse(start)) / MINUTE_MS;
+
+interface Write {
+  r: CalendarRequest;
+  db: DatabaseType;
+  caller: CalendarCaller;
+  body: Body;
+}
+
+async function writeOf(r: CalendarRequest, optional = false): Promise<Write | undefined> {
+  const caller = r.deps.caller();
+  if (!caller) return undefined;
+  const body = await (optional ? readOptionalBody : readCalendarBody)(r.req, r.res);
+  return body && { r, db: initDb(), caller, body };
+}
+
+function blockView({ db, r }: Write, block: WorkBlock) {
+  const { id, todoId, start, end, source, pinned, doneMin, reason } = block;
+  const state = db.prepare("SELECT state FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(todoId) as string | undefined;
+  const title = getWorkItem(todoId)?.title ?? null;
+  return { id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null, private: isPrivateTodo(db, r.deps.visibility(), todoId), reason };
+}
+
+/** A block's times, checked: on the 5-minute grid, in order and no longer than a day. */
+function checkSpan(start: string, end: string): void {
+  if (!isOnGrid(Date.parse(start)) || !isOnGrid(Date.parse(end))) throw invalid("start and end must be on 5-minute steps");
+  const length = minutesBetween(start, end);
+  if (length <= 0) throw invalid("end must be after start");
+  if (length > MAX_BLOCK_MIN) throw invalid("a work block may last at most a day");
+}
+
+function readAt(write: Write, value: unknown, field: string, owner: string): string {
+  const zone = ownerTimeZone(write.db, write.caller.kind === "person" ? write.caller.slot : owner, write.r.deps.getConfig());
+  return new Date(readTime(value, field, zone)).toISOString();
+}
+
+/** The open Todo a new block is for, which must be on this calendar. */
+function todoForBlock({ db, r, body }: Write, owner: string): WorkItem {
+  const id = readText(body.todoId, "todoId", 64);
+  const item = isTodoId(id) ? getWorkItem(id) : undefined;
+  // A Todo the caller may not read is answered as one that does not exist (FR-073).
+  if (!item || !r.deps.visibility().canReadTodo(item.id)) throw missing("Todo");
+  if (scheduleOwnerOf(readScheduleFields(db, item.id), item) !== owner) {
+    throw new CalendarError(400, "calendar_todo_elsewhere", "That Todo is on another calendar");
+  }
+  if (item.status === "done" || item.status === "cancelled") {
+    throw new CalendarError(409, "calendar_todo_closed", "That Todo is closed");
+  }
+  return item;
+}
+
+/** A person-placed block is pinned: nothing but its person moves it. */
+async function createBlock(r: CalendarRequest): Promise<void> {
+  const write = await writeOf(r);
+  const owner = write && ownerFor(r, write.caller, write.body.owner);
+  if (!write || !owner) return;
+  onlyFields(write.body, ["owner", "todoId", "start", "end", "reason"]);
+  const item = todoForBlock(write, owner);
+  if (r.deps.refuseDetached(item.id)) return;
+  const start = readAt(write, write.body.start, "start", owner);
+  const end = readAt(write, write.body.end, "end", owner);
+  checkSpan(start, end);
+  const author = authorOf(write.caller, owner, readReason(write.body.reason));
+  const block = commitChangeSet(write.db, owner, author, (set) => insertBlock(write.db, set,
+    { todoId: item.id, start, end, source: "person", pinned: true, doneMin: 0, runId: null, reason: "Placed by hand" }));
+  json(r.res, { block: blockView(write, block), version: block.version }, 201);
+}
+
+/** The stored block a route names, if this caller may use its calendar and was not detached from its Todo. */
+function namedBlock(write: Write): WorkBlock | undefined {
+  const block = readBlock(write.db, write.r.params.id!);
+  if (!block || !write.r.deps.visibility().canReadTodo(block.todoId)) throw missing("work block");
+  if (!ownerFor(write.r, write.caller, block.owner)) return undefined;
+  return write.r.deps.refuseDetached(block.todoId) ? undefined : block;
+}
+
+/** A fixed block is its Todo's fixed time: placed by repair, so only the Todo's own field moves it. */
+function refuseFixed(block: WorkBlock): void {
+  if (block.source === "fixed") {
+    throw new CalendarError(409, "calendar_fixed_block", "That block is the Todo's fixed time: change fixedStart on the Todo");
+  }
+}
+
+/** Where the body puts the block: a start alone keeps the length, an end alone resizes. */
+function newSpan(write: Write, block: WorkBlock): { start: string; end: string; moved: boolean } {
+  const { body } = write;
+  if (body.start === undefined && body.end === undefined) return { start: block.start, end: block.end, moved: false };
+  const start = body.start === undefined ? block.start : readAt(write, body.start, "start", block.owner);
+  const length = minutesBetween(block.start, block.end) * MINUTE_MS;
+  const end = body.end === undefined ? new Date(Date.parse(start) + length).toISOString() : readAt(write, body.end, "end", block.owner);
+  checkSpan(start, end);
+  return { start, end, moved: true };
+}
+
+function patchedBlock(write: Write, block: WorkBlock): WorkBlock {
+  onlyFields(write.body, ["start", "end", "pinned", "doneMin", "reason"]);
+  const { pinned, doneMin } = write.body;
+  if (pinned !== undefined && typeof pinned !== "boolean") throw invalid("pinned must be a boolean");
+  const { start, end, moved } = newSpan(write, block);
+  if (moved || pinned === false) refuseFixed(block);
+  const length = minutesBetween(start, end);
+  const done = doneMin === undefined ? block.doneMin : readInteger(doneMin, "doneMin", 0, length);
+  if (done > length) throw invalid("the block would be shorter than what is marked done on it");
+  // Moving a block pins it, unless the same request says otherwise.
+  return { ...block, start, end, doneMin: done, pinned: pinned ?? (moved || block.pinned), reason: moved ? "Moved by hand" : block.reason };
+}
+
+async function patchBlock(r: CalendarRequest): Promise<void> {
+  const write = await writeOf(r);
+  const block = write && namedBlock(write);
+  if (!write || !block) return;
+  const next = patchedBlock(write, block);
+  const author = authorOf(write.caller, block.owner, readReason(write.body.reason));
+  const delta = next.doneMin - block.doneMin;
+  const stored = commitChangeSet(write.db, block.owner, author, (set) => {
+    const row = updateBlock(write.db, set, block, next);
+    addProgress(write.db, set, block.todoId, delta, write.caller.actor);
+    return row;
+  });
+  const item = delta === 0 ? undefined : getWorkItem(block.todoId);
+  if (item) r.deps.announce(item);
+  json(r.res, { block: blockView(write, stored), version: stored.version });
+}
+
+async function removeBlock(r: CalendarRequest): Promise<void> {
+  const write = await writeOf(r, true);
+  const block = write && namedBlock(write);
+  if (!write || !block) return;
+  refuseFixed(block);
+  const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
+  commitChangeSet(write.db, block.owner, authorOf(write.caller, block.owner, reason), (set) => deleteBlock(write.db, set, block));
+  json(r.res, { deleted: true, version: block.version + 1 });
+}
+
+/** The owner has looked at what moved (FR-034). Only a person can say so: a session reading it has not shown them. */
+async function markSeen(r: CalendarRequest): Promise<void> {
+  const write = await writeOf(r, true);
+  if (!write) return;
+  if (write.caller.kind !== "person") {
+    throw new CalendarError(403, "calendar_owner_forbidden", "Only the calendar's owner marks its changes as seen");
+  }
+  const owner = ownerFor(r, write.caller, write.body.owner);
+  if (!owner) return;
+  const seenAt = new Date().toISOString();
+  write.db.prepare(
+    `INSERT INTO calendar_owners (owner, enabled, changes_seen_at, created_at, updated_at) VALUES (?, 0, ?, ?, ?)
+     ON CONFLICT(owner) DO UPDATE SET changes_seen_at = excluded.changes_seen_at`,
+  ).run(owner, seenAt, seenAt, seenAt);
+  json(r.res, { owner, seenAt });
+}
+
+export const BLOCK_ROUTES: readonly CalendarRoute[] = [
+  { method: "POST", pattern: "/api/calendar/blocks", run: createBlock },
+  { method: "PATCH", pattern: "/api/calendar/blocks/:id", run: patchBlock },
+  { method: "DELETE", pattern: "/api/calendar/blocks/:id", run: removeBlock },
+  { method: "POST", pattern: "/api/calendar/changes/seen", run: markSeen },
+];

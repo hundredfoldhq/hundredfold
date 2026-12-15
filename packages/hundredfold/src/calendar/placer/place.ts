@@ -9,7 +9,7 @@ import type { Job } from "./order.js"
 import { runPass, type Pass, type PlanBlock } from "./pass.js"
 import { atRiskList, dayLoads, deadlineStatuses, hardAtRisk, unplacedWork } from "./risk.js"
 import type { Instant, PlaceMode, PlacerAdd, PlacerBlock, PlacerMove, PlacerRemove, PlacerResult, PlacerSnapshot } from "./types.js"
-import { toInstant, toMin } from "./zone.js"
+import { toInstant, toMin } from "../time.js"
 
 export { expandBusy } from "./repeat.js"
 export type * from "./types.js"

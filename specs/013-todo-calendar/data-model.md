@@ -86,7 +86,7 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 |---|---|---|
 | owner, date | text | PK |
 | kind | text | `start_later` \| `stop_early` \| `block` \| `off` |
-| ranges | json | the day's effective hours after the override |
+| ranges | json | a mask: the parts of the day that stay open, in every schedule; it never adds hours. `start_later` at 11:00 is `[["11:00","24:00"]]`, `stop_early` at 15:00 is `[["00:00","15:00"]]`, `off` is `[]` |
 | reason, created_by, created_at | text | |
 
 ### `calendar_busy_blocks`
@@ -127,6 +127,7 @@ conflict is reported); a fixed-time Todo has exactly one `fixed` block.
 | owner | text | |
 | state | text | `on_track` \| `at_risk` \| `will_miss` \| `missed` |
 | shortfall_min | int | for `will_miss`: minutes not placed before the deadline |
+| why | text null | the placer's line on the free time before the deadline against the work left (FR-033), so the Todo can show it without placing again |
 | since | text | |
 | told_state, told_at | text null | the last state the owner was told about (FR-033: once per change) |
 

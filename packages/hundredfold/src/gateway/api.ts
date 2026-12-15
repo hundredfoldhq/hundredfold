@@ -397,6 +397,7 @@ import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readerFor, Visibility } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
+import { CalendarRepair } from "../calendar/repair-service.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
@@ -445,6 +446,8 @@ export interface ApiContext {
   gatewayBootId?: string;
   getConfig: () => HundredfoldConfig;
   emit: GatewayEmit;
+  /** Keeps each calendar placed; made at boot, or by the first calendar request. */
+  calendarRepair?: CalendarRepair;
   /** Google Calendar connections; made on first use, so one holds every connection being made. */
   googleAuth?: GoogleAuth;
   /** Whether voice mode was set up at boot (the voice runtime exists); absent where voice is not wired. */
@@ -644,6 +647,8 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     },
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
+    repair: () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() })),
+    visibility: () => requestVisibility(req, context),
     google: () => (context.googleAuth ??= new GoogleAuth({
       db: initDb, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, config: () => context.getConfig(),
     })),
@@ -1494,7 +1499,8 @@ export async function handleApiRequest(
     if (pathname.startsWith("/api/terminals") && await handleTerminalApi(req, res, { method, pathname, url }, terminalApiOptions(req, context))) return;
 
     // The calendar's routes, all behind `calendar.enabled` (calendar/routes.ts).
-    if ((pathname.startsWith("/api/calendar") || matchRoute("/api/work-items/:id/schedule", pathname))
+    if ((pathname.startsWith("/api/calendar") || matchRoute("/api/work-items/:id/schedule", pathname)
+      || matchRoute("/api/work-items/:id/deadline-fixes", pathname))
       && await handleCalendarApi(req, res, { method, pathname, url }, calendarDeps(req, res, context))) return;
 
     if (method === "GET" && pathname === "/api/features") {

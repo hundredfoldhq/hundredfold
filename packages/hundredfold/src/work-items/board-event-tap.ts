@@ -14,16 +14,25 @@ import type { WorkItemEvent } from './store.js';
 export type BoardEventListener = (event: WorkItemEvent) => void;
 
 let listener: BoardEventListener | null = null;
+/** Others that follow the same trail (the calendar's repair), each on the same terms as the hooks' listener. */
+const followers = new Set<BoardEventListener>();
 
 export function setBoardEventListener(next: BoardEventListener | null): void {
   listener = next;
 }
 
+/** Follow every audit event alongside the hooks' listener. Returns the way to stop. */
+export function addWorkItemEventFollower(follower: BoardEventListener): () => void {
+  followers.add(follower);
+  return () => void followers.delete(follower);
+}
+
 export function tapBoardEvent(event: WorkItemEvent): void {
-  if (!listener) return;
-  try {
-    listener(event);
-  } catch (error) {
-    logger.warn(`board event listener failed on ${event.id}: ${error instanceof Error ? error.message : String(error)}`);
+  for (const tap of listener ? [listener, ...followers] : followers) {
+    try {
+      tap(event);
+    } catch (error) {
+      logger.warn(`board event listener failed on ${event.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }

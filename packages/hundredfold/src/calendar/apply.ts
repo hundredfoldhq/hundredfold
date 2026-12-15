@@ -1,0 +1,69 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { commitChangeSet, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { deleteBlock, insertBlock, readBlock, updateBlock } from "./placement-store.js";
+import { place } from "./placer/place.js";
+import type { DeadlineStatus, PlaceMode, PlacerResult } from "./placer/types.js";
+import { buildSnapshot } from "./snapshot.js";
+import { readCalendarOwner, type CalendarConfigSource } from "./store.js";
+
+/** Run the placer over one calendar and write what it says as one change set (plan §2). */
+
+export const PLACER: ChangeAuthor = { actor: "placer", source: "placer" };
+
+export interface BlockMoves { added: number; moved: number; removed: number }
+
+export interface Applied extends BlockMoves {
+  result: PlacerResult;
+}
+
+function applyBlocks(db: DatabaseType, set: ChangeSet, result: PlacerResult, moved: ReadonlySet<string>): void {
+  for (const remove of result.removes) {
+    const block = readBlock(db, remove.blockId);
+    if (block) deleteBlock(db, set, block, moved.has(remove.todoId) ? "Moved to another calendar" : remove.reason);
+  }
+  for (const move of result.moves) {
+    const block = readBlock(db, move.blockId);
+    if (block) updateBlock(db, set, block, { ...block, start: move.start, end: move.end, reason: move.reason }, move.reason);
+  }
+  for (const add of result.adds) {
+    insertBlock(db, set, { ...add, pinned: add.source === "fixed", doneMin: 0, runId: null });
+  }
+}
+
+/** The states as the placer now has them. What the owner was told is forgotten once a Todo is back on track. */
+function saveDeadlineStates(db: DatabaseType, owner: string, states: readonly DeadlineStatus[], at: string): void {
+  const save = db.prepare(
+    `INSERT INTO calendar_deadline_states (todo_id, owner, state, shortfall_min, why, since) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(todo_id) DO UPDATE SET owner = excluded.owner, state = excluded.state,
+       shortfall_min = excluded.shortfall_min, why = excluded.why,
+       since = CASE WHEN state = excluded.state THEN since ELSE excluded.since END,
+       told_state = CASE WHEN excluded.state = 'on_track' OR owner <> excluded.owner THEN NULL ELSE told_state END`,
+  );
+  for (const state of states) save.run(state.todoId, owner, state.state, state.shortfallMin, state.why?.text ?? null, at);
+  const kept = JSON.stringify(states.map((state) => state.todoId));
+  db.prepare("DELETE FROM calendar_deadline_states WHERE owner = ? AND todo_id NOT IN (SELECT value FROM json_each(?))").run(owner, kept);
+}
+
+export interface RepairOptions {
+  config: CalendarConfigSource;
+  now: number;
+  /** `replan` reshuffles the movable blocks: only for a change a person asked the placer to plan again. */
+  mode?: PlaceMode;
+}
+
+/** Whether this calendar is one the placer keeps: the instance's switch and the owner's are both on. */
+export function isPlaced(db: DatabaseType, owner: string, config: CalendarConfigSource): boolean {
+  return config.calendar?.enabled === true && readCalendarOwner(db, owner)?.enabled === true;
+}
+
+/** Undefined for a calendar that is not turned on: nothing places it. */
+export function repairCalendar(db: DatabaseType, owner: string, options: RepairOptions): Applied | undefined {
+  if (!isPlaced(db, owner, options.config)) return undefined;
+  return commitChangeSet(db, owner, PLACER, (set) => {
+    const { snapshot, moved } = buildSnapshot(db, owner, options.config);
+    const result = place(snapshot, new Date(options.now).toISOString(), options.mode ?? "repair");
+    applyBlocks(db, set, result, moved);
+    saveDeadlineStates(db, owner, result.deadlines, new Date(options.now).toISOString());
+    return { result, added: result.adds.length, moved: result.moves.length, removed: result.removes.length };
+  });
+}
