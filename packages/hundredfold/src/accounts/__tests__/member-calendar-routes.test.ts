@@ -121,5 +121,12 @@ describe("a member's calendar", () => {
       expect((await h.as(mia, "GET", url)).status, url).toBe(403);
     }
     expect((await h.as(mia, "POST", "/api/features")).status).toBe(403);
+    // Connecting Google and acting on its events are not a member's yet.
+    for (const [method, url] of [
+      ["POST", "/api/calendar/google/start"], ["POST", "/api/calendar/google/finish"], ["PATCH", "/api/calendar/google"],
+      ["POST", "/api/calendar/google/sync"], ["POST", "/api/calendar/google/disconnect"],
+      ["POST", "/api/calendar/events/primary/evt/todo"], ["DELETE", "/api/calendar/events/primary/evt/todo"],
+      ["PATCH", "/api/calendar/events/primary/evt"],
+    ] as const) expect((await h.as(mia, method, url, {})).status, `${method} ${url}`).toBe(403);
   });
 });

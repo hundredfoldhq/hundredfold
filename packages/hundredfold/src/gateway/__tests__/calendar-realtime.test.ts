@@ -93,6 +93,21 @@ describe("the calendar's company:changed", () => {
     h.rt.memberSockets.remove(other);
   });
 
+  it("sends a sync's external frame to the calendar's owner and no other socket", () => {
+    const [own, other] = [new FakeSocket(), new FakeSocket()];
+    h.rt.memberSockets.add(own, mia.sessionId);
+    h.rt.memberSockets.add(other, sam.sessionId);
+    syncBrought(`user:${mia.userId}`);
+    syncBrought("@operator");
+    expect(own.frames).toEqual([{ event: "company:changed", payload: { entity: "calendar", owner: `user:${mia.userId}`, kind: "external" }, ts: expect.any(Number) }]);
+    expect(other.frames).toEqual([]);
+    h.rt.memberSockets.remove(own);
+    h.rt.memberSockets.remove(other);
+    const operatorHears = (owner: string) => feed.operatorMessages(() => h.db, "company:changed", { entity: "calendar", owner, kind: "external" })(
+      () => ({ kind: "person", slots: ["@operator"] })) !== null;
+    expect([operatorHears("@operator"), operatorHears(`user:${mia.userId}`)]).toEqual([true, false]);
+  });
+
   it("reaches an operator socket only for a calendar its person may read", () => {
     const person = (...slots: string[]) => () => ({ kind: "person" as const, slots });
     const sentTo = (owner: string) => {

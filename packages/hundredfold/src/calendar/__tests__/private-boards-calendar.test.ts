@@ -176,6 +176,54 @@ describe("GET /api/calendar, one viewer kind at a time (T039a)", () => {
   });
 });
 
+describe("external events, one viewer kind at a time (T039a)", () => {
+  const [start, end] = [at("2027-01-05", "09:00"), at("2027-01-05", "10:00")];
+  /** The contract's times-only row: an opaque id, when it is, and nothing of what it is. */
+  const TIMES = { id: expect.stringMatching(/^gev_/), start, end, allDay: false, busy: true, ignored: false, editable: true };
+  const TITLED = { ...TIMES, calendarId: "primary", eventId: "evt", title: "zebrafish dentist" };
+
+  async function actingFor(person: string, scopeBoard: string | null = null) {
+    const headers = toolCaller("route-worker");
+    const { recordRequester } = await import("../privacy/requesters.js");
+    recordRequester(db, headers[identity.CALLER_SESSION_HEADER], { person, source: "started", scopeBoard });
+    return headers;
+  }
+
+  const eventOn = (owner: string) => db.prepare(`INSERT OR REPLACE INTO calendar_external_events
+    (owner, calendar_id, event_id, title, "start", "end", all_day, busy, organizer_self, attendee_count, editable, etag, updated)
+    VALUES (?, 'primary', 'evt', 'zebrafish dentist', ?, ?, 0, 1, 1, 0, 1, 'etag', ?)`).run(owner, start, end, start);
+  const calendarOf = (owner: string, who: Record<string, string>) =>
+    call("GET", `/api/calendar?owner=${owner}&from=${MONDAY}&to=2027-01-17`, undefined, who);
+
+  beforeEach(() => {
+    db.prepare("DELETE FROM calendar_external_events").run();
+    makePrivate(db, "mine", { personalOwner: "@operator" });
+    grantEmployee(db, "mine", "clerk");
+  });
+
+  const viewers: Array<[string, () => Record<string, string> | Promise<Record<string, string>>, typeof TIMES]> = [
+    ["the owner", () => ({}), TITLED],
+    ["a session acting for the owner", () => actingFor("@operator"), TITLED],
+    ["a session of an employee granted on the owner's personal board", () => toolCaller("clerk"), TITLED],
+    ["a session acting for the owner on one board only", () => actingFor("@operator", "home"), TIMES],
+    ["a session of an employee granted on another private board", () => insider, TIMES],
+    ["a session of any other employee", () => outsider, TIMES],
+    ["a session acting for someone else", () => actingFor("user:nobody"), TIMES],
+  ];
+
+  it.each(viewers)("%s", async (_who, headers, reads) => {
+    eventOn("@operator");
+    expect((await expectStatus(calendarOf("@operator", await headers()), 200)).external).toStrictEqual([reads]);
+  });
+
+  it("gives the operator nothing of a member's calendar", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const member = createUser(db, { email: "events@example.test", displayName: "events", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    eventOn(`user:${member.id}`);
+    expect((await calendarOf(`user:${member.id}`, {})).status).toBe(403);
+  });
+});
+
 describe("a Todo's schedule and deadline fixes", () => {
   it("answer a non-member as for a Todo that does not exist", async () => {
     const id = await hidden("late", { estimateMin: 1000 }, { dueAt: at(MONDAY, "17:00") });
