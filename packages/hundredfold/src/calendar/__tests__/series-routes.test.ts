@@ -504,13 +504,17 @@ describe("an agent session and live work (call C39)", () => {
 describe("recent changes (FR-072)", () => {
   const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
   const changes = async (headers?: Record<string, string>) =>
-    (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, headers), 200)).changes as Array<{ after: { skipped?: string } | null }>;
+    (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, headers), 200)).changes as Array<{ todoId?: string; title?: string; undoable: boolean; after: { skipped?: string } | null }>;
   const skips = (list: Awaited<ReturnType<typeof changes>>) => list.filter((change) => change.after?.skipped !== undefined);
 
   it("tells the owner of an employee's skip, and nobody who is off the private board it was on", async () => {
     const made = (await expectStatus(call("POST", "/api/calendar/series", secret(daily)), 201)).series;
     await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
-    expect(skips(await changes())).toHaveLength(1);
+    // Named as the Todo it skipped, and by who did it in the change's actor alone, which is what a member's reply rewords.
+    expect(skips(await changes())).toEqual([expect.objectContaining({
+      todoId: made.occurrences[0].todoId, title: made.template.title, undoable: false,
+      after: { board: made.board, skipped: made.occurrences[0].todoId, outcome: expect.stringMatching(/^skipped/) },
+    })]);
     expect(skips(await changes(callerOf("insider").headers))).toHaveLength(1);
     expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
   });

@@ -20,7 +20,7 @@ QA diffs each route below, live, for status and response keys (department rule).
 | `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, nextRunAt` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
 | `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, warnings, settings, caps` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35) |
-| `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo): what anyone but the owner changed, newest first (FR-072) |
+| `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo, a skip of a repeating one included): what anyone but the owner changed, newest first (FR-072) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run, with the `title` of each Todo in `changes[]`, `rejected[]` and `atRisk[]` |
 | `GET /api/calendar/runs/:id/undo` | | `{restored[], notRestored[], hidden?}`: what undoing it would do now, with nothing written; refused as the `POST` is |

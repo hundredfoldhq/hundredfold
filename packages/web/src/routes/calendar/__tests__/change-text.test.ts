@@ -26,6 +26,8 @@ describe("a change in words", () => {
     ["an estimate's mark alone", { entity: "todo_schedule", before: { estimateKind: "suggested" }, after: { estimateKind: "confirmed" } }, { title: "Write the plan", to: "Estimate confirmed" }],
     ["the config file", { entity: "config", before: { version: "a" }, after: { version: "b" } }, { title: "The scheduler's config file", to: "Edited" }],
     ["a repeating Todo", { entity: "series", before: null, after: { template: { title: "Water the plants" } } }, { title: "Water the plants", to: "Added" }],
+    ["a skipped Todo of one", { entity: "series", before: null, after: { board: "home", skipped: "TSK-1", outcome: "skipped" } }, { title: "Write the plan", to: "Skipped" }],
+    ["a skipped Todo since deleted", { entity: "series", title: null, before: null, after: { board: "home", skipped: "TSK-1", outcome: "skipped" } }, { title: "A repeating Todo", to: "Skipped" }],
   ])("says %s", (_name, patch, said) => expect(words(patch)).toEqual(said))
 })
 

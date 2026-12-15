@@ -29,10 +29,11 @@ interface Undo {
   actor: string;
 }
 
-/** The Todo a change is about; undefined for one about the calendar itself. */
+/** The Todo a change is about, a skip's being the one skipped; undefined for one about the calendar itself. */
 export function todoOfChange(change: CalendarChange): string | undefined {
   if (change.entity === "todo_schedule") return change.entityId;
   const image = change.after ?? change.before;
+  if (change.entity === "series") return typeof image?.skipped === "string" ? image.skipped : undefined;
   return change.entity === "block" ? String(image?.todoId) : undefined;
 }
 

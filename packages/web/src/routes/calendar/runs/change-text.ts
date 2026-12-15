@@ -125,7 +125,8 @@ function fieldsText(images: Images, zone: string): string {
 
 /* ── A row ──────────────────────────────────────────────────────────────────── */
 
-function seriesWords({ before, after }: Images): ChangeWords {
+function seriesWords({ before, after, title }: RecentChangeWire): ChangeWords {
+  if (typeof after?.skipped === "string") return { title: title ?? "A repeating Todo", to: "Skipped" }
   const template = (after ?? before)?.template as { title?: string } | undefined
   return { title: template?.title ?? "A repeating Todo", to: !before ? "Added" : after ? "Changed" : "Removed" }
 }

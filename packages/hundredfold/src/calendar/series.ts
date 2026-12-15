@@ -351,7 +351,7 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
   // With the board the Todo is on, which says who may be told of the skip.
   const item = getWorkItem(occurrence.todoId);
   const board = (item && boardOfTodo(item)) ?? readSeries(db, occurrence.seriesId)?.board;
-  set.record("series", occurrence.seriesId, null, { board, skipped: occurrence.todoId, outcome, by: actor }, reason ?? `Skipped ${occurrence.periodStart}`);
+  set.record("series", occurrence.seriesId, null, { board, skipped: occurrence.todoId, outcome }, reason ?? `Skipped ${occurrence.periodStart}`);
   return true;
 }
 
