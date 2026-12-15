@@ -76,6 +76,7 @@ describe("a member's calendar settings", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Connect Google" }))
     expect((await screen.findByRole("link", { name: "Open Google" })).getAttribute("href")).toBe("https://accounts.example/consent")
+    expect(screen.getByText(/app is unverified/).textContent).toMatch(/it is this instance's app, set up by its owner\.$/)
     fireEvent.change(screen.getByRole("textbox", { name: "Address from the browser bar" }), { target: { value: "http://127.0.0.1/cb?code=c&state=s-1" } })
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
 

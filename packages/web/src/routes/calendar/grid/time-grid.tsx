@@ -1,5 +1,5 @@
 import { Fragment } from "react"
-import { splitByWindow, type CalendarItem, type DayModel, type GridWindow } from "../model"
+import { hasAllDay, splitByWindow, type CalendarItem, type DayModel, type GridWindow } from "../model"
 import { clock } from "../time"
 import { DayColumn, type ColumnProps } from "./day-column"
 import { DayHeader } from "./day-header"
@@ -65,7 +65,7 @@ export function TimeGrid(props: TimeGridProps) {
         <>
           <div />
           {days.map((day) => <DayHeader key={day.day} day={day} owner={owner} sheet={sheet} />)}
-          {days.some((day) => day.deadlines.length > 0 || day.timeOff.length > 0) && (
+          {days.some((day) => day.deadlines.length > 0 || hasAllDay(day)) && (
             <Row label="Due" days={days} cell={(day) => <Strip day={day} calendarZone={data.timeZone} owner={owner} sheet={sheet} />} />
           )}
         </>

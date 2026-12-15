@@ -3,6 +3,9 @@ import { inspect } from "node:util";
 import { call, config, context, home, startRouteHarness, stopRouteHarness } from "../../../gateway/__tests__/todo-route-harness.js";
 import { ACCOUNT, FakeGoogle, SECRETS, isTokenCall } from "./fake-google.js";
 
+// Loaded as the file is imported, not in a hook with a time limit: compiling it is nearly all the setup takes.
+await import("../../../gateway/api.js");
+
 let registry: Awaited<ReturnType<typeof startRouteHarness>>["registry"];
 let db: import("better-sqlite3").Database;
 let google: FakeGoogle;

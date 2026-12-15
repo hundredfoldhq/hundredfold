@@ -18,8 +18,8 @@ QA diffs each route below, live, for status and response keys (department rule).
 | Method and path | Query / body | 200 response keys |
 |---|---|---|
 | `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, nextRunAt` |
-| `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` |
-| `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, warnings, settings, caps` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35) |
+| `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` (the file's problems), `runsHeld` (as below) |
+| `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, warnings, settings, caps, runsHeld` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35). `runsHeld` is why runs are held although the file has no problem (call C37), or null |
 | `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo): what anyone but the owner changed, newest first (FR-072) |
 | `GET /api/calendar/runs` | `owner?`, `limit?` | `runs[]` (the `calendar_runs` columns, camelCase) |
 | `GET /api/calendar/runs/:id` | | one run, with the `title` of each Todo in `changes[]`, `rejected[]` and `atRisk[]` |
@@ -50,8 +50,9 @@ bufferAfterMin, seriesStart, seriesEnd`. `overrides[]`: `date, kind, ranges, rea
 kind's own fields (`state, shortfallMin, dueAt, reason`; `min, why`; `blockId, with`).
 `changedSinceSeen[]`: `kind` (`added`, `moved`, `removed`), `blockId, todoId, title, start, end,
 from, reason, actor, at`; it reaches back at most 14 days.
-`external[]`: `id, calendarId, eventId, title, start, end, allDay, busy, ignored, editable`, and
-`todoId` only when the event was turned into a Todo. `id` is opaque.
+`external[]`: `id, calendarId, eventId, title, start, end, allDay, busy, ignored, calendarIgnored, editable`, and
+`todoId` only when the event was turned into a Todo. `id` is opaque. `ignored` is true for an event
+ignored by itself or with its calendar; `calendarIgnored` says it is the calendar.
 `sync`: `connected, lastSyncAt, status, lastError` (FR-009). `changedSinceSeen`: the moved,
 added and removed blocks since `changes_seen_at` (FR-034); `POST /api/calendar/changes/seen`
 advances it.
@@ -63,7 +64,7 @@ first, as `with: {kind: "busy"}` with no `id`. `private` is true on every block 
 private-board Todo, whoever reads it. The same viewer gets `404 calendar_not_found` from the block
 routes for that Todo or its blocks, no quick fix that names its blocks, and none of its moves in a
 day-defer reply; deadline warnings to the operator name only what the operator may read. `external[]` carries
-`title`, `calendarId`, `eventId` and `todoId` only for the owner and granted employees (a calendar id can be an
+`title`, `calendarId`, `eventId`, `calendarIgnored` and `todoId` only for the owner and granted employees (a calendar id can be an
 email address); for a linked Todo the viewer cannot read, `title` and `todoId` are absent.
 `deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `unscheduled[]`: auto-scheduled
 Todos with remaining work and no block, with `reason`.

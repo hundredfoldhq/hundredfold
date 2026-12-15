@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, config, context, startRouteHarness, stopRouteHarness } from "../../gateway/__tests__/todo-route-harness.js";
 
+// Loaded as the file is imported, not in a hook with a time limit: compiling it is nearly all the setup takes.
+await import("../../gateway/api.js");
+
 let registry: Awaited<ReturnType<typeof startRouteHarness>>["registry"];
 let store: Awaited<ReturnType<typeof startRouteHarness>>["workItems"];
 let db: import("better-sqlite3").Database;

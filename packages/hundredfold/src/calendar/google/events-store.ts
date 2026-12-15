@@ -72,7 +72,7 @@ export function setIgnored(db: DatabaseType, owner: string, calendarId: string, 
 }
 
 /** The calendars the owner ignores for scheduling (FR-069). */
-function ignoredCalendars(db: DatabaseType, owner: string): Set<string> {
+export function ignoredCalendars(db: DatabaseType, owner: string): Set<string> {
   const text = db.prepare("SELECT read_calendars FROM calendar_connections WHERE owner = ?").pluck().get(owner) as string | undefined;
   const calendars = text ? (JSON.parse(text) as Array<{ id: string; ignore?: boolean }>) : [];
   return new Set(calendars.filter((calendar) => calendar.ignore).map((calendar) => calendar.id));

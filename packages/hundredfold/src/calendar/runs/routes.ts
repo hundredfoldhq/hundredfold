@@ -51,6 +51,8 @@ function readConfig(r: CalendarRequest): void {
     owner, text, version: configVersion(text), problems, issues: locateIssues(text, issues), warnings,
     // What the calendar works with now: with problems in the file, the last good values.
     settings: ownerSettings(owner), caps: capsOf(config, owner),
+    // Why runs are held though the file is not at fault (call C37); null, and never left out, when they are not.
+    runsHeld: r.deps.runs().heldProblem(owner),
     // What users may run on is the operator's to see, never a member's or a session's.
     ...(caller.kind === "person" && caller.operator ? { allowed: allowList(config) } : {}),
   });

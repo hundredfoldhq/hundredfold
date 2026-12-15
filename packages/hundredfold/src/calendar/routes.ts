@@ -93,8 +93,9 @@ function readCalendar(r: CalendarRequest): void {
   json(r.res, { ...reply, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 
-function settingsBody(owner: string, config: HundredfoldConfig) {
+function settingsBody(owner: string, deps: CalendarApiDeps) {
   const db = initDb();
+  const config = deps.getConfig();
   const row = readCalendarOwner(db, owner);
   return {
     owner,
@@ -103,6 +104,8 @@ function settingsBody(owner: string, config: HundredfoldConfig) {
     defaultScheduleId: row?.defaultScheduleId ?? null,
     configPath: configPathOf(owner),
     configProblems: checkConfig(config, owner).problems,
+    // Why runs are held though the file is not at fault (call C37).
+    runsHeld: deps.runs().heldProblem(owner),
   };
 }
 
@@ -110,7 +113,7 @@ function readSettings(r: CalendarRequest): void {
   const caller = r.deps.caller();
   if (!caller) return;
   const owner = ownerFor(r, caller, r.route.url.searchParams.get("owner") ?? undefined);
-  if (owner) json(r.res, settingsBody(owner, r.deps.getConfig()));
+  if (owner) json(r.res, settingsBody(owner, r.deps));
 }
 
 /** Each setting a body may carry: its stored value, or undefined when what was sent is not one. */
@@ -163,7 +166,7 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
   if (patch.enabled === true) turnOn(r, owner);
   // Turned on, or moved to another zone: what is placed depends on both.
   r.deps.repair().request(owner);
-  json(r.res, settingsBody(owner, config));
+  json(r.res, settingsBody(owner, r.deps));
 }
 
 /** The Todo a schedule route names, else undefined once the 404 is written. */

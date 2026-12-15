@@ -176,7 +176,7 @@ starts, an open predecessor is closed `cancelled` with outcome `skipped` (resear
 | owner | text | |
 | trigger | text | `hourly` \| `time_off` \| `busy` \| `override` \| `sync` \| `edit` \| `manual` \| `hook` |
 | status | text | `skipped` \| `refused` \| `running` \| `applied` \| `failed` \| `interrupted` \| `undone` |
-| skip_reason | text null | `unchanged` \| `daily_cap` \| `monthly_cost_cap` \| `concurrency` \| `engine_unavailable` \| `disabled` \| `config_problem` |
+| skip_reason | text null | `unchanged` \| `daily_cap` \| `monthly_cost_cap` \| `concurrency` \| `engine_unavailable` \| `disabled` \| `config_problem` \| `unpriced_model` |
 | fail_reason | text null | `deadline` \| `no_submit` \| `session_error` |
 | deadline_at | text null | set when `running`; past it the run fails and its session is stopped |
 | fingerprint | text | of the inputs FR-053 lists |
@@ -190,8 +190,9 @@ starts, an open predecessor is closed `cancelled` with outcome `skipped` (resear
 
 Single flight: a partial unique index on `(owner) WHERE status = 'running'`. A submit is
 accepted only from the row's session while the row is `running`. At boot, `running` rows
-become `interrupted`. The monthly cost cap sums `cost_usd` for the owner's runs this
-calendar month.
+become `interrupted`. The monthly cost cap sums what the owner's runs this calendar month
+cost: `cost_usd`, or what the turn ledger (`engine_spend`) has for the run's session when
+that is more, because a stopped turn is counted after its run has closed.
 
 ### `calendar_changes` (FR-072)
 | column | type | notes |
@@ -313,6 +314,7 @@ owner, payload_digest, action, status, started_at, ended_at, error`.
 Instance (`config.yaml`): `calendar.enabled` (default false), `calendar.timeZone`,
 `calendar.google.clientId`, `calendar.google.clientSecret` (sensitive),
 `calendar.maxRunsPerUserPerDay` (default 30), `calendar.runs.monthlyUsdPerUser` (default 10),
+`calendar.runs.allowUnpricedModels` (default false, call C37),
 `calendar.runs.concurrency` (default 2), `calendar.runs.deadlineMin` (default 15),
 `calendar.runs.allowed` (`{engines, models, employees}`; default: only the instance defaults).
 

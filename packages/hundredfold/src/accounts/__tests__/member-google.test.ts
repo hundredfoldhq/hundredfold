@@ -704,4 +704,39 @@ describe("a member's account being deleted", () => {
     expect(fs.existsSync(tokenFilePath(h.home, ownerOf(vic)))).toBe(true);
     expect(h.db.prepare("SELECT count(*) FROM calendar_external_events WHERE owner = ?").pluck().get(ownerOf(vic))).toBeGreaterThan(0);
   });
+
+  it("deletes their scheduler settings from disk and no one else's, and is no error for someone who has none", async () => {
+    const { configFile, ownerSettings, writeConfigText } = await import("../../calendar/runs/config.js");
+    const gone = await h.join("file-gone@example.test", "collaborator", "ops", "File Gone");
+    const none = await h.join("file-none@example.test", "collaborator", "ops", "File None");
+    const folders = [path.dirname(configFile("@operator")), path.join(h.home, "state", "calendar")];
+    const files = () => folders.flatMap((folder) => fs.readdirSync(folder)).sort();
+    for (const owner of [ownerOf(gone), ownerOf(vic), "@operator"]) {
+      writeConfigText(owner, "---\nstackLimit: 9\n---\nMornings are for writing.\n");
+      // Reading them keeps the last good values, in the second folder.
+      expect(ownerSettings(owner).stackLimit).toBe(9);
+    }
+    const [hers, longer] = [`user-${gone.userId}`, `user-${gone.userId}0`];
+    // What a write cut short leaves, hers and that of someone whose id only begins like hers.
+    for (const who of [hers, longer]) {
+      fs.writeFileSync(path.join(folders[0]!, `${who}.md.tmp-1`), "");
+      fs.writeFileSync(path.join(folders[1]!, `settings-${who}.json.tmp-1`), "");
+    }
+    const before = files();
+    const ofHers = [`${hers}.md`, `${hers}.md.tmp-1`, `settings-${hers}.json`, `settings-${hers}.json.tmp-1`];
+    expect(before).toEqual([
+      ...ofHers, `${longer}.md.tmp-1`, `settings-${longer}.json.tmp-1`,
+      "operator.md", "settings-operator.json", `user-${vic.userId}.md`, `settings-user-${vic.userId}.json`,
+    ].sort());
+    const { logger } = await import("../../shared/logger.js");
+    const warned = vi.spyOn(logger, "warn");
+
+    for (const member of [none, gone]) expect((await h.operator("DELETE", `/api/people/${member.userId}`)).status).toBe(200);
+    expect(files()).toEqual(before.filter((name) => !ofHers.includes(name)));
+    // Nor are they remembered: a file that cannot be used has only the defaults to fall back on.
+    writeConfigText(ownerOf(gone), "---\nstackLimit: none\n---\n");
+    expect(ownerSettings(ownerOf(gone)).stackLimit).toBe(5);
+    expect(warned.mock.calls.flat().filter((line) => String(line).includes("[calendar]"))).toEqual([]);
+    warned.mockRestore();
+  });
 });
