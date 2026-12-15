@@ -137,13 +137,13 @@ describe("why a Todo is at risk (FR-033)", () => {
       neededMin: 480,
       freeMin: 190,
       taken: { offMin: 0, busyMin: 120, bufferMin: 20, pinnedMin: 60, todos: [{ todoId: "first", min: 120 }] },
-      text: "needs 8h before Mon 4 Jan 17:30, 3h 10m free",
+      text: "Needs 8h before Mon 4 Jan 17:30, 3h 10m free",
     })
   })
 
   it("names a whole-day deadline as the end of its day", () => {
     const input = snapshot({ todos: [todo("a", { estimateMin: 900, deadline: { due: { date: "2027-01-04" }, kind: "soft" } })] })
-    expect(run(input).result.deadlines[0].why?.text).toBe("needs 15h before the end of Mon 4 Jan, 8h 30m free")
+    expect(run(input).result.deadlines[0].why?.text).toBe("Needs 15h before the end of Mon 4 Jan, 8h 30m free")
   })
 })
 

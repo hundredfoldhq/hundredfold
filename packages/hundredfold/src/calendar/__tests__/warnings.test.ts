@@ -42,7 +42,7 @@ describe("deadline states", () => {
     expect(view.deadlines).toEqual([expect.objectContaining({ todoId: id, state: "will_miss" })]);
     expect(view.blocks.every((block: { deadlineState: string }) => block.deadlineState === "will_miss")).toBe(true);
     expect(view.atRisk).toContainEqual(expect.objectContaining({
-      kind: "deadline", todoId: id, title: "too much", state: "will_miss", shortfallMin: 90, reason: expect.stringContaining("needs 10h"),
+      kind: "deadline", todoId: id, title: "too much", state: "will_miss", shortfallMin: 90, reason: expect.stringContaining("Needs 10h"),
     }));
     expect(await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).toMatchObject({
       deadlineState: "will_miss", riskReason: expect.stringContaining("8h 30m free"),

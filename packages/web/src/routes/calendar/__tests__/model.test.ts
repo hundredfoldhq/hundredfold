@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { BlockWire, DeadlineWire, ExternalWire } from "@/lib/calendar-api"
 import { chunkOf, closedBy, dayModel, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns } from "../model"
+import { firstOffer } from "../lists/unscheduled-list"
 import { agenda, freeStretches } from "../phone/agenda"
 import { clock, daysBetween, instantAt, spanLabel, zoned } from "../time"
 import { calendarFixture } from "./fixtures"
@@ -15,6 +16,12 @@ const block = (patch: Partial<BlockWire>): BlockWire => ({
 
 const deadline = (patch: Partial<DeadlineWire>): DeadlineWire =>
   ({ todoId: "TSK-2", title: "Send the quote", dueAt: "2026-03-06T00:00:00.000Z", dateOnly: true, kind: "soft", state: null, ...patch })
+
+describe("the time first offered when placing a Todo", () => {
+  it.each([[0, 540], [540, 540], [541, 555], [704, 705], [1439, 1425]])("is nine, or the next quarter once that has gone (%i)", (now, offered) => {
+    expect(firstOffer(now)).toBe(offered)
+  })
+})
 
 describe("zone arithmetic", () => {
   it("reads an instant as the zone's own day and minute, and back", () => {

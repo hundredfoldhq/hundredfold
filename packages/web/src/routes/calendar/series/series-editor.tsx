@@ -56,14 +56,14 @@ function Kind({ form, change }: { form: SeriesForm; change: Change }) {
 function Days({ form, change }: { form: SeriesForm; change: Change }) {
   const toggle = (day: Weekday) => change({ days: form.days.includes(day) ? form.days.filter((one) => one !== day) : [...form.days, day] })
   return (
-    <fieldset className="flex flex-wrap gap-1.5">
+    <fieldset className="flex flex-wrap gap-1.5 max-[700px]:grid max-[700px]:grid-cols-7 max-[700px]:gap-1">
       <legend className="mb-1 text-[12px] font-semibold text-[var(--text-secondary)]">On</legend>
       {WEEKDAYS.map((day) => (
-        <Button key={day} type="button" size="sm" variant={form.days.includes(day) ? "default" : "secondary"} aria-pressed={form.days.includes(day)} onClick={() => toggle(day)}>
+        <Button key={day} type="button" size="sm" variant={form.days.includes(day) ? "default" : "secondary"} aria-pressed={form.days.includes(day)} onClick={() => toggle(day)} className="max-[700px]:!px-0">
           {DAY_LABEL[day]}
         </Button>
       ))}
-      <p className="basis-full text-[11.5px] text-[var(--text-secondary)]">None chosen means the weekday of the first day.</p>
+      <p className="col-span-full basis-full text-[11.5px] text-[var(--text-secondary)]">None chosen means the weekday of the first day.</p>
     </fieldset>
   )
 }

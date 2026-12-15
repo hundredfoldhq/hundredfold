@@ -18,12 +18,12 @@ export interface CardText {
   guess?: boolean
 }
 
-/** Opaque, each mixed over the page's own ground: hour lines and closed hours pass behind a card, not through its words. */
+/** Opaque, as the mock-ups draw them: hour lines and closed hours pass behind a card, not through its words. */
 export const TONE_CLASS: Record<Tone, string> = {
   work: "bg-[color-mix(in_oklab,var(--accent)_15%,var(--bg))] border-[color-mix(in_oklab,var(--accent)_32%,transparent)]",
   pinned: "bg-[color-mix(in_oklab,var(--system-purple)_13%,var(--bg))] border-[color-mix(in_oklab,var(--system-purple)_36%,transparent)]",
   done: "bg-[var(--bg)] border-[var(--separator)]",
-  busy: "bg-[color-mix(in_oklab,var(--foreground)_5%,var(--bg))] border-[var(--separator)]",
+  busy: "bg-[var(--default)] border-[var(--separator)]",
   warning: "bg-[color-mix(in_oklab,var(--accent)_15%,var(--bg))] border-[var(--warning)]",
   danger: "bg-[color-mix(in_oklab,var(--danger)_15%,var(--bg))] border-[var(--danger)]",
   // A skipped occurrence stays on its day, faded and dashed, and says so in words.
