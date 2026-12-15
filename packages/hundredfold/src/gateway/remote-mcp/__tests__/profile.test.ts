@@ -169,7 +169,7 @@ describe("remote MCP tool profile", () => {
       { op: "busy", args: { id: "b", remove: true } }, { op: "time_off" }, { op: "override", args: { day: "2027-01-05", kind: "off" } },
       { op: "override", args: { day: "2027-01-05", kind: "reset" } }, { op: "work_block" }, { op: "work_block", args: { id: "w" } },
       { op: "work_block", args: { id: "w", remove: true } }, { op: "link_event", args: event }, { op: "link_event", args: { ...event, unlink: true } },
-      { op: "link_event", args: { ...event, ignore: true } }, { op: "run" }, { op: "replan_from_now" },
+      { op: "link_event", args: { ...event, ignore: true } }, { op: "skip", todoId: "TST-2" }, { op: "run" }, { op: "replan_from_now" },
     ];
     expect(new Set(ops.map(({ op }) => op))).toEqual(new Set((calendar.inputSchema.properties.op as { enum: string[] }).enum));
     const called = new Set<string>();
@@ -180,10 +180,11 @@ describe("remote MCP tool profile", () => {
     const ctx: HundredfoldMcpContext = { gatewayUrl: "http://127.0.0.1:1", token: "t", callerSessionId: "s-1", sessionCapability: "cap", fetchFn };
     // What an op makes of an empty answer is not the point here: only where it asked.
     for (const args of ops) await calendar.handler(args, ctx).catch(() => {});
-    expect(called.size).toBe(17);
+    expect(called.size).toBe(18);
     for (const route of called) expect([route, remoteMcpRouteAllowed(...route.split(" ") as [string, string])]).toEqual([route, true]);
     for (const [method, path] of [["PATCH", "/api/calendar/settings"], ["PUT", "/api/calendar/config"], ["POST", "/api/calendar/google/sync"],
-      ["PUT", "/api/calendar/schedules/x"], ["POST", "/api/calendar/run-turn/submit"], ["GET", "/api/calendar/runs"]] as const) {
+      ["PUT", "/api/calendar/schedules/x"], ["POST", "/api/calendar/run-turn/submit"], ["GET", "/api/calendar/runs"],
+      ["GET", "/api/calendar/series"], ["POST", "/api/calendar/series"], ["DELETE", "/api/calendar/series/x"]] as const) {
       expect(remoteMcpRouteAllowed(method, path), `${method} ${path}`).toBe(false);
     }
   });

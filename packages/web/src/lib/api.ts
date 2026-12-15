@@ -516,6 +516,8 @@ export interface WorkItemFullWire {
   movedToAnotherBoard?: boolean
   /** With `movedToAnotherBoard`: whether their role on the board they filed it on lets them comment. */
   memberCanComment?: boolean
+  /** A board member's read of one Todo only: it is cancelled because it was skipped on their own calendar, and they may open it again. */
+  memberCanReopen?: boolean
   createdAt: string
   updatedAt: string
   closedAt: string | null

@@ -51,7 +51,7 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["POST", "/api/calendar/blocks"], ["PATCH", "/api/calendar/blocks/:id"], ["DELETE", "/api/calendar/blocks/:id"],
   ["POST", "/api/calendar/events/:calendarId/:eventId/todo"], ["DELETE", "/api/calendar/events/:calendarId/:eventId/todo"],
   ["PATCH", "/api/calendar/events/:calendarId/:eventId"],
-  ["POST", "/api/calendar/runs"], ["POST", "/api/calendar/replan-from-now"],
+  ["POST", "/api/calendar/occurrences/:todoId/skip"], ["POST", "/api/calendar/runs"], ["POST", "/api/calendar/replan-from-now"],
 ];
 
 export function remoteMcpRouteAllowed(method: string, pathname: string): boolean {

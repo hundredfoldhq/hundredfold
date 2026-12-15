@@ -107,6 +107,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const ancestors = useMemo(() => (id ? ancestorsOf(rootNode, id) : []), [rootNode, id])
   const member = useMember()
   const moved = item?.movedToAnotherBoard === true
+  const canReopen = item?.status === "cancelled" && item.memberCanReopen === true
   const caps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null)
   const memberGrants = useMemberGrants()
   const visibleToMembers = useVisibleToMembers(rootNode ? rootNode.department : item?.department, moved)
@@ -411,8 +412,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   rowFor={rowFor}
                 />
               )}
-              {detail && caps.memberMode && caps.close && (
-                <MemberCloseControl status={detail.workItem.status} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
+              {detail && caps.memberMode && (caps.close || canReopen) && (
+                <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
               )}
 
               {narrow && rail && <FoldedProperties open={properties.open} onToggle={properties.toggle} mobile={mobile}>{rail}</FoldedProperties>}
