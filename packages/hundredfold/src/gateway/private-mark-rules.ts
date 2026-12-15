@@ -1,7 +1,9 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
+import { writesReopenAt } from "../calendar/privacy/marks.js";
 import { getSession } from "../sessions/registry.js";
+import { getScheduledMessage } from "../sessions/scheduled-messages.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
@@ -110,12 +112,32 @@ const spawn: WriteRule = async (write) => {
 };
 
 /** Itself, a reply (to its parent, or to whoever sent what it is answering), or a session of a member. */
-const message: WriteRule = ({ marked, id }) => {
+function messageTo(marked: MarkedSession, id: string | undefined): string | undefined {
   const target = id ? getSession(id) : undefined;
   if (!target || target.id === marked.sessionId) return undefined;
   const self = getSession(marked.sessionId);
   if (self && (target.id === self.parentSessionId || target.id === noticeTargetSessionId(self))) return undefined;
   return marked.isMember({ kind: "session", sessionId: target.id, employee: target.employee ?? null }) ? undefined : NON_MEMBER;
+}
+
+/**
+ * The same for words that wait to be sent. A connector anchor's marks lapse (C34), so its words could go out after they
+ * had, with nothing left to mark who receives them: while they hold, it schedules nothing.
+ */
+const messageLater = ({ db, marked }: MarkedWrite, id: string | undefined): string | undefined =>
+  messageTo(marked, id) ?? (writesReopenAt(db, marked.sessionId) ? "schedule a message" : undefined);
+
+const LATER_PATH = /^\/api\/sessions\/[^/]+\/scheduled-messages$/;
+
+const message: WriteRule = (write) => (LATER_PATH.test(write.pathname) ? messageLater(write, write.id) : messageTo(write.marked, write.id));
+
+const SCHEDULED_PATH = /^\/api\/scheduled-messages\/([^/]+)/;
+
+/** A message already scheduled: to change or send it is to write to the session it is for. Cancelling it says nothing. */
+const scheduledMessage: WriteRule = (write) => {
+  if (write.method === "DELETE") return undefined;
+  const target = getScheduledMessage(write.pathname.match(SCHEDULED_PATH)?.[1] ?? "")?.targetSessionId;
+  return write.method === "PATCH" ? messageLater(write, target) : messageTo(write.marked, target);
 };
 
 const EVENT_TODO = /^\/api\/calendar\/events\/[^/]+\/[^/]+\/todo$/;
@@ -205,6 +227,7 @@ export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {
   "spawn": spawn,
   "session-message": message,
   "own-session": message,
+  "own-scheduled-message": scheduledMessage,
   // Stop, compact, detach and reattach carry no content.
   "session": pass,
   "knowledge": refuse("write to shared notes"),

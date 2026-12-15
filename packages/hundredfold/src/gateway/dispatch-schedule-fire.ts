@@ -1,4 +1,10 @@
+import { MarkedSession } from "../calendar/privacy/mark-readers.js";
+import { boardsOfSession } from "../calendar/privacy/marks.js";
+import { getUserById } from "../accounts/users.js";
+import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
+import type { Session } from "../shared/types.js";
+import { boardOfTodo } from "../work-items/board-of.js";
 import { logger } from "../shared/logger.js";
 import { getSession } from "../sessions/registry.js";
 import {
@@ -7,6 +13,7 @@ import {
   listDueDispatchSchedules,
   type DueDispatchSchedule,
 } from "../work-items/dispatch-schedule.js";
+import { orgRegistry } from "./org-registry.js";
 import { openTodoDetachmentByAncestor } from "../work-items/todo-detachments.js";
 import type { WorkItemEventKind } from "../work-items/event-log.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
@@ -51,9 +58,32 @@ function record(item: WorkItem, kind: WorkItemEventKind, row: DueDispatchSchedul
   });
 }
 
-/** The caller a session-armed dispatch stands for now, or why it stands for nobody. */
-function armingCaller(row: DueDispatchSchedule, item: WorkItem): { ok: true; caller: WorkItemCaller } | { ok: false; reason: string } {
-  if (row.armedBy === "operator") return { ok: true, caller: { kind: "operator" } };
+type ArmingCaller = { ok: true; caller: WorkItemCaller } | { ok: false; reason: string };
+
+/** The operator, while they may still read the Todo: it may have moved to a private board they are not on (FR-073). */
+function armingOperator(row: DueDispatchSchedule, item: WorkItem): ArmingCaller {
+  const db = initDb();
+  // An identity with no account here is the operator's own, as it is when they press Dispatch.
+  const account = row.userId && getUserById(db, row.userId) ? row.userId : undefined;
+  const seen = new Visibility(db, { kind: "person", slots: personSlots(db, account) });
+  return seen.canReadTodo(item.id) ? { ok: true, caller: { kind: "operator" } } : { ok: false, reason: OFF_BOARD };
+}
+
+const OFF_BOARD = "whoever armed it is not on the private board the Todo is now on";
+
+/** Why private boards would refuse this session's press now, or undefined. It is recorded on a Todo others may read, so it names no board. */
+function privacyRefusal(session: Session, item: WorkItem, employees: () => Iterable<string>): string | undefined {
+  const db = initDb();
+  const reader = { kind: "session" as const, sessionId: session.id, employee: session.employee ?? null };
+  if (!new Visibility(db, reader).canReadTodo(item.id)) return OFF_BOARD;
+  const marks = boardsOfSession(db, session.id);
+  if (marks.length === 0 || new MarkedSession(db, session.id, marks, employees).mayWrite(boardOfTodo(item))) return undefined;
+  return `the session that armed it (${session.id}) may no longer write to this Todo's board`;
+}
+
+/** The caller a dispatch stands for now, or why it stands for nobody. */
+function armingCaller(row: DueDispatchSchedule, item: WorkItem, employees: () => Iterable<string>): ArmingCaller {
+  if (row.armedBy === "operator") return armingOperator(row, item);
   const sessionId = /^session:(.+)$/.exec(row.armedBy)?.[1];
   if (!sessionId) return { ok: false, reason: `the dispatch was armed by "${row.armedBy}", which is not an identity that can start a Todo` };
   const session = getSession(sessionId);
@@ -62,7 +92,8 @@ function armingCaller(row: DueDispatchSchedule, item: WorkItem): { ok: true; cal
   const caller: WorkItemCaller = { kind: "session", session, callerId: sessionId };
   const standing = authorizeDispatch(caller, item);
   if (!standing.ok) return { ok: false, reason: `the session that armed it (${sessionId}) no longer has standing to dispatch it: ${standing.error}` };
-  return { ok: true, caller };
+  const barred = privacyRefusal(session, item, employees);
+  return barred ? { ok: false, reason: barred } : { ok: true, caller };
 }
 
 /** How the Dispatcher is started for a claimed dispatch: as the arming caller's start, carrying the account behind it. */
@@ -87,7 +118,7 @@ function fireClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Requir
     record(item, "dispatch_schedule_skipped", row, { status: item.status, reason: `the Todo is ${item.status}, not backlog, so nothing was started` }, now);
     return "skipped";
   }
-  const arming = armingCaller(row, item);
+  const arming = armingCaller(row, item, () => orgRegistry(context.getConfig()).keys());
   if (!arming.ok) {
     record(item, "dispatch_schedule_skipped", row, { reason: arming.reason }, now);
     return "skipped";

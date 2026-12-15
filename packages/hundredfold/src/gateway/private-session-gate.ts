@@ -21,6 +21,9 @@ import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 /** The writes whose answer is the session itself, its messages or a copy of them. */
 const ECHOING_WRITES = ["/api/sessions/:id/duplicate", "/api/sessions/:id/archive", "/api/sessions/:id/unarchive"];
 
+/** Sending a session something, now or later. */
+const MESSAGE_WRITES = ["/api/sessions/:id/message", "/api/sessions/:id/scheduled-messages"];
+
 function answersWithContent({ method, pathname }: ParsedRoute): boolean {
   if (method === "GET" || method === "PUT" || method === "PATCH") return true;
   return method === "POST" && ECHOING_WRITES.some((route) => matchRoute(route, pathname) !== null);
@@ -49,7 +52,7 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session): boolean
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOperator(seen);
   // A copy would be no run's session, and so open to everyone.
   if (isPost(route, "/api/sessions/:id/duplicate") && isMemberRun(initDb(), session.id)) return false;
-  if (isPost(route, "/api/sessions/:id/message")) return mayMessageSession(seen, session);
+  if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
   return !answersWithContent(route) || canReadSession(seen, session);
 }
 
