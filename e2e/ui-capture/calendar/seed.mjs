@@ -95,6 +95,8 @@ async function operatorTodos(call) {
   await make('clash', 'Call the supplier', { schedule: { fixedStart: `${workday(1)}T11:00`, fixedDurationMin: 30 } })
   await make('tidy', 'Tidy the shared drive', { priority: 3, schedule: planned(60) })
   await make('book', 'Book the venue', { priority: 2, schedule: planned(45) })
+  // With the two above, more deadlines on one day than its strip shows.
+  for (const title of ['Reply to the venue', 'Order the name badges', 'Send the agenda round', 'Confirm the catering']) await todo(call, title, { dueAt: workday(2) })
   ids.child = await todo(call, 'Collect the changelog entries', { parentId: ids.release, schedule: planned(60) })
   return ids
 }

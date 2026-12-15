@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { BlockWire, DeadlineWire, ExternalWire } from "@/lib/calendar-api"
-import { chunkOf, closedBy, dayModel, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns } from "../model"
+import { chunkOf, closedBy, dayModel, foldDeadlines, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns } from "../model"
 import { firstOffer } from "../lists/unscheduled-list"
 import { agenda, freeStretches } from "../phone/agenda"
 import { clock, daysBetween, instantAt, spanLabel, zoned } from "../time"
@@ -16,6 +16,27 @@ const block = (patch: Partial<BlockWire>): BlockWire => ({
 
 const deadline = (patch: Partial<DeadlineWire>): DeadlineWire =>
   ({ todoId: "TSK-2", title: "Send the quote", dueAt: "2026-03-06T00:00:00.000Z", dateOnly: true, kind: "soft", state: null, ...patch })
+
+describe("folding a day's deadlines", () => {
+  const ids = (list: DeadlineWire[]) => list.map((one) => one.todoId)
+
+  it("always shows the ones in trouble, then two of the others, hard ones first", () => {
+    const { shown, folded } = foldDeadlines([
+      deadline({ todoId: "A", state: "on_track" }),
+      deadline({ todoId: "B", state: "at_risk" }),
+      deadline({ todoId: "C", state: null }),
+      deadline({ todoId: "D", state: "on_track", kind: "hard" }),
+      deadline({ todoId: "E", state: "will_miss" }),
+      deadline({ todoId: "F", state: "missed" }),
+    ])
+    expect(ids(shown)).toEqual(["B", "E", "F", "D", "A"])
+    expect(ids(folded)).toEqual(["C"])
+  })
+
+  it("folds nothing when there are two others or fewer", () => {
+    expect(foldDeadlines([deadline({ todoId: "A" }), deadline({ todoId: "B" })]).folded).toEqual([])
+  })
+})
 
 describe("the time first offered when placing a Todo", () => {
   it.each([[0, 540], [540, 540], [541, 555], [704, 705], [1439, 1425]])("is nine, or the next quarter once that has gone (%i)", (now, offered) => {

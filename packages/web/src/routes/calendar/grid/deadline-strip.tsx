@@ -1,14 +1,15 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import type { BusyWire, DeadlineWire, ExternalWire } from "@/lib/calendar-api"
-import { Flag, Globe, Moon } from "@/components/ui/icon"
+import { ChevronDown, Flag, Globe, Moon } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { cn } from "@/lib/utils"
 import { Anchored } from "../detail/anchored"
 import { EventDetail } from "../detail/event-detail"
 import { BusyEditor } from "../editors/busy-editor"
 import { DEADLINE_STATE, deadlineHeading } from "../labels"
-import type { DayModel } from "../model"
+import { foldDeadlines, type DayModel } from "../model"
+import { dayLong } from "../time"
 import { eventSub } from "./card-text"
 
 const LATE = new Set(["will_miss", "missed"])
@@ -83,13 +84,41 @@ function TimeOffChip({ busy, zone, owner, sheet }: { busy: BusyWire; zone: strin
   )
 }
 
+/** A day's deadlines, with the ones that can wait behind a count. Opening it goes on to the first of them. */
+function Deadlines({ day }: { day: DayModel }) {
+  const [open, setOpen] = useState(false)
+  const rest = useRef<HTMLDivElement>(null)
+  const { shown, folded } = foldDeadlines(day.deadlines)
+  useEffect(() => { if (open) rest.current?.querySelector("button")?.focus({ preventScroll: true }) }, [open])
+  return (
+    <>
+      {shown.map((deadline) => <DeadlineChip key={deadline.todoId} deadline={deadline} />)}
+      {folded.length > 0 && (
+        <>
+          {open && <div ref={rest} className="flex flex-col gap-1">{folded.map((deadline) => <DeadlineChip key={deadline.todoId} deadline={deadline} />)}</div>}
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? "Show fewer" : `${folded.length} more`} deadlines, ${dayLong(day.day)}`}
+            onClick={() => setOpen(!open)}
+            className="focus-outline flex w-full min-w-0 items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-left text-[12px] font-semibold text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-primary)] pointer-coarse:min-h-11 max-[700px]:min-h-11"
+          >
+            <ChevronDown size={12} aria-hidden className={cn("flex-none", open && "rotate-180")} />
+            <span className="truncate">{open ? "Show fewer" : `${folded.length} more`}</span>
+          </button>
+        </>
+      )}
+    </>
+  )
+}
+
 /** The top of a day: its deadlines, and what covers the whole of it. */
 export function Strip({ day, calendarZone, owner, sheet }: { day: DayModel; calendarZone: string; owner: string | undefined; sheet: boolean }) {
   return (
     <>
       {day.timeOff.map((busy) => <TimeOffChip key={busy.id} busy={busy} zone={calendarZone} owner={owner} sheet={sheet} />)}
       {day.allDay.map((event) => <AllDayEvent key={event.id} event={event} calendarZone={calendarZone} owner={owner} sheet={sheet} />)}
-      {day.deadlines.map((deadline) => <DeadlineChip key={deadline.todoId} deadline={deadline} />)}
+      <Deadlines key={day.day} day={day} />
     </>
   )
 }

@@ -54,6 +54,15 @@ const openCard = (name, day) => async (page, { phone }) => {
   await page.getByTestId('block-detail').or(page.getByTestId('event-detail')).or(page.getByRole('dialog')).first().waitFor()
 }
 
+/** A day's deadlines past the ones it shows, opened where they are. */
+const openDeadlines = async (page) => {
+  await page.getByRole('button', { name: /^\d+ more deadlines/ }).first().click()
+  await page.getByRole('button', { name: /^Show fewer deadlines/ }).first().waitFor()
+  await settle(page)
+}
+const phoneWeek = async (page) => { await calendar(page); await page.getByRole('button', { name: 'Week', exact: true }).click(); await page.getByRole('heading', { name: 'Week' }).waitFor(); await settle(page) }
+const deadlineDay = async (page) => { await calendar(page); await goToDay(page, workday(2)); await page.getByRole('button', { name: /^\d+ more deadlines/ }).waitFor(); await settle(page) }
+
 const calendarTab = { url: '/calendar' }
 const scene = (name, title, rest) => ({ name, title, root: PANE, ...calendarTab, open: calendar, ...rest })
 
@@ -70,7 +79,11 @@ const VIEWS = [
   scene('tab-day', 'Day', { at: ['desktop'], open: async (page) => { await calendar(page); await pickView(page, 'Day'); await settle(page) } }),
   scene('tab-next-week', 'The week after', { at: ['desktop'], open: async (page) => { await calendar(page); await step(page, 'Next week'); await page.waitForTimeout(800); await settle(page) } }),
   scene('tab-lists', 'The lists under the grid', { at: ['desktop'], open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),
-  scene('phone-week', 'Phone: the whole week', { at: ['phone'], open: async (page) => { await calendar(page); await page.getByRole('button', { name: 'Week', exact: true }).click(); await page.getByRole('heading', { name: 'Week' }).waitFor(); await settle(page) } }),
+  scene('phone-week', 'Phone: the whole week', { at: ['phone'], open: phoneWeek }),
+  scene('tab-week-deadlines', 'Week: the rest of a day\'s deadlines opened', { at: ['desktop'], open: async (page) => { await calendar(page); await openDeadlines(page) } }),
+  scene('phone-deadlines', 'Phone: a day with more deadlines than it shows', { at: ['phone'], open: deadlineDay }),
+  scene('phone-deadlines-open', 'Phone: the rest of them opened', { at: ['phone'], open: async (page) => { await deadlineDay(page); await openDeadlines(page) } }),
+  scene('phone-week-deadlines', 'Phone: the same in the whole week', { at: ['phone'], open: async (page) => { await phoneWeek(page); await openDeadlines(page) } }),
   scene('phone-day-off', 'Phone: a day off with an all-day event', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, workday(4)); await page.waitForTimeout(500) } }),
   scene('phone-day-full', 'Phone: tomorrow', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, dayFrom(1)); await page.waitForTimeout(500) } }),
   scene('phone-risk', 'Phone: At risk', { at: ['phone'], open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),

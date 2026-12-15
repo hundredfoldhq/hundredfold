@@ -166,6 +166,17 @@ export const daysFrom = (first: string, count: number): string[] =>
 
 export const viewDays = (mode: ViewMode, anchor: string): string[] => daysFrom(anchor, mode === "day" ? 1 : 7)
 
+/** How many deadlines a day shows besides the ones in trouble, before it folds the rest. */
+const CALM_SHOWN = 2
+
+/** A day's deadlines as its strip shows them: every one in trouble, then a few of the others, hard ones first. */
+export function foldDeadlines(deadlines: DeadlineWire[]): { shown: DeadlineWire[]; folded: DeadlineWire[] } {
+  const calm = (deadline: DeadlineWire) => !deadline.state || deadline.state === "on_track"
+  const troubled = deadlines.filter((deadline) => !calm(deadline))
+  const others = deadlines.filter(calm).sort((a, b) => Number(b.kind === "hard") - Number(a.kind === "hard"))
+  return { shown: [...troubled, ...others.slice(0, CALM_SHOWN)], folded: others.slice(CALM_SHOWN) }
+}
+
 /** Whether something covers the whole day, time off or an event, for the strip to name. */
 export const hasAllDay = (day: Pick<DayModel, "timeOff" | "allDay">): boolean => day.timeOff.length > 0 || day.allDay.length > 0
 
