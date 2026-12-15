@@ -14,6 +14,8 @@ export function useUsageAnalytics(query: string | null) {
     enabled: query !== null,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
+    // The app's default is never to refetch on mount, which would show a figure from a while ago as today's.
+    refetchOnMount: true,
     retry: false,
   })
 }

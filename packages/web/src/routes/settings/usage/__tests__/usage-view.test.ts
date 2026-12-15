@@ -46,6 +46,12 @@ describe("the address to the view", () => {
     expect(parse("from=1900-01-01&to=2026-12-15").range).toEqual({ kind: "preset", preset: "30d" })
   })
 
+  it("ignores what the gateway would refuse: a day before 1970, a value over 200 characters or with a control character", () => {
+    expect(parse("from=1969-01-01&to=1970-03-01").range).toEqual({ kind: "preset", preset: "30d" })
+    expect(parse("from=1994-01-01&to=2026-12-15").range).toEqual({ kind: "custom", from: "1994-01-01", to: "2026-12-15" })
+    expect(parse(`model=${"m".repeat(200)}&model=${"n".repeat(201)}&model=a%01b`).filters.model).toEqual(["m".repeat(200)])
+  })
+
   it("drops repeated and empty filter values, and takes hide= as repeated or comma-separated", () => {
     const view = parse("engine=claude&engine=claude&engine=&engine=%20codex%20&hide=cacheRead,input&hide=input")
     expect(view.filters.engine).toEqual(["claude", "codex"])

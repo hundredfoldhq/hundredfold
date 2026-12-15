@@ -37,6 +37,9 @@ export interface UsageView {
 
 /** The most values one filter holds: a hand-written address cannot ask the gateway for an unbounded query string. */
 const MAX_FILTER_VALUES = 50
+/** The longest value the gateway takes. A longer one, or one with a control character, names nothing and is ignored. */
+const MAX_VALUE_LENGTH = 200
+const isNameable = (value: string) => value !== "" && value.length <= MAX_VALUE_LENGTH && ![...value].some((char) => char < " " || char === "\u007f")
 
 export function emptyFilters(): Record<UsageFilter, string[]> {
   return { engine: [], model: [], employee: [], department: [], source: [] }
@@ -60,8 +63,9 @@ function dayMs(iso: string): number | null {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? ms : null
 }
 
+/** A real day the gateway takes, which is one from 1970 on. */
 export function isLocalDay(value: string): boolean {
-  return dayMs(value) !== null
+  return (dayMs(value) ?? -1) >= 0
 }
 
 function isoOf(ms: number): string {
@@ -126,7 +130,7 @@ function valuesOf(params: URLSearchParams, key: string): string[] {
   const seen = new Set<string>()
   for (const raw of params.getAll(key)) {
     const value = raw.trim()
-    if (value) seen.add(value)
+    if (isNameable(value)) seen.add(value)
     if (seen.size >= MAX_FILTER_VALUES) break
   }
   return [...seen]

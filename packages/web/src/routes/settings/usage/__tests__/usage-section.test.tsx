@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -24,8 +24,10 @@ function Where() {
   return <output data-testid="address">{location.pathname + location.search}</output>
 }
 
-function renderAt(search: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+/** The app's own defaults where they matter here: a mount does not refetch unless the query asks for it. */
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchOnMount: false } } })
+
+function renderAt(search: string, client = newClient()) {
   client.setQueryData(queryKeys.org.all, { employees: [{ name: "dev-one", displayName: "Dana Dev" }, { name: "dev-two", displayName: "Sam Developer" }] })
   client.setQueryData(queryKeys.engines.all, {
     default: "claude",
@@ -247,6 +249,17 @@ describe("what it shows", () => {
     const notes = screen.getByTestId("usage-notices").textContent!
     expect(notes).toMatch(/4 turns reported no token count/)
     expect(notes).toMatch(/Tokens recorded since Dec 1, 2026/)
+    expect(notes).toMatch(/their cost may be incomplete/)
+  })
+
+  it("claims nothing is complete while no token count has been recorded", async () => {
+    getMock.mockImplementation(async (path: string) => answerFor(path, { tokensSince: null }))
+    renderAt("")
+    await ready()
+    const notes = screen.getByTestId("usage-notices").textContent!
+    expect(notes).toMatch(/No token counts have been recorded yet/)
+    expect(notes).toMatch(/cost .* may be incomplete/)
+    expect(notes).not.toMatch(/(is|are) complete/)
   })
 
   it("says nothing of either when the range is whole", async () => {
@@ -342,6 +355,110 @@ describe("keyboard and touch", () => {
   })
 })
 
+describe("the pointer and the keyboard together", () => {
+  const PLOT = { left: 0, top: 0, right: 700, bottom: 176, width: 700, height: 176, x: 0, y: 0, toJSON: () => ({}) }
+  async function chart() {
+    renderAt("?range=7d")
+    await ready()
+    const card = within(screen.getByTestId("chart-sessions"))
+    const plot = card.getByRole("group")
+    vi.spyOn(plot, "getBoundingClientRect").mockReturnValue(PLOT)
+    return { plot, marks: card.getAllByRole("img") }
+  }
+  const dayOf = (mark: HTMLElement) => mark.getAttribute("aria-label")!.split(":")[0]!
+  const shownDay = () => screen.queryByTestId("chart-tooltip")?.querySelector("p")?.textContent ?? null
+
+  it("shows the mark that moved last: an arrow key over a resting mouse, the mouse once it moves again", async () => {
+    const { plot, marks } = await chart()
+    fireEvent.pointerDown(plot, { clientX: 150, pointerType: "mouse" })
+    act(() => marks[1]!.focus())
+    expect(shownDay()).toBe(dayOf(marks[1]!))
+    fireEvent.keyDown(marks[1]!, { key: "ArrowRight" })
+    fireEvent.keyDown(marks[2]!, { key: "ArrowRight" })
+    expect(shownDay()).toBe(dayOf(marks[3]!))
+    fireEvent.pointerMove(plot, { clientX: 550, pointerType: "mouse" })
+    expect(shownDay()).toBe(dayOf(marks[5]!))
+    // The mouse gives it back to the mark that has focus.
+    fireEvent.pointerLeave(plot, { pointerType: "mouse" })
+    expect(shownDay()).toBe(dayOf(marks[3]!))
+  })
+
+  it("Escape puts away a focused mark's tooltip too, and the next arrow key brings one back", async () => {
+    const { plot, marks } = await chart()
+    fireEvent.pointerDown(plot, { clientX: 650, pointerType: "mouse" })
+    act(() => marks[6]!.focus())
+    fireEvent.pointerLeave(plot, { pointerType: "mouse" })
+    fireEvent.keyDown(marks[6]!, { key: "Escape" })
+    expect(shownDay()).toBeNull()
+    expect(document.activeElement).toBe(marks[6])
+    // At the last bucket there is nowhere further to go, but the key still asks for the figures.
+    fireEvent.keyDown(marks[6]!, { key: "ArrowRight" })
+    expect(shownDay()).toBe(dayOf(marks[6]!))
+  })
+
+  it("a tap elsewhere puts away the tooltip of a tapped mark that kept focus", async () => {
+    const { plot, marks } = await chart()
+    fireEvent.pointerDown(plot, { clientX: 150, pointerType: "touch" })
+    act(() => marks[1]!.focus())
+    fireEvent.pointerDown(document.body, { pointerType: "touch" })
+    expect(shownDay()).toBeNull()
+  })
+})
+
+describe("an answer that is held", () => {
+  afterEach(() => onlineManager.setOnline(true))
+  const CARDS = ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages"]
+  const statuses = () => CARDS.map((id) => screen.getByTestId(id).getAttribute("data-status"))
+
+  it("keeps every chart when a refresh fails, under the error and its retry", async () => {
+    const client = newClient()
+    renderAt("", client)
+    await ready()
+    getMock.mockRejectedValueOnce(new Error("The gateway did not answer"))
+    await act(async () => { await client.refetchQueries({ queryKey: ["usage-analytics"] }) })
+    const alert = await screen.findByTestId("usage-error")
+    expect(alert.textContent).toContain("The figures below are from before.")
+    expect(statuses()).toEqual(CARDS.map(() => "ready"))
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(screen.queryByTestId("usage-error")).toBeNull())
+  })
+
+  it("does not pass off the last range's figures as a range that failed", async () => {
+    renderAt("")
+    await ready()
+    getMock.mockRejectedValueOnce(new Error("The gateway did not answer"))
+    fireEvent.click(screen.getByRole("radio", { name: "7 days" }))
+    const alert = await screen.findByTestId("usage-error")
+    expect(alert.textContent).not.toContain("from before")
+    expect(statuses()).toEqual(CARDS.map(() => "error"))
+  })
+
+  it("asks again on coming back to the screen once the answer is old, and not before", async () => {
+    const client = newClient()
+    const first = renderAt("", client)
+    await ready()
+    first.unmount()
+    const second = renderAt("", client)
+    await ready()
+    expect(requests()).toHaveLength(1)
+    second.unmount()
+    vi.setSystemTime(new Date(NOW.getTime() + 31_000))
+    renderAt("", client)
+    await waitFor(() => expect(requests()).toHaveLength(2))
+  })
+
+  it("says the figures are the last range's while a filter change waits for a connection", async () => {
+    renderAt("")
+    await ready()
+    act(() => onlineManager.setOnline(false))
+    fireEvent.click(screen.getByRole("radio", { name: "7 days" }))
+    expect((await screen.findByTestId("usage-updating")).textContent).toContain("Waiting for a connection")
+    expect(screen.getByTestId("chart-tokens").getAttribute("data-stale")).toBe("true")
+    expect(screen.getByTestId("stat-tiles").getAttribute("aria-busy")).toBe("true")
+    expect(requests()).toHaveLength(1)
+  })
+})
+
 describe("loading, empty and failing", () => {
   it("shows each chart loading, then the figures", async () => {
     const pending = deferred<UsageAnalytics>()
@@ -349,6 +466,8 @@ describe("loading, empty and failing", () => {
     renderAt("")
     expect(screen.getByTestId("chart-tokens-loading")).toBeTruthy()
     expect(screen.getByTestId("stat-tiles-loading")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /^Engine: all/ }))
+    expect(await screen.findByText("Not loaded yet.")).toBeTruthy()
     pending.resolve(usageFixture())
     await ready()
     expect(screen.queryByTestId("chart-tokens-loading")).toBeNull()

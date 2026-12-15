@@ -4,12 +4,12 @@
 //
 // The command opens the screen from the chat page and from another Settings section; so does the Settings list, and a
 // phone's list; a filter change changes the address and sends exactly one request; Reload, Back and switching tabs
-// away and back keep the filters; Clear all resets them; a range command run on the screen changes only the range; no
-// page scrolls sideways at 320px. By default the gateway's answer is the fixture (usage-fixture.mjs); with
-// HUNDREDFOLD_USAGE_LIVE=real the sandbox's own endpoint answers, which is the check that the screen and the gateway
-// agree. Exits non-zero when a check fails. Run it through scripts/capture-ui.sh with
-// HUNDREDFOLD_CAPTURE_TOOL=usage-live.mjs and HUNDREDFOLD_CAPTURE_BROWSER=chromium. It drives the built web app, so
-// build first: an old packages/hundredfold/dist/web is tested as happily as a new one.
+// away and back keep the filters; Clear all resets them; a range command run on the screen changes only the range; in a
+// split pane the paired cards stack; no page scrolls sideways at 320px, with a tooltip open or not. By default the
+// gateway's answer is the fixture (usage-fixture.mjs); with HUNDREDFOLD_USAGE_LIVE=real the sandbox's own endpoint
+// answers, which is the check that the screen and the gateway agree. Exits non-zero when a check fails. Run it through
+// scripts/capture-ui.sh with HUNDREDFOLD_CAPTURE_TOOL=usage-live.mjs and HUNDREDFOLD_CAPTURE_BROWSER=chromium. It
+// drives the built web app, so build first: an old packages/hundredfold/dist/web is tested as happily as a new one.
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from '@playwright/test'
@@ -29,9 +29,9 @@ const check = (name, ok, detail = '') => {
   if (!ok) failures.push(name)
 }
 
-async function openPage(viewport) {
+async function openPage(viewport, hasTouch = false) {
   const context = await browser.newContext({
-    viewport, colorScheme: 'light', serviceWorkers: 'block', extraHTTPHeaders: authHeaders(sandboxHome),
+    viewport, hasTouch, colorScheme: 'light', serviceWorkers: 'block', extraHTTPHeaders: authHeaders(sandboxHome),
   })
   await context.addInitScript(() => {
     localStorage.setItem('hundredfold-onboarded', 'true')
@@ -173,8 +173,49 @@ async function desktop() {
   }
 }
 
+/** Taps marks all along a chart: each tooltip opens, stays inside the window and leaves nothing to scroll sideways. */
+async function tapping(page, label) {
+  for (const [id, mark] of [['chart-tokens', '[data-bucket]'], ['chart-messages', '[data-bucket]'], ['chart-models', '[data-row]']]) {
+    const marks = page.getByTestId(id).locator(mark)
+    const count = await marks.count()
+    const wrong = []
+    for (const at of [...new Set([0, 0.15, 0.3, 0.5, 0.7, 0.8, 0.9, 1].map((share) => Math.round(share * (count - 1))))]) {
+      await marks.nth(at).scrollIntoViewIfNeeded()
+      await marks.nth(at).tap()
+      await page.getByTestId(id).getByTestId('chart-tooltip').waitFor({ timeout: 5_000 })
+      const { left, right, page: wide } = await page.evaluate(() => {
+        const box = document.querySelector('[data-testid="chart-tooltip"]').getBoundingClientRect()
+        let wide = 0
+        for (let el = document.querySelector('[data-testid="usage-section"]'); el; el = el.parentElement) wide = Math.max(wide, el.scrollWidth - el.clientWidth)
+        return { left: box.left, right: box.right - window.innerWidth, page: wide }
+      })
+      if (left < 0 || right > 0 || wide > 1) wrong.push({ at, left, right, wide })
+    }
+    check(`${label}: a tapped tooltip stays inside the window (${id})`, count > 0 && wrong.length === 0, JSON.stringify(wrong))
+  }
+}
+
+/** A narrow pane in a wide window: the paired cards go by the pane's width, so they stack. */
+async function splitPane() {
+  const { context, page } = await openPage({ width: 1700, height: 1000 })
+  try {
+    await page.goto(`${baseUrl}/?session=${fixtures.chatSession}`, { waitUntil: 'networkidle' })
+    await page.locator(`[data-chat-pane-session="${fixtures.chatSession}"]`).waitFor({ timeout: 15_000 })
+    await runCommand(page, 'Split Right', 'split-right')
+    await page.waitForTimeout(500)
+    await runCommand(page, 'Token Analytics', 'open-token-analytics')
+    await screenUp(page)
+    await figuresUp(page)
+    const [section, engines, models] = await Promise.all(['usage-section', 'chart-engines', 'chart-models'].map((id) => page.getByTestId(id).boundingBox()))
+    check('a split pane stacks the paired cards', section.width < 680 && models.y > engines.y + engines.height - 1, JSON.stringify({ section, engines, models }))
+    await page.screenshot({ path: path.join(outDir, 'live-split-pane.png') })
+  } finally {
+    await context.close()
+  }
+}
+
 async function phone(width, height, label) {
-  const { context, page } = await openPage({ width, height })
+  const { context, page } = await openPage({ width, height }, true)
   try {
     await page.goto(`${baseUrl}/settings`, { waitUntil: 'networkidle' })
     await page.getByRole('link', { name: 'Token analytics' }).click()
@@ -191,6 +232,7 @@ async function phone(width, height, label) {
     })
     check(`${label}: no sideways scroll`, overflow.doc <= 1 && overflow.wide.length === 0 && !overflow.scroller, JSON.stringify(overflow))
     await page.screenshot({ path: path.join(outDir, `live-${label}.png`), fullPage: false })
+    if (!real) await tapping(page, label) // a bare sandbox has nothing recorded to tap
   } finally {
     await context.close()
   }
@@ -198,6 +240,7 @@ async function phone(width, height, label) {
 
 try {
   await desktop()
+  await splitPane()
   await phone(390, 844, 'phone')
   await phone(320, 700, 'narrowest')
 } finally {

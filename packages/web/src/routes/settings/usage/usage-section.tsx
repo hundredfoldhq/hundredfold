@@ -22,8 +22,8 @@ function plural(count: number, one: string, many: string) {
 function noticesOf(data: UsageAnalytics, timeZone: string): string[] {
   const notes: string[] = []
   const since = data.tokensSince === null ? null : instantLocalDay(data.tokensSince, timeZone)
-  if (data.tokensSince === null && data.totals.turns > 0) notes.push("No token counts have been recorded yet. Cost, sessions and messages are complete.")
-  if (data.tokensSince !== null && since !== null && data.range.from < since) notes.push(`Tokens recorded since ${formatInstantDay(data.tokensSince, timeZone)}. Earlier days in this range show none.`)
+  if (data.tokensSince === null && data.totals.turns > 0) notes.push("No token counts have been recorded yet, and the cost of turns from before they were may be incomplete.")
+  if (data.tokensSince !== null && since !== null && data.range.from < since) notes.push(`Tokens recorded since ${formatInstantDay(data.tokensSince, timeZone)}. Earlier days in this range show none, and their cost may be incomplete.`)
   const missing = data.totals.turnsWithoutTokens
   if (missing > 0) {
     notes.push(`${plural(missing, "turn", "turns")} reported no token count, so ${missing === 1 ? "it is" : "they are"} missing from the token figures (of ${formatExact(data.totals.turns)} in all).`)
@@ -65,7 +65,7 @@ function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: 
   )
 }
 
-function Heading({ stale }: { stale: boolean }) {
+function Heading({ progress }: { progress: string | null }) {
   return (
     <div className="px-[var(--space-3)] @min-[640px]/settings:px-[var(--space-5)]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-[var(--space-4)] gap-y-1">
@@ -76,9 +76,9 @@ function Heading({ stale }: { stale: boolean }) {
           What agents used, not what is left of an allowance. For that, see <Link to="/limits" className="text-[var(--accent-soft-foreground)] underline underline-offset-2">Limits</Link>.
         </p>
       </div>
-      {stale ? (
+      {progress ? (
         <p role="status" data-testid="usage-updating" className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-          Updating&hellip;
+          {progress}
         </p>
       ) : null}
     </div>
@@ -91,25 +91,41 @@ const isRefusal = (error: unknown) => error instanceof ApiError && (error.status
 function failureMessage(rangeTooLong: boolean, error: unknown): string {
   if (rangeTooLong) return "That date range is too long to chart."
   if (isRefusal(error)) return "Token analytics is for the operator of this gateway, and this sign-in cannot read it."
-  return `Couldn\u2019t load token analytics: ${error instanceof Error ? error.message : "The gateway did not answer."}`
+  const reason = error instanceof Error && error.message ? error.message : "The gateway did not answer"
+  return `Couldn\u2019t load token analytics: ${reason.replace(/\.$/, "")}.`
+}
+
+type Query = ReturnType<typeof useUsageAnalytics>
+
+/** How the one request stands, for every card. `asked` is whether the view made a request at all. */
+function frameOf(query: Query, asked: boolean, bucket: Frame["bucket"]): Frame {
+  const { data } = query
+  // An answer that could not be refreshed is still this request's answer: only having none fails the cards.
+  const failed = !asked || (query.isError && !data)
+  // `isPlaceholderData`: another request's answer, whether this one's is on its way or waiting for a connection.
+  return { data, failed, loading: !data && !failed, stale: query.isPlaceholderData, bucket: data?.range.bucket ?? bucket }
+}
+
+/** What is being waited for, in words, while the figures are not this request's. */
+function progressOf(query: Query, { stale, loading }: Frame): string | null {
+  if (query.isPaused && (stale || loading)) return "Waiting for a connection\u2026"
+  return stale ? "Updating\u2026" : null
 }
 
 /** The screen's one request, and how it stands, as the frame every card is drawn from. */
 function useScreen() {
   const state = useUsageView()
   const query = useUsageAnalytics(state.request?.query ?? null)
-  const failed = query.isError || state.request === null
-  const stale = query.isPlaceholderData && query.isFetching
-  const bucket = query.data?.range.bucket ?? state.request?.bucket ?? state.view.bucket
-  const frame: Frame = { data: query.data, failed, loading: !query.data && !failed, stale, bucket }
-  return { ...state, query, frame }
+  const frame = frameOf(query, state.request !== null, state.request?.bucket ?? state.view.bucket)
+  return { ...state, query, frame, progress: progressOf(query, frame) }
 }
 
 function Failure({ screen }: { screen: ReturnType<typeof useScreen> }) {
   const { query, request } = screen
-  if (!screen.frame.failed) return null
+  if (!screen.frame.failed && !query.isError) return null
   const retry = request === null || isRefusal(query.error) ? null : () => void query.refetch()
-  return <ErrorPanel message={failureMessage(request === null, query.error)} onRetry={retry} retrying={query.isFetching} />
+  const held = screen.frame.failed ? "" : " The figures below are from before."
+  return <ErrorPanel message={failureMessage(request === null, query.error) + held} onRetry={retry} retrying={query.isFetching} />
 }
 
 /**
@@ -123,8 +139,8 @@ export function UsageSection() {
   const toggleKind = (kind: TokenKind) =>
     update((current) => ({ ...current, hide: TOKEN_KINDS.filter((entry) => (entry === kind ? !current.hide.includes(kind) : current.hide.includes(entry))) }))
   return (
-    <section data-testid="usage-section" aria-labelledby="usage-heading" className="flex flex-col gap-[var(--space-5)] pb-[var(--space-8)] pt-[var(--space-5)]">
-      <Heading stale={frame.stale} />
+    <section data-testid="usage-section" aria-labelledby="usage-heading" className="@container/usage flex flex-col gap-[var(--space-5)] pb-[var(--space-8)] pt-[var(--space-5)]">
+      <Heading progress={screen.progress} />
       <div className="flex flex-col gap-[var(--space-5)] px-[var(--space-3)] @min-[640px]/settings:px-[var(--space-5)]">
         <UsageFilters view={view} update={update} today={today} request={request} options={frame.data?.options} nameOf={nameOf} />
         <Failure screen={screen} />

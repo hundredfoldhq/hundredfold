@@ -32,9 +32,9 @@ function Trigger({ label, selected, summary, labelOf }: { label: string; selecte
   )
 }
 
-function Choices({ shown, empty, selected, onToggle }: { shown: ChoiceOption[]; empty: boolean; selected: string[]; onToggle: (value: string) => void }) {
+function Choices({ shown, emptyText, selected, onToggle }: { shown: ChoiceOption[]; emptyText: string | null; selected: string[]; onToggle: (value: string) => void }) {
   const hint = "px-2 py-3 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]"
-  if (empty) return <p className={hint}>Nothing in this date range.</p>
+  if (emptyText) return <p className={hint}>{emptyText}</p>
   if (shown.length === 0) return <p className={hint}>No match.</p>
   return (
     <ul>
@@ -69,8 +69,10 @@ const matches = (option: ChoiceOption, needle: string) => option.label.toLowerCa
  * one filter are OR-ed, so ticking more widens what is shown. What the address already holds is always listed, even
  * when the date range has none of it, so it can be unticked.
  */
-export function MultiSelect({ label, options, selected, onChange }: {
+export function MultiSelect({ label, loaded, options, selected, onChange }: {
   label: string
+  /** Whether there is an answer to take the options from. */
+  loaded: boolean
   options: ChoiceOption[]
   selected: string[]
   onChange: (values: string[]) => void
@@ -87,7 +89,7 @@ export function MultiSelect({ label, options, selected, onChange }: {
       <Trigger label={label} selected={selected} summary={summary} labelOf={labelOf} />
       <PopoverContent aria-label={`${label} filter`} align="start" sideOffset={6} collisionPadding={16} className="max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[var(--radius-lg)] p-2">
         {options.length > SEARCH_FROM ? <SearchBox label={label} value={search} onChange={setSearch} /> : null}
-        <Choices shown={shown} empty={options.length === 0} selected={selected} onToggle={toggle} />
+        <Choices shown={shown} emptyText={options.length > 0 ? null : loaded ? "Nothing in this date range." : "Not loaded yet."} selected={selected} onToggle={toggle} />
         {selected.length > 0 ? (
           <button
             type="button"

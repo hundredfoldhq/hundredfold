@@ -125,7 +125,7 @@ export function ActivityGroup({ frame }: { frame: Frame }) {
   return (
     <div className="flex flex-col gap-[var(--space-3)]">
       <h3 className="text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Activity</h3>
-      <div className="grid grid-cols-1 gap-[var(--space-3)] xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-[var(--space-3)] @min-[680px]/usage:grid-cols-2">
         <SessionsCard frame={frame} />
         <ActiveCard frame={frame} />
       </div>

@@ -100,6 +100,7 @@ function FilterRow({ view, update, options, nameOf }: { view: UsageView; update:
         <MultiSelect
           key={filter}
           label={FILTER_LABELS[filter]}
+          loaded={options !== undefined}
           options={choicesFor(filter)}
           selected={view.filters[filter]}
           onChange={(values) => update((current) => ({ ...current, filters: { ...current.filters, [filter]: values } }))}

@@ -123,7 +123,7 @@ export function TokensGroup({ frame, hide, onToggle, nameOf }: { frame: Frame; h
       <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Turning a kind off leaves it out of all three charts below. The totals above always count every kind.</p>
       <CacheHint data={frame.data} hide={hide} />
       <TokensOverTime frame={frame} shown={shown} />
-      <div className="grid grid-cols-1 gap-[var(--space-3)] xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-[var(--space-3)] @min-[680px]/usage:grid-cols-2">
         <GroupCard frame={frame} shown={shown} nameOf={nameOf} kind="engine" title="Tokens by engine" testId="chart-engines" />
         <GroupCard frame={frame} shown={shown} nameOf={nameOf} kind="model" title="Tokens by model" testId="chart-models" />
       </div>
