@@ -15,8 +15,9 @@ swallowed, Escape included (it neither types into the composer nor sends it, and
 
 There is one search. Type in Quick Open and the commands whose names match come first, above the Todos, chats,
 notes and people that match; arrows run through both and Enter runs or opens the selected one. Each word typed has
-to begin a word of the command's name ("close all", "side"), so an ordinary search is not crowded by commands, and
-at most five are shown. A search narrowed to one kind (a filter row's search) lists no commands.
+to begin a word of the command's name ("close all", "side") or of another name it goes by, so an ordinary search is
+not crowded by commands, and at most five are shown, Delete Session last. The "Navigation" and "Actions" headings are
+not part of a name here; "Todo", "Cron" and "Help" are. A search narrowed to one kind (a filter row's search) lists no commands.
 
 Show All Commands opens the same palette on the commands alone, marked by a **Commands** pill, with the ones used
 last at the top and a looser match. Backspace in the empty field, or the pill's ×, goes to the full search. No

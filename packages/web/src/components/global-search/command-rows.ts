@@ -79,6 +79,18 @@ export function commandRows(commands: readonly AvailableCommand[], filter: strin
   return scored.map(item => item.row)
 }
 
+/** Categories that only sort the command list. The others name what the command acts on ("Todo: Assign…"), so they are
+ *  words to find it by; these would list every command under them for a search that happens to say "actions". */
+const SORTING_CATEGORIES: ReadonlySet<string> = new Set(["Navigation", "Actions"])
+
+/** Last of the matches, so that Enter on a looser word ("session") never starts with it. */
+const DESTRUCTIVE: ReadonlySet<string> = new Set(["delete-session"])
+
+/** What a search over everything can find a command by. */
+function searchNames({ meta }: AvailableCommand, label: string): string[] {
+  return [SORTING_CATEGORIES.has(meta.category) ? meta.title : label, ...(meta.aliases ?? [])]
+}
+
 /** Whether every word typed begins a word of `text`. */
 function startsWords(words: readonly string[], text: string): boolean {
   const starts = text.toLowerCase().split(/\s+/)
@@ -93,9 +105,10 @@ function startsWords(words: readonly string[], text: string): boolean {
 export function searchCommandRows(commands: readonly AvailableCommand[], query: string, mru: readonly string[]): CommandRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (words.length === 0) return []
-  return commandRows(commands, query, mru)
+  const found = commandRows(commands, query, mru)
     // Quick Open is the search already on screen.
     .filter(row => row.id !== "quick-open")
-    .filter(row => startsWords(words, row.label) || (row.command.meta.aliases ?? []).some(alias => startsWords(words, alias)))
+    .filter(row => searchNames(row.command, row.label).some(name => startsWords(words, name)))
+  return [...found.filter(row => !DESTRUCTIVE.has(row.id)), ...found.filter(row => DESTRUCTIVE.has(row.id))]
     .slice(0, SEARCH_COMMANDS_SHOWN)
 }

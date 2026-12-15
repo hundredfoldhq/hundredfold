@@ -46,6 +46,17 @@ describe("the overlay, driven from the keyboard alone", () => {
     expect(screen.getByTestId("search-preview").textContent).toContain("Second row")
   })
 
+  it("scrolls to a row the arrows select, and not to one the pointer does", async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled(this.getAttribute("data-testid")) }
+    renderOverlay()
+    await typeQuery()
+    fireEvent.pointerMove(screen.getByTestId("search-row-todo:AAA-2"))
+    expect(scrolled).not.toHaveBeenCalled()
+    fireEvent.keyDown(searchField(), { key: "ArrowDown" })
+    expect(scrolled.mock.calls).toEqual([["search-row-note:n-1"]])
+  })
+
   it("wraps at both ends so either end is one keypress away", async () => {
     renderOverlay()
     await typeQuery()

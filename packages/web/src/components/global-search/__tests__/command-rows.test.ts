@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AvailableCommand, CommandId, CommandMeta } from "@/lib/commands"
+import { COMMAND_CATALOG } from "@/lib/commands/catalog"
 import { commandRows, MATCH_GROUP, OTHER_GROUP, RECENT_GROUP, SEARCH_COMMANDS_SHOWN, searchCommandRows } from "../command-rows"
 
 function command(id: string, category: string, title: string, over: Partial<CommandMeta> = {}): AvailableCommand {
@@ -109,5 +110,27 @@ describe("searchCommandRows", () => {
   it("shows only the closest few", () => {
     const many = Array.from({ length: 9 }, (_, at) => command(`tab-${at}`, "View", `Tab ${at}`))
     expect(searchCommandRows(many, "tab", [])).toHaveLength(SEARCH_COMMANDS_SHOWN)
+  })
+})
+
+describe("searchCommandRows over the real catalogue", () => {
+  const catalogue: AvailableCommand[] = COMMAND_CATALOG.map(meta => ({ meta, keybindings: [], run: () => {} }))
+  const search = (query: string) => ids(searchCommandRows(catalogue, query, []))
+
+  it.each(["actions", "action", "navigation", "github actions"])("lists no command for %j, which only names where the command list files them", query => {
+    expect(search(query)).toEqual([])
+  })
+
+  it("still finds commands by the thing they act on", () => {
+    expect(search("todo")).toEqual(expect.arrayContaining(["todo-assign", "todo-move", "todo-new"]))
+    expect(search("todo: assign")).toEqual(["todo-assign"])
+    expect(search("cron")).toEqual(["cron-run"])
+    expect(search("help")).toEqual(["keyboard-shortcuts"])
+  })
+
+  it("puts Delete Session below the other matches, and finds it by its own name", () => {
+    expect(search("session").at(-1)).toBe("delete-session")
+    expect(search("session").length).toBeGreaterThan(1)
+    expect(search("delete")).toEqual(["delete-session"])
   })
 })

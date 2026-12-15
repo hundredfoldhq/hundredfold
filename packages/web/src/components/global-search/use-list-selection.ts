@@ -18,6 +18,8 @@ interface Picked {
  */
 export function useListSelection(query: string, commandIds: readonly string[], resultKeys: readonly string[]) {
   const [picked, setPicked] = useState<Picked | null>(null)
+  // Leaving a query drops its pick, so typing the same words again starts at the top too.
+  if (picked && picked.query !== query) setPicked(null)
   const select = (index: number) => {
     const result = index >= commandIds.length
     const key = result ? resultKeys[index - commandIds.length] : commandIds[index]

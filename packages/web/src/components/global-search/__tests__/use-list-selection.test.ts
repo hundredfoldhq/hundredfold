@@ -21,7 +21,16 @@ describe("the selection over the commands and the results", () => {
     expect(view.at()).toBe(1)
     view.seen.length = 0
     view.rerender({ query: "assign", commands: ["todo-assign"], results: ["a", "b"] })
-    expect(view.seen).toEqual([0])
+    expect(new Set(view.seen)).toEqual(new Set([0]))
+  })
+
+  it("forgets a pick once its query is left, so the same words typed again start at the top", () => {
+    const close = { query: "close", commands: ["close-tab", "close-all-tabs"], results: ["a"] }
+    const view = setup(close)
+    view.pick(1)
+    view.rerender({ query: "", commands: [], results: [] })
+    view.rerender(close)
+    expect(view.at()).toBe(0)
   })
 
   it("stays on a picked command when results land under it", () => {

@@ -253,11 +253,24 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
     setQuery(`${base.slice(0, facet.span.start)}${base.slice(facet.span.end)}`.replace(/\s+/g, " ").trim())
   }, [search.data, query])
 
+  // The arrows can move past the edge of the list; the pointer only ever selects what is in view.
+  const list = useRef<HTMLDivElement>(null)
+  const movedByKey = useRef(false)
+  const moveSelection = (index: number) => {
+    movedByKey.current = true
+    setSelected(index)
+  }
+  useEffect(() => {
+    if (!movedByKey.current) return
+    movedByKey.current = false
+    list.current?.querySelector("[role='option'][aria-selected='true']")?.scrollIntoView?.({ block: "nearest" })
+  }, [selected])
+
   const handleKeyDown = useSearchKeyboard({
     // An open form is one thing to act on, whatever the list behind it held.
     rowCount: verb ? 1 : commandList.length + resultList.length,
     selectedIndex: selected,
-    onMove: setSelected,
+    onMove: moveSelection,
     onActivate: () => {
       // An open form: ⏎ hands the field over to it.
       if (verb) activatePrimary(verb)
@@ -367,6 +380,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
               className="relative flex min-h-0 w-[396px] flex-none flex-col after:pointer-events-none after:absolute after:inset-0 after:z-10 after:hidden after:shadow-[inset_0_0_0_2px_var(--focus-ring)] has-[>[data-scrollable]:focus-visible]:after:block max-[480px]:w-full max-[480px]:flex-1"
             >
               <div
+                ref={list}
                 data-scrollable
                 role="region"
                 aria-label={commandsMode ? "Commands" : "Results"}
