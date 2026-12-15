@@ -224,6 +224,19 @@ describe('a board of columns', () => {
     expect(board.node.scrollTop).toBe(1230 - ROW_H)
   })
 
+  it('measures the next card in the column when the anchored one has left it', () => {
+    // A second tall column makes the board's own height say nothing about the reader's column.
+    const board = mountBoard({ todo: rows(1, 60), doing: rows(101, 90) })
+    board.node.scrollTop = 1230
+    const anchor = captureVisibleAnchor(board.node, ATTRIBUTE, null, COLUMN)
+
+    board.setColumns({ todo: rows(1, 60).filter((id) => id !== 'TSK-21'), doing: ['TSK-21', ...rows(101, 90)] })
+    restoreVisibleAnchor(board.node, anchor)
+
+    // The card below it is back at its offset, and the board is no shorter: the height delta would have said 0.
+    expect(board.offsetOf('TSK-22')).toBe(30)
+  })
+
   it('still holds a card that stays in its column', () => {
     const board = mountBoard({ todo: rows(1, 60), doing: [] })
     board.node.scrollTop = 1230

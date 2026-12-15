@@ -79,8 +79,28 @@ export function recallBoardScroll(key: string): number {
   return scrollByBoard.get(key) ?? 0
 }
 
+// The card the reader was on, and where it stood. Layout settles after a board is shown again (cards
+// are sized by estimate until they are measured), so the pixel offset alone can land on another card.
+export interface BoardScrollAnchor {
+  attribute: string
+  id: string
+  /** The card's distance from the scrollport's top edge. */
+  offset: number
+}
+const anchorByBoard = new Map<string, BoardScrollAnchor>()
+
+export function rememberBoardAnchor(key: string, anchor: BoardScrollAnchor | null): void {
+  if (anchor && Number.isFinite(anchor.offset)) anchorByBoard.set(key, anchor)
+  else anchorByBoard.delete(key)
+}
+
+export function recallBoardAnchor(key: string): BoardScrollAnchor | null {
+  return anchorByBoard.get(key) ?? null
+}
+
 /** Test-only: reset the module cache between cases. */
 export function clearBoardScrollCache(): void {
   scrollByBoard.clear()
   scrollLeftByBoard.clear()
+  anchorByBoard.clear()
 }
