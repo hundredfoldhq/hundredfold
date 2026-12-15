@@ -193,7 +193,7 @@ describe('a running turn', () => {
     openMenu()
     await act(async () => { fireEvent.click(await screen.findByRole('menuitemradio', { name: /auto-resume/i })) })
     expect(apiMocks.updateSession).toHaveBeenCalledWith('s1', { fallbackMode: 'auto-resume' })
-    await waitFor(() => expect(chip().textContent).toContain('off (auto-resume)'))
+    await waitFor(() => expect(chip().textContent).toContain('Auto-resume'))
   })
 
   it('saves a fallback model picked mid-turn to the session', async () => {
@@ -201,6 +201,6 @@ describe('a running turn', () => {
     renderPane({ sessionId: 's1' })
     await pickFallbackModel('Sonnet')
     expect(apiMocks.updateSession).toHaveBeenCalledWith('s1', { fallbackTarget: { engine: 'claude', model: 'sonnet' } })
-    await waitFor(() => expect(chip().textContent).toContain('Fallback: sonnet'))
+    await waitFor(() => expect(chip().title).toContain('Fallback: sonnet'))
   })
 })

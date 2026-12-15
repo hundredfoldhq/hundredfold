@@ -11,7 +11,6 @@ import { StatusCircle } from '@/routes/todos/state-glyph'
 import { STATUS_LABEL } from '@/lib/todos'
 import type { WorkItemStatusWire } from '@/lib/api'
 import { todoPath } from '@/lib/todo-id'
-import { engineDisplayName } from '@/lib/engine-names'
 import { gatewayFileRef, viewHref } from '@/lib/gateway-file'
 import { cn } from '@/lib/utils'
 import { formatWhen } from '@/lib/schedule-time'
@@ -37,7 +36,7 @@ export interface ChatInspectorProps {
   liveContextTokens?: number | null
   /** The model and effort chooser (Switch). */
   modelControl: ReactNode
-  /** The usage-limit fallback control. */
+  /** The usage-limit fallback block (session-fallback.tsx): the mode, the chain and the way to edit it. */
   fallbackControl: ReactNode
   onClose: () => void
   /** `column` beside the chat; `overlay` over a narrow pane's right side; `sheet` in a phone's sheet. */
@@ -61,7 +60,7 @@ export function ChatInspector(props: ChatInspectorProps) {
     <InspectorFrame layout={layout} onClose={onClose} topInset={topInset}>
       <FileLinkSessionContext.Provider value={sessionId}>
         <TodosSection data={data} reveal={reveal} sessionId={sessionId} />
-        <ModelSection data={data} {...props} reveal={reveal} />
+        <ModelSection {...props} reveal={reveal} />
         <ContextSection {...props} reveal={reveal} />
         {children.hasChildren && (
           <Section id="teammates" title="Teammates" icon={<Users aria-hidden />} count={children.byId.size} sessionId={sessionId} reveal={reveal}>
@@ -131,24 +130,17 @@ function TodoRow({ todo, main = false, sessionId }: { todo: InspectorTodo; main?
 
 /* ── Model ─────────────────────────────────────────────── */
 
-function ModelSection({ data, modelControl, fallbackControl, sessionId, reveal }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal } & Pick<ChatInspectorProps, 'modelControl' | 'fallbackControl'>) {
-  const engine = data?.engine
+function ModelSection({ modelControl, fallbackControl, sessionId, reveal }: { sessionId: string; reveal: Reveal } & Pick<ChatInspectorProps, 'modelControl' | 'fallbackControl'>) {
   return (
     <Section id="model" title="Model" icon={<Bot aria-hidden />} defaultOpen sessionId={sessionId} reveal={reveal}>
       <dl className="m-0 flex flex-col">
-        {engine && <Row label="Engine">{engineDisplayName(engine.engine)}</Row>}
-        {/* The chooser names the model, effort, engine and account, so it gets the full width rather than a value's half. */}
+        {/* Each fact is a label over its value, on one left edge. The chooser names the engine and account as well as
+            the model, so neither has a row of its own. */}
         <div className="flex flex-col gap-0.5 py-1">
           <dt className={LABEL}>Model</dt>
           <dd className="m-0 -mx-1.5 flex min-w-0" data-inspector-model-control>{modelControl}</dd>
         </div>
-        <Row label="Fallback">{fallbackControl}</Row>
-        {engine?.fallback && engine.fallback.chain.length > 0 && (
-          <p className="m-0 mb-1 text-right text-[length:var(--text-caption2)] text-[var(--text-tertiary)]" data-testid="inspector-fallback-chain">
-            {engine.fallback.active ? 'On a fallback · ' : 'Then '}{engine.fallback.chain.join(' → ')}
-          </p>
-        )}
-        {engine?.engine === 'claude' && <Row label="Profile"><span className="truncate">{engine.profile ?? 'Own login'}</span></Row>}
+        {fallbackControl}
       </dl>
     </Section>
   )
