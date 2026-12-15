@@ -20,8 +20,9 @@ export function CommentHeader({ comment, byName, reply }: { comment: WorkItemCom
   const edited = comment.editedAt && comment.deletedAt === null
   return (
     <header data-testid={`comment-header-${comment.id}`} data-operator={operator || undefined} className={`flex items-start gap-2 px-3.5 ${reply ? "pb-0.5 pt-1.5" : bandClass(operator)}`}>
+      {/* Outside the wrapping group, so a role chip that wraps starts under the name, where a reply's text hangs. */}
+      <span className="grid h-5 flex-none place-items-center"><CommentAvatar comment={comment} /></span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-        <CommentAvatar comment={comment} />
         <span className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--text-primary)]"><CommentAuthor comment={comment} byName={byName} /></span>
         <RoleChip comment={comment} byName={byName} tinted={operator && reply} />
         {edited && <span className="text-[11px] text-[var(--text-secondary)]">(edited)</span>}
