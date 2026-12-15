@@ -122,6 +122,7 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/hooks*": "board hooks",
   "/api/cron*": "cron",
   "/api/calendar*": "personal calendars",
+  "/api/work-items/:id/deadline-fixes": "personal calendars",
   "/api/cost/report": "cost",
   "/api/connectors*": "connectors",
   "/api/remote-mcp": "connectors",

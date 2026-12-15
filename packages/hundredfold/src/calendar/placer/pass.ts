@@ -12,7 +12,7 @@ import { ceilGrid, type Calendar } from "./free.js"
 import { covers, overlaps, type Span } from "./intervals.js"
 import { byUrgency, fill, makeJob, mayStretch, Workload, type Filling, type Job, type Placement } from "./order.js"
 import type { BlockSource, PlaceMode, PlacerBlock } from "./types.js"
-import { formatDay, toMin } from "./zone.js"
+import { formatDay, toMin } from "../time.js"
 
 const DAY_MIN = 24 * 60
 

@@ -1,0 +1,167 @@
+import { notifyOperatorChannel } from "../sessions/operator-notification.js";
+import { initDb } from "../shared/db.js";
+import { logger } from "../shared/logger.js";
+import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
+import type { WorkItemEvent } from "../work-items/store.js";
+import { repairCalendar, type Applied } from "./apply.js";
+import { onCalendarChanges } from "./changes.js";
+import type { PlaceMode } from "./placer/types.js";
+import type { CalendarConfigSource } from "./store.js";
+import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
+import { sendDeadlineWarnings, type Notify } from "./warnings.js";
+
+/**
+ * Keeps every calendar valid with no session (plan §2): repair runs shortly after anything it depends on changes,
+ * and on a sweep for what only time changes (a block starting, a deadline passing).
+ */
+
+export const REPAIR_DEBOUNCE_MS = 2_000;
+/** The longest a steady run of changes may put a repair off (SC-002 allows a minute). */
+export const REPAIR_MAX_WAIT_MS = 20_000;
+export const REPAIR_SWEEP_MS = 5 * 60_000;
+
+export interface CalendarRepairOptions {
+  config: () => CalendarConfigSource;
+  now?: () => number;
+  debounceMs?: number;
+  maxWaitMs?: number;
+  notify?: Notify;
+}
+
+/** Calendars a change to a Todo can reach: where its blocks and state are, and where it now is. */
+const AFFECTED_SQL = `
+  SELECT owner FROM calendar_work_blocks WHERE todo_id = @id
+  UNION SELECT owner FROM calendar_deadline_states WHERE todo_id = @id
+  UNION SELECT ${CALENDAR_OF_TODO_SQL} AS owner FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+    WHERE work_items.id = @id AND (ts.todo_id IS NOT NULL OR work_items.due_at IS NOT NULL)`;
+
+const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export class CalendarRepair {
+  private readonly timers = new Map<string, NodeJS.Timeout>();
+  private readonly latest = new Map<string, NodeJS.Timeout>();
+  private readonly sending = new Set<string>();
+  private readonly warnings = new Map<string, NodeJS.Immediate>();
+  private readonly retry = { after: 0 };
+  private readonly unsubscribe: Array<() => void>;
+  private sweeping: NodeJS.Timeout | undefined;
+
+  constructor(private readonly options: CalendarRepairOptions) {
+    this.unsubscribe = [
+      // The placer's own writes leave nothing to repair.
+      onCalendarChanges((set) => void (set.source !== "placer" && this.request(set.owner))),
+      addWorkItemEventFollower((event) => this.todoChanged(event)),
+    ];
+  }
+
+  private enabled(): boolean {
+    return this.options.config().calendar?.enabled === true;
+  }
+
+  private todoChanged(event: WorkItemEvent): void {
+    if (event.kind === "comment_added" || !this.enabled()) return;
+    const owners = initDb().prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[];
+    for (const owner of owners) this.request(owner);
+  }
+
+  /**
+   * Repair this calendar after a quiet moment; several changes in that time make one repair. Changes that never
+   * pause are repaired anyway once the first of them has waited the longest allowed.
+   */
+  request(owner: string): void {
+    clearTimeout(this.timers.get(owner));
+    this.timers.set(owner, this.runAfter(owner, this.options.debounceMs ?? REPAIR_DEBOUNCE_MS));
+    if (!this.latest.has(owner)) this.latest.set(owner, this.runAfter(owner, this.options.maxWaitMs ?? REPAIR_MAX_WAIT_MS));
+  }
+
+  private runAfter(owner: string, ms: number): NodeJS.Timeout {
+    const timer = setTimeout(() => this.runQuietly(owner), ms);
+    timer.unref?.();
+    return timer;
+  }
+
+  private cancel(owner: string): void {
+    clearTimeout(this.timers.get(owner));
+    clearTimeout(this.latest.get(owner));
+    this.timers.delete(owner);
+    this.latest.delete(owner);
+  }
+
+  private runQuietly(owner: string): void {
+    try {
+      this.run(owner);
+    } catch (error) {
+      logger.warn(`[calendar] repair failed for ${owner}: ${message(error)}`);
+    }
+  }
+
+  /** Repair (or plan again) now, then warn of the deadlines that came out at risk. */
+  run(owner: string, mode: PlaceMode = "repair"): Applied | undefined {
+    this.cancel(owner);
+    const db = initDb();
+    const config = this.options.config();
+    const now = this.options.now?.() ?? Date.now();
+    const applied = repairCalendar(db, owner, { config, now, mode });
+    if (applied) this.warnSoon(owner);
+    // A calendar turned off raises no attention.
+    else db.prepare("DELETE FROM calendar_deadline_states WHERE owner = ?").run(owner);
+    return applied;
+  }
+
+  /** Warnings place many copies of the calendar to find fixes, so whoever asked for the repair is answered first. */
+  private warnSoon(owner: string): void {
+    if (this.warnings.has(owner)) return;
+    this.warnings.set(owner, setImmediate(() => {
+      this.warnings.delete(owner);
+      try {
+        this.warn(owner);
+      } catch (error) {
+        logger.warn(`[calendar] could not send the deadline warnings for ${owner}: ${message(error)}`);
+      }
+    }));
+  }
+
+  private warn(owner: string): void {
+    const notify = this.options.notify ?? notifyOperatorChannel;
+    const context = { db: initDb(), config: this.options.config(), now: this.options.now?.() ?? Date.now(), notify, sending: this.sending, retry: this.retry };
+    sendDeadlineWarnings(context, owner);
+  }
+
+  /** Run a waiting repair now, so what is about to be read is up to date. */
+  flush(owner: string): void {
+    if (this.timers.has(owner)) this.runQuietly(owner);
+  }
+
+  /** Every calendar turned on; with the instance switch off, no state is left to raise attention. */
+  sweep(): void {
+    const db = initDb();
+    if (!this.enabled()) {
+      db.prepare("DELETE FROM calendar_deadline_states").run();
+      return;
+    }
+    const owners = db.prepare("SELECT owner FROM calendar_owners ORDER BY owner").pluck().all() as string[];
+    for (const owner of owners) this.runQuietly(owner);
+  }
+
+  private sweepQuietly(): void {
+    try {
+      this.sweep();
+    } catch (error) {
+      logger.warn(`[calendar] the calendar sweep failed: ${message(error)}`);
+    }
+  }
+
+  /** The timed sweep, with one right away for what changed while the gateway was down. */
+  start(): void {
+    this.sweeping = setInterval(() => this.sweepQuietly(), REPAIR_SWEEP_MS);
+    this.sweeping.unref?.();
+    setImmediate(() => this.sweepQuietly());
+  }
+
+  stop(): void {
+    clearInterval(this.sweeping);
+    for (const owner of [...this.timers.keys()]) this.cancel(owner);
+    for (const warning of this.warnings.values()) clearImmediate(warning);
+    for (const stop of this.unsubscribe) stop();
+  }
+}

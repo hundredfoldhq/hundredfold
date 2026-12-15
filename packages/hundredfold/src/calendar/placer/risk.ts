@@ -9,7 +9,7 @@ import { covers, intersect, merge, overlaps, subtract, total, within, type Span 
 import type { Job } from "./order.js"
 import { unfinished, type Pass, type PlanBlock } from "./pass.js"
 import type { AtRiskItem, DayLoad, DeadlineState, DeadlineStatus, LoadLevel, RiskReason, Unplaced, UnplacedWhy } from "./types.js"
-import { addDays, formatClock, formatDay, formatDuration, toInstant, weekdayOf } from "./zone.js"
+import { addDays, formatClock, formatDay, formatDuration, toInstant, weekdayOf } from "../time.js"
 
 function byTodo(blocks: readonly PlanBlock[]): Map<string, PlanBlock[]> {
   const groups = new Map<string, PlanBlock[]>()

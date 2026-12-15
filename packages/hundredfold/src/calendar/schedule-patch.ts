@@ -5,10 +5,12 @@ import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { writeWorkItemStartAt, startsAfterDue } from "../work-items/start-date.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
+import { commitChangeSet } from "./changes.js";
+import { sessionActor } from "./request.js";
 import { ownsSchedule } from "./store.js";
 import { GRID_MIN, isOnGrid, localDate, readDateInput } from "./time.js";
 import {
-  readScheduleFields, SCHEDULE_COLUMNS, scheduleOwnerOf, writeScheduleFields, type ScheduleFields,
+  DEFAULT_ESTIMATE_MIN, readScheduleFields, SCHEDULE_COLUMNS, scheduleOwnerOf, writeScheduleFields, type ScheduleFields,
 } from "./todo-schedule.js";
 
 /** The write behind `PATCH /api/work-items/:id/schedule`: its body, its rules and its transaction. */
@@ -123,8 +125,11 @@ const ownerRule: Rule = ({ db, item, patch, current, ctx }) => {
 
 const estimateRule: Rule = ({ patch, current, next, ctx }) => {
   if (next.estimateMin === null) {
-    next.estimateKind = null;
-    return patch.estimateKind ? invalid("estimateKind needs an estimateMin") : undefined;
+    if (patch.estimateKind) return invalid("estimateKind needs an estimateMin");
+    // An auto-scheduled Todo is never left without a length: it falls back to the default (FR-013).
+    next.estimateMin = next.autoSchedule ? DEFAULT_ESTIMATE_MIN : null;
+    next.estimateKind = next.autoSchedule ? "default" : null;
+    return undefined;
   }
   // A new estimate takes its mark from who gave it; repeating the stored one leaves the mark alone.
   if (patch.estimateKind === undefined && next.estimateMin !== current.estimateMin) {
@@ -170,7 +175,7 @@ const scheduleRule: Rule = ({ db, patch, next, item }) => {
 };
 
 /** The instant a date keeps as a whole day: the day `zone` reads it as, which is the UTC date a date-only value is read by. */
-function wholeDayInstant(instant: string, zone: string): string {
+export function wholeDayInstant(instant: string, zone: string): string {
   const day = localDate(Date.parse(instant), zone);
   return instant.startsWith(day) ? instant : `${day}T00:00:00.000Z`;
 }
@@ -223,6 +228,15 @@ function writeMovedDates({ db, item, dates }: Draft): void {
   if (dates.dueAt !== undefined) db.prepare("UPDATE work_items SET due_at = ? WHERE id = ?").run(dates.dueAt, item.id);
 }
 
+/** The scheduling fields are on the calendar's record too (FR-072), so the owner sees who changed them. */
+function recordScheduleChange({ db, item, patch, current, next, ctx }: Draft, fields: ReadonlyArray<keyof ScheduleFields>): void {
+  const owner = scheduleOwnerOf(next, item);
+  const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
+  const author = { actor, source: ctx.person ? ("web" as const) : ("tool" as const), reason: patch.reason };
+  const pick = (values: ScheduleFields) => Object.fromEntries(fields.map((key) => [key, values[key]]));
+  commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, pick(current), pick(next)));
+}
+
 /** Store what differs, and record it on the Todo, which advances its version. */
 function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   const { db, item, patch, current, next, ctx } = draft;
@@ -234,6 +248,7 @@ function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   if (fields.length > 0) writeScheduleFields(db, item.id, next, new Date().toISOString());
   for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
   writeMovedDates(draft);
+  if (fields.length > 0) recordScheduleChange(draft, fields);
   appendWorkItemEvent({
     workItemId: item.id,
     kind: "metadata_edited",

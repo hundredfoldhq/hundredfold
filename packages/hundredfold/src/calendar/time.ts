@@ -2,12 +2,18 @@
  * Calendar time (specs/013-todo-calendar): zones are IANA names, instants are UTC, and a date is `YYYY-MM-DD`
  * read in some zone. Zone arithmetic is done with `Intl`, so the gateway takes no date library.
  *
- * A wall time that a clock change skips is moved forward by the length of the gap, and one a change repeats
- * takes the first of its two instants (what `Temporal` calls "compatible").
+ * A wall time that a clock change skips reads as the first valid instant after it (spec, "Edge cases"), and one
+ * a change repeats takes the first of its two instants. So a later wall time never names an earlier instant,
+ * and a range of hours can never turn inside out.
+ *
+ * The placer imports this file, so it imports nothing and reads no clock (placer/__tests__/purity.test.ts).
  */
 
 export const MINUTE_MS = 60_000;
 export const DAY_MS = 24 * 60 * MINUTE_MS;
+const DAY_MIN = 24 * 60;
+/** Every zone transition since 1970 falls on a quarter hour, so an offset holds across one. */
+const OFFSET_STEP = 15;
 
 /** Placement is in whole 5-minute steps (FR-029). */
 export const GRID_MIN = 5;
@@ -61,11 +67,6 @@ export function wallTime(instant: number, zone: string): WallTime {
 
 const utcOf = (w: WallTime): number => Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute, w.second);
 
-/** How far `zone` is ahead of UTC at an instant, in milliseconds. */
-function offsetAt(instant: number, zone: string): number {
-  return utcOf(wallTime(instant, zone)) - Math.floor(instant / 1000) * 1000;
-}
-
 const pad = (n: number, width = 2): string => String(n).padStart(width, "0");
 
 const dateOf = (w: Pick<WallTime, "year" | "month" | "day">): string => `${pad(w.year, 4)}-${pad(w.month)}-${pad(w.day)}`;
@@ -77,27 +78,157 @@ export function isDate(value: unknown): value is string {
   return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value;
 }
 
-export function addDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10);
+// A placement turns the same few hundred dates into numbers and back tens of thousands of times.
+const dayNumbers = new Map<string, number>();
+const dates = new Map<number, string>();
+
+/** Whole days since 1970-01-01 for a calendar date, ignoring zones. */
+export function dayNumber(date: string): number {
+  let found = dayNumbers.get(date);
+  if (found === undefined) {
+    const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
+    found = Math.floor(Date.UTC(year, month - 1, day) / DAY_MS);
+    dayNumbers.set(date, found);
+  }
+  return found;
 }
 
-export const weekdayOf = (date: string): Weekday => WEEKDAYS[new Date(`${date}T00:00:00.000Z`).getUTCDay()]!;
+export function dateOfDay(day: number): string {
+  let date = dates.get(day);
+  if (date === undefined) {
+    date = new Date(day * DAY_MS).toISOString().slice(0, 10);
+    dates.set(day, date);
+  }
+  return date;
+}
+
+export const addDays = (date: string, days: number): string => dateOfDay(dayNumber(date) + days);
+
+// 1970-01-01 was a Thursday.
+export const weekdayOf = (date: string): Weekday => WEEKDAYS[(((dayNumber(date) + 4) % 7) + 7) % 7]!;
 
 /** The date in `zone` at an instant. */
 export const localDate = (instant: number, zone: string): string => dateOf(wallTime(instant, zone));
 
+/** Instants as whole minutes since 1970, which is what the placer counts in. */
+export const toMin = (instant: string): number => Math.floor(Date.parse(instant) / MINUTE_MS);
+export const toInstant = (min: number): string => new Date(min * MINUTE_MS).toISOString();
+
+/** `"17:30"` as minutes after midnight. */
+export function clockMin(clock: string): number {
+  const [hours = 0, minutes = 0] = clock.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+export interface LocalTime {
+  date: string;
+  /** Minutes after local midnight. */
+  minute: number;
+}
+
+/** Reading an offset through `Intl` is the slow part, and an offset never changes, so every zone shares them. */
+const offsetsByZone = new Map<string, Map<number, number>>();
+
+function offsetsFor(zone: string): Map<number, number> {
+  let offsets = offsetsByZone.get(zone);
+  if (!offsets) {
+    offsets = new Map();
+    offsetsByZone.set(zone, offsets);
+  }
+  return offsets;
+}
+
+/** One IANA zone's clock, in whole minutes. */
+export class Zone {
+  private readonly offsets: Map<number, number>;
+  private readonly midnights = new Map<string, number>();
+
+  constructor(readonly name: string) {
+    this.offsets = offsetsFor(name);
+  }
+
+  /** Minutes to add to an instant to get this zone's wall clock. */
+  private offset(min: number): number {
+    const step = Math.floor(min / OFFSET_STEP);
+    let offset = this.offsets.get(step);
+    if (offset === undefined) {
+      const at = step * OFFSET_STEP * MINUTE_MS;
+      offset = (utcOf(wallTime(at, this.name)) - at) / MINUTE_MS;
+      this.offsets.set(step, offset);
+    }
+    return offset;
+  }
+
+  private wall(min: number): number {
+    return min + this.offset(min);
+  }
+
+  local(min: number): LocalTime {
+    const wall = this.wall(min);
+    const day = Math.floor(wall / DAY_MIN);
+    return { date: dateOfDay(day), minute: wall - day * DAY_MIN };
+  }
+
+  dateOf(min: number): string {
+    return this.local(min).date;
+  }
+
+  /** The instant a wall-clock time names. */
+  at(date: string, minute: number): number {
+    const wall = dayNumber(date) * DAY_MIN + minute;
+    const before = wall - this.offset(wall - DAY_MIN);
+    const after = wall - this.offset(wall + DAY_MIN);
+    const valid = [before, after].filter((min) => this.wall(min) === wall);
+    if (valid.length > 0) return Math.min(...valid);
+    return this.transition(Math.min(before, after), Math.max(before, after));
+  }
+
+  /** Whether the clock never reads this time, being put forward past it. */
+  skips(date: string, minute: number): boolean {
+    return this.wall(this.at(date, minute)) !== dayNumber(date) * DAY_MIN + minute;
+  }
+
+  /** The first instant in (low, high] on the far side of the offset change between them. */
+  private transition(low: number, high: number): number {
+    const start = this.offset(low);
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if (this.offset(middle) === start) low = middle;
+      else high = middle;
+    }
+    return high;
+  }
+
+  startOfDay(date: string): number {
+    let start = this.midnights.get(date);
+    if (start === undefined) {
+      start = this.at(date, 0);
+      this.midnights.set(date, start);
+    }
+    return start;
+  }
+}
+
+const zones = new Map<string, Zone>();
+
+export function zoneOf(name: string): Zone {
+  let zone = zones.get(name);
+  if (!zone) {
+    zone = new Zone(name);
+    zones.set(name, zone);
+  }
+  return zone;
+}
+
 /** The instant at which `zone`'s clock reads `date` and `time` (`HH:MM[:SS[.sss]]`). */
 export function zonedInstant(date: string, time: string, zone: string): number {
   const [clock = "", fraction = ""] = time.split(".");
-  const [hour = 0, minute = 0, second = 0] = clock.split(":").map(Number);
-  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
-  const naive = utcOf({ year, month, day, hour, minute, second }) + Number(fraction.padEnd(3, "0").slice(0, 3));
-  // The offsets a day either side are the only two this wall time can be read with.
-  const candidates = [offsetAt(naive - DAY_MS, zone), offsetAt(naive + DAY_MS, zone)].map((offset) => naive - offset);
-  const matching = candidates.filter((instant) => naive - offsetAt(instant, zone) === instant);
-  if (matching.length > 0) return Math.min(...matching);
-  // Skipped by a clock change: the offset before the change lands after the gap.
-  return candidates[0]!;
+  const [, , second = 0] = clock.split(":").map(Number);
+  const clockOf = zoneOf(zone);
+  const minute = clockMin(clock);
+  const at = clockOf.at(date, minute) * MINUTE_MS;
+  // A skipped minute lands on the change itself, seconds and all.
+  return clockOf.skips(date, minute) ? at : at + second * 1000 + Number(fraction.padEnd(3, "0").slice(0, 3));
 }
 
 export const startOfDay = (date: string, zone: string): number => zonedInstant(date, "00:00", zone);
@@ -208,4 +339,24 @@ export function addWorkingDays(date: string, days: number, isWorking: (date: str
     if (isWorking(at)) left -= 1;
   }
   return at;
+}
+
+/* ── Text ───────────────────────────────────────────────────────────────────── */
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `"Fri 8 Jan"`. */
+export function formatDay(date: string): string {
+  const [, month = 1, day = 1] = date.split("-").map(Number);
+  return `${DAY_NAMES[WEEKDAYS.indexOf(weekdayOf(date))]} ${day} ${MONTH_NAMES[month - 1]}`;
+}
+
+export const formatClock = (minute: number): string => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
+
+export function formatDuration(min: number): string {
+  const hours = Math.floor(min / 60);
+  const rest = min % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }

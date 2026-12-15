@@ -1,9 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { placementView, type PlacementView } from "./read.js";
 import { listSchedules, ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { addDays, DAY_MS, localDate, MINUTE_MS, readDateInput, startOfDay } from "./time.js";
-import { remainingMinutes, type DeadlineKind, type EstimateKind } from "./todo-schedule.js";
+import { CALENDAR_OF_TODO_SQL, remainingMinutes, type DeadlineKind, type EstimateKind } from "./todo-schedule.js";
 
 /** `GET /api/calendar`: what a calendar holds between two instants. */
 
@@ -33,7 +32,7 @@ export function readRange(from: string | null, to: string | null, zone: string):
 const ON_CALENDAR_SQL = `
   FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
   WHERE work_items.status NOT IN ('done', 'cancelled')
-    AND COALESCE(ts.owner, ${HUMAN_ASSIGNEE_EXPR_SQL}, '${OPERATOR_ASSIGNEE}') = ?`;
+    AND ${CALENDAR_OF_TODO_SQL} = ?`;
 
 interface DeadlineRow { todoId: string; title: string; dueAt: string; dateOnly: number; kind: DeadlineKind | null }
 
@@ -58,7 +57,7 @@ function deadlines(db: DatabaseType, owner: string, range: Range, zone: string) 
     })
     .map((row) => ({
       todoId: row.todoId, title: row.title, dueAt: row.dueAt, dateOnly: row.dateOnly === 1,
-      kind: row.kind ?? ("soft" as DeadlineKind), state: null as string | null,
+      kind: row.kind ?? ("soft" as DeadlineKind),
     }));
 }
 
@@ -66,8 +65,8 @@ interface UnscheduledRow {
   todoId: string; title: string; dueAt: string | null; estimateMin: number | null; estimateKind: EstimateKind | null; progressMin: number;
 }
 
-/** Auto-scheduled Todos with work left that have no block. Until blocks exist, that is all of them. */
-function unscheduled(db: DatabaseType, owner: string) {
+/** Auto-scheduled Todos with work left that hold no block still to come. */
+function unscheduled(db: DatabaseType, owner: string, placed: PlacementView) {
   const rows = db.prepare(
     `SELECT work_items.id AS todoId, work_items.title AS title, work_items.due_at AS dueAt, ts.estimate_min AS estimateMin,
             ts.estimate_kind AS estimateKind, ts.progress_min AS progressMin
@@ -75,32 +74,34 @@ function unscheduled(db: DatabaseType, owner: string) {
      ORDER BY work_items.created_at, work_items.id`,
   ).all(owner) as UnscheduledRow[];
   return rows
+    .filter((row) => !placed.held.has(row.todoId))
     .map((row) => ({
       todoId: row.todoId, title: row.title, dueAt: row.dueAt, estimateKind: row.estimateKind,
-      remainingMin: remainingMinutes(row), reason: null as string | null,
+      remainingMin: remainingMinutes(row), reason: placed.unplaced.get(row.todoId) ?? null,
     }))
     .filter((row) => row.remainingMin !== 0);
 }
 
-/** The `GET /api/calendar` body. Blocks, busy time, external events and run state come with the units that store them. */
-export function calendarView(db: DatabaseType, owner: string, range: Range, config: CalendarConfigSource) {
+/** The `GET /api/calendar` body. External events and run state come with the units that store them. */
+export function calendarView(db: DatabaseType, owner: string, range: Range, config: CalendarConfigSource, now = Date.now()) {
   const timeZone = ownerTimeZone(db, owner, config);
+  const placed = placementView({ db, owner, range, config, now });
   return {
     owner,
     timeZone,
     from: new Date(range.from).toISOString(),
     to: new Date(range.to).toISOString(),
     schedules: listSchedules(db, owner),
-    overrides: [],
-    busy: [],
+    overrides: placed.overrides,
+    busy: placed.busy,
     external: [],
-    blocks: [],
-    deadlines: deadlines(db, owner, range, timeZone),
-    unscheduled: unscheduled(db, owner),
-    atRisk: [],
-    days: [],
+    blocks: placed.blocks,
+    deadlines: deadlines(db, owner, range, timeZone).map((row) => ({ ...row, state: placed.states.get(row.todoId) ?? null })),
+    unscheduled: unscheduled(db, owner, placed),
+    atRisk: placed.atRisk,
+    days: placed.days,
     lastRun: null,
     sync: { connected: false, lastSyncAt: null, status: null, lastError: null },
-    changedSinceSeen: [],
+    changedSinceSeen: placed.changedSinceSeen,
   };
 }
