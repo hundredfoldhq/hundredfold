@@ -18,6 +18,12 @@ const HOUR = 3_600_000;
 const NOW = new Date();
 const past = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();
 
+/** A start date with a time, `ms` from now. */
+const timed = (ms: number) => {
+  const at = new Date(Date.now() + ms).toISOString();
+  return { startAt: at, dateOnly: false, at, named: at };
+};
+
 /** A backlog Todo armed for `at` (a time that may already be gone, which the routes would not take but a restart leaves). */
 function armed(opts: { at?: string; by?: string; userId?: string | null; createdBy?: string; assignee?: string } = {}) {
   const item = workItems.createWorkItem({
@@ -245,14 +251,14 @@ describe("the ticker", () => {
   it("looks at once when a dispatch is armed, and stops looking when stopped", async () => {
     const stop = ticker.startDispatchScheduleTicker(context, { tickMs: 60_000, bootDelayMs: 60_000 });
     const item = workItems.createWorkItem({ title: "armed while running", source: "human" });
-    routes.scheduleDispatch(item, new Date(Date.now() + 1200).toISOString(), "operator", undefined);
+    routes.scheduleDispatch(item, timed(1200), "operator", undefined);
     try {
       await vi.waitFor(() => expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(1), { timeout: 5000 });
     } finally {
       stop();
     }
     const after = workItems.createWorkItem({ title: "armed after stop", source: "human" });
-    routes.scheduleDispatch(after, new Date(Date.now() + 300).toISOString(), "operator", undefined);
+    routes.scheduleDispatch(after, timed(300), "operator", undefined);
     await new Promise((resolve) => setTimeout(resolve, 900));
     expect(registry.listSessionsByWorkItem(after.id)).toHaveLength(0);
   });

@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForUser } from "./board-members.js";
-import { memberFrameFor, readTodoChange, type TodoChange } from "./member-feed.js";
+import { memberFrameFor, readCalendarChange, readTodoChange, type TodoChange } from "./member-feed.js";
 import { Viewer } from "./member-serialise.js";
 import { getUserSession } from "./user-sessions.js";
 import { getUserById } from "./users.js";
@@ -32,6 +33,10 @@ export interface MemberSocketRegistry {
    * is no longer valid), then it is sent a re-serialised frame for a Todo change on one of its boards, and nothing else.
    */
   publish(event: string, payload: unknown): void;
+  /** Whether a broadcast would now reach this member: one of their sockets is open and its session still valid. */
+  reaches(userId: string): boolean;
+  /** Hear each time a member's socket joins the broadcast. Returns the way to stop. */
+  onJoined(listener: () => void): () => void;
   size(): number;
 }
 
@@ -71,11 +76,18 @@ interface Offer {
   viewers: Map<string, Viewer>;
 }
 
+/** A calendar change goes to the sockets of the person whose calendar it is. */
+function calendarFrameFor(deps: RegistryDeps, userId: string, change: NonNullable<ReturnType<typeof readCalendarChange>>): string | undefined {
+  if (!personSlots(deps.getDb(), userId).includes(change.owner)) return undefined;
+  return JSON.stringify({ event: "company:changed", payload: change, ts: (deps.now ?? Date.now)() });
+}
+
 /** The frame a member's socket is sent for a broadcast event, serialised, or undefined when it hears nothing of it. */
 function frameFor(deps: RegistryDeps, userId: string, offer: Offer): string | undefined {
   let boards = offer.boardsOf.get(userId);
   if (!boards) {
-    boards = new Set(listGrantsForUser(deps.getDb(), userId).map((grant) => grant.department));
+    const privacy = new Visibility(deps.getDb(), () => ({ kind: "person", slots: personSlots(deps.getDb(), userId) }));
+    boards = new Set(listGrantsForUser(deps.getDb(), userId).map((grant) => grant.department).filter((department) => privacy.canReadBoard(department)));
     offer.boardsOf.set(userId, boards);
   }
   let viewer = offer.viewers.get(userId);
@@ -87,13 +99,35 @@ function frameFor(deps: RegistryDeps, userId: string, offer: Offer): string | un
   return frame ? JSON.stringify({ ...frame, ts: (deps.now ?? Date.now)() }) : undefined;
 }
 
+/** What each member is sent of one broadcast, or undefined when no member hears of it. */
+function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId: string) => string | undefined) | undefined {
+  const calendar = readCalendarChange(event, payload);
+  if (calendar) return (userId) => calendarFrameFor(deps, userId, calendar);
+  const change = readTodoChange(event, payload);
+  if (!change) return undefined;
+  const offer: Offer = { change, boardsOf: new Map(), viewers: new Map() };
+  return (userId) => frameFor(deps, userId, offer);
+}
+
+function bell(): { ring(): void; on(listener: () => void): () => void } {
+  const listeners = new Set<() => void>();
+  return {
+    ring: () => { for (const listener of listeners) listener(); },
+    on: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
+
 /**
  * Member `/ws` sockets, each tied to its user session. They are not in the general broadcast's client set:
  * the broadcast hands every event to `publish`, which sends a socket only the re-serialised Todo frames
- * for its member's boards (`member-feed.ts`). A socket dies with its session.
+ * for its member's boards and calendar (`member-feed.ts`). A socket dies with its session.
  */
 export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegistry {
   const sockets = new Map<MemberSocketLike, string>();
+  const joined = bell();
   const guarded = new Map<MemberSocketLike, { sessionId: string; stillAllowed: () => boolean; onLost?: () => void }>();
   const closeSocket = (socket: MemberSocketLike): void => {
     try { guarded.get(socket)?.onLost?.(); } catch { /* the close below still happens */ }
@@ -102,38 +136,35 @@ export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegi
     try { socket.close(MEMBER_SOCKET_CLOSE_UNAUTHORIZED, "unauthorized"); } catch { /* already closing */ }
   };
   /** Re-check one socket's session, then send it what it may hear of this event; a socket that cannot be checked or filtered is closed. */
-  const deliver = (socket: MemberSocketLike, sessionId: string, offer: Offer): void => {
+  const deliver = (socket: MemberSocketLike, sessionId: string, frameOf: (userId: string) => string | undefined): void => {
     const userId = validUser(deps, sessionId);
     if (userId === undefined) return closeSocket(socket);
     if (socket.readyState !== 1) return;
     try {
-      const frame = frameFor(deps, userId, offer);
+      const frame = frameOf(userId);
       if (frame) socket.send(frame);
     } catch {
       closeSocket(socket);
     }
   };
   return {
-    add: (socket, sessionId) => { sockets.set(socket, sessionId); },
+    add: (socket, sessionId) => { sockets.set(socket, sessionId); joined.ring(); },
+    reaches: (userId) => [...sockets].some(([socket, sessionId]) => socket.readyState === 1 && validUser(deps, sessionId) === userId),
+    onJoined: joined.on,
     addGuarded: (socket, sessionId, stillAllowed, onLost) => { guarded.set(socket, { sessionId, stillAllowed, ...(onLost ? { onLost } : {}) }); },
     remove: (socket) => { sockets.delete(socket); guarded.delete(socket); },
     size: () => sockets.size + guarded.size,
     sweep() {
-      let closed = 0;
-      for (const [socket, sessionId] of [...sockets]) {
-        if (validUser(deps, sessionId) === undefined) { closeSocket(socket); closed += 1; }
-      }
-      for (const [socket, held] of [...guarded]) {
-        if (validUser(deps, held.sessionId) === undefined || !allowed(held.stillAllowed)) { closeSocket(socket); closed += 1; }
-      }
-      return closed;
+      const lost = [...sockets].filter(([, sessionId]) => validUser(deps, sessionId) === undefined).map(([socket]) => socket);
+      const barred = [...guarded].filter(([, held]) => validUser(deps, held.sessionId) === undefined || !allowed(held.stillAllowed)).map(([socket]) => socket);
+      for (const socket of [...lost, ...barred]) closeSocket(socket);
+      return lost.length + barred.length;
     },
     publish(event, payload) {
       if (sockets.size === 0) return;
-      const change = readTodoChange(event, payload);
-      if (!change) return;
-      const offer: Offer = { change, boardsOf: new Map(), viewers: new Map() };
-      for (const [socket, sessionId] of [...sockets]) deliver(socket, sessionId, offer);
+      const frameOf = framesOf(deps, event, payload);
+      if (!frameOf) return;
+      for (const [socket, sessionId] of [...sockets]) deliver(socket, sessionId, frameOf);
     },
     closeAll() {
       const all = [...sockets.keys(), ...guarded.keys()];

@@ -1,0 +1,182 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { engineHeldOut } from "../../board-walk/snapshot.js";
+import { isWalkEngine, runnerModelMatches, WALK_ENGINES } from "../../board-walk/settings.js";
+import { isBudgetExhausted } from "../../gateway/budgets.js";
+import { orgRegistry } from "../../gateway/org-registry.js";
+import { accountForEmployee } from "../../shared/engine-account.js";
+import { readEngineHealth } from "../../shared/engine-health.js";
+import { priceFor } from "../../shared/model-pricing.js";
+import { engineAvailable, isKnownEngine } from "../../shared/models.js";
+import type { Employee, HundredfoldConfig } from "../../shared/types.js";
+import { scopedDepartmentOf } from "../../work-items/department-scope.js";
+import { addDays, localDate, startOfDay } from "../time.js";
+import { fillSettings, inspectConfig, readConfigText, rulesOf, type ConfigIssue, type RunSettings } from "./config.js";
+import { costSince, runningRuns, startedCount, type SkipReason } from "./store.js";
+
+/**
+ * What stands between a trigger and a session (FR-058, call C15): the operator's allow-list over each user's config,
+ * the per-user daily and monthly caps, the instance's concurrency cap, and whether the engine can run now.
+ */
+
+export const DEFAULT_MAX_RUNS_PER_DAY = 30;
+export const DEFAULT_MONTHLY_USD = 10;
+export const DEFAULT_CONCURRENCY = 2;
+export const DEFAULT_DEADLINE_MIN = 15;
+
+type Allowed = NonNullable<NonNullable<NonNullable<HundredfoldConfig["calendar"]>["runs"]>["allowed"]>;
+
+function defaultModels(config: HundredfoldConfig): string[] {
+  const engines = config.engines as unknown as Record<string, { model?: string } | undefined>;
+  const model = engines[config.engines.default]?.model;
+  return model ? [model] : [];
+}
+
+/** What a user's config may name. With nothing listed: the instance's default engine and model, and no employee. */
+export function allowList(config: HundredfoldConfig): Required<Allowed> {
+  const allowed: Allowed = config.calendar?.runs?.allowed ?? {};
+  return {
+    engines: allowed.engines ?? [config.engines.default],
+    models: allowed.models ?? defaultModels(config),
+    employees: allowed.employees ?? [],
+  };
+}
+
+const unconfinable = (engine: string): string =>
+  `a run can only be on ${WALK_ENGINES.join(" or ")}, so that its session has only the calendar's tools; "${engine}" cannot be confined to them`;
+
+function employeeProblems(config: HundredfoldConfig, settings: RunSettings): string[] {
+  const name = settings.employee;
+  if (name === null) return [];
+  if (!allowList(config).employees.includes(name)) return [`employee ${name} is not one the operator allows (calendar.runs.allowed.employees)`];
+  const employee = orgRegistry(config).get(name);
+  if (!employee) return [`employee ${name} does not exist`];
+  if (scopedDepartmentOf(name)) return [`employee ${name} belongs to a department-scoped department, which the calendar is closed to`];
+  return settings.engine === null && !isWalkEngine(employee.engine) ? [`employee ${name} runs on ${employee.engine}: ${unconfinable(employee.engine)}`] : [];
+}
+
+function engineProblems(config: HundredfoldConfig, settings: RunSettings): string[] {
+  const { engine } = settings;
+  if (engine === null) return [];
+  if (!allowList(config).engines.includes(engine)) return [`engine ${engine} is not one the operator allows (calendar.runs.allowed.engines)`];
+  return isWalkEngine(engine) ? [] : [unconfinable(engine)];
+}
+
+function modelProblems(config: HundredfoldConfig, settings: RunSettings): string[] {
+  const { model } = settings;
+  if (model === null) return [];
+  if (!allowList(config).models.includes(model)) return [`model ${model} is not one the operator allows (calendar.runs.allowed.models)`];
+  const engine = resolveRunner(config, settings).engine;
+  return !isKnownEngine(engine) || runnerModelMatches(config, engine, model) ? [] : [`model ${model} is not one ${engine} runs`];
+}
+
+/** The engine, model and effort a run would use, and the employee it would run as. The cron job's own win (plan §3). */
+export interface Runner {
+  employee: Employee | undefined;
+  engine: string;
+  model: string | undefined;
+  effort: string | undefined;
+}
+
+export interface JobOverrides {
+  engine?: string;
+  model?: string;
+  effortLevel?: string;
+}
+
+/** The job's model, else the config's, else the employee's own on the engine they are on. */
+function runnerModel(settings: RunSettings, job: JobOverrides, employee: Employee | undefined, engine: string): string | undefined {
+  return job.model || settings.model || (employee?.engine === engine ? employee.model : undefined);
+}
+
+export function resolveRunner(config: HundredfoldConfig, settings: RunSettings, job: JobOverrides = {}): Runner {
+  const employee = settings.employee === null ? undefined : orgRegistry(config).get(settings.employee);
+  const engine = job.engine || settings.engine || employee?.engine || config.engines.default;
+  return { employee, engine, model: runnerModel(settings, job, employee, engine), effort: job.effortLevel || settings.effort || undefined };
+}
+
+export interface ConfigCheck {
+  /** These hold the user's runs. */
+  problems: string[];
+  /** The same, each with the setting it is about. */
+  issues: ConfigIssue[];
+  /** These are worth telling, and hold nothing. */
+  warnings: string[];
+  settings: RunSettings;
+  rules: string;
+}
+
+const about = (key: string, messages: string[]): ConfigIssue[] => messages.map((message) => ({ message, key, line: null }));
+
+/** A config file's text against what the instance allows. */
+export function checkConfigText(config: HundredfoldConfig, text: string): ConfigCheck {
+  const read = inspectConfig(text);
+  const settings = fillSettings(read.set);
+  const policy = [...about("employee", employeeProblems(config, settings)), ...about("engine", engineProblems(config, settings))];
+  const issues = [...read.issues, ...policy, ...(policy.length > 0 ? [] : about("model", modelProblems(config, settings)))];
+  const { engine } = resolveRunner(config, settings);
+  const missing = issues.length === 0 && isKnownEngine(engine) && !engineAvailable(config, engine);
+  return {
+    problems: issues.map((issue) => issue.message),
+    issues,
+    warnings: missing ? [`${engine} is not installed here, so runs are skipped until it is`] : [],
+    settings,
+    rules: rulesOf(read.body),
+  };
+}
+
+export function checkConfig(config: HundredfoldConfig, owner: string): ConfigCheck {
+  return checkConfigText(config, readConfigText(owner) ?? "");
+}
+
+/** Engines that say what each turn cost. The rest have it worked out from the model's price. */
+const REPORTS_COST: ReadonlySet<string> = new Set(["opencode"]);
+
+/** Why the monthly limit cannot be applied to this runner, or null when its cost can be counted (call C37). */
+export function unpricedProblem(config: HundredfoldConfig, { engine, model }: Runner): string | null {
+  if (config.calendar?.runs?.allowUnpricedModels === true || REPORTS_COST.has(engine)) return null;
+  const engines = config.engines as unknown as Record<string, { model?: string } | undefined>;
+  // A turn with no model of its own is on its engine's configured one.
+  const ranOn = model ?? engines[engine]?.model;
+  if (priceFor(ranOn)) return null;
+  const unknown = ranOn ? `The price of the model ${ranOn} is not known` : `No model is set for ${engine}, so what a run costs is not known`;
+  return `${unknown}, and the monthly limit can't be applied to it. Scheduler runs wait until a model with a known price is chosen, `
+    + "or the operator allows models without one (calendar.runs.allowUnpricedModels).";
+}
+
+/** Why the engine cannot run now, or null. */
+export function runnerRefusal(config: HundredfoldConfig, runner: Runner, now: number): string | null {
+  const { engine, employee } = runner;
+  if (!isWalkEngine(engine)) return unconfinable(engine);
+  if (!engineAvailable(config, engine)) return `${engine} is not installed`;
+  const account = employee ? accountForEmployee(employee, engine) : engine;
+  return engineHeldOut(readEngineHealth(), account, config, new Date(now), runner.model) ? `${engine} is recorded as exhausted` : null;
+}
+
+/** The start of the owner's day, and of their month, that `now` falls in. */
+export function periodStarts(now: number, timeZone: string): { day: string; month: string } {
+  const date = localDate(now, timeZone);
+  const start = (day: string) => new Date(startOfDay(day, timeZone)).toISOString();
+  return { day: start(date), month: start(addDays(`${date.slice(0, 8)}01`, 0)) };
+}
+
+export interface CapInput {
+  db: DatabaseType;
+  config: HundredfoldConfig;
+  owner: string;
+  runner: Runner;
+  now: number;
+  timeZone: string;
+}
+
+export const dailyLimit = (config: HundredfoldConfig): number => config.calendar?.maxRunsPerUserPerDay ?? DEFAULT_MAX_RUNS_PER_DAY;
+export const monthlyLimit = (config: HundredfoldConfig): number => config.calendar?.runs?.monthlyUsdPerUser ?? DEFAULT_MONTHLY_USD;
+
+/** The first cap this trigger is over, in the order FR-058 gives them, or null. */
+export function overCap({ db, config, owner, runner, now, timeZone }: CapInput): SkipReason | null {
+  const { day, month } = periodStarts(now, timeZone);
+  if (startedCount(db, owner, day) >= dailyLimit(config)) return "daily_cap";
+  if (costSince(db, owner, month) >= monthlyLimit(config)) return "monthly_cost_cap";
+  // The operator's own cap on the employee stops the run too.
+  if (runner.employee && isBudgetExhausted(runner.employee.name, config.budgets?.employees)) return "monthly_cost_cap";
+  return runningRuns(db).length >= (config.calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY) ? "concurrency" : null;
+}

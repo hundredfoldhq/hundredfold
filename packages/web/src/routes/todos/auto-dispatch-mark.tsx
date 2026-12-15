@@ -11,9 +11,9 @@ import type { WorkItemCompactWire } from "@/lib/api"
 /** The statuses the board walk may start or restart a Todo from. */
 const WALK_STATUSES = new Set<WorkItemCompactWire["status"]>(["backlog", "executing", "blocked"])
 
-/** Whether the auto-dispatch setting means anything for this Todo right now. */
-export function autoDispatchApplies(item: Pick<WorkItemCompactWire, "status">): boolean {
-  return WALK_STATUSES.has(item.status)
+/** Whether the auto-dispatch setting means anything for this Todo right now. A Todo on a personal board is never given to an employee. */
+export function autoDispatchApplies(item: Pick<WorkItemCompactWire, "status" | "personalBoard">): boolean {
+  return !item.personalBoard && WALK_STATUSES.has(item.status)
 }
 
 /** `autoStart: false` is the only state that is not the default. An older gateway omits the field, which reads as on. */
@@ -25,7 +25,7 @@ export const AUTO_DISPATCH_OFF_HINT = "Auto-dispatch off: the board walk never s
 
 export const AUTO_DISPATCH_ON_HINT = "Auto-dispatch on: the board walk starts this Todo when it is ready"
 
-type MarkItem = Pick<WorkItemCompactWire, "id" | "status" | "autoStart">
+type MarkItem = Pick<WorkItemCompactWire, "id" | "status" | "autoStart" | "personalBoard">
 
 export function AutoDispatchOffMark({ item, className = "size-5" }: { item: MarkItem; className?: string }) {
   if (!autoDispatchApplies(item) || !autoDispatchOff(item)) return null

@@ -14,6 +14,7 @@ import { MENU_ITEM_CLASS, MENU_LABEL_CLASS, SprintCardItems, type CardSprints } 
 import { StatusCircle } from "../state-glyph"
 import { autoDispatchApplies, autoDispatchOff } from "../auto-dispatch-mark"
 import { cardDispatchRow } from "./dispatch-row"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import { preloadSubBoardDialog } from "./sub-board-dialog-lazy"
 import { moveOptionsOf, moveRows, type MoveOptions } from "./move-menu"
 
@@ -212,7 +213,8 @@ function BoardCardMenu({ target, options, onClose }: { target: MenuTarget; optio
 
 /** Dispatch, from the card's menu: the Todo page's button, shown only where it can be pressed or explained (cardDispatchRow). */
 function DispatchItem({ item, dispatch, keyboard, scope }: { scope?: () => ParentNode | null; item: WorkItemCompactWire; dispatch: NonNullable<BoardCardMenuOptions["dispatch"]>; keyboard: boolean }) {
-  const row = cardDispatchRow(item, dispatch.pending.has(item.id))
+  const zone = useTimeZone()
+  const row = cardDispatchRow(item, dispatch.pending.has(item.id), Date.now(), zone)
   if (!row) return null
   return (
     <ContextMenuItem

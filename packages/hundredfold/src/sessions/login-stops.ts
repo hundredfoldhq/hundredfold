@@ -1,4 +1,4 @@
-import { isBoardWalkTurn } from "../board-walk/started-sessions.js";
+import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { isHeartbeatQueueItem } from "../heartbeats/turn-origin.js";
 import { initDb } from "../shared/db.js";
 import { linkHealthKey } from "../shared/fallback-chain-health.js";
@@ -57,11 +57,12 @@ export function isSignedOutError(engine: string, error: string | null | undefine
 }
 
 /**
- * Turns nobody is owed again: a heartbeat tick (the next one looks for itself) and a board walk's turn (its tools
- * answer only while its tick runs). A session that also owes a real message keeps owing it.
+ * Turns nobody is owed again: a heartbeat tick (the next one looks for itself), and a board walk's or a scheduler run's
+ * turn (their tools answer only while the tick or the run is open, and a refused login closed it; the next one plans from
+ * what stands then). A session that also owes a real message keeps owing it.
  */
 function isOwed(input: TurnInput): boolean {
-  return !isBoardWalkTurn(input.session) && !isHeartbeatQueueItem(input.queueItemId);
+  return !isConfinedTurn(input.session) && !isHeartbeatQueueItem(input.queueItemId);
 }
 
 /** The bookkeeping never fails a turn: it settles whether or not it could be kept for later. */

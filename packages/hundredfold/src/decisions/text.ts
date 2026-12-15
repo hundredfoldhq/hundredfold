@@ -47,6 +47,8 @@ export function answerPhrase(view: Pick<TextView, "options" | "answerOption" | "
 
 /** The state as one line. */
 export function stateLine(view: TextView): string {
+  // An asker that may no longer read the Todo is told it was answered, and not what was said.
+  if (view.state === "answered" && view.answeredAt === null) return "Answered.";
   if (view.state === "answered") return `Answered: ${answerPhrase(view)}, by ${view.answeredBy}, at ${view.answeredAt}`;
   if (view.state === "withdrawn") return `Withdrawn: ${withdrawnPhrase(view.withdrawnReason ?? "asker")}`;
   return "Open: waiting for the operator";

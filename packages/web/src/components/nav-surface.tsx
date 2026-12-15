@@ -54,11 +54,11 @@ export function useShowChatFromLink(): (event: { metaKey: boolean; ctrlKey: bool
 }
 
 /**
- * A click on a link to the Todos tab, taken by the chat page when it can: the tab opens in place, with no
- * navigation to the route the page is already on. A modified click (a new browser tab) and a page with no
- * chat layout around the link are left to the link itself.
+ * A click on a link to a tab of the chat page (the Todos board, the calendar), taken in place when it can be: `open`
+ * opens the tab, with no stop at the chat route the link names. A modified click (a new browser tab) and a page with
+ * no chat layout around the link are left to the link itself.
  */
-export function openTodosFromLink(
+export function openTabFromLink(
   event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; preventDefault: () => void },
   open: (() => void) | null,
 ): void {

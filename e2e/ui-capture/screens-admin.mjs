@@ -3,7 +3,7 @@
 // the live log widget. They sit in their own file so screens.mjs stays small; it spreads them into SCREENS.
 
 const SETTINGS_SECTIONS = [
-  'appearance', 'branding', 'pairing', 'people', 'shortcuts', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'reset',
+  'appearance', 'branding', 'pairing', 'people', 'shortcuts', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'calendar', 'reset',
 ]
 
 // One Settings section by its address (Plugins is screens-pages.mjs's settings-plugins). It is ready when its pane is.
@@ -17,7 +17,7 @@ const settingsSection = (id) => ({
 
 // A board member signed in on one browser: the gateway reports them, and answers their boards.
 const MEMBER = { kind: 'member', user: { id: 'member-1', email: 'member@example.com', displayName: 'Sample Member' }, boards: [{ department: 'design', role: 'editor' }, { department: 'research', role: 'viewer' }] }
-const asMember = async (page) => {
+export const asMember = async (page) => {
   await page.route('**/api/auth/state', (route) => route.fulfill({
     json: { authRequired: true, authenticated: false, canBootstrapLocal: false, networkExposed: true, accountsEnabled: true, hasAccounts: true, principal: MEMBER },
   }))

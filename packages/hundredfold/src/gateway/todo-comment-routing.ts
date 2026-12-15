@@ -15,7 +15,7 @@ import { getUserById } from "../accounts/users.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
-import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
+import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
 import type { ApiContext } from "./api.js";
 
@@ -170,6 +170,8 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     ...(writtenByOperator(comment) ? { reachRunningTurn: true as const } : {}),
   };
   if (!employee) return wakeRootOnTodo(context, input);
+  const barred = wakeRefusal(item.id, employee.name);
+  if (barred) return { ok: false, error: barred };
   const owner = owningEmployeeSession(item, employee.name);
   if (!owner || !scopedReplyAllowed(comment, owner)) return wakeEmployeeOnTodo(context, { ...input, employee });
   if (silencedByDetachment(comment, owner)) return { ok: true, session: owner, started: false, silenced: true };
@@ -265,7 +267,10 @@ function wakeTagged(item: WorkItem, comment: WorkItemComment, already: CommentWa
     const { session } = tag;
     if (session.id === comment.sessionId || [...already, ...wakes].some((wake) => wake.sessionId === session.id)) continue;
     try {
-      deliverSessionTag(session, item, comment);
+      if (deliverSessionTag(session, item, comment) === "private") {
+        reportFailedTag(comment, tag.prefix, `Todo ${item.id} is on a private board that session is not on.`);
+        continue;
+      }
       wakes.push({ employee: session.employee ?? null, sessionId: session.id, kind: "tag", started: false });
     } catch (error) {
       reportFailedTag(comment, tag.prefix, error instanceof Error ? error.message : String(error));

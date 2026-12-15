@@ -10,17 +10,20 @@ import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { CreatedByRow } from "./created-by-row"
 import { DetachedHolderLine } from "./dispatch-holder"
 import { LabelChip, RemoveButton } from "./label-chip"
-import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars, formatDueLong } from "./rail-rows"
+import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars } from "./rail-rows"
 import { departmentTitleOf } from "@/lib/department-name"
 import { AutoStartRow } from "./auto-start-row"
+import { ScheduleGroup } from "./schedule/schedule-group"
+import { useTimeZone } from "@/hooks/use-time-zone"
+import { formatTodoDate, isOverdue } from "@/lib/todo-dates"
 import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf } from "../util"
 import { useViewer } from "../attribution"
-import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
+import { agentOf, agentRowFor, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { Button } from "@/components/ui/button"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
-import { formatWhen } from "@/lib/schedule-time"
+import { formatDispatch } from "@/lib/schedule-time"
 
 /* Todos v2 slice 6 — the chrome-free properties rail (design-doc §7.2/§7.3,
  * mock task-detail.html). No inset boxes: quiet rows on the page surface, the
@@ -30,7 +33,7 @@ import { formatWhen } from "@/lib/schedule-time"
  * state, polish law 1). Rail rhythm: top pad 8, group gap 32 (law 10).
  *
  * Properties only (spec 014 FR-043): status, people, priority, labels, Dispatch
- * (who holds it, Open / Detach, Auto-start), Schedule (start and due dates),
+ * (who holds it, Open / Detach, Auto-start), Schedule (start and due dates, and the scheduling fields when the calendar is on),
  * details and spend. Nothing that has its own tab on the page repeats here:
  * the session tree is the Sessions tab, attachments are Files, sub-tasks are
  * Sub-tasks, and comments and history are Comments and Activity. */
@@ -88,7 +91,8 @@ export function PropsRail({
   const dept = item.department ? departments?.find((d) => d.slug === item.department) : undefined
   const deptTitle = item.department ? departmentTitleOf(dept, item.department) : "No department"
   const viewer = useViewer()
-  const overdue = !!item.dueAt && Date.parse(item.dueAt) < Date.now()
+  const zone = useTimeZone()
+  const overdue = !!item.dueAt && isOverdue(item.dueAt, item.dueDateOnly === true, zone, Date.now())
   // The gateway's answer, not a guess from the rail session's state: Dispatch is on offer only when it would start.
   const dispatch = sessionTree?.dispatch
   const holderId = dispatch && !dispatch.allowed ? dispatch.sessionId : undefined
@@ -97,14 +101,16 @@ export function PropsRail({
 
   // Armed Todos exist only in the backlog: the gateway starts them at the time and disarms on any other move.
   const armed = item.status === "backlog" ? detail.scheduledDispatch ?? null : null
+  // The board walk starts nothing on a personal board, whatever the switch says.
+  const offersAutoStart = operatorControls && !item.personalBoard
   const showHolder = !!railSession && railSession.id !== holderId
-  const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || operatorControls || !!armed
+  const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || offersAutoStart || !!armed
 
   const pick = (row: Parameters<NonNullable<RailPickers["rowFor"]>>[0]) => rowFor?.(row)
 
   const statusPick = pick("status")
   const prioPick = pick("priority")
-  const assigneePick = pick("assignee")
+  const { shown: showAgent, pick: assigneePick } = agentRowFor(pick, item)
   const personPick = personRowFor(pick, item, viewer)
   const removeLabel = removePersonLabel(item, viewer)
   const agent = agentOf(item.assignee)
@@ -128,7 +134,7 @@ export function PropsRail({
         </RailRow>
         {prioPick?.picker}
       </div>
-      <div className="relative">
+      {showAgent && <div className="relative">
         <RailRow testId="rail-assignee" label="Agent" onOpen={assigneePick?.onOpen} open={assigneePick?.open}>
           {agent ? (
             <>
@@ -159,7 +165,7 @@ export function PropsRail({
           />
         )}
         {assigneePick?.picker}
-      </div>
+      </div>}
       <div className="relative">
         <RailRow testId="rail-person" label="Person" onOpen={personPick?.onOpen} open={personPick?.open}>
           <PersonCircle person={item.humanAssignee} size={20} />
@@ -234,7 +240,7 @@ export function PropsRail({
               <div className="flex min-h-[22px] items-center gap-1.5">
                 <Clock size={14} aria-hidden className="flex-none" />
                 <span className="min-w-0">
-                  Dispatches <span className="tabular-nums">{formatWhen(armed.at)}</span>
+                  Dispatches <span className="tabular-nums">{formatDispatch(item, armed.at, zone)}</span>
                   {armed.by.startsWith("session:") && <span className="font-normal opacity-80"> · set by an agent</span>}
                 </span>
               </div>
@@ -291,16 +297,15 @@ export function PropsRail({
           </div>
         )}
 
-        {operatorControls && <AutoStartRow detail={detail} />}
+        {offersAutoStart && <AutoStartRow detail={detail} />}
       </div>
 
-      <RailKicker later>Schedule</RailKicker>
-      <div data-testid="rail-schedule">
+      <ScheduleGroup key={item.id} detail={detail}>
         <div className="relative">
           <RailRow quiet testId="rail-start" label="Start date" onOpen={startPick?.onOpen} open={startPick?.open}>
             <CalendarClock size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
             {item.startAt ? (
-              <span>Starts {formatDueLong(item.startAt)}</span>
+              <span>Starts {formatTodoDate(item.startAt, item.startDateOnly === true, zone)}</span>
             ) : (
               <span className="text-[var(--text-tertiary)]">No start date</span>
             )}
@@ -311,14 +316,14 @@ export function PropsRail({
           <RailRow quiet testId="rail-due" label="Due date" onOpen={duePick?.onOpen} open={duePick?.open}>
             <Calendar size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
             {item.dueAt ? (
-              <span className={overdue ? "text-[var(--system-red)]" : undefined}>Due {formatDueLong(item.dueAt)}</span>
+              <span className={overdue ? "text-[var(--system-red)]" : undefined}>Due {formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}</span>
             ) : (
               <span className="text-[var(--text-tertiary)]">No due date</span>
             )}
           </RailRow>
           {duePick?.picker}
         </div>
-      </div>
+      </ScheduleGroup>
 
       <RailKicker later>Details</RailKicker>
       <div className="relative">

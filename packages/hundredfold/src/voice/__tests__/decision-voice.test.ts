@@ -163,10 +163,11 @@ function harness(result: DecisionAnswerResult = { ok: true }) {
   const said: string[] = [];
   const frames: VoiceDecisionFrame[] = [];
   const answers: Array<{ id: string; body: { option: number } | { text: string } }> = [];
-  const state = { result, onAnswer: undefined as (() => void) | undefined };
+  const state = { result, onAnswer: undefined as (() => void) | undefined, readable: true };
   const call = new DecisionCall({
     say: (text) => { said.push(text); },
     send: (frame) => { frames.push(frame); },
+    readable: () => state.readable,
     answer: (id, body) => { answers.push({ id, body }); state.onAnswer?.(); return state.result; },
   });
   call.asked(VIEW);
@@ -180,6 +181,35 @@ describe("a call's decision state", () => {
     expect(said).toEqual(["Which tenants go first? One: Affected tenants first. Two: Everyone at once. Three: Staging only. I'd go with option 2, Everyone at once. Or say something else."]);
     expect(frames).toEqual([{ type: "decision", decisionId: VIEW.id, phase: "listening", question: VIEW.question }]);
     expect(call.current).toEqual({ id: VIEW.id, phase: "listening" });
+  });
+
+  it.each<[string, (call: DecisionCall) => unknown]>([
+    ["words", (call) => expect(call.hear("option two")).toBe(false)],
+    ["a request to read it again", (call) => expect(call.hear("read the options")).toBe(false)],
+    ["its answer, given elsewhere", (call) => call.resolvedElsewhere(VIEW.id, "answered", "Hal")],
+    ["a tap", (call) => call.reply(VIEW.id, "yes")],
+    ["a reconnection", (call) => call.clientBack()],
+  ])("lets go of one the person may no longer read, and says nothing more of it, on %s", (_what, act) => {
+    const { call, said, frames, answers, state } = harness();
+    const heard = said.length;
+    state.readable = false;
+    act(call);
+    expect(call.current).toBeNull();
+    expect(said).toHaveLength(heard);
+    expect(answers).toEqual([]);
+    expect(JSON.stringify(frames)).not.toContain("Hal");
+    expect(frames.at(-1)).toMatchObject({ phase: "idle" });
+    call.asked(VIEW);
+    expect(call.current).toBeNull();
+  });
+
+  it("does not read out one that closed to the person while it waited for the turn to end", () => {
+    const { call, said, state } = harness();
+    const heard = said.length;
+    call.asked({ ...VIEW, id: "dec_000000000002" });
+    state.readable = false;
+    call.readOut();
+    expect(said).toHaveLength(heard);
   });
 
   it("confirms the option it matched, fixes the choice, and answers only on a yes", () => {
@@ -208,7 +238,7 @@ describe("a call's decision state", () => {
   it("says it did not match, reads the options again, and answers nothing, when Other is off", () => {
     const said: string[] = [];
     const answers: unknown[] = [];
-    const call = new DecisionCall({ say: (t) => { said.push(t); }, send: () => undefined, answer: (...a) => { answers.push(a); return { ok: true }; } });
+    const call = new DecisionCall({ say: (t) => { said.push(t); }, send: () => undefined, readable: () => true, answer: (...a) => { answers.push(a); return { ok: true }; } });
     call.asked(CLOSED);
     call.readOut();
     expect(call.hear("something else entirely")).toBe(true);
@@ -249,7 +279,7 @@ describe("a call's decision state", () => {
 
   it("does not take utterances before the read-out is spoken", () => {
     const said: string[] = [];
-    const call = new DecisionCall({ say: (t) => { said.push(t); }, send: () => undefined, answer: () => ({ ok: true }) });
+    const call = new DecisionCall({ say: (t) => { said.push(t); }, send: () => undefined, readable: () => true, answer: () => ({ ok: true }) });
     call.asked(VIEW);
     expect(call.readOutDue).toBe(true);
     expect(call.hear("two")).toBe(false);

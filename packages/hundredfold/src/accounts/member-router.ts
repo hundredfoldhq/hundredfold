@@ -9,6 +9,7 @@ import { revokeUserSession } from "./user-sessions.js";
 import type { MemberPrincipal } from "./runtime.js";
 import type { MemberMessagePredicate } from "./member-chat-access.js";
 import { voiceSessionId } from "../voice/paths.js";
+import { isMemberCalendarPath, runMemberCalendar } from "./member-calendar-routes.js";
 import type { MemberRouterDeps } from "./member-context.js";
 import { runMemberRoutes } from "./member-routes.js";
 import { buildAuthState } from "./state.js";
@@ -87,7 +88,10 @@ async function memberApi(
 ): Promise<void> {
   const route = { ...target, url: new URL(req.url || "/", "http://localhost") };
   try {
-    if (!(await runMemberRoutes({ req, res, principal, deps }, route))) notFound(res);
+    const run = isMemberCalendarPath(target.method, target.pathname)
+      ? runMemberCalendar({ req, res, principal, deps, route, params: {} })
+      : runMemberRoutes({ req, res, principal, deps }, route);
+    if (!(await run)) notFound(res);
   } catch (err) {
     answerFailure(res, err, target);
   }
@@ -98,8 +102,9 @@ async function memberApi(
  * dispatcher, so members are default-deny by construction: a route added there tomorrow is closed to
  * them until it is deliberately added here.
  *
- * The allowlist is exactly `/api/member/*`, `GET /api/auth/state` and `POST /api/auth/logout`. Inside
- * `/api/member/*` only the routes in `member-routes.ts` exist; any other path answers 404.
+ * The allowlist is exactly `/api/member/*`, `GET /api/auth/state`, `POST /api/auth/logout`, `GET /api/features` and
+ * the calendar routes bar Google's (`member-calendar-routes.ts`). Inside `/api/member/*` only the routes in
+ * `member-routes.ts` exist; any other path answers 404.
  */
 export async function handleMemberRequest(
   req: IncomingMessage,
@@ -114,6 +119,6 @@ export async function handleMemberRequest(
     return json(res, buildAuthState(deps.getConfig(), req, deps.gatewayAuthToken, deps.home, deps.accounts));
   }
   if (method === "POST" && pathname === "/api/auth/logout") return logout(req, res, principal, deps);
-  if (pathname.startsWith("/api/member/")) return memberApi(req, res, principal, deps, { method, pathname });
+  if (pathname.startsWith("/api/member/") || isMemberCalendarPath(method, pathname)) return memberApi(req, res, principal, deps, { method, pathname });
   json(res, { error: NOT_AVAILABLE_TO_MEMBERS }, 403);
 }

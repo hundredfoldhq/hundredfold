@@ -246,3 +246,12 @@ describe("BoardShareDialog when the owner changes their own place", () => {
     expect(onLeft).not.toHaveBeenCalled()
   })
 })
+
+describe("BoardShareDialog as the board's creator", () => {
+  it("offers to remove another owner, without offering to change their role", async () => {
+    renderDialog({ mode: "member", ownRole: "owner", selfUserId: "usr_me", isCreator: true })
+    const other = await screen.findByTestId("share-member-usr_o2")
+    expect(within(other).getByRole("button", { name: "Remove Other Owner" })).toBeTruthy()
+    expect(within(other).queryByLabelText("Role for Other Owner")).toBeNull()
+  })
+})

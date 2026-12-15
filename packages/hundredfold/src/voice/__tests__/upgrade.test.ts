@@ -68,6 +68,38 @@ describe("the /ws/voice/:id upgrade", () => {
     expect(answered[0]).toBe(serverSide);
   });
 
+  it("is held to the boards of whoever is behind the socket, and to nobody's when that is not said", async () => {
+    const { readerOfPrincipal } = await import("../hub-types.js");
+    for (const principal of [{ kind: "operator" }, { kind: "member", userId: "u", userSessionId: "us" }] as const) {
+      expect(readerOfPrincipal(principal)).toEqual({ kind: "nobody" });
+    }
+    const { initDb } = await import("../../shared/db.js");
+    const { clearPrivacy, makePrivate, markSession } = await import("../../calendar/__tests__/private-boards-fixture.js");
+    const session = newSession();
+    makePrivate(initDb(), "study");
+    markSession(initDb(), session.id, "study");
+    try {
+      const asked: unknown[] = [];
+      const r = route = await startRoute(undefined, { readerOf: (req) => () => {
+        asked.push(req.headers.authorization);
+        return { kind: "person", slots: ["@operator"] };
+      } });
+      const known = collect(keep(await open(r.url(session.id))));
+      sockets.at(-1)!.send(hello());
+      await waitFor(() => known.text.some((f) => f.type === "ready"));
+      expect(asked).toContain(`Bearer ${OPERATOR_TOKEN}`);
+      await r.close();
+
+      const unsaid = await start();
+      const unknown = collect(keep(await open(unsaid.url(session.id))));
+      sockets.at(-1)!.send(hello());
+      expect(await unknown.closed).toMatchObject({ code: VOICE_CLOSE.accessLost });
+      expect(unknown.text).toEqual([{ type: "detached", reason: "access_lost" }]);
+    } finally {
+      clearPrivacy(initDb());
+    }
+  });
+
   it("voice off at boot: there is no runtime, and no branch is taken; the socket is destroyed", async () => {
     const { createVoiceRuntime } = await import("../runtime.js");
     expect(createVoiceRuntime({ getConfig: () => ({ gateway: {}, engines: {} }) as never, getContext: () => ({}) as never, operatorAuthenticated: () => true })).toBeNull();

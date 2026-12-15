@@ -22,9 +22,12 @@ import { operatorAlertEnabled, resolveOperatorNotificationTarget, type OperatorN
  * channel. Callers that debounce on "the operator has been told" need the
  * false as much as the true — a one-shot marker burnt on an alert nobody
  * received is worse than no marker at all.
+ *
+ * `about` is what the log may call the message, as the ids of the Todos it names. A `calendar` message holds titles
+ * and names that stay out of the log (FR-073), so without it the log says only that there was one.
  */
-export function notifyOperatorChannel(message: string, onResult?: (sent: boolean) => void, event?: OperatorAlertEvent): void {
-  _sendOperatorNotification(message, event)
+export function notifyOperatorChannel(message: string, onResult?: (sent: boolean) => void, event?: OperatorAlertEvent, about?: string): void {
+  _sendOperatorNotification(message, event, about)
     .then((sent) => onResult?.(sent))
     .catch((err) => {
       logger.warn(`[operator-notification] Failed to send operator notification: ${err instanceof Error ? err.message : String(err)}`);
@@ -32,7 +35,10 @@ export function notifyOperatorChannel(message: string, onResult?: (sent: boolean
     });
 }
 
-async function _sendOperatorNotification(message: string, event?: OperatorAlertEvent): Promise<boolean> {
+const loggable = (message: string, event?: OperatorAlertEvent, about?: string): string =>
+  about ?? (event === "calendar" ? "a calendar message" : message.split("\n")[0]!);
+
+async function _sendOperatorNotification(message: string, event?: OperatorAlertEvent, about?: string): Promise<boolean> {
   let target: OperatorNotificationTarget | undefined;
   try {
     const config = loadConfig();
@@ -49,7 +55,7 @@ async function _sendOperatorNotification(message: string, event?: OperatorAlertE
 
   if (!target) {
     logger.warn("[operator-notification] No operator notification channel resolves (set notifications.connector/channel) — alert dropped: "
-      + message.split("\n")[0]);
+      + loggable(message, event, about));
     return false;
   }
 

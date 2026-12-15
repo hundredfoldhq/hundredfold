@@ -44,6 +44,14 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["POST", "/api/work-items/:id/assign"],
   // The operator lane: close, cancel, reopen and archive.
   ["POST", "/api/work-items/:id/status"], ["POST", "/api/work-items/:id/archive"],
+  // The calendar tool's ops, which the calendar's own routes hold to the person the connector acts for.
+  ["GET", "/api/calendar"], ["GET", "/api/work-items/:id/schedule"], ["PATCH", "/api/work-items/:id/schedule"],
+  ["POST", "/api/calendar/busy"], ["PATCH", "/api/calendar/busy/:id"], ["DELETE", "/api/calendar/busy/:id"],
+  ["POST", "/api/calendar/time-off"], ["PUT", "/api/calendar/overrides/:date"], ["DELETE", "/api/calendar/overrides/:date"],
+  ["POST", "/api/calendar/blocks"], ["PATCH", "/api/calendar/blocks/:id"], ["DELETE", "/api/calendar/blocks/:id"],
+  ["POST", "/api/calendar/events/:calendarId/:eventId/todo"], ["DELETE", "/api/calendar/events/:calendarId/:eventId/todo"],
+  ["PATCH", "/api/calendar/events/:calendarId/:eventId"],
+  ["POST", "/api/calendar/occurrences/:todoId/skip"], ["POST", "/api/calendar/runs"], ["POST", "/api/calendar/replan-from-now"],
 ];
 
 export function remoteMcpRouteAllowed(method: string, pathname: string): boolean {

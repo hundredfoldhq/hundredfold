@@ -1,5 +1,11 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { disarmDispatchSchedule, notifyDispatchScheduleChanged } from "./dispatch-schedule.js";
+import { readDateOnly } from "../calendar/precision.js";
+import { startName, todoStart } from "../calendar/start-instant.js";
+import { localDate } from "../calendar/time.js";
+import { initDb } from "../shared/db.js";
+import { disarmDispatchSchedule } from "./dispatch-schedule.js";
+import { notifyDispatchScheduleChanged } from "./dispatch-schedule-changes.js";
+import type { WorkItem } from "./store.js";
 
 /** A Todo's start date: the moment before which nothing starts it.
  *
@@ -40,6 +46,8 @@ export function writeWorkItemStartAt(db: DatabaseType, workItemId: string, start
     `INSERT INTO work_item_start_dates (work_item_id, start_at) VALUES (?, ?)
      ON CONFLICT(work_item_id) DO UPDATE SET start_at = excluded.start_at`,
   ).run(workItemId, startAt);
+  // A moved date may now be due, so the ticker looks at once.
+  notifyDispatchScheduleChanged();
 }
 
 /** Boot verification: every row belongs to a live Todo and holds a date. */
@@ -70,16 +78,53 @@ export function startAtInstant<T extends string | null | undefined>(value: T): T
   return new Date(at).toISOString();
 }
 
-export function assertTodoDateOrder(startAt: string | null | undefined, dueAt: string | null | undefined): void {
-  if (startAt && dueAt && Date.parse(startAt) > Date.parse(dueAt)) throw new TodoDateOrderError(startAt, dueAt);
+/** A Todo's two dates as the order rule reads them: the instants, and which of them name a whole day. */
+export interface TodoDates {
+  startAt: string | null | undefined;
+  dueAt: string | null | undefined;
+  startDateOnly?: boolean;
+  dueDateOnly?: boolean;
 }
+
+/** Whether the start falls after the due date. Two times are compared as instants. Where either is a whole day
+ *  the two are compared as days, so both may name the same one: a whole day's is the UTC date of its instant, a
+ *  time's is the date `zone` reads it as, which is the zone of whoever is writing. */
+export function startsAfterDue({ startAt, dueAt, startDateOnly, dueDateOnly }: TodoDates, zone = "UTC"): boolean {
+  if (!startAt || !dueAt) return false;
+  if (!startDateOnly && !dueDateOnly) return Date.parse(startAt) > Date.parse(dueAt);
+  const day = (at: string, dateOnly: boolean | undefined) => localDate(Date.parse(at), dateOnly ? "UTC" : zone);
+  return day(startAt, startDateOnly) > day(dueAt, dueDateOnly);
+}
+
+export function assertTodoDateOrder(dates: TodoDates, zone?: string): void {
+  if (startsAfterDue(dates, zone)) throw new TodoDateOrderError(dates.startAt!, dates.dueAt!);
+}
+
+/** The dates an edit leaves: a date it names takes the edit's flag, the other keeps its stored one. */
+function editedDates(
+  db: DatabaseType,
+  current: { id: string; startAt: string | null; dueAt: string | null },
+  input: TodoDateEdit,
+  startAt: string | null | undefined,
+): TodoDates {
+  const stored = readDateOnly(db, current.id);
+  return {
+    startAt: startAt !== undefined ? startAt : current.startAt,
+    startDateOnly: startAt !== undefined ? input.startDateOnly : stored.start,
+    dueAt: input.dueAt !== undefined ? input.dueAt : current.dueAt,
+    dueDateOnly: input.dueAt !== undefined ? input.dueDateOnly : stored.due,
+  };
+}
+
+type TodoDateEdit = { startAt?: string | null; dueAt?: string | null; startDateOnly?: boolean; dueDateOnly?: boolean };
 
 /** What the metadata pen's start-date half did, for its event and its `updatedFields`. */
 export interface StartAtEditResult {
   /** The edit named a start date (a date or null) and it was written. */
   edited: boolean;
-  /** Clearing the date took an armed dispatch with it (the start date is the dispatch's time, so none is left to fire). */
-  disarmed: boolean;
+  /** The date, as it is named, when clearing it took an armed dispatch with it (the start date is the dispatch's time, so
+   *  none is left to fire). */
+  disarmed?: string;
 }
 
 /** The metadata pen's half for the start date, inside its transaction: refuse
@@ -89,27 +134,34 @@ export interface StartAtEditResult {
 export function applyStartAtEdit(
   db: DatabaseType,
   current: { id: string; startAt: string | null; dueAt: string | null },
-  input: { startAt?: string | null; dueAt?: string | null },
+  input: TodoDateEdit,
+  zone?: () => string,
 ): StartAtEditResult {
-  if (input.startAt === undefined && input.dueAt === undefined) return { edited: false, disarmed: false };
+  if (input.startAt === undefined && input.dueAt === undefined) return { edited: false };
   const startAt = startAtInstant(input.startAt);
-  assertTodoDateOrder(startAt !== undefined ? startAt : current.startAt, input.dueAt !== undefined ? input.dueAt : current.dueAt);
-  if (startAt === undefined) return { edited: false, disarmed: false };
+  assertTodoDateOrder(editedDates(db, current, input, startAt), zone?.());
+  if (startAt === undefined) return { edited: false };
   writeWorkItemStartAt(db, current.id, startAt);
-  const disarmed = startAt === null && disarmDispatchSchedule(db, current.id);
-  // A moved date may now be due, so the ticker looks at once (deferred until this transaction has committed).
-  if (startAt !== null) notifyDispatchScheduleChanged();
-  return { edited: true, disarmed };
+  const named = startDateName(current);
+  const disarmed = startAt === null && named !== null && disarmDispatchSchedule(db, current.id);
+  return { edited: true, ...(disarmed ? { disarmed: named } : {}) };
+}
+
+/** A Todo's start date as the hold and the board walk name it, or null without one. */
+export function startDateName(item: Pick<WorkItem, "id" | "startAt">): string | null {
+  return item.startAt && startName({ startAt: item.startAt, dateOnly: readDateOnly(initDb(), item.id).start });
 }
 
 /** Why a Todo may not be started yet, or undefined once its start date has
- *  passed (or it has none). Only a first start is held: a Todo out of
+ *  begun (or it has none): a whole day begins at its midnight on the Todo's
+ *  calendar (`todoStart`). Only a first start is held: a Todo out of
  *  `backlog` is already under way (a delegation or a wake may have begun it
  *  before the date was set), and refusing its restart after a rate limit would
  *  strand it `executing` with nothing running once the resume sweep gives up. */
-export function startDateHold(item: { id: string; status: string; startAt: string | null }, now: number): string | undefined {
+export function startDateHold(item: Pick<WorkItem, "id" | "startAt"> & { status: string; humanAssignee?: string | null }, now: number): string | undefined {
   if (!item.startAt || item.status !== "backlog") return undefined;
-  const at = Date.parse(item.startAt);
+  const start = todoStart(initDb(), item);
+  const at = start ? Date.parse(start.at) : Number.NaN;
   if (!Number.isFinite(at) || at <= now) return undefined;
-  return `Todo ${item.id} has a start date of ${item.startAt} and is not started before it; clear or move the start date to start it sooner`;
+  return `Todo ${item.id} has a start date of ${startDateName(item)} and is not started before it; clear or move the start date to start it sooner`;
 }

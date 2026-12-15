@@ -36,8 +36,12 @@ export const REMOTE_MCP_SESSION_TOOLS = ["read_session", "send_to_session", "del
  *  Todos, as the operator does from the board. */
 export const REMOTE_MCP_LIFECYCLE_TOOLS = ["update_work_item", "archive_work_item"] as const;
 
+/** The calendar of whoever the connector acts for, while the instance has calendars on (specs/013-todo-calendar, call C32). */
+export const REMOTE_MCP_CALENDAR_TOOLS = ["calendar"] as const;
+
 const PROFILE = new Set<string>([
   ...REMOTE_MCP_READ_TOOLS, ...REMOTE_MCP_LEDGER_TOOLS, ...REMOTE_MCP_SESSION_TOOLS, ...REMOTE_MCP_LIFECYCLE_TOOLS,
+  ...REMOTE_MCP_CALENDAR_TOOLS,
 ]);
 
 /**
@@ -101,7 +105,7 @@ function forRemoteDoor(tool: HundredfoldMcpTool): HundredfoldMcpTool {
   };
 }
 
-/** The profile's tools, in `buildTools` order. Note tools appear only when Notes are enabled. */
-export function buildRemoteMcpTools(notesEnabled: boolean, knowledge?: KnowledgeSearchWording): HundredfoldMcpTool[] {
-  return buildTools({ notesEnabled, knowledge }).filter((tool) => PROFILE.has(tool.name)).map(forRemoteDoor);
+/** The profile's tools, in `buildTools` order. Note tools appear only when Notes are enabled, `calendar` only when calendars are. */
+export function buildRemoteMcpTools(notesEnabled: boolean, knowledge?: KnowledgeSearchWording, calendarEnabled = false): HundredfoldMcpTool[] {
+  return buildTools({ notesEnabled, calendarEnabled, knowledge }).filter((tool) => PROFILE.has(tool.name)).map(forRemoteDoor);
 }

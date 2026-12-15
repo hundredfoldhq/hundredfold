@@ -389,6 +389,12 @@ const ATTESTED = {
   openai: { tokens: 4682, sha256: "24ba0f1584029530238e6d669d924e3e9d138dea9681c447db0a8307006ceec0" },
 } as const;
 
+// The belt with `calendar.enabled` on carries one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
+// measured total and nothing over it: whatever grows `calendar` is measured here first, and the belt without it is the
+// one above, unchanged. `args` shapes live in the shipped `calendar` skill, so the schema names only what every op
+// shares, and `ranges`, which reads as easily as the hours kept as the hours taken out.
+const WITH_CALENDAR = { rpc: 4706, pi: 5123, openai: 4857 } as const;
+
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([
   import("js-tiktoken/lite"),
@@ -416,18 +422,41 @@ function collectEnums(value: unknown, path: string[] = []): Array<[string, strin
   ];
 }
 
+type ManifestTools = Array<Pick<ReturnType<typeof buildTools>[number], "name" | "description" | "inputSchema">>;
+
+const wrappersOf = (tools: ManifestTools) => ({
+  rpc: { jsonrpc: "2.0", id: 1, result: { tools } },
+  pi: { tools: projectPiToolManifest(tools) },
+  // Pinned provider fixture: OpenAI Responses API function tool shape (2026-07-12).
+  openai: { tools: tools.map(({ name, description, inputSchema }) => ({ type: "function", name, description, parameters: inputSchema })) },
+} as const);
+
 describe("tool manifest budget", () => {
   it(`keeps exact JSON-RPC, owned Pi, and pinned OpenAI wrapper manifests under ${MAX_MANIFEST_TOKENS} o200k_base tokens`, async () => {
     const tools = buildTools().map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
-    const wrappers = {
-      rpc: { jsonrpc: "2.0", id: 1, result: { tools } },
-      pi: { tools: projectPiToolManifest(tools) },
-      // Pinned provider fixture: OpenAI Responses API function tool shape (2026-07-12).
-      openai: { tools: tools.map(({ name, description, inputSchema }) => ({ type: "function", name, description, parameters: inputSchema })) },
-    } as const;
+    const wrappers = wrappersOf(tools);
     for (const [name, wrapper] of Object.entries(wrappers) as Array<[keyof typeof wrappers, unknown]>) {
       expect(await exactOrAttested(name, JSON.stringify(wrapper))).toBeLessThanOrEqual(MAX_MANIFEST_TOKENS);
     }
+  }, 15_000);
+
+  it("is the attested belt, byte for byte, with the calendar off", () => {
+    for (const opts of [undefined, {}, { calendarEnabled: false }]) {
+      const tools = buildTools(opts).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+      for (const [name, wrapper] of Object.entries(wrappersOf(tools)) as Array<[keyof typeof ATTESTED, unknown]>) {
+        expect([name, crypto.createHash("sha256").update(JSON.stringify(wrapper)).digest("hex")]).toEqual([name, ATTESTED[name].sha256]);
+      }
+    }
+  });
+
+  it("adds exactly the calendar tool with the calendar on, at its measured total", async () => {
+    const off = buildTools();
+    const tools = buildTools({ calendarEnabled: true }).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+    expect(tools.map((tool) => tool.name)).toEqual([...off.map((tool) => tool.name), "calendar"]);
+    const [{ Tiktoken }, ranks] = await loadPinnedTokenizer();
+    const encoder = new Tiktoken(ranks.default);
+    const measured = Object.fromEntries(Object.entries(wrappersOf(tools)).map(([name, wrapper]) => [name, encoder.encode(JSON.stringify(wrapper)).length]));
+    expect(measured).toEqual(WITH_CALENDAR);
   }, 15_000);
 
   it("fails closed when a 350-character manifest mutation exceeds the cap", async () => {

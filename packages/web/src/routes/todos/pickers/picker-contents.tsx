@@ -15,7 +15,6 @@ import type { DepartmentRowWire } from "@/lib/department-api"
 import { MemberName } from "../attribution"
 import type { CreatorKeeps, MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerNote, PickerRow } from "./picker-shell"
-import { DateTimePicker } from "./date-time-picker"
 import { heldInPicker, OperatorAssignRow } from "./operator-assign-row"
 import { OPERATOR_ASSIGNEE } from "../util"
 
@@ -85,6 +84,12 @@ export function PriorityPickerContent({
   )
 }
 
+/** Why no agent is listed, when none is. */
+function NoAgentsNote({ personal, query }: { personal: boolean; query: string }) {
+  if (personal) return <PickerNote><span className="text-[var(--text-secondary)]">A Todo on a personal board is never given to an agent.</span></PickerNote>
+  return <PickerNote>No agent matches "{query.trim()}".</PickerNote>
+}
+
 export function AssigneePickerContent({
   detail,
   employees,
@@ -101,17 +106,18 @@ export function AssigneePickerContent({
   // The agent slot holds employees only: the operator is a person, chosen in the person picker, and `@operator` here is the
   // "needs the operator" marker, which reads as an empty slot. A system employee routes Todos but owns none, so it is never offered.
   // Without a person slot beside it (`offerOperator`), the operator is assigned here as it always was, and clearing clears them too.
+  const personal = detail.workItem.personalBoard === true
   const current = heldInPicker(detail.workItem.assignee, offerOperator)
   const filtered = useMemo(() => {
-    const people = employees.filter((e) => !e.system)
+    const people = personal ? [] : employees.filter((e) => !e.system)
     const q = query.trim().toLowerCase()
     if (!q) return people
     return people.filter((e) => e.name.toLowerCase().includes(q) || e.displayName.toLowerCase().includes(q))
-  }, [employees, query])
+  }, [employees, query, personal])
   return (
     <>
       {memberCreator && <MemberCreatorNote creator={memberCreator} sheet={sheet} />}
-      <div className="px-1 pb-1.5 pt-0.5">
+      {!personal && <div className="px-1 pb-1.5 pt-0.5">
         <input
           autoFocus
           value={query}
@@ -121,7 +127,7 @@ export function AssigneePickerContent({
           data-testid="assignee-search"
           className="w-full rounded-full bg-[var(--fill-tertiary)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
         />
-      </div>
+      </div>}
       {current !== null && (
         <PickerRow
           sheet={sheet}
@@ -151,7 +157,7 @@ export function AssigneePickerContent({
             testId={`assignee-option-${employee.name}`}
           />
         ))}
-        {filtered.length === 0 && <PickerNote>No agent matches "{query.trim()}".</PickerNote>}
+        {filtered.length === 0 && <NoAgentsNote personal={personal} query={query} />}
       </div>
     </>
   )
@@ -194,29 +200,6 @@ export function LabelsPickerContent({
         <PickerNote>No labels yet — labels are created by the operator or a manager.</PickerNote>
       )}
     </>
-  )
-}
-
-/** The calendar for either of a Todo's dates: the due date (the default) or
- *  the start date, which the Dispatcher holds the Todo to. Date-only; the
- *  shared `DateTimePicker` adds a time of day where a surface asks for one. */
-export function DuePickerContent({
-  detail,
-  commit,
-  sheet,
-  onDone,
-  field = "dueAt",
-}: PickerContentProps & { commit: (date: string | null) => void; field?: "dueAt" | "startAt" }) {
-  return (
-    <DateTimePicker
-      value={detail.workItem[field] ?? null}
-      onCommit={commit}
-      onDone={onDone}
-      sheet={sheet}
-      testPrefix={field === "dueAt" ? "due" : "start"}
-      dayHour={field === "startAt" ? 0 : 12}
-      clearLabel={`Clear ${field === "dueAt" ? "due" : "start"} date`}
-    />
   )
 }
 

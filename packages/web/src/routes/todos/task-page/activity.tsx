@@ -200,7 +200,8 @@ export function CommentsSection({
     return () => observer.disconnect()
   }, [barShown])
 
-  const composer = { workItemId: id, byName, announce, visibleToMembers, creatorReader, onSent, onRestored }
+  const personal = detail.workItem.personalBoard === true
+  const composer = { workItemId: id, byName, announce, visibleToMembers, creatorReader, personal, onSent, onRestored }
   const mainComposer = (
     <CommentComposer {...composer} phone={mobile} replyTo={mobile ? replyTo : null} onCancelReply={stopReply} textareaRef={composerRef} />
   )

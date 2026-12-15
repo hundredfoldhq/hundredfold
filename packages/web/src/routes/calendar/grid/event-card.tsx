@@ -1,0 +1,43 @@
+import { forwardRef } from "react"
+import { cn } from "@/lib/utils"
+import { TONE_CLASS, type CardText } from "./card-text"
+
+export interface EventCardProps extends React.ComponentProps<"button"> {
+  text: CardText
+  /** A third line, for a card tall enough or a list with room. */
+  time?: string
+  selected?: boolean
+  /** Too short for a second line: the title alone is drawn, and the rest stays in the card's name. */
+  compact?: boolean
+}
+
+/** One thing on the calendar. A button, so a keyboard reaches everything a pointer does. */
+export const EventCard = forwardRef<HTMLButtonElement, EventCardProps>(function EventCard({ text, time, selected, compact, className, ...props }, ref) {
+  const Icon = text.icon
+  const label = [text.title, text.sub, time].filter(Boolean).join(", ")
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-label={label}
+      title={label}
+      data-tone={text.tone}
+      className={cn(
+        "focus-outline flex w-full min-w-0 flex-col items-stretch justify-start overflow-hidden rounded-[var(--radius-sm)] border px-2 text-left outline-none",
+        compact ? "py-0 leading-4" : "py-0.5",
+        TONE_CLASS[text.tone],
+        text.guess && "border-dashed",
+        selected && "border-[var(--accent)] shadow-overlay",
+        className,
+      )}
+      {...props}
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Icon size={12} aria-hidden className="flex-none text-[var(--text-secondary)]" />
+        <span className={cn("truncate text-[12px] font-semibold text-[var(--text-primary)]", text.struck && "text-[var(--text-secondary)] line-through", text.guess && "italic")}>{text.title}</span>
+      </span>
+      {!compact && text.sub && <span className="truncate text-[11px] tabular-nums text-[var(--text-secondary)]">{text.sub}</span>}
+      {!compact && time && <span className="truncate text-[11px] tabular-nums text-[var(--text-secondary)]">{time}</span>}
+    </button>
+  )
+})

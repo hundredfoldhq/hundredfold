@@ -111,6 +111,11 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
   db.pragma("foreign_keys = ON");
   const { ensureAccountTables } = await import("../schema.js");
   ensureAccountTables(db);
+  // Sharing a board asks whether it is a personal one, which the privacy tables say.
+  // The registry module first: the privacy schema sits in its import cycle and cannot be the way into it.
+  await import("../../shared/db.js");
+  const { PRIVACY_TABLES } = await import("../privacy-schema.js");
+  for (const table of PRIVACY_TABLES) db.exec(table.ddl);
   db.exec("CREATE TABLE departments (slug TEXT PRIMARY KEY, prefix TEXT NOT NULL, created_at TEXT NOT NULL)");
   db.prepare("INSERT INTO departments (slug, prefix, created_at) VALUES ('ops', 'OPS', '2026-01-01T00:00:00Z'), ('design', 'DES', '2026-01-01T00:00:00Z')").run();
 

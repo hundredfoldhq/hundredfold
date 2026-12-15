@@ -808,13 +808,31 @@ describe("a scheduled job whose last missed fire nobody wants", () => {
   });
 });
 
+describe("a scheduler run a signed-out login stopped", () => {
+  it("is not owed its turn: the run is closed, and the next one plans afresh", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const run = chat(undefined, { source: "calendar", sourceRef: "calendar-run:run_1", sessionKey: "calendar-run:run_1" });
+    await send(context, run, "Plan the week");
+    expect(registry.getSession(run.id)).toMatchObject({ status: "error", attemptOutcome: "failed" });
+    const other = await stopped(context);
+    expect(ids(stoppedSessionsByLogin(context).get("claude")!)).toEqual([other.id]);
+
+    accepts.default = true;
+    signIn(claudeDir);
+    expect(ids((await press(context, CLAUDE)).restarted)).toEqual([other.id]);
+    await idle(other);
+    expect(runsOf(run)).toBe(1);
+  });
+});
+
 describe("the Limits route", () => {
   type Row = { key: string; state: string; detail: string; account: string; stopped?: Array<{ id: string; title: string }>; retry?: { phase: string; outcome?: string } };
-  async function call(context: ApiContext, method: string, pathname: string, body?: unknown) {
+  async function call(context: ApiContext, method: string, pathname: string, body?: unknown, reads: (session: { id: string }) => boolean = () => true) {
     const req = Object.assign(Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]), { method, url: pathname, headers: { "content-type": "application/json" } });
     const captured = { status: 0, body: {} as Record<string, unknown> };
     const res = { writeHead: (status: number) => { captured.status = status; }, end: (chunk: Buffer) => { captured.body = JSON.parse(chunk.toString()); } };
-    expect(await handleEngineLimitsApi(req as never, res as never, { method, pathname, url: new URL(pathname, "http://gateway") }, context)).toBe(true);
+    expect(await handleEngineLimitsApi(req as never, res as never, { method, pathname, url: new URL(pathname, "http://gateway") }, context, () => reads)).toBe(true);
     return captured;
   }
   const rows = async (context: ApiContext) => Object.fromEntries(((await call(context, "GET", "/api/engine-limits")).body.logins as Row[]).map((row) => [row.key, row]));
@@ -885,6 +903,71 @@ describe("the Limits route", () => {
     reading.mockRestore();
     expect(status).toBe(202);
     await idle(session);
+  });
+
+  it("names no session the reader may not open, says there are some, and restarts them with the rest", async () => {
+    const context = gateway();
+    signOut(claudeDir);
+    accepts.default = false;
+    const [secret, open] = [await stopped(context), await stopped(context)];
+    const reads = ({ id }: { id: string }) => id !== secret.id;
+    const read = async (may = reads) => (await call(context, "GET", "/api/engine-limits", undefined, may)).body;
+    const rowIn = (body: Record<string, unknown>) => (body.logins as Row[]).find((row) => row.key === "claude")!;
+    await call(context, "POST", "/api/engine-limits/refresh");
+    await vi.waitFor(async () => expect(rowIn(await read())).toMatchObject({ stoppedHidden: true, stopped: [{ id: open.id }] }));
+    const none = rowIn(await read(() => false));
+    expect(none).toMatchObject({ stoppedHidden: true });
+    expect(none).not.toHaveProperty("stopped");
+    expect(rowIn(await read(() => true))).not.toHaveProperty("stoppedHidden");
+    const refreshed = await call(context, "POST", "/api/engine-limits/refresh", undefined, reads);
+
+    signIn(claudeDir);
+    accepts.default = true;
+    // The route's own run leaves the second restart five seconds after the first is answered.
+    const started = await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" }, reads);
+    await vi.waitFor(async () => expect(rowIn(await read()).retry).toMatchObject({ phase: "done", outcome: "restarted", hidden: true, restarted: [{ id: open.id }] }), { timeout: 15_000 });
+    await Promise.all([idle(secret), idle(open)]);
+    const told = JSON.stringify([refreshed, started, await read()]);
+    expect(told).not.toContain(secret.id);
+    expect(told).not.toContain(`"${secret.title}"`);
+    expect(rowIn(await read(() => true)).retry).not.toHaveProperty("hidden");
+  }, 30_000);
+
+  it("names no session the reader may not open among those a retry passed over", async () => {
+    const context = gateway();
+    signOut(claudeDir);
+    accepts.default = false;
+    const [secret, shown, open] = [await stopped(context), await stopped(context), await stopped(context)];
+    for (const { id } of [secret, shown]) registry.updateSession(id, { archivedAt: new Date().toISOString() });
+    signIn(claudeDir);
+    accepts.default = true;
+    const reads = ({ id }: { id: string }) => id !== secret.id;
+    await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" }, reads);
+    const retryTo = async (may?: typeof reads) => ((await call(context, "GET", "/api/engine-limits", undefined, may)).body.logins as Row[]).find((row) => row.key === "claude")?.retry;
+    await vi.waitFor(async () => expect(await retryTo()).toMatchObject({ phase: "done", skipped: [{ id: secret.id }, { id: shown.id }] }), { timeout: 5_000 });
+    expect(await retryTo(reads)).toMatchObject({ skipped: [{ id: shown.id }], hidden: true });
+    await idle(open);
+  });
+
+  it("names none in its answer to a press that joins a retry somebody else started", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const secret = await stopped(context);
+    accepts.default = true;
+    let release = (): void => {};
+    hold[secret.id] = new Promise((resolve) => { release = resolve; });
+    try {
+      await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" });
+      await vi.waitFor(() => expect(runsOf(secret)).toBe(2));
+      const joined = async (may?: () => boolean) => (await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" }, may)).body;
+      expect(JSON.stringify(await joined())).toContain(secret.id);
+      const told = await joined(() => false);
+      expect(JSON.stringify(told)).not.toContain(secret.id);
+      expect(told.retry).toMatchObject({ hidden: true });
+    } finally {
+      release();
+    }
+    await idle(secret);
   });
 
   it("refuses a key that names no login", async () => {

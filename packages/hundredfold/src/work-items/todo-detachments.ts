@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
+import { keepLinkMark } from "../calendar/privacy/marks.js";
 import { initDb } from "../shared/db.js";
 import type { Session, WorkItemLinkRole } from "../shared/types.js";
 import { deadLetterSessionDelivery, getSession, listSessionsByWorkItem } from "../sessions/registry.js";
@@ -249,6 +250,7 @@ function delegatesOf(db: DatabaseType, sessionId: string, todoIds: readonly stri
 /** Steps 3 to 6: the session's own link is cleared, and what it held on the Todo is let go. */
 function releaseTodoHolds(db: DatabaseType, todoId: string, sessionId: string, now: string): void {
   // 3. The session's own link is cleared, and the self-started mark with it.
+  keepLinkMark(db, sessionId);
   db.prepare(`UPDATE sessions SET work_item_id = NULL, work_item_role = NULL, transport_meta = json_remove(transport_meta, '$.${SELF_STARTED_META_KEY}') WHERE id = ?`).run(sessionId);
   // 4. It is no longer the employee's session on the Todo.
   employeeSessionsTable().prepare("DELETE FROM work_item_employee_sessions WHERE work_item_id = ? AND session_id = ?").run(todoId, sessionId);

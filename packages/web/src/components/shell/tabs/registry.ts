@@ -2,6 +2,8 @@ import { isTodoId } from '@/lib/todo-id'
 import { viewHref, viewQueryFile } from '@/lib/gateway-file'
 import { isTerminalSession } from '@/lib/terminal-session'
 import {
+  CALENDAR_TAB_ID,
+  CALENDAR_TAB_TITLE,
   TODOS_TAB_ID,
   TODOS_TAB_TITLE,
   newChatTabId,
@@ -45,7 +47,7 @@ export const NO_TAB_CONTEXT: TabContext = { session: () => undefined }
 
 /** The glyph a tab is drawn with; the shell maps each name to an icon. */
 export type TabIconName =
-  | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'subagent'
+  | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'calendar' | 'subagent'
   | 'settings' | 'org' | 'cron' | 'limits' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'plugin'
 
 export interface TabLocation {
@@ -70,7 +72,7 @@ export interface TabKindDef<Ref, State = unknown> {
   minWidth?: number
 }
 
-export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'subagent' | 'app'
+export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'calendar' | 'subagent' | 'app'
 
 export const DEFAULT_TAB_MIN_WIDTH = 360
 
@@ -198,6 +200,18 @@ const todosKind: TabKindDef<Record<string, never>, TodosTabState> = {
   icon: () => 'todos',
 }
 
+const calendarKind: TabKindDef<Record<string, never>> = {
+  kind: 'calendar',
+  prefixes: ['calendar:'],
+  parse: (tabId) => (tabId === CALENDAR_TAB_ID ? {} : null),
+  idOf: () => CALENDAR_TAB_ID,
+  singleton: true,
+  matchPath: ({ pathname }) => (pathname === '/calendar' ? { ref: {} } : null),
+  toPath: () => '/calendar',
+  title: () => CALENDAR_TAB_TITLE,
+  icon: () => 'calendar',
+}
+
 const subagentKind: TabKindDef<SubagentTabRef> = {
   kind: 'subagent',
   prefixes: ['subagent:'],
@@ -237,7 +251,7 @@ const appKind: TabKindDef<AppTabRef, Record<string, unknown>> = {
 /** Every kind, the session kind last: it owns every id the others do not. */
 // The defs differ in Ref and State; the registry's callers go through the helpers below, which keep a
 // kind's ref with its own def, so the list is typed loosely.
-export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, todoKind, todosKind, subagentKind, appKind, sessionKind]
+export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, todoKind, todosKind, calendarKind, subagentKind, appKind, sessionKind]
 
 function ownerOf(tabId: string): TabKindDef<any, any> | null {
   const prefix = PREFIX_PATTERN.exec(tabId)?.[0]

@@ -1,0 +1,733 @@
+# Calendar and Google Calendar
+
+The calendar plans your Todos into your week. It works around your busy time, warns you when a deadline is at risk, and
+plans again when something changes. Connecting Google Calendar lets your meetings keep work out of their time, and shows
+your work blocks in Google beside them.
+
+![The calendar's week view, with work blocks, a fixed time, busy time and a deadline that will be missed](../assets/calendar-week.png)
+
+- [Turn it on](#turn-it-on)
+- [Plan your week](#plan-your-week)
+- [Deadlines](#deadlines)
+- [Repeating Todos](#repeating-todos)
+- [Block out time](#block-out-time)
+- [Notifications](#notifications)
+- [The scheduler](#the-scheduler)
+- [See and undo changes](#see-and-undo-changes)
+- [Agents and your calendar](#agents-and-your-calendar)
+- [Settings](#settings)
+- [Costs and limits](#costs-and-limits)
+- [Google Calendar](#google-calendar)
+- [Board members](#board-members)
+- [Privacy](#privacy)
+- [Backups](#backups-contain-your-google-access)
+
+## Turn it on
+
+The calendar is off until the instance switch is on, in `config.yaml`:
+
+```yaml
+calendar:
+  enabled: true
+  timeZone: Europe/London   # optional; the host's time zone without it
+```
+
+Then open **Calendar** and press **Turn on calendar**. Each person turns on their own, and it takes the instance's time
+zone at that moment, so set `timeZone` first.
+
+A new calendar has two schedules, which say when work may be placed:
+
+| Schedule | Hours |
+|---|---|
+| **Work hours** (the default) | Monday to Friday, 09:00 to 17:30 |
+| **Any time** | every day, 07:00 to 22:00 |
+
+Change them, add another schedule or choose the default under **Working time** in [the settings](#settings). To work
+different hours on one day only, see [Change one day](#change-one-day).
+
+## Plan your week
+
+### Put a Todo on the calendar
+
+1. Open the Todo and find **Schedule** in its properties.
+2. Set an **Estimate**.
+3. Press **Add to calendar**, or turn on **Auto-schedule**.
+
+A few seconds later the Todo has one or more **work blocks** in the earliest free time that suits it. Without an
+estimate it gets 30 minutes, marked **Default**, and is listed as needing one.
+
+A Todo goes on the calendar of the person it is assigned to. With no person, it goes on the operator's.
+
+Turning **Auto-schedule** off stops the planning. The blocks already placed stay, but one that a meeting, busy time or time
+off lands on is removed and not placed again. Pin a block to keep it.
+
+| Field | What it does |
+|---|---|
+| Start date | No work is placed before it. One without a time begins at midnight in the calendar's time zone |
+| Estimate | How long the Todo takes. `~` means nobody has confirmed the guess |
+| Progress | Time already done. Only the rest is planned |
+| Min chunk | The shortest piece the work is cut into (30 minutes by default; the last piece may be shorter). **Don't split it** keeps it in one block |
+| Daily cap | The most time it gets in one day |
+| Schedule | Which hours it may use |
+| Deadline | Soft or hard; see [Deadlines](#deadlines) |
+| Fixed time | An exact date, start and length |
+
+When there is not room for everything, time goes first to hard deadlines at risk, then to the soonest deadline, then to
+the highest priority, then to the oldest Todo. Work is planned up to 14 days ahead.
+
+### Give a Todo a fixed time
+
+Choose **Fixed time**, then a date, a start and a length, in steps of 5 minutes. The block stays exactly there, and other
+work is planned around it. To move it, change the fixed time on the Todo.
+
+### Change the plan by hand
+
+On a computer, drag a block to move it, or drag its lower edge to change its length. Drag a Todo from **Unscheduled** onto
+a day to place it. On a phone, tap the block and use **Move to**, or tap **Place** beside an unscheduled Todo.
+
+A block you place or move is **pinned**: nothing moves it until you choose **Unpin**.
+
+Select a block for the rest:
+
+- **Why here** says why it is at that time.
+- **Mark done** counts its whole length as progress. **Mark 30m done** counts part of it.
+- **Pin here** keeps it where it is.
+- **Open Todo** opens the Todo.
+
+A block that has passed without being marked done does not count as progress. The work is planned again by itself.
+
+### Catch up after a bad day
+
+Press **Re-plan from now** (on a phone, tap a block to find it). Unfinished blocks from before now are let go, except
+pinned ones and fixed times, and the work is placed again from now on. What you marked done is kept. This also asks for
+a [scheduler run](#the-scheduler).
+
+### Lighten a full day
+
+Each day shows its planned work against its free time. From 85% it says **Near capacity**. When a day is over capacity,
+**Move lowest-priority work** moves what can wait to later days, as long as it still meets its deadline.
+
+## Deadlines
+
+A Todo's due date is its deadline. It shows at the top of its day. Without a time of day, it means the end of that day.
+A day with many shows the ones in trouble and two more. The rest are behind a count, such as **3 more**.
+
+Deadlines of Todos that have an estimate, a block or a fixed time are checked after every change, and every five minutes:
+
+| State | Meaning |
+|---|---|
+| On track | The work fits, with time to spare |
+| At risk | The work fits, but ends less than one working day before a soft deadline, or two before a hard one |
+| Will miss | Some of the work does not fit before the deadline |
+| Missed | The deadline has passed and the Todo is still open |
+
+The state says whether the work can still fit, not where its blocks are now. When time frees up, a block that was placed
+late stays where it is until you or a scheduler run moves it, even though its Todo is **On track** again.
+
+**Soft or hard.** Work for a **soft** deadline stays inside its schedule and may end late. Work for a **hard** deadline
+may use buffers and any free hour before the deadline, evenings and nights included. It never goes over busy time, time
+off or pinned blocks.
+
+### When a deadline is at risk
+
+The Todo, its blocks and the **At risk** list all say so. Select it to see how much time it needs, how much is free, and
+the quick fixes that would help:
+
+- move the deadline
+- make the deadline hard
+- shorten the estimate
+- free a busy block, or unpin another block
+- raise the priority
+
+Each fix says where it would leave the deadline. Choosing one applies it and plans the calendar again.
+
+![Why a deadline will be missed, and the quick fixes](../assets/calendar-at-risk.png)
+
+For the operator's own calendar, these Todos are also under **Attention** on the Todos page, and the operator gets a
+message when one becomes at risk or will miss. It goes to the channel set under `notifications` in `config.yaml`, and
+`notifications.events.calendar: false` stops it.
+
+The **At risk** list also holds work that found no time, Todos that need an estimate, blocks that overlap something, and
+[repeating Todos with no room for more](#when-one-is-missed).
+
+## Repeating Todos
+
+A repeating Todo makes an ordinary Todo each time it is due, and the calendar plans it like any other.
+
+### Make one
+
+1. Press **+**, then **Repeating Todo**.
+2. Give it a title and a board.
+3. Choose what happens [if one is missed](#when-one-is-missed): **Must-do** or **Skippable**.
+4. Set how often: every so many days, weeks or months, on the weekdays or the day of the month you choose.
+5. If it has to be at a set time, turn on **At a fixed time**. Otherwise the calendar finds the time.
+6. Press **Save**.
+
+Each Todo appears up to 12 hours before its day starts. It is not planned before that day, and **it is due at the end of
+the day before the next one**. One that repeats daily is due the same day. One for every Thursday has until the end of
+Wednesday, so use a fixed time if it must happen on the Thursday itself.
+
+Your repeating Todos are in the **Repeating** list beside the calendar. Select one to change it. A change applies to the
+Todos made from then on, never to ones already there.
+
+### When one is missed
+
+| | What happens |
+|---|---|
+| **Must-do** | It stays open, and the next one is made as well. They stack: the list says, for example, **×2 overdue** |
+| **Skippable** | It is cancelled as skipped when the next one is due |
+
+A must-do stops making more when its open Todos reach the **Stack limit** (5 unless you change it). It is then in the
+**At risk** list as **Stack full**, with how many are waiting. Those are made, oldest first, as you finish or skip the open
+ones. Pausing it, or changing when it repeats, its first day or what happens to a missed one, gives up the waiting ones.
+
+A skippable Todo that is in progress, in review or has open sub-Todos is not skipped. It stays, overdue, until that is over.
+
+### Skip one
+
+Select its block and choose **Skip this one**. Its Todo is cancelled, and the next one comes as usual. A Todo with open
+sub-Todos cannot be skipped until those are closed.
+
+To bring a skipped one back, open its Todo and reopen it: the operator sets its status back to **To do**, and a board
+member presses **Reopen**. The calendar does not skip it again, or make a second one for that day. If an agent was
+scheduled to start on it, that was cancelled with the skip and does not come back.
+
+### Pause or end it
+
+Select it in the **Repeating** list:
+
+- **Paused** stops it making or skipping anything. When you resume, the ones missed meanwhile are not made.
+- **Ends** is the last day one may start.
+- **Delete** ends it now and asks about the Todos still open. **Delete, keep open ones** leaves them as ordinary Todos.
+  **Delete and close them** cancels them, apart from any with open sub-Todos or on a board you cannot change, and says how
+  many stayed open. A deleted one cannot be brought back: make it again.
+
+A repeating Todo makes nothing while its board is archived, or while you may not add to that board. The list says so. Move
+it to another board to start it again.
+
+### When one is at risk
+
+The [deadline rules](#deadlines) apply, with one difference. The warning before a deadline is left out when it would
+cover the whole time a Todo has. A daily one is therefore **On track** wherever it is in its day, and goes straight to
+**Will miss** when it does not fit before the end of the day. One with a longer time, such as a weekly one, is warned
+about as usual.
+
+## Block out time
+
+### Add busy time
+
+Press **+**, then **Busy block**, and set its time. Without a title it shows as **Busy**. It can repeat every day, week or month, and have its own
+buffers. No work is placed in it. Changing or deleting a repeating block changes every occurrence.
+
+### Take days off
+
+Press **+**, then **Time off**, and choose the first and last day. Work on those days moves elsewhere within seconds.
+Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Time off** at the
+top of the day and delete it.
+
+### Change one day
+
+Open the **…** menu on a day and choose **Start later**, **Stop early**, **Block a time** or **No tasks**. It applies to
+that day only and never adds hours. A second change replaces the first. **Reset to normal hours** removes it.
+
+## Notifications
+
+Both are off until you turn them on, under **Notifications** in [the settings](#settings):
+
+- **Before work starts** tells you when a block is about to start. Choose how long before.
+- **Today's plan** lists the day's blocks once, when your working day starts.
+
+They go only to you, in the web app: as a browser notification if you allowed those, and otherwise as a notice on the page.
+The mobile app shows them on the page while it is open, not as phone notifications. The operator also gets theirs in the
+channel set under `notifications` in `config.yaml`, unless `notifications.events.calendar` is `false`. A board member's
+are never sent there.
+
+If the app is closed when a notice is due, you see it on opening the app, as long as the block has not started, or the
+working day started less than an hour ago.
+
+When the operator's channel does not accept a message, it is sent again for as long as it is still of use. If the gateway
+restarts meanwhile and the app has already shown the notice, the channel does not get it.
+
+## The scheduler
+
+Two things plan your calendar:
+
+- **Placement** follows fixed rules inside the gateway, with no AI model. It runs within seconds of a change and costs
+  nothing. Blocks that still fit stay where they are.
+- **A scheduler run** is a short AI session. It guesses missing estimates, puts urgent work first and applies
+  [your rules](#your-rules).
+
+A run cannot break the fixed rules. It only touches auto-scheduled Todos. It never moves pinned blocks, fixed times,
+blocks with work marked done, blocks that have started, or blocks starting within the next hour (unless something now
+overlaps them). It never changes an estimate you confirmed. The gateway checks each change, refuses those that break a
+rule and applies the rest.
+
+### When a run starts
+
+- **After a change**: busy time, time off, a day's hours, an auto-scheduled Todo, or something new from Google. It waits for
+  two quiet minutes, so several changes make one run. Moving or pinning a block does not start one.
+- **Every hour**, through the **Calendar scheduler** job on the **Cron** page. The job is switched on when the first person
+  turns their calendar on.
+- **After Re-plan from now**, or when you press [the round arrow](#see-how-it-stands).
+
+If nothing has changed since the last run, no session starts and nothing is spent.
+
+To leave your calendar out of the hourly run, turn off **Run every hour** in [the settings](#settings). To stop the
+hourly run for everyone, switch the job off. Changes still start runs either way. To stop every run, set the [monthly
+limit](#costs-and-limits) to `0`. The operator then gets a message that the $0 limit is reached, up to once a day for
+each person whose run is skipped. Placement carries on without runs.
+
+### See how it stands
+
+The **Scheduler** line above the grid says whether the scheduler is up to date, running, on hold or in trouble, when it
+last ran and roughly when it runs next. It is on hold while [your calendar file](#your-calendar-file) has a problem, or the
+model runs use has [no known price](#costs-and-limits), and it says which.
+
+The round arrow runs the scheduler now. If no run starts, the line says why: there is nothing new to plan, a limit is
+reached, the file has a problem, the model has no known price or a run is already going. When other calendars are using
+every run allowed at once, yours starts shortly after one of them finishes.
+
+The clock opens the [calendar's history](#see-and-undo-changes).
+
+## See and undo changes
+
+### Since you last looked
+
+When blocks were added, moved or removed by anything but you, the **Scheduler** line says so. **Review** lists each one
+with its reason. **Mark reviewed** clears the list.
+
+### What others changed
+
+Press the clock on the **Scheduler** line, then **Recent changes**. It lists what anyone but you changed on your calendar:
+who, when, what it was and is now, and the reason if one was given. It covers employees, other people, the planner, the
+scheduler, Google Calendar, and **The calendar** itself, which makes and skips the Todos of repeating ones. Your own
+changes are not in it.
+
+**Undo** puts back one change that an employee or another person made to a block, busy time, time off, a day's hours, a
+schedule, a Todo's scheduling, or whether a Google event is ignored or linked to its Todo. A deleted block goes back to
+its old time, and work that can move makes way for it. If it can't go back there, for example because the time has passed
+or is busy now, or if the same thing has changed since, nothing is touched and you are told why.
+
+The rest has no Undo there. Put it right like this:
+
+| Change | What to do |
+|---|---|
+| By a scheduler run | [Undo the whole run](#undo-a-run) |
+| By the planner | Move or pin the block |
+| From Google Calendar | Change it in Google |
+| A Todo was made from a Google event | [Unlink the event](#use-one-event), and close the Todo if you don't want it |
+| The calendar made a Todo from a repeating one | [Skip it](#skip-one), or [pause or end](#pause-or-end-it) the repeating one |
+| A repeating Todo was edited | Edit it again |
+| A repeating Todo was deleted | Make it again. The operator can also reopen a Todo that was closed with it |
+| One of its Todos was skipped | [Reopen that Todo](#skip-one) |
+| Your calendar file was edited | Edit the file |
+
+### What each run did
+
+**Scheduler runs**, in the same place, has each run with what set it off, what it cost, what it changed and why, what it
+decided against and what was not applied. Skipped checks are listed too. A run's reasons are hidden from anyone who cannot
+read everything the run was shown, and the app says so.
+
+### Undo a run
+
+The last applied run can be undone in one step, with **Undo** on the **Scheduler** line or from the run itself. You first
+see what goes back and what stays. Blocks and estimates go back to how they were before the run; anything changed since
+then is left as it is, and listed. So is a block that can't go back to its old time. A run cannot be undone while another
+is going, and earlier runs cannot be undone.
+
+## Agents and your calendar
+
+While the calendar is on, employees have a `calendar` tool. The operator can ask one in a chat, for example: "Keep
+Friday afternoon free and move what was there." Board members have no chats; theirs is reached through a remote connector.
+
+**What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add busy
+time and time off, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
+it, start a scheduler run, and re-plan from now. It cannot make or change a repeating Todo with this tool.
+
+**Whose calendar:**
+
+| Calendar | Agents that can use it |
+|---|---|
+| The operator's | Every employee, except in a scoped department |
+| A board member's | The member's own [remote connector](remote-mcp.md), and employees they [added to their personal board](#add-an-employee-to-your-personal-board) |
+
+A remote connector uses the calendar of the person it acts for. An agent the gateway started for one Todo,
+whether dispatched or handed it by a person, can also set that Todo's own scheduling, whoever's calendar it is on. It
+gets nothing else there: not the blocks and not the busy time.
+
+**What an agent cannot skip.** Skipping cancels a Todo, so an agent is refused one that is in review, in progress for
+somebody else, or has open sub-Todos. A person can skip any Todo without open sub-Todos.
+
+An estimate from an agent counts as a guess (`~`) until it is confirmed. The agent can confirm it too, and is told to do so
+only when you said the estimate is right. A scheduler run no longer changes it then.
+
+What an agent changes is in [Recent changes](#what-others-changed) under its name, and most of it can be undone there.
+
+### Add an employee to your personal board
+
+1. Open your personal board in **Todos**.
+2. Press the people icon at the top, **Employees on this board**.
+3. Choose an employee and press **Add**. **Remove** takes it off again.
+
+The employee can then read and change the Todos on that board, and sees the titles of your Google events. A board
+member's calendar is opened to it as well; the operator's is open to every employee already. It is never started on a Todo
+from a personal board: the app does not offer to assign or dispatch one.
+
+A board member can choose only employees that have worked on a board they are on.
+
+### After an agent has read something private
+
+Google events count as private, and so do Todos on a private board. Once an agent has read either, the gateway limits
+what it may write, so that nothing private reaches people who may not see it:
+
+| What it writes to | What it can still do |
+|---|---|
+| The operator's calendar | Move and place blocks, add busy time and time off, change a day's hours and skip a repeating Todo, but without a title or a reason. Its busy time shows as **Busy**. It can also ignore or unlink an event, re-plan, and start a run |
+| A member's calendar | The same, with titles and reasons, if that member's calendar and personal board are the only private things it has read |
+| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Not its due or start date, and nothing else about it |
+
+So ask for new Todos, comments and new due dates before the agent reads the calendar, or start a new chat for them. A
+remote connector is free again [an hour after its last private read](private-boards.md#what-the-gateway-enforces).
+
+### Hooks
+
+A [board hook](board-hooks.md#calendar-events) can start an employee, run a command or send a message when
+the operator's calendar changes: busy time, time off, a moved or pinned block, a Google sync, or a Todo that becomes at
+risk. Nothing a board member does sets one off. When an employee changes a member's calendar, a hook is told only
+whose calendar it is, what kind of change it was and how many, never the times, Todos or titles.
+
+A hook does not set itself off. If the agent it started edits one of your repeating Todos, that one's Todos stop setting
+off the hook until a person edits the repeating Todo. The run history on the **Hooks** page does not list runs for calendar
+changes.
+
+## Settings
+
+The operator's settings are in **Settings → Calendar**. A board member's are in **Calendar settings** in their account menu,
+and cover only their own calendar.
+
+| Section | What you set there |
+|---|---|
+| **Working time** | Your time zone, and the schedules work may use. A member's time zone is in their account menu |
+| **Planning** | Default estimate, shortest piece, buffers, breaks, how far ahead to plan, when to warn |
+| **Notifications** | [Notices](#notifications) before work starts and for the day's plan |
+| **Scheduler** | Whether your calendar is in the hourly run. The operator also chooses the engine, model, effort and employee |
+| **Run limits** | What you have used this month and today. The operator sets the [limits](#costs-and-limits) |
+| **Config file** | The whole file, and the place for [your rules](#your-rules) |
+
+Google has its own sections on the same page; see [Google Calendar](#google-calendar).
+
+### Your calendar file
+
+Everything from **Planning** to **Scheduler** is kept in one file for each calendar, in the instance home. It is created
+when the calendar is turned on, and an upgrade never overwrites it. The form changes one setting in it at a time.
+Comments, rules and the other settings stay; spacing you laid out by hand may be tidied.
+
+If the file was changed somewhere else meanwhile, nothing is saved: the page shows what changed and lets you choose.
+
+The file can also be edited on the gateway's host:
+
+| Calendar | File |
+|---|---|
+| The operator's | `calendar/operator.md` |
+| Another account's | `calendar/user-<account id>.md` |
+
+To find an account's id, list the accounts on the gateway's host:
+
+```sh
+TOKEN=$(jq -r .token <HUNDREDFOLD_HOME>/gateway.json)
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/people | jq -r '.people[] | "\(.id)  \(.displayName)"'
+```
+
+No restart is needed: placement picks it up within five minutes, and the next run reads it.
+
+The top, between the `---` lines, holds settings. A setting you leave out keeps its default.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `employee` | `null` | The employee the run works as; `null` for none |
+| `engine`, `model`, `effort` | `null` | What the run uses; `null` for the defaults |
+| `defaultEstimateMin` | `30` | Minutes for a Todo with no estimate |
+| `defaultMinChunkMin` | `30` | The shortest piece work is cut into |
+| `bufferBeforeMeetingMin` | `0` | Minutes kept free before a meeting or busy block |
+| `bufferAfterMeetingMin` | `10` | Minutes kept free after one |
+| `bufferBetweenBlocksMin` | `0` | Minutes kept free between work blocks |
+| `breakAfterMin`, `breakMin` | `null` | A break of `breakMin` after `breakAfterMin` of work; set both |
+| `freezeWindowMin` | `60` | A run does not move a block starting this soon |
+| `horizonDays` | `14` | How many days ahead work is planned |
+| `warnMarginDays` | `soft: 1`, `hard: 2` | Working days before a deadline at which it counts as at risk |
+| `autoScheduleNewPersonalTodos` | `false` | Auto-schedule new Todos on your personal board |
+| `runs.hourly` | `true` | Take part in the hourly run |
+| `stackLimit` | `5` | How many open Todos a new must-do [repeating Todo](#when-one-is-missed) may stack up |
+| `dayLoadWarnPercent` | `85` | How full a day is before it is marked |
+| `notify` | `blockStart: false`, `leadMin: 5`, `dailyPlan: false` | The [notifications](#notifications); `leadMin` is how many minutes before a block starts |
+
+Only the operator decides which engines, models and employees these files may name; see
+[Costs and limits](#costs-and-limits).
+
+An engine, model or effort set on the **Calendar scheduler** cron job overrides every calendar file's.
+
+### Your rules
+
+Below the settings, write rules in your own words:
+
+```markdown
+- Nothing before 10:00 on Mondays.
+- Deep work in the morning; admin after 15:00.
+- Keep Friday afternoons light.
+```
+
+A run reads them as guidance. Placement does not read them, so a new block may break a rule until the next run. Pins,
+fixed times, busy time and time off always win. Text inside `<!-- -->` is ignored, so write your rules outside the
+example comment.
+
+### If the file has a mistake
+
+An unknown setting, a value out of range, or an engine, model or employee the operator has not
+[allowed](#costs-and-limits) holds that calendar's runs until it is fixed. Placement keeps the last good value.
+
+The settings page says so and shows each mistake beside its line. The form is read-only until the file is fixed. The page
+does not save a file with a mistake, so one only gets there by an edit on the host, or when the operator stops allowing
+something a file names. Everyone sees their own file's mistakes only.
+
+## Costs and limits
+
+Only runs use an AI model. The operator limits them in `config.yaml`, or the first four under **Run limits** in
+**Settings → Calendar**. Everyone sees there what they have used:
+
+```yaml
+calendar:
+  enabled: true
+  maxRunsPerUserPerDay: 30      # runs started per person per day
+  runs:
+    monthlyUsdPerUser: 10       # US dollars per person per month; 0 stops every run
+    allowUnpricedModels: false  # true lets runs use a model whose price is not known
+    concurrency: 2              # runs at once on the whole instance
+    deadlineMin: 15             # a run taking longer is stopped, and changes nothing
+    allowed:                    # what people's calendar files may name
+      engines: [claude]
+      models: [opus, sonnet]
+      employees: []
+```
+
+The numbers shown are the defaults. Without `allowed`, a calendar file may name only the instance's default engine and
+that engine's default model, and no employee.
+
+- **At a limit**, runs are skipped until the next day or month in that person's time zone. The operator is told once a day.
+  Placement carries on.
+- **Failed runs count** towards the daily limit. Skipped ones do not.
+- **A run's cost is added when it ends**, so the last run of the month can go a little over.
+- **Claude runs are counted at API prices**, even when you pay by subscription.
+- **A run stopped early counts** what it had spent by then, and so does one that a usage limit paused.
+- **A model with no known price holds the runs**, because the monthly limit cannot be applied to it. The
+  **Scheduler** line names the model, and the operator is told once a day. Choose a model with a price, or turn on
+  **Allow models without a known price** in **Settings → Calendar**. The monthly limit then does nothing for such runs, and
+  the daily limit still applies. Runs on `opencode` report their own cost, and local `ollama/` models are free, so neither
+  is held.
+- **An employee's own budget** also stops runs that work as that employee.
+
+Some spending is **not counted**, so your bill can be higher than the figure shown:
+
+- a reply that was cut off partway
+- what a run's second attempt had spent, if a usage limit stopped that one too
+- a run whose model Claude has withdrawn, when it is retried on a model with no known price
+
+Runs work on the `claude` and `opencode` engines only. If your default engine is another one, name one of these in
+`calendar.runs.allowed.engines` and in each calendar file, or every run is skipped.
+
+## Google Calendar
+
+### Set it up (about 15 minutes, once per instance)
+
+Hundredfold has no shared Google app. Each instance uses its own OAuth client, which you create in your own Google
+Cloud project. It costs nothing, and your instance needs no public address.
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/) and create a project.
+2. In **APIs & Services → Library**, enable the **Google Calendar API**.
+3. Open the OAuth consent screen (**Google Auth Platform**). Give the app a name and a support address, and choose
+   **External** as the audience.
+4. **Publish the app** so that its status is **In production**. Do not leave it in testing: Google ends a testing
+   app's access after 7 days, and you would have to reconnect every week.
+5. Under **Clients**, create a client of type **Desktop app** and copy its client ID and client secret.
+6. In Hundredfold, open **Settings → Calendar**, paste both under **Google OAuth client** and press **Save client**.
+   They are stored as `calendar.google.clientId` and `calendar.google.clientSecret`; the secret is never shown again.
+
+Do not submit the app for Google's verification. It is not needed for your own use.
+
+### Connect your account
+
+1. Press **Connect Google**, then **Open Google**, and sign in.
+2. Google warns that the app is unverified, once. This is your own app: choose **Advanced**, then continue.
+3. Allow every permission asked for. Hundredfold cannot work with only some of them.
+4. Your browser then lands on an address starting `http://127.0.0.1` that does not load. That is expected. Copy the
+   whole address from the address bar, paste it into Hundredfold and press **Connect**.
+
+An attempt lasts ten minutes, and only the newest one counts. **Start again** gets a new link.
+
+An unverified app can have up to **100 users** per client. Board members connect their own accounts through the same client;
+see [Board members](#members-and-google).
+
+Google asks you to allow:
+
+| Permission (`https://www.googleapis.com/auth/…`) | Used for |
+|---|---|
+| `calendar.app.created` | the calendar Hundredfold creates and writes to |
+| `calendar.calendarlist.readonly` | listing your calendars so you can choose |
+| `calendar.events.readonly` | reading the calendars you choose |
+| `calendar.events.owned` | changing the time or title of an event you turned into a Todo |
+
+### What is read and written
+
+Hundredfold syncs every 15 minutes, and when you press **Sync now**.
+
+**Reading.** For each of your calendars choose **Read** (events keep work out of their time), **Ignore** (shown, but
+the time stays free for work) or **Off**. From an event Hundredfold keeps its title, time, whether it is busy and
+whether you may edit it. Descriptions and guest lists are read only when an event is turned into a Todo. Only you,
+agents acting for you and employees you [added to your personal board](#add-an-employee-to-your-personal-board) see an event's title.
+
+**Writing.** Work blocks, fixed-time Todos and deadlines go to one calendar named **Hundredfold**, which it creates.
+Every event there is private and marked as Hundredfold's. Blocks and fixed times are busy; deadlines are free.
+**Hide Todo titles in Google** makes them read "Busy (Hundredfold)".
+
+Outside that calendar, Hundredfold writes only the title and time of an event you turned into a Todo, and only when
+you organise it, nobody else is invited and it is on a calendar you own. It never creates, deletes or invites anyone
+to events elsewhere.
+
+### Changes made in Google
+
+| You change in Google | What happens |
+|---|---|
+| Move a work block | It stays where you put it (pinned) |
+| Delete a work block | It is planned again, at another time |
+| Rename a work block | Ignored |
+| Move or rename a fixed-time Todo's event | The Todo's fixed time or title follows |
+| Delete a fixed-time Todo's event | The fixed time is cleared, the Todo gets a comment and you are told |
+| Edit or delete a deadline | Left as you have it until the deadline changes |
+| Delete the Hundredfold calendar | Sync stops with an error. Disconnect and connect again |
+
+A change made on one side only never overwrites the other side's edits. When both sides changed the same thing, the
+later change wins and the other is noted in the Todo's history.
+
+### Use one event
+
+Select an event on the calendar:
+
+- **Make a Todo** puts a Todo with the event's title and time on your personal board, linked to the event.
+- **Unlink** stops the two following each other. Both stay.
+- **Ignore** keeps the event on the calendar and frees its time for work. **Stop ignoring** takes it back.
+
+While the two are linked, the calendar shows both: the event, and the Todo at the same time.
+
+Only what fits the event is offered. An all-day event, shown above the day's hours, can be ignored but not made a Todo. A
+linked event is not ignored as well, because its Todo holds its time. To bring back an event whose whole calendar is
+ignored, set that calendar to **Read** in the settings.
+
+### Events that become Todos
+
+Under **Events that become Todos**, choose calendars or a title match (for example `[todo]`). Matching events in the
+next 14 days become Todos with a fixed time. Nothing starts them by itself.
+
+The Todo takes the event's title, description and guest list. It goes to your personal board, which only you (and
+employees you add) can read, unless you choose another: choose one whose readers may see those. Changes
+follow both ways where you may edit the event. Otherwise the Todo's time follows Google and cannot be changed in
+Hundredfold. If the event is deleted or you decline it, the Todo stays open, loses its fixed time and gets a comment.
+
+All-day events have no time of day and cannot become Todos.
+
+### Disconnect
+
+**Disconnect** removes the stored access, the events read from Google and their links to Todos. The Todos stay. You
+choose whether the **Hundredfold** calendar is also deleted from Google; if you keep it, its events remain there.
+
+Connecting a **different** Google account also removes the events read from the old one and their links to Todos.
+It does not withdraw the old account's access or remove the **Hundredfold** calendar there: disconnect first to do
+that.
+
+If access expires or you remove it in your Google account, the page says **Reconnect needed**; reconnect the same
+account and your choices are kept.
+
+## Board members
+
+A board member has a calendar of their own: **Calendar** at the top of their app, or `/calendar` on the instance's
+address. It is theirs alone: they cannot open anyone else's, and the operator cannot open theirs.
+
+They can do everything on this page with it, except ask an employee in a chat, which board members do not have, and what
+only the operator decides: the [limits](#costs-and-limits), which models and employees runs may use, and the Google
+client. Some parts also depend on their role on a board:
+
+- **A Todo's scheduling.** The Todo's page has the same **Schedule** fields as the operator's. A collaborator or owner of
+  the board can change them; a viewer can only read them. The start and due dates are the operator's to set.
+- **Repeating Todos** need a board where they are a collaborator or owner. Their personal board always works.
+- **Reopening a skipped Todo.** **Reopen** is on the page of a Todo that was skipped on their own calendar. It is not there
+  once the operator has assigned the Todo to an agent, or for one that was cancelled by hand or closed with its repeating
+  Todo.
+
+To have personal Todos planned without setting each one, turn on **Schedule new personal Todos** in **Calendar settings**.
+
+### Members and Google
+
+Once the operator has [set up Google](#set-it-up-about-15-minutes-once-per-instance), a member connects their own account
+from **Calendar settings**, with [the same steps](#connect-your-account). Google's warning is then about the instance's app,
+not one of theirs. Their access, calendars and events are theirs alone, and they never see the client's ID or secret.
+
+New Todos from their events go to their personal board, or to a board where they are a collaborator or owner. If they lose
+that role, later ones go to their personal board.
+
+A failed sync shows on the member's own settings page. The operator's message channel hears nothing of it.
+
+### Disable or delete an account
+
+- **Disabled:** nothing is read from or written to Google, no scheduler runs start and no notifications are sent. Everything
+  is kept, and carries on when the account is enabled again. Notifications missed meanwhile are not sent.
+- **Deleted:** the calendar is turned off and any run stopped. The member's Google access, the events read from it, their
+  links to Todos and their calendar file are deleted, and the access is withdrawn at Google if Google answers. Todos made
+  from their events stay. So does the **Hundredfold** calendar in their Google account, which is theirs to delete.
+
+## Privacy
+
+| Who | What they see of your calendar |
+|---|---|
+| You | Everything, except the details of a Todo on a private board you are not on: that is busy time |
+| Another person, the operator included | Nothing, apart from the schedule fields of Todos they can read |
+| An agent acting for you, or an employee you added to your personal board | Your calendar, with the titles of busy blocks and Google events. A Todo on a private board the agent is not on is busy time |
+| Any other employee | Only the operator's calendar, with the titles of its busy blocks. Google events and Todos on private boards they are not on are busy time |
+| An employee of a scoped department | Nothing |
+| Whoever runs the host | Everything, in the database |
+
+An account with the Owner role counts as the operator, so every such account sees the operator's calendar in full.
+
+**Who can open a run.** Each scheduler run is a session, and its transcript holds everything listed under "What a run is
+shown" below. A run on a member's calendar can be read only by that member. The operator can stop one, and sees only its
+employee, engine, cost and times. A run on the operator's calendar can be read by the operator and by employees' sessions.
+If it read a Todo on a private board, sessions that are not on that board cannot read it.
+
+**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles. Keep private
+appointments in Google, or give the block a neutral title such as "Appointment".
+
+**Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule
+fields, whoever's calendar it is on.
+
+**What a run is shown.** A run's session gets the titles, times, deadlines and estimates of the open Todos on your
+calendar, including those on private boards you are on, and the titles of your busy blocks. It also gets your schedules,
+one-day changes and rules, and the reason stored on each block, which may be an earlier run's words. These go to the
+provider of the model it uses. It does not get Todo descriptions or comments. Of your Google events it gets only the
+times, except that an event turned into a Todo is shown like any other Todo, with its title. It has two tools, one to
+read this and one to send its changes, and no files, shell or web.
+
+Todos on your personal board are planned on your calendar, but no employee is started on them and no
+[board hook](board-hooks.md#private-boards) runs for them. For what a private board hides, and what it cannot, see
+[Private boards](private-boards.md). For what reaches Google, see
+[What is read and written](#what-is-read-and-written).
+
+## Backups contain your Google access
+
+The access tokens are in `secrets/calendar/`, and `secrets/` is part of every backup. Protect your snapshots as you
+would the account itself.
+
+To leave them out:
+
+```sh
+hundredfold backup run --without-calendar-secrets
+```
+
+After restoring such a snapshot, everyone who was connected must connect Google again. Their choices and linked
+Todos are kept. The option is off by default, and scheduled runs need it in their command line.

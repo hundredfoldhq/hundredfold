@@ -187,6 +187,8 @@ export interface DecisionCallPorts {
   send(frame: VoiceDecisionFrame): void;
   /** Record the answer with surface `voice`. Never throws. */
   answer(decisionId: string, body: { option: number } | { text: string }): DecisionAnswerResult;
+  /** Whether the person on the call may hear of the decision now. */
+  readable(decisionId: string): boolean;
   trace?: Tracer;
 }
 
@@ -224,15 +226,21 @@ export class DecisionCall {
 
   /** A decision the session asked: it replaces any other the call held, and its read-out is now due. */
   asked(view: VoiceDecisionView): void {
-    if (this.pending?.view.id === view.id) return;
+    if (this.pending?.view.id === view.id || !this.ports.readable(view.id)) return;
     this.drop("replaced");
     this.pending = { view, stage: "due" };
     this.trace.info("decision_asked", { decision: view.id, options: view.options.length, other: view.allowOther });
   }
 
+  /** The decision the call holds. One whose Todo or chat has since closed to the person on the call is let go of, unsaid. */
+  private held(): Pending | null {
+    if (this.pending && !this.ports.readable(this.pending.view.id)) this.drop("unreadable");
+    return this.pending;
+  }
+
   /** Speak the read-out and listen for the answer. Does nothing when no decision is due. */
   readOut(): void {
-    const pending = this.pending;
+    const pending = this.held();
     if (!pending || (pending.stage !== "due" && pending.stage !== "dormant")) return;
     this.listen(pending);
   }
@@ -249,7 +257,7 @@ export class DecisionCall {
    * pending choice; one that had it cancelled or not yet read out just forgets it.
    */
   resolvedElsewhere(decisionId: string, resolved: "answered" | "withdrawn", by?: string): void {
-    const pending = this.pending;
+    const pending = this.held();
     if (!pending || pending.view.id !== decisionId) return;
     this.pending = null;
     this.trace.info("decision_resolved_elsewhere", { decision: decisionId, resolved, stage: pending.stage });
@@ -270,7 +278,7 @@ export class DecisionCall {
 
   /** The client is back after being away: its buttons are told where the decision stands. */
   clientBack(): void {
-    const pending = this.pending;
+    const pending = this.held();
     if (!pending || (pending.stage !== "listening" && pending.stage !== "confirm")) return;
     this.frame(pending, pending.stage);
   }
@@ -282,7 +290,7 @@ export class DecisionCall {
    * conversation (no decision is waiting for an answer, or the person cancelled it).
    */
   hear(words: string): boolean {
-    const pending = this.pending;
+    const pending = this.held();
     if (!pending) return false;
     switch (pending.stage) {
       case "due": return false;
@@ -334,7 +342,7 @@ export class DecisionCall {
    * is ignored, and is not an error: a tap can race an answer from elsewhere.
    */
   reply(decisionId: string, reply: "yes" | "no" | "cancel"): void {
-    const pending = this.pending;
+    const pending = this.held();
     if (!pending || pending.view.id !== decisionId || pending.stage !== "confirm") {
       this.trace.info("decision_reply_ignored", { reply, stage: pending ? (pending.view.id === decisionId ? pending.stage : "other_decision") : "none" });
       return;

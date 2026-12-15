@@ -23,6 +23,7 @@ import type { RouteTodoClaim } from "./todo-claim.js";
 import { REPLACED_SESSION_META_KEY } from "./delegation-fresh-session.js";
 import { resolveAttachmentPaths } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
+import { withDateOnly } from "../calendar/precision.js";
 
 /**
  * The tail of a delegation, shared by its two shapes: a new session spawned for
@@ -101,7 +102,7 @@ export function announceDelegation(input: DelegationAnnouncement): void {
       action: "delegated",
       id: delegatedItem.id,
       version: delegatedItem.version,
-      value: delegatedItem as unknown as JsonObject,
+      value: withDateOnly(initDb(), delegatedItem) as unknown as JsonObject,
       ...(eventSessionId ? { sessionId: eventSessionId } : {}),
     },
   });
