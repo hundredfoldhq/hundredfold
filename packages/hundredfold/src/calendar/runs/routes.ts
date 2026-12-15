@@ -5,15 +5,17 @@ import { badRequest, json } from "../../gateway/route-helpers.js";
 import { initDb } from "../../shared/db.js";
 import { commitChangeSet } from "../changes.js";
 import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
-import { hearRunSession, runNotice } from "../privacy/calendar-replies.js";
+import { hearRunSession, runNotice, type Withheld } from "../privacy/calendar-replies.js";
 import type { Visibility } from "../privacy/readable.js";
 import {
   authorOf, causeOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
+import { titlesOf } from "../titles.js";
 import { configVersion, readConfigText, writeConfigText } from "./config.js";
 import { checkConfigText } from "./gates.js";
 import type { SubmitBody } from "./service.js";
 import { listRuns, readRun, type CalendarRun, type ProposedChange } from "./store.js";
+import type { Undone } from "./undo.js";
 
 /** The config file and the runs of contracts/calendar-api.md, and the two calls a run's own tools make. */
 
@@ -67,22 +69,26 @@ const unworded = <T>(image: T): T => (image && typeof image === "object" && "rea
  * A run record for a viewer (FR-073): what it did to a Todo they may not read is left out, and if its session read
  * anything they may not, so are its words, which can name it.
  */
-export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>): CalendarRun {
+export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>): CalendarRun & Withheld {
   if (!visibility.active) return run;
   const readable = (todoId: string) => visibility.canReadTodo(todoId);
   const changes = run.changes.filter((change) => readable(change.todoId));
   const rejected = run.rejected.filter((item) => readable(item.change.todoId));
-  const atRisk = run.atRisk.filter((item) => readable(item.todoId));
+  // Kept from the reader whatever else is: the placer names what is at risk on the whole calendar, not what a run was shown.
+  const atRisk = run.atRisk.filter((item) => readable(item.todoId)).map((item) => {
+    const other = item.with as { kind: string; id?: string } | undefined;
+    return other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
+  });
   const narrowed = changes.length !== run.changes.length || rejected.length !== run.rejected.length
     || !hearRunSession(initDb(), visibility, run.sessionId, heard);
   if (!narrowed) {
     // What a block said before this run may be an earlier run's words, which this run's record does not vouch for.
     // Someone off a board is not given it, nor is a session, whose hidden boards are every private one.
     const unvouched = visibility.hiddenBoards().length > 0;
-    return unvouched ? { ...run, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : run;
+    return unvouched ? { ...run, atRisk, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : { ...run, atRisk };
   }
   return {
-    ...run, summary: null, atRisk,
+    ...run, summary: null, reasonWithheld: true, atRisk,
     changes: changes.map((change) => ({ ...change, why: "", before: unworded(change.before), after: unworded(change.after) })),
     rejected: rejected.map((item) => ({ ...item, change: { ...item.change, why: "" } })),
   };
@@ -110,12 +116,24 @@ function namedRun(r: CalendarRequest, db: DatabaseType) {
   return ownerFor(r, caller, run.owner) ? { run, caller } : undefined;
 }
 
+/** With each Todo's title, for a reader who has been left only those they may read. */
+function titled<T extends { todoId: string }>(db: DatabaseType, items: readonly T[]) {
+  const titles = titlesOf(db, items.map((item) => item.todoId));
+  return items.map((item) => ({ ...item, title: titles.get(item.todoId) ?? null }));
+}
+
+/** A run for the page about it, which names what it changed. */
+function runDetail(db: DatabaseType, run: CalendarRun) {
+  const rejected = run.rejected.map((item) => ({ ...item, todoId: item.change.todoId }));
+  return { ...run, changes: titled(db, run.changes), rejected: titled(db, rejected), atRisk: titled(db, run.atRisk) };
+}
+
 function readOneRun(r: CalendarRequest): void {
   const named = namedRun(r, initDb());
   if (!named) return;
   const heard = new Set<string>();
   const run = runView(r.deps.visibility(), named.run, heard);
-  json(r.res, { ...runNotice(initDb(), heard), ...run });
+  json(r.res, { ...runNotice(initDb(), heard), ...runDetail(initDb(), run) });
 }
 
 async function startRun(r: CalendarRequest): Promise<void> {
@@ -130,13 +148,23 @@ async function startRun(r: CalendarRequest): Promise<void> {
   json(r.res, result, "skipped" in result ? 200 : 202);
 }
 
+/** What an undo did or would do, of the Todos the reader may read. */
+function undoReply(r: CalendarRequest, { restored, notRestored }: Undone) {
+  const visibility = r.deps.visibility();
+  const mine = <T extends { todoId: string }>(items: readonly T[]) =>
+    titled(initDb(), items.filter((item) => visibility.canReadTodo(item.todoId)));
+  return { restored: mine(restored), notRestored: mine(notRestored) };
+}
+
+function previewUndo(r: CalendarRequest): void {
+  const named = namedRun(r, initDb());
+  if (named) json(r.res, undoReply(r, r.deps.runs().previewUndo(named.run)));
+}
+
 function undo(r: CalendarRequest): void {
   const named = namedRun(r, initDb());
   if (!named) return;
-  const visibility = r.deps.visibility();
-  const done = r.deps.runs().undo(named.run, authorOf(named.caller, named.run.owner, "Run undone"));
-  const readable = (item: { todoId: string }) => visibility.canReadTodo(item.todoId);
-  json(r.res, { restored: done.restored.filter(readable), notRestored: done.notRestored.filter(readable) });
+  json(r.res, undoReply(r, r.deps.runs().undo(named.run, authorOf(named.caller, named.run.owner, "Run undone"))));
 }
 
 /* ── A run's own tools ──────────────────────────────────────────────────────── */
@@ -194,6 +222,7 @@ export const RUN_ROUTES: readonly CalendarRoute[] = [
   { method: "GET", pattern: "/api/calendar/runs", run: readRuns },
   { method: "POST", pattern: "/api/calendar/runs", run: startRun },
   { method: "GET", pattern: "/api/calendar/runs/:id", run: readOneRun },
+  { method: "GET", pattern: "/api/calendar/runs/:id/undo", run: previewUndo },
   { method: "POST", pattern: "/api/calendar/runs/:id/undo", run: undo },
   { method: "POST", pattern: "/api/calendar/run-turn/context", run: context },
   { method: "POST", pattern: "/api/calendar/run-turn/submit", run: submit },

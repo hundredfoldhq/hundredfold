@@ -2,13 +2,13 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
 import type { CalendarWire } from "@/lib/calendar-api"
-import { ChangesBanner } from "./changes-banner"
 import { TimeGrid } from "./grid/time-grid"
 import { useDrop } from "./grid/use-drop"
 import { CalendarLists } from "./lists/lists"
 import { dayModel, gridWindow, type DayModel } from "./model"
 import { DeadlineCard } from "./phone/deadline-card"
 import { ReadState } from "./read-state"
+import { SchedulerBar } from "./runs/scheduler-bar"
 import { OverCapacity } from "./status"
 import { TurnOn } from "./turn-on"
 import { addDays, dayLong, dayMonth } from "./time"
@@ -35,7 +35,7 @@ function Day({ data, day, owner }: { data: CalendarWire; day: DayModel; owner: s
   const { drop, error } = useDrop(owner, zone)
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ChangesBanner changes={data.changedSinceSeen} lastRun={data.lastRun} owner={owner} sheet={false} />
+      <SchedulerBar data={data} owner={owner} sheet={false} />
       <OverCapacity days={[day]} owner={owner} />
       <DeadlineCard day={day} upcoming={data.deadlines} calendarZone={data.timeZone} owner={owner} sheet={false} />
       {error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{error}</p>}

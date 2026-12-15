@@ -24,6 +24,8 @@ let feed: typeof import("../../calendar/privacy/feed.js");
 let enabled = true;
 let stop: () => void;
 let syncBrought: (owner: string) => void = () => {};
+let synced: (owner: string) => void = () => {};
+let runTold: (owner: string) => void = () => {};
 
 beforeAll(async () => {
   h = await (await import("../../accounts/__tests__/board-harness.js")).startBoardHarness({ calendar: { enabled: true } });
@@ -35,7 +37,10 @@ beforeAll(async () => {
   stop = realtime.startCalendarRealtime((event, payload) => {
     h.broadcasts.push({ event, payload });
     h.rt.memberSockets.publish(event, payload);
-  }, () => enabled, { onExternalChanges: (listener) => { syncBrought = listener; return () => { syncBrought = () => {}; }; } });
+  }, () => enabled, {
+    onExternalChanges: (listener) => { syncBrought = listener; return () => { syncBrought = () => {}; }; },
+    onSynced: (listener) => { synced = listener; return () => { synced = () => {}; }; },
+  }, { onRuns: (listener) => { runTold = listener; return () => { runTold = () => {}; }; } });
 }, 60_000);
 afterAll(async () => {
   stop();
@@ -72,6 +77,28 @@ describe("the calendar's company:changed", () => {
     enabled = false;
     syncBrought("@operator");
     expect(h.broadcasts.map((broadcast) => broadcast.payload)).toEqual([{ entity: "calendar", owner: `user:${mia.userId}`, kind: "external" }]);
+  });
+
+  it("is sent when a run or a sync reads differently, though nothing on the calendar changed, to its owner alone", () => {
+    const [own, other] = [new FakeSocket(), new FakeSocket()];
+    h.rt.memberSockets.add(own, mia.sessionId);
+    h.rt.memberSockets.add(other, sam.sessionId);
+    runTold(`user:${mia.userId}`);
+    synced(`user:${mia.userId}`);
+    expect(own.frames.map((frame) => frame.payload)).toEqual([
+      { entity: "calendar", owner: `user:${mia.userId}`, kind: "run" }, { entity: "calendar", owner: `user:${mia.userId}`, kind: "sync" },
+    ]);
+    runTold("@operator");
+    synced("@operator");
+    expect(own.frames).toHaveLength(2);
+    expect(other.frames).toEqual([]);
+    h.rt.memberSockets.remove(own);
+    h.rt.memberSockets.remove(other);
+    h.broadcasts.length = 0;
+    enabled = false;
+    runTold("@operator");
+    synced("@operator");
+    expect(h.broadcasts).toEqual([]);
   });
 
   it("is not sent for a set that wrote nothing, or with the calendar off", () => {

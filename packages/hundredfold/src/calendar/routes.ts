@@ -89,7 +89,8 @@ function readCalendar(r: CalendarRequest): void {
   const range = readRange(query.get("from"), query.get("to"), ownerTimeZone(db, owner, config));
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
-  json(r.res, calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config)));
+  const reply = calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config));
+  json(r.res, { ...reply, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 
 function settingsBody(owner: string, config: HundredfoldConfig) {

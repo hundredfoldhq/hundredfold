@@ -5,13 +5,13 @@ import { Calendar, ChevronLeft, ChevronRight } from "@/components/ui/icon"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
-import { ChangesBanner } from "../changes-banner"
 import { AddMenu } from "../editors/add-menu"
 import { DayMenu } from "../editors/day-menu"
 import { CalendarLists } from "../lists/lists"
 import { dayModel, daysFrom, type DayModel } from "../model"
 import { OwnerSwitch } from "../owner-switch"
 import { ReadState } from "../read-state"
+import { SchedulerBar } from "../runs/scheduler-bar"
 import { OverCapacity, SyncStatus } from "../status"
 import { addDays, dayLong, daysBetween, dayMonth } from "../time"
 import { useCalendar, useCalendarOwner, useToday } from "../use-calendar"
@@ -62,7 +62,7 @@ function DayHome({ data, owner, week, day, select }: HomeProps) {
         <Button variant="ghost" size="icon" aria-label="Next week" onClick={() => select(addDays(day.day, 7))} className="!size-11"><ChevronRight aria-hidden /></Button>
       </div>
       <DeadlineCard day={day} upcoming={data.deadlines} calendarZone={data.timeZone} owner={owner} sheet />
-      <ChangesBanner changes={data.changedSinceSeen} lastRun={data.lastRun} owner={owner} sheet />
+      <SchedulerBar data={data} owner={owner} sheet />
       <OverCapacity days={[day]} owner={owner} />
       <div {...swipe}>
         <AgendaList day={day} zone={zone} now={now} data={data} owner={owner} sheet focusable />
@@ -76,7 +76,7 @@ function WeekHome({ data, owner, week }: Pick<HomeProps, "data" | "owner" | "wee
   const { zone, now } = useToday()
   return (
     <>
-      <ChangesBanner changes={data.changedSinceSeen} lastRun={data.lastRun} owner={owner} sheet />
+      <SchedulerBar data={data} owner={owner} sheet />
       {week.map((day) => (
         <section key={day.day} aria-label={dayLong(day.day)} className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">

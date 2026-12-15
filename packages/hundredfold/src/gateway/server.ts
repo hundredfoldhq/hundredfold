@@ -1073,7 +1073,7 @@ export async function startGateway(
   followGoogle(calendarRuns, googleSync);
   calendarNotices.start();
   const stopCalendarHooks = installCalendarHooks(apiContext, googleSync);
-  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync);
+  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync, calendarRuns);
   googleSync.start();
 
   removeRetiredExperimentCheckInJobs();
