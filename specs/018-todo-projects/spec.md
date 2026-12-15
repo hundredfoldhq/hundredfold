@@ -1,0 +1,371 @@
+# Feature Specification: Projects inside departments, and boards at any scope
+
+**Feature Branch**: `spec/todo-projects`
+
+**Created**: 2026-12-15
+
+**Status**: Draft, waiting for the operator's approval. No product code is written until then.
+
+**Input**: Add projects as a level inside departments: a department holds projects, and a Todo
+belongs to one project, or to none and sits directly in its department. Projects come in
+addition to departments, not instead of them. A board shows exactly one of: one project;
+several projects, or a whole department (all its projects plus its Todos in no project);
+several departments, or everything.
+
+## Problem
+
+A department is the only grouping a Todo has that is also a place. Checked on `main` at
+b5320883d, and on the calendar's integration branch at 57709c0f9:
+
+- A board is one department, everything, the Attention list, or one Todo's sub-Todos
+  (`packages/web/src/routes/todos/board/board-route.ts:8`). Nothing sits between "all of
+  Platform" and one Todo, and no board shows two departments together.
+- Two pieces of work in one department share one board. The ways to separate them today are a
+  label, which is not a place and has no page, or a new department, which brings an id prefix,
+  its own members and, for some, its own employees.
+- The calendar spec (`specs/013-todo-calendar/`) settled on "a board is a project; there is no
+  separate project layer inside boards". The operator has since asked for that layer, so the
+  two specs must agree before the calendar ships.
+
+## Terms
+
+- **Department**: unchanged. It owns the id prefix, the members and their roles, the private
+  setting, and the scope (open, scoped or dedicated). Spec 013 calls it a *board*.
+- **Project**: a named group of Todos inside one department. It organises work. It grants
+  nothing and restricts nothing.
+- **No project**: the Todos of a department that are in none of its projects.
+- **Board**: a view of Todos in status columns. What it shows is its *scope*.
+- **Scope**: which Todos a board shows: one project, several projects, one department, several
+  departments, or everything.
+- **Ref**: the written form of a scope's part: `platform` for a department,
+  `platform.website` for a project in it, `platform.-` for its Todos in no project.
+- **Department board**: the board whose scope is one department.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Group a department's Todos into projects (Priority: P1)
+
+The operator makes a "Website" project in Platform and puts Todos in it. Each Todo keeps its
+id. Its sub-Todos come with it. Everything else in Platform stays as it was.
+
+**Why this priority**: every other story needs projects to exist.
+
+**Independent Test**: on an instance with existing Todos, create a project, put two Todos with
+sub-Todos in it and create a third there. Check the ids, the sub-Todos' project, and that every
+other Todo reads as before.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Todo `PLA-12` in Platform, **When** it is put in Website, **Then** it is still
+   `PLA-12`, it and all its sub-Todos show Website, and its history says who moved it.
+2. **Given** a sub-Todo, **When** someone tries to set its project, **Then** it is refused, and
+   the answer names the top-level Todo to set it on.
+3. **Given** a Todo in Website, **When** it moves to Growth, **Then** it leaves Website in the
+   same step, and lands in the Growth project the request named, or in none.
+4. **Given** departments that Todos follow on assignment, **When** a Todo in Website is assigned
+   to an employee of Growth, **Then** it stays in Platform and in Website.
+5. **Given** an archived project, **When** someone files a Todo in it, **Then** it is refused.
+   The Todos already there keep working.
+
+---
+
+### User Story 2 - Open a board at the scope I want (Priority: P1)
+
+From the board's title the operator picks one project, ticks several projects, opens a whole
+department, ticks several departments, or opens everything. The board shows those Todos in the
+usual columns with true counts.
+
+**Why this priority**: it is the operator's request in their own words.
+
+**Independent Test**: two departments, two projects in each, and Todos in and out of projects.
+Open each of the five scopes and compare every column's Todos and count with the database.
+
+**Acceptance Scenarios**:
+
+1. **Given** Platform with projects Website and Billing and two Todos in no project, **When**
+   the Platform board opens, **Then** all of them show, and each card in a project names it.
+2. **Given** the picker, **When** Website and Billing are ticked, **Then** the board shows
+   exactly their Todos, and its title names both.
+3. **Given** two ticked projects, **When** a department is ticked, **Then** the project ticks
+   clear, because a board shows projects or departments and not a mix. The picker says so.
+4. **Given** every department ticked, **When** the board opens, **Then** it shows those
+   departments. Everything stays a separate choice: it also holds Todos in no department, and
+   departments made later.
+5. **Given** a board of Website, **When** "New Todo" is used, **Then** the form starts in
+   Platform and Website.
+6. **Given** a phone, **When** the title is tapped, **Then** the same choices open in a sheet
+   with 44px rows, and nothing scrolls sideways.
+
+---
+
+### User Story 3 - Keep and share a board (Priority: P2)
+
+The operator keeps "Website + Billing" as a tab of its own beside their chats and sends the link
+to a colleague.
+
+**Why this priority**: picking a scope again every day would make several-project boards a
+novelty. It needs stories 1 and 2.
+
+**Independent Test**: open a several-project board in its own tab, reload, and open its link in
+another browser as the operator and as a member of one of the departments.
+
+**Acceptance Scenarios**:
+
+1. **Given** a board at any scope, **When** "Open in its own tab" is used, **Then** it opens as
+   a tab named after the scope. The tab survives a reload with its scope and filters.
+2. **Given** that board is already open in a tab, **When** it is opened again, **Then** the
+   existing tab comes to the front.
+3. **Given** a board's link, **When** somebody else opens it, **Then** they see the parts they
+   may read. A part they may not read and a part that does not exist give the same message.
+4. **Given** a project is renamed, **When** an old link to it is opened, **Then** it still works.
+
+---
+
+### User Story 4 - Employees work within projects (Priority: P2)
+
+The operator tells an employee "file these under Website". The employee does it with the tools
+it has. A session started on a Todo is told which project the Todo is in and what it is for.
+
+**Why this priority**: agents create most Todos. If they cannot use projects, projects stay
+empty.
+
+**Independent Test**: from an employee's session, list departments, create a Todo in a project,
+list that project's Todos and move an existing Todo into it. Then dispatch it and read the brief.
+
+**Acceptance Scenarios**:
+
+1. **Given** a session, **When** it lists departments, **Then** each shows its projects by name
+   and ref.
+2. **Given** a ref with no such project, **When** a session creates a Todo there, **Then** it is
+   refused, the answer lists the department's projects, and no department or project is made.
+3. **Given** a Todo in Website is dispatched, **When** the session starts, **Then** its brief
+   names Website and gives its description.
+4. **Given** a scoped employee of Growth, **When** it lists or names anything in Platform's
+   projects, **Then** it learns nothing: the answer is that of an unknown department.
+
+---
+
+### User Story 5 - Projects on personal and private boards (Priority: P2)
+
+On their personal board the operator keeps "House move" and "Tax" as projects. Nobody else sees
+either, not even their names. To plan the move with a partner, they make a private board and
+invite them.
+
+**Why this priority**: the operator asked for both personal grouping and privacy. This is where
+the two specs meet.
+
+**Independent Test**: put a project with a distinctive name on a private board. As a non-member
+user and a non-member employee, look for the name in every list, search, feed, hook payload,
+brief and error message.
+
+**Acceptance Scenarios**:
+
+1. **Given** a project on a personal board, **When** its Todos are dispatched by any route,
+   **Then** nothing starts, exactly as for any Todo on that board.
+2. **Given** a project on a private board, **When** a non-member looks anywhere, **Then** its
+   name, description and existence do not appear.
+3. **Given** a session that reads a private board's projects, **When** the answer holds any,
+   **Then** the session is marked for that board, as if it had read one of its Todos.
+4. **Given** a Todo in a project on a private board, **When** it moves to a department other
+   people read, **Then** spec 013's owner and confirmation rules apply unchanged.
+
+### Edge Cases
+
+- **A Todo becomes a sub-Todo**: it takes its new root's project, or none. Its history says so.
+- **A sub-Todo is detached**: the new top-level Todo keeps the project it was following when the
+  project is in its own department, else it has none.
+- **A sub-Todo whose own department differs from its root's**: allowed today between open
+  departments. It is in its root's project.
+- **Two projects with the same name**: refused within a department, ignoring case. Allowed in
+  different departments; wherever both show, the department's name is shown too.
+- **A department's name contains a dot**: an existing department always wins over reading the
+  text as department and project.
+- **A scope part is archived**: it still shows. Links to finished work keep working.
+- **A scope part no longer resolves**: the rest shows, with a note that part of the board is not
+  available. When nothing resolves, the board says so instead of showing everything.
+- **An older build is run and then upgraded again**: it ignores projects and may move Todos
+  between departments. The next boot drops memberships that no longer fit, logs the count, and
+  starts.
+- **A department is archived**: its projects go with it, and come back with it.
+- **The "department" filter on a several-project board**: hidden, as it is on a department board.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Projects**
+
+- **FR-001**: A project MUST belong to exactly one department, and have a name (1 to 80
+  characters, unique in its department ignoring case), an optional description, and a short
+  fixed slug made from its first name. Renaming MUST NOT change the slug.
+- **FR-002**: A top-level Todo MUST be in one project of its own department, or in none. A
+  sub-Todo MUST always be in its root's project and MUST NOT hold one of its own.
+- **FR-003**: A Todo in no department MUST NOT be in a project.
+- **FR-004**: A Todo's project and its root's department MUST never disagree. Every write that
+  changes a root's department or parent MUST settle the project in the same transaction: an
+  edit, a department move, an assignment, a reparent or detach, and a create.
+- **FR-005**: Moving a Todo to another department MUST take it out of its project, and MAY put
+  it in a named project of the destination in the same request. The screen that moves it MUST
+  say which project it leaves.
+- **FR-006**: Assigning a Todo that is in a project MUST NOT change its department.
+- **FR-007**: Archiving a project MUST stop new Todos entering it and take it out of pickers,
+  and MUST change nothing else. It can be undone. An archive with open Todos MUST ask first and
+  give the count. Projects are not deleted in this version.
+- **FR-008**: Every change of project MUST be recorded on the Todo with who did it, from which
+  project, to which, and why when it was a side effect of another change.
+- **FR-009**: The operator, and a person with the owner role on the department, MUST be able to
+  create, rename, describe, archive and un-archive its projects. Employees MUST NOT, in this
+  version.
+- **FR-010**: Whoever may edit a Todo's labels MUST be able to set its project within its
+  department: the operator, an employee under today's rules for editing a Todo, and a member in
+  the trees they may edit. A person who may create a Todo MAY file it in a project.
+
+**Ids, sprints and dispatch**
+
+- **FR-011**: Todo ids MUST keep the department's prefix. A project has no prefix, and changing
+  project MUST never change an id.
+- **FR-012**: Sprints MUST stay company-wide and independent of projects. The sprint filter MUST
+  apply inside any scope.
+- **FR-013**: Dispatch, auto-start and the board walk MUST decide what may start exactly as
+  today. A project neither allows nor prevents a start. The board walk's view of a Todo MUST
+  name its project, so the operator's own rules can refer to it.
+- **FR-014**: The brief of a session started on a Todo MUST give the project's name and
+  description, when there is one. Board hooks MUST carry the project in their payload.
+
+**Boards**
+
+- **FR-020**: A board's scope MUST be exactly one of: one project; several projects; one
+  department; several departments; everything. Several projects MAY come from different
+  departments. Projects and departments MUST NOT be mixed in one board. A department's "No
+  project" group counts as a project here.
+- **FR-021**: A department's board MUST show the Todos of all its projects and those in none.
+- **FR-022**: Each column MUST give the true count for the whole scope and page as today.
+- **FR-023**: The scope MUST be chosen from the board's title, in one menu: a row opens that
+  scope, and a tick box on the row adds it to a selection. Departments MUST be listed as today,
+  with their projects beneath them, folded except for the department being shown.
+- **FR-024**: A board's title MUST name its scope: the project, with its department beside it;
+  two names joined; or a count from three up, with every name listed in the menu and read out
+  by a screen reader.
+- **FR-025**: Cards and list rows MUST name their project wherever the scope is wider than one
+  project, and their department wherever it spans several, in text and not by colour alone.
+- **FR-026**: "New Todo" and quick capture on a board MUST start in its scope when that names one
+  department or project. On a wider scope they start as Everything does today.
+- **FR-027**: The whole scope MUST be in the board's link, in one canonical order, so two people
+  who pick the same parts get the same link. Links that work today MUST keep working and mean
+  the same.
+- **FR-028**: A board at any scope MUST be openable in a tab of its own, one tab per scope, which
+  keeps its filters and survives a reload. The Todos tab keeps working as today.
+- **FR-029**: A part of a scope the reader may not read MUST be indistinguishable from one that
+  does not exist, in the answer, its counts and its message.
+- **FR-030**: A scope MUST hold at most 20 parts. More MUST be refused with a reason.
+- **FR-031**: Attention, sub-Todo boards and the calendar MUST behave as today. A sub-Todo
+  board's header MUST name the root's project.
+
+**Who may see and do what**
+
+- **FR-040**: Roles MUST stay on departments. A role on a department covers all its projects. A
+  project has no members of its own in this version.
+- **FR-041**: Confinement of employees MUST stay on departments (spec 005, D1). A scoped or
+  dedicated department may have projects, seen and used only by those who may see the
+  department. An employee MUST NOT be confined to one project in this version.
+- **FR-042**: The private setting MUST stay on departments. A project is private when its
+  department is. A project's name, description and existence are private content in the sense of
+  spec 013 FR-073 and FR-077.
+- **FR-043**: A personal board MUST be able to hold projects. FR-070 and FR-075 of spec 013 apply
+  to them unchanged.
+- **FR-044**: Every rule above MUST be enforced by the gateway, for the web, the HTTP API, member
+  routes, scoped sessions and MCP tools. Hiding a control is not enforcement.
+- **FR-045**: Memory stores MUST stay one per department (spec 017). A project does not change
+  which store a session uses.
+
+**Agents**
+
+- **FR-050**: Through the existing tools an employee MUST be able to list a department's
+  projects, create a Todo in one, list and search one, and move a Todo between projects of its
+  department. Every tool result that names a Todo's department MUST name its project too.
+- **FR-051**: This MUST add no tokens to the tool manifest, which is at its ceiling.
+
+**Existing data**
+
+- **FR-060**: Every existing Todo MUST start in no project, and nothing existing is rewritten.
+  With no projects, every screen, link, tool and API answer MUST read as today apart from the
+  ways to make a project and to tick several departments.
+- **FR-061**: An older build MUST start on a database that has projects and ignore them.
+
+**Look**
+
+- **FR-070**: New surfaces MUST use the Hero tokens and shared primitives, with no raw colours,
+  show state in text as well as colour, and have zero AA contrast failures and no clipping at
+  1440×900 and 390×844, light and dark. The mock-ups are in
+  `docs/design/hero-theme/mockups/site/hero-plus/` (`proj-*` and `m-proj-*`).
+
+### Key Entities
+
+- **Project**: an id, its department, a slug, a name, a description, whether it is archived and
+  since when, who made it and when.
+- **Project membership**: a top-level Todo and the one project it is in.
+- **Board scope**: an ordered set of refs of one kind, or everything. It is not stored by the
+  gateway: it lives in a link or a tab.
+
+## Success Criteria *(mandatory)*
+
+- **SC-001**: The operator can go from any board to a two-project board in four clicks or fewer.
+- **SC-002**: In a test over two departments, four projects and every scope kind, each column's
+  Todos and count equal what the database holds.
+- **SC-003**: In a test that applies every write which can change a Todo's department or parent,
+  no Todo is ever in a project of another department.
+- **SC-004**: A distinctive project name on a private board is found nowhere by a non-member user
+  or employee: lists, search, feeds, briefs, hook payloads, board-walk view, live frames, errors.
+- **SC-005**: The tool manifest token counts are equal to or below those before the change.
+- **SC-006**: On a database with no projects, the existing web and gateway tests for boards pass
+  unchanged, apart from those that describe the switcher's markup.
+- **SC-007**: A several-project column over 10,000 Todos answers within 1.5 times the time of a
+  department column on the same data.
+
+## What changes in other specs
+
+The full list is in [changes-to-other-specs.md](changes-to-other-specs.md). In short:
+
+- **Spec 013 (calendar)**: wording only. The private setting stays on the department, so nothing
+  already built for private and personal boards changes. "A board is a project" is withdrawn.
+  "House move" becomes a project on the personal board, or a private board when it is shared.
+- **Spec 017 (memory)**: nothing. It already leaves per-project stores out.
+- **Spec 005 (department scoping)**: nothing. "Departments, not a new project concept" was about
+  confining employees, and stands. This spec is about organising work.
+
+## Open questions for the operator
+
+Each has a recommendation, which the spec already follows. An answer that differs changes the
+sections named.
+
+1. **Is the private setting on departments enough?** Recommended: yes. A private project inside a
+   shared department would be a second privacy boundary running through code that has just been
+   built and reviewed with one. Work that fewer people may see goes on a private board.
+   (FR-042, research R3)
+2. **May one board hold projects from different departments?** Recommended: yes, for example
+   Website in Platform with Launch in Growth. (FR-020)
+3. **Should projects have their own members, or confine an employee?** Recommended: not in the
+   first version. A role on the department covers its projects. (FR-040, FR-041)
+4. **May employees create projects?** Recommended: not yet. They can use the ones you make. A
+   later version can allow it in a chat where you asked for it. (FR-009)
+5. **When is it built?** Recommended: after the calendar release reaches `main`, because both
+   change the board switcher and the code that decides who may read a Todo. (plan, Order)
+
+## Assumptions
+
+- **A1.** Departments number in the tens and projects in the low hundreds.
+- **A2.** A Todo in two projects at once is not needed. Labels cover cross-cutting groups.
+- **A3.** A slug in a link is acceptable to show to whoever is given the link, as a department's
+  slug is today.
+
+## Out of scope (first version)
+
+- Members, roles or a private setting per project; confining an employee to a project.
+- A prefix, sprint, budget or memory store per project.
+- Moving a whole project to another department; deleting or merging projects.
+- Boards saved by name on the gateway. A tab or a link keeps a board.
+- A page per project with files, notes or a timeline; project status and dates.
+- Employees creating projects; a hook or auto-start rule that matches on project.
+- A board over several departments for a member (a person who is not an owner of the instance).
+  Members get one project, several projects of one department, and the department.
+- Selecting many Todos at once on a board. An employee can move many for you.

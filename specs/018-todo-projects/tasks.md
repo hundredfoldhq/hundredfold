@@ -1,0 +1,134 @@
+# Tasks: Projects inside departments, and boards at any scope
+
+**Nothing here starts before the operator approves the spec** and the calendar release is on `main`
+(plan.md, Order).
+
+Units are pull requests into `feat/todo-projects`, which has one pull request to `main`. At most
+five units run at once. `[P]` marks a task that can run beside the others of its unit.
+
+| Unit | What | Needs | Wave | Review |
+|---|---|---|---|---|
+| A | Tables, the rule, refs, filter | approval | 1 | principal |
+| B | Routes: projects, Todos, members, scoped sessions, privacy | A | 2 | principal |
+| C | Web: scope, links, queries, picker | A; B's shapes from contracts/ | 2 | senior |
+| D | Web: filing and managing projects | B | 3 | senior |
+| E | Agents: tools, brief, board walk, hooks, skill | B | 3 | senior |
+| F | Web: boards in tabs | C | 3 | senior |
+| G | The whole: privacy sweep, journeys, speed, docs | all | 4 | principal |
+
+Every unit: red test first where behaviour changes; only the touched tests while working; the full
+suite once at the end, with workers capped; screenshots of every changed screen at 1440×900 and
+390×844, light and dark, on the pull request; no internal ids, names or hosts in code, text or images.
+
+## Unit A: storage and the rule (US1)
+
+- [ ] T001 Re-pin plan.md's references on the new base and correct any that moved.
+- [ ] T002 `work-items/projects-schema.ts`: the two tables, their boot check and the repair
+  (data-model.md). Register them in `work-items/migrate.ts`. Test: a database an older build has
+  changed boots, and the repair logs its count.
+- [ ] T003 `work-items/projects.ts`: create (slug making included), rename, describe, archive,
+  un-archive, list with counts. Tests for slugs, name clashes and case.
+- [ ] T004 `work-items/project-ref.ts`: read a ref as contracts/http.md orders it. Tests: a department
+  with a dot in its name, an unknown project, `-`, an archived project.
+- [ ] T005 `work-items/project-membership.ts`: `settleProject` and the `project_changed` event.
+- [ ] T006 Call it from create and edit (`store.ts`), assignment (`assignment.ts`, FR-006) and
+  `reparent.ts`. One red test per row of data-model.md's table.
+- [ ] T007 SC-003: a property test that applies random creates, edits, assignments, moves, reparents
+  and detaches, and checks the rule after each.
+- [ ] T008 [P] `work-items/project-filter.ts`: several refs as one condition. Tests for each scope
+  kind, with and without `rootsOnly`, and for a stale membership row.
+
+**Checkpoint**: the rule holds in the store, with no route or screen changed.
+
+## Unit B: routes (US1, US4, US5)
+
+- [ ] T010 `gateway/projects-api.ts` with the routes, roles and errors of contracts/http.md. Add the
+  writes to `control-plane-routes.ts`.
+- [ ] T011 Refs on `POST` and `PATCH /api/work-items`, the department move route and both list routes,
+  with `unavailable`. Tests: a label editor moves a Todo between projects and not between
+  departments; 21 parts are refused.
+- [ ] T012 `project` on compact, full and tree payloads; `projects` on department rows.
+- [ ] T013 Classify every new route in `department-scope/rules.ts`, and hold refs to the session's
+  department. Test: a scoped session's answers for another department's project, an unknown project
+  and an unknown department are identical.
+- [ ] T014 [P] `accounts/member-projects.ts` and refs on the member board routes. Tests per role.
+- [ ] T015 Project reads and errors go through spec 013's visibility check, and the mark recorder
+  learns the project answers. Tests: FR-042, and US5 scenarios 2 and 3.
+- [ ] T016 [P] Live frames for projects, sent only to those who may read the department.
+
+**Checkpoint**: everything in quickstart.md's API section works with curl.
+
+## Unit C: the scope picker (US2)
+
+- [ ] T020 `lib/board-scope.ts`: key, link, canonical order, limits and the three link errors
+  (contracts/board-link.md). Tests for every row of its table and for today's links.
+- [ ] T021 `BoardId`'s new kinds through `board-route.ts`, `use-board.ts`, scroll memory and the
+  optimistic move. Correct the comments this makes false.
+- [ ] T022 `hooks/use-projects.ts` and `lib/project-api.ts`.
+- [ ] T023 `board/scope-picker/`: the tree with check boxes, search, counts, footer and keyboard, as in
+  mock-ups `proj-picker` and `proj-picker-several`. Personal, Yours, archived, Attention, Everything
+  and New board keep their places.
+- [ ] T024 The phone sheet (mock-up `m-proj-picker`).
+- [ ] T025 Titles, subtitle and the "part of this board is not available" note (FR-024, FR-029).
+- [ ] T026 [P] Project and department names on cards and list rows (FR-025).
+
+## Unit D: filing and managing (US1)
+
+- [ ] T030 Project beside Department in the create form and quick capture, starting from the scope
+  (FR-026).
+- [ ] T031 [P] Project row on the Todo page; on a sub-Todo it names the root and cannot be changed.
+- [ ] T032 [P] "Move to project" on the card and row menus.
+- [ ] T033 New project, rename, describe, archive with its count (mock-up `proj-new`).
+- [ ] T034 The department move says which project the Todo leaves and offers one of the destination's
+  (FR-005).
+- [ ] T035 [P] `project_changed` in the activity feed; the project on sub-Todo board headers (FR-031).
+- [ ] T036 The same for members, by role.
+
+## Unit E: agents (US4)
+
+- [ ] T040 Refs in the MCP tools' handling and the one description (contracts/mcp.md). The manifest
+  budget test passes with its ceiling unchanged (SC-005).
+- [ ] T041 The project's name and description in the dispatch and delegation briefs.
+- [ ] T042 [P] The project in the board walk's view and the hook payload; `docs/board-hooks.md`.
+- [ ] T043 [P] The ref form in the `todo-handling` skill.
+
+## Unit F: boards in tabs (US3)
+
+- [ ] T050 `board:` tab ids, kind, icon and title; the tab's own filters; one tab per scope.
+- [ ] T051 "Open in its own tab" and "Copy link" on the board's menu, at every scope.
+- [ ] T052 Changing scope inside such a tab (contracts/board-link.md). Reload and restore.
+
+## Unit G: the whole
+
+- [ ] T060 SC-004: a private project with a distinctive name, looked for by a non-member user, an
+  open employee and a scoped one, on every route in the gateway's table and in frames, briefs, hook
+  payloads and the board walk's view.
+- [ ] T061 SC-002 and the journeys of US1 to US5 in a sandbox instance, desktop and phone, with
+  SC-001's clicks counted.
+- [ ] T062 [P] SC-007's benchmark on 10,000 Todos.
+- [ ] T063 [P] `docs/projects.md`: what a project is and is not (no privacy, roles or memory of its
+  own), refs, links, and that a link shows its slugs.
+- [ ] T064 An older build starts on the upgraded database, and the new build starts on it again.
+- [ ] T065 Contrast and clipping checks on every new surface (FR-070).
+
+## Requirements to tasks
+
+| Requirements | Tasks |
+|---|---|
+| FR-001 to FR-004 | T002 to T007 |
+| FR-005, FR-006 | T006, T011, T034 |
+| FR-007, FR-009 | T003, T010, T014, T033 |
+| FR-008 | T005, T035 |
+| FR-010 | T011, T014, T031, T036 |
+| FR-011, FR-012 | T006, T008, T061 (no id changes; the sprint filter inside each scope) |
+| FR-013, FR-014 | T041, T042 |
+| FR-020 to FR-023, FR-030 | T008, T011, T020 to T024 |
+| FR-024 to FR-026 | T025, T026, T030 |
+| FR-027, FR-028 | T020, T050 to T052 |
+| FR-029 | T011, T015, T025 |
+| FR-031 | T035, T061 |
+| FR-040 to FR-044 | T010, T013 to T016, T060 |
+| FR-045 | T063 (and the memory build's own store tests) |
+| FR-050, FR-051 | T012, T040, T043 |
+| FR-060, FR-061 | T002, T020, T064 |
+| FR-070 | T065 |
