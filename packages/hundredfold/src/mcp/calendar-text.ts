@@ -7,15 +7,15 @@ export interface CalendarReply {
   timeZone: string;
   from: string;
   to: string;
-  schedules?: Row[];
-  overrides?: Row[];
-  busy?: Row[];
-  external?: Row[];
-  blocks?: Row[];
-  deadlines?: Row[];
-  unscheduled?: Row[];
-  atRisk?: Row[];
-  sync?: Row;
+  schedules: Row[];
+  overrides: Row[];
+  busy: Row[];
+  external: Row[];
+  blocks: Row[];
+  deadlines: Row[];
+  unscheduled: Row[];
+  atRisk: Row[];
+  sync: Row;
 }
 
 /** A title on one line, so nothing in it can pass for another item. */
@@ -126,8 +126,8 @@ function riskText(item: Row): string {
 
 const section = (heading: string, lines: string[]): string[] => (lines.length > 0 ? [heading, ...lines.map((line) => `- ${line}`)] : []);
 
-function syncText(clock: Clock, sync: Row | undefined): string[] {
-  if (!sync?.connected || !sync.lastError) return [];
+function syncText(clock: Clock, sync: Row): string[] {
+  if (!sync.connected || !sync.lastError) return [];
   const last = sync.lastSyncAt ? clock(sync.lastSyncAt) : undefined;
   return [`Google Calendar is not syncing${last ? `, last read ${dayText(last)} ${last.time}` : ""}: ${oneLine(sync.lastError)}`];
 }
@@ -135,32 +135,37 @@ function syncText(clock: Clock, sync: Row | undefined): string[] {
 export function calendarText(view: CalendarReply): string {
   const clock = clockOf(view.timeZone);
   const items = [
-    ...(view.blocks ?? []).map((row) => [row, blockText(row)] as const),
-    ...(view.busy ?? []).map((row) => [row, busyText(row)] as const),
-    ...(view.external ?? []).map((row) => [row, eventText(row)] as const),
+    ...view.blocks.map((row) => [row, blockText(row)] as const),
+    ...view.busy.map((row) => [row, busyText(row)] as const),
+    ...view.external.map((row) => [row, eventText(row)] as const),
   ].sort(([a], [b]) => Date.parse(String(a.start)) - Date.parse(String(b.start)));
   const first = dayText(clock(view.from));
   const last = dayText(lastDay(clock, view.to));
   return [
     `Calendar of ${view.owner}, ${first === last ? first : `${first} to ${last}`}, times in ${view.timeZone}`,
     ...(items.length > 0 ? items.map(([row, text]) => `${whenText(clock, row)} ${text}`) : ["Nothing on it in this range."]),
-    ...section("Changed hours:", (view.overrides ?? []).map(overrideText)),
-    ...section("Deadlines:", (view.deadlines ?? []).map((row) => deadlineText(clock, row))),
-    ...section("At risk:", (view.atRisk ?? []).map((row) => `${oneLine(row.title)} ${tags(String(row.todoId))} ${riskText(row)}`)),
-    ...section("Not scheduled:", (view.unscheduled ?? []).map((row) =>
+    ...section("Changed hours:", view.overrides.map(overrideText)),
+    ...section("Deadlines:", view.deadlines.map((row) => deadlineText(clock, row))),
+    ...section("At risk:", view.atRisk.map((row) => `${oneLine(row.title)} ${tags(String(row.todoId))} ${riskText(row)}`)),
+    ...section("Not scheduled:", view.unscheduled.map((row) =>
       `${oneLine(row.title)} ${tags(String(row.todoId))}${row.remainingMin === null ? "" : ` ${minutesText(row.remainingMin)} left`}`)),
-    ...section("Schedules:", (view.schedules ?? []).map((row) => `${oneLine(row.name)} ${tags(String(row.id))}`)),
+    ...section("Schedules:", view.schedules.map((row) => `${oneLine(row.name)} ${tags(String(row.id))}`)),
     ...syncText(clock, view.sync),
   ].join("\n");
 }
 
-/** A Todo's scheduling fields in one line. */
-export function scheduleText(view: Row): string {
-  const estimate = view.estimateMin === null ? "no estimate" : `estimate ${minutesText(view.estimateMin)} (${view.estimateKind})`;
-  return `${view.todoId} on the calendar of ${view.owner}: ${[
-    estimate,
+function effortText(view: Row): Array<string | false> {
+  return [
+    view.estimateMin === null ? "no estimate" : `estimate ${minutesText(view.estimateMin)} (${view.estimateKind})`,
     Number(view.progressMin) > 0 && `${minutesText(view.progressMin)} done`,
     view.remainingMin !== null && `${minutesText(view.remainingMin)} left`,
+  ];
+}
+
+/** A Todo's scheduling fields in one line. */
+export function scheduleText(view: Row): string {
+  return `${view.todoId} on the calendar of ${view.owner}: ${[
+    ...effortText(view),
     view.autoSchedule ? "auto-scheduled" : "not auto-scheduled",
     !!view.fixedStart && `fixed at ${view.fixedStart} for ${minutesText(view.fixedDurationMin)}`,
     view.noChunks ? "in one block" : !!view.minChunkMin && `blocks of at least ${minutesText(view.minChunkMin)}`,

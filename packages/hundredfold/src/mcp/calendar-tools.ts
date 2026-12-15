@@ -109,16 +109,27 @@ async function timeOff(call: Call): Promise<string> {
 
 const WALL_RANGE = /^((?:[01]\d|2[0-3]):[0-5]\d)\s*[-–]\s*((?:[01]\d|2[0-3]):[0-5]\d|24:00)$/;
 
-/** The hours a day loses, as the hours it keeps, which is what the gateway stores. */
-function openHours(ranges: unknown): Array<[string, string]> {
+type WallRanges = Array<[string, string]>;
+
+/** The hours each kind may take out of a day. The gateway's own refusals speak of the hours that stay open. */
+const TAKEN_OUT: Readonly<Record<string, readonly [(ranges: WallRanges) => boolean, string]>> = {
+  start_later: [(ranges) => ranges.length === 1 && ranges[0]![0] === "00:00", 'from midnight to the new start, such as ["00:00-11:00"]'],
+  stop_early: [(ranges) => ranges.length === 1 && ranges[0]![1] === "24:00", 'from the new stop to midnight, such as ["15:00-24:00"]'],
+  block: [() => true, 'apart from each other, such as ["13:00-15:00"]'],
+};
+
+/** The hours a day keeps once `ranges` are taken out of it, which is what the gateway stores. */
+function openHours(kind: string, ranges: unknown): WallRanges {
+  const [fits, wanted] = TAKEN_OUT[kind]!;
   const read = Array.isArray(ranges) ? ranges.map((range) => (typeof range === "string" ? WALL_RANGE.exec(range.trim()) : null)) : [];
-  const closed = read.map((range) => (range ? [range[1]!, range[2]!] as [string, string] : null))
-    .sort((a, b) => (a && b ? a[0].localeCompare(b[0]) : 0));
-  const apart = closed.every((range, index) => range !== null && range[0] < range[1] && (index === 0 || closed[index - 1]![1] <= range[0]));
-  if (closed.length === 0 || !apart) {
-    throw new HundredfoldMcpToolError('ranges must name the hours to take out of the day, apart from each other, such as ["13:00-15:00"]');
+  const closed = read.flatMap((range): WallRanges => (range ? [[range[1]!, range[2]!]] : [])).sort((a, b) => a[0].localeCompare(b[0]));
+  const apart = closed.every(([from, to], index) => from < to && (index === 0 || closed[index - 1]![1] <= from));
+  if (closed.length === 0 || closed.length !== read.length || !apart || !fits(closed)) {
+    throw new HundredfoldMcpToolError(`ranges must name the hours to take out of the day: ${wanted}`);
   }
-  return restOfDay(closed as Array<[string, string]>);
+  const open = restOfDay(closed);
+  if (open.length === 0) throw new HundredfoldMcpToolError("that is the whole day: use kind off");
+  return open;
 }
 
 async function override(call: Call): Promise<string> {
@@ -129,7 +140,7 @@ async function override(call: Call): Promise<string> {
     await send(call, "resetting the day", "DELETE", path, { owner, reason });
     return `${fields.day} is back to its usual hours.`;
   }
-  const ranges = fields.ranges === undefined || kind === "off" ? fields.ranges : openHours(fields.ranges);
+  const ranges = Object.hasOwn(TAKEN_OUT, String(kind)) ? openHours(String(kind), fields.ranges) : fields.ranges;
   await send(call, "changing the day", "PUT", path, { ...without(fields, "day"), ranges });
   return kind === "off" ? `${fields.day} is a day off.` : `${fields.day} has no work in ${(fields.ranges as string[]).join(", ")}.`;
 }

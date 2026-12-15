@@ -163,8 +163,12 @@ describe("override", () => {
     for (const ranges of [["13-15"], ["15:00-13:00"], ["09:00-11:00", "10:00-12:00"], [], "13:00-15:00"]) {
       expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "block", ranges } })).toContain("ranges must name the hours to take out of the day");
     }
-    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "block" } })).toMatch(/^Error: changing the day rejected \(400\)/);
-    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "start_later", ranges: ["13:00-15:00"] } })).toMatch(/^Error: changing the day rejected \(400\): start_later/);
+    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "block" } })).toContain('such as ["13:00-15:00"]');
+    // Each says what it wants as hours taken out, never as the hours the gateway keeps open.
+    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "start_later", ranges: ["11:00-24:00"] } })).toContain('such as ["00:00-11:00"]');
+    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "stop_early", ranges: ["00:00-15:00"] } })).toContain('such as ["15:00-24:00"]');
+    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "block", ranges: ["00:00-12:00", "12:00-24:00"] } })).toContain("use kind off");
+    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "lunch", ranges: ["13:00-15:00"] } })).toContain("kind must be start_later, stop_early, block or off");
     expect(stored()).toBeUndefined();
   });
 });

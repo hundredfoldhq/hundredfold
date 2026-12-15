@@ -1,4 +1,5 @@
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
+import type { CalendarChange } from "../calendar/changes.js";
 import { readBlock } from "../calendar/placement-store.js";
 import { readChange } from "../calendar/recent-changes.js";
 import { todoOfChange } from "../calendar/undo-change.js";
@@ -108,12 +109,15 @@ async function mayRecordProgress(ctx: MemberRouteContext): Promise<boolean> {
   return false;
 }
 
+/** Whether putting the change back writes the Todo's own fields. */
+const writesTodo = ({ entity, before, after }: CalendarChange): boolean =>
+  entity === "todo_schedule" || (before?.doneMin ?? 0) !== (after?.doneMin ?? 0);
+
 /** Putting back a change that was the Todo's own, or done time with it, takes that role too. */
 function mayUndo(ctx: MemberRouteContext): boolean {
   const undone = ctx.route.method === "POST" ? matchRoute("/api/calendar/changes/:id/undo", ctx.route.pathname) : null;
   const change = undone ? readChange(initDb(), undone.id!) : undefined;
-  const writes = change && (change.entity === "todo_schedule" || (change.before?.doneMin ?? 0) !== (change.after?.doneMin ?? 0));
-  if (!writes || !readOnlyTodo(ctx, todoOfChange(change))) return true;
+  if (!change || !writesTodo(change) || !readOnlyTodo(ctx, todoOfChange(change))) return true;
   json(ctx.res, { error: ROLE_REFUSAL }, 403);
   return false;
 }
