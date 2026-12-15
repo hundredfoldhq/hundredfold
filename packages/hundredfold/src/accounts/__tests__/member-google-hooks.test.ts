@@ -33,6 +33,8 @@ const fired = () => [
   ...h.db.prepare("SELECT event FROM calendar_hook_runs").pluck().all(), ...h.db.prepare("SELECT event FROM board_hook_runs").pluck().all(),
 ];
 const forget = () => h.db.exec("DELETE FROM calendar_hook_runs; DELETE FROM board_hook_runs");
+/** The kinds of those the next repair of their calendar is for. */
+const waitingFor = () => h.db.prepare("SELECT DISTINCT json_extract(cause, '$.kind') FROM calendar_causes WHERE scope = 'repair' AND owner = ?").pluck().all(owner());
 async function syncNow(): Promise<void> {
   expect((await h.as(mia, "POST", "/api/calendar/google/sync", {})).status).toBe(202);
   await settle();
@@ -85,10 +87,14 @@ it("connecting, choosing what is read, and events being there", async () => {
   expect(fired()).toEqual([]);
 });
 
-it("ignoring an event", async () => {
-  expect((await h.as(mia, "PATCH", `${EVENT}/standup`, { ignored: true })).status).toBe(200);
-  await settle();
-  expect(fired()).toEqual([]);
+it("ignoring an event, and no longer ignoring it", async () => {
+  for (const ignored of [true, false]) {
+    h.db.exec("DELETE FROM calendar_causes");
+    expect((await h.as(mia, "PATCH", `${EVENT}/standup`, { ignored })).status).toBe(200);
+    expect(waitingFor()).toEqual(["member"]);
+    await settle();
+    expect(fired()).toEqual([]);
+  }
 });
 
 it("moving their work block in Google, and what the repair and the next run are for", async () => {
@@ -131,5 +137,44 @@ it("a Todo one of their rules makes is theirs", async () => {
   cal.userAdds(WORK, "planning", { summary: "Planning", ...soon(60), organizer: { self: true } });
   await syncNow();
   expect(h.db.prepare("SELECT created_by FROM work_items WHERE title = 'Planning'").pluck().all()).toEqual([owner()]);
+  expect(fired()).toEqual([]);
+});
+
+it("unlinking the Todo made of an event", async () => {
+  cal.userAdds(WORK, "review", { summary: "Review", ...soon(70), organizer: { self: true } });
+  expect((await h.as(mia, "PATCH", "/api/calendar/google", { todoRules: { calendars: [], titleTag: null, board: null } })).status).toBe(200);
+  await syncNow();
+  expect((await h.as(mia, "POST", `${EVENT}/review/todo`, { board: "ops" })).status).toBe(201);
+  h.context.calendarRepair.flush(owner());
+  expect(waitingFor()).toEqual([]);
+  expect((await h.as(mia, "DELETE", `${EVENT}/review/todo`)).body).toMatchObject({ unlinked: true });
+  expect(waitingFor()).toEqual(["member"]);
+  h.context.calendarRepair.flush(owner());
+  await settle();
+  expect(fired()).toEqual([]);
+});
+
+it("deleting their account, after which nothing is kept of who their calendar was waiting for", async () => {
+  const kept = () => h.db.prepare("SELECT scope FROM calendar_causes WHERE owner = ? AND scope NOT LIKE 'run:%' ORDER BY scope").pluck().all(owner());
+  expect((await h.as(mia, "PATCH", `${EVENT}/review`, { ignored: true })).status).toBe(200);
+  h.context.calendarRuns.request(owner(), "sync", { raw: owner(), kind: "member", member: mia.userId });
+  expect(kept()).toEqual(["owed", "repair"]);
+  // A write of theirs that is still arriving when the account goes is refused, and leaves nothing either.
+  const path = `${EVENT}/review?late`;
+  const arriving = h.bodyReadStarted(path);
+  let finish!: () => void;
+  const body = new ReadableStream({ start(controller) {
+    controller.enqueue(new TextEncoder().encode("{\"ignored\":"));
+    finish = () => { controller.enqueue(new TextEncoder().encode("false}")); controller.close(); };
+  } });
+  const late = fetch(`${h.baseUrl}${path}`, { method: "PATCH", headers: { cookie: mia.cookie, "content-type": "application/json" }, body, duplex: "half" } as RequestInit);
+  await arriving;
+  expect((await h.operator("DELETE", `/api/people/${mia.userId}`)).status).toBe(200);
+  finish();
+  expect((await late).status).toBe(403);
+  expect(kept()).toEqual(["repair"]);
+  h.context.calendarRepair.flush(owner());
+  await settle();
+  expect(kept()).toEqual([]);
   expect(fired()).toEqual([]);
 });

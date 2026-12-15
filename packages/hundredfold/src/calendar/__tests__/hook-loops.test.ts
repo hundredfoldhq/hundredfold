@@ -124,18 +124,56 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     expect(statuses("board_hook_runs")).toEqual(["ok", "suppressed"]);
   });
 
-  it("when it ignores a Google event", async () => {
+  it("when it ignores a Google event, makes a Todo of it or unlinks that", async () => {
     grantEmployee(h.db, "me", "route-worker");
     makePrivate(h.db, "me", { personalOwner: "@operator" });
+    (await import("../../work-items/store.js")).ensureDepartmentRegistered("ops");
     h.db.prepare(`INSERT INTO calendar_external_events (owner, calendar_id, event_id, title, "start", "end", all_day, busy, organizer_self, attendee_count, editable, etag, updated)
       VALUES ('@operator', 'work', 'e1', 'Standup', ?, ?, 0, 1, 1, 0, 1, 'x', ?)`).run(at(MONDAY, "10:00"), at(MONDAY, "10:30"), at(MONDAY, "07:00"));
-    hookConfig = [hook("calendar.synced")];
-    const ignore = (ignored: boolean, headers?: Record<string, string>) => expectStatus(call("PATCH", "/api/calendar/events/work/e1", { owner: "@operator", ignored }, headers), 200);
-    await ignore(true);
+    const { calendarServices } = await import("../../gateway/api.js");
+    const { google, googleSync } = calendarServices(h.context);
+    const client = { eventDetail: async () => ({ description: "", attendees: [] }) };
+    vi.spyOn(google(), "calendar").mockReturnValue(client as never);
+    vi.spyOn(googleSync(), "contextFor").mockReturnValue({ db: h.db, owner: "@operator", config: h.context.getConfig(), now: Date.now(), client, personalBoard: () => "ops", tell: () => undefined } as never);
+    const event = "/api/calendar/events/work/e1";
+    const behind = () => h.db.prepare("SELECT json_extract(cause, '$.sessionId') FROM calendar_causes WHERE scope = 'repair'").pluck().all();
+
+    hookConfig = [hook(["calendar.synced", "todo.created"])];
+    await expectStatus(call("PATCH", event, { owner: "@operator", ignored: true }), 200);
     await settle();
-    await ignore(false, await asHookSession());
+    // A body that may be left out is read only when its length says there is one.
+    const headers = { ...await asHookSession(), "content-length": "1" };
+    const { id: sessionId } = ((await spawnMock.mock.results.at(-1)!.value) as { session: { id: string } }).session;
+    await expectStatus(call("PATCH", event, { owner: "@operator", ignored: false }, headers), 200);
     await settle();
     expect(statuses("calendar_hook_runs")).toEqual(["ok", "suppressed"]);
+    const { todoId } = await expectStatus(call("POST", `${event}/todo`, { owner: "@operator", board: "ops" }, headers), 201);
+    await settle();
+    expect(todoId).toBeTruthy();
+    expect(statuses("board_hook_runs")).toEqual(["suppressed"]);
+    h.db.exec("DELETE FROM calendar_causes");
+    await expectStatus(call("DELETE", `${event}/todo`, { owner: "@operator" }, headers), 200);
+    expect(behind()).toEqual([sessionId]);
+    vi.restoreAllMocks();
+  });
+
+  it("and the cost of a stopped run, which arrives after it closed, fires none and is nobody's doing", async () => {
+    await guessed();
+    hookConfig = [hook(["calendar.synced", "calendar.at_risk_changed", "calendar.block_changed", "calendar.busy_changed", "calendar.time_off_changed", "todo.scheduling_changed"])];
+    const run = await fireRun(h);
+    const { notifyLateTurnCost } = await import("../../sessions/settled-listeners.js");
+    (h.runs as unknown as { expire(id: string): void }).expire(run.runId);
+    await settle();
+    const causes = () => h.db.prepare("SELECT scope, cause FROM calendar_causes ORDER BY scope, cause").all();
+    const before = causes();
+    const told: string[] = [];
+    const stop = h.runs.onRuns((owner) => void told.push(owner));
+    notifyLateTurnCost(run.sessionId);
+    await settle();
+    stop();
+    expect(told).toEqual(["@operator"]);
+    expect(causes()).toEqual(before);
+    expect([statuses("calendar_hook_runs"), statuses("board_hook_runs")]).toEqual([[], []]);
   });
 });
 
