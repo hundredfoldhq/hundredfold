@@ -9,7 +9,7 @@ import { isChatTabId } from '@/routes/chat/layout/tab-kind'
 import { revealInspectorSection } from './inspector-store'
 
 /**
- * The chat header's Sessions button: opens the chat's context inspector at its session tree, or brings the
+ * The desktop chat header's Sessions button (a phone's header has it in its "…" menu instead): opens the chat's context inspector at its session tree, or brings the
  * tree into view when the inspector is already open. Nothing renders where there is no chat to place in a
  * tree (a new chat, a console, another kind of tab), for a board member (who reads no session, so has no inspector),
  * nor where the page has no data layer to read the tree from.

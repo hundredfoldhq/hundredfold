@@ -56,9 +56,9 @@ export interface ChatInspectorProps {
   compactFlow?: CompactFlow
 }
 
-/** The session's live status, above the sections: where "working" is told now that the composer does not carry it. */
+/** The session's live status, above the sections: where "working" is told now that the composer does not carry it. A flex row, so what it holds shrinks to the bar rather than run past it. */
 function StatusBlock({ children }: { children: ReactNode }) {
-  return <div data-inspector-status className="px-2 py-2 empty:hidden">{children}</div>
+  return <div data-inspector-status className="flex px-2 py-2 empty:hidden">{children}</div>
 }
 
 function isStatus(status: string): status is WorkItemStatusWire {

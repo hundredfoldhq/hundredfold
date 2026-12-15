@@ -195,6 +195,32 @@ export const CHAT_SCREENS = [
     },
   },
   {
+    // A message held behind a turn typed in the terminal: the bar says so, with the Stop that cancels it in reach.
+    name: 'chat-rail-terminal-wait',
+    viewports: ['desktop'],
+    title: 'Chat waiting for a turn typed in the terminal',
+    serviceWorkers: 'block',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    setup: async (page) => {
+      await page.route(/\/api\/sessions\/[^/?]+(\?.*)?$/, async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...(await response.json()), status: 'running', turnProgress: { waitingForTerminalTurn: true } } })
+      })
+    },
+    prepare: async (page) => {
+      const stop = page.getByTestId('terminal-wait-status').getByRole('button', { name: 'Stop' })
+      await stop.waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(400)
+      const past = await stop.evaluate((button) => {
+        const bar = button.closest('[data-chat-inspector]')
+        return Math.round(button.getBoundingClientRect().right - bar.getBoundingClientRect().right)
+      })
+      if (past > 0) throw new Error(`Stop runs ${past}px past the context bar`)
+    },
+  },
+  {
     // Two panes, each too narrow for the bar beside the chat: a rail icon opens its view over the chat, against the rail.
     name: 'chat-rail-overlay',
     viewports: ['desktop'],

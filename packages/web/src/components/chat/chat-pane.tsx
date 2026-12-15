@@ -38,6 +38,7 @@ import { SessionFallback } from './inspector/session-fallback'
 import { parseFallbackView, servedByInfoLine } from './fallback-mode-model'
 import { newChatFallbackParams, useNewChatFallback } from './use-new-chat-fallback'
 import { ModelSelectorRow, type SelectorValue } from '@/components/chat/model-selector-row'
+import { NewChatStart } from '@/components/chat/new-chat-start'
 import { useLiveSession } from '@/hooks/use-live-session'
 import { SessionLoadNotice } from './session-load-notice'
 import type { Session } from '@/components/chat/session-signals'
@@ -292,7 +293,7 @@ export function ChatPane({
     }
     previousSessionIdForSelectorRef.current = sessionId
   }, [sessionId])
-  // The remembered profile as it may be sent, reported by the selector once it is confirmed declared for a
+  // The remembered profile as it may be sent, reported by NewChatStart once it is confirmed declared for a
   // local employee. It is derived there and never written back to the selector's own value.
   const [effectiveProfile, setEffectiveProfile] = useState<string | undefined>(undefined)
   // New chat only: the fallback the operator chose, sent with the create request.
@@ -619,7 +620,6 @@ export function ChatPane({
       twoLine
       contextTokens={liveContextTokens ?? (currentSession?.lastContextTokens as number | null | undefined) ?? undefined}
       allowProfiles
-      onEffectiveProfile={setEffectiveProfile}
       employeeRemote={sessionId ? sessionEmployeeRemote : selectedEmployeeRemote}
       employee={(sessionId ? sessionEmployeeName : selectedEmployee) ?? undefined}
       ownLoginChosen={sessionId ? sessionChoseOwnLogin(currentSession) : undefined}
@@ -687,7 +687,7 @@ export function ChatPane({
   const showActivity = sessionId !== null && !(viewMode === 'cli') && !loading
   const sessionWorking = waitingForTerminal || (showActivity && hasActivityStatus(backgroundActivity, paneDelegatedActivity))
   const activityStatus = (placement: 'toolbar' | 'panel') => waitingForTerminal ? (
-    <TerminalWaitStatus onStop={() => { void handleInterrupt() }} />
+    <TerminalWaitStatus placement={placement} onStop={() => { void handleInterrupt() }} />
   ) : showActivity ? (
     <BackgroundActivityStatus
       placement={placement}
@@ -701,10 +701,6 @@ export function ChatPane({
   const statusControl = activityStatus('panel')
   // A board member reads no session, so has no inspector to tell it in: their composer keeps the status line.
   const composerStatus = sessionId !== null && inspectorSessionId === null ? activityStatus('toolbar') : undefined
-  // A new chat is created with what the model controls resolve (the Claude account it may start on, an engine that is
-  // installed), and they do that only while mounted. With their inspector folded, closed (a narrow pane, a phone's
-  // sheet) the controls stay mounted out of sight, so a send still creates the chat with them.
-  const newChatControlsParked = !sessionId && !(inspectorShown || (phone && inspectorTransient))
   const inspector = inspectorShown ? terminalPane && inspectorSessionId ? (
     <ConsoleInspector
       key={inspectorSessionId}
@@ -891,7 +887,9 @@ export function ChatPane({
       {inspectorKey !== null && !phone ? (
         <InspectorRail active={shownTab} topInset={inspectorTopInset} working={sessionWorking && (!inspectorShown || Boolean(terminalPane))} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab} />
       ) : null}
-      {newChatControlsParked ? <div hidden inert>{modelControl}</div> : null}
+      {sessionId ? null : (
+        <NewChatStart value={selector} onChange={handleSelectorChange} employee={selectedEmployee ?? undefined} employeeRemote={selectedEmployeeRemote} onEffectiveProfile={setEffectiveProfile} />
+      )}
       {shownFile ? (
         <div data-testid={docViewTestId(shownFile)} className="absolute inset-0 z-[6] flex flex-col bg-[var(--bg)]">
           <DocView doc={shownFile} />

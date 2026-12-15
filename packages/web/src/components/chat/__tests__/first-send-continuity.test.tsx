@@ -69,6 +69,7 @@ vi.mock('@/components/chat/chat-messages', () => ({
     </div>
   ),
 }))
+vi.mock('@/components/chat/new-chat-start', () => ({ NewChatStart: () => null }))
 vi.mock('@/components/chat/model-selector-row', () => ({ ModelSelectorRow: () => null }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))

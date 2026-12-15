@@ -114,7 +114,7 @@ describe('the routed multi-pane surface', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(2))
     const desktopNewChat = screen.getAllByRole('button', { name: 'New chat' })[0]
     const actionsPill = desktopNewChat.parentElement!
-    expect(within(actionsPill).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['New chat', 'Show the session tree', 'More options'])
+    expect(within(actionsPill).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['New chat', 'More options'])
     await openChatBeside()
     fireEvent.click(await screen.findByRole('option', { name: /Title c/ }))
     await waitFor(() => expect(pane('c').textContent).toContain('transcript-c'))
@@ -198,7 +198,7 @@ describe('the routed multi-pane surface', () => {
     seedWorkingSet()
     renderRoute()
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(6))
-    const tabIds = (node: Element) => Array.from(node.closest('[data-chat-grid-pane]')!.querySelectorAll('[role="tab"]:not([data-inspector-tab])')).map((tab) => tab.getAttribute('data-pane-tab-kind') ?? tab.getAttribute('data-pane-tab-id'))
+    const tabIds = (node: Element) => Array.from(node.closest('[data-chat-grid-pane]')!.querySelectorAll('[role="tab"]')).map((tab) => tab.getAttribute('data-pane-tab-kind') ?? tab.getAttribute('data-pane-tab-id'))
 
     fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0])
 

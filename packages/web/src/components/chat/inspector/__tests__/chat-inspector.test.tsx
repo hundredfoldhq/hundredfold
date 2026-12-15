@@ -183,11 +183,13 @@ describe('the context inspector', () => {
     column.unmount()
   })
 
-  it('names its close button after the view shown', async () => {
+  it('names itself and its close button after the view shown', async () => {
     const onClose = vi.fn()
     renderInspector({ onClose, tabs: true })
     expect(await screen.findByRole('button', { name: 'Hide Context' })).toBeTruthy()
+    expect(screen.getByRole('complementary', { name: 'Context inspector' })).toBeTruthy()
     act(() => setInspectorTab('S1', 'sessions'))
+    expect(screen.getByRole('complementary', { name: 'Sessions inspector' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Hide Sessions' }))
     expect(onClose).toHaveBeenCalled()
   })

@@ -91,6 +91,7 @@ vi.mock('@/components/chat/chat-input', () => ({
   },
 }))
 
+vi.mock('@/components/chat/new-chat-start', () => ({ NewChatStart: () => null }))
 vi.mock('@/components/chat/model-selector-row', () => ({
   ModelSelectorRow: ({ onChange }: { onChange: (next: { engine?: string; model?: string; effortLevel?: string }) => void }) => (
     <button

@@ -9,7 +9,8 @@ import { cn } from '@/lib/utils'
 import { useOpenSession } from '@/components/chat/file-open-context'
 import { FlatSessionRow, fixSessionTitle } from '@/components/chat/flat-session-row'
 import { hiddenTreeSignal, isDispatchedRoot, resolveRowIdentity } from '@/components/chat/session-row-identity'
-import { getReadSessions } from '@/components/chat/chat-sidebar-prefs'
+import { useReadSessions } from '@/components/chat/use-read-sessions'
+import { isChatListSession } from '@/components/chat/session-sources'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { isArchivedSession, type Session } from '@/components/chat/session-signals'
 import { flattenSessionForest, subtreeSessions, type SessionTreeRow } from '@/components/chat/session-tree'
@@ -52,13 +53,13 @@ function useSessionsScope(): [SessionsScope, (scope: SessionsScope) => void] {
   return [scope, choose]
 }
 
-/** The list the tree is cut from, with the chat's own row added when the loaded page does not hold it. */
-function useLoadedSessions(current: Session | undefined): Session[] {
+/** The list the tree is cut from: what the sidebar lists (so no consoles), and always the chat's own row, loaded or not. */
+function useLoadedSessions(sessionId: string, current: Session | undefined): Session[] {
   const { data } = useSessions()
   return useMemo(() => {
-    const loaded = (data ?? []) as Session[]
+    const loaded = ((data ?? []) as Session[]).filter((session) => session.id === sessionId || isChatListSession(session))
     return current && !loaded.some((session) => session.id === current.id) ? [...loaded, current] : loaded
-  }, [data, current])
+  }, [data, current, sessionId])
 }
 
 /** Who a row's avatar and name belong to, as the sidebar resolves them. */
@@ -93,7 +94,7 @@ export function SessionsPanel({ sessionId, current, actions }: {
   actions: PaneSessionActions
 }) {
   const [scope, setScope] = useSessionsScope()
-  const sessions = useLoadedSessions(current)
+  const sessions = useLoadedSessions(sessionId, current)
   const family = useMemo(() => sessionFamily(sessions, sessionId, scope), [sessions, sessionId, scope])
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   const toggleFold = useCallback((id: string) => setFolded((was) => {
@@ -103,7 +104,7 @@ export function SessionsPanel({ sessionId, current, actions }: {
   }), [])
   const rows = useMemo(() => flattenSessionForest(family.roots, folded), [family.roots, folded])
   const loadedIds = useMemo(() => new Set(sessions.map((session) => session.id)), [sessions])
-  const [readSessions] = useState(getReadSessions)
+  const readSessions = useReadSessions()
   const { employeeData, identify, fixTitle } = useRowIdentity()
   const rowActions = useRowActions(actions)
   const openSession = useOpenSession()

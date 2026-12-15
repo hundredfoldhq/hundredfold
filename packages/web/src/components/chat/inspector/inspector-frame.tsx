@@ -66,7 +66,7 @@ export function InspectorFrame({ layout, onClose, topInset, title = 'Context', t
 }) {
   return (
     <aside
-      aria-label="Context inspector"
+      aria-label={`${title} inspector`}
       data-chat-inspector={layout}
       data-pane-focus-preserving
       className={cn(

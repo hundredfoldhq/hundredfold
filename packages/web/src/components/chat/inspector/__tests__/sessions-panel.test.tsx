@@ -1,11 +1,12 @@
 import '@/test/preload-menus'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { SessionOpenContext } from '@/components/chat/file-open-context'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import type { Session } from '@/components/chat/session-signals'
+import { markSessionRead } from '@/components/chat/chat-sidebar-prefs'
 import { SESSIONS_SCOPE_KEY, SessionsPanel } from '../sessions-panel'
 
 const loaded = vi.hoisted(() => ({ sessions: [] as Session[] }))
@@ -137,5 +138,20 @@ describe('the Sessions tab', () => {
     loaded.sessions = []
     renderPanel('solo')
     expect(screen.getByText(/not in the loaded session list/)).toBeTruthy()
+  })
+  it('leaves out a console opened from the chat, as the sidebar does', () => {
+    loaded.sessions = [s('dev1', null, { employee: 'dev' }), s('term', 'dev1', { engine: 'terminal', source: 'terminal' })]
+    renderPanel()
+    expect(rowIds()).toEqual(['dev1'])
+    expect(screen.getByText('1 session')).toBeTruthy()
+  })
+
+  it('clears a row\'s unread mark when that session is read in another pane', () => {
+    renderPanel()
+    const unread = row('dev2').innerHTML
+    const other = row('qa1').innerHTML
+    act(() => markSessionRead('dev2'))
+    expect(row('dev2').innerHTML).not.toBe(unread)
+    expect(row('qa1').innerHTML).toBe(other)
   })
 })

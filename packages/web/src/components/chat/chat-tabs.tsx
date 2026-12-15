@@ -221,7 +221,6 @@ export function ChatHeaderPills({
               <PillButton onClick={onNew} title="New chat (N)" ariaLabel="New chat">
                 <SquarePen size={18} />
               </PillButton>
-              <SessionsButton chatId={chatId ?? null} />
               {moreMenu}
             </div>
           </div>

@@ -50,8 +50,7 @@ import { buildSessionForest, flattenSessionForest, subtreeSessions, type Session
 import { Slot } from "@/contrib/slot"
 import { AREAS } from "@/contrib/types"
 import { mergeSidebarEmployees, bucketByDay, isFocusedSession } from "@/components/chat/chat-route-helpers"
-import { isTerminalSession } from "@/lib/terminal-session"
-import { compareByRecency, isVisibleSource } from "@/components/chat/session-sources"
+import { compareByRecency, isChatListSession } from "@/components/chat/session-sources"
 import { MobileSessionRow } from "@/components/chat/mobile-session-row"
 import { DesktopWorkspaceSwitcher } from "@/components/workspaces/desktop-workspace-switcher"
 import { WorkspaceTitle } from "@/components/workspaces/workspace-title"
@@ -135,11 +134,6 @@ interface TreeVisibleRow {
 type SelectableRowKind = "flat" | "tree"
 const rowKey = (kind: SelectableRowKind, id: string) => `${kind}:${id}`
 const rowKeyId = (key: string) => key.slice(key.indexOf(":") + 1)
-
-/** The chat list lists chats only: a terminal session is a console, listed in the Consoles sidebar (components/consoles). */
-function isChatListSession(session: Session): boolean {
-  return isVisibleSource(session) && !isTerminalSession(session)
-}
 
 /** Pinned chats float to a dedicated Pinned section at the top of the list,
  *  regardless of recency bucket, focus mode, or source (a pin is explicit
