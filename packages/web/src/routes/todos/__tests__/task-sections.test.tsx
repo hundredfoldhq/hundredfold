@@ -585,7 +585,7 @@ describe("attachments + activity", () => {
 
     const newer = comment("wic_newer", "Newer", "2026-07-22T08:00:00.000Z")
     act(() => {
-      client.setQueryData(["work-item-comments", "TSK-12"], {
+      client.setQueryData(["work-item-comments", "TSK-12", 0], {
         comments: [older, newer],
         total: 2,
       })
@@ -621,7 +621,7 @@ describe("attachments + activity", () => {
 
     const late = comment("wic_late", "Late reply", "2026-07-23T08:00:00.000Z", { parentCommentId: "wic_root" })
     act(() => {
-      client.setQueryData(["work-item-comments", "TSK-12"], { comments: [root, first, other, late], total: 4 })
+      client.setQueryData(["work-item-comments", "TSK-12", 0], { comments: [root, first, other, late], total: 4 })
     })
     await screen.findByTestId("activity-comment-wic_late")
     const ids = [...screen.getByTestId("task-comments").querySelectorAll('[data-testid^="activity-comment-"]')]

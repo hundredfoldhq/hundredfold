@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowUp, FileText, Image as ImageIcon, Paperclip, X } from "@/components/ui/icon"
 import {
   api,
@@ -11,7 +11,7 @@ import {
 import { operatorSafeTodoError } from "@/lib/todos"
 import { useCommentPicker } from "@/components/comment-picker"
 import { invalidateTodoComments, useAddTodoComment } from "../use-todo-comment"
-import { commentHeadRequest, mergeCommentPages } from "./comment-window"
+import { useTodoComments } from "./use-todo-comments"
 import { CommentAuthor } from "../attribution"
 import { CommentCard } from "./comment-card"
 import { CommentEntry } from "./comment-entry"
@@ -69,13 +69,7 @@ export function CommentsSection({
 }) {
   const qc = useQueryClient()
   const id = detail.workItem.id
-  const head = commentHeadRequest(detail.comments)
-  // Unseeded: skipToken means a short thread never refetches, so a seed would freeze at first paint and outlive a delete.
-  const commentsQuery = useQuery({
-    queryKey: ["work-item-comments", id],
-    queryFn: head ? () => api.listWorkItemComments(id, head) : skipToken,
-    staleTime: 10_000,
-  })
+  const { comments, settled: commentsSettled } = useTodoComments(detail)
   const attachmentsQuery = useQuery({
     queryKey: ["work-item-attachments", id],
     queryFn: async () => (await api.listWorkItemAttachments(id)).attachments,
@@ -92,7 +86,6 @@ export function CommentsSection({
     return map
   }, [attachmentsQuery.data])
 
-  const comments = useMemo(() => mergeCommentPages(commentsQuery.data, detail.comments), [commentsQuery.data, detail.comments])
   const commentsById = useMemo(() => new Map(comments.map((c) => [c.id, c])), [comments])
   const threads = useMemo(() => commentThreads(comments), [comments])
   // Which thread's fold holds a comment, at any depth: the fold is one per top-level comment.
@@ -112,7 +105,6 @@ export function CommentsSection({
 
   // Brings the linked comment into view once it is rendered: the older part of a long thread loads after first paint, so a miss waits for it.
   const [flashId, setFlashId] = useState<string | null>(null)
-  const commentsSettled = !head || commentsQuery.isFetched
   useEffect(() => {
     if (!focusCommentId) return
     if (!commentsById.has(focusCommentId)) {
@@ -396,6 +388,7 @@ export function CommentsSection({
                 workItemId={id}
                 flash={flashId === entry.id}
                 repliedTo={place.repliedTo}
+                showRepliedTo={place.stepStopped}
                 onReply={caps.comment ? () => startReply(entry) : undefined}
                 {...commentActions(entry)}
               />

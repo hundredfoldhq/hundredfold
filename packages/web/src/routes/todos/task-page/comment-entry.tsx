@@ -19,8 +19,10 @@ export interface CommentEntryProps {
   isDark: boolean
   attachments: WorkItemAttachmentWire[]
   workItemId: string
-  /** The comment this one answers, given from the point where the thread's step stopped growing (its position no longer says). */
+  /** The comment this one answers. Its position says so on screen; a screen reader is always told. */
   repliedTo?: WorkItemCommentWire
+  /** Show whom it answers: from the point where the thread's step stopped growing, its position no longer says. */
+  showRepliedTo?: boolean
   onReply?: () => void
   /** Operator-authored comments edit in place (gateway-enforced authority). */
   onEdit?: (body: string) => void
@@ -53,7 +55,7 @@ function Actions({ comment, busy, onReply, onEdit, onDelete, edit }: CommentEntr
 }
 
 export function CommentEntry(props: CommentEntryProps) {
-  const { comment, byName, attachments, workItemId, repliedTo, flash = false } = props
+  const { comment, byName, attachments, workItemId, repliedTo, showRepliedTo = false, flash = false } = props
   const edit = useEdit(workItemId, comment)
   // Held here, not in Text, so a long comment stays open across an edit.
   const [expanded, setExpanded] = useState(false)
@@ -69,7 +71,7 @@ export function CommentEntry(props: CommentEntryProps) {
         >
           <CommentHeader comment={comment} byName={byName} />
           <div className="min-w-0 pt-1 text-[14.5px] leading-[1.5]">
-            {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
+            {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} shown={showRepliedTo} />}
             {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
           </div>
           <AttachmentChips attachments={attachments} workItemId={workItemId} />
@@ -80,7 +82,8 @@ export function CommentEntry(props: CommentEntryProps) {
   )
 }
 
-function RepliedTo({ commentId, repliedTo, byName }: { commentId: string; repliedTo: WorkItemCommentWire; byName: Map<string, Employee> }) {
+function RepliedTo({ commentId, repliedTo, byName, shown }: { commentId: string; repliedTo: WorkItemCommentWire; byName: Map<string, Employee>; shown: boolean }) {
+  if (!shown) return <span data-testid={`activity-replied-to-hidden-${commentId}`} className="sr-only">replying to <CommentAuthor comment={repliedTo} byName={byName} /></span>
   return (
     <div data-testid={`activity-replied-to-${commentId}`} className="mb-1 flex items-center gap-1 text-[11.5px] text-[var(--text-secondary)]">
       <CornerDownRight size={11} aria-hidden />

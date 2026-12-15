@@ -17,8 +17,10 @@ export interface EntryPlace {
   depth: number
   /** Where the bubble starts, in px from the thread's left edge. */
   indent: number
-  /** Set from the point where the step stopped growing: the comment this one answers, since its position no longer says. */
+  /** The comment this one answers. None for the top-level comment. */
   repliedTo?: WorkItemCommentWire
+  /** From the point where the step stopped growing: the position no longer says whom it answers, so a line has to. */
+  stepStopped?: boolean
 }
 
 export function CommentCard({ node, byName, open, onToggle, geometry, renderEntry }: {
@@ -62,8 +64,7 @@ export function CommentCard({ node, byName, open, onToggle, geometry, renderEntr
 }
 
 function placeOf(reply: ThreadReply, geometry: ThreadGeometry): EntryPlace {
-  const indent = indentOf(reply.depth, geometry)
-  return { depth: reply.depth, indent, repliedTo: stepStopped(reply.depth, geometry) ? reply.parent : undefined }
+  return { depth: reply.depth, indent: indentOf(reply.depth, geometry), repliedTo: reply.parent, stepStopped: stepStopped(reply.depth, geometry) }
 }
 
 /** The name in "last by": plain text, since a session link cannot sit inside the toggle. */
