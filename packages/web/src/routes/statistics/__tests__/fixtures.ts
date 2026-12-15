@@ -1,4 +1,5 @@
-import type { UsageAnalytics, UsageBucket, UsageBucketSize, UsageGroup, UsageSpend, UsageTokens } from "@hundredfold/usage-analytics-wire"
+import type { UsageAccount, UsageAccountGroup, UsageAnalytics, UsageBucket, UsageBucketSize, UsageGroup, UsageSpend, UsageTokens } from "@hundredfold/usage-analytics-wire"
+import { USAGE_MAX_SERIES } from "@hundredfold/usage-analytics-wire"
 import { addDays, bucketCount, weekStart } from "../usage-view"
 
 /** Fixtures of the endpoint's contract (usage-analytics-wire.ts): what `GET /api/usage/analytics` answers, with neutral names. */
@@ -34,6 +35,33 @@ function starts(from: string, to: string, bucket: UsageBucketSize): string[] {
   return out
 }
 
+/** Every login of the fixture, largest first: engine, key, share of everything, and the models it ran (share of its own). Ten logins, so seven series and an Other. */
+export const ACCOUNT_SHARES: [engine: string, key: string, share: number, models: [string, number][]][] = [
+  ["claude", "claude", 0.3, [["claude-opus-5-5", 0.6], ["claude-sonnet-5-5", 0.4]]],
+  ["claude", "claude:work", 0.18, [["claude-opus-5-5", 0.5], ["claude-sonnet-5-5", 0.5]]],
+  ["codex", "codex", 0.14, [["gpt-5.5", 1]]],
+  ["opencode", "opencode/alpha", 0.09, [["alpha/model-one", 0.7], ["alpha/model-two", 0.3]]],
+  ["claude", "claude@ci@build-host.example", 0.08, [["claude-sonnet-5-5", 1]]],
+  ["opencode", "opencode/beta", 0.07, [["beta/model-one", 1]]],
+  ["opencode", "opencode/gamma", 0.05, [["gamma/model-one", 1]]],
+  ["claude", "__none__", 0.04, [["claude-opus-5-5", 1]]],
+  ["opencode", "__none__", 0.03, [["alpha/model-one", 1]]],
+  ["codex", "codex@build-host.example", 0.02, [["gpt-5.5", 1]]],
+]
+const ENGINES = ["claude", "opencode", "codex"]
+
+/** What the answer's `accounts` says of each login: a named one, the gateway's own, and one on another machine. */
+export const ACCOUNTS: UsageAccount[] = [
+  { key: "claude", engine: "claude", name: null, host: null },
+  { key: "claude:work", engine: "claude", name: "Work", host: null },
+  { key: "codex", engine: "codex", name: null, host: null },
+  { key: "opencode/alpha", engine: "opencode", name: "alpha", host: null },
+  { key: "claude@ci@build-host.example", engine: "claude", name: "CI runner", host: "build-host.example" },
+  { key: "opencode/beta", engine: "opencode", name: "beta", host: null },
+  { key: "opencode/gamma", engine: "opencode", name: "gamma", host: null },
+  { key: "codex@build-host.example", engine: "codex", name: null, host: "ann@build-host.example" },
+]
+
 export interface FixtureOptions {
   from?: string
   to?: string
@@ -67,13 +95,29 @@ export function usageFixture(opts: FixtureOptions = {}): UsageAnalytics {
     }
     return { ...spend, start, end: bucketEnd(start, bucket, to), sessions: wave, activeMs: wave * 11 * 60_000, messages: { toAgents: 4 * wave, fromAgents: 3 * wave } }
   })
-  const groups = (keys: string[]): UsageGroup[] =>
-    keys.map((key, rank) => {
-      const share = 1 / (rank + 2)
-      const part = (value: number) => Math.round(value * share)
-      const all = sum(buckets.map((entry) => entry.tokens))
-      return { key, tokens: tokens(part(all.input), part(all.output), part(all.cacheRead), part(all.cacheWrite)), cost: Number((part(buckets.reduce((s, b) => s + (b.cost ?? 0), 0))).toFixed(2)), turns: part(buckets.reduce((s, b) => s + b.turns, 0)), turnsWithoutTokens: 0 }
-    })
+  const bucketTokens = buckets.map((entry) => entry.tokens)
+  const all = sum(bucketTokens)
+  const allCost = buckets.reduce((s, b) => s + (b.cost ?? 0), 0)
+  const allTurns = buckets.reduce((s, b) => s + b.turns, 0)
+  /** A share of everything in the range, as a spend. */
+  const spendOf = (share: number): UsageSpend => {
+    const part = (value: number) => Math.round(value * share)
+    return { tokens: tokens(part(all.input), part(all.output), part(all.cacheRead), part(all.cacheWrite)), cost: Number(part(allCost).toFixed(2)), turns: part(allTurns), turnsWithoutTokens: 0 }
+  }
+  /** The same share of each bucket, for the first `USAGE_MAX_SERIES` of a ranking and null past them. */
+  const perBucketOf = (share: number, rank: number): UsageTokens[] | null => {
+    if (rank >= USAGE_MAX_SERIES) return null
+    return bucketTokens.map((entry) => tokens(Math.round(entry.input * share), Math.round(entry.output * share), Math.round(entry.cacheRead * share), Math.round(entry.cacheWrite * share)))
+  }
+  const groups = (shares: [string, number][]): UsageGroup[] => shares.map(([key, share], rank) => ({ key, ...spendOf(share), perBucket: perBucketOf(share, rank) }))
+  const accountGroups: UsageAccountGroup[] = ACCOUNT_SHARES.map(([engine, key, share, models], rank) => ({
+    engine,
+    key,
+    ...spendOf(share),
+    perBucket: perBucketOf(share, rank),
+    byModel: models.map(([model, part]) => ({ key: model, ...spendOf(share * part) })),
+  }))
+  const engineShares = ENGINES.map((engine): [string, number] => [engine, ACCOUNT_SHARES.filter(([name]) => name === engine).reduce((total, [, , share]) => total + share, 0)])
   const totalTokens = sum(buckets.map((entry) => entry.tokens))
   const turns = buckets.reduce((s, b) => s + b.turns, 0)
   return {
@@ -89,10 +133,13 @@ export function usageFixture(opts: FixtureOptions = {}): UsageAnalytics {
       messages: { toAgents: buckets.reduce((s, b) => s + b.messages.toAgents, 0), fromAgents: buckets.reduce((s, b) => s + b.messages.fromAgents, 0) },
     },
     buckets,
-    byEngine: groups(["claude", "codex"]),
-    byModel: groups(["claude-opus-5-5", "claude-sonnet-5-5", "__none__"]),
+    byEngine: groups(engineShares.sort((a, b) => b[1] - a[1])),
+    byModel: groups([["claude-opus-5-5", 0.5], ["claude-sonnet-5-5", 0.3], ["__none__", 0.2]]),
+    byAccount: accountGroups,
+    accounts: ACCOUNTS,
     options: {
-      engine: ["claude", "codex"],
+      engine: ["claude", "codex", "opencode"],
+      account: [...ACCOUNTS.map((account) => account.key).sort(), "__none__"],
       model: ["claude-opus-5-5", "claude-sonnet-5-5", "__none__"],
       employee: ["dev-one", "dev-two", "__none__"],
       department: ["platform", "__none__"],
@@ -113,7 +160,9 @@ export function emptyUsage(opts: Pick<FixtureOptions, "from" | "to" | "bucket"> 
     buckets: base.buckets.map((entry) => ({ ...entry, tokens: zero, cost: null, turns: 0, turnsWithoutTokens: 0, sessions: 0, activeMs: 0, messages: { toAgents: 0, fromAgents: 0 } })),
     byEngine: [],
     byModel: [],
-    options: { engine: [], model: [], employee: [], department: [], source: [] },
+    byAccount: [],
+    accounts: [],
+    options: { engine: [], account: [], model: [], employee: [], department: [], source: [] },
   }
 }
 

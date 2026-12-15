@@ -28,6 +28,7 @@ export const APP_ROUTES = [
   { id: "kanban-redirect", path: "/kanban", availability: "always", surface: "todos" },
   { id: "logs", path: "/logs", availability: "always", surface: "logs" },
   { id: "limits", path: "/limits", availability: "always", surface: "limits" },
+  { id: "statistics", path: "/statistics", availability: "always", surface: "statistics" },
   { id: "auto-dispatch", path: "/auto-dispatch", availability: "always", surface: "auto-dispatch" },
   { id: "hooks", path: "/hooks", availability: "always", surface: "hooks" },
   { id: "org", path: "/org", availability: "always", surface: "org" },

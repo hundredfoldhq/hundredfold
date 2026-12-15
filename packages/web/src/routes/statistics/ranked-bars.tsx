@@ -13,7 +13,7 @@ const FIRST_ROWS = 8
 
 type Marks = ReturnType<typeof useActiveMark>
 
-function useElementWidth() {
+export function useElementWidth() {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -26,10 +26,10 @@ function useElementWidth() {
   return [ref, width] as const
 }
 
-const totalOf = (row: RankedRow, series: Series[]) => series.reduce((sum, item) => sum + (row.values[item.key] ?? 0), 0)
+export const totalOf = (row: RankedRow, series: Series[]) => series.reduce((sum, item) => sum + (row.values[item.key] ?? 0), 0)
 
 /** One row's bar: a segment per kind, 2px apart where there is room, the last end rounded. */
-function RowBar({ row, series, biggest, width }: { row: RankedRow; series: Series[]; biggest: number; width: number }) {
+export function RowBar({ row, series, biggest, width }: { row: RankedRow; series: Series[]; biggest: number; width: number }) {
   const sizes = series.map((item) => {
     const value = row.values[item.key] ?? 0
     return value > 0 && biggest > 0 ? Math.max(1, (value / biggest) * width) : 0
@@ -133,7 +133,7 @@ export function RankedBars({ label, rows, series, format, unit, expanded, onExpa
         <button
           type="button"
           onClick={onExpand}
-          className="focus-outline mt-[var(--space-2)] min-h-[36px] rounded-[var(--radius-sm)] px-2 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-tertiary)]"
+          className="focus-outline mt-[var(--space-2)] min-h-11 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-tertiary)]"
         >
           Show all {rows.length}
         </button>

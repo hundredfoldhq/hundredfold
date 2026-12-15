@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom"
 import { ApiError } from "@/lib/api"
 import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
 import { AlertTriangle, Info } from "@/components/ui/icon"
@@ -57,7 +56,7 @@ function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: 
         <span className="min-w-0 break-words">{message}</span>
       </span>
       {onRetry ? (
-        <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
+        <Button variant="outline" size="sm" className="min-h-11" onClick={onRetry} disabled={retrying}>
           Try again
         </Button>
       ) : null}
@@ -65,23 +64,13 @@ function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: 
   )
 }
 
-function Heading({ progress }: { progress: string | null }) {
+/** What the screen is waiting for, under the page title, so the figures never change silently. */
+function Progress({ progress }: { progress: string | null }) {
+  if (!progress) return null
   return (
-    <div className="px-[var(--space-3)] @min-[640px]/settings:px-[var(--space-5)]">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-[var(--space-4)] gap-y-1">
-        <h2 id="usage-heading" className="text-[length:var(--text-title2)] font-[var(--weight-bold)] text-[var(--text-primary)]">
-          Token analytics
-        </h2>
-        <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-          What agents used, not what is left of an allowance. For that, see <Link to="/limits" className="text-[var(--accent-soft-foreground)] underline underline-offset-2">Limits</Link>.
-        </p>
-      </div>
-      {progress ? (
-        <p role="status" data-testid="usage-updating" className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-          {progress}
-        </p>
-      ) : null}
-    </div>
+    <p role="status" data-testid="usage-updating" className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+      {progress}
+    </p>
   )
 }
 
@@ -90,9 +79,9 @@ const isRefusal = (error: unknown) => error instanceof ApiError && (error.status
 
 function failureMessage(rangeTooLong: boolean, error: unknown): string {
   if (rangeTooLong) return "That date range is too long to chart."
-  if (isRefusal(error)) return "Token analytics is for the operator of this gateway, and this sign-in cannot read it."
+  if (isRefusal(error)) return "Statistics is for the operator of this gateway, and this sign-in cannot read it."
   const reason = error instanceof Error && error.message ? error.message : "The gateway did not answer"
-  return `Couldn\u2019t load token analytics: ${reason.replace(/\.$/, "")}.`
+  return `Couldn\u2019t load statistics: ${reason.replace(/\.$/, "")}.`
 }
 
 type Query = ReturnType<typeof useUsageAnalytics>
@@ -129,8 +118,9 @@ function Failure({ screen }: { screen: ReturnType<typeof useScreen> }) {
 }
 
 /**
- * Settings > Token analytics: what agents used, by day, engine, model, employee, department and source. One request
- * answers the whole screen, so every tile and chart is drawn from the same answer and they cannot disagree.
+ * The body of the Statistics page: what agents used, by day, engine, account, model, employee, department and
+ * source. One request answers the whole screen, so every tile and chart is drawn from the same answer and they
+ * cannot disagree.
  */
 export function UsageSection() {
   const screen = useScreen()
@@ -139,14 +129,14 @@ export function UsageSection() {
   const toggleKind = (kind: TokenKind) =>
     update((current) => ({ ...current, hide: TOKEN_KINDS.filter((entry) => (entry === kind ? !current.hide.includes(kind) : current.hide.includes(entry))) }))
   return (
-    <section data-testid="usage-section" aria-labelledby="usage-heading" className="@container/usage flex flex-col gap-[var(--space-5)] pb-[var(--space-8)] pt-[var(--space-5)]">
-      <Heading progress={screen.progress} />
-      <div className="flex flex-col gap-[var(--space-5)] px-[var(--space-3)] @min-[640px]/settings:px-[var(--space-5)]">
-        <UsageFilters view={view} update={update} today={today} request={request} options={frame.data?.options} nameOf={nameOf} />
+    <section data-testid="usage-section" aria-label="Statistics" className="@container/usage flex flex-col gap-[var(--space-5)] pb-[var(--space-8)]">
+      <Progress progress={screen.progress} />
+      <div className="flex flex-col gap-[var(--space-5)]">
+        <UsageFilters view={view} update={update} today={today} request={request} data={frame.data} nameOf={nameOf} />
         <Failure screen={screen} />
         {frame.data ? <Notices notes={noticesOf(frame.data, timeZone)} /> : null}
         <StatTiles totals={frame.data?.totals} loading={frame.loading} stale={frame.stale} />
-        <TokensGroup frame={frame} hide={view.hide} onToggle={toggleKind} nameOf={nameOf} />
+        <TokensGroup frame={frame} hide={view.hide} onToggle={toggleKind} split={view.split} onSplit={(split) => update((current) => ({ ...current, split }))} nameOf={nameOf} />
         <ActivityGroup frame={frame} />
         <Announce frame={frame} />
       </div>

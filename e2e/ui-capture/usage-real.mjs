@@ -1,4 +1,4 @@
-// Checks Settings > Token analytics against the sandbox's own `GET /api/usage/analytics`, filter by filter:
+// Checks the Statistics page against the sandbox's own `GET /api/usage/analytics`, filter by filter:
 //
 //   node usage-real.mjs <sandbox-home> <base-url> <out-dir>
 //
@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { chromium } from '@playwright/test'
-import { formatCost, formatCount, formatDuration, formatExact } from '../../packages/web/src/routes/settings/usage/format.ts'
+import { formatCost, formatCount, formatDuration, formatExact } from '../../packages/web/src/routes/statistics/format.ts'
 import { authHeaders } from './sandbox-auth.mjs'
 
 const [sandboxHome, baseUrl, outDir] = process.argv.slice(2)
@@ -174,7 +174,7 @@ async function rangesAndBuckets(page, sent) {
 /** The gateway takes one request at a time, so a filter change must drop the request it replaces. */
 async function dropping(page) {
   // A fresh page: an answer it already holds is shown again without a request.
-  await page.goto(`${baseUrl}/settings/usage?source=web`, { waitUntil: 'networkidle' })
+  await page.goto(`${baseUrl}/statistics?source=web`, { waitUntil: 'networkidle' })
   await settled(page)
   const dropped = []
   page.on('requestfailed', (request) => { if (request.url().includes('/api/usage/analytics')) dropped.push(request.url()) })
@@ -192,20 +192,20 @@ async function dropping(page) {
 }
 
 async function clearing(page, sent, base) {
-  await page.goto(`${baseUrl}/settings/usage?range=90d&bucket=week&engine=claude&model=__none__&employee=eng-web&employee=__none__&department=engineering&department=__none__&source=agent`, { waitUntil: 'networkidle' })
+  await page.goto(`${baseUrl}/statistics?range=90d&bucket=week&engine=claude&model=__none__&employee=eng-web&employee=__none__&department=engineering&department=__none__&source=agent`, { waitUntil: 'networkidle' })
   const filtered = await compare(page, sent, 'every filter at once')
   check('every filter at once is not the whole answer', JSON.stringify(filtered) !== JSON.stringify(base))
   await page.getByTestId('clear-filters').click()
   await page.waitForFunction(() => location.search === '')
   const cleared = await compare(page, sent, 'Clear all')
-  check('Clear all brings back the default screen', where(page) === '/settings/usage' && JSON.stringify(cleared) === JSON.stringify(base), where(page))
+  check('Clear all brings back the default screen', where(page) === '/statistics' && JSON.stringify(cleared) === JSON.stringify(base), where(page))
 }
 
 async function filtering() {
   const { context, page } = await openScreen('light', { width: 1440, height: 900 })
   const sent = []
   page.on('request', (request) => { if (request.url().includes('/api/usage/analytics')) sent.push(request.url()) })
-  await page.goto(`${baseUrl}/settings/usage`, { waitUntil: 'networkidle' })
+  await page.goto(`${baseUrl}/statistics`, { waitUntil: 'networkidle' })
   const base = await compare(page, sent, 'the default screen')
   const { options } = await ask(sent.at(-1))
   for (const filter of Object.keys(FILTERS)) await eachValue(page, sent, filter, options[filter], base)
@@ -218,7 +218,7 @@ async function filtering() {
 async function pictures() {
   for (const scheme of ['light', 'dark']) for (const [name, viewport] of [['desktop', { width: 1440, height: 2000 }], ['narrow', { width: 390, height: 3600 }]]) {
     const { context, page } = await openScreen(scheme, viewport)
-    await page.goto(`${baseUrl}/settings/usage?hide=cacheRead`, { waitUntil: 'networkidle' })
+    await page.goto(`${baseUrl}/statistics?hide=cacheRead`, { waitUntil: 'networkidle' })
     await settled(page)
     await page.screenshot({ path: path.join(outDir, `real-${scheme}-${name}.png`) })
     await context.close()

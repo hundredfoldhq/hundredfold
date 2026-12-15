@@ -85,7 +85,7 @@ function TableToggle({ open, controls, onToggle }: { open: boolean; controls: st
       aria-expanded={open}
       aria-controls={controls}
       onClick={onToggle}
-      className="focus-outline -my-1 min-h-[36px] shrink-0 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-tertiary)]"
+      className="focus-outline -my-2 min-h-11 shrink-0 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-tertiary)]"
     >
       {open ? "Hide table" : "Show as table"}
     </button>
@@ -96,7 +96,7 @@ function TableToggle({ open, controls, onToggle }: { open: boolean; controls: st
  * One chart's frame: its name, a way to its table, and its own loading, error and empty state. `stale` holds the
  * previous figures at reduced opacity while a new answer loads, with no layout change.
  */
-export function ChartCard({ title, subtitle, status, stale = false, emptyText, testId, table, children }: {
+export function ChartCard({ title, subtitle, status, stale = false, emptyText, testId, table, controls, children }: {
   title: string
   subtitle?: string
   status: ChartStatus
@@ -105,6 +105,8 @@ export function ChartCard({ title, subtitle, status, stale = false, emptyText, t
   testId: string
   /** The table alternative; absent while there is nothing to tabulate. */
   table?: ReactNode
+  /** Choices that change what the chart draws, under its name; shown with the chart, not in place of it. */
+  controls?: ReactNode
   children: ReactNode
 }) {
   const [tableOpen, setTableOpen] = useState(false)
@@ -127,6 +129,7 @@ export function ChartCard({ title, subtitle, status, stale = false, emptyText, t
       />
       {ready ? (
         <div aria-busy={stale} className={cn("transition-opacity duration-150 motion-reduce:transition-none", stale && "opacity-55")}>
+          {controls ? <div className="mb-[var(--space-3)]">{controls}</div> : null}
           {children}
           <div id={tableId} hidden={!tableOpen} className="mt-[var(--space-3)]">
             {tableOpen ? table : null}
@@ -330,7 +333,7 @@ export function KindLegend({ hide, onToggle }: { hide: readonly TokenKind[]; onT
               title={`${meta.hint}. ${shown ? "Press to hide it in the charts." : "Press to show it in the charts."}`}
               data-kind={kind}
               onClick={() => onToggle(kind)}
-              className="focus-outline inline-flex min-h-[36px] items-center gap-2 rounded-full px-3 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] hover:bg-[var(--fill-tertiary)]"
+              className="focus-outline inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] hover:bg-[var(--fill-tertiary)]"
             >
               <span
                 aria-hidden

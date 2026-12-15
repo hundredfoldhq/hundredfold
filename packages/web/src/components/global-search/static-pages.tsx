@@ -1,6 +1,6 @@
 import {
   MessageSquare, Users, ListChecks, Clock,
-  Activity, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar,
+  Activity, ChartBar, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar,
 } from "@/components/ui/icon"
 import { TODOS_TAB_HREF } from "@/lib/todos-tab-entry"
 
@@ -14,6 +14,7 @@ const BASE_STATIC_PAGES = [
   { id: "page-org", label: "Organization", icon: Users, href: "/org" },
   { id: "page-cron", label: "Cron", icon: Clock, href: "/cron" },
   { id: "page-limits", label: "Limits", icon: Gauge, href: "/limits" },
+  { id: "page-statistics", label: "Statistics", icon: ChartBar, href: "/statistics" },
   { id: "page-auto-dispatch", label: "Auto-Dispatch", icon: Rocket, href: "/auto-dispatch" },
   { id: "page-hooks", label: "Hooks", icon: Workflow, href: "/hooks" },
   { id: "page-logs", label: "Activity", icon: Activity, href: "/logs" },

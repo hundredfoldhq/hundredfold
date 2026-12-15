@@ -184,9 +184,9 @@ function formatKeybindingForTest(binding: Keybinding): string {
   return formatKeybinding(binding, 'linux')
 }
 
-describe('the Token analytics commands', () => {
+describe('the Statistics commands', () => {
   it('are in the palette, with no key of their own, on both hosts', () => {
-    for (const id of ['open-token-analytics', 'token-analytics-7d', 'token-analytics-30d', 'token-analytics-90d']) {
+    for (const id of ['open-statistics', 'statistics-7d', 'statistics-30d', 'statistics-90d']) {
       const meta = byId(id)
       expect([meta.category, meta.palette, meta.host, meta.keybindings]).toEqual(['Navigation', undefined, undefined, undefined])
     }

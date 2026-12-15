@@ -1,4 +1,4 @@
-// Settings > Token analytics, in the states a pull request shows: with data (cache reads over 95% of the tokens, as
+// The Statistics page, in the states a pull request shows: with data (cache reads over 95% of the tokens, as
 // a Claude day is), with that kind switched off in the legend, empty, failed, and dense (400 buckets, long model
 // names). The gateway's answer is a fixture (usage-fixture.mjs) so the pictures are the same every time, whatever
 // the sandbox has recorded; the screen is also driven against the real endpoint in the sandbox, by hand.
@@ -20,9 +20,9 @@ const TALL = { desktop: 2000, narrow: 3600 }
 
 export const USAGE_SCREENS = [
   {
-    name: 'token-analytics',
-    title: 'Token analytics, with data',
-    url: () => '/settings/usage',
+    name: 'statistics',
+    title: 'Statistics, with data',
+    url: () => '/statistics',
     ready: 'Tokens over time',
     serviceWorkers: 'block',
     heights: TALL,
@@ -30,27 +30,27 @@ export const USAGE_SCREENS = [
   },
   {
     // The legend with Cache read switched off: input, output and cache writes are readable in all three charts.
-    name: 'token-analytics-cache-off',
-    title: 'Token analytics, cache reads switched off',
-    url: () => '/settings/usage?range=30d&hide=cacheRead',
+    name: 'statistics-cache-off',
+    title: 'Statistics, cache reads switched off',
+    url: () => '/statistics?range=30d&hide=cacheRead',
     ready: 'Tokens over time',
     serviceWorkers: 'block',
     heights: TALL,
     setup: answering('data'),
   },
   {
-    name: 'token-analytics-empty',
-    title: 'Token analytics, nothing in the range',
-    url: () => '/settings/usage?range=7d',
+    name: 'statistics-empty',
+    title: 'Statistics, nothing in the range',
+    url: () => '/statistics?range=7d',
     ready: 'No tokens recorded in this range',
     serviceWorkers: 'block',
     heights: TALL,
     setup: answering('empty'),
   },
   {
-    name: 'token-analytics-error',
-    title: 'Token analytics, the request failed',
-    url: () => '/settings/usage',
+    name: 'statistics-error',
+    title: 'Statistics, the request failed',
+    url: () => '/statistics',
     ready: 'Try again',
     serviceWorkers: 'block',
     heights: { desktop: 1100, narrow: 1700 },
@@ -58,12 +58,67 @@ export const USAGE_SCREENS = [
   },
   {
     // 400 daily buckets and model names that run long. The bucket is kept at the limit, not widened.
-    name: 'token-analytics-dense',
-    title: 'Token analytics, 400 buckets and long model names',
-    url: () => '/settings/usage?from=2025-11-11&to=2026-12-15&hide=cacheRead',
+    name: 'statistics-dense',
+    title: 'Statistics, 400 buckets and long model names',
+    url: () => '/statistics?from=2025-11-11&to=2026-12-15&hide=cacheRead',
     ready: 'Tokens over time',
     serviceWorkers: 'block',
     heights: TALL,
     setup: answering('dense'),
+  },
+  {
+    // The time chart split by account: the seven largest logins and Other, each bar the same total as by kind.
+    name: 'statistics-split-account',
+    title: 'Statistics, tokens over time split by account',
+    url: () => '/statistics?split=account&hide=cacheRead',
+    ready: 'Tokens over time',
+    serviceWorkers: 'block',
+    heights: TALL,
+    setup: answering('data'),
+  },
+  {
+    // The Accounts section with a login open to its models.
+    name: 'statistics-accounts',
+    title: 'Statistics, tokens by account with a login open',
+    url: () => '/statistics?hide=cacheRead',
+    ready: 'Tokens by account',
+    serviceWorkers: 'block',
+    heights: TALL,
+    setup: answering('data'),
+    prepare: async (page) => {
+      await page.getByRole('button', { name: /^Work/ }).click()
+      await page.getByTestId('chart-accounts').scrollIntoViewIfNeeded()
+    },
+  },
+  {
+    // Long account names and hosts must wrap, not push the page sideways.
+    name: 'statistics-accounts-long-names',
+    title: 'Statistics, long account names and hosts',
+    url: () => '/statistics?split=account&account=claude%3Awork&account=claude%40ci%40build-host.example',
+    ready: 'Tokens by account',
+    serviceWorkers: 'block',
+    heights: TALL,
+    setup: answering('dense'),
+  },
+  {
+    // The sidebar on a desktop, with Statistics in it and its page open.
+    name: 'statistics-in-the-sidebar',
+    title: 'The sidebar with Statistics in it',
+    url: () => '/statistics',
+    ready: 'Tokens over time',
+    serviceWorkers: 'block',
+    viewports: ['desktop'],
+    heights: { desktop: 900 },
+    setup: answering('data'),
+  },
+  {
+    // On a phone it is under More.
+    name: 'statistics-in-more',
+    title: 'More on a phone, with Statistics in it',
+    url: () => '/more',
+    ready: 'Statistics',
+    serviceWorkers: 'block',
+    viewports: ['narrow'],
+    setup: answering('data'),
   },
 ]

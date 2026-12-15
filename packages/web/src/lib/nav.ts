@@ -5,6 +5,7 @@ import {
   ListChecks,
   Activity,
   Gauge,
+  ChartBar,
   Rocket,
   Workflow,
   Zap,
@@ -60,6 +61,7 @@ const BASE_NAV_ITEMS: NavItem[] = [
   { href: "/org", label: "Organization", icon: Users },
   { href: "/cron", label: "Cron", icon: Clock },
   { href: "/limits", label: "Limits", icon: Gauge },
+  { href: "/statistics", label: "Statistics", icon: ChartBar },
   { href: "/auto-dispatch", label: "Auto-Dispatch", icon: Rocket },
   { href: "/hooks", label: "Hooks", icon: Workflow },
   { href: "/logs", label: "Activity", icon: Activity },
@@ -77,7 +79,7 @@ export const CALENDAR_NAV_ITEM: NavItem = { href: "/calendar", label: "Calendar"
 // carry the 4 primary destinations and hand everything else to a "More" tab that
 // opens the grouped overflow screen (/more). Chat + Todos are the
 // day-to-day phone surfaces; Organization/Cron/Skills/Activity/
-// Limits/Settings live one tap deep under More. The bar is icon-only (see
+// Limits/Statistics/Settings live one tap deep under More. The bar is icon-only (see
 // mobile-tab-bar.tsx).
 
 // The "More" tab is not a NAV_ITEMS destination — it's the overflow entry point.

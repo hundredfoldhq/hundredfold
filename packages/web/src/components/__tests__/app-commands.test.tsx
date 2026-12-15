@@ -148,30 +148,30 @@ describe("the commands any page can run", () => {
   })
 
   it.each([
-    ["open-token-analytics", "/settings/usage", ""],
-    ["token-analytics-7d", "/settings/usage", "?range=7d"],
-    ["token-analytics-30d", "/settings/usage", ""],
-    ["token-analytics-90d", "/settings/usage", "?range=90d"],
-  ] as const)("opens Token analytics with %s, the default range left out of the address", (id, path, search) => {
+    ["open-statistics", "/statistics", ""],
+    ["statistics-7d", "/statistics", "?range=7d"],
+    ["statistics-30d", "/statistics", ""],
+    ["statistics-90d", "/statistics", "?range=90d"],
+  ] as const)("opens Statistics with %s, the default range left out of the address", (id, path, search) => {
     renderShell()
     act(() => { runCommand(id) })
     expect(screen.getByTestId("route").textContent).toBe(path)
     expect(screen.getByTestId("route-search").textContent).toBe(search)
   })
 
-  it("on the Token analytics screen, a range command changes only the range", () => {
-    renderShell(null, null, "/settings/usage?range=90d&bucket=week&engine=claude&hide=cacheRead")
-    act(() => { runCommand("token-analytics-7d") })
+  it("on the Statistics screen, a range command changes only the range", () => {
+    renderShell(null, null, "/statistics?range=90d&bucket=week&engine=claude&hide=cacheRead")
+    act(() => { runCommand("statistics-7d") })
     expect(screen.getByTestId("route-search").textContent).toBe("?range=7d&bucket=week&engine=claude&hide=cacheRead")
-    act(() => { runCommand("token-analytics-30d") })
+    act(() => { runCommand("statistics-30d") })
     expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&hide=cacheRead")
-    act(() => { runCommand("open-token-analytics") })
+    act(() => { runCommand("open-statistics") })
     expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&hide=cacheRead")
   })
 
   it("a range command replaces a custom range", () => {
-    renderShell(null, null, "/settings/usage?from=2026-10-01&to=2026-10-31")
-    act(() => { runCommand("token-analytics-90d") })
+    renderShell(null, null, "/statistics?from=2026-10-01&to=2026-10-31")
+    act(() => { runCommand("statistics-90d") })
     expect(screen.getByTestId("route-search").textContent).toBe("?range=90d")
   })
 

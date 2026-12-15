@@ -305,11 +305,14 @@
   --accent-foreground: var(--eclipse);
 }
 
-/* Chart colours (Settings > Token analytics). One categorical slot per entity, in the order the data-viz
+/* Chart colours (Statistics). One categorical slot per entity, in the order the data-viz
    palette was validated in (scripts/validate_palette.js against the --surface of each theme: white, and
    #18181b in dark). Light and dark are their own steps of the same hues, not a flip. The four token kinds
    are slots 1 to 4 and stack in that order; a chart's two series are slots 6 and 7. Marks wear these;
-   text never does. A theme block each, because globals.css holds no light-dark() (hero-theme.test.ts). */
+   text never does. The split of Tokens over time by engine, account or model wears slots 1 to 7 in rank order
+   (--viz-series-N), and "Other" a neutral (--viz-other) that is not a hue, so it is held apart from them by lightness:
+   darker than every series on light, lighter on dark. palette.test.ts holds each set to the validator's checks.
+   A theme block each, because globals.css holds no light-dark() (hero-theme.test.ts). */
 [data-theme="light"] {
   --viz-input: #257de0;
   --viz-output: #f47230;
@@ -319,6 +322,14 @@
   --viz-active: #257de0;
   --viz-to-agents: #008a17;
   --viz-from-agents: #6a4ce2;
+  --viz-series-1: #257de0;
+  --viz-series-2: #f47230;
+  --viz-series-3: #00b894;
+  --viz-series-4: #f2a600;
+  --viz-series-5: #ee7fac;
+  --viz-series-6: #008a17;
+  --viz-series-7: #6a4ce2;
+  --viz-other: #6b6b6b;
 }
 [data-theme="dark"] {
   --viz-input: #338ced;
@@ -329,6 +340,14 @@
   --viz-active: #338ced;
   --viz-to-agents: #0aac23;
   --viz-from-agents: #9887ef;
+  --viz-series-1: #338ced;
+  --viz-series-2: #e76624;
+  --viz-series-3: #00a888;
+  --viz-series-4: #d28e05;
+  --viz-series-5: #e24d8b;
+  --viz-series-6: #0aac23;
+  --viz-series-7: #9887ef;
+  --viz-other: #b8b8bd;
 }
 /* A picked accent swatch is written inline on <html> under the product's names
    (hooks/use-root-css-variables.ts); HeroUI's controls read its own name for

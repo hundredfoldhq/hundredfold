@@ -169,6 +169,7 @@ const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: st
   { id: "page-org", title: "Organization", url: "/org", keywords: "org employees roster people departments" },
   { id: "page-cron", title: "Cron", url: "/cron", keywords: "cron schedule jobs" },
   { id: "page-limits", title: "Limits", url: "/limits", keywords: "limits usage quota" },
+  { id: "page-statistics", title: "Statistics", url: "/statistics", keywords: "statistics usage tokens spend cost analytics accounts" },
   { id: "page-logs", title: "Activity", url: "/logs", keywords: "logs activity events" },
   { id: "page-skills", title: "Skills", url: "/skills", keywords: "skills playbooks" },
   { id: "page-settings", title: "Settings", url: "/settings", keywords: "settings configuration preferences" },

@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 import { describe, expect, it } from "vitest"
 import { useUsageView } from "../use-usage-view"
 
-const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={["/settings/usage?range=7d"]}>{children}</MemoryRouter>
+const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={["/statistics?range=7d"]}>{children}</MemoryRouter>
 
 describe("changing the view", () => {
   it("builds each change from the newest address, so two changes in one tick both land", () => {
