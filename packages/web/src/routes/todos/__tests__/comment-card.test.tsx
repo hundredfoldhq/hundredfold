@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire, WorkItemCommentWire, WorkItemDetailWire } from "@/lib/api"
@@ -68,13 +68,16 @@ function renderCards(thread: WorkItemCommentWire[] = THREAD, focusCommentId: str
     comments: { comments: thread, total: thread.length },
   } as unknown as WorkItemDetailWire
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  render(
+  const page = (mobile: boolean) => (
     <QueryClientProvider client={client}>
       <MemoryRouter><SessionDirectoryProvider directory={DIRECTORY}>
-        <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} focusCommentId={focusCommentId} />
+        <CommentsSection detail={detail} byName={new Map()} mobile={mobile} announce={vi.fn()} focusCommentId={focusCommentId} />
       </SessionDirectoryProvider></MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
+  const { rerender } = render(page(false))
+  /** The pane crosses the phone breakpoint. */
+  return { phone: () => rerender(page(true)), desktop: () => rerender(page(false)), client }
 }
 
 /** `a` comes before `b` in reading order. */
@@ -402,6 +405,81 @@ describe("the reply box", () => {
     expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("")
     fireEvent.click(screen.getByTestId("activity-reply-op"))
     expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("For op")
+  })
+
+  const typed = (id: string) => (screen.getByTestId(id) as HTMLTextAreaElement).value
+  const write = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } })
+
+  it("takes its text to the phone's one bar, and the new comment is still there after Cancel", () => {
+    const view = renderCards()
+    write("composer-input", "A new comment")
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    write("reply-composer-input", "A reply")
+    view.phone()
+    expect(screen.queryByTestId("reply-composer-input")).toBeNull()
+    expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Reply")
+    expect(typed("composer-input")).toBe("A reply")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(typed("composer-input")).toBe("A new comment")
+  })
+
+  it("takes a reply begun on the phone under its comment on desktop, and leaves the top box as it was", async () => {
+    const view = renderCards()
+    view.phone()
+    write("composer-input", "A new comment")
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    expect(typed("composer-input")).toBe("")
+    write("composer-input", "A reply")
+    view.desktop()
+    expect(typed("composer-input")).toBe("A new comment")
+    expect(typed("reply-composer-input")).toBe("A reply")
+    fireEvent.click(screen.getByTestId("reply-composer-send"))
+    await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "A reply", "op"))
+  })
+
+  it("stays, with its text, when the comment being answered is deleted", async () => {
+    const { client } = renderCards()
+    fireEvent.click(screen.getByTestId("activity-reply-emp"))
+    write("reply-composer-input", "Half a reply")
+    act(() => {
+      client.setQueryData(["work-item-comments", "TSK-12", 0], { comments: THREAD.map((c) => (c.id === "emp" ? { ...c, body: "", deletedAt: T(20) } : c)), total: THREAD.length })
+    })
+    await waitFor(() => expect(within(screen.getByTestId("activity-comment-emp")).getByText("[deleted]")).toBeTruthy())
+    expect(typed("reply-composer-input")).toBe("Half a reply")
+  })
+
+  it("gets a failed reply's text back even when it was opened again before the failure arrived", async () => {
+    let fail = (_: Error) => {}
+    addWorkItemComment.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    renderCards()
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    write("reply-composer-input", "This one fails")
+    fireEvent.click(screen.getByTestId("reply-composer-send"))
+    await waitFor(() => expect(addWorkItemComment).toHaveBeenCalled())
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    expect(typed("reply-composer-input")).toBe("")
+    await act(async () => fail(new Error("no")))
+    await waitFor(() => expect(typed("reply-composer-input")).toBe("This one fails"))
+  })
+
+  it("comes into view when it opens, and gives focus back to Reply when it is sent or cancelled", async () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
+    try {
+      renderCards()
+      fireEvent.click(screen.getByTestId("activity-reply-op"))
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("reply-composer-input")))
+      expect(scrolled).toContain(screen.getByTestId("reply-box-op"))
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("activity-reply-op")))
+      fireEvent.click(screen.getByTestId("activity-reply-op"))
+      write("reply-composer-input", "Sent")
+      fireEvent.click(screen.getByTestId("reply-composer-send"))
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("activity-reply-op")))
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
   })
 
   it("stays open when a new comment is sent from the other box", async () => {

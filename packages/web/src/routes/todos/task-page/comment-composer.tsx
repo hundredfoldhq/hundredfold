@@ -11,7 +11,9 @@ import { useCommentDraft } from "./comment-draft"
 
 /* The box a comment or a reply is written in. The Comments tab has one for new comments (at the
  * head of the list on desktop, fixed at the bottom on a phone, where it takes replies too) and, on
- * desktop, one under the comment being replied to. Each keeps its own draft and files, by `slot`. */
+ * desktop, one under the comment being replied to. Drafts and files are kept by what they are for, a
+ * new comment or a reply to one comment, not by which box holds them: crossing the phone breakpoint
+ * moves a reply to the other box with its text, and never turns a new comment into a reply. */
 
 /** Files picked but not sent (local UI until send attaches them). */
 interface PendingFile {
@@ -25,8 +27,8 @@ interface ComposerProps {
   announce: (message: string) => void
   visibleToMembers: boolean
   creatorReader: string | null
-  /** Which composer this is: "composer", or "reply:<comment id>". Its draft is kept under it. */
-  slot: string
+  /** The box under the comment it answers, on desktop. */
+  inThread?: boolean
   phone?: boolean
   /** The comment it answers, or null for a new top-level comment. */
   replyTo: WorkItemCommentWire | null
@@ -38,7 +40,8 @@ interface ComposerProps {
 }
 
 /** A composer's draft and files, kept per Todo outside the tab, and the send that clears them. */
-function useComposer({ workItemId, slot, replyTo, announce, onSent, onRestored }: ComposerProps) {
+function useComposer({ workItemId, replyTo, announce, onSent, onRestored }: ComposerProps) {
+  const slot = replyTo ? `reply:${replyTo.id}` : "composer"
   const [draft, setDraft] = useCommentDraft(`${workItemId}:${slot}`, "")
   const [pending, setPending] = useCommentDraft<PendingFile[]>(`${workItemId}:${slot}:pending`, [])
   const send = useAddTodoComment(workItemId)
@@ -82,6 +85,8 @@ function useGrowWith(draft: string, textareaRef: RefObject<HTMLTextAreaElement |
     if (!textarea) return
     textarea.style.height = "auto"
     textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`
+    // A reply's box near the foot of the pane grows past it: keep its Send button in view while it is written in.
+    if (document.activeElement === textarea) textarea.closest("[data-reply-box]")?.scrollIntoView?.({ block: "nearest" })
   }, [draft, textareaRef])
 }
 
@@ -99,10 +104,8 @@ function stagePasted(event: ClipboardEvent, stage: (files: File[]) => void) {
 }
 
 export function CommentComposer(props: ComposerProps) {
-  const { workItemId, byName, slot, phone = false, replyTo, onCancelReply, textareaRef } = props
-  // The box under a comment answers it and nothing else; the phone's one box does both.
-  const ownReply = slot !== "composer"
-  const testId = ownReply ? "reply-composer" : "composer"
+  const { workItemId, byName, inThread = false, phone = false, replyTo, onCancelReply, textareaRef } = props
+  const testId = inThread ? "reply-composer" : "composer"
   const { draft, setDraft, pending, stage, unstage, submit, sending } = useComposer(props)
   const { memberMode } = useTodoCapabilities()
   // A member's comment wakes no one, so the picker offers no one to mention.
@@ -111,7 +114,7 @@ export function CommentComposer(props: ComposerProps) {
   useGrowWith(draft, textareaRef)
 
   return (
-    <div className={`rounded-[22px] p-3 ${ownReply ? "border border-[color-mix(in_oklab,var(--text-primary)_22%,var(--bg))] bg-[var(--bg)]" : "bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]"}`}>
+    <div className={`rounded-[22px] p-3 ${inThread ? "border border-[color-mix(in_oklab,var(--text-primary)_22%,var(--bg))] bg-[var(--bg)]" : "bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]"}`}>
       {pending.length > 0 && <PendingFiles testId={`${testId}-pending`} pending={pending} onRemove={unstage} />}
       {replyTo && <ReplyingTo comment={replyTo} byName={byName} onCancel={onCancelReply} />}
       <div className="relative">

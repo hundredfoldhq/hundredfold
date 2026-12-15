@@ -156,15 +156,26 @@ export function CommentsSection({
       replyRef.current?.closest("[data-reply-box]")?.scrollIntoView?.({ block: "nearest" })
     })
   }
-  const stopReply = () => setReplyTo(null)
+  // The box goes once a reply is sent or cancelled: on desktop the keyboard goes back to the comment's Reply button, not to the top of the page.
+  const leaveReply = (answered: WorkItemCommentWire) => {
+    if (!mobile) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="activity-reply-${answered.id}"]`)?.focus({ preventScroll: true }))
+  }
+  const stopReply = () => {
+    if (replyTo) leaveReply(replyTo)
+    setReplyTo(null)
+  }
   // A reply lands inside its thread's fold: open it, so the writer sees what was sent.
   const onSent = (answered: WorkItemCommentWire | null) => {
     if (!answered) return
     setReplyTo((current) => (current?.id === answered.id ? null : current))
+    leaveReply(answered)
     openThread(rootOf.get(answered.id) ?? answered.parentCommentId ?? answered.id)
   }
-  /** A failed send's text is back in its composer: point that composer at its comment again, unless another reply has been started since. */
-  const onRestored = (answered: WorkItemCommentWire | null) => setReplyTo((current) => (mobile ? answered : current ?? answered))
+  /** A failed reply's text is back under its comment: open that box again, unless another reply, or on the phone's one bar a new comment, has been started since. */
+  const onRestored = (answered: WorkItemCommentWire | null) => {
+    if (!answered || (mobile && composerRef.current?.value.trim())) return
+    setReplyTo((current) => current ?? answered)
+  }
   // A move into Blocked asks for the composer, whether this thread mounts after the ask or was
   // already on screen; the textarea is absent for a reader who cannot comment, so the ask waits.
   useEffect(() => {
@@ -191,11 +202,11 @@ export function CommentsSection({
 
   const composer = { workItemId: id, byName, announce, visibleToMembers, creatorReader, onSent, onRestored }
   const mainComposer = (
-    <CommentComposer {...composer} slot="composer" phone={mobile} replyTo={mobile ? replyTo : null} onCancelReply={stopReply} textareaRef={composerRef} />
+    <CommentComposer {...composer} phone={mobile} replyTo={mobile ? replyTo : null} onCancelReply={stopReply} textareaRef={composerRef} />
   )
-  const replyBoxFor = (entry: WorkItemCommentWire) => caps.comment && !mobile && replyTo?.id === entry.id && entry.deletedAt === null && (
+  const replyBoxFor = (entry: WorkItemCommentWire) => caps.comment && !mobile && replyTo?.id === entry.id && (
     <div data-reply-box data-testid={`reply-box-${entry.id}`} className="scroll-my-4 pt-2">
-      <CommentComposer key={entry.id} {...composer} slot={`reply:${entry.id}`} replyTo={replyTo} onCancelReply={stopReply} textareaRef={replyRef} />
+      <CommentComposer key={entry.id} {...composer} inThread replyTo={replyTo} onCancelReply={stopReply} textareaRef={replyRef} />
     </div>
   )
 
