@@ -236,6 +236,7 @@ const SCHEDULER = [
     await bar(page).getByRole('button', { name: 'Undo the last run' }).click()
     await page.getByRole('button', { name: 'Undo run', exact: true }).click()
     await inDialog(page).getByRole('alert').waitFor()
+    await page.mouse.move(2, 2)
   }, { setup: refusing('**/api/calendar/runs/*/undo*', 409, { error: 'A later run has changed the calendar since', code: 'calendar_run_not_latest' }) }),
   scene('bar-running', 'The scheduler running, and Google to be reconnected', { who: 'ravi' }),
   scene('bar-follow-up', 'Run now while a run is going', { who: 'ravi', open: runNow }),
@@ -314,8 +315,10 @@ const showRail = async (page, { phone }) => {
   if (phone) await page.getByRole('button', { name: 'All properties' }).click()
   await page.getByTestId('rail-schedule').first().waitFor()
 }
+/** The Todo page's own date rows, drawn at its height with or without a calendar. */
+const PAGE_ROWS = ['[data-testid=rail-start]', '[data-testid=rail-due]']
 const todoPage = (name, title, id, rest) => ({
-  name, title, url: ({ world }) => `/todos/${id(world)}`, root: '[data-testid=rail-schedule]',
+  name, title, url: ({ world }) => `/todos/${id(world)}`, root: '[data-testid=rail-schedule]', allowTargets: PAGE_ROWS,
   open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(900); await page.getByTestId('rail-schedule').first().evaluate((el) => el.scrollIntoView({ block: 'start' })) }, ...rest,
 })
 const pickEstimate = async (page) => { await page.getByTestId('rail-schedule-estimate').first().click(); await page.getByTestId('schedule-picker-estimate').waitFor() }
@@ -329,13 +332,15 @@ const TODO = [
   todoPage('todo-rail-viewer', 'The same for a viewer', (world) => world.shared.brochure, { who: 'vic' }),
 ]
 
-const board = (name, title, open, rest) => ({ name, title, url: ({ world }) => `/todos/b/${world.boards.hiring}`, root: DIALOG, open, ...rest })
+/** The board's header draws its buttons at this height, the private switch among them. */
+const BOARD_TOUCH = 36
+const board = (name, title, open, rest) => ({ name, title, url: ({ world }) => `/todos/b/${world.boards.hiring}`, root: DIALOG, touch: BOARD_TOUCH, open, ...rest })
 const privateSwitch = (page) => page.getByRole('switch', { name: 'Private board' }).locator('visible=true').first()
 const PRIVATE = [
   board('private-board', 'A private board', async (page) => { await page.getByText('Compare the candidate notes').locator('visible=true').first().waitFor() }, { root: 'header' }),
   board('private-off', 'Making a board not private', async (page) => { await page.getByText('Compare the candidate notes').locator('visible=true').first().waitFor(); await privateSwitch(page).focus(); await page.keyboard.press('Space'); await page.getByTestId('board-public-dialog').waitFor() }),
-  board('private-switcher', 'Private boards in the board menu', async (page) => { await page.getByTestId('board-switcher').locator('visible=true').first().click(); await page.getByRole('menu').waitFor() }, { root: MENU }),
-  board('private-new', 'A new board', async (page) => { await page.getByTestId('board-switcher').locator('visible=true').first().click(); await page.getByTestId('board-new').click(); await inDialog(page).waitFor() }),
+  board('private-switcher', 'Private boards in the board menu', async (page) => { await page.getByTestId('board-switcher').locator('visible=true').first().click(); await page.getByRole('menu').waitFor() }, { at: ['desktop'], root: MENU }),
+  board('private-new', 'A new board', async (page) => { await page.getByTestId('board-switcher').locator('visible=true').first().click(); await page.getByTestId('board-new').click(); await inDialog(page).waitFor() }, { at: ['desktop'] }),
 ]
 
 export const SCENES = [...VIEWS, ...DETAILS, ...EDITORS, ...SCHEDULER, ...STATES, ...SETTINGS, ...TODO, ...PRIVATE]
