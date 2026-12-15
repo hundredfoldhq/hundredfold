@@ -40,6 +40,13 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
   let buckets: typeof import("../usage-analytics-buckets.js");
   const now = Date.UTC(2026, 11, 15, 12);
   const engines = ["claude", "codex", "opencode"];
+  // Several logins to an engine, as an instance with named profiles and a remote machine has, and turns of no known account.
+  const accounts: Array<Array<string | null>> = [
+    ["claude", "claude:work", "claude:friend", "claude@dev@box:prof", null],
+    ["codex", "codex@dev@box", null],
+    ["opencode/anthropic", "opencode/zen", "opencode/openrouter", null],
+  ];
+  const accountOf = (i: number): string | null => accounts[i % 3]![Math.floor(i / 3) % accounts[i % 3]!.length] ?? null;
   const models = ["sonnet", "opus", "haiku", "gpt-5", "gpt-5-mini", "deepseek", "kimi", "glm"];
   const employees = Array.from({ length: 20 }, (_, i) => `worker-${i}`);
   const sources = ["web", "cron", "delegation", "telegram", "web"];
@@ -54,8 +61,8 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
     const insertSession = db.prepare("INSERT INTO sessions (id, engine, source, source_ref, employee, model, created_at, last_activity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     const insertMessage = db.prepare("INSERT INTO messages (id, session_id, role, content, timestamp, seq, tool_call) VALUES (?, ?, ?, ?, ?, ?, ?)");
     const insertTurn = db.prepare(
-      `INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, account)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
     );
     db.transaction(() => {
       for (let i = 0; i < SESSIONS; i++) {
@@ -71,7 +78,7 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
       for (let i = 0; i < TURNS; i++) {
         const at = now - Math.floor(((i * 7907) % 100_003) / 100_003 * 89 * DAY);
         insertTurn.run(`t${i}`, `s${i % SESSIONS}`, engines[i % 3], i % 9 === 0 ? null : models[i % 8], employees[i % 20], sources[i % 5], at, 5000 + (i % 90_000),
-          i % 7 === 0 ? null : 1000 + i % 5000, i % 7 === 0 ? null : 500 + i % 900, i % 7 === 0 ? null : (i * 31) % 900_000, i % 7 === 0 ? null : (i * 3) % 40_000, i % 5 === 0 ? null : (i % 300) / 100);
+          i % 7 === 0 ? null : 1000 + i % 5000, i % 7 === 0 ? null : 500 + i % 900, i % 7 === 0 ? null : (i * 31) % 900_000, i % 7 === 0 ? null : (i * 3) % 40_000, i % 5 === 0 ? null : (i % 300) / 100, accountOf(i));
       }
     })();
   }, 600_000);
@@ -128,6 +135,9 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
     ["employee", { employee: ["worker-3", "worker-4"] }],
     ["department", { department: ["dept-1"] }],
     ["model and source", { model: ["sonnet", "opus"], source: ["web"] }],
+    ["account", { account: ["claude:work", "codex"] }],
+    ["no known account", { account: ["__none__"] }],
+    ["account and engine", { account: ["opencode/zen", "claude"], engine: ["claude", "opencode"] }],
   ])("answers 90 days filtered by %s without holding the event loop for 50 ms, within a second", async (_name, filters) => {
     const result = await timed(plan({ from: "2026-09-17", to: "2026-12-15" }, filters));
     report(`90 days, ${_name}: ${describeRun(result)}`);
@@ -140,6 +150,8 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
     ["model, a day long before the ledger", "2025-01-01", "2025-01-02", { model: ["sonnet"] }],
     ["engine, one recent day", "2026-12-01", "2026-12-01", { engine: ["claude"] }],
     ["engine and model, a month", "2026-11-15", "2026-12-15", { engine: ["claude"], model: ["sonnet"] }],
+    ["account, a day long before the ledger", "2025-01-01", "2025-01-02", { account: ["claude:work"] }],
+    ["account, one recent day", "2026-12-01", "2026-12-01", { account: ["claude:work"] }],
   ])("answers %s without holding the event loop for 50 ms, within a second", async (name, from, to, filters) => {
     const result = await timed(plan({ from, to }, filters));
     report(`${name}: ${describeRun(result)}`);

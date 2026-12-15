@@ -13,12 +13,13 @@ export function recordCutOffSpend(sessionId: string, result: EngineResult, ran: 
 
 /** What to record of a result, and the model it ran on. */
 export function accountingOf(result: EngineResult, model: string | undefined): TurnAccounting {
-  const { cost, numTurns, unpricedTurns, costMark, usage, runMs } = result;
+  const { cost, numTurns, unpricedTurns, costMark, usage, runMs, login } = result;
   return {
     cost, numTurns, unpricedTurns,
     ...(costMark ? { costMark } : {}),
     ...(usage ? { usage } : {}),
     ...(runMs === undefined ? {} : { durationMs: runMs }),
+    ...(login ? { login } : {}),
     ...(model ? { model } : {}),
   };
 }

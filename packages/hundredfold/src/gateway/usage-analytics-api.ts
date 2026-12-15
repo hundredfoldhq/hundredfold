@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
 import { initDb } from "../shared/db.js";
+import { rosterClaudeAccounts } from "../shared/engine-limits-accounts.js";
 import {
   USAGE_BUCKETS,
   USAGE_FILTERS,
@@ -78,7 +79,9 @@ async function getUsageAnalytics(res: ServerResponse, url: URL, context: ApiCont
   let gone = res.destroyed;
   res.on("close", () => { gone = !res.writableFinished; });
   try {
-    json(res, await readUsageAnalytics(initDb(), { ...parsed, buckets, departments }, { cancelled: () => gone }));
+    // The accounts are named as Limits names them, from the current config and roster.
+    const claudeAccounts = rosterClaudeAccounts(context.getConfig());
+    json(res, await readUsageAnalytics(initDb(), { ...parsed, buckets, departments, claudeAccounts }, { cancelled: () => gone }));
   } catch (error) {
     if (!(error instanceof UsageAnalyticsCancelled)) throw error;
   }
