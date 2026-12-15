@@ -51,6 +51,23 @@ describe("turning an event into a Todo", () => {
     expect((await expectStatus(call("POST", `${eventUrl("m1")}/todo`, {}), 201)).todoId).toBe(id);
   });
 
+  it("is recorded as made by whoever did it: the operator, or the session that a hook's loop guard then follows", async () => {
+    const { creatorOf } = await import("../../../board-hooks/actor.js");
+    const { causeOfEvent } = await import("../../hooks/actor.js");
+    const { getWorkItem, listWorkItemEvents } = await import("../../../work-items/store.js");
+    const eventsOf = (id: string) => listWorkItemEvents(id);
+    const created = (id: string) => creatorOf(eventsOf(id).find((event) => event.kind === "created")!, getWorkItem(id)!);
+    expect(created(await linked())).toMatchObject({ kind: "operator" });
+    h.google.userAdds(WORK, "m2", timed(MONDAY, "13:00", "14:00", "Review"));
+    await h.sync();
+    const headers = await toolHeaders("@operator");
+    const { todoId } = await expectStatus(call("POST", `${eventUrl("m2")}/todo`, {}, headers), 201);
+    const session = { kind: "employee", employee: "route-worker", sessionId: expect.any(String) };
+    expect(created(todoId)).toMatchObject(session);
+    // Its time is theirs too (FR-072), and nothing of it Google's.
+    expect(eventsOf(todoId).filter((event) => event.kind === "metadata_edited").map(causeOfEvent)).toEqual([expect.objectContaining({ ...session, raw: "route-worker" })]);
+  });
+
   it("refuses an all-day event, an event there is not and a board there is not", async () => {
     h.google.userAdds(WORK, "day", { summary: "Holiday", start: { date: MONDAY }, end: { date: "2027-01-05" } });
     h.google.userAdds(WORK, "m1", timed(MONDAY, "11:00", "12:00", "Client call"));

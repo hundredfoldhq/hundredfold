@@ -3,6 +3,7 @@ import { logger } from "../../shared/logger.js";
 import { appendWorkItemEvent, getWorkItem, updateWorkItem, type WorkItem } from "../../work-items/store.js";
 import { addComment } from "../../work-items/comments.js";
 import { notifyTodoChanged } from "../../work-items/live-events.js";
+import { onBehalfOf } from "../../work-items/origin.js";
 import { writeSchedule, type ScheduleWriteContext } from "../schedule-patch.js";
 import { ownerTimeZone, type CalendarConfigSource } from "../store.js";
 import { MINUTE_MS } from "../time.js";
@@ -42,7 +43,7 @@ export function todoShape(db: DatabaseType, item: WorkItem): EventShape | null {
 
 /** How a change that came from Google is written. */
 export const asGoogle = ({ db, owner, config }: SyncContext) => (expectedVersion: number): ScheduleWriteContext => ({
-  expectedVersion, actor: GOOGLE_ACTOR, person: true, source: "sync",
+  expectedVersion, actor: GOOGLE_ACTOR, person: true, source: "sync", onBehalfOf: owner,
   zone: () => ownerTimeZone(db, owner, config), mayChooseOwner: () => false, self: undefined,
 });
 
@@ -62,8 +63,8 @@ export function applyTodoTime(
   else if (written.updatedFields.length > 0) notifyTodoChanged(written.item, "metadata-updated");
 }
 
-export function applyTodoTitle(todoId: string, title: string): void {
-  const item = title.trim() ? updateWorkItem(todoId, { title: title.trim() }, GOOGLE_ACTOR) : undefined;
+export function applyTodoTitle({ owner }: SyncContext, todoId: string, title: string): void {
+  const item = title.trim() ? updateWorkItem(todoId, { title: title.trim() }, GOOGLE_ACTOR, owner) : undefined;
   if (item) notifyTodoChanged(item, "metadata-updated");
 }
 
@@ -87,16 +88,16 @@ export interface Conflict {
 }
 
 /** Both sides changed: the Todo's history keeps the one that lost (FR-064). */
-export function recordConflict(todoId: string, conflict: Conflict): void {
+export function recordConflict({ owner }: SyncContext, todoId: string, conflict: Conflict): void {
   if (!getWorkItem(todoId)) return;
-  appendWorkItemEvent({ workItemId: todoId, kind: "note", actor: GOOGLE_ACTOR, detail: { calendarConflict: conflict } });
+  appendWorkItemEvent({ workItemId: todoId, kind: "note", actor: GOOGLE_ACTOR, detail: { calendarConflict: conflict, ...onBehalfOf(owner) } });
 }
 
 /** A Todo that lost its fixed time because of Google is left for its owner to decide about. */
 export function flagTodo(context: SyncContext, todoId: string, what: string): void {
   if (!getWorkItem(todoId)) return;
   const body = `${what}, so this Todo's fixed time was removed. Decide what should happen to it.`;
-  addComment({ workItemId: todoId, author: "google-calendar", authorKind: "system", body });
+  addComment({ workItemId: todoId, author: "google-calendar", authorKind: "system", body, onBehalfOf: context.owner });
   // The id alone: a title may be one the channel's reader must not see.
   context.tell(`${todoId}: ${body}`);
 }

@@ -392,6 +392,7 @@ tokens, chosen calendars, events and sync state are theirs alone, and the operat
   calendar in their Google account: it is theirs to delete there.
 - While an account is **disabled**, nothing is read from or written to Google for it and no scheduler run is made. Its
   stored access and events are kept, and syncing goes on from where it was when the account is enabled again.
+  Calendar notifications stop too. Once it is enabled again the next ones are sent, and those missed meanwhile are not.
 - If an account is disabled or deleted while Google is still answering, nothing from that answer is stored. A connection
   that was just being made is withdrawn at Google again.
 

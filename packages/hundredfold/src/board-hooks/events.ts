@@ -1,5 +1,14 @@
-import type { BoardHookEvent } from "../shared/board-hooks-config.js";
+import { SCHEDULE_COLUMNS } from "../calendar/todo-schedule.js";
+import type { TodoHookEvent } from "../shared/board-hooks-config.js";
 import type { WorkItemEvent } from "../work-items/store.js";
+
+/** What an edit names when it changes a Todo's scheduling: the calendar's fields, the dates, and whether a date is a whole day. */
+const SCHEDULING_FIELDS: ReadonlySet<string> = new Set<string>([...SCHEDULE_COLUMNS, "dueAt", "startAt", "dueDateOnly", "startDateOnly"]);
+
+function isSchedulingEdit(event: WorkItemEvent): boolean {
+  const fields = detailOf(event).updatedFields;
+  return event.kind === "metadata_edited" && Array.isArray(fields) && fields.some((field) => SCHEDULING_FIELDS.has(field as string));
+}
 
 function detailOf(event: WorkItemEvent): Record<string, unknown> {
   return event.detail ?? {};
@@ -12,18 +21,27 @@ function isAssignment(event: WorkItemEvent): boolean {
   return Array.isArray(detail.updatedFields) && detail.updatedFields.includes("assignee");
 }
 
-function linkEvent(event: WorkItemEvent): BoardHookEvent | null {
+function linkEvent(event: WorkItemEvent): TodoHookEvent | null {
   const via = detailOf(event).via;
   if (via === "delegation") return "todo.delegated";
   return via === "dispatch" ? "todo.dispatched" : null;
 }
 
 /**
- * The board event an audit row stands for, or null when it is not one. This is
- * the Events table in docs/board-hooks.md: `session_linked` rows without a `via`
- * (older rows, other link paths) fire nothing.
+ * The board events an audit row stands for: none for most rows, and for an edit that both assigns and reschedules a
+ * Todo, both. This is the Events table in docs/board-hooks.md: `session_linked` rows without a `via` (older rows,
+ * other link paths) fire nothing.
  */
-export function boardEventName(event: WorkItemEvent): BoardHookEvent | null {
+export function boardEventNames(event: WorkItemEvent): TodoHookEvent[] {
+  const names: TodoHookEvent[] = [];
+  const first = boardEventName(event);
+  if (first) names.push(first);
+  if (isSchedulingEdit(event)) names.push("todo.scheduling_changed");
+  return names;
+}
+
+/** The first of the board events an audit row stands for, or null when it is not one. */
+export function boardEventName(event: WorkItemEvent): TodoHookEvent | null {
   switch (event.kind) {
     case "created":
       return "todo.created";

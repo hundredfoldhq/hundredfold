@@ -10,7 +10,7 @@ import { onlyFields, readInteger, readReason, readText, type Body } from "../inp
 import { hearRunSession, runNotice, type Withheld } from "../privacy/calendar-replies.js";
 import type { Visibility } from "../privacy/readable.js";
 import {
-  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, causeOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
 import { ownerTimeZone } from "../store.js";
 import { titlesOf } from "../titles.js";
@@ -202,7 +202,7 @@ async function startRun(r: CalendarRequest): Promise<void> {
   if (!caller || !body || !owner) return;
   onlyFields(body, ["owner", "reason"]);
   readReason(body.reason);
-  const result = await r.deps.runs().fire(owner, "manual");
+  const result = await r.deps.runs().fire(owner, "manual", causeOf(caller, owner));
   if (!result) return json(r.res, { skipped: "disabled" });
   json(r.res, result, "skipped" in result ? 200 : 202);
 }
