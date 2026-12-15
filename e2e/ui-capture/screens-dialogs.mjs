@@ -30,8 +30,8 @@ export const DIALOG_SCREENS = [
     url: () => '/todos',
     ready: BOARD_READY,
     setup: async (page) => { await page.route(/new-todo-dialog-.*\.js/, (route) => route.abort()) },
-    // The chunk is refused on purpose: Firefox also reports the refused import as a page error.
-    expectedErrors: /error loading dynamically imported module: .*\/new-todo-dialog-/,
+    // The chunk is refused on purpose: the browser also reports the import that needed it as a page error.
+    expectedErrors: /(error loading|Failed to fetch) dynamically imported module: /,
     prepare: async (page) => {
       await visible(page, ['todo-new', 'todo-new-fab']).click()
       await page.getByText("The new Todo dialog couldn't load.").first().waitFor({ timeout: 10_000 })
