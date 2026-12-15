@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { skipToken, useQuery } from "@tanstack/react-query"
-import { api, type WorkItemCommentWire, type WorkItemDetailWire } from "@/lib/api"
+import { api, type WorkItemCommentPageWire, type WorkItemCommentWire, type WorkItemDetailWire } from "@/lib/api"
 import { commentHeadRequest, isWholeThread, mergeCommentPages } from "./comment-window"
 
 /* Every comment of a Todo, oldest first, for the Comments and Activity tabs: the
@@ -17,20 +17,23 @@ export function useTodoComments(detail: WorkItemDetailWire | undefined): {
   settled: boolean
 } {
   const id = detail?.workItem.id ?? ""
-  const tail = detail?.comments
-  const head = detail ? commentHeadRequest(tail) : null
+  const head = detail ? commentHeadRequest(detail.comments) : null
   // Unseeded: skipToken means a short thread never refetches, so a seed would freeze at first paint and outlive a delete.
   const query = useQuery({
     queryKey: ["work-item-comments", id, head?.limit ?? 0],
     queryFn: head ? () => api.listWorkItemComments(id, head) : skipToken,
     staleTime: 10_000,
   })
-  const merged = useMemo(() => mergeCommentPages(query.data, tail), [query.data, tail])
+  return { comments: useUnbrokenList(id, query.data, detail?.comments), settled: !head || query.isFetched }
+}
+
+/** The two windows as one list, with the last complete list filling the hole when they do not meet. */
+function useUnbrokenList(id: string, head: WorkItemCommentPageWire | undefined, tail: WorkItemCommentPageWire | undefined): WorkItemCommentWire[] {
+  const merged = useMemo(() => mergeCommentPages(head, tail), [head, tail])
   const whole = isWholeThread(merged, tail)
   const [last, setLast] = useState({ id, comments: merged })
   // Kept while rendering, not in an effect, so the render that loses a comment already has the list that held it.
   if (last.id !== id || (whole && last.comments !== merged)) setLast({ id, comments: merged })
   const known = last.id === id ? last.comments : undefined
-  const comments = useMemo(() => (whole ? merged : mergeCommentPages(query.data, tail, known)), [whole, merged, query.data, tail, known])
-  return { comments, settled: !head || query.isFetched }
+  return useMemo(() => (whole ? merged : mergeCommentPages(head, tail, known)), [whole, merged, head, tail, known])
 }
