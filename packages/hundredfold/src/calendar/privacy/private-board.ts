@@ -14,6 +14,11 @@ export function isPersonalBoard(db: DatabaseType, department: string): boolean {
   return db.prepare("SELECT 1 FROM board_privacy WHERE department = ? AND personal_owner IS NOT NULL").get(department) !== undefined;
 }
 
+/** Whether this user made this board as their own, whatever it is now: they may take anyone off it (C33). */
+export function isBoardCreator(db: DatabaseType, userId: string, department: string): boolean {
+  return db.prepare("SELECT 1 FROM board_privacy WHERE department = ? AND created_by = ?").get(department, `user:${userId}`) !== undefined;
+}
+
 /**
  * Whether this user is the last active owner of a private board, so that removing or demoting them would leave nobody
  * who can change who reads it (C33). A disabled account owns nothing anyone can act on.
