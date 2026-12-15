@@ -165,6 +165,10 @@ Differences from macOS to know about:
   not be described as such; an OS-backed store (Windows Credential Manager, the Secret
   Service on Linux) is a separate security change.
 - Native voice mode is mobile only; on the desktop the web client uses the browser's audio.
+- Voice mode on the desktop asks the web view for the microphone. macOS shows its own prompt (the usage text is
+  `src-tauri/Info.plist`) and Windows asks through WebView2; on Linux WebKitGTK refuses unless the shell answers, so
+  `src-tauri/src/linux_media.rs` turns media capture on and allows a microphone-only request from the window (a camera
+  or screen request stays refused). A refusal from the system reaches the person as a message naming the OS setting.
 
 ## Android system bars
 

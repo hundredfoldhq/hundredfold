@@ -58,6 +58,18 @@ describe("bundled Tauri shell", () => {
     expect(tauriConfig.app.security.csp).not.toMatch(/https?:\/\/(?!ipc\.localhost)/)
   })
 
+  it("lets the page use the microphone on each desktop OS", () => {
+    // macOS stops an app that asks for the microphone without saying why, and denies it for good; the text
+    // is what the system prompt shows. Tauri merges this file into the bundle's Info.plist.
+    const plist = readFileSync(resolve(here, "src-tauri/Info.plist"), "utf8")
+    expect(plist).toMatch(/<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]+<\/string>/)
+    // WebKitGTK refuses a microphone request nobody answers, so on Linux the shell answers it.
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    expect(library).toContain("linux_media::install(&window)")
+    const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
+    expect(manifest).toMatch(/\[target\.'cfg\(target_os = "linux"\)'\.dependencies\][^[]*webkit2gtk = /)
+  })
+
   it("keeps initialized iOS and Android projects behind one mobile entry point", () => {
     const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
     const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")

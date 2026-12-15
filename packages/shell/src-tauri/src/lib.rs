@@ -11,6 +11,8 @@ mod display;
 mod ios;
 #[cfg(target_os = "linux")]
 mod linux_keys;
+#[cfg(target_os = "linux")]
+mod linux_media;
 #[cfg(desktop)]
 mod menu;
 mod navigation;
@@ -257,7 +259,10 @@ pub fn run() {
             {
                 menu::install(app.handle(), &window)?;
                 #[cfg(target_os = "linux")]
-                linux_keys::install(&window);
+                {
+                    linux_keys::install(&window);
+                    linux_media::install(&window);
+                }
                 if probe::requested() {
                     probe::open(app.handle())?;
                 }
