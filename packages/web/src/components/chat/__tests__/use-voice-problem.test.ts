@@ -19,4 +19,9 @@ describe('browserVoiceProblem without a microphone API', () => {
     expect(browserVoiceProblem()).toContain('web view cannot capture audio')
     expect(browserVoiceProblem()).not.toContain('HTTPS')
   })
+
+  it('keeps the HTTPS line for a phone shell that fell back to the browser path', () => {
+    Object.defineProperty(window, '__HUNDREDFOLD_NATIVE__', { configurable: true, value: { runtime: 'tauri', platform: 'ios' } })
+    expect(browserVoiceProblem()).toContain('HTTPS')
+  })
 })

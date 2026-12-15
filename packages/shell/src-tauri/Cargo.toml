@@ -61,8 +61,8 @@ jni = "0.21"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
-# The web view the shell runs on; the version wry (inside tauri) pins, so this adds nothing to the build.
-webkit2gtk = "=2.0.2"
+# The web view the shell runs on; the version and feature level wry (inside tauri) pins, so this adds nothing to the build.
+webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 keyring = { version = "3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

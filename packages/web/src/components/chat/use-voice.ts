@@ -8,7 +8,7 @@ import { BACKGROUND_FIRST_READ_GRACE_MS, deriveBackgroundChip, FRESH_CHIP_MEMORY
 import type { VoiceClientConfig } from '@/lib/voice/config'
 import { awaitsClaim, claimHandoff, dropHandoff, HANDOFF_GRACE_MS, wasAdopted, isClaimed, releaseClaim, type VoiceController, type VoiceSessionStarter } from '@/lib/voice/controller'
 import { NativeVoiceSession, nativeVoiceBridge } from '@/lib/voice/native'
-import { BrowserVoiceSession } from '@/lib/voice/session'
+import { BrowserVoiceSession, isDesktopShell } from '@/lib/voice/session'
 import { INITIAL_VOICE_STATE, voicePhase, type VoicePhase, type VoiceUiState } from '@/lib/voice/state'
 import { pendingWork } from './pending-work'
 import { useVoiceConfig } from './use-voice-config'
@@ -20,7 +20,8 @@ export function browserVoiceProblem(): string | null {
   const hasAudio = typeof AudioContext !== 'undefined' && typeof AudioWorkletNode !== 'undefined'
   if (hasAudio && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') return null
   // The desktop app is not a browser tab: its page is always local, so a missing microphone API is the system web view's.
-  if (nativeBridge()) return "This app's web view cannot capture audio. Update the system web view (WebKitGTK on Linux, WebView2 on Windows) and try again."
+  const bridge = nativeBridge()
+  if (bridge && isDesktopShell(bridge.platform)) return "This app's web view cannot capture audio. Update the system web view (WebKitGTK on Linux, WebView2 on Windows) and try again."
   return 'Voice mode needs a secure (HTTPS) connection and a browser that can use the microphone.'
 }
 

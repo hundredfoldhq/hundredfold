@@ -179,14 +179,19 @@ function releaseAudio(cues: VoiceCuePlayerLike | null, ctx: VoiceAudioContext | 
 }
 
 /** Where the desktop app's microphone switch is, by OS: a refusal there is the system's, so the person is sent to it. */
-const DESKTOP_MICROPHONE_SETTINGS: Record<string, string> = {
-  macos: "System Settings > Privacy & Security > Microphone",
-  windows: "Settings > Privacy & security > Microphone",
+const DESKTOP_MICROPHONE_SETTINGS = new Map([
+  ["macos", "System Settings > Privacy & Security > Microphone"],
+  ["windows", "Settings > Privacy & security > Microphone"],
+])
+
+/** The platforms of the desktop app. A shell that does not say which it is predates the mobile shells, so it is a desktop one. */
+export function isDesktopShell(platform: string | undefined): boolean {
+  return platform === undefined || platform === "macos" || platform === "windows" || platform === "linux"
 }
 
 /** What a refused microphone means in the desktop app, and what to do about it. */
 function desktopDeniedMessage(platform: string | undefined): string {
-  const where = platform ? DESKTOP_MICROPHONE_SETTINGS[platform] : undefined
+  const where = platform ? DESKTOP_MICROPHONE_SETTINGS.get(platform) : undefined
   const fix = where ? `allow it in ${where}` : "allow it in your system's sound or privacy settings"
   return `The system did not give Hundredfold the microphone: ${fix}, then tap the voice button to try again.`
 }
@@ -195,7 +200,7 @@ function microphoneMessage(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ""
   if (name === "NotAllowedError" || name === "SecurityError") {
     const bridge = nativeBridge()
-    return bridge ? desktopDeniedMessage(bridge.platform) : "Microphone permission was denied."
+    return bridge && isDesktopShell(bridge.platform) ? desktopDeniedMessage(bridge.platform) : "Microphone permission was denied."
   }
   if (name === "NotFoundError") return "No microphone was found."
   return error instanceof Error && error.message ? `Microphone unavailable: ${error.message}` : "Microphone unavailable."

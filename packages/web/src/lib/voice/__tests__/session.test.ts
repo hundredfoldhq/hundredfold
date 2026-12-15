@@ -71,6 +71,12 @@ describe("a refused microphone in the desktop app", () => {
     expect(await refusedError(undefined)).toContain("allow it in your system's sound or privacy settings")
   })
 
+  it("does not use the desktop wording for a platform it does not know, or a phone", async () => {
+    for (const platform of ["ios", "android", "constructor", "__proto__"]) {
+      expect(await refusedError(platform), platform).toBe("Microphone permission was denied.")
+    }
+  })
+
   it("leaves a missing microphone as it was", async () => {
     native("macos")
     const r = rig()
