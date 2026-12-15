@@ -217,8 +217,8 @@ closes many Todos fires a hook for each.
 
 ## Private boards
 
-A hook gives a Todo to whatever it runs, so on a private board it may only give it to someone on
-that board:
+A hook gives a Todo to whatever it runs, so on a [private board](private-boards.md) it may only give
+it to someone on that board:
 
 - A `spawn` whose employee is a member of the board runs. Its prompt starts with the private-board
   notice.
