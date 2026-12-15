@@ -164,8 +164,9 @@ brief and error message.
    **Then** nothing starts, exactly as for any Todo on that board.
 2. **Given** a project on a private board, **When** a non-member looks anywhere, **Then** its
    name, description and existence do not appear.
-3. **Given** a session that reads a private board's projects, **When** the answer holds any,
-   **Then** the session is marked for that board, as if it had read one of its Todos.
+3. **Given** an employee on a private board, **When** its session lists departments, **Then** that
+   board's projects are left out and the session is not marked. **When** it then lists that board
+   by name, **Then** it gets the projects and is marked, as for any of the board's Todos.
 4. **Given** a Todo in a project on a private board, **When** it moves to a department other
    people read, **Then** spec 013's owner and confirmation rules apply unchanged.
 
@@ -281,7 +282,7 @@ brief and error message.
 **Agents**
 
 - **FR-050**: Through the existing tools an employee MUST be able to list a department's
-  projects, create a Todo in one, list and search one, and move a Todo between projects of its
+  projects (a private department's only by naming it, per spec 013 FR-073), create a Todo in one, list and search one, and move a Todo between projects of its
   department. Every tool result that names a Todo's department MUST name its project too.
 - **FR-051**: This MUST add no tokens to the tool manifest, which is at its ceiling.
 

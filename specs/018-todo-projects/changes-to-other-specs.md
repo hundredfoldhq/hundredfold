@@ -24,7 +24,8 @@ leaves its department and has no privacy of its own (spec FR-042).
 - **FR-070** (a personal board's Todos are never dispatched): projects on it inherit this.
 - **FR-075** (one personal board per user): it stays a department, with projects inside it.
 - **FR-077, FR-078, FR-079** (telling, marking and refusing sessions): a mark names a department.
-  Reading a private department's projects marks the session, like reading its Todos.
+  Reading a private department's projects marks the session, like reading its Todos. A listing of
+  all departments leaves them out, as FR-073 has it for Todos, so nothing is marked by accident.
 - **Calls C29, C30, C33**, the `board_privacy`, `board_employee_grants`, `session_requesters` and
   `session_private_marks` tables, and the private board mock-up.
 - The calendar's screens, scheduler and Google sync. None of them reads a project.

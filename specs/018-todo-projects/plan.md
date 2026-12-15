@@ -106,7 +106,9 @@ route once per column, as now.
 
 **Privacy.** Each place a project's name can appear is on a list the privacy test walks: the project
 routes, department rows, Todo payloads, trees, search, the hook payload, the board walk's view, the
-brief, live frames, `project_changed` events, and the errors that list a department's projects.
+brief, live frames, `project_changed` events, and the errors that list a department's projects. A
+session's broad listings leave private departments' projects out, because reading one marks the
+session for life.
 
 **Picker.** One menu with two ways to act on a row: press it to open that scope, or tick its box to
 build a selection. While anything is ticked a footer shows "Show 2 projects" and "Clear". Ticking the

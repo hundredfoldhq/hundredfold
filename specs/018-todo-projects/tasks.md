@@ -47,13 +47,15 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 - [ ] T011 Refs on `POST` and `PATCH /api/work-items`, the department move route and both list routes,
   with `unavailable`. Tests: a label editor moves a Todo between projects and not between
   departments; 21 parts are refused.
-- [ ] T012 `project` on compact, full and tree payloads; `projects` on department rows.
+- [ ] T012 `project` on compact, full and tree payloads; `projects` on department rows, and on a Todo
+  list that names one department.
 - [ ] T013 Classify every new route in `department-scope/rules.ts`, and hold refs to the session's
   department. Test: a scoped session's answers for another department's project, an unknown project
   and an unknown department are identical.
 - [ ] T014 [P] `accounts/member-projects.ts` and refs on the member board routes. Tests per role.
 - [ ] T015 Project reads and errors go through spec 013's visibility check, and the mark recorder
-  learns the project answers. Tests: FR-042, and US5 scenarios 2 and 3.
+  learns the project answers. Tests: FR-042, US5 scenarios 2 and 3, and that neither listing
+  departments nor a `project_unknown` error gives a session a private project or marks it.
 - [ ] T016 [P] Live frames for projects, sent only to those who may read the department.
 
 **Checkpoint**: everything in quickstart.md's API section works with curl.

@@ -32,7 +32,12 @@ department they take its owner, as the privacy routes of spec 013 do.
 
 `GET /api/departments` and `/api/departments/:slug` rows gain
 `projects: [{ ref, name, description, openTodos }]`, without archived ones. A reader who may not
-read a private department gets no `projects` key on its row.
+read a private department gets no `projects` key on its row. Neither does a session that may read
+it: a listing nobody narrowed must not hand a session private content and mark it for life (spec
+013 FR-073). The row says `projectsHidden: true` instead, and only to a session on that board.
+
+A Todo list that names exactly one department, or projects of exactly one, carries that department's
+`projects` beside the page. That is how a session reads a private board's projects: by naming it.
 
 | Error | Status | `code` |
 |---|---|---|
@@ -52,8 +57,10 @@ read a private department gets no `projects` key on its row.
 - `POST /api/work-items/:id/department`: the same. A ref into the Todo's own department is open to
   whoever may edit the Todo. Any other is the operator's, as today. The answer gains
   `project: { from, to }`.
-- A project ref that does not resolve: 400 `project_unknown`, with the department's projects the
-  caller may read in `projects`. On a department the caller may not read, the answer is the one an
+- A project ref that does not resolve: 400 `project_unknown`, with the department's projects in
+  `projects`. On a private department a session gets no names, and is told to list the department
+  first: marks are recorded on successful answers only, so an error must not carry private content.
+  On a department the caller may not read, the answer is the one an
   unknown department gives.
 - `GET /api/work-items` and `GET /api/search/work-items`: `department` takes a ref and may repeat, up
   to 20 times. Entries combine as OR. More than 20 is 400.
@@ -79,5 +86,7 @@ session's department: a ref into another one reads as unknown.
 
 ## Privacy (spec 013)
 
-Reads go through the same visibility check as Todos. An answer that gives a session a project of a
-private department is recorded as received private content, like a Todo of that department.
+Reads go through the same visibility check as Todos. `GET /api/projects` without a `department` leaves
+private ones out for a session. A successful answer that gives a session a project of a private
+department is recorded as received private content, like a Todo of that department. The recorder finds
+Todos and sessions by their ids today, so it learns `prj_` ids and refs.
