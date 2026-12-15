@@ -32,6 +32,30 @@ describe("member request source", () => {
     expect((await source("/api/account/time-zone", { method: "PATCH", body: "{}" })).status).toBe(403)
   })
 
+  it("asks for a board of the member's own, and its private setting, on the member's routes", async () => {
+    await source("/api/boards/personal", { method: "GET" })
+    await source("/api/boards", { method: "POST", ...json, body: JSON.stringify({ name: "Side" }) })
+    await source("/api/departments/side", { method: "PATCH", ...json, body: JSON.stringify({ private: false, confirm: true }) })
+    expect(calls()).toEqual([
+      { path: "/api/member/boards/personal", method: "GET", body: undefined },
+      { path: "/api/member/boards", method: "POST", body: { name: "Side" } },
+      { path: "/api/member/boards/side/privacy", method: "PATCH", body: { private: false, confirm: true } },
+    ])
+  })
+
+  it("lists the member's boards as department rows, marking the private ones that are theirs", async () => {
+    request.mockImplementation(async () => ok({ boards: [
+      { department: "personal", role: "owner", private: true, personal: true },
+      { department: "kitchen", role: "editor", private: true },
+      { department: "ops", role: "owner" },
+    ] }))
+    const res = await source("/api/departments?includeArchived=true", { method: "GET" })
+    const { departments } = (await res.json()) as { departments: Record<string, unknown>[] }
+    expect(departments.map((d) => [d.slug, d.private, d.personal, d.owned])).toEqual([
+      ["personal", true, true, true], ["kitchen", true, false, false], ["ops", false, false, false],
+    ])
+  })
+
   it("reads a board through the member board route, keeping the query", async () => {
     await source("/api/work-items?department=platform&rootsOnly=true&status=backlog&limit=20", { method: "GET" })
     expect(calls()).toEqual([{ path: "/api/member/boards/platform/todos?rootsOnly=true&status=backlog&limit=20", method: "GET", body: undefined }])

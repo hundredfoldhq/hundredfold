@@ -7,6 +7,10 @@ The board walk is a scheduled pass over the Todo board. It ships on by default, 
 
 It replaced the numeric idle-capacity loop (`gateway.idleCapacity`) and is the only timer that starts work. What it does is ruled by one file the operator edits, `$HUNDREDFOLD_HOME/board-walk.md`. When it runs is an ordinary cron job, `board-walk`, so it is listed, run, rescheduled and switched off from the normal cron controls.
 
+**Private boards.** The walk never sees a Todo on a private board: it is not in the digest, its counts or its relations,
+and the walk starts none. A Todo on one is started by hand (Dispatch or delegation), and only for an employee on the
+board; a personal board's Todos are never started for anyone.
+
 ## Why a model turn, when this used to be a code loop
 
 An earlier version of this page argued for a code loop. A cron job is a prompt run by an engine, so it spends the capacity it measures, to answer what was then a handful of numeric comparisons.

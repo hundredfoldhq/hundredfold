@@ -1,6 +1,8 @@
+import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { spawnSession } from "../gateway/spawn-session.js";
 import type { ApiContext } from "../gateway/api.js";
 import type { BoardHookNotify, BoardHookSpawn } from "../shared/board-hooks-config.js";
+import { initDb } from "../shared/db.js";
 import { redactText } from "../shared/redact.js";
 import { renderSpawnPrompt, renderTemplate } from "./template.js";
 import type { ActionOutcome, HookPayload } from "./types.js";
@@ -10,7 +12,8 @@ export { runCommandAction } from "./command-action.js";
 /** Start the hook's session: no parent (its callback must not wake the actor), hook provenance, the full payload in the prompt. */
 export async function runSpawnAction(context: ApiContext, spawn: BoardHookSpawn, payload: HookPayload): Promise<ActionOutcome> {
   const outcome = await spawnSession(context, {
-    prompt: renderSpawnPrompt(spawn.prompt, payload),
+    // FR-077: a hook's session is given the Todo in its prompt.
+    prompt: privateNoticePrefix(initDb(), { todos: [payload.todo.id] }) + renderSpawnPrompt(spawn.prompt, payload),
     employee: spawn.employee,
     ...(spawn.engine ? { engine: spawn.engine } : {}),
     ...(spawn.model ? { model: spawn.model } : {}),

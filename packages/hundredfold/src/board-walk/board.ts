@@ -2,7 +2,8 @@ import { initDb } from "../shared/db.js";
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import type { Session } from "../shared/types.js";
 import { listSessionsByWorkItem } from "../sessions/registry.js";
-import { listWorkItems, type WorkItem, type WorkItemStatus } from "../work-items/store.js";
+import { getWorkItem, listWorkItems, type WorkItem, type WorkItemStatus } from "../work-items/store.js";
+import { privateBoardOfTodo, privateBoards } from "../calendar/privacy/readable.js";
 import { commentsTail } from "../work-items/comments.js";
 import { isMemberIdentity, memberDisplayName } from "../work-items/member-identity.js";
 import { listRelations } from "../work-items/relations.js";
@@ -89,6 +90,7 @@ export function statusSince(item: WorkItem): string {
  *  config's `autoStart` is the one per-Todo opt-out; the `no-auto-start` label
  *  that once did the same is carried into it at boot (retired-opt-out-label.ts). */
 export function noAutoStartReason(item: WorkItem): string | undefined {
+  if (privateBoardOfTodo(initDb(), item)?.personalOwner != null) return "on a personal board";
   if (getTodoDispatchConfig(item.id)?.autoStart === false) return "autoStart is false";
   if (item.assignee === OPERATOR_ASSIGNEE) return "assigned to the operator";
   return todoHoldRefusal(item) ?? undefined;
@@ -159,7 +161,8 @@ export async function digestTodo(item: WorkItem, opts: DigestOptions): Promise<B
     startAt: item.startAt,
     comments,
     commentsTotal: tail.total,
-    relations: listRelations(item.id).map((relation) => ({ kind: relation.kind, direction: relation.direction, other: relation.other })),
+    relations: listRelations(item.id).filter((relation) => walkableTodo(relation.other.id) !== undefined)
+      .map((relation) => ({ kind: relation.kind, direction: relation.direction, other: relation.other })),
     sessions: sessionsOn(item),
     links,
     ...optional<Pick<BoardTodo, "body" | "stop" | "noAutoStart" | "dispatchEngine" | "flaggedStuck" | "startHeld">>({
@@ -173,8 +176,23 @@ export async function digestTodo(item: WorkItem, opts: DigestOptions): Promise<B
   };
 }
 
+/**
+ * A Todo the walk may see, or undefined. It never sees a private board (FR-073): its session acts for nobody, and what
+ * it reads and decides is kept in the tick log.
+ */
+export function walkableTodo(id: string): WorkItem | undefined {
+  const item = getWorkItem(id);
+  return item && !privateBoardOfTodo(initDb(), item) ? item : undefined;
+}
+
+/** The Todos in one status that the walk may see. */
+export function listWalkable(status: WorkItemStatus): WorkItem[] {
+  const hidden = [...privateBoards(initDb()).keys()];
+  return listWorkItems({ status, ...(hidden.length > 0 ? { excludeBoards: hidden } : {}) });
+}
+
 /** The open Todos, highest priority first, oldest first within a priority. */
 export function listOpenTodos(): WorkItem[] {
-  return OPEN_STATUSES.flatMap((status) => listWorkItems({ status }))
+  return OPEN_STATUSES.flatMap(listWalkable)
     .sort((a, b) => b.priority - a.priority || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }

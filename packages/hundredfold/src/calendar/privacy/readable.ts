@@ -2,13 +2,14 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getGrant } from "../../accounts/board-members.js";
 import { getUserById } from "../../accounts/users.js";
 import type { CallerIdentity } from "../../gateway/session-comm-guards.js";
+import { TODO_DISPATCHER_NAME } from "../../gateway/system-employees.js";
 import { getSession } from "../../sessions/registry.js";
 import { boardOfTodo } from "../../work-items/board-of.js";
 import { employeeDepartment } from "../../work-items/department-scope.js";
 import { isTodoId } from "../../work-items/id.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
-import { getWorkItem, type ListWorkItemsFilter } from "../../work-items/store.js";
+import { getWorkItem, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { requesterOf } from "./requesters.js";
 import { startedForTodo } from "./started-for.js";
@@ -26,7 +27,7 @@ export type Reader =
   /** A caller that could not be identified, or a reader with no membership of its own (a plugin). */
   | { kind: "nobody" };
 
-interface PrivateBoard {
+export interface PrivateBoard {
   department: string;
   personalOwner: string | null;
   changedBy: string;
@@ -36,6 +37,13 @@ export function privateBoards(db: DatabaseType): Map<string, PrivateBoard> {
   const rows = db.prepare("SELECT department, personal_owner, changed_by FROM board_privacy WHERE private = 1").all() as
     Array<{ department: string; personal_owner: string | null; changed_by: string }>;
   return new Map(rows.map((row) => [row.department, { department: row.department, personalOwner: row.personal_owner, changedBy: row.changed_by }]));
+}
+
+/** The private board a Todo is on; undefined when its board is not private. */
+export function privateBoardOfTodo(db: DatabaseType, item: Pick<WorkItem, "id" | "rootId" | "department">): PrivateBoard | undefined {
+  const boards = privateBoards(db);
+  const board = boards.size > 0 ? boardOfTodo(item) : null;
+  return board ? boards.get(board) : undefined;
 }
 
 const isInstanceOwner = (db: DatabaseType, userId: string): boolean => getUserById(db, userId)?.instanceRole === "owner";
@@ -54,7 +62,7 @@ export function personSlots(db: DatabaseType, userId: string | undefined): strin
  * The operator has no account, so no grant can name them. A private board that is not a personal one is theirs when
  * the operator (or an instance owner) made it private, or when no other user owns it.
  */
-function operatorIsMember(db: DatabaseType, board: PrivateBoard): boolean {
+export function operatorIsMember(db: DatabaseType, board: PrivateBoard): boolean {
   const changedBy = memberIdOf(board.changedBy);
   if (changedBy === undefined || isInstanceOwner(db, changedBy)) return true;
   return db.prepare(
@@ -64,14 +72,14 @@ function operatorIsMember(db: DatabaseType, board: PrivateBoard): boolean {
 }
 
 /** Whether one person slot is a member of a private board. A personal board has its owner and nobody else. */
-function slotIsMember(db: DatabaseType, slot: string, board: PrivateBoard): boolean {
+export function slotIsMember(db: DatabaseType, slot: string, board: PrivateBoard): boolean {
   if (board.personalOwner !== null) return slot === board.personalOwner;
   if (slot === OPERATOR_ASSIGNEE) return operatorIsMember(db, board);
   const userId = memberIdOf(slot);
   return userId !== undefined && getUserById(db, userId)?.status === "active" && getGrant(db, userId, board.department) !== undefined;
 }
 
-function employeeIsMember(db: DatabaseType, employee: string, board: PrivateBoard): boolean {
+export function employeeIsMember(db: DatabaseType, employee: string, board: PrivateBoard): boolean {
   if (board.personalOwner === null && employeeDepartment(employee) === board.department) return true;
   return db.prepare("SELECT 1 FROM board_employee_grants WHERE department = ? AND employee = ?")
     .get(board.department, employee) !== undefined;
@@ -84,7 +92,8 @@ function sessionIsMember(db: DatabaseType, reader: Extract<Reader, { kind: "sess
   return personSlots(db, memberIdOf(requester.person)).some((slot) => slotIsMember(db, slot, board));
 }
 
-function isMember(db: DatabaseType, reader: Reader, board: PrivateBoard): boolean {
+/** Whether the reader is a member of a private board. */
+export function isMember(db: DatabaseType, reader: Reader, board: PrivateBoard): boolean {
   if (reader.kind === "person") return reader.slots.some((slot) => slotIsMember(db, slot, board));
   return reader.kind === "session" && sessionIsMember(db, reader, board);
 }
@@ -142,7 +151,19 @@ export class Visibility {
    */
   canReadTodo(id: string): boolean {
     return this.canReadContent({ todos: [id] })
-      || (this.reader.kind === "session" && startedForTodo(this.reader.sessionId, id));
+      || (this.reader.kind === "session" && startedForTodo(this.reader.sessionId, id) && this.mayStillHold(this.reader.employee, id));
+  }
+
+  /**
+   * Whether a session started for a Todo may still be given it: never on a personal board, and otherwise only the
+   * Dispatcher, which routes, or an employee on the board (FR-070). The board may have turned private since.
+   */
+  private mayStillHold(employee: string | null, id: string): boolean {
+    const item = getWorkItem(id);
+    const board = item && privateBoardOfTodo(this.db, item);
+    if (!board) return true;
+    if (board.personalOwner !== null || employee === null) return false;
+    return employee === TODO_DISPATCHER_NAME || employeeIsMember(this.db, employee, board);
   }
 
   /** The filter payloads apply to the other Todos they name; undefined while no board is private. */
