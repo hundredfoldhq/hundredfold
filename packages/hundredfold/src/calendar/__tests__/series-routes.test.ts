@@ -244,6 +244,20 @@ describe("who a series hands its Todos to", () => {
     expect((await patch({ title: "zebrafish ledger 2" })).status).toBe(200);
   });
 
+  it("lets it pause or delete such a series with a reason, which hands that assignee nothing, though not one off the board (FR-078)", async () => {
+    const marked = callerOf("insider");
+    markSession(db, marked.id, "home");
+    const made = async (of: typeof secret) => (await expectStatus(call("POST", "/api/calendar/series", of({ template: { title: "x", assignee: "route-worker" } })), 201)).series.id as string;
+    const pause = (id: string) => call("PATCH", `/api/calendar/series/${id}`, { owner: "@operator", paused: true, reason: "holiday" }, marked.headers);
+    const remove = (id: string) => call("DELETE", `/api/calendar/series/${id}?reason=holiday`, undefined, marked.headers);
+    const [inside, outside] = [await made(secret), await made(body)];
+    for (const write of [pause, remove]) {
+      const refused = await write(outside);
+      expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
+      await expectStatus(write(inside), 200);
+    }
+  });
+
   describe("confined to a department since", () => {
     const template = { title: "x", assignee: "annex-worker" };
     const annex = async (scope: "open" | "scoped") => {

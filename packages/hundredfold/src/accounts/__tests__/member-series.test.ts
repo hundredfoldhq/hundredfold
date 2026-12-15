@@ -66,6 +66,17 @@ describe("a member's repeating Todos", () => {
   });
 });
 
+it("tells a member of a session's skip by the Todo skipped, and nowhere by the session's id", async () => {
+  const made = (await h.as(mia, "POST", "/api/calendar/series", series("ops", { template: { title: "Feed the cat" } }))).body.series;
+  const { todoId } = made.occurrences[0];
+  (await import("../../calendar/series.js")).skipByHand(h.db, { actor: "session:5e55-10a", source: "tool" }, todoId);
+  const reply = await h.as(mia, "GET", "/api/calendar/changes");
+  expect(reply.body.changes.filter((change: { after: { skipped?: string } | null }) => change.after?.skipped)).toEqual([
+    expect.objectContaining({ actor: "agent", todoId, title: "Feed the cat", undoable: false }),
+  ]);
+  expect(reply.text).not.toContain("5e55-10a");
+});
+
 describe("a member who loses their role on the board", () => {
   const sweepAt = async (when: number) =>
     (await import("../../calendar/series.js")).sweepSeries(h.db, { calendar: { enabled: true, timeZone: "Europe/London" } }, when);

@@ -143,26 +143,30 @@ function seriesAssignee(write: MarkedWrite, template: unknown, stored: AssigneeO
   return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
 }
 
-/** Whether a series write carries words, or moves the ones it has to another board. */
-const seriesWords = (write: MarkedWrite, body: Record<string, unknown>): boolean =>
-  write.method === "POST" || body.template !== undefined || body.board !== undefined || !!text(body.reason) || !!text(write.query.get("reason"));
+/** Whether a series write carries a Todo's words, or moves the ones it has to another board: what its assignee is handed. */
+const seriesHandsOn = (write: MarkedWrite, body: Record<string, unknown>): boolean =>
+  write.method === "POST" || body.template !== undefined || body.board !== undefined;
+
+const reasoned = (write: MarkedWrite, body: Record<string, unknown>): boolean => !!text(body.reason) || !!text(write.query.get("reason"));
 
 /**
  * A repeating Todo's title and notes become the title of every Todo it makes, on its board. A write that carries them, or
- * moves them to another board, must name a board the content may go to. Pausing, ending or deleting carries none.
+ * moves them to another board, must name a board the content may go to, as must one with a reason, which hands its
+ * assignee nothing. Pausing, ending or deleting without one carries none.
  */
 function seriesWrite(write: MarkedWrite, body: Record<string, unknown>, id: string | undefined): string | undefined {
-  if (!seriesWords(write, body)) return undefined;
+  const handsOn = seriesHandsOn(write, body);
+  if (!handsOn && !reasoned(write, body)) return undefined;
   const stored = id ? write.db.prepare(SERIES_SQL).get(id) as { board: string; template: string } | undefined : undefined;
   const board = text(body.board) ?? stored?.board;
-  return board !== undefined && write.marked.mayWrite(board) ? seriesAssignee(write, body.template, stored && JSON.parse(stored.template)) : SERIES_WORDS;
+  if (board === undefined || !write.marked.mayWrite(board)) return SERIES_WORDS;
+  return handsOn ? seriesAssignee(write, body.template, stored && JSON.parse(stored.template)) : undefined;
 }
 
 const SKIP_REASON = "put a reason on a calendar, which people off the private board read; send the change without it";
 
 function skipWrite(write: MarkedWrite, body: Record<string, unknown>, todoId: string | undefined): string | undefined {
-  const reasoned = text(body.reason) || text(write.query.get("reason"));
-  return !reasoned || write.marked.mayWrite(boardOf(todoId)) ? undefined : SKIP_REASON;
+  return !reasoned(write, body) || write.marked.mayWrite(boardOf(todoId)) ? undefined : SKIP_REASON;
 }
 
 /** A block named in the path is on the Todo stored for it, whatever the body says. */

@@ -125,10 +125,13 @@ function fieldsText(images: Images, zone: string): string {
 
 /* ── A row ──────────────────────────────────────────────────────────────────── */
 
-function seriesWords({ before, after, title }: RecentChangeWire): ChangeWords {
-  if (typeof after?.skipped === "string") return { title: title ?? "A repeating Todo", to: "Skipped" }
-  const template = (after ?? before)?.template as { title?: string } | undefined
-  return { title: template?.title ?? "A repeating Todo", to: !before ? "Added" : after ? "Changed" : "Removed" }
+/** A repeating Todo made, edited or deleted, or one of its Todos skipped, which is then the Todo the change names. */
+function seriesWords({ before, after, title }: Images & Pick<RecentChangeWire, "title">): ChangeWords {
+  const { template, skipped, ended } = (after ?? before ?? {}) as { template?: { title: string }; skipped?: string; ended?: boolean }
+  const said = template?.title ?? title ?? "A repeating Todo"
+  if (skipped) return { title: said, to: "Skipped" }
+  if (ended) return { title: said, to: "Deleted" }
+  return { title: said, to: before ? "Changed" : "Added" }
 }
 
 export function changeWords(change: RecentChangeWire, zones: Zones): ChangeWords {
@@ -148,6 +151,10 @@ const AUTOMATIC = { placer: "The planner", run: "The scheduler", sync: "Google C
 
 /** Who changed it, when that was no person or employee. */
 export const automaticWho = ({ source }: RecentChangeWire): string | null => (source in AUTOMATIC ? AUTOMATIC[source as keyof typeof AUTOMATIC] : null)
+
+/** Who to name when that was no person or employee: those, and the calendar itself, which makes and skips the Todos of a
+ *  repeating one. Its rows stand alone, as a person's do. */
+export const namedWho = (change: RecentChangeWire): string | null => automaticWho(change) ?? (change.source === "api" ? "The calendar" : null)
 
 /** Nothing here puts these back: a file is edited by hand, and a repeating Todo makes its own occurrences. */
 function isOtherKind({ entity, before }: RecentChangeWire): boolean {
