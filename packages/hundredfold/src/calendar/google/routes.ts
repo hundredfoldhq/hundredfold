@@ -67,7 +67,9 @@ async function calendarsOf(auth: GoogleAuth, connection: GoogleConnection): Prom
   if (connection.status === "auth_expired") return undefined;
   try {
     // One try of the listing: the page is waiting.
-    return await auth.calendar(connection.owner, []).listCalendars();
+    const all = await auth.calendar(connection.owner, []).listCalendars();
+    // Hundredfold's own calendar is written, never chosen for reading.
+    return all.filter((entry) => entry.id !== connection.dedicatedCalendarId);
   } catch (err) {
     if (err instanceof GoogleError) return undefined;
     throw err;

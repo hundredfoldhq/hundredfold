@@ -22,7 +22,8 @@ export function useFeatures() {
 
   useEffect(() => {
     let cancelled = false
-    api.getFeatures()
+    // Read inside the chain, so a read that cannot even start is a failed read rather than a crash.
+    new Promise<Features>((resolve) => resolve(api.getFeatures()))
       .then((next) => { if (!cancelled) setFeatures(next) })
       .catch(() => {
         if (cancelled) return

@@ -11,7 +11,7 @@ export * from "../../__tests__/placement-harness.js";
 export { PRIMARY };
 
 export const OWNER = "@operator";
-export const WORK = "work@group.calendar.google.com";
+export const WORK = "work@group.example.com";
 
 export interface SyncHarness {
   db: import("better-sqlite3").Database;

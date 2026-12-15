@@ -55,6 +55,8 @@ describe("writing to the dedicated calendar", () => {
     expect(writes(before)).toEqual([]);
     const status = await expectStatus(call("GET", "/api/calendar/google/status"), 200);
     expect(status).toMatchObject({ status: "ok", lastError: null, lastSyncAt: at(MONDAY, "08:00") });
+    // Hundredfold's own calendar is written, so it is not offered for reading.
+    expect(status.calendars.map((calendar: { name: string }) => calendar.name)).not.toContain("Hundredfold");
   });
 
   it("hides every title when asked", async () => {
