@@ -34,7 +34,7 @@ import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
 import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
-import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archive-done-button"
+import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
@@ -115,7 +115,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [showSubTodosChoice, chooseShowSubTodos] = useShowSubTodos()
   const subRoot = useSubBoardRoot(board)
   const gate = useBoardMemberView(board)
-  // "Archive all" on Done is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
+  // The "Archive Done Sessions…" command is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
   const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention
     ? undefined
     : { department: board.kind === "department" ? board.slug : undefined }
@@ -628,6 +628,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     )
   }
 
+  // The filter bar leaves a gap below it so the sticky column heads, which stick
+  // to the top of the scroller, never land flush against it. The board's own top
+  // padding gives that gap back so the resting layout is unchanged.
+  const showFilterBar = !isAttention && !mobile && !gate.member
+
   return (
     <Frame>
       <PageScaffold
@@ -672,12 +677,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           />
         }
       >
+        {archiveDone && <ArchiveDoneCommand scope={archiveDone} />}
         {sprintTools.planner}
         {/* The planner takes the board's body while it is open; the board stays mounted behind it, so its scroll and
             loaded columns are where they were on the way back. */}
         <div hidden={!!sprintTools.planner} className={sprintTools.planner ? undefined : "contents"} data-testid="board-body">
-        {!isAttention && !mobile && !gate.member && (
-          <div className="flex-none px-[var(--space-3)] md:px-[var(--space-10)]">
+        {showFilterBar && (
+          <div className="flex-none px-[var(--space-3)] pb-3 md:px-[var(--space-10)]">
             <FilterBar
               filters={filters}
               onChange={setFilters}
@@ -788,7 +794,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                 now={now}
                 onOpen={onOpen}
                 onKeep={gate.member ? undefined : keep.mutate}
-                archiveDone={archiveDone}
                 onQuickAdd={!gate.canCreate ? undefined : startCreate}
               />
             )}
@@ -805,13 +810,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             className="min-h-0 flex-1 overflow-auto pb-[var(--hundredfold-scaffold-bottom)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 lg:pb-10"
           >
             {data.isError ? (
-              <BoardErrorCard error={data.error} />
+              <BoardErrorCard error={data.error} belowFilterBar={showFilterBar} />
             ) : data.isLoading ? (
-              <BoardSkeleton embedded={embedded} />
+              <BoardSkeleton embedded={embedded} belowFilterBar={showFilterBar} />
             ) : filteredEmpty ? (
-              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} />
+              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} belowFilterBar={showFilterBar} />
             ) : (
-            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
+            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 ${showFilterBar ? "pt-2" : "pt-5"} max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
               {CLOSED_STATUSES.some(listStatusInScope) && (closedOpen ? (
                 <section
@@ -829,7 +834,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                       hasMore={data.columns[status]?.hasMore ?? false}
                       loadMore={data.columns[status]?.loadMore ?? (() => {})}
                       loadingMore={data.columns[status]?.loadingMore ?? false}
-                      action={status === "done" && archiveDone ? <ArchiveDoneButton scope={archiveDone} /> : undefined}
                     >
                       <div ref={registerColumn(status)} className="flex flex-col gap-2">
                         {renderCards(status)}

@@ -4,7 +4,6 @@ import { NEW_TODO_PRELOAD } from "../new-todo-dialog-lazy"
 import { StatusCircle } from "../state-glyph"
 import type { TodoListGroup as TodoListGroupValue } from "./group-items"
 import { TodoListRow } from "./list-row"
-import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archive-done-button"
 
 /* Header, empty caption and "Show more" are exported one by one because a
  * windowed list draws them as separate rows — see list-virtualizer.ts. Below the
@@ -16,15 +15,12 @@ export function TodoListGroupHeader({
   open,
   onToggle,
   onQuickAdd,
-  archiveDone,
 }: {
   group: TodoListGroupValue
   open: boolean
   onToggle?: () => void
   /** Absent where the person may not file a Todo: the header then has no add button. */
   onQuickAdd?: () => void
-  /** Where "Archive all" archives, on the Closed group (which holds the done Todos); absent where the person may not use it. */
-  archiveDone?: ArchiveDoneScope
 }) {
   const headerGlyph = group.key === "recovering"
     ? <StatusCircle status="blocked" size={16} decorative />
@@ -55,7 +51,6 @@ export function TodoListGroupHeader({
           <GroupLabel group={group} />
         </div>
       )}
-      {archiveDone && group.key === "closed" && <ArchiveDoneButton scope={archiveDone} />}
       {onQuickAdd && <button
         type="button"
         data-testid={`todo-list-add-${group.key}`}
@@ -104,7 +99,6 @@ export function TodoListGroup({
   open,
   onToggle,
   onQuickAdd,
-  archiveDone,
   onOpen,
   onKeep,
   hasMore,
@@ -118,7 +112,6 @@ export function TodoListGroup({
   open: boolean
   onToggle?: () => void
   onQuickAdd?: () => void
-  archiveDone?: ArchiveDoneScope
   onOpen: (id: string, item: WorkItemCompactWire) => void
   onKeep?: (vars: { id: string; kept: boolean }) => void
   hasMore: boolean
@@ -127,7 +120,7 @@ export function TodoListGroup({
 }) {
   return (
     <section data-testid={`todo-list-group-${group.key}`}>
-      <TodoListGroupHeader group={group} open={open} onToggle={onToggle} onQuickAdd={onQuickAdd} archiveDone={archiveDone} />
+      <TodoListGroupHeader group={group} open={open} onToggle={onToggle} onQuickAdd={onQuickAdd} />
 
       {open && (
         <div className="pt-0.5">

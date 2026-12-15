@@ -64,6 +64,7 @@ export type CommandId =
   | 'todo-assign'
   | 'todo-move'
   | 'todo-new'
+  | 'todo-archive-done'
   | 'cron-run'
 
 export interface CommandMeta {
