@@ -108,21 +108,24 @@ describe("replying", () => {
   })
 })
 
-describe("who a flattened reply answers", () => {
+describe("who a reply answers", () => {
   const base = [
     comment("root", "question", T1, { author: "mason" }),
     comment("r1", "answer", T2, { author: "build-lead", parentCommentId: "root" }),
   ]
 
-  it("names the comment actually answered when it is not the thread root", async () => {
+  // The reply stands under the comment it answered, stepped in: the position says it, so there is no line
+  // (the line returns where the step stops growing; comment-card.test.tsx).
+  it("puts a reply under the comment actually answered, with no line while the step still grows", async () => {
     renderThread([
       ...base,
       comment("r2", "follow-up", T3, { author: "test-lead", parentCommentId: "root", repliedToId: "r1" }),
     ])
     await openReplies()
-    const line = await screen.findByTestId("activity-replied-to-r2")
-    expect(line.textContent).toContain("replying to")
-    expect(line.textContent).toContain("Build Lead")
+    const reply = await screen.findByTestId("activity-comment-r2")
+    expect(screen.getByTestId("comment-row-r2").getAttribute("data-depth")).toBe("2")
+    expect(screen.getByTestId("activity-comment-r1").compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByTestId("activity-replied-to-r2")).toBeNull()
   })
 
   it("shows nothing when the reply answered the root itself", async () => {

@@ -1,30 +1,25 @@
 import { SessionLink } from "@/components/chat/session-link"
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
 import { formatRelativeTime } from "../util"
-import { CommentAuthor, CommentAvatar, isMemberComment, useViewer } from "../attribution"
+import { CommentAuthor, isMemberComment, useViewer } from "../attribution"
 import { CommentSessionLink, DetachedBadge, useSessionDirectory } from "./session-ref"
 
-/* A comment's header: who, in what role, and when. A root comment's is a band across its card. A
- * reply has no band, since one would read as the start of another item in the card. The operator's
- * accent tint is on the band of a root comment and on the role chip of a reply. */
+/* A comment's header, the first line inside its bubble: who, in what role, and when. The avatar
+ * is not here: it hangs to the left of the bubble (comment-entry.tsx). */
 
-const OPERATOR_TINT = "bg-[color-mix(in_oklab,var(--accent)_13%,var(--bg))] dark:bg-[color-mix(in_oklab,var(--accent)_22%,var(--bg))]"
-const ROLE_CHIP = "inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-[var(--separator)] px-2 text-[11px] leading-[1.6] text-[var(--text-secondary)]"
+/** The operator's bubble. Everyone else's is --fill-tertiary (BUBBLE_TINT). */
+export const OPERATOR_TINT = "bg-[color-mix(in_oklab,var(--accent)_13%,var(--bg))] dark:bg-[color-mix(in_oklab,var(--accent)_22%,var(--bg))]"
+export const BUBBLE_TINT = "bg-[var(--fill-tertiary)]"
+const ROLE_CHIP = "inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-[var(--separator)] bg-[var(--bg)] px-2 text-[11px] leading-[1.6] text-[var(--text-secondary)]"
 
-function bandClass(operator: boolean): string {
-  return `rounded-t-[15px] border-b border-[var(--separator)] py-2 ${operator ? OPERATOR_TINT : "bg-[var(--fill-tertiary)]"}`
-}
-
-export function CommentHeader({ comment, byName, reply }: { comment: WorkItemCommentWire; byName: Map<string, Employee>; reply: boolean }) {
+export function CommentHeader({ comment, byName }: { comment: WorkItemCommentWire; byName: Map<string, Employee> }) {
   const operator = comment.authorKind === "operator"
   const edited = comment.editedAt && comment.deletedAt === null
   return (
-    <header data-testid={`comment-header-${comment.id}`} data-operator={operator || undefined} className={`flex items-start gap-2 px-3.5 ${reply ? "pb-0.5 pt-1.5" : bandClass(operator)}`}>
-      {/* Outside the wrapping group, so a role chip that wraps starts under the name, where a reply's text hangs. */}
-      <span className="grid h-5 flex-none place-items-center"><CommentAvatar comment={comment} /></span>
+    <header data-testid={`comment-header-${comment.id}`} data-operator={operator || undefined} className="flex items-start gap-2">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--text-primary)]"><CommentAuthor comment={comment} byName={byName} /></span>
-        <RoleChip comment={comment} byName={byName} tinted={operator && reply} />
+        <RoleChip comment={comment} byName={byName} />
         {edited && <span className="text-[11px] text-[var(--text-secondary)]">(edited)</span>}
       </div>
       <span className="flex-none text-[11px] leading-[20px] tabular-nums text-[var(--text-secondary)]">{formatRelativeTime(comment.createdAt)}</span>
@@ -40,10 +35,10 @@ function useRoleName(comment: WorkItemCommentWire): string {
 }
 
 /** The role, and for a comment written from a session, the link that opens it. */
-function RoleChip({ comment, byName, tinted }: { comment: WorkItemCommentWire; byName: Map<string, Employee>; tinted: boolean }) {
+function RoleChip({ comment, byName }: { comment: WorkItemCommentWire; byName: Map<string, Employee> }) {
   const role = useRoleName(comment)
   return (
-    <span className={`${ROLE_CHIP} ${tinted ? OPERATOR_TINT : "bg-[var(--bg)]"}`}>
+    <span className={ROLE_CHIP}>
       {role}
       {comment.sessionId && (
         <>
