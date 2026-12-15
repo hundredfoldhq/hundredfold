@@ -13,14 +13,17 @@ export type UsageBucketSize = (typeof USAGE_BUCKETS)[number];
 export const USAGE_SOURCES = ["cron", "connector", "todo", "agent", "web"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
-/** The `employee` and `department` value for sessions that have none, and the `model` value for turns whose model was never named. */
+/** The `employee` and `department` value for sessions that have none, the `model` value for turns whose model was never named, and the `account` value for turns recorded before the gateway kept which login they ran on. */
 export const USAGE_NONE = "__none__";
 
 /** The most buckets one answer holds. A range that needs more is refused, so the caller picks a wider bucket. */
 export const USAGE_MAX_BUCKETS = 400;
 
+/** How many groups of each ranking carry `perBucket`. The rest of a bucket is its own total less theirs. */
+export const USAGE_MAX_SERIES = 7;
+
 /** The query parameters that filter. Each may repeat: values of one are OR-ed, the filters are AND-ed. */
-export const USAGE_FILTERS = ["engine", "model", "employee", "department", "source"] as const;
+export const USAGE_FILTERS = ["engine", "account", "model", "employee", "department", "source"] as const;
 export type UsageFilter = (typeof USAGE_FILTERS)[number];
 
 /** Tokens by kind. The four kinds never overlap, so `total` is their sum. */
@@ -60,8 +63,28 @@ export interface UsageBucket extends UsageSpend, UsageActivity {
 }
 
 export interface UsageGroup extends UsageSpend {
-  /** The engine or model id, or `USAGE_NONE` for turns whose model was never named. */
+  /** The engine, model or account, or `USAGE_NONE` for turns whose model was never named or whose account is not known. */
   key: string;
+  /** Its tokens in each of `buckets`, in the same order. Null past the first `USAGE_MAX_SERIES` of a ranking. */
+  perBucket: UsageTokens[] | null;
+}
+
+/** One login's share. `byEngine`'s figures for an engine are the sum of its accounts' here. */
+export interface UsageAccountGroup extends UsageGroup {
+  /** The engine the login is for. An engine can have a `USAGE_NONE` account of its own, so `engine` and `key` together are unique. */
+  engine: string;
+  /** What it spent on each model, largest first. */
+  byModel: Array<UsageSpend & { key: string }>;
+}
+
+/** What an account key stands for. */
+export interface UsageAccount {
+  key: string;
+  engine: string;
+  /** What Limits calls it: the name config gives it, or an opencode account's provider. Null for the one login the gateway itself has for the engine. */
+  name: string | null;
+  /** The machine it is signed in on. Null for the gateway's own. */
+  host: string | null;
 }
 
 export interface UsageAnalytics {
@@ -74,6 +97,10 @@ export interface UsageAnalytics {
   /** Largest first. */
   byEngine: UsageGroup[];
   byModel: UsageGroup[];
+  /** Every engine's logins, largest first. */
+  byAccount: UsageAccountGroup[];
+  /** One for each key in `byAccount` and `options.account`, `USAGE_NONE` aside. */
+  accounts: UsageAccount[];
   /** What each filter can be set to: every value seen in the date range, whatever the other filters say. */
   options: Record<UsageFilter, string[]>;
 }

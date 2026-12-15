@@ -1,7 +1,7 @@
 # Usage analytics
 
-Settings > Token analytics (`/settings/usage`) charts what agents used: tokens, sessions, time and messages, filtered by
-date, engine, model, employee, department and source. The types are in
+Statistics (`/statistics`, in the sidebar) charts what agents used: tokens, sessions, time and messages, filtered by
+date, engine, account, model, employee, department and source. The types are in
 `packages/hundredfold/src/shared/usage-analytics-wire.ts`.
 
 ## What already exists
@@ -60,6 +60,26 @@ copied in from `engine_spend`. Sessions and messages have their full history.
 - The rows copied from `engine_spend` when the table is created have `turns = 1` each, so history from before then
   counts one turn per recorded cost, not one per turn.
 
+### Accounts
+
+`turn_usage.account` is the login a turn ran on, so several logins of one engine can be told apart and added up. It is the
+key Limits lists the login under (`shared/engine-account.ts`, `shared/engine-logins.ts`):
+
+| Engine | Key |
+|---|---|
+| Claude | `claude` for the gateway's own login, `claude:<profile key>` for a named one, `claude@<user>@<host>[:<profile key>]` on another machine |
+| opencode | `opencode/<provider>`, the provider being the model id's first segment; `@<destination>` is added on another machine |
+| Any other | The engine's name; `@<destination>` is added on another machine |
+
+- It is what the process was **started on**, taken from the run's own options where the gateway calls the engine, never
+  from the session afterwards: a usage limit moves a session to another login between the run and its record. A turn
+  one login was cut off on and another finished has each one's tokens on its own rows.
+- What a Claude session spends between turns goes to the login its process was started on.
+- NULL is not known: every row copied from `engine_spend`, and an opencode turn whose model names no provider. It is
+  shown as such and never guessed from what the session runs on today.
+- The key outlives the account: removing an account from config leaves its history, under the key's own suffix.
+- A database that already has `turn_usage` without the column gets it added.
+
 ### What each engine reports
 
 | Engine | Entries | Notes |
@@ -95,7 +115,7 @@ Deleting a session removes its messages and its session count, and leaves its to
 | `from`, `to` | Local days, `YYYY-MM-DD`, both inclusive. Required. |
 | `tz` | IANA time zone. Required. Day boundaries are this zone's, so a day can be 23 or 25 hours. |
 | `bucket` | `day`, `week` (from Monday) or `month`. Default `day`. |
-| `engine`, `model`, `employee`, `department`, `source` | Repeatable. Values of one are OR-ed, filters are AND-ed. `__none__` selects sessions with no employee or department. |
+| `engine`, `account`, `model`, `employee`, `department`, `source` | Repeatable. Values of one are OR-ed, filters are AND-ed. `__none__` selects sessions with no employee or department. |
 
 It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` after `to`, or more than 400 buckets.
 
@@ -103,7 +123,8 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
   400. `from` and `to` are real days from 1970 to 9999. `tz` is a zone name `Intl` knows, not an offset such as
   `+01:00`. A filter value is trimmed, is not empty, holds no control character and is at most 200 characters, and a
   filter takes at most 50 values. A parameter nobody knows is ignored.
-- **`__none__`** selects no employee, no department, or, for `model`, turns whose model was never named. A department
+- **`__none__`** selects no employee, no department, or, for `model` and `account`, turns whose model was never named or
+  whose login is not known. A department
   is none when there is no employee or the current org puts the employee in none, which covers one who has left.
 - **Sources** are one per session, first match wins: `cron` (whatever starts by itself: cron jobs, calendar runs, board
   hooks), `connector`, `todo`, `agent` (started by another session), `web`.
@@ -112,8 +133,13 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
   adds none: `__none__` among the models comes from turns only.
 - **Sessions and messages by engine or model** count a session as set to it, or as having a ledger row on it at or after
   the first instant of the range.
-- **Totals reconcile by construction.** The ledger is read once, per bucket for each engine and model that has turns.
-  `totals`, `buckets`, `byEngine` and `byModel` are all summed from those rows.
+- **Sessions and messages by account** count a session that has a ledger row on it at or after the first instant of the
+  range. A session's own row is not asked: it says where it runs now.
+- **Accounts.** `byAccount` has one entry per engine and login, with its models. `accounts` names each key from the
+  current config and roster, as Limits does; one that is gone is named by its key's suffix.
+- **Series.** `byEngine`, `byModel` and `byAccount` carry `perBucket` for their first `USAGE_MAX_SERIES` entries.
+- **Totals reconcile by construction.** The ledger is read once, per bucket for each engine, account and model that has
+  turns. `totals`, `buckets`, `byEngine`, `byModel` and `byAccount` are all summed from those rows.
 - **Engine and model filters on sessions and messages** match a session set to that engine or model, or one the ledger
   shows ran on it. A session often names no model of its own. The ledger is read from the range's start in pages of a
   couple of thousand turns in time order, so the work is the turns since the range began, not the days.
@@ -138,19 +164,25 @@ Made once at boot (`ensureUsageAnalyticsIndexes`, called from `initDb`), and wha
 |---|---|---|
 | `idx_messages_counted` on `messages (timestamp, role, session_id, seq, tool_call, blocks)` | Only the rows counted: role `user` or `assistant`, `seq`, `tool_call` and `blocks` all NULL. | Both message counts, from the index alone. `seq` is set on every streamed row, partial or settled, so it also excludes partial rows. The last three columns are always NULL there and are in the key only so the index covers the query. |
 | `idx_sessions_created_at` on `sessions (created_at)` | Every session. | Sessions started, per bucket. |
-| `idx_turn_usage_engine_model_at` on `turn_usage`, led by `engine, model, at_ms` and holding every column read | Every turn. | The ledger figures, one seek per bucket for each engine and model, in order, with nothing to sort. |
+| `idx_turn_usage_engine_account_model_at` on `turn_usage`, led by `engine, account, model, at_ms` and holding every column read | Every turn. | The ledger figures, one seek per bucket for each engine, account and model, in order, with nothing to sort. |
 | `idx_turn_usage_employee_at`, `idx_turn_usage_source_at` | Every turn. | The employees and sources of the range, found by hopping from one value to the next. |
 | `idx_turn_usage_with_tokens` on `turn_usage (at_ms)` where a token count is set | Turns with tokens. | `tokensSince`. |
 
 ## Screen
 
-- Settings section `usage`, titled "Token analytics", loaded as its own chunk. It uses the pane's full width, not the
-  640px form column.
-- The address holds every filter: `range=7d|30d|90d` or `from=`/`to=`, `bucket=`, repeated filter parameters, and
-  `hide=` for token kinds switched off. An unknown value is ignored. Defaults (`30d`, `day`) are left out of it.
+- A page of its own, `/statistics`, "Statistics" in the sidebar after Limits, and under More on a phone. It is an app page
+  like Limits: one tab, its filters kept as the tab's, loaded as its own chunk.
+- The address holds every filter: `range=7d|30d|90d` or `from=`/`to=`, `bucket=`, repeated filter parameters,
+  `split=engine|account|model`, and `hide=` for token kinds switched off. An unknown value is ignored. Defaults (`30d`, `day`) are left out of it.
 - One request feeds the whole screen, so a filter change updates every chart together and they cannot disagree.
 - Token charts are stacked by kind with one colour per kind throughout. The legend switches a kind off in all three at
   once, because cache reads usually dwarf the rest.
+- **Tokens over time** is split by kind, or by engine, account or model: the series the answer carries, largest first, and
+  "Other" for the rest of the bucket. Kinds switched off are left out of every split, and the bars' totals do not change
+  with the split.
+- **Accounts** are listed under their engine: a row for all of the engine's accounts together, then one for each login. A
+  login opens to its models. An engine with one login is one row.
+- The account filter groups logins under their engine, with one choice that picks every login of the engine.
 - Engines and models are ranked horizontal bars, not donuts: many models with close shares cannot be compared by angle.
 - Charts are our own SVG and CSS. A bar chart needs a scale and some rectangles; a library would add about 100 kB for that.
 - Every chart has a table with the same figures, its own empty, loading and error state, and works by keyboard.
@@ -158,5 +190,5 @@ Made once at boot (`ensureUsageAnalyticsIndexes`, called from `initDb`), and wha
 
 ### Commands
 
-`open-token-analytics` ("Token Analytics"), and `token-analytics-7d`, `-30d` and `-90d` ("Token Analytics: Last 7 Days"),
-in the Navigation category.
+`open-statistics` ("Statistics"), and `statistics-7d`, `-30d` and `-90d` ("Statistics: Last 7 Days"), in the Navigation
+category. They are found by "token", "usage", "spend" and "cost" too.
