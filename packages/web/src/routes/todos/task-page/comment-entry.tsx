@@ -48,28 +48,37 @@ function useEdit(workItemId: string, comment: WorkItemCommentWire) {
   }
 }
 
+/** A reply is rounded, so its flash does not square off in the card, and its text hangs past the 18px avatar and 8px gap. */
+const LAYOUT = {
+  root: { entry: "", content: "", text: "pt-2.5" },
+  reply: { entry: "rounded-[var(--radius-md)]", content: "pl-[26px]", text: "" },
+}
+
+function Actions({ comment, busy, onReply, onEdit, onDelete, edit }: CommentEntryProps & { edit: ReturnType<typeof useEdit> }) {
+  if (comment.deletedAt !== null || edit.editing) return null
+  return <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={onEdit ? edit.start : undefined} onDelete={onDelete} />
+}
+
 export function CommentEntry(props: CommentEntryProps) {
-  const { comment, byName, attachments, workItemId, reply = false, repliedTo, onReply, onEdit, onDelete, busy, flash = false } = props
+  const { comment, byName, attachments, workItemId, reply = false, repliedTo, flash = false } = props
   const edit = useEdit(workItemId, comment)
   // Held here, not in Text, so a long comment stays open across an edit.
   const [expanded, setExpanded] = useState(false)
-  const tombstoned = comment.deletedAt !== null
+  const layout = reply ? LAYOUT.reply : LAYOUT.root
   return (
     <section
-      className={`min-w-0 pb-1.5 transition-colors duration-500 ${reply ? "rounded-[var(--radius-md)]" : ""} ${flash ? "bg-[var(--fill-tertiary)]" : ""}`}
+      className={`min-w-0 pb-1.5 transition-colors duration-500 ${layout.entry} ${flash ? "bg-[var(--fill-tertiary)]" : ""}`}
       data-testid={`activity-comment-${comment.id}`}
       data-flash={flash ? "" : undefined}
     >
       <CommentHeader comment={comment} byName={byName} reply={reply} />
-      <div className={reply ? "pl-[26px]" : undefined}>
-        <div className={`min-w-0 px-3.5 text-[14.5px] leading-[1.5] ${reply ? "" : "pt-2.5"}`}>
+      <div className={layout.content}>
+        <div className={`min-w-0 px-3.5 text-[14.5px] leading-[1.5] ${layout.text}`}>
           {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
           {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
         </div>
         <AttachmentChips attachments={attachments} workItemId={workItemId} />
-        {!tombstoned && !edit.editing && (
-          <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={onEdit ? edit.start : undefined} onDelete={onDelete} />
-        )}
+        <Actions {...props} edit={edit} />
       </div>
     </section>
   )
