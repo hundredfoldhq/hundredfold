@@ -21,6 +21,9 @@ export interface TodoScheduleWire {
   deadlineKind: "soft" | "hard"
   fixedStart: string | null
   fixedDurationMin: number | null
+  /** What the placer last made of the deadline (FR-032), and why; null with no deadline or no plan. */
+  deadlineState?: "on_track" | "at_risk" | "will_miss" | "missed" | null
+  riskReason?: string | null
   version: number
 }
 
