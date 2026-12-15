@@ -80,10 +80,12 @@ function restoreEstimate({ db, set }: Undo, change: AppliedChange): string | nul
 /** Blocks repair added after the run for work the run left unplaced: they go, and repair places afresh. */
 function clearAftermath({ db, set }: Undo, run: CalendarRun): void {
   const todos = new Set(run.changes.map((change) => change.todoId));
+  // By the log's own order, after the run's set: times alone cannot tell a repair just before it from one just after.
   const added = new Set(db.prepare(
     `SELECT entity_id FROM calendar_changes
-      WHERE owner = ? AND entity = 'block' AND actor = 'placer' AND before IS NULL AND at >= ?`,
-  ).pluck().all(run.owner, run.startedAt) as string[]);
+      WHERE owner = ? AND entity = 'block' AND actor = 'placer' AND before IS NULL
+        AND rowid > (SELECT MAX(rowid) FROM calendar_changes WHERE owner = ? AND actor = ?)`,
+  ).pluck().all(run.owner, run.owner, `run:${run.id}`) as string[]);
   for (const block of listBlocks(db, run.owner)) {
     if (todos.has(block.todoId) && added.has(block.id) && movable(block) && block.start > set.at) deleteBlock(db, set, block, "Run undone");
   }
