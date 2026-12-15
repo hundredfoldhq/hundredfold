@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from "react"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { NavRibbon } from "./pill-nav"
 import { MobileTabBar } from "./chat/mobile-tab-bar"
 import { StatusBar } from "./status-bar"
@@ -7,7 +7,7 @@ import { useCoarsePointer } from "./edge-back/use-edge-back-gesture"
 import { cn } from "@/lib/utils"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { runAfterLoad, useLoadDeferredMount } from "@/hooks/use-idle-mount"
-import { SearchOverlayProvider, useSearchOverlay } from "./search-overlay-context"
+import { SearchOverlayProvider, useSearchOverlay, type SearchOverlayRequest } from "./search-overlay-context"
 import { CommandDispatcher } from "./command-dispatcher"
 import { AppCommands } from "./app-commands"
 import { useMember } from "@/hooks/use-principal"
@@ -23,8 +23,53 @@ const GlobalSearch = lazy(() => loadGlobalSearch().then(m => ({ default: m.Globa
 const LiveStreamWidget = lazy(() => loadLiveStreamWidget().then(m => ({ default: m.LiveStreamWidget })))
 const OnboardingWizard = lazy(() => loadOnboardingWizard().then(m => ({ default: m.OnboardingWizard })))
 
+/**
+ * What stands in for the palette while its chunk loads, when its keys are already coming. The page's own
+ * single keys are held for as long as the palette is open (the command dispatcher), so what is typed here
+ * would be lost: it is kept instead, as the text the palette opens with. Backspace takes the last of it back,
+ * and Escape closes the palette that has not shown yet, as it will once it has.
+ */
+function PaletteTypeAhead({ onType, onCancel }: { onType: (update: (typed: string) => string) => void; onCancel: () => void }) {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return
+      if (e.key === "Escape") {
+        onCancel()
+        return
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === "Backspace") onType(typed => typed.slice(0, -1))
+      else if (e.key.length === 1) onType(typed => typed + e.key)
+      else return
+      // Meant for the palette, not for a field the page happens to have focused.
+      e.preventDefault()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [onType, onCancel])
+  return null
+}
+
+/** One opening of the palette: remounted by every `openSearch` call, so each starts from its own request. */
+function PaletteHost({ request, onClosed, onCancel }: { request: SearchOverlayRequest; onClosed: () => void; onCancel: () => void }) {
+  const [typed, setTyped] = useState("")
+  // Once open the palette owns its own state, so the text typed while it loaded seeds it once, as it mounts.
+  const initialQuery = typed === "" ? request.query : (request.query ?? "") + typed
+  return (
+    <Suspense fallback={<PaletteTypeAhead onType={setTyped} onCancel={onCancel} />}>
+      <GlobalSearch
+        initialOpen
+        initialMode={request.mode}
+        initialScope={request.scope}
+        initialQuery={initialQuery}
+        onClosed={onClosed}
+      />
+    </Suspense>
+  )
+}
+
 function DeferredGlobalSearch() {
-  const { request, notifyClosed } = useSearchOverlay()
+  const { request, notifyClosed, closeSearch } = useSearchOverlay()
   const mounted = request !== null
 
   // Warm the palette chunk, but only well after load so the fetch stays out of
@@ -39,18 +84,7 @@ function DeferredGlobalSearch() {
   // Every openSearch call remounts the palette so it re-enters with the mode,
   // scope and seed it asked for. Once open the palette owns its own state;
   // the keys that open and close it are commands (app-commands.tsx).
-  return (
-    <Suspense fallback={null}>
-      <GlobalSearch
-        key={request.id}
-        initialOpen
-        initialMode={request.mode}
-        initialScope={request.scope}
-        initialQuery={request.query}
-        onClosed={notifyClosed}
-      />
-    </Suspense>
-  )
+  return <PaletteHost key={request.id} request={request} onClosed={notifyClosed} onCancel={closeSearch} />
 }
 
 function DeferredLiveStreamWidget() {
