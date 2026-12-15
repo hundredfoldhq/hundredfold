@@ -76,6 +76,33 @@ librsvg2-dev libssl-dev libxdo-dev patchelf`. Set `APPIMAGE_EXTRACT_AND_RUN=1` w
 FUSE is not available (a container, a CI runner). On Windows the WebView2 runtime is
 required to run the app (the installer fetches it when it is missing).
 
+#### Linux: the launcher and window icon
+
+The `.deb` installs `Hundredfold.desktop`, `/usr/bin/Hundredfold` and the icon at 32, 48, 64, 128, 256 and 512 px
+under `/usr/share/icons/hicolor/<size>/apps/Hundredfold.png`. Two things have to line up for a desktop to show
+the Hundredfold mark rather than a fallback icon, and both once did not (an installed build showed the Wayland "W"
+on KDE Plasma and had no usable application-menu icon):
+
+- **Icon sizes.** The bundler installs each PNG in `bundle.icon` under its own size. The hicolor theme's
+  `index.theme` lists directories up to 512 px and none for 1024 px, so the single 1024 px `icon.png` the bundle
+  once carried was never found by the menu or the task manager. `bundle.icon` now lists the sizes the theme
+  searches, generated from the mark's SVG by `packages/web/scripts/brand-icons.mjs` (do not edit them by hand);
+  `icon.png` stays as the 1024 px source for the other platforms and is not bundled.
+- **Window to launcher.** On Wayland a window has no icon of its own; the compositor reads its `app_id` (GTK uses
+  the binary's file name) and looks for `<app_id>.desktop`. KWin (KDE Plasma) does not fall back to `StartupWMClass`
+  there. The bundler names the desktop file after `productName` (`Hundredfold.desktop`) but the cargo binary is
+  `hundredfold-shell`, so the window matched nothing. `src-tauri/tauri.linux.conf.json` sets `mainBinaryName` to the
+  product name on Linux only, so the binary, `app_id`, `Exec`, `StartupWMClass`, `Icon` and desktop file all read
+  `Hundredfold`. (`enableGtkAppId` would instead make the `app_id` the bundle identifier, which names no file the
+  bundler writes.)
+
+The entry appears in the application menu under Office (the bundle `category` is Productivity); a `.deb` adds no
+desktop shortcut, which is normal. `tauri.config.test.ts` checks the bundled icon sizes against the hicolor sizes
+and that the Linux binary name equals the product name. To check a built package by hand, extract it
+(`dpkg-deb -x`), put its `usr/share` first in `XDG_DATA_DIRS`, run `kiconfinder6 Hundredfold` (KDE) and start the
+binary under a Wayland compositor: its `app_id` (`WAYLAND_DEBUG=1`, `xdg_toplevel.set_app_id`) must equal the
+desktop file's name without `.desktop`.
+
 With no Windows machine, the NSIS installer can be cross-built from Linux: install `nsis lld llvm clang`,
 `rustup target add x86_64-pc-windows-msvc`, `cargo install --locked cargo-xwin`, and run
 `cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --config src-tauri/tauri.conf.json --bundles nsis`
@@ -400,7 +427,7 @@ in place of the fake's pairing step.
 
 ## App icons
 
-Nothing here is drawn by hand. `src-tauri/icons/` (`icon.png`, `icon.ico`, `icon.icns`), the Android launcher
+Nothing here is drawn by hand. `src-tauri/icons/` (`icon.png`, `icon.ico`, `icon.icns` and the Linux `<size>x<size>.png` set), the Android launcher
 icons (an adaptive icon plus the legacy square and round ones, under `gen/android/.../res/mipmap-*`) and the
 iOS `AppIcon` set are all generated from the mark the web sidebar draws,
 `packages/web/public/icons/hundredfold-mark.svg`, together with the web icons and the marketing site's favicon:

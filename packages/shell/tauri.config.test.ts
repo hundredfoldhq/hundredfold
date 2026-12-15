@@ -9,6 +9,8 @@ const packageJson = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8
 }
 const tauriConfig = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.conf.json"), "utf8")) as {
   identifier: string
+  productName: string
+  bundle: { icon: string[] }
   build: { frontendDist: string; beforeBuildCommand?: string }
   app: { windows: Array<{ label: string; url?: string }>; security: { csp: string | null } }
   plugins: { "deep-link": { desktop: { schemes: string[] }; mobile: Array<{ scheme: string[] }> } }
@@ -155,6 +157,49 @@ describe("bundled Tauri shell", () => {
     expect(manifest).not.toContain("crypto-openssl")
     expect(manifest).not.toMatch(/keyring = \{[^}]*"android/)
     expect(manifest.match(/keyring = \{[^}]*default-features = false/g)).toHaveLength(3)
+  })
+
+  it("ships the icon sizes a Linux launcher looks up, not one 1024px file", () => {
+    // The deb installs each PNG in `bundle.icon` under hicolor/<w>x<h>/apps. The hicolor theme's index.theme lists
+    // directories up to 512 and none for 1024, so a lone 1024px icon is never found: the application menu and
+    // task manager fall back to a generic (on KDE Plasma Wayland, the Wayland "W") icon.
+    const HICOLOR_SIZES = [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 384, 512]
+    const icons = tauriConfig.bundle.icon
+    const pngs = icons.filter((icon) => icon.endsWith(".png"))
+    const sizes = pngs.map((icon) => {
+      const dimension = /\/(\d+)x\1\.png$/.exec(icon)
+      expect(dimension, `${icon} is named <size>x<size>.png`).not.toBeNull()
+      const size = Number(dimension?.[1])
+      const bytes = readFileSync(resolve(here, "src-tauri", icon))
+      expect(bytes.subarray(1, 4).toString("latin1"), `${icon} is a PNG`).toBe("PNG")
+      // The PNG header holds the real size; the file name must not lie about it.
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], icon).toEqual([size, size])
+      expect(HICOLOR_SIZES, `${size}px is a size the hicolor theme searches`).toContain(size)
+      return size
+    })
+    expect(sizes).toEqual(expect.arrayContaining([48, 128, 256, 512]))
+    expect(icons).toEqual(expect.arrayContaining(["icons/icon.icns", "icons/icon.ico"]))
+    // The first PNG is the window icon X11 sessions get; 1024px is too large for that and for the theme.
+    expect(sizes[0]).toBe(256)
+    expect(pngs).not.toContain("icons/icon.png")
+    // The same sizes the icon generator writes (`brand-icons.mjs --check` keeps the files themselves current).
+    const generator = readFileSync(resolve(here, "../web/scripts/brand-icons.mjs"), "utf8")
+    const generated = /LINUX_ICON_SIZES = \[([\d, ]+)\]/.exec(generator)?.[1]?.split(",").map(Number)
+    expect([...sizes].sort((a, b) => a - b)).toEqual(generated)
+  })
+
+  it("names the Linux binary after the desktop file so the window finds its launcher", () => {
+    // On Wayland the window's app_id is GTK's program name, the binary's file name, and KDE Plasma and GNOME
+    // look the launcher up by it: <app_id>.desktop. The deb bundler names that file after `productName`
+    // ("Hundredfold.desktop") and the icon, Exec and StartupWMClass after the binary, so on Linux the binary takes
+    // the product name. With the cargo name (hundredfold-shell) the window matched no launcher and showed a
+    // fallback icon even with the icons installed. Linux only: other platforms keep the cargo binary name.
+    const linux = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.linux.conf.json"), "utf8")) as {
+      mainBinaryName?: string
+    }
+    expect(linux.mainBinaryName).toBe(tauriConfig.productName)
+    expect(tauriConfig).not.toHaveProperty("mainBinaryName")
+    expect(readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")).toContain('name = "hundredfold-shell"')
   })
 
   it("contains no generated remote-window configuration path", () => {
