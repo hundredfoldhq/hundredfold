@@ -250,12 +250,15 @@ brief and error message.
 - **FR-022**: Each column MUST give the true count for the whole scope and page as today.
 - **FR-023**: The scope MUST be chosen from the board's title, in one menu: a row opens that
   scope, and a tick box on the row adds it to a selection. Departments MUST be listed as today,
-  with their projects beneath them, folded except for the department being shown.
+  with their projects beneath them. The department being shown starts unfolded and the rest folded;
+  the reader can change that while the menu is open. Attention and Everything have no tick box.
 - **FR-024**: A board's title MUST name its scope: the project, with its department beside it;
   two names joined; or a count from three up, with every name listed in the menu and read out
-  by a screen reader.
+  by a screen reader. A tab has the same name, and adds the department when two open tabs would
+  otherwise read the same.
 - **FR-025**: Cards and list rows MUST name their project wherever the scope is wider than one
-  project, and their department wherever it spans several, in text and not by colour alone.
+  project, and their department wherever it spans several, in text and not by colour alone. A Todo in no
+  project shows no project line.
 - **FR-026**: "New Todo" and quick capture on a board MUST start in its scope when that names one
   department or project. On a wider scope they start as Everything does today.
 - **FR-027**: The whole scope MUST be in the board's link, in one canonical order, so two people

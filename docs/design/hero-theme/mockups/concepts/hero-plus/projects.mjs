@@ -199,7 +199,7 @@ export function projNewScreen(ctx) {
   const behind = shell(ctx, { rail: "todos", a1: "todos", focus: 1, label1: "Todos board", body1: boardBody(ctx, { todos, title: "Platform", sub: `7 open · 1 blocked`, wide: "project" }) });
   const name = "Billing";
   const dlg = `<div class="modal__backdrop modal__backdrop--opaque h-pj-back"><div class="h-pj-dlg" role="dialog" aria-modal="true" aria-labelledby="pj-new-t" aria-describedby="pj-new-d">
-<header class="h-pj-dlg__h"><div><h2 class="h-h2" id="pj-new-t">New project</h2><p class="h-sub" id="pj-new-d">A project groups Todos inside one department. It grants nothing and restricts nothing.</p></div>${k.btn("Close", { v: "ghost", only: true, icon: ic("x", 16) })}</header>
+<header class="h-pj-dlg__h"><div><h2 class="h-h2" id="pj-new-t">New project</h2><p class="h-sub" id="pj-new-d">A project groups Todos inside one department. Everyone who can see the department can see it.</p></div>${k.btn("Close", { v: "ghost", only: true, icon: ic("x", 16) })}</header>
 <div class="h-pj-dlg__b">
 <div class="h-pj-fld"><label class="h-pj-fld__l" for="pj-name">Name</label><input id="pj-name" class="input input--secondary" type="text" value="${name}" maxlength="80" aria-describedby="pj-name-h"><p class="h-pj-fld__h" id="pj-name-h"><span>Not used by another project in Platform.</span><span class="h-num">${name.length} / 80</span></p></div>
 <div class="h-pj-fld"><label class="h-pj-fld__l" for="pj-desc">Description <span class="h-pj-optional">Optional</span></label><textarea id="pj-desc" class="textarea textarea--secondary" rows="3" aria-describedby="pj-desc-h">Invoices, refunds and the monthly statement run.</textarea><p class="h-pj-fld__h" id="pj-desc-h">An employee started on one of its Todos is told this.</p></div>

@@ -126,7 +126,7 @@ It is a tree with check boxes, not a dropdown menu, because a menu item cannot h
 accessibly. On a phone it is the sheet the board's filters use already.
 
 **Managing projects.** "New project" is in the picker under each department the reader may manage,
-and on the department board's own menu. Rename, describe and archive are on the project board's menu.
+and in the Todo page's project picker. Rename, describe and archive are on the project board's menu.
 There is no separate page.
 
 ## Order
