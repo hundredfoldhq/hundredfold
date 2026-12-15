@@ -733,6 +733,16 @@ export function splitGroup(layout: SplitLayout, targetGroupId: string, side: Spl
   return keepingFiles(layout, sessionId, (current) => splitOnly(current, targetGroupId, side, sessionId))
 }
 
+/**
+ * Splits `targetGroupId` with a new chat's composer in the new pane, the focused one. A pane holding one tab
+ * has none to give the new pane, so this is how it splits: the layout itself when there is no such pane.
+ */
+export function splitWithNewChat(layout: SplitLayout, targetGroupId: string, side: SplitSide): SplitLayout {
+  if (!findGroup(layout, targetGroupId)) return layout
+  const tabId = newChatTabId({ serial: layout.nextId, employee: null })
+  return splitGroup({ ...layout, nextId: layout.nextId + 1 }, targetGroupId, side, tabId)
+}
+
 function splitOnly(layout: SplitLayout, targetGroupId: string, side: SplitSide, sessionId: string): SplitLayout {
   const detached = detachForSplit(layout, targetGroupId, sessionId)
   if (!detached?.root) return layout

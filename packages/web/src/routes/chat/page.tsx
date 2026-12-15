@@ -28,7 +28,7 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closedTabs, loadsEmptyWorkspace, loneComposerTabId, focusedGroupTabs, hasTabbedGroup, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closeOtherUnpinned, closedTabs, loadsEmptyWorkspace, loneComposerTabId, focusedGroupTabs, hasTabbedGroup, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
@@ -56,14 +56,18 @@ import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-sta
 import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
 import { routeAfterClose, useLayoutTabActionsOf } from './layout/pane-tabs-provider'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
-import { desktopTabBindings } from './desktop-tab-shortcuts'
+import { desktopTabCommands } from './desktop-tab-shortcuts'
 import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, usePageTodoBoardTabOpener, useTodoTabOpener } from './use-layout-tab-openers'
 import { useTodosTabPage } from './use-todos-tab-page'
-import { ShortcutOverlay } from '@/components/chat/shortcut-overlay'
 import { useChatTabs, type ChatTab } from '@/hooks/use-chat-tabs'
 import { invalidateLiveSessionSnapshot } from '@/hooks/use-live-session'
-import { useKeyboardShortcuts, type ShortcutDef } from '@/hooks/use-keyboard-shortcuts'
-import { buildShortcuts } from '@/lib/shortcut-catalog'
+import { runCommand, useRegisterCommands } from '@/lib/commands'
+import { useTabPaneCommands } from './use-tab-pane-commands'
+import { requestGatewaySwitcher } from '@/components/workspaces/gateway-switcher-request'
+
+/** The chat list eases its width open over 200ms (sidebar-column.tsx), and its switcher is out of reach until it has. */
+const LIST_UNFOLD_MS = 250
+import { closeShortcutOverlay, isShortcutOverlayOpen } from '@/lib/shortcut-overlay-store'
 import { useDuplicateSession, useSessions } from '@/hooks/use-sessions'
 import type { Message } from '@/lib/conversations'
 import type { GatewayFileRef } from '@/lib/gateway-file'
@@ -241,18 +245,15 @@ function ChatPage() {
     [focusedSessionId, sessionsQuery.data],
   )
   const qc = useQueryClient()
-  const [showShortcutOverlay, setShowShortcutOverlay] = useState(false)
   const sidebarOrderRef = useRef<SidebarOrder>({ sessionIds: [], employeeNames: [], employeeSessionMap: {} })
   const handleOrderComputed = useCallback((order: SidebarOrder) => { sidebarOrderRef.current = order }, [])
 
 
-  // D4: open the existing global search (⌘K). GlobalSearch listens for a
-  // meta/ctrl+K keydown on window, so synthesize one — same mechanism the old
-  // header search button used. Desktop lost its only visible search entry when
-  // the header became pills; this restores it inside the ⋯ menu.
+  // D4: open the palette (Quick Open) from the ⋯ menu. Desktop lost its only visible search entry when
+  // the header became pills; this restores it. The command is the app shell's (components/app-commands.tsx).
   const openGlobalSearch = useCallback(() => {
     setShowMoreMenu(false)
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, ctrlKey: true, bubbles: true }))
+    runCommand('quick-open')
   }, [])
 
   // Update tab label/status when session meta changes.
@@ -862,46 +863,54 @@ function ChatPage() {
   }, [handleSelect, workingSet])
   const tabCount = useCallback(() => (groupTabs ? groupTabs.tabs.length : chatTabs.tabs.length), [chatTabs.tabs.length, groupTabs])
 
-  // Centralized keyboard shortcut registry. SHORTCUT_CATALOG describes the keys
-  // (and is what Settings lists); this map is the behaviour behind each one.
-  const shortcuts = useMemo<ShortcutDef[]>(() => {
-    const deleteSession = { action: () => { if (focusedSessionId && window.confirm('Delete this session?')) handleDeleteSession(focusedSessionId) }, enabled: !!focusedSessionId }
-    return buildShortcuts({
-      'new-chat': { action: handleNewChat },
-      'next-session': { action: () => navigateSession(1) },
-      'prev-session': { action: () => navigateSession(-1) },
-      'next-employee': { action: cycleEmployee },
-      'delete-session': deleteSession,
-      'delete-session-forward': deleteSession,
-      'copy-chat': { action: () => { if (focusedSessionId) void copyChat(focusedSessionId) }, enabled: !!focusedSessionId },
-      'close-overlay': { action: () => { if (showShortcutOverlay) setShowShortcutOverlay(false); else if (showMoreMenu) setShowMoreMenu(false) } },
-      'focus-chat': { action: () => document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus() },
-      'keyboard-shortcuts': { action: () => setShowShortcutOverlay(v => !v) },
-      'close-tab': { action: () => {
-        // The tab in front of the focused pane, a lone one included (a wide window); the phone and a layout with no pane use the open-chats list.
-        const shown = groupTabs ? groupShownTab(groupTabs.tabs, groupTabs.active) : viewport.mobile ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
-        if (shown) { if (canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
-        else if (closeRouteComposer) closeRouteComposer()
-        else if (!emptyWorkspace.active && chatTabs.activeIndex >= 0) chatTabs.closeTab(chatTabs.activeIndex)
-      } },
-      'prev-tab': { action: () => cycleTab(-1) },
-      'next-tab': { action: () => cycleTab(1) },
-      'toggle-chat-list': { action: toggleSidebar },
-      'toggle-chat-list-alias': { action: toggleSidebar },
-      'tab-1': { action: () => activateTab(0) },
-      'tab-2': { action: () => activateTab(1) },
-      'tab-3': { action: () => activateTab(2) },
-      'tab-4': { action: () => activateTab(3) },
-      'tab-5': { action: () => activateTab(4) },
-      'tab-6': { action: () => activateTab(5) },
-      'tab-7': { action: () => activateTab(6) },
-      'tab-8': { action: () => activateTab(7) },
-      'tab-9': { action: () => activateTab(8) },
-      ...desktopTabBindings({ newTab: handleNewChat, reopenTab: reopenClosedTab, cycleTab, activateTab, tabCount }),
-    })
-  }, [reopenClosedTab, tabCount, handleNewChat, navigateSession, cycleEmployee, copyChat, focusedSessionId, handleDeleteSession, showShortcutOverlay, showMoreMenu, chatTabs, toggleSidebar, activateTab, cycleTab, groupTabs, groupShownTab, handleRemovePane, workingSet.split.layout, viewport.mobile, emptyWorkspace.active, closeRouteComposer])
-
-  useKeyboardShortcuts(shortcuts)
+  // The commands this page owns. lib/commands/catalog.ts says what each one is and which keys run it, and the
+  // app shell's dispatcher (components/command-dispatcher.tsx) reads those keys; this is the behaviour behind each.
+  // The registry calls the latest handlers, so they close over fresh state on every render.
+  // Switch Gateway on a folded list: the switcher is asked once the list has unfolded (its width eases open), not while it is still folded away.
+  const switcherAfterUnfold = useRef(false)
+  useEffect(() => {
+    if (!listOpen || !switcherAfterUnfold.current) return
+    switcherAfterUnfold.current = false
+    const timer = setTimeout(requestGatewaySwitcher, LIST_UNFOLD_MS)
+    return () => clearTimeout(timer)
+  }, [listOpen])
+  const deleteSession = { run: () => { if (focusedSessionId && window.confirm('Delete this session?')) handleDeleteSession(focusedSessionId) }, enabled: !!focusedSessionId }
+  useRegisterCommands({
+    'new-chat': { run: handleNewChat },
+    'next-session': { run: () => navigateSession(1) },
+    'prev-session': { run: () => navigateSession(-1) },
+    'next-employee': { run: cycleEmployee },
+    'delete-session': deleteSession,
+    'delete-session-forward': deleteSession,
+    'copy-chat': { run: () => { if (focusedSessionId) void copyChat(focusedSessionId) }, enabled: !!focusedSessionId },
+    'close-overlay': { run: () => { if (isShortcutOverlayOpen()) closeShortcutOverlay(); else if (showMoreMenu) setShowMoreMenu(false) } },
+    'focus-chat': { run: () => document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus() },
+    'close-tab': { run: () => {
+      // The tab in front of the focused pane, a lone one included (a wide window); the phone and a layout with no pane use the open-chats list.
+      const shown = groupTabs ? groupShownTab(groupTabs.tabs, groupTabs.active) : viewport.mobile ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
+      if (shown) { if (canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
+      else if (closeRouteComposer) closeRouteComposer()
+      else if (!emptyWorkspace.active && chatTabs.activeIndex >= 0) chatTabs.closeTab(chatTabs.activeIndex)
+    } },
+    'prev-tab': { run: () => cycleTab(-1) },
+    'next-tab': { run: () => cycleTab(1) },
+    'toggle-sidebar': { run: toggleSidebar },
+    // The switcher at the top of the chat list (desktop app): the list is shown first when it is folded, then the switcher's own menu opens.
+    'switch-gateway': { run: () => {
+      if (listOpen) requestGatewaySwitcher()
+      else { switcherAfterUnfold.current = true; setListOpenFromDrag(true) }
+    }, enabled: chatsSection && !viewport.mobile },
+    'tab-1': { run: () => activateTab(0) },
+    'tab-2': { run: () => activateTab(1) },
+    'tab-3': { run: () => activateTab(2) },
+    'tab-4': { run: () => activateTab(3) },
+    'tab-5': { run: () => activateTab(4) },
+    'tab-6': { run: () => activateTab(5) },
+    'tab-7': { run: () => activateTab(6) },
+    'tab-8': { run: () => activateTab(7) },
+    'tab-9': { run: () => activateTab(8) },
+    ...desktopTabCommands({ newTab: handleNewChat, reopenTab: reopenClosedTab, cycleTab, activateTab, tabCount }),
+  })
 
   // Tab → URL reconciliation: tab restore on mount, ⌘W close fallout, and
   // orphan-tab drops land on the tab model first — reflect them into the URL
@@ -986,6 +995,20 @@ function ChatPage() {
     else enterEmptyWorkspace()
   }, [chatTabs, enterEmptyWorkspace, gridPicker, handleSelect, leaveRoute, viewport.mobile, workingSet.split])
 
+  /**
+   * Close others: what a close does for each tab it takes out, in one edit (the layout remembers them for Reopen
+   * Closed Tab), with the route following the chat left in front when its own went.
+   */
+  const closeOtherWorkspace = useCallback(() => {
+    const kept = closeOtherUnpinned(workingSet.split.layout)
+    if (kept === workingSet.split.layout) return
+    const route = workingSetFromLayout(kept).focusedId
+    workingSet.split.closeOthers()
+    gridPicker.close()
+    if (route) { if (route !== selectedIdRef.current) handleSelect(route, { replace: true, navigateMobile: false }) }
+    else if (selectedIdRef.current) leaveRoute()
+  }, [gridPicker, handleSelect, leaveRoute, workingSet.split])
+
   const onMobileList = mobileView === 'sidebar'
   // The phone (plan D12): one pane drawing the layout's focused tab, and one strip holding every tab of the layout.
   const showPhonePane = useCallback(() => setMobileView('chat'), [])
@@ -1014,6 +1037,10 @@ function ChatPage() {
 
   /** A bar only offers the close when there is something to close. */
   const canCloseAllTabs = hasUnpinnedTabs(workingSet.split.layout) || chatTabs.tabs.some((tab) => !(tab.kind === 'session' && isPinned(workingSet.split.layout, tab.sessionId)))
+  useTabPaneCommands({
+    split: workingSet.split, mobile: viewport.mobile, closeAll: closeAllWorkspace, canCloseAll: canCloseAllTabs,
+    closeOthers: closeOtherWorkspace, canCloseOthers: hasOtherUnpinnedTabs(workingSet.split.layout), focusChat: handlePaneFocus,
+  })
 
   // A lone pane draws no title bar, so its tab closes from the header's menu (a wide window; a phone closes from its strip).
   const loneTabId = viewport.mobile || emptyWorkspace.active ? null : focusedTab(workingSet.split.layout)?.tabId ?? null
@@ -1230,13 +1257,6 @@ function ChatPage() {
       {/* Mobile bottom tab bar — persistent nav on the chat-list screen; hidden on
           the thread (Apple hidesBottomBarWhenPushed: the composer owns the bottom). */}
       {phone.showsBottomBar && <MobileTabBar showing={phoneConsoles.shown ? 'consoles' : undefined} />}
-
-      {showShortcutOverlay && (
-        <ShortcutOverlay
-          shortcuts={shortcuts}
-          onClose={() => setShowShortcutOverlay(false)}
-        />
-      )}
 
       {/* D8: clear the floating pills/scrim by padding the scroll container itself
           and aligning scroll anchoring to the same offset. Driven by the shared
