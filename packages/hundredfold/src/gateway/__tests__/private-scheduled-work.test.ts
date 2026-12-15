@@ -118,11 +118,15 @@ describe("a message a marked session schedules", () => {
     const anchor = principal.ensureRemoteMcpAnchor("person@example.com", "codex").id;
     const member = newSession("insider");
     makePrivate(db, "home");
+    const before = (await schedules(anchor, member, "hello")).body.scheduledMessage.id as string;
     expect((await call("GET", `/api/work-items/${privateTodo}`, undefined, asSession(anchor))).status).toBe(200);
     expect((await call("POST", `/api/sessions/${member}/message`, { message: "now" }, asSession(anchor))).body.code).not.toBe("private_mark");
     const reply = await schedules(anchor, member);
     expect([reply.status, reply.body.code]).toEqual([403, "private_mark"]);
     expect(reply.body.error).toContain("Writing opens again at");
+    const edited = await call("PATCH", `/api/scheduled-messages/${before}`, { message: "the quote is in" }, asSession(anchor));
+    expect([edited.status, edited.body.code]).toEqual([403, "private_mark"]);
+    expect(messages.getScheduledMessage(before)?.message).toBe("hello");
   });
 });
 
