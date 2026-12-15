@@ -112,7 +112,8 @@ scripts/check-calendar-ui.sh shots/calendar 'tab-*' settings-file
 - `calendar/fake-google.mjs` stands in for Google inside the gateway, and the repository's fake engine for Claude.
   Nothing leaves the machine.
 - `calendar/scenes.mjs` lists the scenes: whose browser, which address, and the presses that lead there. A state that
-  would take hours to come about, and a refusal, are answered by the scene instead.
+  would take hours to come about, and a refusal, are answered by the scene instead. `shows` is what must be on the
+  screen for the scene to count: without it, a state that has gone would pass for one that is fine.
 - `calendar/rules.mjs` (with `in-page.js`, the part run in the page) is what each is held to: WCAG AA contrast as the mock-ups' `build/contrast.mjs` works it out,
   text cut off without an ellipsis, anything that scrolls sideways or spills out of its box, a control under another
   one, and on a phone a control smaller than 44px (40px in Settings, which draws its rows so). Text that is cut short with
