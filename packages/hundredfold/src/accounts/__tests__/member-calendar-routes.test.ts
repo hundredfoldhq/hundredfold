@@ -104,6 +104,30 @@ describe("a member's calendar", () => {
     expect((await h.as(vic, "PATCH", `/api/calendar/blocks/${theirs.blockId}`, { pinned: true })).status).toBe(200);
   });
 
+  it("lists what others changed on their calendar, and takes it back as far as their role goes", async () => {
+    const [mine, theirs] = [await placed(mia, "fence"), await placed(vic, "shed")];
+    const changesOf = async (member: Member) =>
+      (await h.as(member, "GET", "/api/calendar/changes?source=web")).body.changes as Array<{ id: string; entityId: string; entity: string; actor: string; undoable: boolean; after: { owner?: string } }>;
+    for (const { todoId } of [mine, theirs]) {
+      const version = store.getWorkItem(todoId)!.version;
+      expect((await h.operator("PATCH", `/api/work-items/${todoId}/schedule`, { estimateMin: 90, expectedVersion: version })).status).toBe(200);
+    }
+    const fenced = (await changesOf(mia)).find((change) => change.entityId === mine.todoId)!;
+    expect(fenced).toMatchObject({ entity: "todo_schedule", actor: "operator", undoable: true });
+    // Their own placing of the block is not somebody else's change, and nobody else's calendar is in the list.
+    expect((await changesOf(mia)).map((change) => change.entityId)).not.toContain(mine.blockId);
+    expect((await changesOf(mia)).map((change) => change.entityId)).not.toContain(theirs.todoId);
+
+    const shed = (await changesOf(vic)).find((change) => change.entityId === theirs.todoId)!;
+    expect((await h.as(mia, "POST", `/api/calendar/changes/${shed.id}/undo`, {})).status).toBe(403);
+    // A viewer may not change the Todo, which is what putting this back would do.
+    expect((await h.as(vic, "POST", `/api/calendar/changes/${shed.id}/undo`, {})).status).toBe(403);
+    expect((await h.as(mia, "POST", `/api/calendar/changes/${fenced.id}/undo`, {})).status).toBe(200);
+    expect(h.db.prepare("SELECT todo_id, estimate_min FROM todo_schedule WHERE todo_id IN (?, ?) ORDER BY estimate_min").all(mine.todoId, theirs.todoId))
+      .toEqual([{ todo_id: mine.todoId, estimate_min: null }, { todo_id: theirs.todoId, estimate_min: 90 }]);
+    expect((await changesOf(mia)).find((change) => change.id === fenced.id)!.undoable).toBe(false);
+  });
+
   it("offers a member the deadline fixes, and takes from them only what their role changes", async () => {
     const { todoId } = await placed(vic, "tiles");
     expect((await h.as(vic, "GET", `/api/member/todos/${todoId}/deadline-fixes`)).status).toBe(200);

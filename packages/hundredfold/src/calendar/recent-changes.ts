@@ -1,0 +1,71 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getWorkItem } from "../work-items/store.js";
+import { memberIdOf } from "../work-items/member-identity.js";
+import { parseChange, type CalendarChange, type ChangeSource } from "./changes.js";
+import { hearRunSession } from "./privacy/calendar-replies.js";
+import { personSlots, type Visibility } from "./privacy/readable.js";
+import { readRun } from "./runs/store.js";
+import { isUndoable, todoOfChange } from "./undo-change.js";
+
+/**
+ * "Recent changes" (FR-072): what anyone but the calendar's owner changed on it, newest first, as one reader may have
+ * it. A change about a Todo they may not read is left out, and a run's words go only to who may read its session.
+ */
+
+/** How far back a page looks for rows its reader may see. */
+const SCAN_LIMIT = 1000;
+
+const CHANGE_SELECT = `SELECT id, owner, at, actor, source, entity, entity_id AS entityId, before, after, reason FROM calendar_changes`;
+const RUN_ACTOR = "run:";
+
+export function readChange(db: DatabaseType, id: string): CalendarChange | undefined {
+  const row = db.prepare(`${CHANGE_SELECT} WHERE id = ?`).get(id);
+  return row === undefined ? undefined : parseChange(row);
+}
+
+/** Whether this reader may be told of the change at all. A repeating Todo's carries its title, on its board. */
+export function mayReadChange(visibility: Visibility, change: CalendarChange): boolean {
+  const todoId = todoOfChange(change);
+  if (todoId !== undefined) return visibility.canReadTodo(todoId);
+  if (change.entity !== "series") return true;
+  return [change.before, change.after].every((image) => !image || (typeof image.board === "string" && visibility.canReadBoard(image.board)));
+}
+
+/** A block's image carries the reason written on the block, which may be an earlier run's words. */
+function unworded(image: CalendarChange["before"]): CalendarChange["before"] {
+  if (!image) return null;
+  const { reason: _reason, ...rest } = image;
+  return rest;
+}
+
+function reasonFor(db: DatabaseType, visibility: Visibility, change: CalendarChange, heard: Set<string>): string | null {
+  if (!visibility.active || !change.reason || !change.actor.startsWith(RUN_ACTOR)) return change.reason;
+  const run = readRun(db, change.actor.slice(RUN_ACTOR.length));
+  return run && hearRunSession(db, visibility, run.sessionId, heard) ? change.reason : null;
+}
+
+export interface ChangesQuery {
+  owner: string;
+  limit: number;
+  /** Changes after this instant only. */
+  since: string | null;
+  source: ChangeSource | null;
+}
+
+export function recentChanges(db: DatabaseType, visibility: Visibility, query: ChangesQuery, heard: Set<string>) {
+  // The owner under any slot they hold: an instance owner is recorded as `@operator` on the Todos of their own calendar.
+  const own = JSON.stringify([query.owner, ...personSlots(db, memberIdOf(query.owner))]);
+  const rows = db.prepare(
+    `${CHANGE_SELECT} WHERE owner = ? AND at > ? AND actor NOT IN (SELECT value FROM json_each(?)) AND (? IS NULL OR source = ?)
+      ORDER BY at DESC, rowid DESC LIMIT ${SCAN_LIMIT}`,
+  ).all(query.owner, query.since ?? "", own, query.source, query.source).map(parseChange);
+  return rows.filter((change) => mayReadChange(visibility, change)).slice(0, query.limit).map((change) => {
+    const { id, at, actor, source, entity, entityId } = change;
+    const todoId = todoOfChange(change);
+    return {
+      id, at, actor, source, entity, entityId, before: unworded(change.before), after: unworded(change.after),
+      reason: reasonFor(db, visibility, change, heard), undoable: isUndoable(db, change),
+      ...(todoId === undefined ? {} : { todoId, title: getWorkItem(todoId)?.title ?? null }),
+    };
+  });
+}

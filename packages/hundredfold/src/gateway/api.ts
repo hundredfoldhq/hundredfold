@@ -411,6 +411,7 @@ import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
+import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
@@ -656,7 +657,9 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
 /** The calendar's view of a Todo caller: a person with a slot of their own, or a session. */
 function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller {
   const { actor } = resolveTodoEditAuthority(caller);
-  if (caller.kind === "session") return { kind: "session", employee: caller.session.employee ?? null, actor };
+  if (caller.kind === "session") {
+    return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor };
+  }
   const account = requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
   return { kind: "person", slot: account ? memberIdentity(account) : OPERATOR_ASSIGNEE, operator: true, actor };
 }

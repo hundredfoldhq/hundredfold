@@ -1,5 +1,7 @@
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readBlock } from "../calendar/placement-store.js";
+import { readChange } from "../calendar/recent-changes.js";
+import { todoOfChange } from "../calendar/undo-change.js";
 import { peekJsonObject } from "../gateway/department-scope/body.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
 import { tapSuccess } from "../gateway/response-tap.js";
@@ -12,7 +14,7 @@ import {
   ROLE_REFUSAL, todoAccess,
 } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
-import { memberWho, viewerOf } from "./member-serialise.js";
+import { memberHuman, memberWho, viewerOf, type Viewer } from "./member-serialise.js";
 import { ownerVisibility } from "./member-visibility.js";
 import { announce } from "./member-writes.js";
 
@@ -29,6 +31,7 @@ const MEMBER_CALENDAR_ROUTES = [
   "/api/calendar", "/api/calendar/settings", "/api/calendar/blocks", "/api/calendar/blocks/:id", "/api/calendar/busy",
   "/api/calendar/busy/:id", "/api/calendar/time-off", "/api/calendar/overrides/:date", "/api/calendar/schedules/:id",
   "/api/calendar/replan-from-now", "/api/calendar/day-load/:date/defer", "/api/calendar/changes/seen",
+  "/api/calendar/changes", "/api/calendar/changes/:id/undo",
   "/api/calendar/config", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo",
 ];
 
@@ -59,17 +62,36 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
   };
 }
 
+/** Who a calendar change is recorded as, in the words the Todo routes use for the same people. */
+const changeAuthor = (actor: string, viewer: Viewer): string =>
+  memberWho(actor === "@operator" ? "operator" : actor.replace(/^employee:/, ""), viewer);
+
 /** A change's author, named as the rest of the member API names one. */
 function memberChanges(ctx: MemberRouteContext, body: Buffer | string): string {
   const reply = JSON.parse(String(body)) as { changedSinceSeen?: Array<{ actor: string }> };
   if (!reply.changedSinceSeen) return String(body);
   const viewer = viewerOf(ctx);
-  return JSON.stringify({ ...reply, changedSinceSeen: reply.changedSinceSeen.map((entry) => ({ ...entry, actor: memberWho(entry.actor, viewer) })) });
+  return JSON.stringify({ ...reply, changedSinceSeen: reply.changedSinceSeen.map((entry) => ({ ...entry, actor: changeAuthor(entry.actor, viewer) })) });
 }
 
-/** True for a block on a Todo the member reads but may not schedule. One they cannot read is left for the route. */
-function readOnlyBlock(ctx: MemberRouteContext, blockId: string): boolean {
-  const todoId = readBlock(initDb(), blockId)?.todoId;
+interface RecentChange {
+  actor: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+/** The recent changes as a member reads them: who made each, and any calendar it moved a Todo between. */
+function memberRecentChanges(ctx: MemberRouteContext, body: Buffer | string): string {
+  const reply = JSON.parse(String(body)) as { changes: RecentChange[] };
+  const viewer = viewerOf(ctx);
+  const image = (value: RecentChange["before"]) =>
+    (typeof value?.owner === "string" ? { ...value, owner: memberHuman(value.owner, viewer) } : value);
+  const changes = reply.changes.map((row) => ({ ...row, actor: changeAuthor(row.actor, viewer), before: image(row.before), after: image(row.after) }));
+  return JSON.stringify({ ...reply, changes });
+}
+
+/** True for a Todo the member reads but may not schedule. One they cannot read is left for the route. */
+function readOnlyTodo(ctx: MemberRouteContext, todoId: string | undefined): boolean {
   const item = todoId ? getWorkItem(todoId) : undefined;
   const access = item ? todoAccess(ctx.deps.accounts.getDb(), ctx.principal.userId, item) : undefined;
   return !!access && !(access.via === "board" && roleAtLeast(access.grant.role, "collaborator"));
@@ -81,7 +103,17 @@ async function mayRecordProgress(ctx: MemberRouteContext): Promise<boolean> {
   if (ctx.route.method !== "PATCH" || !block) return true;
   const body = await peekJsonObject(ctx.req, ctx.res);
   if (body === null) return false;
-  if (body?.doneMin === undefined || !readOnlyBlock(ctx, block.id!)) return true;
+  if (body?.doneMin === undefined || !readOnlyTodo(ctx, readBlock(initDb(), block.id!)?.todoId)) return true;
+  json(ctx.res, { error: ROLE_REFUSAL }, 403);
+  return false;
+}
+
+/** Putting back a change that was the Todo's own, or done time with it, takes that role too. */
+function mayUndo(ctx: MemberRouteContext): boolean {
+  const undone = ctx.route.method === "POST" ? matchRoute("/api/calendar/changes/:id/undo", ctx.route.pathname) : null;
+  const change = undone ? readChange(initDb(), undone.id!) : undefined;
+  const writes = change && (change.entity === "todo_schedule" || (change.before?.doneMin ?? 0) !== (change.after?.doneMin ?? 0));
+  if (!writes || !readOnlyTodo(ctx, todoOfChange(change))) return true;
   json(ctx.res, { error: ROLE_REFUSAL }, 403);
   return false;
 }
@@ -97,7 +129,9 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
     return true;
   }
   if (!(await mayRecordProgress(ctx))) return true;
-  if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? memberChanges(ctx, body) : body));
+  if (!mayUndo(ctx)) return true;
+  const named = ctx.route.pathname === "/api/calendar/changes" ? memberRecentChanges : memberChanges;
+  if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? named(ctx, body) : body));
   return handleCalendarApi(ctx.req, ctx.res, ctx.route, memberDeps(ctx));
 }
 
