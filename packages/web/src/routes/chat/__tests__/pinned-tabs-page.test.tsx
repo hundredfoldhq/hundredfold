@@ -1,7 +1,8 @@
 import "@/test/preload-menus"
 import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { runCommand } from '@/lib/commands'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
 import type { HundredfoldNativeBridge } from '@/platform/native-bridge'
 import { apiMocks, chatTabsMock, gateway, openChatBeside, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
@@ -38,8 +39,8 @@ const panes = () => [...document.querySelectorAll('[data-chat-pane-session]:not(
 
 async function pressCloseAll() {
   await new Promise((resolve) => setTimeout(resolve, 60))
-  // The pane bars', not the phone strip's, which stays in the DOM (hidden by CSS) on a desktop page.
-  fireEvent.click(await within(screen.getByTestId('chat-grid')).findByRole('button', { name: 'Close all tabs' }))
+  // The palette's command, as the palette runs it.
+  act(() => { expect(runCommand('close-all-tabs')).toBe(true) })
 }
 
 const strip = () => document.querySelector<HTMLElement>('[data-testid="pane-tab-strip"]')!
@@ -89,7 +90,9 @@ describe('pinned tabs on the chat page', () => {
     renderRoute('/?session=a')
     await waitFor(() => expect(panes()).toEqual(['a', 'b']))
     await new Promise((resolve) => setTimeout(resolve, 60))
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
+    let ran = true
+    act(() => { ran = runCommand('close-all-tabs') })
+    expect(ran).toBe(false)
   })
 
   it('draws no header close button on any pane, and closes an unpinned tab from its own X', async () => {
