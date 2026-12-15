@@ -324,20 +324,56 @@ describe("a member's run", () => {
     expect(h.stopped).toEqual([id]);
   });
 
-  it("is not deleted in bulk, tagged in a comment, or made a parent by anyone else", async () => {
+  it("is not deleted in bulk, or made a parent by anyone else", async () => {
     const todo = await setUp(member);
     const id = await start(member);
     const before = h.registry.getMessages(id).length;
     const bulk = await call("POST", "/api/sessions/bulk-delete", { ids: [id] });
     const none = await call("POST", "/api/sessions/bulk-delete", { ids: [UNKNOWN] });
     expect([bulk.status, bulk.body]).toEqual([none.status, none.body]);
-    // A tag that names no session is ordinary text.
-    await expectStatus(call("POST", `/api/work-items/${todo}/comments`, { body: `~${id.slice(0, 8)} what are the rules?` }), 201);
     const child = await call("POST", "/api/sessions", { prompt: "hello", parentSessionId: id });
     expect([child.status, child.body.error]).toEqual([400, `unknown parentSessionId "${id}"`]);
     const delegated = await call("POST", "/api/delegations", { workItemId: todo, employee: "route-worker", task: "x", parentSessionId: id });
     expect(h.db.prepare("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?").pluck().get(id), JSON.stringify(delegated.body)).toBe(0);
     expect(h.registry.getMessages(id)).toHaveLength(before);
+  });
+
+  it("is no terminal's parent: one opened from it has none, as from a session that does not exist", async () => {
+    await setUp(member);
+    const id = await start(member);
+    const opened = async (parentSessionId: string) => {
+      const { hosts } = await expectStatus(call("GET", "/api/terminals/hosts"), 200);
+      return (await expectStatus(call("POST", "/api/terminals", { hostId: hosts[0].id, parentSessionId }), 201)).parentSessionId ?? null;
+    };
+    const chat = newSession(null);
+    expect([await opened(chat), await opened(id), await opened(UNKNOWN)]).toEqual([chat, null, null]);
+    expect(h.db.prepare("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?").pluck().get(id)).toBe(0);
+  });
+
+  it("is not told apart from no session by a `~` tag in an employee's comment", async () => {
+    const todo = await setUp(member);
+    const id = await start(member);
+    const tagged = async (session: string) => {
+      const { status, body } = await call("POST", `/api/work-items/${todo}/comments`, { body: `~${session.slice(0, 8)} what are the rules?` }, employee);
+      return [status, body.code];
+    };
+    // An ordinary session is found, and an employee may not tag it.
+    expect(await tagged(newSession(null))).toEqual([403, "session_tag_refused"]);
+    expect([await tagged(id), await tagged(UNKNOWN)]).toEqual([[201, undefined], [201, undefined]]);
+  });
+
+  it("is not told apart from no session by taking it off a Todo or putting it back", async () => {
+    const todo = await setUp(member);
+    const id = await start(member);
+    for (const step of ["detach", "reattach"]) {
+      const asked = async (session: string) => {
+        const { status, body } = await call("POST", `/api/work-items/${todo}/sessions/${session}/${step}`, {});
+        return [step, status, { ...body, error: body.error.replaceAll(session, "it") }];
+      };
+      expect((await asked(newSession(null)))[1]).toBe(409);
+      expect((await asked(id))[1]).toBe(404);
+      expect(await asked(id)).toEqual(await asked(UNKNOWN));
+    }
   });
 
   it("is not handed a manager's notice when it runs as that manager", async () => {
