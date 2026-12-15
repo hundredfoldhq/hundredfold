@@ -217,11 +217,12 @@ function quotedCommandSegments(text: string): string[] {
   return separatedCommands(text).map(({ segment }) => segment);
 }
 
-/** Those same commands, each with the separator in front of it (`""` for the first). */
-function separatedCommands(text: string): { segment: string; separator: string }[] {
-  const commands = [{ segment: "", separator: "" }];
-  for (const [piece, separator] of text.replace(/\\\n/g, " ").matchAll(SEPARATOR_SCAN)) {
-    if (separator) commands.push({ segment: "", separator });
+/** Those same commands, each with the separator in front of it (`""` for the
+ *  first) and the offset where it starts once `\`-continued lines are joined. */
+function separatedCommands(text: string): { segment: string; separator: string; start: number }[] {
+  const commands = [{ segment: "", separator: "", start: 0 }];
+  for (const { 0: piece, 1: separator, index } of text.replace(/\\\n/g, " ").matchAll(SEPARATOR_SCAN)) {
+    if (separator) commands.push({ segment: "", separator, start: index });
     else commands[commands.length - 1]!.segment += piece;
   }
   return commands;
@@ -506,31 +507,47 @@ const GLOB_OR_BRACE = /[*?[{]/;
 /** One piece of a shell pattern: `*`, `?`, a class, a brace group (its inside
  *  captured) or one literal character. The bound on a class keeps a run of
  *  `[` linear. A group inside a group is read as literal text. */
-const GLOB_PIECE = /\*+|\?|\[[^\]/]{1,64}\]|\{([^{}]*)\}|[\s\S]/g;
+const GLOB_PIECE = /\*+|\?|\[(?:\[:\w{1,12}:\]|[^\]/]){1,64}\]|\{([^{}]*)\}|[\s\S]/g;
+/** The query of a `file:` URI after a database name (`registry.db?mode=ro`), which is not a glob. */
+const URI_QUERY = /(?<=\.db)\?\w.*$/;
+/** What a word must hold to name a database or a pattern for one. Most words of
+ *  a heredoc do not, and this spares each of them a path join per directory. */
+const DATABASE_OR_PATTERN = /[*?[{]|\.db/i;
+/** `$PWD` at the start of a path: the directory the command is in. */
+const PWD_VARIABLE = /^\$(?:PWD|\{PWD\})(?=\/|$)/;
+/** Tools whose words are mostly text to look for. They read a file as plain
+ *  bytes and take no SQLite lock, so a relative name given to one is no open. */
+const SEARCH_TOOLS = new Set(["grep", "egrep", "fgrep", "rg", "ag"]);
 /** Commands that change the directory later relative paths start from. */
-const DIRECTORY_COMMANDS = new Set(["cd", "chdir", "pushd"]);
+const DIRECTORY_COMMANDS = new Set(["cd", "chdir", "pushd", "popd"]);
 /** How many `cd A || cd B || …` alternatives are kept. Every relative word is
  *  judged from each, so an unbounded chain would stall the hook handler. */
 const MAX_DIRECTORIES = 8;
 /** Shells whose `-c` argument is a script of its own. */
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+/** How deep scripts within scripts (`bash -c`, a quoted `$( )`) are followed. */
+const MAX_SCRIPT_DEPTH = 5;
 
 /** What a database path is judged against. */
 interface DatabaseRoots {
   mount: string;
   gatewayHome: string;
+  /** The registry's files in both of those homes. */
+  registryPaths: readonly string[];
   remoteHome?: string;
   /** What `$HUNDREDFOLD_HOME` stands for in this command. */
   stagedHome: string;
-  /** Where this command may be running, as far as its own text says: the last
-   *  is the likeliest. Empty until a `cd` names a directory this can place. */
+  /** Where this command may be running, as far as its own text says. Empty until a `cd` names a directory this can place. */
   directories: readonly string[];
 }
 
 function databaseRoots(mount: string, opts: CommandPolicyOptions): DatabaseRoots {
+  const root = normalizeRemotePath(mount);
+  const gatewayHome = opts.gatewayHome ? normalizeRemotePath(opts.gatewayHome) : "";
   return {
-    mount: normalizeRemotePath(mount),
-    gatewayHome: opts.gatewayHome ? normalizeRemotePath(opts.gatewayHome) : "",
+    mount: root,
+    gatewayHome,
+    registryPaths: [root, gatewayHome].filter(Boolean).flatMap((home) => REGISTRY_FILES.map((file) => home + file)),
     remoteHome: opts.remoteHome,
     stagedHome: `/${REMOTE_STAGE_DIR_NAME}/sessions/current`,
     directories: [],
@@ -564,23 +581,29 @@ function globOffsets(glob: string, name: string, starts: ReadonlySet<number>): R
   for (const [piece, group] of glob.matchAll(GLOB_PIECE)) {
     if (offsets.size === 0) break;
     const from = offsets;
+    const pattern = group?.includes("..") ? "*" : piece; // `{a..c}` is a range of unknown width.
     const ends = group?.includes(",")
       ? group.split(",").flatMap((choice) => [...globOffsets(choice, name, from)])
-      : [...from].flatMap((start) => pieceEnds(piece, name, start));
+      : [...from].flatMap((start) => pieceEnds(pattern, name, start));
     offsets = new Set(ends);
   }
   return offsets;
 }
 
+/** Whether the shell can expand `pattern` to `name`. The literal text in front of
+ *  the first wildcard settles most words before any matching. */
+function expandsTo(pattern: string, name: string): boolean {
+  const wildcard = pattern.search(GLOB_OR_BRACE);
+  if (wildcard < 0) return pattern === name;
+  return name.startsWith(pattern.slice(0, wildcard)) && globOffsets(pattern, name, new Set([0])).has(name.length);
+}
+
 /** Whether `candidate` (a placed path) is a live registry file, or a pattern the shell can expand to one. */
 function reachesRegistry(candidate: string, roots: DatabaseRoots): boolean {
-  const isPattern = GLOB_OR_BRACE.test(candidate);
-  const reaches = (word: string, name: string): boolean =>
-    isPattern ? globOffsets(word, name, new Set([0])).has(name.length) : word === name;
-  const homes = [roots.mount, roots.gatewayHome].filter(Boolean);
-  const belowStage = STAGED_HOME.test(candidate) ? candidate.replace(STAGED_HOME, "") : undefined;
-  return REGISTRY_FILES.some((file) =>
-    homes.some((home) => reaches(candidate, home + file)) || (belowStage !== undefined && reaches(belowStage, file)));
+  const named = candidate.replace(URI_QUERY, "");
+  const belowStage = named.replace(STAGED_HOME, "");
+  return roots.registryPaths.some((file) => expandsTo(named, file))
+    || (belowStage !== named && REGISTRY_FILES.some((file) => expandsTo(belowStage, file)));
 }
 
 /**
@@ -609,68 +632,83 @@ function homeAfter(segment: string, current: string): string {
   return values.filter((value) => value && !HOME_REFERENCE.test(value)).pop() ?? current;
 }
 
+/** A command's words after its prefixes, `timeout 30` included. That one is not
+ *  in {@link COMMAND_PREFIXES}, which the removal rules read too. */
+function launchedWords(segment: string): string[] {
+  const { words } = stripCommandPrefix(commandWords(segment, true));
+  if (commandName(words[0] ?? "") !== "timeout") return words;
+  const duration = words.findIndex((word, i) => i > 0 && /^\d/.test(word));
+  return stripCommandPrefix(words.slice(duration + 1)).words;
+}
+
+/** Where `word` leads: the one place it names, or one from each directory the command may be in. */
+function placesOf(word: string, roots: DatabaseRoots): string[] {
+  const relative = word.replace(PWD_VARIABLE, ".");
+  if (ROOTED_WORD.test(relative)) return [placedPath(relative, roots)];
+  return roots.directories.map((directory) => path.posix.join(directory, relative));
+}
+
 /**
  * Where the shell may be after this command. A `cd` is taken to succeed, so it
  * replaces what came before, except after `||`: there only one side ran, and
- * both are kept. One this cannot place (`cd -`, `cd "$DIR"`) leaves nowhere
- * known. Following it, rather than refusing every later database, is what lets
- * `cd <home>/knowledge && ls; cd ~/app && sqlite3 dev.db` through.
+ * both are kept. One this cannot place (`cd -`, `popd`, `cd "$DIR"`) leaves
+ * nowhere known. Following it, rather than refusing every later database, is
+ * what lets `cd <home>/knowledge && ls; cd ~/app && sqlite3 dev.db` through.
  */
 function directoriesAfter(segment: string, separator: string, roots: DatabaseRoots): readonly string[] {
-  const { words } = stripCommandPrefix(commandWords(segment.replace(PARAMETER_DEFAULT, "$$$1"), true));
-  if (!DIRECTORY_COMMANDS.has(commandName(words[0] ?? ""))) return roots.directories;
+  const words = launchedWords(segment.replace(PARAMETER_DEFAULT, "$$$1"));
+  const name = commandName(words[0] ?? "");
+  if (!DIRECTORY_COMMANDS.has(name)) return roots.directories;
   const args = withoutRedirections(words.slice(1)).map((word) => word.replace(/['"\\]/g, ""));
-  const target = args.find((word) => !/^-./.test(word)) ?? "~";
-  const from = roots.directories[roots.directories.length - 1];
-  let placed = "";
-  if (ROOTED_WORD.test(target)) placed = placedPath(target, roots);
-  else if (from && target !== "-") placed = path.posix.join(from, target);
+  const target = name === "popd" ? "-" : (args.find((word) => !/^-./.test(word)) ?? "~");
+  const placed = target === "-" ? [] : placesOf(target, roots).filter((place) => path.posix.isAbsolute(place));
   const kept = separator === "||" ? roots.directories : [];
-  return path.posix.isAbsolute(placed) ? [...kept, placed].slice(-MAX_DIRECTORIES) : kept;
+  return [...new Set([...kept, ...placed])].slice(0, MAX_DIRECTORIES);
 }
 
 /**
  * The words one command names paths with, quoted code (`python3 -c "…connect('/x.db')"`)
  * included. Read twice: split at quotes, to reach a path inside a string, and
  * with quotes removed, so `"$HOME"/x.db` stays one path. A `${VAR:-default}`
- * is read both as `$VAR` and as its default, and a word with a brace group also
- * whole, since the first reading splits it at its commas.
+ * is read both as `$VAR` and as its default, and a word with a brace group or a
+ * `[[:class:]]` also whole, since the first reading splits it at `,` and `:`.
  */
 function namedWords(segment: string): string[] {
   const text = segment.replace(PARAMETER_DEFAULT, "$$$1");
   const defaults = [...segment.matchAll(PARAMETER_DEFAULT)].map((match) => match[2]!);
-  const braced = commandWords(text, true).filter((word) => word.includes("{")).map((word) => word.replace(/['"\\]/g, ""));
-  return [text, text.replace(/['"]/g, ""), ...defaults]
+  const whole = commandWords(text, true).filter((word) => /\{|\[\[:/.test(word)).map((word) => word.replace(/['"\\]/g, ""));
+  const words = [text, text.replace(/['"]/g, ""), ...defaults]
     .flatMap((reading) => reading.split(PATH_DELIMITERS))
     .map((word) => word.replace(/\\/g, "").replace(/^[[{]+(?=[/~$])/, ""))
-    .concat(braced)
-    .filter(Boolean);
+    .concat(whole)
+    .filter((word) => DATABASE_OR_PATTERN.test(word));
+  return [...new Set(words)];
 }
 
 /**
  * The live database one command names, if any. A relative word is judged from
- * each directory the command may be in. There a command that never mentions
- * SQLite is held to the registry itself: `grep registry.db` in the knowledge
- * directory is a search for a word, not an open.
+ * each directory the command may be in. There only a SQLite client is held to
+ * every database; any other command is held to the registry itself, since in a
+ * log line or a script `x.db` is more often a word than a file.
  */
 function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | undefined {
-  const mentionsSqlite = /sqlite/i.test(segment);
+  const command = commandName(launchedWords(segment)[0] ?? "");
+  const named = (word: string): string | undefined => {
+    if (ROOTED_WORD.test(word) && !PWD_VARIABLE.test(word)) return namesLiveDatabase(word, roots) ? word : undefined;
+    if (SEARCH_TOOLS.has(command)) return undefined;
+    return placesOf(word, roots).find((place) =>
+      command.startsWith("sqlite") ? namesLiveDatabase(place, roots) : reachesRegistry(place, roots));
+  };
   for (const word of namedWords(segment)) {
-    if (ROOTED_WORD.test(word)) {
-      if (namesLiveDatabase(word, roots)) return word;
-      continue;
-    }
-    const named = roots.directories
-      .map((directory) => path.posix.join(directory, word))
-      .find((candidate) => (mentionsSqlite ? namesLiveDatabase(candidate, roots) : reachesRegistry(candidate, roots)));
-    if (named) return named;
+    const found = named(word);
+    if (found) return found;
   }
   return undefined;
 }
 
 /** The script a `bash -c '…'` runs, which starts in the directory the shell is in. */
 function shellScript(segment: string): string | undefined {
-  const { words } = stripCommandPrefix(commandWords(segment, true));
+  const words = launchedWords(segment);
   if (!SHELLS.has(commandName(words[0] ?? ""))) return undefined;
   const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
   return option < 0 ? undefined : words[option + 1]?.replace(/^(['"])([\s\S]*)\1$/, "$2");
@@ -680,10 +718,44 @@ function shellScript(segment: string): string | undefined {
  *  supported way to query the registry is to run the query on the gateway.
  *  An unclosed quote may have swallowed local lines, so such a text is judged. */
 function runsOverSsh(segment: string): boolean {
-  if (!QUOTES_CLOSED.test(segment)) return false;
-  const { words } = stripCommandPrefix(commandWords(segment, true));
-  const skip = commandName(words[0] ?? "") === "timeout" ? words.findIndex((word, i) => i > 0 && /^\d/.test(word)) + 1 : 0;
-  return commandName(words[skip] ?? "") === "ssh";
+  return QUOTES_CLOSED.test(segment) && commandName(launchedWords(segment)[0] ?? "") === "ssh";
+}
+
+/** The tokens that open a nesting inside double quotes, and those that do outside them. */
+const OPENS_IN_QUOTES = new Set(["$("]);
+const OPENS_OUTSIDE = new Set(["$(", "(", "'", '"']);
+
+/** Update `open`, the quotes and parentheses a shell reader is inside, for the next `token`. */
+function trackNesting(open: string[], token: string): void {
+  const inside = open[open.length - 1];
+  if (inside === "'") {
+    if (token.endsWith("'")) open.pop(); // A backslash is literal here, so `\'` closes too.
+  } else if (token === (inside === "(" ? ")" : inside)) open.pop();
+  else if ((inside === '"' ? OPENS_IN_QUOTES : OPENS_OUTSIDE).has(token)) open.push(token === "$(" ? "(" : token);
+}
+
+/**
+ * The scripts inside double quotes (`"$(cd x && …)"`), outermost only, each
+ * with its offset. {@link separatedCommands} reads a quoted string as one word,
+ * so a `cd` in one would go unseen. One left open runs to the end.
+ */
+function quotedSubstitutions(text: string): { start: number; body: string }[] {
+  const found: { start: number; body: string }[] = [];
+  const open: string[] = [];
+  let start = -1;
+  let depth = 0;
+  for (const { 0: token, index } of text.matchAll(/\\[\s\S]|\$\(|['"()]/g)) {
+    const opens = start < 0 && token === "$(" && open[open.length - 1] === '"';
+    trackNesting(open, token);
+    if (opens) {
+      start = index + token.length;
+      depth = open.length;
+    } else if (start >= 0 && open.length < depth) {
+      found.push({ start, body: text.slice(start, index) });
+      start = -1;
+    }
+  }
+  return start < 0 ? found : [...found, { start, body: text.slice(start) }];
 }
 
 function liveDatabaseReason(named: string): string {
@@ -702,22 +774,46 @@ function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefin
   return scriptDatabaseReason(text, databaseRoots(mount, opts!));
 }
 
-/** {@link remoteDatabaseReason} for one script, starting from what `start` says
+/** `text` without its comments and with its `\`-continued lines joined. Comments
+ *  go first: a quote in one would otherwise join the next line to it. */
+function scriptText(text: string): string {
+  return text
+    .replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? comment.slice(0, comment.indexOf("#")) : piece))
+    .replace(/\\\n/g, " ");
+}
+
+/** The reason one command is refused: for a database it names, or for one that
+ *  a script inside it does. An `ssh` still runs its `"$( )"` on this host. */
+function commandDatabaseReason(segment: string, substitutions: readonly string[], roots: DatabaseRoots, depth: number): string | undefined {
+  const local = !runsOverSsh(segment);
+  const named = local ? liveDatabaseNamed(segment, roots) : undefined;
+  if (named) return liveDatabaseReason(named);
+  if (depth === MAX_SCRIPT_DEPTH) return undefined;
+  const script = local ? shellScript(segment) : undefined;
+  for (const inner of script ? [...substitutions, script] : substitutions) {
+    const reason = scriptDatabaseReason(inner, roots, depth + 1);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
+/** {@link remoteDatabaseReason} for one script, starting from what `initial` says
  *  the shell knows. A subshell's changes to that end with its parenthesis. */
-function scriptDatabaseReason(text: string, start: DatabaseRoots): string | undefined {
-  let roots = start;
+function scriptDatabaseReason(text: string, initial: DatabaseRoots, depth = 0): string | undefined {
+  let roots = initial;
   const outer: DatabaseRoots[] = [];
-  // Comments go first: a quote in one would otherwise join the next line to it.
-  const script = text.replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? comment.slice(0, comment.indexOf("#")) : piece));
-  for (const { segment, separator } of separatedCommands(script)) {
+  const script = scriptText(text);
+  const substitutions = quotedSubstitutions(script);
+  const commands = separatedCommands(script);
+  let next = 0;
+  for (const [i, { segment, separator }] of commands.entries()) {
     if (separator === "(") outer.push(roots);
-    if (separator === ")") roots = outer.pop() ?? roots;
-    if (runsOverSsh(segment)) continue;
-    const named = liveDatabaseNamed(segment, roots);
-    if (named) return liveDatabaseReason(named);
-    const nested = shellScript(segment);
-    const nestedReason = nested && scriptDatabaseReason(nested, roots);
-    if (nestedReason) return nestedReason;
+    else if (separator === ")") roots = outer.pop() ?? roots;
+    const end = i + 1 < commands.length ? commands[i + 1]!.start : script.length;
+    const inside: string[] = [];
+    for (; substitutions[next] && substitutions[next]!.start <= end; next++) inside.push(substitutions[next]!.body);
+    const reason = commandDatabaseReason(segment, inside, roots, depth);
+    if (reason) return reason;
     roots = { ...roots, stagedHome: homeAfter(segment, roots.stagedHome), directories: directoriesAfter(segment, separator, roots) };
   }
   return undefined;

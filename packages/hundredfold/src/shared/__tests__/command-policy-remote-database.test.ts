@@ -117,6 +117,8 @@ describe("remote live-database refusal", () => {
     `sqlite3 ${MOUNT}/sessions/registry.*`,
     `sqlite3 ${MOUNT}/sessions/registry.d{b,x}`,
     `sqlite3 ${MOUNT}/sessions/{notes,registry.d?}`,
+    `sqlite3 ${MOUNT}/sessions/registry.d[[:lower:]]`,
+    `sqlite3 ${MOUNT}/sessions/registry.d{a..c}`,
     `sqlite3 ${MOUNT}/sessions/*`,
     `sqlite3 ${MOUNT}/s*s/registry.d?`,
     `sqlite3 /mnt/*/sessions/registry.d?`,
@@ -157,6 +159,14 @@ describe("remote live-database refusal", () => {
     `cd ${MOUNT}/sessions || cd /tmp; sqlite3 registry.db`,
     `bash -lc 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
     `cd ${MOUNT}/sessions && bash -c "sqlite3 registry.db"`,
+    `timeout 10 bash -c 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
+    `cd ${MOUNT}/sessions && python3 - <<'EOF'\nimport sqlite3\nc = sqlite3.connect("file:registry.db?mode=ro", uri=True)\nEOF`,
+    `n="$(cd ${MOUNT}/sessions && sqlite3 registry.db 'select 1')"`,
+    `n="$(cd "$${HOME_VAR}/sessions" && sqlite3 registry.db "select 1; select 2")"`,
+    `cd ${MOUNT}/sessions; echo "it's $(sqlite3 registry.db .tables)"`,
+    `cd ${MOUNT} || cd /tmp; cd sessions && sqlite3 registry.db`,
+    `cd ${MOUNT}/sessions && sqlite3 "$PWD/registry.db"`,
+    `cd ${MOUNT} && cd "\${PWD}/sessions" && sqlite3 registry.db`,
   ])("refuses a relative open after a cd: %s", (command) => {
     const decision = evaluateCommandPolicy(command, REMOTE);
     expect(decision.action).toBe("block");
@@ -174,6 +184,12 @@ describe("remote live-database refusal", () => {
     "sqlite3 /tmp/sessions/*",
     "sqlite3 *.db",
     `cd ${MOUNT}/knowledge && grep -rn "registry.db" .`,
+    `cd ${MOUNT}/knowledge && grep -rn "registry.db\\|sqlite" .`,
+    `cd ${MOUNT}/knowledge && rg "sqlite.*\\.db" .`,
+    `cd ${MOUNT} && grep -rn "sessions/registry.db" docs knowledge`,
+    `cd ${MOUNT} && bin/mem log "sqlite registry.db opened remotely"`,
+    `pushd ${MOUNT}/knowledge && ls && popd && sqlite3 dev.db`,
+    `ssh gateway "sqlite3 -readonly ~/instance/sessions/registry.db \\"select $(date +%s)\\""`,
     `cd ${MOUNT}/knowledge && cat *`,
     `cd ${MOUNT} && ls * && cat docs/*.md`,
     // Back out of the mount: a relative name means the new directory.
@@ -191,6 +207,15 @@ describe("remote live-database refusal", () => {
     expect(actionOf(`ls ${MOUNT}/sessions/${"{*,?*}".repeat(2_000)}x`)).toBe("allow");
     expect(actionOf(`ls ${MOUNT}/sessions/${"{".repeat(5_000)}`)).toBe("allow");
     expect(actionOf(`cd ${MOUNT}/knowledge${" || cd a".repeat(500)}; cat x.md`)).toBe("allow");
+    expect(actionOf(`echo ${'"$('.repeat(5_000)}`)).toBe("allow");
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+  });
+
+  it("judges a long heredoc after a cd without stalling", () => {
+    const bullets = Array.from({ length: 1_000 }, (_, i) => `* item ${i}: see [notes](docs/n${i}.md), **bold** and x.db`).join("\n");
+    const startedAt = Date.now();
+    expect(actionOf(`cd ${MOUNT}/knowledge; cat > x.md <<'EOF'\n${bullets}\nEOF`)).toBe("allow");
+    expect(actionOf(`cd ${MOUNT}/knowledge; cat > x.md <<'EOF'\n${"* ".repeat(25_000)}\nEOF`)).toBe("allow");
     expect(Date.now() - startedAt).toBeLessThan(2_000);
   });
 
