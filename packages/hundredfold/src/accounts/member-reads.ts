@@ -184,8 +184,11 @@ export function listMemberPeople(ctx: MemberRouteContext): void {
   json(ctx.res, { people, employees });
 }
 
-/** `system` marks one of the gateway's own, which a member is shown by name and never offered for a board. */
-interface MemberEmployee { name: string; displayName: string; emoji?: string; system?: true }
+/**
+ * An employee as a member sees one. `system` marks the gateway's own and `department` one that works on a board of the
+ * member's, named only then: neither is offered where they need no adding to a board.
+ */
+interface MemberEmployee { name: string; displayName: string; emoji?: string; system?: true; department?: string }
 
 /** The employees on the member's boards, and on the open trees they created that have left them. */
 function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[]): MemberEmployee[] {
@@ -206,6 +209,7 @@ function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots:
     out.push({
       name: employee.name, displayName: employee.displayName ?? employee.name,
       ...(employee.emoji ? { emoji: employee.emoji } : {}), ...(employee.system ? { system: true as const } : {}),
+      ...(boards.includes(employee.department) ? { department: employee.department } : {}),
     });
   }
   return out;

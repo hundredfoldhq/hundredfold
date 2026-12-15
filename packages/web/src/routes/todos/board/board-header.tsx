@@ -117,7 +117,7 @@ function useBoardShares(department: DepartmentRowWire): { people: boolean; emplo
   const asMember = useMember() !== null
   const abilities = useBoardAbilities(department.slug)
   // A member's board list lags their grants by up to a minute, so a role given up is asked of the grants.
-  const owns = department.owned === true && (!asMember || abilities?.role === "owner")
+  const owns = department.owned === true && (!asMember || abilities?.canShare === true)
   const mayShare = asMember ? abilities?.canShare : auth?.authState?.accountsEnabled
   return {
     people: mayShare === true && !isUnshareable(department, asMember),

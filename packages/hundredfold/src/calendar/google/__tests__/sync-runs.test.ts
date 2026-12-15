@@ -63,6 +63,16 @@ describe("runs and Google", () => {
     expect(request).toHaveBeenCalledWith(OWNER, "sync", { raw: "google", kind: "system" });
   });
 
+  it("asks for one when an event is made a Todo, as for a meeting a sync brought in", async () => {
+    meeting();
+    await h.sync();
+    await settle();
+    const request = vi.spyOn(runs, "request");
+    await expectStatus(call("POST", url, {}), 201);
+    await settle();
+    expect(request.mock.calls.map(([owner, trigger]) => [owner, trigger])).toContainEqual([OWNER, "sync"]);
+  });
+
   it("reads Google before a run is decided", async () => {
     meeting();
     const stored = () => h.db.prepare("SELECT COUNT(*) FROM calendar_external_events").pluck().get();

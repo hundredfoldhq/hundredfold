@@ -193,9 +193,16 @@ describe("a member's calendar", () => {
       ["POST", `/api/calendar/busy?owner=${bob}`, { owner: "@operator", ...SPAN, title: "Surgery" }],
       ["DELETE", `/api/calendar/overrides/${TUESDAY}?owner=${bob}`, { owner: "@operator", reason: "surgery" }],
       ["DELETE", `/api/calendar/overrides/${TUESDAY}?owner=@operator&reason=surgery`, {}],
+      ["DELETE", "/api/calendar/events/work/m1/todo?owner=@operator&reason=surgery", {}],
+      ["PATCH", "/api/calendar/events/work/m1?owner=@operator", { ignored: true, reason: "surgery" }],
     ];
     for (const [method, url, body] of attempts) expect(await refusal(send(agent, method, url, body)), `${method} ${url}`).toBeDefined();
     expect(titles("@operator")).toEqual(["Standup"]);
+    // And one that does read it is: the same session may say why on the calendar of the member whose board it is.
+    grantEmployee(h.db, "attic", "route-worker");
+    const granted = await session({ actsFor: "@operator", mark: "attic" });
+    await expectStatus(call("PUT", `/api/calendar/overrides/${TUESDAY}`, { kind: "off" }), 200);
+    expect(await refusal(send(granted, "DELETE", `/api/calendar/overrides/${TUESDAY}?owner=${bob}&reason=surgery`))).toBeUndefined();
     // A route that reads only the body is not judged by the query.
     const operators = await session({ actsFor: "@operator", mark: "attic" });
     expect(await refusal(send(operators, "POST", `/api/calendar/busy?owner=${bob}`, { ...SPAN, title: "Surgery" }))).toBeDefined();

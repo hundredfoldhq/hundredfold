@@ -203,7 +203,7 @@ function seriesWayBack({ after }: RecentChangeWire, viewer: Viewer): string {
 /** Why a person's or an employee's change has no Undo. */
 export function whyNotUndoable(change: RecentChangeWire, viewer: Viewer): string {
   if (change.entity === "series") return seriesWayBack(change, viewer)
-  if (change.entity === "todo_schedule" && isFromEvent(change)) return "Can't be undone here. Unlink the event, and close the Todo if you don't want it."
+  if (change.entity === "todo_schedule" && isFromEvent(change)) return "Can't be undone here. Unlink the event if it still has one, and close the Todo if you don't want it."
   if (change.entity === "event" && change.todoId) return "Can't be undone: the event or its Todo has changed since, or it was undone already."
   if (isOtherKind(change)) return "This kind of change can't be undone here."
   return change.entity === "block"

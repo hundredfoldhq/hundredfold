@@ -110,6 +110,32 @@ describe("an employee taken off the board while Google is answering", () => {
     // Asked by someone who may, it is made as if nobody had tried.
     expect(await scheduleOf(await makeTodo({}))).toMatchObject({ fixedStart: at(MONDAY, "11:00") });
   });
+
+  it("does the same on a member's calendar, which is then closed to them altogether", async () => {
+    const { createUser } = await import("../../../accounts/users.js");
+    const { updateOwnerSettings } = await import("../../store.js");
+    const { saveConnectionSettings } = await import("../connections.js");
+    const owner = `user:${createUser(h.db, { email: "mia@example.test", displayName: "Mia", passwordHash: null, createdBy: "@operator" }).id}`;
+    const { auth, sync, config } = h.services();
+    updateOwnerSettings(h.db, owner, { enabled: true }, config);
+    const { state } = auth.start(owner);
+    await auth.finish(state, `http://127.0.0.1:7799/api/calendar/google/callback?state=${state}&code=SECRET-code`, owner);
+    saveConnectionSettings(h.db, owner, { readCalendars: [{ id: WORK, name: "Work" }] });
+    makePrivate(h.db, "attic", { personalOwner: owner });
+    grantEmployee(h.db, "attic", "route-worker");
+    await sync.sync(owner);
+    const todos = () => h.db.prepare("SELECT COUNT(*) FROM work_items").pluck().get();
+    const before = todos();
+    const held = holdFirst((sent) => sent.method === "GET" && sent.url.pathname.endsWith("/events/m1"));
+    const asked = send("POST", `${EVENT}/todo`, { owner }, agent);
+    await held.reached;
+    h.db.prepare("DELETE FROM board_employee_grants").run();
+    held.release();
+    expect([(await asked).status, todos()]).toEqual([403, before]);
+    grantEmployee(h.db, "attic", "route-worker");
+    const { todoId } = await expectStatus(send("POST", `${EVENT}/todo`, { owner }, agent), 201);
+    expect(h.db.prepare("SELECT fixed_start FROM todo_schedule WHERE todo_id = ?").pluck().get(todoId)).toBe(at(MONDAY, "11:00"));
+  });
 });
 
 describe("taking it back", () => {
@@ -157,6 +183,29 @@ describe("taking it back", () => {
     expect((await listed())[0]).toMatchObject({ undoable: false });
   });
 
+  it("leaves them apart when the Todo is on another calendar since", async () => {
+    const todoId = await makeTodo();
+    await asAgent("DELETE", `${EVENT}/todo`);
+    const [change] = await listed();
+    expect(change).toMatchObject({ undoable: true });
+    h.db.prepare("UPDATE todo_schedule SET owner = 'user:someone' WHERE todo_id = ?").run(todoId);
+    expect((await listed()).find(({ id }) => id === change!.id)).toMatchObject({ undoable: false });
+    expect((await undo(change!.id)).body.code).toBe("calendar_change_superseded");
+    expect((await event()).todoId ?? null).toBeNull();
+  });
+
+  it("ties it to no Todo but the one it last had", async () => {
+    await makeTodo();
+    await asAgent("DELETE", `${EVENT}/todo`);
+    const [first] = await listed();
+    const second = await makeTodo();
+    await asAgent("DELETE", `${EVENT}/todo`);
+    expect((await undo(first!.id)).body.code).toBe("calendar_change_superseded");
+    expect((await event()).todoId ?? null).toBeNull();
+    await expectStatus(undo((await listed())[0]!.id), 200);
+    expect(await event()).toMatchObject({ todoId: second });
+  });
+
   it("leaves them apart when the event has another Todo since", async () => {
     await makeTodo();
     await asAgent("DELETE", `${EVENT}/todo`);
@@ -173,7 +222,7 @@ describe("taking it back", () => {
     const told = h.db.prepare("SELECT actor, json_extract(detail, '$.reason') AS reason FROM work_item_events WHERE work_item_id = ? AND kind = 'metadata_edited'").all(todoId);
     expect(told).toEqual([{ actor: "route-worker", reason: "Turned into a Todo from Google Calendar" }]);
     const refused = await undo((await listed())[0]!.id);
-    expect(refused.body).toMatchObject({ code: "calendar_change_not_undoable", error: expect.stringMatching(/unlink the event, and close the Todo/) });
+    expect(refused.body).toMatchObject({ code: "calendar_change_not_undoable", error: expect.stringMatching(/unlink the event if it still has one, and close the Todo/) });
     expect(await event()).toMatchObject({ todoId });
   });
 });

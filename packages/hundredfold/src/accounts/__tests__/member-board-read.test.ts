@@ -56,6 +56,8 @@ describe("boards and people", () => {
     const { employees } = (await h.as(collab, "GET", "/api/member/people")).body;
     expect(employees.find((one: any) => one.name === "todo-shaper")).toMatchObject({ system: true });
     expect(employees.filter((one: any) => one.name !== "todo-shaper").some((one: any) => "system" in one)).toBe(false);
+    // Whose department is none of the member's boards is not named.
+    expect(employees.find((one: any) => one.name === "todo-shaper")).not.toHaveProperty("department");
     (await import("../../shared/db.js")).initDb().prepare("DELETE FROM work_items WHERE id = ?").run(id);
   });
 });

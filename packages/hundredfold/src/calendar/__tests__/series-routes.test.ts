@@ -94,22 +94,48 @@ describe("the boards a person is offered for one", () => {
     }
   });
 
-  it("are those in use while the config file cannot be read, and the list still answers", async () => {
+  it("are the same while the config file cannot be read, as the gateway runs on the last it could", async () => {
     const config = path.join(home, "config.yaml");
     const kept = fs.existsSync(config) ? fs.readFileSync(config) : undefined;
-    fs.mkdirSync(path.join(home, "org", "orchard"), { recursive: true });
-    expect(await slugs()).toContain("orchard");
+    const before = await slugs();
+    expect(before.length).toBeGreaterThan(1);
     fs.writeFileSync(config, "gateway: [not: closed");
     try {
-      const now = await slugs();
-      expect(now).toEqual(expect.arrayContaining(["home", "platform"]));
-      expect(now).not.toContain("orchard");
-      expect((await call("POST", "/api/calendar/series", body({ board: "orchard" }))).status).toBe(404);
+      expect(await slugs()).toEqual(before);
     } finally {
       if (kept) fs.writeFileSync(config, kept);
       else fs.rmSync(config);
+    }
+  });
+
+  it("are those a closed department policy names, and the ones people made for themselves", async () => {
+    fs.mkdirSync(path.join(home, "org", "orchard"), { recursive: true });
+    makePrivate(db, "home");
+    expect(await slugs()).toEqual(expect.arrayContaining(["home", "orchard", "platform"]));
+    const getConfig = context.getConfig;
+    (context as { getConfig: () => unknown }).getConfig = () => ({ ...getConfig(), gateway: { todoDepartments: { allowed: ["platform"], default: "platform" } } });
+    try {
+      expect(await slugs()).toEqual(["home", "platform"]);
+      expect((await call("POST", "/api/calendar/series", body({ board: "orchard" }))).status).toBe(404);
+    } finally {
+      (context as { getConfig: typeof getConfig }).getConfig = getConfig;
       fs.rmSync(path.join(home, "org", "orchard"), { recursive: true });
     }
+  });
+
+  it("leave out one where a member may only look", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const { boardsFor } = await import("../series-boards.js");
+    const { Visibility } = await import("../privacy/readable.js");
+    const { id } = createUser(db, { email: "looks@example.test", displayName: "Looks", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    const owner = `user:${id}`;
+    const seen = () => boardsFor(db, context.getConfig(), owner, new Visibility(db, { kind: "person", slots: [owner] })).map((board) => board.slug);
+    upsertGrant(db, { userId: id, department: "platform", role: "viewer", grantedBy: "operator" });
+    upsertGrant(db, { userId: id, department: "home", role: "collaborator", grantedBy: "operator" });
+    expect(seen()).toEqual(["home"]);
+    upsertGrant(db, { userId: id, department: "platform", role: "collaborator", grantedBy: "operator" });
+    expect(seen()).toEqual(["home", "platform"]);
   });
 
   it("name the owner's personal board as that, and go to no session", async () => {

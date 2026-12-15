@@ -75,7 +75,7 @@ it("says why a change has no Undo without claiming an edit that may not have hap
 
 it("says what to do about a Todo made from an event, and why an unlinked one can't go back", () => {
   const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }), "member")
-  expect(why({ entity: "todo_schedule", before: null, after: { fromEvent: true } })).toBe("Can't be undone here. Unlink the event, and close the Todo if you don't want it.")
+  expect(why({ entity: "todo_schedule", before: null, after: { fromEvent: true } })).toBe("Can't be undone here. Unlink the event if it still has one, and close the Todo if you don't want it.")
   expect(why({ entity: "event", before: { todoId: "TSK-1" }, after: { todoId: null } })).toContain("the event or its Todo has changed since")
   expect(why({ entity: "event", todoId: undefined, before: { ignored: false }, after: { ignored: true } })).toBe("Can't be undone: it has changed since or was undone already.")
 })
