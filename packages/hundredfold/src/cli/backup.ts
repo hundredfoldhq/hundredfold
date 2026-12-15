@@ -44,7 +44,7 @@ function reportRun(result: Awaited<ReturnType<typeof runBackupRun>>): void {
 }
 
 export async function runBackup(
-  options: { root?: string; retentionDays?: string; maxTotalGb?: string } & JsonOptions = {},
+  options: { root?: string; retentionDays?: string; maxTotalGb?: string; withoutCalendarSecrets?: boolean } & JsonOptions = {},
 ): Promise<void> {
   try {
     const result = await runBackupRun({
@@ -52,6 +52,7 @@ export async function runBackup(
       now: new Date(),
       retentionDays: positiveInteger(options.retentionDays, DEFAULT_RETENTION_DAYS, "--retention-days"),
       maxTotalBytes: positiveInteger(options.maxTotalGb, DEFAULT_MAX_TOTAL_BYTES / GIB, "--max-total-gb") * GIB,
+      withoutCalendarSecrets: options.withoutCalendarSecrets === true,
     });
     if (options.json) printJson(result);
     else reportRun(result);
