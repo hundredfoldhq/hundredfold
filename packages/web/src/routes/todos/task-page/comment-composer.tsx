@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
-import { ArrowUp, FileText, Image as ImageIcon, Paperclip, X } from "@/components/ui/icon"
+import { FileText, Image as ImageIcon, X } from "@/components/ui/icon"
+import { COMPOSER_TEXTAREA_CLASS, COMPOSER_TOOLBAR_CLASS, ComposerAttachButton, ComposerCard, ComposerSendButton } from "@/components/chat/composer-parts"
 import { useCommentPicker } from "@/components/comment-picker"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
@@ -116,7 +117,7 @@ export function CommentComposer(props: ComposerProps) {
   useGrowWith(draft, textareaRef)
 
   return (
-    <div className={`rounded-[22px] p-3 ${inThread ? "border border-[color-mix(in_oklab,var(--text-primary)_22%,var(--bg))] bg-[var(--bg)]" : "bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]"}`}>
+    <ComposerCard textareaRef={textareaRef} data-testid={`${testId}-card`}>
       {pending.length > 0 && <PendingFiles testId={`${testId}-pending`} pending={pending} onRemove={unstage} />}
       {replyTo && <ReplyingTo comment={replyTo} byName={byName} onCancel={onCancelReply} />}
       <div className="relative">
@@ -130,16 +131,17 @@ export function CommentComposer(props: ComposerProps) {
             if (!picker.onKeyDown(event)) sendOnEnter(event, submit)
           }}
           onPaste={(event) => stagePasted(event, stage)}
+          onPointerDown={(event) => event.stopPropagation()}
           aria-label={replyTo ? "Reply" : "Add a comment"}
           data-testid={`${testId}-input`}
           rows={2}
           placeholder={placeholderOf(replyTo !== null, phone)}
-          className="max-h-36 min-h-12 w-full resize-none overflow-y-auto bg-transparent px-1 text-[15px] leading-[1.5] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
+          className={`${COMPOSER_TEXTAREA_CLASS} max-h-36`}
         />
       </div>
       <ReaderHints {...props} />
       <ComposerBar testId={testId} onFiles={stage} canSend={!sending && draft.trim() !== ""} onSend={submit} />
-    </div>
+    </ComposerCard>
   )
 }
 
@@ -198,16 +200,8 @@ function PendingFiles({ testId, pending, onRemove }: { testId: string; pending: 
 function ComposerBar({ testId, onFiles, canSend, onSend }: { testId: string; onFiles: (files: File[]) => void; canSend: boolean; onSend: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null)
   return (
-    <div className="mt-1 flex min-h-[34px] items-center gap-2">
-      <button
-        type="button"
-        aria-label="Attach"
-        data-testid={`${testId}-attach`}
-        onClick={() => fileRef.current?.click()}
-        className="focus-outline grid size-[34px] flex-none place-items-center rounded-[10px] text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-secondary)]"
-      >
-        <Paperclip size={15} aria-hidden />
-      </button>
+    <div className={COMPOSER_TOOLBAR_CLASS}>
+      <ComposerAttachButton testId={`${testId}-attach`} onClick={() => fileRef.current?.click()} />
       <input
         ref={fileRef}
         type="file"
@@ -221,20 +215,12 @@ function ComposerBar({ testId, onFiles, canSend, onSend }: { testId: string; onF
           onFiles(files)
         }}
       />
-      <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-quaternary)] max-[700px]:hidden">
+      <span className="min-w-0 flex-1 truncate pl-1 text-[11px] text-[var(--text-quaternary)] max-[700px]:hidden">
         ↩ to send · ⇧↩ new line · markdown
       </span>
-      <button
-        type="button"
-        aria-label="Send"
-        data-testid={`${testId}-send`}
-        disabled={!canSend}
-        onClick={onSend}
-        className="focus-outline ml-auto grid size-[34px] flex-none place-items-center rounded-full outline-none disabled:opacity-40"
-        style={{ background: "var(--accent-fill)", color: "var(--accent)", boxShadow: "var(--inset-shine)" }}
-      >
-        <ArrowUp size={15} aria-hidden />
-      </button>
+      <span className="ml-auto inline-flex shrink-0">
+        <ComposerSendButton testId={`${testId}-send`} canSend={canSend} onSend={onSend} />
+      </span>
     </div>
   )
 }

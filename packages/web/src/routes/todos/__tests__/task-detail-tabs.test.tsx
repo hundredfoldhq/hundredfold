@@ -259,6 +259,7 @@ describe("Todo detail: a draft on Comments", () => {
 
     expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("half-written comment")
     expect(screen.getByTestId("reply-composer-input").getAttribute("aria-label")).toBe("Reply")
+    expect(screen.getByTestId("reply-composer-card").className).toContain("composer-card-active")
     expect(screen.getByTestId("reply-composer-pending").textContent).toContain("trace.txt")
     expect((screen.getByTestId("activity-edit-c2") as HTMLTextAreaElement).value).toBe("My edited words")
   })
