@@ -30,7 +30,7 @@ const SKIPPED: Record<RunSkipWire, string> = {
   engine_unavailable: "Its engine could not be used",
   disabled: "The calendar was off",
   config_problem: "The config file had a problem",
-  unpriced_model: "Its model had no known price",
+  unpriced_model: "The model's price is not known",
 }
 
 const FAILED = {
@@ -89,7 +89,7 @@ export interface SchedulerFacts {
 /** What holds it, in a few words; its file first, since that is the owner's own to put right. */
 function holdOf({ configProblems, runsHeld }: SchedulerFacts): string | null {
   if (configProblems.length > 0) return "Its config file has a problem"
-  return runsHeld ? "Its model has no known price" : null
+  return runsHeld ? "Its model's price is not known" : null
 }
 
 /** Held, running, or how the last run went and when the next one is. */
@@ -118,11 +118,11 @@ const NOT_STARTED: Record<RunSkipWire, string> = {
   daily_cap: "Not started: this calendar has used its runs for today. The count starts again at midnight.",
   monthly_cost_cap: "Not started: the scheduler's spending limit has been reached.",
   // The gateway owes it a run in this case, so it says so.
-  concurrency: "Waiting: other calendars are using every run allowed at once. This one starts when one of them finishes.",
+  concurrency: "Waiting: other calendars are using every run allowed at once. This one starts shortly after one of them finishes.",
   engine_unavailable: "Not started: the engine it runs on is not available right now.",
   disabled: "Not started: the scheduler is off for this calendar.",
   config_problem: "Not started: the config file has a problem.",
-  unpriced_model: "Not started: the price of the model it runs on is not known, so the monthly limit can't be applied.",
+  unpriced_model: "Not started: the price of the model is not known, so the monthly limit can't be applied to it.",
 }
 
 /** What Run now has to say for itself; null when a run started, which the line then shows. */

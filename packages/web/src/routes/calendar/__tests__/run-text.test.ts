@@ -34,7 +34,7 @@ describe("the scheduler's line", () => {
   it("is on hold for a model with no known price without blaming the file, unless that is wrong too", () => {
     const runsHeld = "The price of the model x is not known"
     const held = state({ changeCount: 1 }, { runsHeld })
-    expect(held).toMatchObject({ label: "On hold", warn: true, held: true, line: "Its model has no known price · Last run 11:02 · 1 change" })
+    expect(held).toMatchObject({ label: "On hold", warn: true, held: true, line: "Its model's price is not known · Last run 11:02 · 1 change" })
     expect(state(null, { runsHeld, configProblems: ["x"] }).line).toBe("Its config file has a problem")
   })
 
@@ -48,9 +48,9 @@ describe("the answer to Run now", () => {
     expect(startedText({ runId: "run_1" })).toBeNull()
     expect(startedText({ skipped: "daily_cap" })).toContain("used its runs for today")
     expect(startedText({ skipped: "config_problem" })).toContain("config file has a problem")
-    expect(startedText({ skipped: "unpriced_model" })).toContain("price of the model it runs on is not known")
+    expect(startedText({ skipped: "unpriced_model" })).toContain("price of the model is not known")
     // The two cases in which the gateway does owe a run say so.
-    expect(startedText({ skipped: "concurrency" })).toContain("starts when one of them finishes")
+    expect(startedText({ skipped: "concurrency" })).toContain("starts shortly after one of them finishes")
     expect(startedText({ followUp: true })).toContain("Another follows")
   })
 })

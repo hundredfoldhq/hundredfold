@@ -461,7 +461,10 @@ export class CalendarRuns {
     updateRun(db, runId, { ...patch, endedAt: this.at() });
     this.release(runId);
     for (const owner of requestedOwners(db)) {
-      if (!this.timers.has(owner) && !runningRun(db, owner)) this.arm(owner);
+      if (this.timers.has(owner) || runningRun(db, owner)) continue;
+      this.arm(owner);
+      // When its next run is has changed, and nothing on its own calendar says so.
+      if (owner !== run.owner) this.tell(owner);
     }
     this.tell(run.owner);
   }

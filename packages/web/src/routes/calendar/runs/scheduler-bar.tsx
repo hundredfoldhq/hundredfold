@@ -91,12 +91,12 @@ export function SchedulerBar({ data, owner, sheet }: BarProps) {
       <div className={cn("flex min-w-0 items-center gap-2", sheet ? "flex-[1_1_100%]" : "flex-initial")}>
         <Standing state={state} />
         <Button variant="ghost" size="icon-sm" aria-label="Run the scheduler now" title="Run the scheduler now" disabled={now.pending} onClick={now.press} className={TOUCH_ICON}><RefreshCw aria-hidden /></Button>
-        <Button variant="ghost" size="icon-sm" aria-label="Scheduler runs" title="Scheduler runs" onClick={() => setView({ at: "list" })} className={TOUCH_ICON}><Clock aria-hidden /></Button>
+        <Button variant="ghost" size="icon-sm" aria-label="Calendar history" title="Calendar history" onClick={() => setView({ at: "runs" })} className={TOUCH_ICON}><Clock aria-hidden /></Button>
       </div>
       <Moved data={data} owner={owner} sheet={sheet} onUndo={runId ? () => setView({ at: "undo", runId }) : undefined} />
       {state.held && <Problems problems={configProblems} runsHeld={runsHeld} />}
       {now.message && <p role="alert" className="w-full text-[12px] text-[var(--text-primary)]">{now.message}</p>}
-      {view && <RunsDialog owner={owner} sheet={sheet} start={view} onClose={() => setView(null)} />}
+      {view && <RunsDialog owner={owner} timeZone={data.timeZone} sheet={sheet} start={view} onClose={() => setView(null)} />}
     </section>
   )
 }

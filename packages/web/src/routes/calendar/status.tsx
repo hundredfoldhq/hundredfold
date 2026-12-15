@@ -4,12 +4,10 @@ import { Button } from "@/components/ui/button"
 import { ArrowRight, Check, Globe, TriangleAlert } from "@/components/ui/icon"
 import { useMember } from "@/hooks/use-principal"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { whenText } from "./labels"
+import { sentence, whenText } from "./labels"
 import type { DayModel } from "./model"
 import { dayShort } from "./time"
 import { useCalendarWrite, useToday } from "./use-calendar"
-
-const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
 
 /** What puts a failing sync right: consent given again, or for a passing fault nothing but time. */
 const syncFix = (sync: SyncWire, where: string): string =>

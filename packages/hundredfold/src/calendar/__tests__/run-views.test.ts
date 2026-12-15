@@ -244,12 +244,17 @@ describe("what undoing a run would do", () => {
     const told = await preview(run.runId, 200, headers);
     expect(told.restored.map((item: { todoId: string }) => item.todoId)).toEqual([open]);
     expect(JSON.stringify(told)).not.toMatch(/zebrafish/);
+    // It goes back with the rest, so they are told there is more, and only that.
+    expect(told.hidden).toBe(true);
+    expect(await preview(run.runId)).not.toHaveProperty("hidden");
     // One granted the board is told, and is marked with what it was told.
     grantEmployee(h.db, "home", "route-worker");
     const granted = await outsider();
     expect(JSON.stringify(await preview(run.runId, 200, granted))).toContain("zebrafish");
     hide("home");
-    expect(JSON.stringify(await undo(run.runId))).not.toMatch(/zebrafish/);
+    const done = await undo(run.runId);
+    expect(JSON.stringify(done)).not.toMatch(/zebrafish/);
+    expect(done.hidden).toBe(true);
   });
 });
 
@@ -305,5 +310,38 @@ describe("a run's state, as it changes", () => {
     await h.runs.fire("@operator", "manual");
     expect(told.at(-1)).toBe("@operator refused");
     stop();
+  });
+
+  it("is told to a calendar that was waiting for a place, when a run that closes gives it one", async () => {
+    await placedTodo("x");
+    const run = await fireRun(h);
+    const waiting = "user:usr_000000000001";
+    h.db.prepare("INSERT INTO calendar_owners (owner, enabled, run_requested_at, created_at, updated_at) VALUES (?, 1, ?, '', '')").run(waiting, at(MONDAY, "08:00"));
+    const told: string[] = [];
+    const stop = h.runs.onRuns((owner) => told.push(owner));
+    await submitAs(run.sessionId, { changes: [], summary: "Nothing to do." });
+    stop();
+    h.db.prepare("DELETE FROM calendar_owners WHERE owner = ?").run(waiting);
+    expect(told.sort()).toEqual(["@operator", waiting]);
+  });
+
+  it("starts no run that was waiting for an owner who is then forgotten", async () => {
+    const { CalendarRuns } = await import("../runs/service.js");
+    const asked: string[] = [];
+    const runs = new CalendarRuns({
+      config: () => h.context.getConfig(), repair: () => h.repair, announce: () => undefined, stopSession: () => undefined,
+      spawn: async () => ({ ok: false, error: "not here" }), quietMs: 20,
+      beforeRun: async (owner) => { asked.push(owner); },
+    });
+    const past = () => new Promise((resolve) => setTimeout(resolve, 100));
+    runs.request("@operator", "edit");
+    runs.forget("@operator");
+    await past();
+    expect(asked).toEqual([]);
+    // The same, had they stayed.
+    runs.request("@operator", "edit");
+    await past();
+    expect(asked).toEqual(["@operator"]);
+    runs.stop();
   });
 });

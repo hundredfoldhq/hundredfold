@@ -196,10 +196,10 @@ last ran and roughly when it runs next. It is on hold while [your calendar file]
 model runs use has [no known price](#costs-and-limits), and it says which.
 
 The round arrow runs the scheduler now. If no run starts, the line says why: there is nothing new to plan, a limit is
-reached, the file has a problem, the model has no known price or a run is already going. When other calendars are using every run allowed at once, yours
-starts as soon as one of them finishes.
+reached, the file has a problem, the model has no known price or a run is already going. When other calendars are using
+every run allowed at once, yours starts shortly after one of them finishes.
 
-The clock opens **Scheduler runs**: each run with what set it off, what it cost, what it changed and why, what it decided
+The clock opens the calendar's history. **Scheduler runs** has each run with what set it off, what it cost, what it changed and why, what it decided
 against and what was not applied. Skipped checks are listed too. A run's reasons are hidden from anyone who cannot read
 everything the run was shown, and the app says so.
 
@@ -207,6 +207,14 @@ everything the run was shown, and the app says so.
 
 When blocks were added, moved or removed by anything but you, the line says so. **Review** lists each one with its reason.
 **Mark reviewed** clears the list.
+
+### See what others changed
+
+**Recent changes**, beside the runs, lists what anyone but you changed on your calendar: who, when, what it was and is now,
+and the reason if one was given. It covers employees, other people, the planner, the scheduler and Google Calendar.
+
+**Undo** puts back a change an employee or another person made. If the same thing has been edited since, nothing is
+touched and the list says so. A run is undone as a whole, from the run. What the planner or Google changed has no Undo.
 
 ### Undo a run
 
