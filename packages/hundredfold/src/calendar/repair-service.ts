@@ -1,3 +1,4 @@
+import type { HookActor } from "../board-hooks/types.js";
 import { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
@@ -5,7 +6,9 @@ import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
 import type { WorkItemEvent } from "../work-items/store.js";
 import { repairCalendar, type Applied } from "./apply.js";
 import { readAttentionSwitch } from "./attention.js";
+import { CauseLedger } from "./causes.js";
 import { onCalendarChanges } from "./changes.js";
+import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
 import type { PlaceMode } from "./placer/types.js";
 import type { CalendarConfigSource } from "./store.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
@@ -48,12 +51,13 @@ export class CalendarRepair {
   private readonly retry = { after: 0 };
   private readonly unsubscribe: Array<() => void>;
   private sweeping: NodeJS.Timeout | undefined;
+  private readonly causes = new CauseLedger();
 
   constructor(private readonly options: CalendarRepairOptions) {
     readAttentionSwitch(() => this.enabled());
     this.unsubscribe = [
       // The placer's own writes leave nothing to repair.
-      onCalendarChanges((set) => void (set.source !== "placer" && this.request(set.owner))),
+      onCalendarChanges((set) => void (set.source !== "placer" && this.request(set.owner, causeOfSet(set)))),
       addWorkItemEventFollower((event) => this.todoChanged(event)),
     ];
   }
@@ -65,14 +69,16 @@ export class CalendarRepair {
   private todoChanged(event: WorkItemEvent): void {
     if (event.kind === "comment_added" || !this.enabled()) return;
     const owners = initDb().prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[];
-    for (const owner of owners) this.request(owner);
+    const cause = owners.length > 0 ? causeOfEvent(event) : undefined;
+    for (const owner of owners) this.request(owner, cause);
   }
 
   /**
    * Repair this calendar after a quiet moment; several changes in that time make one repair. Changes that never
-   * pause are repaired anyway once the first of them has waited the longest allowed.
+   * pause are repaired anyway once the first of them has waited the longest allowed. `cause` is who changed it.
    */
-  request(owner: string): void {
+  request(owner: string, cause?: HookActor): void {
+    this.causes.note(owner, cause);
     clearTimeout(this.timers.get(owner));
     this.timers.set(owner, this.runAfter(owner, this.options.debounceMs ?? REPAIR_DEBOUNCE_MS));
     if (!this.latest.has(owner)) this.latest.set(owner, this.runAfter(owner, this.options.maxWaitMs ?? REPAIR_MAX_WAIT_MS));
@@ -105,7 +111,7 @@ export class CalendarRepair {
     const db = initDb();
     const config = this.options.config();
     const now = this.options.now?.() ?? Date.now();
-    const applied = repairCalendar(db, owner, { config, now, mode });
+    const applied = repairCalendar(db, owner, { config, now, mode, causes: this.causes.take(owner) });
     if (applied) this.warnSoon(owner);
     // A calendar turned off raises no attention.
     else db.prepare("DELETE FROM calendar_deadline_states WHERE owner = ?").run(owner);

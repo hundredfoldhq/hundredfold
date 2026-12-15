@@ -1,10 +1,11 @@
 import type { ApiContext } from "../../gateway/api.js";
-import { eventChain, suppressionReason } from "../../board-hooks/loop-guard.js";
+import { suppressionReason } from "../../board-hooks/loop-guard.js";
 import type { ActionOutcome } from "../../board-hooks/types.js";
 import { hookEvents, runnableHooks, type BoardHookConfig, type BoardHookMatch } from "../../shared/board-hooks-config.js";
 import { initDb } from "../../shared/db.js";
 import { logger } from "../../shared/logger.js";
 import { redactText } from "../../shared/redact.js";
+import { standingOf } from "../causes.js";
 import { onCalendarChanges, onDeadlineChanges } from "../changes.js";
 import type { GoogleSync } from "../google/sync.js";
 import { CALENDAR_ACTION_ORDER, runCalendarAction, type CalendarActionKind } from "./actions.js";
@@ -67,9 +68,9 @@ function fire(context: ApiContext, hook: BoardHookConfig, raw: RawEvent): void {
   const told = tellHook(db, hook, raw);
   if (!told) return;
   const { base, named } = told;
-  // Members start, wake and steer no agent: nothing a member does fires a hook.
-  if (base.actor.kind === "member" || !matches(hook.match, base)) return;
-  const chain = eventChain(base.actor.sessionId);
+  // Members start, wake and steer no agent: nothing a member does fires a hook, nor what the placer or a run does for them.
+  const { memberOnly, chain } = standingOf(raw.causes.length > 0 ? raw.causes : [base.actor]);
+  if (memberOnly || !matches(hook.match, base)) return;
   const reason = suppressionReason(hook, chain);
   const fireId = newRunId();
   const payload: CalendarHookPayload = { ...base, fireId, hook: hook.name, chain: reason ? chain : [...chain, hook.name] };
@@ -120,7 +121,7 @@ export function installCalendarHooks(context: ApiContext, google: Pick<GoogleSyn
   };
   const stops = [
     onCalendarChanges((set) => enqueue(eventsOfSet(set))),
-    onDeadlineChanges((owner, moves) => enqueue([atRiskEvent(owner, new Date(now()).toISOString(), moves)])),
+    onDeadlineChanges((owner, moves, causes) => enqueue([atRiskEvent(owner, new Date(now()).toISOString(), moves, causes)])),
     google.onExternalChanges((owner) => enqueue([syncedEvent(owner, new Date(now()).toISOString())])),
   ];
   return () => {

@@ -4,12 +4,12 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { setBoardEventListener } from "../work-items/board-event-tap.js";
 import { getWorkItem, type WorkItemEvent } from "../work-items/store.js";
+import { standingOf } from "../calendar/causes.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
 import { stopHookCommands } from "./command-action.js";
 import { boardEventNames } from "./events.js";
 import { fireHook, recordFailure } from "./fire.js";
-import { eventChain } from "./loop-guard.js";
 import { buildBasePayload } from "./payload.js";
 import { interruptLeftoverRuns } from "./run-store.js";
 import type { BasePayload } from "./types.js";
@@ -54,8 +54,9 @@ function evaluate(event: WorkItemEvent, name: BoardHookEvent): Evaluated | null 
   const base = buildBasePayload(event, name);
   // Members start, wake and steer no agent: nothing a member does fires a hook. Keyed on the resolved
   // actor, never on the raw event actor (the created event records the source there, not the user).
-  if (!base || base.actor.kind === "member") return null;
-  return { base, chain: eventChain(base.actor.sessionId) };
+  // What a calendar run writes is judged by whoever the run was for (calendar/causes.ts).
+  const { memberOnly, chain } = standingOf(base ? [base.actor] : []);
+  return base && !memberOnly ? { base, chain } : null;
 }
 
 function processEvent(context: ApiContext, event: WorkItemEvent): void {

@@ -221,6 +221,10 @@ describe("a calendar event and private boards (FR-073)", () => {
     expect(sent.join("")).toContain(open.id);
     expect(sent.join("")).not.toContain("walrus");
     expect(sent.join("")).not.toContain(secret.id);
+    hookConfig = [{ name: "count", event: "calendar.at_risk_changed", action: { notify: { connector: "chat", channel: "c", text: "{{summary}}" } } }];
+    changes.announceDeadlineChanges(db, "@operator", [{ todoId: secret.id, from: null, to: "will_miss" }, { todoId: open.id, from: null, to: "at_risk" }]);
+    await flush();
+    expect(sent.at(-1)).toBe("1 deadline changed in the at-risk list");
   });
 
   it("tells a hook the title of busy time on the operator's own calendar and no one else's", async () => {

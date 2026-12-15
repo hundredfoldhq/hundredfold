@@ -3,6 +3,7 @@ import { getUserById } from "../accounts/users.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { writeWorkItemStartAt, startsAfterDue } from "../work-items/start-date.js";
+import { actorSession } from "../work-items/origin.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
 import { commitChangeSet, type ChangeSource } from "./changes.js";
@@ -76,6 +77,8 @@ export function parseSchedulePatch(body: Record<string, unknown>): { ok: true; p
 export interface ScheduleWriteContext {
   expectedVersion: number;
   actor: string;
+  /** The session that made it, when one did. */
+  sessionId?: string;
   /** A person's estimate is confirmed by giving it; a tool call's is a suggestion unless it says otherwise. */
   person: boolean;
   /** The zone a `fixedStart` without an offset is read in, given the calendar the Todo is on. */
@@ -243,7 +246,7 @@ function writeMovedDates({ db, item, dates }: Draft): void {
 function recordScheduleChange({ db, item, patch, current, next, ctx }: Draft, fields: ReadonlyArray<keyof ScheduleFields>): void {
   const owner = scheduleOwnerOf(next, item);
   const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
-  const author = { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason: patch.reason };
+  const author = { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason: patch.reason, sessionId: ctx.sessionId };
   const pick = (values: ScheduleFields) => Object.fromEntries(fields.map((key) => [key, values[key]]));
   commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, pick(current), pick(next)));
 }
@@ -264,7 +267,7 @@ function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
     workItemId: item.id,
     kind: "metadata_edited",
     actor: ctx.actor,
-    detail: { updatedFields, ...(patch.reason ? { reason: patch.reason } : {}) },
+    detail: { updatedFields, ...actorSession(ctx.sessionId), ...(patch.reason ? { reason: patch.reason } : {}) },
     versionEffect: "state",
   });
   return { item: getWorkItem(item.id)!, updatedFields };

@@ -13,7 +13,7 @@ import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
  */
 export type CalendarCaller =
   | { kind: "person"; slot: string; operator: boolean; actor: string }
-  | { kind: "session"; employee: string | null; actor: string };
+  | { kind: "session"; employee: string | null; actor: string; sessionId: string };
 
 export type OwnerResolution = { ok: true; owner: string } | { ok: false; status: 400 | 403; error: string; code: string };
 

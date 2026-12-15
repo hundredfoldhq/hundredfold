@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { actorSession } from "../../work-items/origin.js";
 import { appendWorkItemEvent, getWorkItem } from "../../work-items/store.js";
 import { commitChangeSet, type ChangeAuthor, type ChangeSet } from "../changes.js";
 import { deleteBlock, insertBlock, listBlocks, readBlock, updateBlock, type WorkBlock } from "../placement-store.js";
@@ -72,7 +73,7 @@ function restoreEstimate({ db, set }: Undo, change: AppliedChange): string | nul
   set.record("todo_schedule", change.todoId, after, before, "Run undone");
   appendWorkItemEvent({
     workItemId: change.todoId, kind: "metadata_edited", actor: set.actor,
-    detail: { updatedFields: ["estimateMin", "estimateKind"], reason: "Run undone" }, versionEffect: "state",
+    detail: { updatedFields: ["estimateMin", "estimateKind"], ...actorSession(set.sessionId), reason: "Run undone" }, versionEffect: "state",
   });
   return null;
 }

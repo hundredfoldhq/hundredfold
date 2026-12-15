@@ -103,7 +103,7 @@ export function tellHook(db: DatabaseType, hook: Pick<BoardHookConfig, "action">
   return {
     base: {
       version: 1, event: raw.event, eventId: raw.eventId, at: raw.at, owner: raw.owner,
-      actor: actorOfChange(raw.actor), summary: raw.summary, changes,
+      actor: actorOfChange(raw.actor, raw.sessionId), summary: raw.summary(changes.length), changes,
     },
     named: [...named],
   };

@@ -656,7 +656,7 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
 /** The calendar's view of a Todo caller: a person with a slot of their own, or a session. */
 function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller {
   const { actor } = resolveTodoEditAuthority(caller);
-  if (caller.kind === "session") return { kind: "session", employee: caller.session.employee ?? null, actor };
+  if (caller.kind === "session") return { kind: "session", employee: caller.session.employee ?? null, actor, sessionId: caller.callerId };
   const account = requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
   return { kind: "person", slot: account ? memberIdentity(account) : OPERATOR_ASSIGNEE, operator: true, actor };
 }
@@ -957,6 +957,7 @@ function commitTodoMetadataPatch(
       expectedVersion: opts.expectedVersion,
       ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       actor: opts.actor,
+      ...(opts.caller.kind === "session" ? { sessionId: opts.caller.callerId } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
     });

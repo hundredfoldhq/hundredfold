@@ -1,3 +1,4 @@
+import type { HookActor } from "../../board-hooks/types.js";
 import type { CalendarHookEvent } from "../../shared/board-hooks-config.js";
 import type { CalendarChange, CommittedSet } from "../changes.js";
 
@@ -21,7 +22,11 @@ export interface RawEvent {
   owner: string;
   /** Who made the change, as the change rows record it. */
   actor: string;
-  summary: string;
+  /** The session that made it, when one did. */
+  sessionId?: string;
+  /** Whoever the placer was settling changes for, when it is the placer's doing. */
+  causes: readonly HookActor[];
+  summary: (entries: number) => string;
   entries: RawEntry[];
   /** Whose words `reason`s are: the run behind them, when one wrote them. */
   runId: string | null;
@@ -72,43 +77,42 @@ function overrideEntry(change: CalendarChange): Extract<RawEntry, { entity: "ove
 const isTimeOff = (change: CalendarChange): boolean =>
   change.entity === "override" || (change.entity === "busy" && flag((change.after ?? change.before)?.allDay));
 
-function count(entries: readonly unknown[], word: string): string {
-  return `${entries.length} ${word}${entries.length === 1 ? "" : "s"}`;
-}
+/** Counted once it is known which entries a hook is told, so the count gives away none that it is not. */
+const counted = (word: string, after = "") => (entries: number): string => `${entries} ${word}${entries === 1 ? "" : "s"}${after}`;
 
 /** The calendar events one committed set stands for. The placer's own writes are the calendar keeping itself valid, and fire none. */
 export function eventsOfSet(set: CommittedSet): RawEvent[] {
   if (set.source === "placer") return [];
   const events: RawEvent[] = [];
-  const add = (event: CalendarHookEvent, changes: CalendarChange[], entries: RawEntry[], summary: string) => {
+  const add = (event: CalendarHookEvent, changes: CalendarChange[], entries: RawEntry[], summary: RawEvent["summary"]) => {
     if (entries.length === 0) return;
     const first = changes[0]!;
     events.push({
-      event, eventId: first.id, at: first.at, owner: set.owner, actor: first.actor, summary, entries,
+      event, eventId: first.id, at: first.at, owner: set.owner, actor: first.actor, sessionId: set.sessionId, causes: [], summary, entries,
       runId: first.actor.startsWith("run:") ? first.actor.slice("run:".length) : null,
     });
   };
   const timeOff = set.changes.filter((change) => isTimeOff(change));
   add("calendar.time_off_changed", timeOff, timeOff.map((change) => (change.entity === "override" ? overrideEntry(change) : busyEntry(change))),
-    `${count(timeOff, "time off change")}`);
+    counted("time off change"));
   const busy = set.changes.filter((change) => change.entity === "busy" && !isTimeOff(change));
-  add("calendar.busy_changed", busy, busy.map(busyEntry), `${count(busy, "busy block change")}`);
+  add("calendar.busy_changed", busy, busy.map(busyEntry), counted("busy block change"));
   const blocks = set.changes.filter((change) => change.entity === "block");
   const entries = blocks.flatMap((change) => blockEntry(change) ?? []);
-  add("calendar.block_changed", blocks, entries, `${count(entries, "work block change")}`);
+  add("calendar.block_changed", blocks, entries, counted("work block change"));
   return events;
 }
 
 /** A sync that brought changes in from Google. */
 export function syncedEvent(owner: string, at: string): RawEvent {
-  return { event: "calendar.synced", eventId: `sync_${Date.parse(at)}_${owner}`, at, owner, actor: "google", summary: "Google Calendar changes were synced", entries: [], runId: null };
+  return { event: "calendar.synced", eventId: `sync_${Date.parse(at)}_${owner}`, at, owner, actor: "google", causes: [], summary: () => "Google Calendar changes were synced", entries: [], runId: null };
 }
 
 /** Todos whose deadline entered or left the at-risk list (`at_risk`, `will_miss`) when the calendar was last placed. */
-export function atRiskEvent(owner: string, at: string, moves: ReadonlyArray<{ todoId: string; from: DeadlineState | null; to: DeadlineState | null }>): RawEvent {
+export function atRiskEvent(owner: string, at: string, moves: ReadonlyArray<{ todoId: string; from: DeadlineState | null; to: DeadlineState | null }>, causes: readonly HookActor[]): RawEvent {
   return {
-    event: "calendar.at_risk_changed", eventId: `risk_${Date.parse(at)}_${owner}`, at, owner, actor: "placer",
-    summary: `${count(moves, "deadline")} changed in the at-risk list`,
+    event: "calendar.at_risk_changed", eventId: `risk_${Date.parse(at)}_${owner}`, at, owner, actor: "placer", causes,
+    summary: counted("deadline", " changed in the at-risk list"),
     entries: moves.map((move) => ({ entity: "deadline" as const, ...move })), runId: null,
   };
 }

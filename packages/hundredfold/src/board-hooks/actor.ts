@@ -11,10 +11,10 @@ function stringDetail(event: WorkItemEvent, key: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-/** The session behind a write: a `session:<id>` actor, or the session a comment records. */
+/** The session behind a write: a `session:<id>` actor, the one an edit recorded beside its employee's name, or the session a comment records. */
 function actorSessionId(event: WorkItemEvent, comment: WorkItemComment | undefined): string | undefined {
   if (comment?.sessionId) return comment.sessionId;
-  return event.actor?.startsWith(SESSION_ACTOR) ? event.actor.slice(SESSION_ACTOR.length) : undefined;
+  return event.actor?.startsWith(SESSION_ACTOR) ? event.actor.slice(SESSION_ACTOR.length) : stringDetail(event, "actorSessionId");
 }
 
 function employeeOf(

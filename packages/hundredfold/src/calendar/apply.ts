@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import type { HookActor } from "../board-hooks/types.js";
 import { announceDeadlineChanges, commitChangeSet, type ChangeAuthor, type ChangeSet, type DeadlineMove } from "./changes.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock } from "./placement-store.js";
 import { place } from "./placer/place.js";
@@ -60,6 +61,8 @@ function deadlineMoves(before: ReadonlyMap<string, string>, states: readonly Dea
 }
 
 export interface RepairOptions {
+  /** Whoever's changes this settles (causes.ts). */
+  causes?: readonly HookActor[];
   config: CalendarConfigSource;
   now: number;
   /** `replan` reshuffles the movable blocks: only for a change a person asked the placer to plan again. */
@@ -85,6 +88,6 @@ export function repairCalendar(db: DatabaseType, owner: string, options: RepairO
     moves = deadlineMoves(before, result.deadlines);
     return { result, added: result.adds.length, moved: result.moves.length, removed: result.removes.length };
   });
-  announceDeadlineChanges(db, owner, moves);
+  announceDeadlineChanges(db, owner, moves, options.causes);
   return applied;
 }

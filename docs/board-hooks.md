@@ -248,7 +248,8 @@ the at-risk list changed or a Google sync brings changes in), on the next turn o
 | `calendar.synced` | a Google sync brought changes in | none |
 | `calendar.at_risk_changed` | a Todo entered or left the at-risk list (`at_risk`, `will_miss`) when the calendar was placed | `deadline` entries with `from` and `to` |
 
-The placer's own writes fire nothing (they follow every change), and neither does anything a board member does.
+The placer's own writes fire nothing (they follow every change), and neither does anything a board member does, nor
+what the placer or a scheduler run then does for a member's change alone.
 
 ```jsonc
 {
@@ -277,9 +278,11 @@ nothing. A scheduler run's own words (a block's `reason`) go through the same ch
 left out when the run's session was shown anything private. The title of busy time is given only for the operator's own
 calendar. On a personal board nothing is ever named.
 
-**Loop guard.** The same chain as for a Todo's events. A calendar write by a session a hook started carries that
-session as its actor, so the hook that started it, and every hook upstream of it, is `suppressed` for that event, and
-a loop of several hooks ends the same way.
+**Loop guard.** The same chain as for a Todo's events. The payload's `actor` names the session that made the write, so
+the hook that started it, and every hook upstream of it, is `suppressed` for that event, and a loop of several hooks
+ends the same way. What follows from such a write by itself is guarded too, though its `actor` is the placer or a run:
+a Todo entering or leaving the at-risk list, and what a scheduler run does to blocks and estimates, count as made by
+everyone whose changes they settle. That link is kept in memory, so a run still owed across a restart starts with none.
 
 **Run log.** Table `calendar_hook_runs` (there is no `todo_id` to put in `board_hook_runs`): `id` (also the fire id, `chf_…`),
 `hook_id`, `event`, `owner`, `action`, `status`, `chain`, `started_at`, `ended_at`, `error`, and `payload_digest`, a
@@ -290,8 +293,10 @@ and rows still `running` from a previous process are marked `interrupted` at sta
 
 Block-start notifications and the daily plan (FR-037) are not hooks. They are off for every calendar until its owner
 turns them on in its config file (`notify: { blockStart, leadMin, dailyPlan }`), and with them off, or the calendar
-off, nothing is scheduled and nothing is sent. A notice goes to its calendar's owner only: in the app (and as a phone
-notification in the mobile shell) and, for the operator's calendar alone, through the operator's connector. The daily
+off, nothing is scheduled and nothing is sent. A notice goes to its calendar's owner only: to their open web app and,
+for the operator's calendar alone, through the operator's connector. The web app shows it as a browser notification
+where that is allowed, else as a notice in the app; the mobile shell has no notifications of its own yet, so it shows
+the notice in the app. The daily
 plan goes out when the owner's working day starts, in the owner's time zone; a block start goes out `leadMin` minutes
 before it. What was told is kept, so a restart, or a block placed again at a time it was told for, does not tell twice.
 

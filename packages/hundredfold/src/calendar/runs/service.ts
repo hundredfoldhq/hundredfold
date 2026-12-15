@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
+import type { HookActor } from "../../board-hooks/types.js";
 import { getSession } from "../../sessions/registry.js";
 import { addSessionSettledListener } from "../../sessions/settled-listeners.js";
 import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
@@ -11,7 +12,9 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { isPlaced } from "../apply.js";
+import { CauseLedger, rememberRunCauses } from "../causes.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
+import { causeOfEvent, causeOfSet } from "../hooks/actor.js";
 import { listBlocks } from "../placement-store.js";
 import type { CalendarRepair } from "../repair-service.js";
 import { CalendarError } from "../request.js";
@@ -124,6 +127,8 @@ export class CalendarRuns {
   private readonly deadlines = new Map<string, NodeJS.Timeout>();
   /** Each block's version as its run first saw it; a run open across a restart is closed, so memory is enough. */
   private readonly versions = new Map<string, Map<string, number>>();
+  /** Whoever the next run of each calendar is for. */
+  private readonly causes = new CauseLedger();
   private unsubscribe: Array<() => void> = [];
 
   constructor(private readonly options: CalendarRunsOptions) {}
@@ -155,6 +160,7 @@ export class CalendarRuns {
   stop(): void {
     for (const stop of this.unsubscribe) stop();
     this.unsubscribe = [];
+    this.causes.clear();
     for (const timers of [this.timers, this.staggered, this.deadlines]) {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
@@ -172,7 +178,7 @@ export class CalendarRuns {
   private changed(set: CommittedSet): void {
     if (!this.enabled()) return;
     const trigger = triggerOf(set);
-    if (trigger) this.request(set.owner, trigger);
+    if (trigger) this.request(set.owner, trigger, causeOfSet(set));
   }
 
   private todoChanged(event: WorkItemEvent): void {
@@ -181,15 +187,16 @@ export class CalendarRuns {
     if (event.kind === "created") scheduleNewPersonalTodo(db, event.workItemId, this.options.config());
     const item = getWorkItem(event.workItemId);
     const fields = item && readScheduleFields(db, item.id);
-    if (item && fields?.autoSchedule) this.request(scheduleOwnerOf(fields, item), "edit");
+    if (item && fields?.autoSchedule) this.request(scheduleOwnerOf(fields, item), "edit", causeOfEvent(event));
   }
 
   /* ── Asking for a run ─────────────────────────────────────────────────────── */
 
-  /** Owe this calendar a run, after a quiet moment. One that is running now is followed up when it closes. */
-  request(owner: string, trigger: RunTrigger): void {
+  /** Owe this calendar a run, after a quiet moment. One that is running now is followed up when it closes. `cause` is who asked. */
+  request(owner: string, trigger: RunTrigger, cause?: HookActor): void {
     const db = initDb();
     if (!isPlaced(db, owner, this.options.config())) return;
+    this.causes.note(owner, cause);
     this.triggers.set(owner, trigger);
     setRunRequested(db, owner, this.at());
     if (!runningRun(db, owner)) this.arm(owner);
@@ -246,9 +253,10 @@ export class CalendarRuns {
     if (this.options.beforeRun && isPlaced(initDb(), owner, this.options.config())) await this.options.beforeRun(owner);
   }
 
-  /** Start a run for this calendar now, or record why not. */
-  async fire(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
+  /** Start a run for this calendar now, or record why not. `cause` is who asked, when somebody did. */
+  async fire(owner: string, trigger: RunTrigger, cause?: HookActor): Promise<FireResult | undefined> {
     if (!this.enabled()) return undefined;
+    this.causes.note(owner, cause);
     await this.bringUpToDate(owner);
     return this.decide(owner, trigger);
   }
@@ -273,7 +281,11 @@ export class CalendarRuns {
     // What has changed is repaired before the run is compared with the last, or shown the calendar.
     this.options.repair().run(owner);
     const { fingerprint, hasWork } = fingerprintOf(db, owner, config);
-    if (!hasWork || lastSettledRun(db, owner)?.fingerprint === fingerprint) return this.skip(owner, trigger, "unchanged", fingerprint);
+    if (!hasWork || lastSettledRun(db, owner)?.fingerprint === fingerprint) {
+      // What was changed came to nothing, so no later run is on its account.
+      this.causes.take(owner);
+      return this.skip(owner, trigger, "unchanged", fingerprint);
+    }
     const runner = resolveRunner(config, check.settings, this.options.job?.());
     const held = this.holds(owner, trigger, runner, fingerprint);
     return held ?? this.begin(owner, trigger, runner, check, fingerprint);
@@ -325,6 +337,7 @@ export class CalendarRuns {
       deadlineAt: new Date(this.now() + minutes * 60_000).toISOString(),
       employee: runner.employee?.name ?? null, engine: runner.engine, model: runner.model ?? null, effort: runner.effort ?? null,
     });
+    rememberRunCauses(runId, this.causes.take(owner));
     this.versions.set(runId, new Map(listBlocks(db, owner).map((block) => [block.id, block.version])));
     this.expireAfter(runId, minutes * 60_000);
     return runId;

@@ -11,7 +11,7 @@ import { isPrivacyBoard } from '../calendar/privacy/private-board.js';
 import { assertCreateMayHold, assertSessionMayLink, guardWorkItemUpdate } from './department-guard.js';
 import { canonicalUpdateFingerprint, idempotencyKeyDigest, UPDATE_FIELD_COLUMNS, updateChangesItem } from './update-fields.js';
 import { allocateWorkItemId, useWorkItemAllocationClaim } from './migrate.js';
-import { createdEventDetail, type WriteOrigin } from './origin.js';
+import { actorSession, createdEventDetail, type WriteOrigin } from './origin.js';
 import { HOME_SCOPE_SQL, KEPT_EXISTS_SQL } from './kept.js';
 import { sprintFilterCondition } from './sprints-schema.js';
 import { isNoSprint, placeNewTodoInTxn, subTaskSprintRefusal } from './sprint-membership.js';
@@ -806,6 +806,8 @@ export interface ConditionalWorkItemUpdateOptions {
   expectedVersion: number;
   idempotencyKey?: string;
   actor?: string | null; origin?: WriteOrigin;
+  /** The session that made the edit, which `actor` does not say when it names the session's employee. */
+  sessionId?: string;
   /** As `CreateWorkItemInput.dateZone`. */
   dateZone?: () => string;
 }
@@ -907,6 +909,7 @@ export function updateWorkItemConditional(
           actor: opts.actor ?? null,
           detail: {
             updatedFields,
+            ...actorSession(opts.sessionId),
             ...(opts.origin ? { origin: opts.origin } : {}),
             ...(releasedSessions.length > 0 ? { releasedSessions } : {}),
           },

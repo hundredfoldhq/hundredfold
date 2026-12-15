@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
+import type { HookActor } from "../board-hooks/types.js";
 import { logger } from "../shared/logger.js";
 
 /**
@@ -15,6 +16,8 @@ export interface ChangeAuthor {
   actor: string;
   source: ChangeSource;
   reason?: string | null;
+  /** The session that made it, which `actor` does not say when it names the session's employee. */
+  sessionId?: string;
 }
 
 export interface CalendarChange {
@@ -33,6 +36,7 @@ export interface CalendarChange {
 export interface ChangeSet {
   readonly owner: string;
   readonly actor: string;
+  readonly sessionId?: string;
   readonly at: string;
   /**
    * Record one write; returns the new version of what it wrote, which counts its changes. `why` is this row's own
@@ -44,6 +48,7 @@ export interface ChangeSet {
 export interface CommittedSet {
   owner: string;
   source: ChangeSource;
+  sessionId?: string;
   changes: CalendarChange[];
 }
 
@@ -74,7 +79,8 @@ export interface DeadlineMove {
   to: "at_risk" | "will_miss" | null;
 }
 
-type DeadlineListener = (owner: string, moves: DeadlineMove[]) => void;
+/** `causes` is whoever's changes the calendar was placed for; none when only time had passed. */
+type DeadlineListener = (owner: string, moves: DeadlineMove[], causes: readonly HookActor[]) => void;
 
 const deadlineListeners = new Set<DeadlineListener>();
 
@@ -85,12 +91,12 @@ export function onDeadlineChanges(listener: DeadlineListener): () => void {
 }
 
 /** Tell the listeners of the Todos that entered or left the at-risk list; once the write is committed, as change sets are. */
-export function announceDeadlineChanges(db: DatabaseType, owner: string, moves: DeadlineMove[]): void {
+export function announceDeadlineChanges(db: DatabaseType, owner: string, moves: DeadlineMove[], causes: readonly HookActor[] = []): void {
   if (moves.length === 0) return;
   const tell = () => {
     for (const listener of deadlineListeners) {
       try {
-        listener(owner, moves);
+        listener(owner, moves, causes);
       } catch (error) {
         logger.warn(`[calendar] a deadline listener failed: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -118,6 +124,7 @@ function changeSetFor(db: DatabaseType, owner: string, author: ChangeAuthor, cha
   return {
     owner,
     actor: author.actor,
+    sessionId: author.sessionId,
     at,
     record(entity, entityId, before, after, why) {
       const change: CalendarChange = {
@@ -140,7 +147,7 @@ export function commitChangeSet<T>(db: DatabaseType, owner: string, author: Chan
   const changes: CalendarChange[] = [];
   const value = db.transaction(() => write(changeSetFor(db, owner, author, changes))).immediate();
   if (changes.length === 0) return value;
-  const committed = { owner, source: author.source, changes };
+  const committed = { owner, source: author.source, sessionId: author.sessionId, changes };
   // Inside a caller's transaction the set is not committed yet; it is by the time the current task ends.
   if (nested) queueMicrotask(() => announce(committed));
   else announce(committed);
