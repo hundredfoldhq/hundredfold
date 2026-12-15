@@ -216,6 +216,15 @@ describe("the Todo list", () => {
     await waitFor(() => expect(screen.queryByTestId("board-card-menu")).toBeNull())
   })
 
+  it("shows the change before the gateway has answered the write", async () => {
+    authFetch.mockReturnValue(new Promise(() => {})) // a write that never settles
+    await renderList()
+    rightClick(screen.getByTestId("todo-list-row-TSK-1"))
+    await menuOf()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Turn auto-dispatch off" }))
+    await waitFor(() => expect(listMarks().getByTestId("auto-dispatch-off-TSK-1")).toBeTruthy())
+  })
+
   it("turns it back on for a Todo that is off, and the mark goes", async () => {
     await renderList()
     rightClick(screen.getByTestId("todo-list-row-TSK-2"))
