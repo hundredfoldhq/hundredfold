@@ -3,6 +3,7 @@ import { json, notFound } from "../gateway/route-helpers.js";
 import { notifyTodoChanged } from "../work-items/live-events.js";
 import { getWorkItem } from "../work-items/store.js";
 import { listGrantsForUser } from "./board-members.js";
+import { closedToOperator } from "./routes-boards.js";
 import { initialsOf } from "./initials.js";
 import {
   INVITE_TTL_MS, OWNER_INVITE_TTL_MS, RESET_TTL_MS, getTokenById, issueToken, listPendingInvites, revokeOpenInvites,
@@ -159,10 +160,19 @@ async function createInstanceInvite(ctx: AccountRouteContext): Promise<void> {
   json(ctx.res, { invite: inviteView(record), link: origin ? `${origin}/invite#${token}` : null, expiresAt: record.expiresAt });
 }
 
+/** An invite to a board whose sharing is closed to the operator is closed to them here too (C33). */
+const hiddenInvite = (ctx: AccountRouteContext, invite: { department: string | null }): boolean =>
+  invite.department !== null && closedToOperator(ctx, invite.department);
+
+function listInvites(ctx: AccountRouteContext): void {
+  const open = listPendingInvites(ctx.rt.getDb(), { now: ctx.rt.now() }).filter((invite) => !hiddenInvite(ctx, invite));
+  json(ctx.res, { invites: open.map(inviteView) });
+}
+
 function revokeInvite(ctx: AccountRouteContext, id: string): void {
   const db = ctx.rt.getDb();
   const record = getTokenById(db, id);
-  if (!record || record.purpose !== "invite" || tokenState(record, ctx.rt.now()) !== "valid" || !revokeToken(db, id, ctx.rt.now())) {
+  if (!record || record.purpose !== "invite" || hiddenInvite(ctx, record) || tokenState(record, ctx.rt.now()) !== "valid" || !revokeToken(db, id, ctx.rt.now())) {
     return notFound(ctx.res);
   }
   json(ctx.res, { status: "ok" });
@@ -183,7 +193,7 @@ const forPerson = (run: (ctx: AccountRouteContext, params: Record<string, string
 // Literal paths first: `/api/people/invites` must not be read as a person called "invites".
 const ROUTES: readonly OperatorRoute[] = [
   { method: "GET", pattern: "/api/people", run: listPeople },
-  { method: "GET", pattern: "/api/people/invites", run: (ctx) => json(ctx.res, { invites: listPendingInvites(ctx.rt.getDb(), { now: ctx.rt.now() }).map(inviteView) }) },
+  { method: "GET", pattern: "/api/people/invites", run: listInvites },
   { method: "POST", pattern: "/api/people/invites", run: createInstanceInvite },
   { method: "DELETE", pattern: "/api/people/invites/:id", run: (ctx, params) => revokeInvite(ctx, idOf(params)) },
   { method: "GET", pattern: "/api/people/:id", run: showPerson },

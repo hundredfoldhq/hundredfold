@@ -8,7 +8,10 @@ import { isPersonSlot } from "../work-items/member-identity.js";
  * A person slot is `@operator` or `user:<id>`, as in `todo_people`.
  */
 
-/** A board with no row is not private. A personal board is always private. */
+/**
+ * A board with no row is not private. A personal board is always private. `created_by` is the person who made the board
+ * as a board of their own (C33); it is null for a department that was made private, and no later change rewrites it.
+ */
 export const BOARD_PRIVACY_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS board_privacy (
   department     TEXT PRIMARY KEY,
@@ -16,6 +19,7 @@ CREATE TABLE IF NOT EXISTS board_privacy (
   personal_owner TEXT,
   changed_by     TEXT NOT NULL,
   changed_at     TEXT NOT NULL,
+  created_by     TEXT,
   CHECK (personal_owner IS NULL OR private = 1)
 )`;
 

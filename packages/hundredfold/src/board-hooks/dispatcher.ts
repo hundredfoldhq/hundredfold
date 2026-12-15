@@ -3,7 +3,9 @@ import { runnableHooks, hookEvents, type BoardHookConfig, type BoardHookEvent } 
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { setBoardEventListener } from "../work-items/board-event-tap.js";
-import type { WorkItemEvent } from "../work-items/store.js";
+import { getWorkItem, type WorkItemEvent } from "../work-items/store.js";
+import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
 import { stopHookCommands } from "./command-action.js";
 import { boardEventName } from "./events.js";
 import { fireHook, recordFailure } from "./fire.js";
@@ -21,6 +23,19 @@ function hooksFor(context: ApiContext, name: BoardHookEvent): BoardHookConfig[] 
   return runnableHooks(context.getConfig())
     .map(({ hook }) => hook)
     .filter((hook) => hook.enabled !== false && hookEvents(hook).includes(name));
+}
+
+/**
+ * On a private board a hook may only do what gives the Todo to someone on the board: start an employee who is on it
+ * (FR-070, FR-073). A command or a connector message would carry the Todo outside, so neither runs, and on a personal
+ * board no hook does anything. What is held back leaves no run row: the log would name the Todo.
+ */
+function allowedFor(todoId: string, hooks: BoardHookConfig[]): BoardHookConfig[] {
+  const db = initDb();
+  const item = getWorkItem(todoId);
+  if (!item || !privateBoardOfTodo(db, item)) return hooks;
+  return hooks.flatMap(({ action, ...hook }) =>
+    action.spawn && !dispatchRefusal(db, item, action.spawn.employee) ? [{ ...hook, action: { spawn: action.spawn } }] : []);
 }
 
 /** A write inside a transaction that later rolled back left no row: it fires nothing. */
@@ -46,7 +61,7 @@ function evaluate(event: WorkItemEvent, name: BoardHookEvent): Evaluated | null 
 function processEvent(context: ApiContext, event: WorkItemEvent): void {
   const name = boardEventName(event);
   if (!name || !rowExists(event.id)) return;
-  const hooks = hooksFor(context, name);
+  const hooks = allowedFor(event.workItemId, hooksFor(context, name));
   if (hooks.length === 0) return;
   let evaluated: Evaluated | null;
   try {

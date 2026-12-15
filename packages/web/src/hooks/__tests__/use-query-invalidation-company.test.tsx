@@ -62,8 +62,9 @@ describe('company + session:created invalidation', () => {
     act(() => listener?.('company:changed', { entity: 'department', action: 'changed', id: 'side-project' }))
     await act(async () => vi.advanceTimersByTimeAsync(1_000))
     expect(calledWithKey(invalidate, ['departments'])).toBe(true)
-    // A department's scope is not a Todo, so no Todo list is refetched for it.
-    expect(calledWithKey(invalidate, ['work-items'])).toBe(false)
+    // Its private setting decides which Todos the viewer reads, so the Todo reads go too.
+    expect(calledWithKey(invalidate, ['work-items'])).toBe(true)
+    expect(calledWithKey(invalidate, ['work-item'])).toBe(true)
   })
 
   it('refetches the department list when the org changes, since a panel lists its members', async () => {

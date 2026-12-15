@@ -12,6 +12,7 @@ import { createTodo, patchTodo, setStatus } from "./member-writes.js";
 import { setPerson } from "./member-person.js";
 import { patchSchedule, patchTimeZone, showSchedule, showTimeZone } from "./member-calendar.js";
 import { shareRoutes } from "./member-share.js";
+import { privateBoardRoutes } from "./member-private-boards.js";
 import { currentPasswordRight } from "./routes-account.js";
 import { hashOrBusy, readObjectBody } from "./routes-common.js";
 import { getUserSession, listUserSessions, revokeUserSession, revokeUserSessionsForUser } from "./user-sessions.js";
@@ -78,6 +79,7 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/sessions", run: listSessions },
   { method: "DELETE", pattern: "/api/member/sessions/:id", run: revokeSession },
   { method: "GET", pattern: "/api/member/boards", run: listBoards },
+  ...privateBoardRoutes(ownerOnBoard),
   { method: "GET", pattern: "/api/member/people", run: listMemberPeople },
   { method: "GET", pattern: "/api/member/boards/:department/todos", run: boardTodos },
   { method: "POST", pattern: "/api/member/boards/:department/todos", run: createTodo },

@@ -3,10 +3,11 @@ import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from ".
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { createSession, getSession, insertMessage, updateSession } from "../sessions/registry.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
-import { getWorkItem, linkSession } from "../work-items/store.js";
+import { getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
 import { logger } from "../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { requestAccountId, requestUserId } from "../accounts/request-account.js";
+import { dispatchRefusal, PERSONAL_BOARD_CODE } from "../calendar/privacy/dispatch-refusal.js";
 import { recordRequester, startedRequester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
 import { readJsonBody } from "./http-helpers.js";
@@ -167,6 +168,17 @@ async function startCapture(req: HttpRequest, res: ServerResponse, context: ApiC
   return json(res, refreshTodoCapture(context, session.id), 201);
 }
 
+/** The Todo a session may land its capture on, or undefined once the refusal is sent. */
+function landableTodo(res: ServerResponse, todoId: string, sessionId: string): WorkItem | undefined {
+  if (!isTodoId(todoId)) return void json(res, { error: "Invalid Todo ID; expected <AAA>-N with a positive safe-integer suffix" }, 400);
+  const item = getWorkItem(todoId);
+  if (!item) return void json(res, { error: `Todo ${todoId} not found` }, 404);
+  // Landing binds an employee's session to the Todo, which on a personal board is dispatch (FR-070).
+  const barred = dispatchRefusal(initDb(), item, getSession(sessionId)?.employee ?? null);
+  if (barred?.code !== PERSONAL_BOARD_CODE) return item;
+  return void json(res, { error: barred.message, code: barred.code, workItemId: item.id }, 409);
+}
+
 /**
  * A capture that restated a Todo the board already had.
  *
@@ -192,11 +204,8 @@ function recordCaptureLanding(req: HttpRequest, res: ServerResponse, todoId: str
       : "capture-landing records where a session's own capture landed, so it needs a session caller";
     return json(res, { error }, 403), true;
   }
-  if (!isTodoId(todoId)) {
-    return json(res, { error: "Invalid Todo ID; expected <AAA>-N with a positive safe-integer suffix" }, 400), true;
-  }
-  const item = getWorkItem(todoId);
-  if (!item) return json(res, { error: `Todo ${todoId} not found` }, 404), true;
+  const item = landableTodo(res, todoId, identity.callerId);
+  if (!item) return true;
   try {
     linkSession(item.id, identity.callerId, getSession(identity.callerId)?.employee ?? null);
   } catch (error) {
