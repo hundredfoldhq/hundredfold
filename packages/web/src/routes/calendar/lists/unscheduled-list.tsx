@@ -55,7 +55,7 @@ function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; dro
           <span className="font-[family-name:var(--font-code)] text-[11px] text-[var(--text-secondary)]">{item.todoId} </span>
           {item.title}
         </span>
-        <span className="block truncate text-[11.5px] text-[var(--text-secondary)]">{unscheduledLine(item)}</span>
+        <span className="block break-words text-[11.5px] text-[var(--text-secondary)]">{unscheduledLine(item)}</span>
       </span>
       {item.remainingMin === null ? (
         <Button variant="ghost" size="sm" onClick={() => void navigate(`/todos/${encodeURIComponent(item.todoId)}`)} className="flex-none max-[700px]:!h-11">Add estimate</Button>

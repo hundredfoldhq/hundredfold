@@ -19,11 +19,11 @@ function SeriesRow({ series, onOpen }: { series: SeriesWire; onOpen: () => void 
           <span className="flex-none rounded-full bg-[var(--fill-tertiary)] px-1.5 text-[11px] font-semibold text-[var(--text-primary)]">{KIND_LABEL[series.kind]}</span>
           {stack && <span className="flex-none rounded-full bg-[var(--danger-soft)] px-1.5 text-[11px] font-semibold text-[var(--text-primary)]">{stack}</span>}
         </span>
-        <span className="block truncate text-[11.5px] text-[var(--text-secondary)]">{seriesDetail(series)}</span>
+        <span className="block break-words text-[11.5px] text-[var(--text-secondary)]">{seriesDetail(series)}</span>
         {warning && (
           <span className="flex min-w-0 items-center gap-1 text-[11.5px] text-[var(--text-primary)]">
             <TriangleAlert size={12} aria-hidden className="flex-none text-[var(--warning)]" />
-            <span className="truncate">{warning}</span>
+            <span className="min-w-0 break-words">{warning}</span>
           </span>
         )}
       </button>
