@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
 import { getSession } from "../../sessions/registry.js";
-import { addSessionSettledListener } from "../../sessions/settled-listeners.js";
+import { addLateTurnCostListener, addSessionSettledListener } from "../../sessions/settled-listeners.js";
 import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
 import { initDb } from "../../shared/db.js";
 import { logger } from "../../shared/logger.js";
@@ -157,6 +157,7 @@ export class CalendarRuns {
       onCalendarChanges((set) => this.quietly("a calendar change", () => this.changed(set))),
       addWorkItemEventFollower((event) => this.quietly("a Todo change", () => this.todoChanged(event))),
       addSessionSettledListener((session) => this.quietly("a settled session", () => this.settled(session))),
+      addLateTurnCostListener((sessionId) => this.quietly("a late cost", () => this.costed(sessionId))),
     ];
     if (this.enabled()) for (const owner of requestedOwners(db)) this.arm(owner);
   }
@@ -486,6 +487,11 @@ export class CalendarRuns {
       if (atRest) this.close(run.id, { status: "failed", failReason });
       if (run.status !== "running") this.tell(run.owner);
     }
+  }
+
+  /** What a stopped run had spent is known only now. It is read from its session, so there is nothing to write. */
+  private costed(sessionId: string): void {
+    for (const run of runsOfSession(initDb(), sessionId)) this.tell(run.owner);
   }
 
   /* ── The run's own two tools ──────────────────────────────────────────────── */
