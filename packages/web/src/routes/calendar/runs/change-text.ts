@@ -152,6 +152,10 @@ const AUTOMATIC = { placer: "The planner", run: "The scheduler", sync: "Google C
 /** Who changed it, when that was no person or employee. */
 export const automaticWho = ({ source }: RecentChangeWire): string | null => (source in AUTOMATIC ? AUTOMATIC[source as keyof typeof AUTOMATIC] : null)
 
+/** Who to name when that was no person or employee: those, and the calendar itself, which makes and skips the Todos of a
+ *  repeating one. Its rows stand alone and say how to put them right, as a person's do. */
+export const namedWho = (change: RecentChangeWire): string | null => automaticWho(change) ?? (change.source === "api" ? "The calendar" : null)
+
 /** Nothing here puts these back: a file is edited by hand, and a Todo's link to its repeating one is the gateway's. */
 function isOtherKind({ entity, before }: RecentChangeWire): boolean {
   return entity === "config" || (entity === "todo_schedule" && (!before || "seriesId" in before))
