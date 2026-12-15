@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire, WorkItemCommentWire, WorkItemDetailWire } from "@/lib/api"
 import { comment, workItemNode } from "./fixtures/task-wire"
 
-/* The thread card: a header band per comment, each entry's files directly under its own text,
- * and the replies stepped in under the comment they answer, behind a toggle. */
+/* The thread as speech bubbles: every comment is one, a reply is a bubble under the one it answers,
+ * stepped in to any depth, the files inside the bubble, the actions under it, and the replies behind
+ * one toggle. The tree behind it is in comment-thread.test.tsx. */
 
 const listWorkItemAttachments = vi.fn()
 const editWorkItemComment = vi.fn()
@@ -30,16 +31,27 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 import { CommentsSection } from "../task-page/activity"
 
-const file = (id: string, commentId: string) => ({
-  id, workItemId: "TSK-12", commentId, filename: `${id}.pdf`, mime: "application/pdf", bytes: 2048,
+const file = (id: string, commentId: string, mime = "application/pdf") => ({
+  id, workItemId: "TSK-12", commentId, filename: `${id}.pdf`, mime, bytes: 2048,
   sha256: id, storagePath: `/${id}`, uploadedBy: "mason", createdAt: "2026-07-22T08:00:00.000Z",
 }) as WorkItemAttachmentWire
 
+const T = (hour: number) => `2026-07-22T${String(hour).padStart(2, "0")}:00:00.000Z`
+/** A reply as the gateway stores it: against the thread root, the comment it answered in repliedToId. */
+const reply = (id: string, answered: string, hour: number, extra: Partial<WorkItemCommentWire> = {}) =>
+  comment(id, `Text of ${id}`, T(hour), { author: "mason", parentCommentId: "op", repliedToId: answered, ...extra })
+
 const THREAD: WorkItemCommentWire[] = [
-  comment("op", "Please ship it", "2026-07-22T08:00:00.000Z", { authorKind: "operator", author: "operator" }),
-  comment("r1", "On it", "2026-07-22T09:00:00.000Z", { author: "mason", parentCommentId: "op" }),
-  comment("r2", "Shipped", "2026-07-22T10:00:00.000Z", { author: "alex", parentCommentId: "op" }),
+  comment("op", "Please ship it", T(8), { authorKind: "operator", author: "operator" }),
+  reply("r1", "op", 9),
+  reply("r2", "op", 10, { author: "alex" }),
   comment("emp", "Separate note", "2026-07-23T08:00:00.000Z", { author: "mason" }),
+]
+
+/** op ← d1 ← d2 ← d3 ← d4 ← d5 ← d6: each answers the one before, all stored against the root. */
+const CHAIN: WorkItemCommentWire[] = [
+  comment("op", "Please ship it", T(8), { authorKind: "operator", author: "operator" }),
+  ...[1, 2, 3, 4, 5, 6].map((n) => reply(`d${n}`, n === 1 ? "op" : `d${n - 1}`, 8 + n, { author: n % 2 ? "mason" : "alex" })),
 ]
 
 function renderCards(thread: WorkItemCommentWire[] = THREAD, focusCommentId: string | null = null) {
@@ -59,130 +71,295 @@ function renderCards(thread: WorkItemCommentWire[] = THREAD, focusCommentId: str
 
 /** `a` comes before `b` in reading order. */
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-const toggle = () => screen.getByTestId("comment-replies-toggle-op")
+const toggle = (id = "op") => screen.getByTestId(`comment-replies-toggle-${id}`)
+const indentOf = (id: string) => screen.getByTestId(`comment-row-${id}`).style.marginLeft
+
+/* jsdom lays nothing out: the list's width and the phone breakpoint are fed in, as the browser would measure them. */
+let observed: ((width: number) => void) | null = null
+function stubViewport({ width, phone = false }: { width: number | null; phone?: boolean }) {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("700px"), addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe = () => {
+      if (width !== null) observed = (next) => this.callback([{ contentRect: { width: next } } as ResizeObserverEntry], this as unknown as ResizeObserver)
+      observed?.(width ?? 0)
+    }
+    disconnect = () => {}
+    unobserve = () => {}
+  })
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
+  observed = null
   listWorkItemAttachments.mockResolvedValue({ attachments: [file("root-file", "op"), file("reply-file", "r1")] })
   editWorkItemComment.mockResolvedValue({})
   deleteWorkItemComment.mockResolvedValue({})
   addWorkItemComment.mockResolvedValue({ comment: comment("new", "x", "2026-07-24T08:00:00.000Z") })
 })
+afterEach(() => vi.unstubAllGlobals())
 
-describe("the header band", () => {
-  it("tints the operator's and labels the role, and leaves an employee's plain", () => {
+describe("the bubble", () => {
+  it("is every comment, the top-level one included: a 14px radius with a 4px top-left corner", () => {
+    renderCards()
+    for (const id of ["op", "emp"]) {
+      const bubble = screen.getByTestId(`comment-bubble-${id}`)
+      expect(bubble.className).toContain("rounded-[14px]")
+      expect(bubble.className).toContain("rounded-tl-[4px]")
+      expect(bubble.contains(screen.getByTestId(`comment-header-${id}`))).toBe(true)
+    }
+    fireEvent.click(toggle())
+    expect(screen.getByTestId("comment-bubble-r1").className).toContain("rounded-tl-[4px]")
+  })
+
+  it("tints the operator's with the accent and everyone else's with the tertiary fill", () => {
+    renderCards()
+    fireEvent.click(toggle())
+    expect(screen.getByTestId("comment-bubble-op").className).toContain("var(--accent)")
+    expect(screen.getByTestId("comment-bubble-emp").className).toContain("--fill-tertiary")
+    expect(screen.getByTestId("comment-bubble-emp").className).not.toContain("var(--accent)")
+    expect(screen.getByTestId("comment-bubble-r1").className).toContain("--fill-tertiary")
+  })
+
+  it("holds the author, the role chip on the plain background, and the time", () => {
     renderCards()
     const operator = screen.getByTestId("comment-header-op")
-    const employee = screen.getByTestId("comment-header-emp")
     expect(operator.textContent).toContain("Operator")
-    expect(operator.className).toContain("var(--accent)")
-    expect(employee.textContent).toContain("Employee")
-    expect(employee.className).not.toContain("var(--accent)")
+    expect(within(operator).getByText("Operator").className).toContain("bg-[var(--bg)]")
+    expect(screen.getByTestId("comment-header-emp").textContent).toContain("Employee")
+    expect(within(screen.getByTestId("comment-header-emp")).getByText("Employee").className).toContain("bg-[var(--bg)]")
   })
-})
 
-describe("replies", () => {
-  it("are folded behind a toggle that says how many and who was last", () => {
+  it("has no card, border, divider or rail around a thread", () => {
     renderCards()
-    expect(toggle().textContent).toContain("2 replies · last by")
-    expect(toggle().textContent).toContain("alex")
-    expect(toggle().getAttribute("aria-expanded")).toBe("false")
-    expect(screen.queryByTestId("activity-comment-r1")).toBeNull()
+    fireEvent.click(toggle())
+    const thread = screen.getByTestId("comment-card-op")
+    for (const element of [thread, screen.getByTestId("comment-replies-op"), screen.getByTestId("comment-row-r1")]) {
+      expect(element.className).not.toMatch(/border|divide|shadow|bg-|rounded|ring/)
+    }
+    expect(screen.getByTestId("comment-bubble-op").className).not.toMatch(/border|ring-|divide/)
+    expect(thread.querySelector("hr, [class*='border-l'], [class*='divide-']")).toBeNull()
+    // A bubble is never inside another.
+    expect(thread.querySelectorAll("[data-testid^='comment-bubble-'] [data-testid^='comment-bubble-']")).toHaveLength(0)
   })
 
-  it("open on their own when a link leads to one of them, and light it", async () => {
+  it("lights the bubble, not a band around it, when a link leads to the comment", async () => {
     renderCards(THREAD, "r1")
     const reply = await screen.findByTestId("activity-comment-r1")
-    expect(toggle().getAttribute("aria-expanded")).toBe("true")
     expect(reply.hasAttribute("data-flash")).toBe(true)
-  })
-
-  // A reply that shares the root's left edge, or has a full-width line or band, reads as another item in the card.
-  it("step in under their comment, with no divider and no band of their own", () => {
-    renderCards([...THREAD, comment("r3", "Thanks", "2026-07-22T11:00:00.000Z", { authorKind: "operator", author: "operator", parentCommentId: "op" })])
-    fireEvent.click(toggle())
-    const list = screen.getByTestId("comment-replies-op")
-    expect(list.className).toMatch(/(^| )pl-\d/)
-    expect(toggle().parentElement?.className).toMatch(/(^| )pl-\d/)
-    expect(list.className).not.toMatch(/divide-|border-/)
-    for (const id of ["r1", "r2", "r3"]) expect(screen.getByTestId(`comment-header-${id}`).className).not.toMatch(/bg-|border-/)
-    // The operator's tint moves to the role chip.
-    expect(within(screen.getByTestId("comment-header-r3")).getByText("Operator").className).toContain("var(--accent)")
-  })
-
-  it("open inside the same card, and fold again", () => {
-    renderCards()
-    fireEvent.click(toggle())
-    const card = screen.getByTestId("comment-card-op")
-    expect(toggle().getAttribute("aria-expanded")).toBe("true")
-    expect(within(card).getByTestId("activity-comment-r1")).toBeTruthy()
-    expect(within(card).getByTestId("activity-comment-r2")).toBeTruthy()
-    fireEvent.click(toggle())
-    expect(screen.queryByTestId("activity-comment-r1")).toBeNull()
-  })
-
-  it("open when a reply to the thread is sent", async () => {
-    renderCards()
-    fireEvent.click(screen.getByTestId("activity-reply-op"))
-    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "One more" } })
-    fireEvent.click(screen.getByTestId("composer-send"))
-    await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "One more", "op"))
-    expect(toggle().getAttribute("aria-expanded")).toBe("true")
-  })
-
-  it("have no toggle on a comment nobody answered", () => {
-    renderCards()
-    expect(screen.queryByTestId("comment-replies-toggle-emp")).toBeNull()
+    expect(screen.getByTestId("comment-bubble-r1").className).toContain("var(--accent)")
   })
 })
 
-describe("attachments", () => {
-  it("sit directly under their own comment's text, before its actions and the replies", async () => {
+describe("order inside a comment", () => {
+  it("is body, then its files inside the bubble, then the actions under it", async () => {
     renderCards()
     const chip = await screen.findByTestId("comment-attachment-root-file")
-    const root = screen.getByTestId("activity-comment-op")
-    expect(root.contains(chip)).toBe(true)
-    expect(before(within(root).getByText("Please ship it"), chip)).toBe(true)
-    expect(before(chip, screen.getByTestId("activity-reply-op"))).toBe(true)
-    expect(before(chip, toggle())).toBe(true)
-    fireEvent.click(toggle())
-    expect(before(chip, screen.getByTestId("activity-comment-r1"))).toBe(true)
+    const bubble = screen.getByTestId("comment-bubble-op")
+    const actions = screen.getByTestId("activity-reply-op")
+    expect(bubble.contains(chip)).toBe(true)
+    expect(before(within(bubble).getByText("Please ship it"), chip)).toBe(true)
+    expect(before(within(bubble).getByTestId("comment-header-op"), within(bubble).getByText("Please ship it"))).toBe(true)
+    expect(bubble.contains(actions)).toBe(false)
+    expect(before(bubble, actions)).toBe(true)
+    expect(before(chip, actions)).toBe(true)
+    expect(before(actions, toggle())).toBe(true)
   })
 
-  it("on a reply sit under that reply's text, before its actions and the next reply", async () => {
+  it("keeps a reply's file in that reply's bubble, before its actions and the next reply", async () => {
     renderCards()
     await screen.findByTestId("comment-attachment-root-file")
     fireEvent.click(toggle())
     const chip = screen.getByTestId("comment-attachment-reply-file")
-    const reply = screen.getByTestId("activity-comment-r1")
-    expect(reply.contains(chip)).toBe(true)
-    expect(before(within(reply).getByText("On it"), chip)).toBe(true)
+    expect(screen.getByTestId("comment-bubble-r1").contains(chip)).toBe(true)
+    expect(screen.getByTestId("comment-bubble-r2").contains(chip)).toBe(false)
     expect(before(chip, screen.getByTestId("activity-reply-r1"))).toBe(true)
-    // Replies run newest first, so r2 comes before r1; the file still belongs to r1 alone.
-    expect(screen.getByTestId("activity-comment-r2").contains(chip)).toBe(false)
+  })
+
+  it("draws a file chip on the page background with a hairline, so it stands out from the bubble's fill", async () => {
+    renderCards()
+    const chip = await screen.findByTestId("comment-attachment-root-file")
+    expect(chip.className).toMatch(/bg-\[var\(--bg\)\]/)
+    expect(chip.className).toMatch(/border/)
+    expect(chip.className).not.toContain("--fill-tertiary")
+  })
+})
+
+describe("the fold", () => {
+  it("says how many replies at every level and who was last, and starts folded", () => {
+    renderCards(CHAIN)
+    expect(toggle().textContent).toContain("6 replies · last by")
+    expect(toggle().textContent).toContain("alex")
+    expect(toggle().getAttribute("aria-expanded")).toBe("false")
+    expect(screen.queryByTestId("activity-comment-d1")).toBeNull()
+    expect(screen.getAllByTestId(/^comment-replies-toggle-/)).toHaveLength(1)
+  })
+
+  it("opens to every level at once, and folds again", () => {
+    renderCards(CHAIN)
+    fireEvent.click(toggle())
+    expect(toggle().getAttribute("aria-expanded")).toBe("true")
+    for (const n of [1, 2, 3, 4, 5, 6]) expect(within(screen.getByTestId("comment-card-op")).getByTestId(`activity-comment-d${n}`)).toBeTruthy()
+    fireEvent.click(toggle())
+    expect(screen.queryByTestId("activity-comment-d1")).toBeNull()
+  })
+
+  it("has no toggle on a comment nobody answered", () => {
+    renderCards()
+    expect(screen.queryByTestId("comment-replies-toggle-emp")).toBeNull()
+  })
+
+  it("opens by itself when a link leads to a reply many levels down, and lights it", async () => {
+    renderCards(CHAIN, "d5")
+    const target = await screen.findByTestId("activity-comment-d5")
+    expect(toggle().getAttribute("aria-expanded")).toBe("true")
+    expect(target.hasAttribute("data-flash")).toBe(true)
+  })
+
+  it("opens when a reply to a deep reply is sent, and sends that reply's id", async () => {
+    renderCards(CHAIN)
+    fireEvent.click(toggle())
+    fireEvent.click(screen.getByTestId("activity-reply-d3"))
+    fireEvent.click(toggle())
+    expect(toggle().getAttribute("aria-expanded")).toBe("false")
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Deeper" } })
+    fireEvent.click(screen.getByTestId("composer-send"))
+    await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "Deeper", "d3"))
+    expect(toggle().getAttribute("aria-expanded")).toBe("true")
+  })
+})
+
+describe("the order of replies", () => {
+  it("runs newest first among siblings, with a reply's own replies directly under it", () => {
+    renderCards([
+      comment("op", "Root", T(8), { authorKind: "operator", author: "operator" }),
+      reply("a", "op", 9),
+      reply("b", "op", 10),
+      reply("a1", "a", 11),
+      reply("a2", "a", 12),
+      reply("a1x", "a1", 13),
+    ])
+    fireEvent.click(toggle())
+    const order = [...screen.getByTestId("comment-replies-op").querySelectorAll("[data-testid^='comment-row-']")].map((row) => row.getAttribute("data-testid"))
+    expect(order).toEqual(["comment-row-b", "comment-row-a", "comment-row-a2", "comment-row-a1", "comment-row-a1x"])
+  })
+
+  it("keeps a deleted comment where it was, so its replies stay under it", () => {
+    renderCards([
+      comment("op", "Root", T(8), { authorKind: "operator", author: "operator" }),
+      reply("gone", "op", 9, { deletedAt: T(20), body: "" }),
+      reply("kid", "gone", 10),
+    ])
+    fireEvent.click(toggle())
+    expect(within(screen.getByTestId("activity-comment-gone")).getByText("[deleted]")).toBeTruthy()
+    expect(screen.getByTestId("comment-row-kid").getAttribute("data-depth")).toBe("2")
+    expect(before(screen.getByTestId("activity-comment-gone"), screen.getByTestId("activity-comment-kid"))).toBe(true)
+  })
+
+  it("keeps a reply whose answered comment is not loaded under its thread root", () => {
+    renderCards([comment("op", "Root", T(8)), reply("r", "wic_unloaded", 9)])
+    fireEvent.click(toggle())
+    expect(screen.getByTestId("comment-row-r").getAttribute("data-depth")).toBe("1")
+  })
+})
+
+describe("the step", () => {
+  it("is 16px a level on desktop, from one bubble's edge to the next", () => {
+    stubViewport({ width: 900 })
+    renderCards(CHAIN)
+    fireEvent.click(toggle())
+    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["16px", "32px", "48px", "64px"])
+    // The fold's toggle starts where the first reply does.
+    expect(toggle().parentElement?.style.marginLeft).toBe("16px")
+    expect(screen.queryByTestId("activity-replied-to-d4")).toBeNull()
+  })
+
+  it("is 12px a level at 700px wide and below", () => {
+    stubViewport({ width: 900, phone: true })
+    renderCards(CHAIN)
+    fireEvent.click(toggle())
+    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["12px", "24px", "36px", "48px"])
+  })
+
+  it("stops growing when another step would leave a bubble under 220px, and from there says whom each reply answers", () => {
+    // 296 wide: 26px of avatar, then a bubble that must stay 220 wide, leaves 50px of step: three of 16.
+    stubViewport({ width: 296 })
+    renderCards(CHAIN)
+    fireEvent.click(toggle())
+    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["16px", "32px", "48px", "48px", "48px", "48px"])
+    for (const n of [1, 2, 3]) {
+      expect(screen.getByTestId(`comment-row-d${n}`).hasAttribute("data-step-stopped")).toBe(false)
+      expect(screen.queryByTestId(`activity-replied-to-d${n}`)).toBeNull()
+    }
+    for (const n of [4, 5, 6]) {
+      expect(screen.getByTestId(`comment-row-d${n}`).hasAttribute("data-step-stopped")).toBe(true)
+      expect(screen.getByTestId(`activity-replied-to-d${n}`).textContent).toContain("replying to")
+    }
+    // d5 answered d4, which mason wrote: the line names the comment actually answered.
+    expect(screen.getByTestId("activity-replied-to-d5").textContent).toContain("alex")
+    expect(screen.getByTestId("activity-replied-to-d6").textContent).toContain("mason")
+  })
+
+  it("stops sooner on a phone's smaller step only by fitting more levels, never by narrowing a bubble", () => {
+    stubViewport({ width: 296, phone: true })
+    renderCards(CHAIN)
+    fireEvent.click(toggle())
+    // floor(50 / 12) = 4 levels, 48px.
+    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["12px", "24px", "36px", "48px", "48px", "48px"])
+    expect(screen.queryByTestId("activity-replied-to-d4")).toBeNull()
+    expect(screen.getByTestId("activity-replied-to-d5")).toBeTruthy()
+  })
+
+  it("does not step in at all in a list too narrow to hold a 220px bubble, and names whom each reply answers", () => {
+    stubViewport({ width: 240 })
+    renderCards(CHAIN)
+    fireEvent.click(toggle())
+    expect(["d1", "d2", "d6"].map(indentOf)).toEqual(["0px", "0px", "0px"])
+    expect(screen.getByTestId("activity-replied-to-d1").textContent).toContain("You")
+  })
+
+  it("follows the pane as it is resized", () => {
+    stubViewport({ width: 900 })
+    renderCards(CHAIN)
+    fireEvent.click(toggle())
+    expect(indentOf("d6")).toBe("96px")
+    observed?.(296)
+    return waitFor(() => expect(indentOf("d6")).toBe("48px"))
+  })
+
+  it("goes on to a depth of twelve and more without a limit in the tree", () => {
+    stubViewport({ width: 900 })
+    const deep = [comment("op", "Root", T(1), { authorKind: "operator", author: "operator" })]
+    for (let n = 1; n <= 14; n += 1) deep.push(reply(`d${n}`, n === 1 ? "op" : `d${n - 1}`, 1, { createdAt: `2026-07-22T02:${String(n).padStart(2, "0")}:00.000Z` }))
+    renderCards(deep)
+    expect(toggle().textContent).toContain("14 replies")
+    fireEvent.click(toggle())
+    expect(indentOf("d12")).toBe("192px")
+    expect(screen.getByTestId("comment-row-d14").getAttribute("data-depth")).toBe("14")
   })
 })
 
 describe("edit and delete", () => {
   it("leave a long comment opened by Show more open after an edit is cancelled", () => {
-    renderCards([comment("long", "word ".repeat(100), "2026-07-22T08:00:00.000Z", { authorKind: "operator", author: "operator" })])
+    renderCards([comment("long", "word ".repeat(100), T(8), { authorKind: "operator", author: "operator" })])
     fireEvent.click(screen.getByRole("button", { name: "Show more" }))
     fireEvent.click(screen.getByTestId("activity-edit-start-long"))
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy()
   })
 
-  it("still save an edit and delete after asking", async () => {
-    renderCards()
+  it("edit in place inside the bubble, and delete after asking, at any depth", async () => {
+    renderCards(CHAIN)
     fireEvent.click(screen.getByTestId("activity-edit-start-op"))
+    expect(screen.getByTestId("comment-bubble-op").contains(screen.getByTestId("activity-edit-op"))).toBe(true)
     fireEvent.change(screen.getByTestId("activity-edit-op"), { target: { value: "Ship it today" } })
     fireEvent.click(screen.getByTestId("activity-edit-save-op"))
     await waitFor(() => expect(editWorkItemComment).toHaveBeenCalledWith("TSK-12", "op", "Ship it today"))
 
     fireEvent.click(toggle())
-    fireEvent.click(screen.getByTestId("activity-delete-r1"))
+    fireEvent.click(screen.getByTestId("activity-delete-d5"))
     expect(deleteWorkItemComment).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByTestId("activity-delete-yes-r1"))
-    await waitFor(() => expect(deleteWorkItemComment).toHaveBeenCalledWith("TSK-12", "r1"))
+    fireEvent.click(screen.getByTestId("activity-delete-yes-d5"))
+    await waitFor(() => expect(deleteWorkItemComment).toHaveBeenCalledWith("TSK-12", "d5"))
   })
 })

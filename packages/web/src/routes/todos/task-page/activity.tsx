@@ -17,18 +17,19 @@ import { CommentCard } from "./comment-card"
 import { CommentEntry } from "./comment-entry"
 import { COMMENT_COLLAPSE_THRESHOLD } from "./comment-body"
 import { onComposerFocusRequest, takeComposerFocus } from "./composer-focus"
-import { commentThreads } from "./activity-feed"
+import { commentThreads, threadRootIds } from "./activity-feed"
+import { useThreadGeometry } from "./thread-geometry"
 import { useCommentDraft } from "./comment-draft"
 import { commentPowers } from "@/lib/todo-capabilities"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { useMember } from "@/hooks/use-principal"
 
-/* The Comments tab: the composer on desktop, then every thread, newest first; replies
- * inside a thread run newest first under their top-level comment. (The file keeps
- * its old name from when comments and history shared one feed; the history is
- * history.tsx.) Each thread is one card (comment-card.tsx). The same multiline
- * composer docks at the thread edge on desktop and mobile. */
+/* The Comments tab: the composer on desktop, then every thread, newest first; a thread's replies,
+ * at every depth, run newest first among siblings, each under the comment it answers. (The file
+ * keeps its old name from when comments and history shared one feed; the history is history.tsx.)
+ * Every comment is a speech bubble and replies step in under it (comment-card.tsx,
+ * thread-geometry.ts). The same multiline composer docks at the thread edge on desktop and mobile. */
 
 export { COMMENT_COLLAPSE_THRESHOLD }
 
@@ -93,11 +94,10 @@ export function CommentsSection({
 
   const comments = useMemo(() => mergeCommentPages(commentsQuery.data, detail.comments), [commentsQuery.data, detail.comments])
   const commentsById = useMemo(() => new Map(comments.map((c) => [c.id, c])), [comments])
-  const repliedToOf = (comment: WorkItemCommentWire) =>
-    comment.repliedToId && comment.repliedToId !== comment.parentCommentId
-      ? commentsById.get(comment.repliedToId)
-      : undefined
   const threads = useMemo(() => commentThreads(comments), [comments])
+  // Which thread's fold holds a comment, at any depth: the fold is one per top-level comment.
+  const rootOf = useMemo(() => threadRootIds(threads), [threads])
+  const [threadsRef, geometry] = useThreadGeometry()
 
 
   // Kept per Todo outside this tab, so a half-written comment survives a switch to another tab.
@@ -119,10 +119,9 @@ export function CommentsSection({
       if (commentsSettled) onCommentFocused?.()
       return
     }
-    // A reply sits in its thread's folded list: open the thread first, and come back once it renders.
-    const target = commentsById.get(focusCommentId)!
-    const rootId = target.parentCommentId
-    if (rootId && !openThreads.includes(rootId)) {
+    // A reply, at any depth, sits in its thread's folded list: open the thread first, and come back once it renders.
+    const rootId = rootOf.get(focusCommentId)
+    if (rootId && rootId !== focusCommentId && !openThreads.includes(rootId)) {
       openThread(rootId)
       return
     }
@@ -130,7 +129,7 @@ export function CommentsSection({
     element?.scrollIntoView?.({ block: "center" })
     setFlashId(focusCommentId)
     onCommentFocused?.()
-  }, [focusCommentId, commentsById, commentsSettled, onCommentFocused, openThreads])
+  }, [focusCommentId, commentsById, rootOf, commentsSettled, onCommentFocused, openThreads])
   useEffect(() => {
     if (!flashId) return
     const timer = window.setTimeout(() => setFlashId(null), 1800)
@@ -188,7 +187,7 @@ export function CommentsSection({
     setReplyTo(null)
     setPending([])
     // A reply lands inside its thread's fold: open it, so the writer sees what was sent.
-    if (sent.replyTo) openThread(sent.replyTo.parentCommentId ?? sent.replyTo.id)
+    if (sent.replyTo) openThread(rootOf.get(sent.replyTo.id) ?? sent.replyTo.parentCommentId ?? sent.replyTo.id)
     void send.mutateAsync({ body, parentCommentId: sent.replyTo?.id, files: sent.pending.map((p) => p.file) }).catch((error: unknown) => {
       announce(operatorSafeTodoError(error, "Couldn't post the comment"))
       restoreDraft(sent)
@@ -378,7 +377,7 @@ export function CommentsSection({
       )}
 
       {threads.length === 0 && <p className="py-2 text-[13px] text-[var(--text-tertiary)]">No comments yet.</p>}
-      <div className="flex flex-col gap-3.5">
+      <div ref={threadsRef} data-testid="comment-threads" className="flex flex-col gap-4">
         {threads.map((node) => (
           <CommentCard
             key={node.comment.id}
@@ -386,7 +385,8 @@ export function CommentsSection({
             byName={byName}
             open={openThreads.includes(node.comment.id)}
             onToggle={() => toggleThread(node.comment.id)}
-            renderEntry={(entry, reply) => (
+            geometry={geometry}
+            renderEntry={(entry, place) => (
               <CommentEntry
                 key={entry.id}
                 comment={entry}
@@ -395,9 +395,7 @@ export function CommentsSection({
                 attachments={attachmentsByComment.get(entry.id) ?? []}
                 workItemId={id}
                 flash={flashId === entry.id}
-                reply={reply}
-                repliedTo={repliedToOf(entry)}
-                // The gateway flattens a reply to the thread root and records the comment answered.
+                repliedTo={place.repliedTo}
                 onReply={caps.comment ? () => startReply(entry) : undefined}
                 {...commentActions(entry)}
               />

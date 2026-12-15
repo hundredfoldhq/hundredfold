@@ -1,16 +1,17 @@
 import { useState } from "react"
 import { CornerDownRight } from "@/components/ui/icon"
 import type { Employee, WorkItemAttachmentWire, WorkItemCommentWire } from "@/lib/api"
-import { CommentAuthor } from "../attribution"
+import { CommentAuthor, CommentAvatar } from "../attribution"
 import { CommentActions } from "./comment-actions"
 import { AttachmentChips } from "./comment-attachments"
 import { CommentBody } from "./comment-body"
 import { useCommentDraft } from "./comment-draft"
-import { CommentHeader } from "./comment-header"
+import { BUBBLE_TINT, CommentHeader, OPERATOR_TINT } from "./comment-header"
 
-/* One comment or reply inside a card: header, body, its files, then its actions, so a file is
- * never separated from the message that carried it. A reply's text hangs under its author's
- * name, clear of the avatar. */
+/* One comment or reply as a speech bubble. The avatar hangs to its left, outside it. Inside, in
+ * order: author name, role chip and time; the text; then that comment's own files, so a file is
+ * never separated from the message that carried it. The actions sit directly under the bubble. The
+ * operator's bubble is tinted (OPERATOR_TINT), everyone else's is --fill-tertiary. */
 
 export interface CommentEntryProps {
   comment: WorkItemCommentWire
@@ -18,9 +19,7 @@ export interface CommentEntryProps {
   isDark: boolean
   attachments: WorkItemAttachmentWire[]
   workItemId: string
-  reply?: boolean
-  /** The comment this one answered when the gateway flattened the thread to its
-   *  root; set only when that differs from the root and is loaded. */
+  /** The comment this one answers, given from the point where the thread's step stopped growing (its position no longer says). */
   repliedTo?: WorkItemCommentWire
   onReply?: () => void
   /** Operator-authored comments edit in place (gateway-enforced authority). */
@@ -48,36 +47,33 @@ function useEdit(workItemId: string, comment: WorkItemCommentWire) {
   }
 }
 
-/** A reply is rounded, so its flash does not square off in the card, and its text hangs past the 18px avatar and 8px gap. */
-const LAYOUT = {
-  root: { entry: "", content: "", text: "pt-2.5" },
-  reply: { entry: "rounded-[var(--radius-md)]", content: "pl-[26px]", text: "" },
-}
-
 function Actions({ comment, busy, onReply, onEdit, onDelete, edit }: CommentEntryProps & { edit: ReturnType<typeof useEdit> }) {
   if (comment.deletedAt !== null || edit.editing) return null
   return <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={onEdit ? edit.start : undefined} onDelete={onDelete} />
 }
 
 export function CommentEntry(props: CommentEntryProps) {
-  const { comment, byName, attachments, workItemId, reply = false, repliedTo, flash = false } = props
+  const { comment, byName, attachments, workItemId, repliedTo, flash = false } = props
   const edit = useEdit(workItemId, comment)
   // Held here, not in Text, so a long comment stays open across an edit.
   const [expanded, setExpanded] = useState(false)
-  const layout = reply ? LAYOUT.reply : LAYOUT.root
+  const operator = comment.authorKind === "operator"
   return (
-    <section
-      className={`min-w-0 pb-1.5 transition-colors duration-500 ${layout.entry} ${flash ? "bg-[var(--fill-tertiary)]" : ""}`}
-      data-testid={`activity-comment-${comment.id}`}
-      data-flash={flash ? "" : undefined}
-    >
-      <CommentHeader comment={comment} byName={byName} reply={reply} />
-      <div className={layout.content}>
-        <div className={`min-w-0 px-3.5 text-[14.5px] leading-[1.5] ${layout.text}`}>
-          {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
-          {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
+    <section className="flex min-w-0 items-start gap-2" data-testid={`activity-comment-${comment.id}`} data-flash={flash ? "" : undefined}>
+      {/* 18px wide plus the 8px gap is AVATAR_COLUMN (thread-geometry.ts). Level with the header's first line. */}
+      <span className="mt-[11px] flex-none"><CommentAvatar comment={comment} /></span>
+      <div className="min-w-0 flex-1">
+        <div
+          data-testid={`comment-bubble-${comment.id}`}
+          className={`min-w-0 rounded-[14px] rounded-tl-[4px] px-3.5 pb-2.5 pt-2 transition-shadow duration-500 ${operator ? OPERATOR_TINT : BUBBLE_TINT} ${flash ? "shadow-[0_0_0_2px_var(--accent)]" : ""}`}
+        >
+          <CommentHeader comment={comment} byName={byName} />
+          <div className="min-w-0 pt-0.5 text-[14.5px] leading-[1.5]">
+            {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
+            {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
+          </div>
+          <AttachmentChips attachments={attachments} workItemId={workItemId} />
         </div>
-        <AttachmentChips attachments={attachments} workItemId={workItemId} />
         <Actions {...props} edit={edit} />
       </div>
     </section>
@@ -121,7 +117,7 @@ function EditBox({ comment, onEdit, busy, edit }: CommentEntryProps & { edit: Re
         value={edit.draft}
         onChange={(e) => edit.setDraft(e.target.value)}
         rows={2}
-        className="w-full min-w-0 resize-y rounded-[10px] bg-[var(--fill-quaternary)] p-2.5 text-[14.5px] text-[var(--text-primary)] outline-none"
+        className="w-full min-w-0 resize-y rounded-[10px] bg-[var(--bg)] p-2.5 text-[14.5px] text-[var(--text-primary)] outline-none"
       />
       <div className="mt-1 flex gap-3.5 text-[11.5px] font-medium text-[var(--text-secondary)]">
         <button type="button" data-testid={`activity-edit-save-${comment.id}`} disabled={busy || !edit.draft.trim()} onClick={save} className={button}>

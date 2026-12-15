@@ -1,0 +1,68 @@
+import { useCallback, useEffect, useState } from "react"
+
+/* How far a reply steps in, and where it stops. Each level moves in one step, measured from one bubble's edge to the next:
+ * 16px, or 12px on a phone (the 700px breakpoint the rest of Todo detail uses). A bubble is never narrower than MIN_BUBBLE
+ * wide, so once another step would leave it narrower the step stops growing, and a reply from there says who it answers
+ * (a reply above that point says it by where it sits). The depth itself is not limited. */
+
+export const REPLY_STEP = 16
+export const REPLY_STEP_PHONE = 12
+export const PHONE_QUERY = "(max-width: 700px)"
+/** The narrowest a bubble is allowed to get, in px. */
+export const MIN_BUBBLE = 220
+/** The avatar that hangs left of every bubble, and the gap after it: 18px and 8px. */
+export const AVATAR_COLUMN = 26
+
+export interface ThreadGeometry {
+  /** Px a reply moves in per level. */
+  step: number
+  /** The deepest level that is still stepped in; deeper ones stand at its indent. Infinity until the list is measured. */
+  maxDepth: number
+}
+
+/** What a list `width` px wide allows at `step` px per level: the deepest level whose bubble stays at least MIN_BUBBLE wide. */
+export function geometryFor(width: number | null, step: number): ThreadGeometry {
+  if (!width || width <= 0) return { step, maxDepth: Number.POSITIVE_INFINITY }
+  return { step, maxDepth: Math.max(0, Math.floor((width - AVATAR_COLUMN - MIN_BUBBLE) / step)) }
+}
+
+/** The indent of a bubble `depth` levels down, in px. */
+export function indentOf(depth: number, geometry: ThreadGeometry): number {
+  return Math.min(depth, geometry.maxDepth) * geometry.step
+}
+
+/** Whether a reply is past the point where the step stopped, so its position no longer says whom it answers. */
+export function stepStopped(depth: number, geometry: ThreadGeometry): boolean {
+  return depth > geometry.maxDepth
+}
+
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(PHONE_QUERY).matches)
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return
+    const query = window.matchMedia(PHONE_QUERY)
+    const update = () => setPhone(query.matches)
+    update()
+    query.addEventListener?.("change", update)
+    return () => query.removeEventListener?.("change", update)
+  }, [])
+  return phone
+}
+
+/** The geometry of the list the returned ref is attached to, followed as the pane resizes. A zero width (a hidden tab, a test DOM) counts as not measured. */
+export function useThreadGeometry(): [(element: HTMLElement | null) => void, ThreadGeometry] {
+  const [element, setElement] = useState<HTMLElement | null>(null)
+  const [width, setWidth] = useState<number | null>(null)
+  const phone = usePhone()
+  const ref = useCallback((next: HTMLElement | null) => setElement(next), [])
+  useEffect(() => {
+    if (!element || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver((entries) => {
+      const measured = entries[entries.length - 1]?.contentRect.width ?? 0
+      if (measured > 0) setWidth(measured)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [element])
+  return [ref, geometryFor(width, phone ? REPLY_STEP_PHONE : REPLY_STEP)]
+}
