@@ -127,6 +127,19 @@ function checkClipped(el, found, ellipsis) {
   if (hides(style.overflowY) && down > 1 && style.getPropertyValue('-webkit-line-clamp') === 'none') found.clipped.push(`down by ${down}px: ${nameOf(el)}`)
 }
 
+/** How far an element's words run past its right edge. Its touch area may reach further out, and is no part of them. */
+function spillOf(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  let right = 0
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (isForReadersOnly(node.parentElement)) continue
+    range.selectNodeContents(node)
+    right = Math.max(right, range.getBoundingClientRect().right)
+  }
+  return Math.round(right - el.getBoundingClientRect().right)
+}
+
 function checkOverflow(el, found) {
   const style = getComputedStyle(el)
   const across = el.scrollWidth - el.clientWidth
@@ -134,7 +147,7 @@ function checkOverflow(el, found) {
   if (/auto|scroll/.test(style.overflowX) && across > 1 && !el.matches('textarea')) found.overflow.push(`scrolls sideways by ${across}px: ${nameOf(el)}`)
   // Text that runs out of its own button or chip, without anything hiding it.
   const isBox = el.matches('button,a,[role=tab],span') && style.display !== 'inline' && el.clientWidth > 0
-  if (isBox && style.overflowX === 'visible' && across > 2) found.overflow.push(`spills by ${across}px: ${nameOf(el)}`)
+  if (isBox && style.overflowX === 'visible' && across > 2 && spillOf(el) > 2) found.overflow.push(`spills by ${spillOf(el)}px: ${nameOf(el)}`)
 }
 
 /** Whether a press on `hit` is a press on the control, as its label's is. */
