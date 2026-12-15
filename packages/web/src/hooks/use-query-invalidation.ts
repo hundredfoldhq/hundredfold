@@ -36,6 +36,8 @@ function handleCompanyChanged(
     pending.add('todos')
     pending.add('todo-details')
   }
+  // A calendar's own writes: its reads for that owner, and for whoever asked for their own.
+  if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
   // A department's definition or scope: the board switcher, the org tree and the panel all read it. Its private
   // setting and who is on it decide which Todos the viewer reads, so the Todo reads are refetched too.
   if (entity === 'department') {
@@ -49,6 +51,14 @@ function handleCompanyChanged(
     qc.invalidateQueries({ queryKey: queryKeys.sessions.detail(p.sessionId) })
     qc.invalidateQueries({ queryKey: queryKeys.sessions.transcript(p.sessionId) })
   }
+}
+
+/** The reads of one owner's calendar. A read that named no owner may be that one's, so it is read again too. */
+function invalidateCalendar(qc: ReturnType<typeof useQueryClient>, owner: string): void {
+  void qc.invalidateQueries({
+    queryKey: ['work-items', 'calendar'],
+    predicate: (query) => owner === '' || query.queryKey[2] === owner || query.queryKey[2] === null,
+  })
 }
 
 /**
@@ -104,6 +114,10 @@ export function useQueryInvalidation() {
             forgetTodoPreview(id)
             qc.invalidateQueries({ queryKey: ['work-item-preview', id] })
           }
+          continue
+        }
+        if (key.startsWith('calendar:')) {
+          invalidateCalendar(qc, key.slice('calendar:'.length))
           continue
         }
         if (key.startsWith('cron-run:')) {

@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 
 // The rail's Calendar item is a section with a sidebar of its own, as Consoles is. The harness wires the rail, the
 // sidebar column and the section as the workspace page does (routes/chat/page.tsx).
 
 const features = vi.hoisted(() => ({ calendarEnabled: true as boolean, fails: false, reads: 0 }))
+vi.mock('@/lib/calendar-api', async (importOriginal) => (await import('@/routes/calendar/__tests__/fixtures')).calendarApiStub(importOriginal))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
@@ -63,10 +65,12 @@ function Workspace() {
 function renderAt(address: string, children: React.ReactNode, state?: unknown) {
   const [pathname, query] = address.split('?')
   return render(
-    <MemoryRouter initialEntries={[{ pathname, search: query ? `?${query}` : '', state }]}>
-      {children}
-      <Where />
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[{ pathname, search: query ? `?${query}` : '', state }]}>
+        {children}
+        <Where />
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 const renderWorkspace = (address = '/?session=chat-a', state?: unknown) => renderAt(address, <Workspace />, state)
@@ -103,7 +107,7 @@ describe('the rail\'s Calendar item', () => {
     expect(item.getAttribute('aria-current')).toBe('page')
     expect(rail('Chat').getAttribute('aria-current')).toBeNull()
     expect(path).toBe('/?session=chat-a')
-    expect(await screen.findByText('Nothing scheduled today')).toBeTruthy()
+    expect(await screen.findByTestId('time-grid')).toBeTruthy()
 
     fireEvent.click(rail('Chat'))
     expect(sidebar()).toBeNull()

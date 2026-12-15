@@ -1,0 +1,97 @@
+import { useEffect, useState } from "react"
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { ApiError } from "@/lib/api"
+import { getCalendar, getCalendarSettings } from "@/lib/calendar-api"
+import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
+import { useTimeZone } from "@/hooks/use-time-zone"
+import { useAuthOptional } from "@/routes/auth-provider"
+import { todoWriteScope } from "@/routes/todos/task-page/todo-write-queue"
+import { useCalendarUi } from "./calendar-store"
+import { readBounds } from "./model"
+import { todayIn } from "./time"
+
+/** Every read of a calendar sits under the Todo lists' key, so a Todo's change reads it again too. */
+export const CALENDAR_KEY = ["work-items", "calendar"] as const
+
+export interface CalendarOwnerOption { value: string | undefined; label: string }
+
+/**
+ * Whose calendars this person may look at. An instance owner signed in as an account has two: the operator's,
+ * which is what a request with no owner means (call C27), and their own. Everyone else has the one.
+ */
+export function useCalendarOwner(): { owner: string | undefined; options: CalendarOwnerOption[] } {
+  const principal = useAuthOptional()?.principal
+  const { owner } = useCalendarUi()
+  const account = principal?.kind === "operator" ? principal.user : undefined
+  const options: CalendarOwnerOption[] = account
+    ? [{ value: undefined, label: "Operator" }, { value: `user:${account.id}`, label: account.displayName }]
+    : []
+  // A choice left over from someone who signed out is nobody's to make.
+  return { owner: options.some((option) => option.value === owner) ? owner : undefined, options }
+}
+
+/** The calendar from `first`, the first day shown, read again when the gateway says it changed. */
+export function useCalendar(owner: string | undefined, first: string, enabled = true) {
+  const { from, to } = readBounds(first)
+  return useQuery({
+    queryKey: [...CALENDAR_KEY, owner ?? null, from, to],
+    queryFn: () => getCalendar({ owner, from, to }),
+    ...TODO_QUERY_FRESHNESS,
+    enabled,
+    placeholderData: keepPreviousData,
+    // A deadline's state also changes as time passes, with nothing written to say so.
+    refetchInterval: 5 * 60_000,
+  })
+}
+
+export function useCalendarSettings(owner: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [...CALENDAR_KEY, owner ?? null, "settings"],
+    queryFn: () => getCalendarSettings(owner),
+    ...TODO_QUERY_FRESHNESS,
+    enabled,
+  })
+}
+
+/** The time, a minute at a time, for the now line. */
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+export function useToday(): { zone: string; now: number; today: string } {
+  const zone = useTimeZone()
+  const now = useNow()
+  return { zone, now, today: todayIn(zone, now) }
+}
+
+export const refreshCalendar = (qc: QueryClient): Promise<void> => qc.invalidateQueries({ queryKey: ["work-items"] })
+
+export function writeError(cause: unknown): string {
+  return cause instanceof ApiError && cause.message ? cause.message : "Couldn't save that change"
+}
+
+/**
+ * A write on the calendar. One that touches a Todo waits in that Todo's line with every other write of it, so
+ * each reads the version the one before it left.
+ */
+export function useCalendarWrite(todoId?: string) {
+  const qc = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
+  const mutation = useMutation({
+    ...(todoId ? { scope: todoWriteScope(todoId) } : {}),
+    mutationFn: (job: () => Promise<unknown>) => job(),
+    onMutate: () => setError(null),
+    onError: (cause) => setError(writeError(cause)),
+    onSettled: async () => {
+      await refreshCalendar(qc)
+      if (todoId) await qc.invalidateQueries({ queryKey: ["work-item", todoId] })
+    },
+  })
+  const run = (job: () => Promise<unknown>, onDone?: () => void) => mutation.mutate(job, { onSuccess: onDone })
+  return { run, pending: mutation.isPending, error, clear: () => setError(null) }
+}

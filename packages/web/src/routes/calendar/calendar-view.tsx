@@ -1,14 +1,30 @@
 import { LargeTitleHeader } from '@/components/shell/large-title-header'
 import { PageScaffold } from '@/components/shell/page-scaffold'
+import { CALENDAR_SECTION, useShellSection } from '@/components/shell/shell-section'
 import { useIsBoardMobile } from '@/routes/todos/board/phone-board'
 import { CalendarPlaceholder } from './calendar-placeholder'
-import { todayLabel, useCalendarState } from './use-calendar-state'
+import { DesktopCalendar } from './desktop-calendar'
+import { PhoneCalendar } from './phone/phone-calendar'
+import { TurnOn } from './turn-on'
+import { useCalendarOwner, useCalendarSettings } from './use-calendar'
+import { useCalendarState } from './use-calendar-state'
 
-/** The heading: the calendar and the day under it, or on a phone, whose bar above already names the calendar, the
- *  day itself (the phone's daily home). Off, there is no day to name. */
-function heading(on: boolean, phone: boolean): { title: string; subtitle?: string } {
-  if (!on) return { title: 'Calendar' }
-  return phone ? { title: todayLabel('short'), subtitle: 'Today' } : { title: 'Calendar', subtitle: todayLabel() }
+const Bare = ({ children }: { children?: React.ReactNode }) => (
+  <PageScaffold contentWidth="1080px" scrollLabel="Calendar" header={<LargeTitleHeader title="Calendar" />}>{children}</PageScaffold>
+)
+
+/** A calendar that is on for the instance: the turn-on state until its owner has turned theirs on. */
+function OnCalendar({ phone }: { phone: boolean }) {
+  const { owner } = useCalendarOwner()
+  const settings = useCalendarSettings(owner)
+  // Without the Calendar sidebar beside it (another section, a folded column, the member app's own page) the
+  // view holds the lists itself (FR-001).
+  const shell = useShellSection()
+  const sidebar = shell?.section === CALENDAR_SECTION && shell.calendarOpen !== false
+  if (settings.data?.enabled === false) return <Bare><TurnOn owner={owner} /></Bare>
+  // A failed settings read is not a calendar that is off: the view reads the calendar and says what failed.
+  if (settings.isPending) return <Bare />
+  return phone ? <PhoneCalendar /> : <DesktopCalendar withLists={!sidebar} />
 }
 
 /** The full calendar, as its tab shows it (a phone's too). Lazily loaded, so the chat pays for none of it
@@ -16,9 +32,6 @@ function heading(on: boolean, phone: boolean): { title: string; subtitle?: strin
 export default function CalendarView() {
   const state = useCalendarState()
   const phone = useIsBoardMobile()
-  return (
-    <PageScaffold contentWidth="1080px" scrollLabel="Calendar" header={<LargeTitleHeader {...heading(state === 'on', phone)} />}>
-      {state === 'pending' ? null : <CalendarPlaceholder state={state} />}
-    </PageScaffold>
-  )
+  if (state === 'on') return <OnCalendar phone={phone} />
+  return <Bare>{state === 'off' ? <CalendarPlaceholder /> : null}</Bare>
 }
