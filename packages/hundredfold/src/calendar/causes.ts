@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { eventChain } from "../board-hooks/loop-guard.js";
 import type { HookActor } from "../board-hooks/types.js";
 import { initDb } from "../shared/db.js";
+import { boardMemberIdOf } from "./privacy/readable.js";
 
 /**
  * Who is behind what the calendar does by itself. The placer and a scheduler run write under their own names, but they
@@ -9,13 +10,14 @@ import { initDb } from "../shared/db.js";
  * again, and a board member starts no agent (docs/design/board-members.md). So both follow the change to its cause.
  *
  * Kept in `calendar_causes` from the change until what it asked for is done, so neither a restart, a repair that fails
- * nor a run that comes to nothing makes it nobody's.
+ * nor a run that comes to nothing makes it nobody's. Whoever set a Todo to repeat is kept for as long as it does.
  */
 
 /** A cause as stored: the same one is one row, whoever resolved it. */
 const stored = ({ raw, kind, member, employee, sessionId }: HookActor): string => JSON.stringify({ raw, kind, member, employee, sessionId });
 
 const RUN_ACTOR = "run:";
+const SERIES_CAUSE = "series:";
 /** A run writes only while it is open; its causes are kept a while longer so its last events still find them. */
 const RUN_KEPT_MS = 24 * 60 * 60_000;
 
@@ -57,9 +59,32 @@ export function returnRunCauses(db: DatabaseType, runId: string): void {
     .run(`${RUN_ACTOR}${runId}`);
 }
 
-/** Whoever is behind an actor: for a run, those whose changes it was started for; for anyone else, themselves. */
-function behind(actor: HookActor): HookActor[] {
-  const causes = actor.raw?.startsWith(RUN_ACTOR) ? causesIn(initDb(), actor.raw) : [];
+/** A cause that outlives the record of the hooks above it, so it carries them. */
+type LastingCause = HookActor & { chain?: string[] };
+
+/** Whoever last set this repeating Todo is behind what it makes and closes from then on. */
+export function noteSeriesCause(db: DatabaseType, seriesId: string, owner: string, actor: HookActor): void {
+  const scope = `${SERIES_CAUSE}${seriesId}`;
+  db.prepare("DELETE FROM calendar_causes WHERE scope = ?").run(scope);
+  db.prepare("INSERT INTO calendar_causes (scope, owner, cause, noted_at) VALUES (?, ?, ?, ?)")
+    .run(scope, owner, JSON.stringify({ ...actor, chain: eventChain(actor.sessionId) } satisfies LastingCause), new Date().toISOString());
+}
+
+/**
+ * Who a repeating Todo acts for when time makes or closes its Todos: on a member's calendar the member, whoever set it
+ * up for them, and else whoever set it (`standingOf` looks them up). Undefined when there is no such series.
+ */
+export function causeOfSeries(db: DatabaseType, seriesId: string): HookActor | undefined {
+  const owner = db.prepare("SELECT owner FROM calendar_series WHERE id = ?").pluck().get(seriesId) as string | undefined;
+  if (owner === undefined) return undefined;
+  const member = boardMemberIdOf(db, owner);
+  return member ? { raw: owner, kind: "member", member } : { raw: `${SERIES_CAUSE}${seriesId}`, kind: "system" };
+}
+
+/** Whoever is behind an actor: for a run, those whose changes it was started for; for a series, who set it; for anyone else, themselves. */
+function behind(actor: HookActor): LastingCause[] {
+  const stands = actor.raw?.startsWith(RUN_ACTOR) || actor.raw?.startsWith(SERIES_CAUSE);
+  const causes = stands ? causesIn(initDb(), actor.raw!) : [];
   return causes.length > 0 ? causes.flatMap(behind) : [actor];
 }
 
@@ -75,6 +100,6 @@ export function standingOf(actors: readonly HookActor[]): Standing {
   const all = actors.flatMap(behind);
   return {
     memberOnly: all.length > 0 && all.every((actor) => actor.kind === "member"),
-    chain: [...new Set(all.flatMap((actor) => eventChain(actor.sessionId)))],
+    chain: [...new Set(all.flatMap((actor) => actor.chain ?? eventChain(actor.sessionId)))],
   };
 }

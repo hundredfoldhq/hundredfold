@@ -4,6 +4,7 @@ import { initDb } from "../shared/db.js";
 import type { WorkItemComment } from "../work-items/comments.js";
 import type { WorkItem, WorkItemEvent } from "../work-items/store.js";
 import { memberIdOf } from "../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { HookActor } from "./types.js";
 
 const SESSION_ACTOR = "session:";
@@ -32,7 +33,7 @@ function employeeOf(
 }
 
 function isOperator(event: WorkItemEvent, comment: WorkItemComment | undefined): boolean {
-  return comment ? comment.authorKind === "operator" : event.actor === "operator";
+  return comment ? comment.authorKind === "operator" : event.actor === "operator" || event.actor === OPERATOR_ASSIGNEE;
 }
 
 /**
@@ -82,9 +83,9 @@ export function creatorOf(event: WorkItemEvent, item: WorkItem): HookActor {
   const sessionId = creatingSessionId(item);
   const base = { raw: event.actor, ...(sessionId ? { sessionId } : {}) };
   // A member's create records the source as its actor; the member is on the Todo's `created_by`.
-  const member = memberIdOf(item.createdBy);
+  const member = boardMemberIdOf(initDb(), item.createdBy);
   if (member) return { ...base, kind: "member", member };
-  if (item.createdBy === HUMAN_CREATOR || item.source === "human") return { ...base, kind: "operator" };
+  if (item.createdBy === HUMAN_CREATOR || item.source === "human" || memberIdOf(item.createdBy)) return { ...base, kind: "operator" };
   const employee = creatingEmployee(item, sessionId);
   return employee ? { ...base, kind: "employee", employee } : { ...base, kind: "system" };
 }

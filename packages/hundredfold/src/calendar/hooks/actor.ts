@@ -6,6 +6,7 @@ import { MEMBER_PREFIX } from "../../work-items/member-identity.js";
 import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { initDb } from "../../shared/db.js";
 import type { CommittedSet } from "../changes.js";
+import { causeOfSeries } from "../causes.js";
 import { boardMemberIdOf } from "../privacy/readable.js";
 
 export interface Writer {
@@ -16,6 +17,10 @@ export interface Writer {
 }
 
 const GOOGLE = "google";
+/** Who the calendar acts as when it makes and closes the Todos of a repeating one. */
+export const SERIES_ACTOR = "calendar";
+/** What such a Todo is made under: `calendar-series:<series>:<date>`. */
+const SERIES_REF = /^calendar-series:([^:]+):/;
 
 function sessionBehind(raw: string, sessionId: string): HookActor {
   const employee = getSession(sessionId)?.employee;
@@ -44,14 +49,28 @@ export function actorOfChange(actor: string, { sessionId, owner }: Writer = {}):
   return actor === OPERATOR_ASSIGNEE || actor.startsWith(MEMBER_PREFIX) ? personBehind(actor, actor) : { raw: actor, kind: "system" };
 }
 
-/** Who made a committed change set: all of its rows are one author's. */
-export const causeOfSet = ({ owner, changes, sessionId }: CommittedSet): HookActor => actorOfChange(changes[0]!.actor, { sessionId, owner });
+/** Who made a committed change set: all of its rows are one author's. One the calendar made for a series names it. */
+export function causeOfSet({ owner, changes, sessionId }: CommittedSet): HookActor {
+  const { actor } = changes[0]!;
+  const series = actor === SERIES_ACTOR ? changes.find(({ entity }) => entity === "series")?.entityId : undefined;
+  return (series && causeOfSeries(initDb(), series)) || actorOfChange(actor, { sessionId, owner });
+}
 
 /** Whoever's Google account this calendar is synced with. */
 export const googleOf = (owner: string): HookActor => actorOfChange(GOOGLE, { owner });
 
+/** Who is behind what time did to a repeating Todo's: it was made, or the calendar closed it. Undefined for any other event. */
+export function causeInSeries(event: WorkItemEvent): HookActor | undefined {
+  if (event.kind !== "created" && event.actor !== SERIES_ACTOR) return undefined;
+  const item = getWorkItem(event.workItemId);
+  const series = item?.source === "connector" ? SERIES_REF.exec(item.sourceRef ?? "")?.[1] : undefined;
+  return series ? causeOfSeries(initDb(), series) : undefined;
+}
+
 /** Who made a change to a Todo, as the Todo hooks resolve them. */
 export function causeOfEvent(event: WorkItemEvent): HookActor {
+  const series = causeInSeries(event);
+  if (series) return series;
   const item = event.kind === "created" ? getWorkItem(event.workItemId) : undefined;
   return item ? creatorOf(event, item) : actorOf(event);
 }

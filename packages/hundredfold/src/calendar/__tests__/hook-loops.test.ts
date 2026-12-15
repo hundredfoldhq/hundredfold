@@ -277,6 +277,100 @@ async function busyBy(actor: string, owner: string, hour = "15") {
   await settle();
 }
 
+/** Repeating Todos are made and skipped by the calendar as time passes, for whoever set them to repeat. */
+describe("what a repeating Todo makes and closes by itself is the doing of whoever set it", () => {
+  const day = (date: number) => at(`2027-01-0${date}`, "08:00");
+  const REPEATS = { board: "ops", template: { title: "Tidy", estimateMin: 30 }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0 };
+  /** What the Todo hooks did since this was last asked: a hook's own runs stay, as the loop guard reads them. */
+  let seen = 0;
+  function events(): string[] {
+    const rows = h.db.prepare("SELECT rowid AS at, event || ' ' || status AS what FROM board_hook_runs WHERE rowid > ? ORDER BY rowid").all(seen) as Array<{ at: number; what: string }>;
+    seen = rows.at(-1)?.at ?? seen;
+    return rows.map(({ what }) => what);
+  }
+  const lastActor = (event: string) => JSON.parse(h.db.prepare("SELECT payload FROM board_hook_runs WHERE event = ? ORDER BY rowid DESC LIMIT 1").pluck().get(event) as string).actor;
+  async function sweepOn(date: number) {
+    events();
+    vi.setSystemTime(new Date(day(date)));
+    h.repair.sweep();
+    await settle();
+    return events();
+  }
+  beforeEach(async () => {
+    h.db.exec("DELETE FROM calendar_series; DELETE FROM calendar_occurrences");
+    seen = 0;
+    (await import("../../work-items/store.js")).ensureDepartmentRegistered("ops");
+  });
+
+  it("a hook's session: none of its Todos fire that hook, on any day, until a person takes the series over", async () => {
+    hookConfig = [hook(["todo.created", "todo.status_changed"])];
+    await planned("anything", {}, { department: "ops" });
+    await settle();
+    const headers = await asHookSession();
+    events();
+    const { series } = await expectStatus(call("POST", "/api/calendar/series", { owner: "@operator", ...REPEATS }, headers), 201);
+    await settle();
+    expect(events()).toEqual(["todo.created suppressed"]);
+    // Yesterday's is skipped and today's made, with nobody there; and so after the hook's own runs are pruned.
+    expect(await sweepOn(5)).toEqual(["todo.status_changed suppressed", "todo.created suppressed"]);
+    h.db.exec("DELETE FROM board_hook_runs");
+    seen = 0;
+    expect(await sweepOn(6)).toEqual(["todo.status_changed suppressed", "todo.created suppressed"]);
+    await expectStatus(call("PATCH", `/api/calendar/series/${series.id}`, { template: { title: "Tidy up", estimateMin: 30 } }), 200);
+    expect(await sweepOn(7)).toEqual(["todo.status_changed ok", "todo.created ok"]);
+  });
+
+  it("a hook's session that skips one or deletes the series, and the operator who does", async () => {
+    const { series } = await expectStatus(call("POST", "/api/calendar/series", { owner: "@operator", ...REPEATS }), 201);
+    await settle();
+    const open = () => h.db.prepare("SELECT todo_id FROM calendar_occurrences WHERE closed_at IS NULL").pluck().get() as string;
+    hookConfig = [hook("todo.status_changed")];
+    await expectStatus(call("POST", `/api/calendar/occurrences/${open()}/skip`, {}), 200);
+    await settle();
+    expect(events()).toEqual(["todo.status_changed ok"]);
+    expect(lastActor("todo.status_changed")).toMatchObject({ kind: "operator" });
+    const headers = { ...await asHookSession(), "content-length": "1" };
+    await sweepOn(5);
+    await expectStatus(call("POST", `/api/calendar/occurrences/${open()}/skip`, { owner: "@operator" }, headers), 200);
+    await settle();
+    expect(events()).toEqual(["todo.status_changed suppressed"]);
+    expect(lastActor("todo.status_changed")).toMatchObject({ kind: "employee", employee: "route-worker", sessionId: expect.any(String) });
+    await sweepOn(6);
+    await expectStatus(call("DELETE", `/api/calendar/series/${series.id}`, { owner: "@operator", closeOpen: true }, headers), 200);
+    await settle();
+    expect(events()).toEqual(["todo.status_changed suppressed"]);
+  });
+
+  it.each([
+    ["by themselves", (owner: string) => ({ actor: owner, source: "web" as const })],
+    ["for them by an employee", () => ({ actor: "employee:route-worker", source: "tool" as const, sessionId: "someone" })],
+  ])("a member: nothing their calendar then makes or skips fires one, set up %s", async (how, by) => {
+    const { owner } = await memberWithWork(`repeats-${how.replaceAll(" ", "-")}@example.test`);
+    const series = await import("../series.js");
+    const { commitChangeSet } = await import("../changes.js");
+    const author = by(owner);
+    const now = new Date().toISOString();
+    commitChangeSet(h.db, owner, author, (set) => series.writeSeries(h.db, set, {
+      ...REPEATS, kind: "skippable", id: series.newSeriesId(), owner, rule: { freq: "daily", interval: 1 }, fixedTime: null, stackLimit: 5, endsOn: null,
+      owedFrom: MONDAY, paused: false, endedAt: null, createdBy: author.actor, createdAt: now, updatedAt: now,
+    }));
+    await settle();
+    hookConfig = [hook(["todo.created", "todo.status_changed", "calendar.at_risk_changed", "calendar.block_changed"])];
+    expect(await sweepOn(4)).toEqual([]);
+    // What is now waiting for a repair, or a run, waits for the member alone.
+    h.db.exec("DELETE FROM calendar_causes WHERE scope IN ('repair', 'owed')");
+    series.sweepSeries(h.db, h.context.getConfig(), Date.parse(day(5)));
+    await new Promise((resolve) => setImmediate(resolve));
+    const waiting = h.db.prepare("SELECT DISTINCT scope || ' ' || json_extract(cause, '$.kind') FROM calendar_causes WHERE owner = ? AND scope IN ('repair', 'owed') ORDER BY scope").pluck().all(owner);
+    expect(waiting).toEqual(["owed member", "repair member"]);
+    vi.setSystemTime(new Date(day(5)));
+    await settle();
+    expect(events()).toEqual([]);
+    expect(h.db.prepare("SELECT outcome FROM calendar_occurrences ORDER BY period_start").pluck().all()).toEqual(["skipped", null]);
+    expect(statuses("calendar_hook_runs")).toEqual([]);
+  });
+});
+
 describe("what follows from a board member's change fires no hook", () => {
   const changes = () => import("../changes.js");
 

@@ -324,9 +324,11 @@ placed again at the same time does not tell twice: `owner, kind` (`block_start`,
 
 ### `calendar_causes`
 Who is behind what the placer and a scheduler run do, which hooks judge their writes by: `scope` (`repair` or `owed`,
-the calendar still owes one for them; `run:<id>`, that run was started for them), `owner`, `cause` (JSON, a hook's actor:
+the calendar still owes one for them; `run:<id>`, that run was started for them; `series:<id>`, who last set that
+repeating Todo), `owner`, `cause` (JSON, a hook's actor:
 ids only), `noted_at`; primary key `(scope, owner, cause)`. A repair's are deleted once it has gone through. A run's move
-from `owed` to the run as it starts, go back if it fails, is refused or is cut off, and are pruned after a day.
+from `owed` to the run as it starts, go back if it fails, is refused or is cut off, and are pruned after a day. A
+series has one, which also holds the hooks above it (`chain`), since it outlives their run log.
 
 ## Configuration
 

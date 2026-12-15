@@ -289,7 +289,8 @@ instance owner's account, who is the operator.
 the hook that started it, and every hook upstream of it, is `suppressed` for that event, and a loop of several hooks
 ends the same way. What follows from such a write by itself is guarded too, though its `actor` is the placer or a run:
 a Todo entering or leaving the at-risk list, and what a scheduler run does to blocks and estimates, count as made by
-everyone whose changes they settle. That is kept (`calendar_causes`) until a repair or a run has settled them, so it
+everyone whose changes they settle. The Todos a repeating Todo makes, and those the calendar skips, count as made and
+closed by whoever last set it to repeat, or, on a member's calendar, by the member. That is kept (`calendar_causes`) until a repair or a run has settled them, so it
 outlives a restart, a repair that fails and a run that comes to nothing.
 
 **Run log.** Table `calendar_hook_runs` (there is no `todo_id` to put in `board_hook_runs`): `id` (also the fire id, `chf_…`),

@@ -8,8 +8,8 @@ import type { Database as DatabaseType } from "better-sqlite3";
  * `calendar_notices` remembers which block starts and daily plans have been told, so a restart, or a block placed again
  * at a time it was already told for, does not tell twice.
  *
- * `calendar_causes` is who the calendar still owes a repair or a scheduler run to, and who each recent run was for
- * (calendar/causes.ts).
+ * `calendar_causes` is who the calendar still owes a repair or a scheduler run to, who each recent run was for, and who
+ * set each repeating Todo (calendar/causes.ts).
  */
 
 export const CALENDAR_HOOK_RUNS_TABLE_DDL = `
@@ -36,10 +36,10 @@ CREATE TABLE IF NOT EXISTS calendar_notices (
   PRIMARY KEY (owner, kind, key)
 )`;
 
-/** `scope`: `repair`, `owed` (a run), or `run:<id>` once that run has started. `cause` is a hook's `HookActor`. */
+/** `scope`: `repair`, `owed` (a run), `run:<id>` once that run has started, or `series:<id>`, who set a Todo to repeat. `cause` is a hook's `HookActor`. */
 export const CALENDAR_CAUSES_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS calendar_causes (
-  scope    TEXT NOT NULL CHECK (scope IN ('repair', 'owed') OR scope LIKE 'run:%'),
+  scope    TEXT NOT NULL CHECK (scope IN ('repair', 'owed') OR scope LIKE 'run:%' OR scope LIKE 'series:%'),
   owner    TEXT NOT NULL,
   cause    TEXT NOT NULL CHECK (json_valid(cause)),
   noted_at TEXT NOT NULL,

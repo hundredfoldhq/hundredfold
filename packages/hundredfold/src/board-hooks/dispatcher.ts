@@ -5,6 +5,7 @@ import { logger } from "../shared/logger.js";
 import { setBoardEventListener } from "../work-items/board-event-tap.js";
 import { getWorkItem, type WorkItemEvent } from "../work-items/store.js";
 import { standingOf } from "../calendar/causes.js";
+import { causeInSeries } from "../calendar/hooks/actor.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
 import { stopHookCommands } from "./command-action.js";
@@ -54,8 +55,9 @@ function evaluate(event: WorkItemEvent, name: BoardHookEvent): Evaluated | null 
   const base = buildBasePayload(event, name);
   // Members start, wake and steer no agent: nothing a member does fires a hook. Keyed on the resolved
   // actor, never on the raw event actor (the created event records the source there, not the user).
-  // What a calendar run writes is judged by whoever the run was for (calendar/causes.ts).
-  const { memberOnly, chain } = standingOf(base ? [base.actor] : []);
+  // What a calendar run writes is judged by whoever the run was for, and what time does to a repeating Todo's by
+  // whoever set it to repeat (calendar/causes.ts).
+  const { memberOnly, chain } = standingOf(base ? [causeInSeries(event) ?? base.actor] : []);
   return base && !memberOnly ? { base, chain } : null;
 }
 
