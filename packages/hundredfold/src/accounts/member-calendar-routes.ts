@@ -1,3 +1,5 @@
+import { boardMoveRefusal } from "../calendar/privacy/board-move.js";
+import { personSlots } from "../calendar/privacy/readable.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readChange } from "../calendar/change-log.js";
 import type { CalendarChange } from "../calendar/changes.js";
@@ -6,13 +8,15 @@ import { readBlock } from "../calendar/placement-store.js";
 import { todoOfChange } from "../calendar/undo-change.js";
 import { peekJsonObject } from "../gateway/department-scope/body.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
+import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
 import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
+import { readSeries, type Series } from "../calendar/series.js";
 import {
-  answerNotMemberEditable, assertWritableTodo, grantedTodo, NotVisibleError, requireBoardRole, roleAtLeast, RoleRefusedError,
+  answerNotMemberEditable, assertCollaborator, assertWritableTodo, grantedTodo, NotMemberEditableError, NotVisibleError, requireBoardRole, roleAtLeast, RoleRefusedError,
   ROLE_REFUSAL, todoAccess,
 } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
@@ -37,6 +41,7 @@ const MEMBER_CALENDAR_ROUTES = [
   "/api/calendar/replan-from-now", "/api/calendar/day-load/:date/defer", "/api/calendar/changes/seen",
   "/api/calendar/changes", "/api/calendar/changes/:id/undo",
   "/api/calendar/config", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo",
+  "/api/calendar/series", "/api/calendar/series/:id", "/api/calendar/occurrences/:todoId/skip",
   "/api/calendar/google/status", "/api/calendar/google/start", "/api/calendar/google/finish", "/api/calendar/google",
   "/api/calendar/google/sync", "/api/calendar/google/disconnect",
   EVENT_PATH, EVENT_TODO_PATH,
@@ -55,6 +60,14 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     caller: () => ({ kind: "person", slot: identity, operator: false, actor: identity }),
     visibility: () => ownerVisibility(ctx.deps.accounts.getDb(), identity),
     refuseDetached: () => false,
+    mayClose: (todoId) => writable(ctx, todoId),
+    liveWork: () => undefined,
+    boardMove: (move, confirmed) => {
+      const db = ctx.deps.accounts.getDb();
+      return boardMoveRefusal(db, move, {
+        slots: personSlots(db, ctx.principal.userId), confirmed, employeesIn: employeesOf(ctx.deps.getConfig() as HundredfoldConfig),
+      });
+    },
     announce: (item) => announce(ctx, item.id, "metadata-updated", true),
     repair: () => ctx.deps.calendarRepair!(),
     runs: () => ctx.deps.calendarRuns!(),
@@ -65,6 +78,17 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     googleSync: () => ctx.deps.calendarGoogleSync!(),
     home: ctx.deps.home,
   };
+}
+
+/** Whether the member may change this Todo, asked without answering the request. */
+function writable(ctx: MemberRouteContext, todoId: string): boolean {
+  try {
+    assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, todoId);
+    return true;
+  } catch (err) {
+    if (err instanceof RoleRefusedError || err instanceof NotVisibleError || err instanceof NotMemberEditableError) return false;
+    throw err;
+  }
 }
 
 /** Who a calendar change is recorded as, in the words the Todo routes use for the same people. */
@@ -126,6 +150,65 @@ function mayUndo(ctx: MemberRouteContext): boolean {
   return false;
 }
 
+/** Run `check` for what a member's write takes: the 404 or 403 it throws is answered, and false returned. */
+function permitted(ctx: MemberRouteContext, check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch (err) {
+    if (answerNotMemberEditable(ctx, err)) return false;
+    if (!(err instanceof RoleRefusedError || err instanceof NotVisibleError)) throw err;
+    json(ctx.res, { error: err.message }, err instanceof RoleRefusedError ? 403 : 404);
+    return false;
+  }
+}
+
+/**
+ * The boards a series write takes a role on: the one a body makes it on or moves it to, and for somebody else's series
+ * the one it is on. A member's own series takes none where it is: it makes nothing there without the role, and they
+ * must be able to pause, move or delete it once that role is gone.
+ */
+async function seriesBoards(ctx: MemberRouteContext, stored: Series | undefined): Promise<string[] | null> {
+  const body = ctx.route.method === "DELETE" ? {} : await peekJsonObject(ctx.req, ctx.res);
+  if (body === null) return null;
+  const own = stored?.owner === memberIdentity(ctx.principal.userId);
+  const named = typeof body?.board === "string" && body.board !== stored?.board ? body.board : undefined;
+  return [own ? undefined : stored?.board, named].filter((board): board is string => board !== undefined);
+}
+
+/** Skipping an occurrence closes its Todo, which takes the role that editing it does. One that is gone is left for the route. */
+function maySkip(ctx: MemberRouteContext, todoId: string): boolean {
+  return !getWorkItem(todoId) || permitted(ctx, () => void assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, todoId));
+}
+
+/** Whether the request makes a series, or changes or deletes the one in its path. */
+function writesSeries(ctx: MemberRouteContext): { creating: boolean; id: string | undefined } | undefined {
+  const { method, pathname } = ctx.route;
+  const named = matchRoute("/api/calendar/series/:id", pathname);
+  if (method === "POST" && pathname === "/api/calendar/series") return { creating: true, id: undefined };
+  return named && (method === "PATCH" || method === "DELETE") ? { creating: false, id: named.id } : undefined;
+}
+
+/**
+ * A repeating Todo makes Todos on its board, so a member needs the role that creating one takes on it, and on the board
+ * a change moves it to. A series that is not theirs to read is left for the route to answer as unknown.
+ */
+async function maySeries(ctx: MemberRouteContext): Promise<boolean> {
+  const skip = matchRoute("/api/calendar/occurrences/:todoId/skip", ctx.route.pathname);
+  if (ctx.route.method === "POST" && skip) return maySkip(ctx, skip.todoId!);
+  const writes = writesSeries(ctx);
+  if (!writes) return true;
+  const stored = writes.id ? readSeries(initDb(), writes.id) : undefined;
+  if (writes.id && !stored) return true;
+  const boards = await seriesBoards(ctx, stored);
+  const db = ctx.deps.accounts.getDb();
+  return boards !== null && boards.every((board) => permitted(ctx, () => assertCollaborator(db, ctx.principal.userId, board)));
+}
+
+/** The role checks a member's calendar writes take; false once one has answered the request. */
+const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
+  (await mayRecordProgress(ctx)) && mayUndo(ctx) && (await maySeries(ctx));
+
 /** The one switch a member's pages ask about; notes and chat are not theirs. */
 function features(ctx: MemberRouteContext): void {
   json(ctx.res, { notesEnabled: false, calendarEnabled: ctx.deps.getConfig().calendar?.enabled === true, staleChat: { enabled: false } });
@@ -136,8 +219,9 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
     features(ctx);
     return true;
   }
-  if (!(await mayRecordProgress(ctx))) return true;
-  if (!mayUndo(ctx)) return true;
+  // With the calendar off the routes answer for themselves, before anything here reads or refuses.
+  const enabled = ctx.deps.getConfig().calendar?.enabled === true;
+  if (enabled && !(await mayWrite(ctx))) return true;
   const named = ctx.route.pathname === "/api/calendar/changes" ? memberRecentChanges : memberChanges;
   if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? named(ctx, body) : body));
   return handleCalendarApi(ctx.req, ctx.res, ctx.route, memberDeps(ctx));

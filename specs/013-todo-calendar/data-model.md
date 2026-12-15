@@ -150,6 +150,7 @@ succeeds (the "told once" marker is released on failure).
 | lead_min | int | create occurrences this long before their period starts |
 | starts_on | text | date |
 | ends_on | text null | last date a period may start (FR-048) |
+| owed_from | text | date: the earliest period start still owed. The period running when the series is made or resumed; also when a past end date is moved on, or a change clears the problem that stopped it; the day of the change when its rule, first day or kind changes (FR-047, FR-048) |
 | paused | int 0/1 | a paused series creates no occurrences (FR-048) |
 | ended_at | text null | a deleted series ends; open occurrences stay (edge case) |
 | created_by, created_at, updated_at | text | |
@@ -160,8 +161,10 @@ succeeds (the "told once" marker is released on failure).
 | series_id, period_start | text | PK |
 | todo_id | text | the occurrence Todo |
 | due_at | text | end of its period |
+| kind | text | the series' kind when it was made; changing the series does not change it (FR-047) |
 | outcome | text null | `done` \| `skipped` \| `skipped_by_person` |
 | closed_at | text null | |
+| reopened_at | text null | somebody opened its Todo again; the calendar then never skips it by itself |
 
 Rules: must-do occurrences stay open past their period and stack; above `stack_limit` open
 ones, no new occurrence is placed and the series is at risk. Skippable: when the next period

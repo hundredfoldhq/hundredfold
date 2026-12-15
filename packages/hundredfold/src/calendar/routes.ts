@@ -18,6 +18,7 @@ import {
 } from "./google/routes.js";
 import type { GoogleSync } from "./google/sync.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
+import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
 import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
@@ -26,6 +27,8 @@ import { CalendarError, ownerFor, readCalendarBody, type CalendarRequest, type C
 import { seedConfigFile } from "./runs/config.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
+import type { LiveWork } from "./series-live-work.js";
+import { SERIES_ROUTES } from "./series-routes.js";
 import type { CalendarRuns } from "./runs/service.js";
 import { scheduleWriteFor } from "./schedule-access.js";
 import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
@@ -51,6 +54,12 @@ export interface CalendarApiDeps {
   visibility(): Visibility;
   /** True once a session detached from the Todo has been refused. */
   refuseDetached(todoId: string): boolean;
+  /** Whether the caller may close a Todo they read. */
+  mayClose(todoId: string): boolean;
+  /** The live work that stops an agent session skipping an occurrence (call C39); nothing stops a person. */
+  liveWork(todoId: string): LiveWork | undefined;
+  /** Why content may not move from one board to another for this caller (FR-073), or undefined. */
+  boardMove(move: BoardMove, confirmed: boolean): BoardMoveRefusal | undefined;
   /** Tell the gateway's listeners a Todo's scheduling fields changed. */
   announce(item: WorkItem): void;
   /** The gateway's repair service, which keeps each calendar placed. */
@@ -245,6 +254,7 @@ const ROUTES: readonly CalendarRoute[] = [
   ...PLAN_ROUTES,
   ...CHANGE_ROUTES,
   ...RUN_ROUTES,
+  ...SERIES_ROUTES,
 ];
 
 /** True when the request was answered. The caller hands over only calendar paths. */

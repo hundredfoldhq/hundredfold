@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import type { ServerResponse } from "node:http";
 import { eventsNamedIn, privateBoardsCarried } from "../calendar/privacy/detect.js";
 import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
-import type { Visibility } from "../calendar/privacy/readable.js";
+import { privateBoards, type Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { isTodoId } from "../work-items/id.js";
@@ -62,6 +62,15 @@ function namedByPath(named: Named, route: ParsedRoute): void {
   addId(named, matchRoute("/api/sessions/:id", head)?.id);
 }
 
+/** A repeating Todo carries its title, and every Todo it makes is on its board: a reply naming one hands that board's content over. */
+function boardsOfSeries(db: DatabaseType, body: unknown): string[] {
+  const { series } = (body ?? {}) as { series?: unknown };
+  const rows = Array.isArray(series) ? series : series ? [series] : [];
+  const boards = rows.flatMap((row) => (typeof (row as { board?: unknown } | null)?.board === "string" ? [(row as { board: string }).board] : []));
+  const priv = boards.length > 0 ? privateBoards(db) : undefined;
+  return boards.filter((board) => priv?.has(board));
+}
+
 /** The private boards among what was named that the caller is a member of, or was started for. */
 function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: unknown): string[] {
   const rows = db.prepare("SELECT id, work_item_id AS workItemId FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
@@ -70,7 +79,7 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   const marked = privateBoardsCarried(db, { sessions: rows.map(({ id }) => ({ id })) });
   return [
     ...privateBoardsCarried(db, { todos }),
-    ...[...marked, ...privateBoardsCarried(db, { eventsOf: eventsNamedIn(body) })].filter((board) => seen.canReadBoard(board)),
+    ...[...marked, ...privateBoardsCarried(db, { eventsOf: eventsNamedIn(body) }), ...boardsOfSeries(db, body)].filter((board) => seen.canReadBoard(board)),
   ];
 }
 

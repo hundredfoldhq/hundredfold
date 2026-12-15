@@ -1,0 +1,374 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { orgRegistry } from "../gateway/org-registry.js";
+import { json } from "../gateway/route-helpers.js";
+import { checkAssignee } from "../gateway/todo-assignee.js";
+import { initDb } from "../shared/db.js";
+import { isDepartmentArchived } from "../work-items/department-archive.js";
+import { holdRefusal } from "../work-items/department-scope.js";
+import { isTodoId } from "../work-items/id.js";
+import { getWorkItem } from "../work-items/store.js";
+import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
+import { ownerSettings } from "./runs/config.js";
+import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
+import { ownerStanding } from "./series-access.js";
+import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
+import {
+  DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
+  readSeries, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
+} from "./series.js";
+import {
+  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+} from "./request.js";
+import { commitChangeSet } from "./changes.js";
+import { ownsSchedule, ownerTimeZone, readCalendarOwner } from "./store.js";
+import { addDays, GRID_MIN, localDate } from "./time.js";
+
+/** Repeating Todos over HTTP (contracts/calendar-api.md, "Repeating Todos"). */
+
+const SERIES_FIELDS = ["owner", "board", "template", "rule", "fixedTime", "kind", "stackLimit", "leadMin", "startsOn", "endsOn", "paused"];
+const TEMPLATE_FIELDS = [
+  "title", "body", "priority", "assignee", "estimateMin", "deadlineKind", "minChunkMin", "noChunks", "scheduleId", "dailyCapMin",
+];
+const BOARD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+const isObject = (value: unknown): value is Body => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function readBool(value: unknown, field: string): boolean {
+  if (typeof value !== "boolean") throw invalid(`${field} must be a boolean`);
+  return value;
+}
+
+function readOptional<T>(value: unknown, read: (value: unknown) => T): T | null {
+  return value === null ? null : read(value);
+}
+
+/** The board a series makes Todos on: one that exists, that this caller may read, and that takes new Todos. */
+function readBoard(db: DatabaseType, r: CalendarRequest, value: unknown): string {
+  const board = readText(value, "board", 64);
+  const known = BOARD.test(board)
+    && (db.prepare("SELECT 1 FROM departments WHERE slug = ?").get(board) !== undefined
+      || db.prepare("SELECT 1 FROM board_privacy WHERE department = ?").get(board) !== undefined);
+  // A board the caller may not read is answered as one that does not exist.
+  if (!known || !r.deps.visibility().canReadBoard(board)) throw missing("board");
+  if (isDepartmentArchived(db, board)) throw new CalendarError(409, "todo_department_archived", `The board "${board}" is archived and takes no new Todos`);
+  return board;
+}
+
+interface TemplateContext {
+  db: DatabaseType;
+  owner: string;
+  operator: boolean;
+  /** The template a change is laid over: what its body leaves out stays. None for a new series. */
+  base?: SeriesTemplate;
+}
+
+/** Each optional field of a template: how it is read, and what may be refused of it. */
+const TEMPLATE_READERS: Readonly<Record<string, (value: unknown, ctx: TemplateContext) => unknown>> = {
+  body: (value) => readOptional(value, (body) => readText(body, "template.body", 50_000)),
+  priority: (value) => readInteger(value, "template.priority", 0, 3),
+  assignee: (value, ctx) => {
+    // A member may take one off their own series, and not put one on.
+    if (!ctx.operator && value !== null) throw invalid("template.assignee is the operator's to set");
+    return readOptional(value, (assignee) => readText(assignee, "template.assignee", 100));
+  },
+  estimateMin: (value) => readOptional(value, (min) => readInteger(min, "template.estimateMin", 1, 1440)),
+  deadlineKind: (value) => {
+    if (value !== "soft" && value !== "hard") throw invalid("template.deadlineKind must be soft or hard");
+    return value;
+  },
+  minChunkMin: (value) => readOptional(value, (min) => readInteger(min, "template.minChunkMin", GRID_MIN, 480)),
+  noChunks: (value) => readBool(value, "template.noChunks"),
+  dailyCapMin: (value) => readOptional(value, (min) => readInteger(min, "template.dailyCapMin", GRID_MIN, 1440)),
+  scheduleId: (value, ctx) => readOptional(value, (id) => {
+    const schedule = readText(id, "template.scheduleId", 100);
+    if (!ownsSchedule(ctx.db, ctx.owner, schedule)) throw invalid("template.scheduleId is not one of this calendar's schedules");
+    return schedule;
+  }),
+};
+
+function readTemplate(value: unknown, ctx: TemplateContext): SeriesTemplate {
+  if (!isObject(value)) throw invalid("template must be an object");
+  onlyFields(value, TEMPLATE_FIELDS);
+  const template: Record<string, unknown> = { ...ctx.base };
+  if (!ctx.base || value.title !== undefined) template.title = readText(value.title, "template.title");
+  for (const [field, read] of Object.entries(TEMPLATE_READERS)) {
+    if (value[field] !== undefined) template[field] = read(value[field], ctx);
+  }
+  return template as unknown as SeriesTemplate;
+}
+
+function readRule(value: unknown): SeriesRule {
+  if (!isObject(value)) throw invalid("rule must be an object");
+  const rule = { interval: 1, ...value };
+  if (!isSeriesRule(rule)) {
+    throw invalid("rule needs freq (daily, weekly or monthly) and an interval of 1 to 99, with days (weekly) or monthDay (monthly) that fit it");
+  }
+  return rule;
+}
+
+function readFixedTime(value: unknown): string {
+  const time = readText(value, "fixedTime", 5);
+  const minute = CLOCK.exec(time)?.[2];
+  if (minute === undefined || Number(minute) % GRID_MIN !== 0) throw invalid(`fixedTime must be HH:MM on a ${GRID_MIN}-minute step`);
+  return time;
+}
+
+/** The start of a series: a date no more than a year back, so a rule is never walked from the far past. */
+function readStart(value: unknown, field: string, zone: string, now: number): string {
+  const date = readDay(value, field);
+  if (field === "startsOn" && date < addDays(localDate(now, zone), -MAX_START_AGE_DAYS)) {
+    throw invalid(`startsOn may be at most ${MAX_START_AGE_DAYS} days in the past`);
+  }
+  return date;
+}
+
+interface Write {
+  r: CalendarRequest;
+  db: DatabaseType;
+  caller: CalendarCaller;
+  body: Body;
+}
+
+async function writeOf(r: CalendarRequest, optional = false): Promise<Write | undefined> {
+  const caller = r.deps.caller();
+  if (!caller) return undefined;
+  const body = await (optional ? readOptionalBody : readCalendarBody)(r.req, r.res);
+  return body && { r, db: initDb(), caller, body };
+}
+
+/** Whether the caller reads the board a series is on: a member by their grant, anyone else by the private-board rules. */
+function readsBoardOf(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, series: Series): boolean {
+  if (!r.deps.visibility().canReadBoard(series.board)) return false;
+  return caller.kind === "session" || caller.operator || ownerStanding(db, series.owner, series.board) !== "none";
+}
+
+interface Named {
+  series: Series;
+  /** False for an owner whose board was taken from them: they may move the series off it, pause it or delete it. */
+  readable: boolean;
+}
+
+/** The series a route names, if this caller may use its calendar, and reads its board or owns it. */
+function namedSeries(write: Write): Named | undefined {
+  const series = readSeries(write.db, write.r.params.id!);
+  if (!series || series.endedAt !== null) throw missing("repeating Todo");
+  const readable = readsBoardOf(write.r, write.db, write.caller, series);
+  // A series on a board the caller may not read is unknown to them, unless it is a person's own.
+  const own = write.caller.kind === "person" && resolveCalendarOwner(write.caller, series.owner).ok;
+  if (!readable && !own) throw missing("repeating Todo");
+  return ownerFor(write.r, write.caller, series.owner) ? { series, readable } : undefined;
+}
+
+/** A series as this caller is answered it. */
+function viewFor(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, series: Series, now: number) {
+  const view = seriesView(db, series, r.deps.getConfig(), now);
+  return readsBoardOf(r, db, caller, series) ? view : withheldSeries(view);
+}
+
+interface FieldContext {
+  write: Write;
+  zone: string;
+  now: number;
+  operator: boolean;
+  /** The series as it is, and whether its caller reads it: one they do not is given new words, never laid over the old. */
+  series: Series;
+  base: SeriesTemplate | undefined;
+}
+
+/** Each field a body may change: how it is read, and the series fields it sets. */
+const FIELD_READERS: Readonly<Record<string, (value: unknown, ctx: FieldContext) => Partial<Series>>> = {
+  // The board it is on already is no move, and may since have been archived.
+  board: (value, { write, series }) => (value === series.board ? {} : { board: readBoard(write.db, write.r, value) }),
+  template: (value, { write, series, operator, base }) => ({ template: readTemplate(value, { db: write.db, owner: series.owner, operator, base }) }),
+  rule: (value) => ({ rule: readRule(value) }),
+  fixedTime: (value) => ({ fixedTime: value === null ? null : readFixedTime(value) }),
+  kind: (value) => {
+    if (value !== "must_do" && value !== "skippable") throw invalid("kind must be must_do or skippable");
+    return { kind: value as SeriesKind };
+  },
+  stackLimit: (value) => ({ stackLimit: readInteger(value, "stackLimit", 1, MAX_STACK_LIMIT) }),
+  leadMin: (value) => ({ leadMin: readInteger(value, "leadMin", 0, MAX_LEAD_MIN) }),
+  // A series that has run for years keeps its first day.
+  startsOn: (value, { zone, now, series }) => (value === series.startsOn ? {} : { startsOn: readStart(value, "startsOn", zone, now) }),
+  endsOn: (value, { zone, now }) => ({ endsOn: value === null ? null : readStart(value, "endsOn", zone, now) }),
+  paused: (value) => ({ paused: readBool(value, "paused") }),
+};
+
+/** The fields a body changes, over the series as it is. */
+function applyBody(write: Write, series: Series, now: number, base?: SeriesTemplate): Series {
+  const context: FieldContext = {
+    write, now, series, base,
+    zone: ownerTimeZone(write.db, series.owner, write.r.deps.getConfig()),
+    operator: write.caller.kind === "session" || write.caller.operator,
+  };
+  let next: Series = { ...series };
+  for (const [field, read] of Object.entries(FIELD_READERS)) {
+    if (write.body[field] !== undefined) next = { ...next, ...read(write.body[field], context) };
+  }
+  if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
+  if (changesFit(series, next)) checkFixedTimeFits(next);
+  if (next.template.assignee && (next.template.assignee !== series.template.assignee || next.board !== series.board)) {
+    checkTemplateAssignee(write, next.template.assignee, next.board);
+  }
+  return next;
+}
+
+/** Only a change to what the fit rests on is refused for it, whatever else the body repeats: a pause or a new title is
+ * not held up by an estimate that has since grown. */
+function changesFit(was: Series, next: Series): boolean {
+  return next.fixedTime !== was.fixedTime
+    || !samePeriods(was, next)
+    || (next.template.estimateMin || 0) !== (was.template.estimateMin || 0);
+}
+
+/** A Todo that starts at a fixed time of a day-long period must end within it, or it is late from the day it is made. */
+function checkFixedTimeFits(series: Series): void {
+  if (series.fixedTime === null || !hasOneDayPeriod(series.rule, series.startsOn)) return;
+  const [hour, minute] = series.fixedTime.split(":").map(Number);
+  const estimate = series.template.estimateMin || ownerSettings(series.owner).defaultEstimateMin;
+  if (hour! * 60 + minute! + Math.ceil(estimate / GRID_MIN) * GRID_MIN > 24 * 60) {
+    throw invalid("fixedTime and the estimate must end within the day for a series that repeats on one day and the next");
+  }
+}
+
+/** Whoever each Todo is handed to must be able to hold one there, as for a Todo made by hand. */
+function checkTemplateAssignee(write: Write, assignee: string, board: string): void {
+  const checked = checkAssignee(orgRegistry(write.r.deps.getConfig()), assignee, { operator: true });
+  if (!checked.ok) throw invalid(`template.assignee: ${checked.error}`);
+  const refused = holdRefusal(assignee, "its Todos", board);
+  if (refused) throw invalid(`template.assignee: ${refused}`);
+}
+
+const author = (write: Write, owner: string) => authorOf(write.caller, owner, readReason(write.body.reason));
+
+async function createSeries(r: CalendarRequest): Promise<void> {
+  const write = await writeOf(r);
+  const owner = write && ownerFor(r, write.caller, write.body.owner);
+  if (!write || !owner) return;
+  onlyFields(write.body, SERIES_FIELDS);
+  for (const field of ["board", "template", "rule", "kind"]) {
+    if (write.body[field] === undefined) throw invalid(`${field} is required`);
+  }
+  const config = r.deps.getConfig();
+  if (readCalendarOwner(write.db, owner)?.enabled !== true) {
+    throw new CalendarError(409, "calendar_owner_off", "Turn that calendar on before it repeats Todos");
+  }
+  const now = Date.now();
+  const zone = ownerTimeZone(write.db, owner, config);
+  const created = new Date(now).toISOString();
+  const blank: Series = {
+    id: newSeriesId(), owner, board: "", template: { title: "" }, rule: { freq: "daily", interval: 1 }, fixedTime: null,
+    kind: "must_do", stackLimit: ownerSettings(owner).stackLimit, leadMin: DEFAULT_LEAD_MIN, startsOn: localDate(now, zone),
+    endsOn: null, owedFrom: localDate(now, zone), paused: false, endedAt: null, createdBy: authorOf(write.caller, owner).actor, createdAt: created, updatedAt: created,
+  };
+  const filled = applyBody(write, blank, now);
+  const series = { ...filled, owedFrom: runningPeriodStart(filled.rule, filled.startsOn, localDate(now, zone)) };
+  const version = commitChangeSet(write.db, owner, author(write, owner), (set) => writeSeries(write.db, set, series));
+  sweepOneSeries({ db: write.db, config, now }, series.id);
+  json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version }, 201);
+}
+
+/**
+ * What the owner may change of a series whose board they no longer read: pause it, or move it to a board of theirs with
+ * a title of their own, since they cannot be shown the words it has.
+ */
+function checkUnreadableChange(body: Body, series: Series): void {
+  const moves = body.board !== undefined && body.board !== series.board && isObject(body.template);
+  const pauses = Object.keys(body).every((field) => ["paused", "reason", "owner"].includes(field));
+  if (moves || pauses) return;
+  throw new CalendarError(409, "calendar_board_unreadable", "You can no longer read its board: move it to a board of yours with a new title, pause it, or delete it");
+}
+
+/** A series takes its words to the board it moves to, so moving one is held to the rule for moving a Todo (FR-073). */
+function checkBoardMove(write: Write, { series, readable }: Named, to: string): void {
+  if (to === series.board) return;
+  const confirmed = write.body.confirm !== undefined && readBool(write.body.confirm, "confirm");
+  // One its owner cannot read leaves its words behind.
+  const refused = write.r.deps.boardMove({ from: readable ? series.board : null, to }, confirmed);
+  if (refused) throw new CalendarError(refused.status, refused.body.code, refused.body.error);
+}
+
+async function patchSeries(r: CalendarRequest): Promise<void> {
+  const write = await writeOf(r);
+  const named = write && namedSeries(write);
+  if (!write || !named) return;
+  const { series, readable } = named;
+  onlyFields(write.body, [...SERIES_FIELDS, "reason", "confirm"]);
+  if (!readable) checkUnreadableChange(write.body, series);
+  if (write.body.owner !== undefined && write.body.owner !== series.owner) throw invalid("A repeating Todo stays on its calendar: leave owner out");
+  const now = Date.now();
+  const changed = applyBody(write, series, now, readable ? series.template : undefined);
+  checkBoardMove(write, named, changed.board);
+  const today = localDate(now, ownerTimeZone(write.db, series.owner, r.deps.getConfig()));
+  const next = { ...changed, owedFrom: owedFromAfter(write.db, series, changed, today) };
+  const version = commitChangeSet(write.db, series.owner, author(write, series.owner), (set) => writeSeries(write.db, set, next));
+  sweepOneSeries({ db: write.db, config: r.deps.getConfig(), now }, series.id);
+  json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version });
+}
+
+async function removeSeries(r: CalendarRequest): Promise<void> {
+  const write = await writeOf(r, true);
+  const named = write && namedSeries(write);
+  if (!write || !named) return;
+  const { series } = named;
+  const query = r.route.url.searchParams.get("closeOpen");
+  const closeOpen = write.body.closeOpen !== undefined ? readBool(write.body.closeOpen, "closeOpen") : query === "true";
+  const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
+  // Whatever skipping on its own would refuse this caller is left open: a board they may not read or write, live work.
+  const visibility = r.deps.visibility();
+  const mayClose = closeOpen ? (todoId: string) => visibility.canReadTodo(todoId) && r.deps.mayClose(todoId) && r.deps.liveWork(todoId) === undefined : undefined;
+  json(r.res, { deleted: true, ...endSeries(write.db, authorOf(write.caller, series.owner, reason), series, mayClose) });
+}
+
+function listOwnSeries(r: CalendarRequest): void {
+  const caller = r.deps.caller();
+  const owner = caller && ownerFor(r, caller, r.route.url.searchParams.get("owner") ?? undefined);
+  if (!owner) return;
+  const db = initDb();
+  const visibility = r.deps.visibility();
+  const board = r.route.url.searchParams.get("board");
+  // A session is shown a private board's series only when it names the board. A person is asked only for their own, and
+  // sees that one on a board they lost is there, without its words, so they can move or delete it.
+  const hidden = new Set(caller.kind === "session" ? visibility.hiddenBoards(board ? new Set([board]) : new Set()) : []);
+  const now = Date.now();
+  const series = listSeries(db, owner)
+    .filter((row) => !hidden.has(row.board) && (board === null || row.board === board))
+    .map((row) => viewFor(r, db, caller, row, now));
+  json(r.res, { owner, series });
+}
+
+/** The occurrence a route names and its series, answered as unknown to a caller who may not read it. */
+function namedOccurrence(r: CalendarRequest, db: DatabaseType) {
+  const item = isTodoId(r.params.todoId!) ? getWorkItem(r.params.todoId!) : undefined;
+  const occurrence = item && occurrenceOfTodo(db, item.id);
+  const series = occurrence && readSeries(db, occurrence.seriesId);
+  if (!item || !series || !r.deps.visibility().canReadTodo(item.id)) throw missing("repeating Todo occurrence");
+  return { item, series };
+}
+
+async function skipOccurrence(r: CalendarRequest): Promise<void> {
+  const write = await writeOf(r, true);
+  if (!write) return;
+  const { item, series } = namedOccurrence(r, write.db);
+  if (!ownerFor(r, write.caller, series.owner) || r.deps.refuseDetached(item.id)) return;
+  const live = r.deps.liveWork(item.id);
+  if (live) throw new CalendarError(409, LIVE_WORK_REFUSALS[live].code, LIVE_WORK_REFUSALS[live].message);
+  const skipped = skipByHand(write.db, authorOf(write.caller, series.owner, readReason(write.body.reason)), item.id);
+  if (!skipped.ok) {
+    if (skipped.refusal === "not_open") throw new CalendarError(409, "calendar_occurrence_closed", "That occurrence is already closed");
+    if (skipped.refusal === "open_sub_todos") throw new CalendarError(409, "calendar_occurrence_sub_todos", "That occurrence has open sub-Todos: close them first");
+    throw missing("repeating Todo occurrence");
+  }
+  r.deps.announce(getWorkItem(item.id)!);
+  json(r.res, { skipped: true, todoId: item.id, seriesId: series.id, periodStart: skipped.occurrence.periodStart, outcome: skipped.occurrence.outcome, version: skipped.version });
+}
+
+export const SERIES_ROUTES: readonly CalendarRoute[] = [
+  { method: "GET", pattern: "/api/calendar/series", run: listOwnSeries },
+  { method: "POST", pattern: "/api/calendar/series", run: createSeries },
+  { method: "PATCH", pattern: "/api/calendar/series/:id", run: patchSeries },
+  { method: "DELETE", pattern: "/api/calendar/series/:id", run: removeSeries },
+  { method: "POST", pattern: "/api/calendar/occurrences/:todoId/skip", run: skipOccurrence },
+];

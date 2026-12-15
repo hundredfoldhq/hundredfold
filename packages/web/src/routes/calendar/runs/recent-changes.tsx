@@ -7,7 +7,7 @@ import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "@/routes/todos/ut
 import { useEmployeesByName, useOrg } from "@/routes/todos/use-todos"
 import { sentence, whenText } from "../labels"
 import { useCalendarWrite, useToday, writeError } from "../use-calendar"
-import { automaticWho, changeWords, recentRows, setText, whyNotUndoable } from "./change-text"
+import { automaticWho, changeWords, namedWho, recentRows, setText, whyNotUndoable } from "./change-text"
 import { ChangeLines } from "./change-row"
 import { useChanges } from "./use-changes"
 
@@ -34,7 +34,7 @@ function Heading({ change, byName }: { change: RecentChangeWire; byName: ByName 
     <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12.5px] font-semibold tabular-nums">
       {whenText(change.at, at)}
       <span className="min-w-0 break-words font-normal text-[var(--text-secondary)]">
-        {automaticWho(change) ?? <EventActor actor={change.actor} byName={byName}>{nameOf(change.actor, byName, viewer)}</EventActor>}
+        {namedWho(change) ?? <EventActor actor={change.actor} byName={byName}>{nameOf(change.actor, byName, viewer)}</EventActor>}
       </span>
     </p>
   )

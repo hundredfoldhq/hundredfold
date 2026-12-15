@@ -1,0 +1,71 @@
+import type { SeriesKindWire, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
+import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { dayMonth, weekdayShort } from "../time"
+
+/* What a repeating Todo says about itself, in words. A state is never only a colour. */
+
+export const KIND_LABEL: Record<SeriesKindWire, string> = { must_do: "Must-do", skippable: "Skippable" }
+
+const KIND_HINT: Record<SeriesKindWire, string> = {
+  must_do: "A missed one stays open and stacks with the next",
+  skippable: "A missed one is skipped when the next is due",
+}
+export const kindHint = (kind: SeriesKindWire): string => KIND_HINT[kind]
+
+export const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+const WEEKDAY_NAME: Record<Weekday, string> = {
+  mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun",
+}
+
+const UNIT = { daily: "day", weekly: "week", monthly: "month" } as const
+
+const ordinal = (day: number): string => {
+  const rest = day % 100
+  if (rest >= 11 && rest <= 13) return `${day}th`
+  return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`
+}
+
+/** "Every Mon, Wed and Fri", "Every 2 weeks", "Monthly on the 1st". */
+export function ruleText(rule: SeriesRuleWire): string {
+  const every = rule.interval === 1 ? `Every ${UNIT[rule.freq]}` : `Every ${rule.interval} ${UNIT[rule.freq]}s`
+  if (rule.freq === "weekly" && rule.days?.length) {
+    const days = rule.days.map((day) => WEEKDAY_NAME[day])
+    const named = days.length > 1 ? `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}` : days[0]
+    return rule.interval === 1 ? `Every ${named}` : `${every} on ${named}`
+  }
+  if (rule.freq === "monthly" && rule.monthDay) return `${every} on the ${ordinal(rule.monthDay)}`
+  return every
+}
+
+/** The line under a series' title: how often, when, how long, and what becomes of a missed one. */
+export function seriesDetail(series: SeriesWire): string {
+  const estimate = series.template.estimateMin ? formatMinutes(series.template.estimateMin) : ""
+  return [ruleText(series.rule), series.fixedTime && `at ${series.fixedTime}`, estimate, series.paused && "Paused", series.endsOn && `until ${dayMonth(series.endsOn)}`]
+    .filter(Boolean).join(" · ")
+}
+
+/** "×2 overdue" for a stack of two or more; one overdue occurrence is "Overdue". */
+export function stackText(overdue: number): string {
+  if (overdue >= 2) return `×${overdue} overdue`
+  return overdue === 1 ? "Overdue" : ""
+}
+
+/** What a series is called; one on a board its owner lost has no title to show. */
+export const seriesTitle = (series: SeriesWire): string => (series.private ? "Private repeating Todo" : series.template.title)
+
+const PROBLEM: Record<NonNullable<SeriesWire["problem"]>["code"], string> = {
+  board_unreadable: "Its board is no longer readable, so it makes nothing",
+  board_read_only: "You can no longer add to its board, so it makes nothing",
+  board_archived: "Its board is archived, so it makes nothing",
+  assignee_refused: "Whoever its Todos go to can no longer take them, so it makes nothing",
+}
+
+/** What is wrong with a series, if anything: a board or an assignee that takes none of its Todos, or a full stack. */
+export function seriesWarning(series: SeriesWire): string {
+  if (series.problem) return PROBLEM[series.problem.code]
+  if (series.atRisk) return `Stack full (${series.atRisk.open} of ${series.atRisk.limit}): ${series.atRisk.waiting} waiting`
+  return ""
+}
+
+export const weekdayName = (day: string): string => weekdayShort(day)

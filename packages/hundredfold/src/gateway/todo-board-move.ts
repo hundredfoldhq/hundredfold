@@ -4,6 +4,7 @@ import { boardMoveRefusal, type BoardMove, type BoardMoveRefusal } from "../cale
 import { personSlots } from "../calendar/privacy/readable.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { orgRegistry } from "./org-registry.js";
@@ -25,6 +26,10 @@ function moverSlots(req: HttpRequest, context: ApiContext, caller: WorkItemCalle
   return requester ? personSlots(db, memberIdOf(requester.person)) : [];
 }
 
+/** The employees of each department, as the board-change rule asks for them. */
+export const employeesOf = (config: HundredfoldConfig) => (department: string): string[] =>
+  [...orgRegistry(config).values()].filter((employee) => employee.department === department).map((employee) => employee.name);
+
 export function todoBoardMoveRefusal(
   req: HttpRequest,
   context: ApiContext,
@@ -35,8 +40,6 @@ export function todoBoardMoveRefusal(
   return boardMoveRefusal(initDb(), move, {
     slots: moverSlots(req, context, caller),
     confirmed,
-    employeesIn: (department) => [...orgRegistry(context.getConfig()).values()]
-      .filter((employee) => employee.department === department)
-      .map((employee) => employee.name),
+    employeesIn: employeesOf(context.getConfig()),
   });
 }

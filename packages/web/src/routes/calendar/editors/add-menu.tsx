@@ -1,13 +1,14 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Ban, Moon, Plus } from "@/components/ui/icon"
+import { Ban, Moon, Plus, Repeat } from "@/components/ui/icon"
+import { SeriesEditor } from "../series/series-editor"
 import { BusyEditor } from "./busy-editor"
 import { TimeOffEditor } from "./time-off-editor"
 
 /** The + of the calendar's header: block out time, or whole days. */
 export function AddMenu({ day, owner, zone, sheet }: { day: string; owner: string | undefined; zone: string; sheet: boolean }) {
-  const [adding, setAdding] = useState<"busy" | "off" | null>(null)
+  const [adding, setAdding] = useState<"busy" | "off" | "series" | null>(null)
   const close = () => setAdding(null)
   return (
     <>
@@ -20,9 +21,11 @@ export function AddMenu({ day, owner, zone, sheet }: { day: string; owner: strin
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => setAdding("busy")}><Ban aria-hidden />Busy block…</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setAdding("off")}><Moon aria-hidden />Time off…</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setAdding("series")}><Repeat aria-hidden />Repeating Todo…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {adding === "busy" && <BusyEditor day={day} owner={owner} zone={zone} sheet={sheet} onClose={close} />}
+      {adding === "series" && <SeriesEditor day={day} owner={owner} sheet={sheet} onClose={close} />}
       {adding === "off" && <TimeOffEditor day={day} owner={owner} sheet={sheet} onClose={close} />}
     </>
   )

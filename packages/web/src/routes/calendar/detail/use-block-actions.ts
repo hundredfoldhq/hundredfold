@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { patchBlock, replanFromNow, type BlockWire } from "@/lib/calendar-api"
+import { patchBlock, replanFromNow, skipOccurrence, type BlockWire } from "@/lib/calendar-api"
 import { patchTodoSchedule, type TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { latestTodoVersion } from "@/routes/todos/task-page/todo-write-queue"
 import { blockMinutes, movedSpan } from "../model"
@@ -22,6 +22,8 @@ export function useBlockActions(block: BlockWire, owner: string | undefined, zon
     setPinned: (pinned: boolean) => edit({ pinned }),
     move: (day: string, minute: number, onDone: () => void) => edit({ start: movedSpan(day, minute, length, zone).start }, onDone),
     replan: () => write.run(() => replanFromNow(owner)),
+    /** Skip this occurrence of a repeating Todo (FR-046). */
+    skip: () => write.run(() => skipOccurrence(block.todoId!)),
     setAuto: (view: TodoScheduleWire, autoSchedule: boolean) =>
       write.run(() => patchTodoSchedule(view.todoId, { autoSchedule, expectedVersion: latestTodoVersion(qc, view.todoId, view.version) })),
   }

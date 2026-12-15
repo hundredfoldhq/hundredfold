@@ -6,7 +6,7 @@ import { chunkOf, isDone, type CalendarItem } from "../model"
 
 /* What a card says and how it is tinted. The tint never says anything the words and the icon do not. */
 
-export type Tone = "work" | "pinned" | "done" | "busy" | "warning" | "danger"
+export type Tone = "work" | "pinned" | "done" | "busy" | "warning" | "danger" | "skipped"
 
 export interface CardText {
   title: string
@@ -25,6 +25,8 @@ export const TONE_CLASS: Record<Tone, string> = {
   busy: "bg-[var(--fill-tertiary)] border-[var(--separator)]",
   warning: "bg-[var(--accent-soft)] border-[var(--warning)]",
   danger: "bg-[var(--danger-soft)] border-[var(--danger)]",
+  // A skipped occurrence stays on its day, faded and dashed, and says so in words.
+  skipped: "border-dashed border-[var(--separator)] bg-[var(--bg)] opacity-60",
 }
 
 function riskTone(block: BlockWire): Tone | undefined {
@@ -53,14 +55,23 @@ function progressText(block: BlockWire): string {
   return block.doneMin > 0 ? `${formatMinutes(block.doneMin)} done` : ""
 }
 
+/** What a block of a repeating Todo's occurrence adds: it was skipped, or it heads a stack of overdue ones (FR-043, FR-045). */
+export interface RepeatLook {
+  skipped: boolean
+  /** "×2 overdue" on the oldest open occurrence of a stack, else "". */
+  stack: string
+}
+
+const repeatNote = (repeat?: RepeatLook): string => (repeat?.skipped ? "Skipped" : repeat?.stack ?? "")
+
 /** The second line of a block: the Todo, which chunk this is, and every state its tint stands for. */
-function blockSub(block: BlockWire, blocks: BlockWire[], parentId: string | undefined): string {
+function blockSub(block: BlockWire, blocks: BlockWire[], parentId: string | undefined, repeat?: RepeatLook): string {
   if (!block.todoId) return "Busy"
   const chunk = chunkOf(blocks, block)
   const state = block.deadlineState && block.deadlineState !== "on_track" && !isDone(block) ? DEADLINE_STATE[block.deadlineState] : ""
   const kind = block.source === "fixed" ? "Fixed time" : block.pinned ? "Pinned" : ""
   return [
-    state, block.todoId, parentId && `under ${parentId}`, chunk && `${chunk.index} of ${chunk.of}`, kind, guessText(block), progressText(block),
+    repeatNote(repeat), state, block.todoId, parentId && `under ${parentId}`, chunk && `${chunk.index} of ${chunk.of}`, kind, guessText(block), progressText(block),
   ].filter(Boolean).join(" · ")
 }
 
@@ -68,9 +79,10 @@ function blockSub(block: BlockWire, blocks: BlockWire[], parentId: string | unde
 export const eventSub = ({ todoId, ignored }: ExternalWire): string =>
   ["Google", todoId, ignored && "Ignored"].filter(Boolean).join(" · ")
 
-export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: string): CardText {
+export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: string, repeat?: RepeatLook): CardText {
   if (item.kind === "block") {
-    return { title: item.block.title ?? "Busy", sub: blockSub(item.block, blocks, parentId), ...blockLook(item.block) }
+    const look: Pick<CardText, "icon" | "tone" | "struck"> = repeat?.skipped ? { icon: Ban, tone: "skipped", struck: true } : blockLook(item.block)
+    return { title: item.block.title ?? "Busy", sub: blockSub(item.block, blocks, parentId, repeat), ...look }
   }
   if (item.kind === "busy") {
     return { title: item.busy.title, sub: item.busy.repeat ? "Busy block · Repeats" : "Busy block", icon: item.busy.repeat ? Repeat : Ban, tone: "busy" }
