@@ -7,8 +7,9 @@ import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
+import { readSeries } from "../calendar/series.js";
 import {
-  answerNotMemberEditable, assertWritableTodo, grantedTodo, NotVisibleError, requireBoardRole, roleAtLeast, RoleRefusedError,
+  answerNotMemberEditable, assertCollaborator, assertWritableTodo, grantedTodo, NotVisibleError, requireBoardRole, roleAtLeast, RoleRefusedError,
   ROLE_REFUSAL, todoAccess,
 } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
@@ -30,6 +31,7 @@ const MEMBER_CALENDAR_ROUTES = [
   "/api/calendar/busy/:id", "/api/calendar/time-off", "/api/calendar/overrides/:date", "/api/calendar/schedules/:id",
   "/api/calendar/replan-from-now", "/api/calendar/day-load/:date/defer", "/api/calendar/changes/seen",
   "/api/calendar/config", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo",
+  "/api/calendar/series", "/api/calendar/series/:id", "/api/calendar/occurrences/:todoId/skip",
 ];
 
 /** Whether the path is one a member's calendar views call outside `/api/member/`. */
@@ -86,6 +88,55 @@ async function mayRecordProgress(ctx: MemberRouteContext): Promise<boolean> {
   return false;
 }
 
+/** Run `check` for what a member's write takes: the 404 or 403 it throws is answered, and false returned. */
+function permitted(ctx: MemberRouteContext, check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch (err) {
+    if (answerNotMemberEditable(ctx, err)) return false;
+    if (!(err instanceof RoleRefusedError || err instanceof NotVisibleError)) throw err;
+    json(ctx.res, { error: err.message }, err instanceof RoleRefusedError ? 403 : 404);
+    return false;
+  }
+}
+
+/** The boards a series write names: the one the series is on, and the one a body moves it to or makes it on. */
+async function seriesBoards(ctx: MemberRouteContext, stored: string | undefined): Promise<string[] | null> {
+  const body = ctx.route.method === "DELETE" ? {} : await peekJsonObject(ctx.req, ctx.res);
+  if (body === null) return null;
+  return [stored, typeof body?.board === "string" ? body.board : undefined].filter((board): board is string => board !== undefined);
+}
+
+/** Skipping an occurrence closes its Todo, which takes the role that editing it does. One that is gone is left for the route. */
+function maySkip(ctx: MemberRouteContext, todoId: string): boolean {
+  return !getWorkItem(todoId) || permitted(ctx, () => void assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, todoId));
+}
+
+/** Whether the request makes a series, or changes or deletes the one in its path. */
+function writesSeries(ctx: MemberRouteContext): { creating: boolean; id: string | undefined } | undefined {
+  const { method, pathname } = ctx.route;
+  const named = matchRoute("/api/calendar/series/:id", pathname);
+  if (method === "POST" && pathname === "/api/calendar/series") return { creating: true, id: undefined };
+  return named && (method === "PATCH" || method === "DELETE") ? { creating: false, id: named.id } : undefined;
+}
+
+/**
+ * A repeating Todo makes Todos on its board, so a member needs the role that creating one takes on it, and on the board
+ * a change moves it to. A series that is not theirs to read is left for the route to answer as unknown.
+ */
+async function maySeries(ctx: MemberRouteContext): Promise<boolean> {
+  const skip = matchRoute("/api/calendar/occurrences/:todoId/skip", ctx.route.pathname);
+  if (ctx.route.method === "POST" && skip) return maySkip(ctx, skip.todoId!);
+  const writes = writesSeries(ctx);
+  if (!writes) return true;
+  const stored = writes.id ? readSeries(initDb(), writes.id) : undefined;
+  if (writes.id && !stored) return true;
+  const boards = await seriesBoards(ctx, stored?.board);
+  const db = ctx.deps.accounts.getDb();
+  return boards !== null && boards.every((board) => permitted(ctx, () => assertCollaborator(db, ctx.principal.userId, board)));
+}
+
 /** The one switch a member's pages ask about; notes and chat are not theirs. */
 function features(ctx: MemberRouteContext): void {
   json(ctx.res, { notesEnabled: false, calendarEnabled: ctx.deps.getConfig().calendar?.enabled === true, staleChat: { enabled: false } });
@@ -96,7 +147,7 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
     features(ctx);
     return true;
   }
-  if (!(await mayRecordProgress(ctx))) return true;
+  if (!(await mayRecordProgress(ctx)) || !(await maySeries(ctx))) return true;
   if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? memberChanges(ctx, body) : body));
   return handleCalendarApi(ctx.req, ctx.res, ctx.route, memberDeps(ctx));
 }

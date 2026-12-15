@@ -25,6 +25,7 @@ import { CalendarError, ownerFor, readCalendarBody, type CalendarRequest, type C
 import { seedConfigFile } from "./runs/config.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
+import { SERIES_ROUTES } from "./series-routes.js";
 import type { CalendarRuns } from "./runs/service.js";
 import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
 import {
@@ -246,6 +247,7 @@ const ROUTES: readonly CalendarRoute[] = [
   ...BLOCK_ROUTES,
   ...PLAN_ROUTES,
   ...RUN_ROUTES,
+  ...SERIES_ROUTES,
 ];
 
 /** True when the request was answered. The caller hands over only calendar paths. */

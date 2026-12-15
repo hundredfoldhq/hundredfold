@@ -1,0 +1,474 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getUserById } from "../accounts/users.js";
+import { logger } from "../shared/logger.js";
+import { writeAutoStartRow } from "../work-items/auto-start.js";
+import { memberIdOf } from "../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { createWorkItem } from "../work-items/store.js";
+import { writeTodoPerson } from "../work-items/todo-people.js";
+import { transition, TransitionError } from "../work-items/transitions.js";
+import { isPlaced } from "./apply.js";
+import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { newId } from "./placement-store.js";
+import { personSlots, Visibility } from "./privacy/readable.js";
+import { ownerSettings } from "./runs/config.js";
+import { nextPeriodStart, periodStarts, type SeriesRule } from "./series-rule.js";
+import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
+import { GRID_MIN, MINUTE_MS, addDays, localDate, startOfDay, zonedInstant } from "./time.js";
+import { writeScheduleFields, type DeadlineKind, type ScheduleFields } from "./todo-schedule.js";
+
+/**
+ * Repeating Todos (specs/013-todo-calendar, FR-040 to FR-048): a series is a template, a rule and a kind, and the
+ * materialiser turns it into one ordinary Todo per period. An occurrence is an ordinary Todo: placing and repairing it
+ * is the placer's work through its change sets, and nothing here writes a block.
+ *
+ * Materialising is idempotent: `calendar_occurrences` is keyed on (series, period), and the Todo is made in the same
+ * transaction as its row, so a restart, a missed day or two sweeps in a row can never make a period twice.
+ */
+
+export type SeriesKind = "must_do" | "skippable";
+export type OccurrenceOutcome = "done" | "skipped" | "skipped_by_person";
+
+/** What each occurrence is made from. The estimate is the owner's configured default when none is given (FR-013). */
+export interface SeriesTemplate {
+  title: string;
+  body?: string | null;
+  /** 0 to 3, as a Todo's. */
+  priority?: number;
+  /** The agent slot; the operator's to set. */
+  assignee?: string | null;
+  estimateMin?: number | null;
+  deadlineKind?: DeadlineKind;
+  minChunkMin?: number | null;
+  noChunks?: boolean;
+  scheduleId?: string | null;
+  dailyCapMin?: number | null;
+}
+
+export interface Series {
+  id: string;
+  owner: string;
+  /** The department occurrences are made on; the series never moves to another one by itself. */
+  board: string;
+  template: SeriesTemplate;
+  rule: SeriesRule;
+  /** `HH:MM` in the owner's zone: an occurrence is then a fixed-time Todo. */
+  fixedTime: string | null;
+  kind: SeriesKind;
+  stackLimit: number;
+  /** Occurrences are made this long before their period starts. */
+  leadMin: number;
+  startsOn: string;
+  /** The last date a period may start (FR-048). */
+  endsOn: string | null;
+  paused: boolean;
+  /** A deleted series: it makes nothing more, and its open occurrences stay. */
+  endedAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Twelve hours: an occurrence is on the board before its day starts, and is placed within the period. */
+export const DEFAULT_LEAD_MIN = 720;
+export const MAX_LEAD_MIN = 14 * 24 * 60;
+export const MAX_STACK_LIMIT = 100;
+/** The longest a series' start may lie in the past, so a rule is never walked from the far past. */
+export const MAX_START_AGE_DAYS = 366;
+
+/** Who the calendar acts as when it makes and closes occurrences. */
+export const SERIES_ACTOR = "calendar";
+export const SERIES_AUTHOR: ChangeAuthor = { actor: SERIES_ACTOR, source: "api" };
+
+const SELECT = `SELECT id, owner, board, template, rule, fixed_time AS fixedTime, kind, stack_limit AS stackLimit,
+  lead_min AS leadMin, starts_on AS startsOn, ends_on AS endsOn, paused, ended_at AS endedAt, created_by AS createdBy,
+  created_at AS createdAt, updated_at AS updatedAt FROM calendar_series`;
+
+type SeriesRow = Omit<Series, "template" | "rule" | "paused"> & { template: string; rule: string; paused: number };
+
+const seriesOf = (row: SeriesRow): Series =>
+  ({ ...row, template: JSON.parse(row.template) as SeriesTemplate, rule: JSON.parse(row.rule) as SeriesRule, paused: row.paused === 1 });
+
+export function readSeries(db: DatabaseType, id: string): Series | undefined {
+  const row = db.prepare(`${SELECT} WHERE id = ?`).get(id) as SeriesRow | undefined;
+  return row && seriesOf(row);
+}
+
+/** The owner's series, deleted ones left out. */
+export function listSeries(db: DatabaseType, owner: string): Series[] {
+  return (db.prepare(`${SELECT} WHERE owner = ? AND ended_at IS NULL ORDER BY created_at, id`).all(owner) as SeriesRow[]).map(seriesOf);
+}
+
+function activeSeries(db: DatabaseType): Series[] {
+  return (db.prepare(`${SELECT} WHERE ended_at IS NULL ORDER BY created_at, id`).all() as SeriesRow[]).map(seriesOf);
+}
+
+/** What a change row keeps of a series: all its editable fields. */
+const image = (series: Series) => ({
+  board: series.board, template: series.template, rule: series.rule, fixedTime: series.fixedTime, kind: series.kind,
+  stackLimit: series.stackLimit, leadMin: series.leadMin, startsOn: series.startsOn, endsOn: series.endsOn,
+  paused: series.paused, ended: series.endedAt !== null,
+});
+
+/** Add a series, or write it over the one with its id; returns the new version. */
+export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series): number {
+  const before = readSeries(db, series.id);
+  db.prepare(
+    `INSERT INTO calendar_series (id, owner, board, template, rule, fixed_time, kind, stack_limit, lead_min, starts_on, ends_on,
+       paused, ended_at, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET board = excluded.board, template = excluded.template, rule = excluded.rule,
+       fixed_time = excluded.fixed_time, kind = excluded.kind, stack_limit = excluded.stack_limit,
+       lead_min = excluded.lead_min, starts_on = excluded.starts_on, ends_on = excluded.ends_on,
+       paused = excluded.paused, ended_at = excluded.ended_at, updated_at = excluded.updated_at`,
+  ).run(series.id, series.owner, series.board, JSON.stringify(series.template), JSON.stringify(series.rule), series.fixedTime,
+    series.kind, series.stackLimit, series.leadMin, series.startsOn, series.endsOn, Number(series.paused), series.endedAt,
+    series.createdBy, series.createdAt, set.at);
+  return set.record("series", series.id, before ? image(before) : null, image({ ...series, updatedAt: set.at }));
+}
+
+export const newSeriesId = (): string => newId("ser");
+
+/* ── Occurrences ────────────────────────────────────────────────────────────── */
+
+export interface Occurrence {
+  seriesId: string;
+  periodStart: string;
+  todoId: string;
+  dueAt: string;
+  outcome: OccurrenceOutcome | null;
+  closedAt: string | null;
+}
+
+const OCCURRENCE_SELECT = `SELECT series_id AS seriesId, period_start AS periodStart, todo_id AS todoId, due_at AS dueAt,
+  outcome, closed_at AS closedAt FROM calendar_occurrences`;
+
+export function occurrenceOfTodo(db: DatabaseType, todoId: string): Occurrence | undefined {
+  return db.prepare(`${OCCURRENCE_SELECT} WHERE todo_id = ?`).get(todoId) as Occurrence | undefined;
+}
+
+const openOccurrences = (db: DatabaseType, seriesId: string): Occurrence[] =>
+  db.prepare(`${OCCURRENCE_SELECT} WHERE series_id = ? AND closed_at IS NULL ORDER BY period_start`).all(seriesId) as Occurrence[];
+
+const countOpen = (db: DatabaseType, seriesId: string): number =>
+  db.prepare("SELECT COUNT(*) FROM calendar_occurrences WHERE series_id = ? AND closed_at IS NULL").pluck().get(seriesId) as number;
+
+/* ── Periods ────────────────────────────────────────────────────────────────── */
+
+/** The longest a period of the rule lasts, in days: how far back a period still running can have started. */
+function longestPeriodDays(rule: SeriesRule): number {
+  return rule.interval * (rule.freq === "daily" ? 1 : rule.freq === "weekly" ? 7 : 31);
+}
+
+/** The instant a period ends: its next period's first moment, read in the owner's zone, never as 24 hours on. */
+function periodEnd(series: Series, zone: string, date: string): number {
+  return startOfDay(nextPeriodStart(series.rule, series.startsOn, date) ?? addDays(date, 1), zone);
+}
+
+interface Owed {
+  date: string;
+  /** The period's end, which is the occurrence's deadline. */
+  end: number;
+}
+
+/**
+ * The periods that have a right to an occurrence and have none, oldest first. A period over before the series was made
+ * is not owed. A skippable period that is over is not either: its successor is due, which is when it would be skipped,
+ * so making it only to close it again would fill the board with what nobody will ever see (FR-045).
+ */
+function owedPeriods(db: DatabaseType, series: Series, zone: string, now: number): Owed[] {
+  const createdAt = Date.parse(series.createdAt);
+  const lead = localDate(now + series.leadMin * MINUTE_MS, zone);
+  const earliest = addDays(localDate(createdAt, zone), -longestPeriodDays(series.rule));
+  const known = new Set(db.prepare("SELECT period_start FROM calendar_occurrences WHERE series_id = ?").pluck().all(series.id) as string[]);
+  const owed: Owed[] = [];
+  for (const date of periodStarts(series.rule, series.startsOn, earliest > series.startsOn ? earliest : series.startsOn, lead, series.endsOn)) {
+    if (known.has(date)) continue;
+    const end = periodEnd(series, zone, date);
+    if (end <= createdAt || (series.kind === "skippable" && end <= now)) continue;
+    owed.push({ date, end });
+  }
+  return owed;
+}
+
+/* ── Materialising ──────────────────────────────────────────────────────────── */
+
+export interface SweepContext {
+  db: DatabaseType;
+  config: CalendarConfigSource;
+  now: number;
+}
+
+/** The problem a series has: its owner can no longer read the board it makes Todos on. Undefined when it has none. */
+export function seriesProblem(db: DatabaseType, series: Series): { code: "board_unreadable"; message: string } | undefined {
+  const visibility = new Visibility(db, { kind: "person", slots: personSlots(db, memberIdOf(series.owner)) });
+  if (visibility.canReadBoard(series.board)) return undefined;
+  return {
+    code: "board_unreadable",
+    message: "Its owner can no longer read the board it makes Todos on, so it makes none. Move it to a board of theirs, or delete it.",
+  };
+}
+
+const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
+
+function fieldsOf(series: Series, zone: string, date: string, estimate: { min: number; kind: "confirmed" | "default" }): ScheduleFields {
+  const { template } = series;
+  const fixed = series.fixedTime !== null;
+  const base: ScheduleFields = {
+    owner: series.owner,
+    estimateMin: estimate.min,
+    estimateKind: estimate.kind,
+    progressMin: 0,
+    autoSchedule: !fixed,
+    minChunkMin: template.minChunkMin ?? null,
+    noChunks: template.noChunks ?? false,
+    scheduleId: template.scheduleId ?? null,
+    deadlineKind: template.deadlineKind ?? "soft",
+    fixedStart: null,
+    fixedDurationMin: null,
+    seriesId: series.id,
+    dailyCapMin: template.dailyCapMin ?? null,
+  };
+  if (!fixed) return base;
+  return { ...base, fixedStart: new Date(zonedInstant(date, series.fixedTime!, zone)).toISOString(), fixedDurationMin: grid(estimate.min) };
+}
+
+/** One occurrence: its Todo, its scheduling fields and its row, in one change set. Returns the Todo's id. */
+function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed: Owed): string {
+  const { db } = ctx;
+  const { template } = series;
+  const settings = ownerSettings(series.owner);
+  const estimate = template.estimateMin ? { min: template.estimateMin, kind: "confirmed" as const } : { min: settings.defaultEstimateMin, kind: "default" as const };
+  const member = memberIdOf(series.owner) !== undefined;
+  return commitChangeSet(db, series.owner, SERIES_AUTHOR, (set) => {
+    const item = createWorkItem({
+      title: template.title,
+      body: template.body ?? null,
+      department: series.board,
+      ...(template.assignee ? { assignee: template.assignee } : {}),
+      createdBy: member ? series.owner : "operator",
+      ...(member ? { createdOnBoard: series.board } : {}),
+      dueAt: new Date(owed.end).toISOString(),
+      // Placed within its period, never before it. A fixed time is at its own time, whatever the period.
+      ...(series.fixedTime === null ? { startAt: new Date(startOfDay(owed.date, zone)).toISOString() } : {}),
+      ...(template.priority !== undefined ? { priority: template.priority } : {}),
+      // A connector's Todo is read by no standing of its own: the owner is on it through its person and board.
+      source: "connector",
+      sourceRef: `calendar-series:${series.id}:${owed.date}`,
+      sprint: null,
+    });
+    // Never started by the board walk: an occurrence is work for its owner's calendar.
+    writeAutoStartRow(db, item.id, false, item.createdAt);
+    if (member) writeTodoPerson(db, item.id, series.owner, SERIES_ACTOR, item.createdAt);
+    const fields = fieldsOf(series, zone, owed.date, estimate);
+    writeScheduleFields(db, item.id, fields, set.at);
+    db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at) VALUES (?, ?, ?, ?)")
+      .run(series.id, owed.date, item.id, new Date(owed.end).toISOString());
+    set.record("todo_schedule", item.id, null, { seriesId: series.id, autoSchedule: fields.autoSchedule, fixedStart: fields.fixedStart });
+    set.record("series", series.id, null, { occurrence: owed.date, todoId: item.id }, `Repeating Todo made for ${owed.date}`);
+    return item.id;
+  });
+}
+
+/**
+ * Make the occurrences a series owes (FR-041): every period that has begun, or begins within its lead time, and has none.
+ * A must-do series makes them oldest first until its open occurrences are at its stack limit (FR-044); the rest wait
+ * for the stack to shrink, and nothing is dropped. A paused, ended or unreadable-board series makes none.
+ */
+export function materialise(ctx: SweepContext, series: Series): number {
+  if (series.paused || series.endedAt !== null || seriesProblem(ctx.db, series)) return 0;
+  const zone = ownerTimeZone(ctx.db, series.owner, ctx.config);
+  let open = countOpen(ctx.db, series.id);
+  let made = 0;
+  for (const owed of owedPeriods(ctx.db, series, zone, ctx.now)) {
+    if (series.kind === "must_do" && open >= series.stackLimit) break;
+    createOccurrence(ctx, series, zone, owed);
+    open++;
+    made++;
+  }
+  return made;
+}
+
+/* ── Closing ────────────────────────────────────────────────────────────────── */
+
+function closeRow(db: DatabaseType, todoId: string, outcome: OccurrenceOutcome | null, at: string): void {
+  db.prepare("UPDATE calendar_occurrences SET outcome = COALESCE(outcome, ?), closed_at = COALESCE(closed_at, ?) WHERE todo_id = ?")
+    .run(outcome, at, todoId);
+}
+
+/**
+ * Record how the open occurrences of every series ended when somebody closed their Todo: done, or cancelled by hand.
+ * The Todo is the truth; the occurrence row follows it, so the stack count is right whoever closed the Todo and however.
+ */
+export function reconcileOccurrences(db: DatabaseType, now: number, seriesId?: string): number {
+  const rows = db.prepare(
+    `SELECT o.todo_id AS todoId, w.status AS status, w.closed_at AS closedAt
+       FROM calendar_occurrences o LEFT JOIN work_items w ON w.id = o.todo_id
+      WHERE o.closed_at IS NULL AND (w.id IS NULL OR w.status IN ('done', 'cancelled'))${seriesId ? " AND o.series_id = @seriesId" : ""}`,
+  ).all(seriesId ? { seriesId } : {}) as Array<{ todoId: string; status: string | null; closedAt: string | null }>;
+  for (const row of rows) {
+    const at = row.closedAt ?? new Date(now).toISOString();
+    closeRow(db, row.todoId, row.status === "done" ? "done" : row.status === "cancelled" ? "skipped_by_person" : null, at);
+  }
+  return rows.length;
+}
+
+/** Close an open occurrence's Todo as cancelled, and record why. False when its Todo cannot be cancelled. */
+function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurrence, how: { outcome: OccurrenceOutcome; actor: string; reason?: string }): boolean {
+  const { outcome, actor, reason } = how;
+  try {
+    transition(occurrence.todoId, "cancelled", actor, { detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", skipped: true } });
+  } catch (error) {
+    if (!(error instanceof TransitionError)) throw error;
+    if (error.code !== "not-found") {
+      logger.warn(`[calendar] could not skip occurrence ${occurrence.todoId}: ${error.message}`);
+      return false;
+    }
+  }
+  closeRow(db, occurrence.todoId, outcome, set.at);
+  set.record("series", occurrence.seriesId, null, { skipped: occurrence.todoId, outcome, by: actor }, reason ?? `Skipped ${occurrence.periodStart}`);
+  return true;
+}
+
+/**
+ * Skippable: an open occurrence whose period is over, its successor being due, is closed as skipped (FR-045, research R10).
+ * Must-do: nothing is closed. A paused series closes nothing either, its open occurrences staying as they are (FR-048).
+ */
+export function skipSuperseded(ctx: SweepContext, series: Series): number {
+  if (series.kind !== "skippable" || series.paused || series.endedAt !== null) return 0;
+  const due = openOccurrences(ctx.db, series.id).filter((occurrence) => Date.parse(occurrence.dueAt) <= ctx.now);
+  if (due.length === 0) return 0;
+  return commitChangeSet(ctx.db, series.owner, SERIES_AUTHOR, (set) =>
+    due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { outcome: "skipped", actor: SERIES_ACTOR })).length);
+}
+
+export type SkipRefusal = "not_an_occurrence" | "not_open";
+
+/**
+ * Skip an occurrence by hand (FR-046). A must-do occurrence skipped by hand is recorded as skipped by that person; a
+ * skippable one as skipped, as the calendar would have closed it.
+ */
+export function skipByHand(db: DatabaseType, author: ChangeAuthor, todoId: string): { ok: true; occurrence: Occurrence; version: number } | { ok: false; refusal: SkipRefusal } {
+  const occurrence = occurrenceOfTodo(db, todoId);
+  const series = occurrence && readSeries(db, occurrence.seriesId);
+  if (!occurrence || !series) return { ok: false, refusal: "not_an_occurrence" };
+  reconcileOccurrences(db, Date.now(), series.id);
+  if (occurrenceOfTodo(db, todoId)?.closedAt) return { ok: false, refusal: "not_open" };
+  const outcome: OccurrenceOutcome = series.kind === "must_do" ? "skipped_by_person" : "skipped";
+  const done = commitChangeSet(db, series.owner, author, (set) =>
+    cancelOccurrence(db, set, occurrence, { outcome, actor: author.actor, reason: author.reason ?? undefined }) ? changeVersion(db, "series", series.id) : undefined);
+  if (done === undefined) return { ok: false, refusal: "not_open" };
+  return { ok: true, occurrence: occurrenceOfTodo(db, todoId)!, version: done };
+}
+
+/** Delete a series: it makes nothing more and its open occurrences stay, or are closed with it when asked (edge cases). */
+export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series, closeOpen: boolean): { closed: number; version: number } {
+  return commitChangeSet(db, series.owner, author, (set) => {
+    reconcileOccurrences(db, Date.now(), series.id);
+    const open = closeOpen ? openOccurrences(db, series.id) : [];
+    const closed = open.filter((occurrence) => cancelOccurrence(db, set, occurrence, { outcome: "skipped_by_person", actor: author.actor, reason: author.reason ?? "The repeating Todo was deleted" })).length;
+    const version = writeSeries(db, set, { ...series, endedAt: set.at });
+    return { closed, version };
+  });
+}
+
+/* ── The sweep ──────────────────────────────────────────────────────────────── */
+
+export interface SweepResult {
+  made: number;
+  skipped: number;
+}
+
+/**
+ * One pass over every series, for what only time changes (a period starting, a successor falling due) and for what
+ * happened while the gateway was down. It does nothing while the calendar is off, here or for the owner: nothing is made
+ * or closed, and a calendar turned back on is brought up to date by the same rules as any other (stack limit,
+ * skippable periods left unmade), never by a flood of every period it missed.
+ */
+export function sweepSeries(db: DatabaseType, config: CalendarConfigSource, now: number): SweepResult {
+  const result: SweepResult = { made: 0, skipped: 0 };
+  if (config.calendar?.enabled !== true) return result;
+  reconcileOccurrences(db, now);
+  const ctx: SweepContext = { db, config, now };
+  for (const series of activeSeries(db)) {
+    const swept = sweepOne(ctx, series);
+    result.skipped += swept.skipped;
+    result.made += swept.made;
+  }
+  return result;
+}
+
+function sweepOne(ctx: SweepContext, series: Series): SweepResult {
+  const { db, config } = ctx;
+  if (!isPlaced(db, series.owner, config) || !isActiveOwner(db, series.owner)) return { made: 0, skipped: 0 };
+  try {
+    return { skipped: skipSuperseded(ctx, series), made: materialise(ctx, series) };
+  } catch (error) {
+    logger.warn(`[calendar] repeating Todo ${series.id} failed: ${error instanceof Error ? error.message : String(error)}`);
+    return { made: 0, skipped: 0 };
+  }
+}
+
+/** The same for one series, as a change to it is saved, so its next occurrence is on the board at once. */
+export function sweepOneSeries(ctx: SweepContext, seriesId: string): SweepResult {
+  const series = ctx.config.calendar?.enabled === true ? readSeries(ctx.db, seriesId) : undefined;
+  if (!series) return { made: 0, skipped: 0 };
+  reconcileOccurrences(ctx.db, ctx.now, seriesId);
+  return sweepOne(ctx, series);
+}
+
+/** A disabled account's series make nothing: it holds nothing. */
+function isActiveOwner(db: DatabaseType, owner: string): boolean {
+  const userId = memberIdOf(owner);
+  return userId === undefined ? owner === OPERATOR_ASSIGNEE : getUserById(db, userId)?.status === "active";
+}
+
+/* ── Views ──────────────────────────────────────────────────────────────────── */
+
+export interface OccurrenceView extends Occurrence {
+  /** The Todo's status, or null once it is gone. */
+  status: string | null;
+}
+
+/** How far back closed occurrences are still listed, so skipped ones can be shown faded on their day. */
+export const RECENT_CLOSED_DAYS = 14;
+
+function recentOccurrences(db: DatabaseType, seriesId: string, now: number): OccurrenceView[] {
+  const since = new Date(now - RECENT_CLOSED_DAYS * 24 * 60 * MINUTE_MS).toISOString();
+  return db.prepare(
+    `SELECT o.series_id AS seriesId, o.period_start AS periodStart, o.todo_id AS todoId, o.due_at AS dueAt, o.outcome AS outcome,
+            o.closed_at AS closedAt, w.status AS status
+       FROM calendar_occurrences o LEFT JOIN work_items w ON w.id = o.todo_id
+      WHERE o.series_id = ? AND (o.closed_at IS NULL OR o.closed_at >= ?) ORDER BY o.period_start`,
+  ).all(seriesId, since) as OccurrenceView[];
+}
+
+/** The periods a must-do series owes and has no room for, which is what puts it at risk (FR-044). */
+function periodsWaiting(db: DatabaseType, series: Series, zone: string, now: number, open: number): number {
+  return series.kind === "must_do" && open >= series.stackLimit ? owedPeriods(db, series, zone, now).length : 0;
+}
+
+/** A series as its replies carry it. */
+export function seriesView(db: DatabaseType, series: Series, config: CalendarConfigSource, now: number) {
+  reconcileOccurrences(db, now, series.id);
+  const zone = ownerTimeZone(db, series.owner, config);
+  const occurrences = recentOccurrences(db, series.id, now);
+  const open = occurrences.filter((occurrence) => occurrence.closedAt === null);
+  const overdue = open.filter((occurrence) => Date.parse(occurrence.dueAt) <= now).length;
+  const problem = seriesProblem(db, series);
+  const waiting = problem || series.endedAt || series.paused ? 0 : periodsWaiting(db, series, zone, now, open.length);
+  const { createdBy: _by, createdAt: _at, ...fields } = series;
+  return {
+    ...fields,
+    openCount: open.length,
+    overdueCount: overdue,
+    /** A must-do series with periods still owed and no room for them (FR-044). */
+    atRisk: waiting > 0 ? { kind: "stack_full" as const, open: open.length, limit: series.stackLimit, waiting } : null,
+    problem: problem ?? null,
+    nextPeriod: series.paused || series.endedAt ? null : nextPeriodStart(series.rule, series.startsOn, localDate(now, zone)) ?? null,
+    occurrences,
+    version: changeVersion(db, "series", series.id),
+  };
+}
+
+export type SeriesView = ReturnType<typeof seriesView>;
