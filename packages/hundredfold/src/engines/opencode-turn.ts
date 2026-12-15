@@ -83,7 +83,7 @@ export class OpencodeTurn {
         this.readReasoning(part, onStream);
         break;
       case "step_finish":
-        this.readStepFinish(part);
+        this.readStepFinish(part, onStream);
         break;
       case "error":
         this.readError(event);
@@ -171,8 +171,10 @@ export class OpencodeTurn {
   }
 
   /** One model round trip finished. A turn is several of these, so cost
-   *  ACCUMULATES and the context reading is whichever step spoke last. */
-  private readStepFinish(part: Record<string, unknown>): void {
+   *  ACCUMULATES and the context reading is whichever step spoke last. Each reading is also streamed as a
+   *  `context` delta, so the chat's context window follows the turn as Claude's does rather than
+   *  waiting for it to settle. */
+  private readStepFinish(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     this.steps += 1;
     this.lastFinishReason = trimmedString(part.reason);
     this.textSinceStepFinish = false;
@@ -180,7 +182,9 @@ export class OpencodeTurn {
     const usage = usageFromStepTokens(part.tokens);
     if (usage) this.stepUsage.push(usage);
     const context = contextTokensFromStep(asRecord(part.tokens) as StepTokens | undefined);
-    if (context !== undefined) this.contextTokens = context;
+    if (context === undefined) return;
+    this.contextTokens = context;
+    if (onStream) onStream({ type: "context", content: String(context) });
   }
 
   /** The session opencode ran this turn in, as far as its events named one. */

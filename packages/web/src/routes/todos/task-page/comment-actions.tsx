@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { Trash2 } from "@/components/ui/icon"
 
-/* Reply, Edit and Delete under a comment's own text and files. Delete asks first, in place. */
+/* Reply, Edit and Delete directly under a comment's bubble. Delete asks first, in place. */
 
 const BUTTON = "focus-outline inline-flex items-center rounded outline-none hover:text-[var(--text-primary)] disabled:opacity-50 max-[700px]:min-h-[34px]"
 const DANGER = "focus-outline inline-flex items-center gap-1 rounded text-[var(--system-red)] outline-none hover:underline disabled:opacity-50 max-[700px]:min-h-[34px]"

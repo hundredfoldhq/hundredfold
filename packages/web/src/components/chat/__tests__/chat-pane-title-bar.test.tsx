@@ -8,12 +8,32 @@ import type { Session } from '@/components/chat/session-signals'
 import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 import { ChatPaneTitleBar, paneViewControls } from '../chat-pane-title-bar'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { inspectorQueryKey } from '@/components/chat/inspector/inspector-api'
 
 // The child list needs a query client and the gateway; these tests are about the menu around it.
 const childMenu = vi.hoisted(() => ({ item: null as unknown }))
 vi.mock('@/components/chat/child-sessions-menu', () => ({ useChildSessionsMenu: () => ({ item: childMenu.item, dialog: null }) }))
 
 describe('ChatPaneTitleBar', () => {
+  it('shows no Todo number for a session linked to a Todo; the inspector owns it', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    client.setQueryData(inspectorQueryKey('a'), {
+      sessionId: 'a', todos: { main: { id: 'OPS-1', title: 'Linked', status: 'executing' }, others: [] },
+      engine: { engine: 'claude', model: null, effort: null, fallback: null, profile: null },
+      attachments: [], skills: [], mcpServers: [], spendUsd: null, scheduledSends: null,
+    })
+    const { container } = render(
+      <QueryClientProvider client={client}><MemoryRouter>
+        <ChatPaneTitleBar active title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
+      </MemoryRouter></QueryClientProvider>,
+    )
+    expect(screen.getByTestId('chat-pane-title-bar')).toBeTruthy()
+    expect(container.querySelector('[data-session-todo-links]')).toBeNull()
+    expect(screen.queryByText('OPS-1')).toBeNull()
+  })
+
   it('renders pane identity with a quiet id and a stable trailing cluster', () => {
     render(
       <ChatPaneTitleBar
@@ -298,51 +318,23 @@ describe('paneViewControls', () => {
   })
 })
 
-describe('the close-all a pane with no strip carries', () => {
+describe('the bar with and without a strip', () => {
   /** The binding the layout gives a pane's bar; `strip` draws a tab strip for the pane. */
-  function binding({ closeAll, strip = null }: { closeAll?: () => void; strip?: ReactNode | null }): PaneTabsBinding {
-    return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null, closeAll }
+  function binding(strip: ReactNode | null): PaneTabsBinding {
+    return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null }
   }
-  const bar = (active: boolean) => (
-    <ChatPaneTitleBar active={active} title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
+  const bar = () => (
+    <ChatPaneTitleBar active title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
   )
-
-  it('sits in the focused bar when the pane shows no strip, and runs', () => {
-    const closeAll = vi.fn()
-    render(<PaneTabsContext.Provider value={binding({ closeAll })}>{bar(true)}</PaneTabsContext.Provider>)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close all tabs' }))
-    expect(closeAll).toHaveBeenCalledTimes(1)
-  })
-
-  it('is left to the strip when the pane has one, so one bar carries it', () => {
-    render(
-      <PaneTabsContext.Provider value={binding({ closeAll: vi.fn(), strip: <span data-testid="strip" /> })}>
-        {bar(true)}
-      </PaneTabsContext.Provider>,
-    )
-
-    expect(screen.getByTestId('strip')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
-  })
 
   it('lets the strip run to the bar\'s left edge, where a lone tab keeps its inset', () => {
     const { unmount } = render(
-      <PaneTabsContext.Provider value={binding({ strip: <span data-testid="strip" /> })}>{bar(true)}</PaneTabsContext.Provider>,
+      <PaneTabsContext.Provider value={binding(<span data-testid="strip" />)}>{bar()}</PaneTabsContext.Provider>,
     )
+    expect(screen.getByTestId('strip')).toBeTruthy()
     expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-0')
     unmount()
-    render(<PaneTabsContext.Provider value={binding({})}>{bar(true)}</PaneTabsContext.Provider>)
+    render(<PaneTabsContext.Provider value={binding(null)}>{bar()}</PaneTabsContext.Provider>)
     expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-[12px]')
-  })
-
-  it('is offered by the focused pane only', () => {
-    render(<PaneTabsContext.Provider value={binding({ closeAll: vi.fn() })}>{bar(false)}</PaneTabsContext.Provider>)
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
-  })
-
-  it('is absent when nothing is open to close', () => {
-    render(<PaneTabsContext.Provider value={binding({})}>{bar(true)}</PaneTabsContext.Provider>)
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
   })
 })

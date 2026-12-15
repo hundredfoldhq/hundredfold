@@ -206,7 +206,9 @@ describe("the lines fed to OpencodeTurn", () => {
       usage: [{ inputTokens: 3200, outputTokens: 40, cacheReadTokens: 300, cacheWriteTokens: 100 }],
       contextTokens: 2000,
     });
-    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "text"]);
+    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "context", "text", "context"]);
+    // Each step streams the window's size as it ends, so the chat follows the turn; the last is the turn's reading.
+    expect(deltas.filter((d) => d.type === "context").map((d) => d.content)).toEqual(["1600", "2000"]);
     expect(deltas[0]).toMatchObject({ toolName: "shell", toolId: CALL, content: "shell: echo hi" });
     expect(deltas[1]).toMatchObject({ content: "hi\n", toolName: "shell" });
   });
@@ -339,7 +341,7 @@ describe("text that introduces a call", () => {
     const turn = new OpencodeTurn("");
     const deltas: StreamDelta[] = [];
     for (const event of events) for (const line of lines.linesFor(event)) turn.readLine(line, (d) => deltas.push(d));
-    expect(deltas.map((d) => d.type === "text" ? `text:${d.content}` : d.type)).toEqual(["text:Now I'll run it.", "tool_use", "tool_result", "text:Done."]);
+    expect(deltas.filter((d) => d.type !== "context").map((d) => d.type === "text" ? `text:${d.content}` : d.type)).toEqual(["text:Now I'll run it.", "tool_use", "tool_result", "text:Done."]);
     expect(turn.result({ code: 0, terminationReason: null, stderr: "" }).result).toBe("Done.");
   });
 

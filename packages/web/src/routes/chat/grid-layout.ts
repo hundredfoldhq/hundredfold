@@ -1,6 +1,5 @@
 import { DEFAULT_TAB_MIN_WIDTH } from '@/components/shell/tabs/registry'
 import { isTabLayoutWidth } from '@/lib/tab-layout-width'
-import { NAV_RIBBON_WIDTH, navRibbonWidth } from './sidebar-width'
 import { applyWorkingSetCap, type ChatWorkingSet } from './working-set'
 
 export interface GridLayout {
@@ -18,8 +17,8 @@ export interface WorkingSetOverflow {
 const DESKTOP_PANE_FLOOR = 2
 const PHONE_PANE_FLOOR = 4
 const MAX_DESKTOP_PANES = 12
-// The rail at its own width (56px; navRibbonWidth() adds what the macOS window buttons widen it by) and the
-// chat list at its default width (280px) beside the grid, and the grid's own inset (8px each side) and gutters (8px).
+// The rail (56px) and the chat list at its default width (280px) beside the grid, and the grid's
+// own inset (8px each side) and gutters (8px).
 const THREAD_CHROME = 336
 const GRID_INSET = 8
 const GRID_GUTTER = 8
@@ -53,7 +52,7 @@ export function layoutFor(count: number, width: number, height: number): GridLay
 
 /** The most columns a window's thread holds with every pane at its minimum width; one whatever the window. */
 export function columnsThatFit(width: number): number {
-  const thread = finiteFloor(width) - THREAD_CHROME - (navRibbonWidth() - NAV_RIBBON_WIDTH) - GRID_INSET * 2
+  const thread = finiteFloor(width) - THREAD_CHROME - GRID_INSET * 2
   return Math.max(1, Math.floor((thread + GRID_GUTTER) / (MIN_PANE_WIDTH + GRID_GUTTER)))
 }
 

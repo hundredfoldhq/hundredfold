@@ -142,8 +142,6 @@ export function useLayoutTabActionsOf(split: SplitLayoutControls, close?: (tabId
 
 interface PaneTabsProviderProps {
   split: SplitLayoutControls
-  /** Closes every open tab; the pane bars carry it. Absent when there is nothing to close. */
-  onCloseAll?: () => void
   /** Shows a session in its pane and moves the route to it. The grid's focus handler takes a pane
    * key, and a pane's key is its session id, so a tab's session id is a valid key here. */
   onSelect: (sessionId: string) => void
@@ -242,13 +240,12 @@ function docPane(layout: SplitLayout, paneKey: string, groupStrip: (group: Layou
 
 /** Draws the strip of a group: its tabs as the strip shows them, its handlers, and the layout menu. A snap moves
  *  the pane's shown tab into a new pane, which takes focus: the route follows it, as a placement's does. */
-function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat, onCloseAll }: {
+function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
   split: SplitLayoutControls
   lookup: (id: string) => PaneTabSession | undefined
   closeTab: (tabId: string) => void
   selectTab: (tabId: string, after?: SplitLayout) => void
   renameChat: (sessionId: string, title: string) => Promise<void>
-  onCloseAll?: () => void
 }) {
   const { layout } = split
   return useCallback((group: LayoutGroup) => {
@@ -267,12 +264,11 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat, onClose
         tabs={tabs}
         activeId={group.activeTab}
         focused={layout.focusedGroupId === group.id}
-        onCloseAll={onCloseAll}
         layoutMenu={<LayoutMenu layout={layout} groupId={group.id} onSnap={snapPane} />}
         {...paneTabHandlers(group.id, ops, tabs)}
       />
     )
-  }, [closeTab, layout, lookup, onCloseAll, renameChat, selectTab, split])
+  }, [closeTab, layout, lookup, renameChat, selectTab, split])
 }
 
 /**
@@ -280,7 +276,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat, onClose
  * one tab (a chat, a new chat, a document) or several, so a lone tab is dragged, closed and menu'd like
  * any other. A pane outside the layout (the "Open chat" picker) has no group and no strip.
  */
-export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
+export function PaneTabsProvider({ split, onSelect, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
   const { layout } = split
   const { mobile } = useChatViewport()
   const byId = useSessionsById(layout, mobile)
@@ -293,12 +289,11 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, on
   const renameChat = useRenameChat()
 
   const lookup = useCallback((id: string) => tabSession(byId.get(id), employeeNames, unread), [byId, employeeNames, unread])
-  const groupStrip = useGroupStrip({ split, lookup, closeTab, selectTab: selectChosenTab, renameChat, onCloseAll })
+  const groupStrip = useGroupStrip({ split, lookup, closeTab, selectTab: selectChosenTab, renameChat })
 
   const binding = useMemo<PaneTabsBinding>(() => {
     return {
       hasStrips: hasPaneGroup(layout),
-      closeAll: onCloseAll,
       keep,
       pin: split.pin,
       unpin: split.unpin,
@@ -313,7 +308,7 @@ export function PaneTabsProvider({ split, onSelect, onCloseAll, onLeaveRoute, on
       },
       renderDocPane: (paneKey) => docPane(layout, paneKey, groupStrip),
     }
-  }, [groupStrip, keep, layout, onCloseAll, split])
+  }, [groupStrip, keep, layout, split])
 
   return <PaneTabsContext.Provider value={binding}>{children}</PaneTabsContext.Provider>
 }

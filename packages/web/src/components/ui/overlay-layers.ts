@@ -23,7 +23,10 @@
  *           | scrim (React Aria's modal: the search overlay is   |
  *           | one), fixed widgets, the board's toasts            |
  *   45      | a narrow desktop window's drag strip, over the     | window-controls.tsx
- *           | phone headers' top inset (Windows and Linux)       |
+ *           | phone headers' top inset                           |
+ *   41      | the macOS window buttons' cutout in the first      | window-controls.tsx
+ *           | pane's corner, above the panes and the rail,       |
+ *           | below every dialog and its scrim                   |
  *   10-40   | chrome: the nav rail (30), tab bar and fixed       | layout classes
  *           | save bars (40), sticky headers                     |
  *

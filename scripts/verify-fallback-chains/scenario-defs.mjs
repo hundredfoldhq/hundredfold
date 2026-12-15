@@ -156,6 +156,8 @@ async function opencodeProviderHop(h) {
   const rows = h.rowsFor(tag);
   expectEqual("the provider hop", walkOf(rows), `opencode/${own}:rate-limit -> opencode/${opencodeY.model}:ok`);
   expectEqual("one opencode session carries both", rows[1].sessionId, rows[0].sessionId);
+  // Run mode's stub names a session after the gateway's own when it is not told one, so the id above cannot tell a resumed session from a new one: the second turn has to have been asked for it.
+  expectEqual("the second turn resumes the first's session", rows[1].resume, rows[0].sessionId);
   expectEqual("mode under test", rows[0].mode, h.layout.mode);
   expectServedBy(session, opencodeY);
 }

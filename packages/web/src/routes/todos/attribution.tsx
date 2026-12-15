@@ -74,16 +74,16 @@ export function MemberChip({ identity, size = 14, className }: { identity: strin
 }
 
 /** Operator comments avatar as the reserved "operator" actor, not an employee. */
-export function CommentAvatar({ comment }: { comment: WorkItemCommentWire }) {
+export function CommentAvatar({ comment, size = 18 }: { comment: WorkItemCommentWire; size?: number }) {
   const viewer = useViewer()
-  if (isMemberComment(comment, viewer)) return <MemberAvatar identity={comment.author} size={18} />
+  if (isMemberComment(comment, viewer)) return <MemberAvatar identity={comment.author} size={size} />
   const operator = comment.authorKind === "operator"
   return (
     <EmployeeAvatar
       name={operator ? "operator" : comment.author}
       fallback={operator ? OPERATOR_DEFAULT_EMOJI : undefined}
-      size={18}
-      fontSize={10}
+      size={size}
+      fontSize={Math.round(size * 0.56)}
       className="bg-[var(--fill-secondary)]"
     />
   )
