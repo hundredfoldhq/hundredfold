@@ -288,7 +288,7 @@ Producer senior, QA senior. Depends on: B2, D3, E, G2, H. T050's config editor u
 
 Producer senior, QA principal. Depends on: B3 (member calendar routes, T040a), G2. Added during wave 3: G1 and G2 built the operator's connect flow only, and FR-060 gives every user their own Google connection.
 
-- [ ] T080b [US6] A member connects, chooses calendars, syncs and disconnects their own Google account (FR-060, FR-063, FR-065): the G1/G2 connect, paste-back, status, PATCH, sync and disconnect routes opened to members for their own calendar only (`G/accounts/member-routes.ts`), never another owner's; tokens, sync state and events keyed by owner; the instance's OAuth client stays operator-only to set; the member web page shows the same flow as the operator's. Tests: a member connects and syncs their own calendar; a member cannot read, change or disconnect another owner's connection; the operator's flow is unchanged
+- [x] T080b [US6] A member connects, chooses calendars, syncs and disconnects their own Google account (FR-060, FR-063, FR-065): the G1/G2 connect, paste-back, status, PATCH, sync and disconnect routes opened to members for their own calendar only (`G/accounts/member-routes.ts`), never another owner's; tokens, sync state and events keyed by owner; the instance's OAuth client stays operator-only to set; the member web page shows the same flow as the operator's. Tests: a member connects and syncs their own calendar; a member cannot read, change or disconnect another owner's connection; the operator's flow is unchanged
 
 ### Stream J: User documentation
 

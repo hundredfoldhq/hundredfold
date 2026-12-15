@@ -57,8 +57,11 @@ const LABELS = re(`/${ID}/labels`)
 const PERSON = re(`/${ID}/person`)
 const SCHEDULE = re(`/${ID}/schedule`)
 const DEADLINE_FIXES = re(`/${ID}/deadline-fixes`)
-// The calendar's own routes, which the gateway answers a member for their own calendar. Google's are the operator's.
+// The calendar's own routes, which the gateway answers a member for their own calendar.
 const CALENDAR = /^\/api\/calendar(?!\/google)(?:\/[^?]*)?(?:\?.*)?$/
+// Their own Google connection: the routes the gateway opens to a member, each by name. The address Google redirects to
+// (`/callback`) is served by nothing, so it is not one of them.
+const CALENDAR_GOOGLE = /^\/api\/calendar\/google(?:\/(?:status|start|finish|sync|disconnect))?(?:\?.*)?$/
 const SESSIONS = re(`/${ID}/sessions`)
 // A member Todo attachment's own route, the address `memberAttachmentPath` hands to an `<img>`, a link or the in-app viewer.
 const MEMBER_ATTACHMENT = new RegExp(`^/api/member/todos/${ID}/attachments/${ID}(?:\\?.*)?$`)
@@ -281,6 +284,7 @@ const RULES: Rule[] = [
   { pattern: SCHEDULE, verbs: ["GET", "PATCH"], handle: (m, _p, init) => forward(mine(m[1], "/schedule"), init) },
   { pattern: DEADLINE_FIXES, verbs: ["GET", "POST"], handle: (m, _p, init) => forward(mine(m[1], "/deadline-fixes"), init) },
   { pattern: CALENDAR, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (_m, path, init) => forward(path, init) },
+  { pattern: CALENDAR_GOOGLE, verbs: ["GET", "POST", "PATCH"], handle: (_m, path, init) => forward(path, init) },
   {
     pattern: LABELS,
     verbs: ["PUT"],
