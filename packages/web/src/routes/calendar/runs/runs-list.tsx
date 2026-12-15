@@ -30,7 +30,8 @@ function RunRow({ run, onOpen }: { run: RunWire; onOpen: (id: string) => void })
 
 function SkipsRow({ row }: { row: Extract<HistoryRow, { kind: "skips" }> }) {
   const at = useToday()
-  const span = row.count === 1 ? whenText(row.to, at) : `${whenText(row.from, at)} to ${whenText(row.to, at)}`
+  const [from, to] = [whenText(row.from, at), whenText(row.to, at)]
+  const span = from === to ? to : `${from} to ${to}`
   return <p className="px-2.5 py-1 text-[12px] tabular-nums text-[var(--text-secondary)]">Skipped {span} · {skipText(row.reason, row.count)}</p>
 }
 

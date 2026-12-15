@@ -8,8 +8,8 @@ import { ALREADY_RUNNING, startedText } from "./run-text"
 /* A calendar's runs. Every read sits under the calendar's own key, so the gateway's word that a run started, closed or
  * was undone reads them again; nothing here polls. */
 
-/** Enough for some days of hourly checks. */
-const HISTORY = 100
+/** The most the gateway gives: some days of hourly checks, so that an applied run behind them is still listed. */
+const HISTORY = 200
 
 export function useRuns(owner: string | undefined) {
   return useQuery({
