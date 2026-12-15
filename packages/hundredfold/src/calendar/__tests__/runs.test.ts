@@ -222,7 +222,14 @@ describe("what starts one", () => {
 
   it("starts none with nothing to plan, and none for a calendar that is off", async () => {
     expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "unchanged" });
-    expect(await h.runs.fire("user:nobody", "manual")).toEqual({ skipped: "disabled" });
+    h.db.prepare("UPDATE calendar_owners SET enabled = 0 WHERE owner = '@operator'").run();
+    try {
+      expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "disabled" });
+    } finally {
+      h.db.prepare("UPDATE calendar_owners SET enabled = 1 WHERE owner = '@operator'").run();
+    }
+    // Nobody has that account, so nothing is recorded for it either.
+    expect(await h.runs.fire("user:nobody", "manual")).toBeUndefined();
     expect(h.spawned).toEqual([]);
   });
 
@@ -713,6 +720,45 @@ describe("private boards (FR-073)", () => {
     const told = await contextOf(run.sessionId);
     expect(told.todos.map((entry: { todoId: string }) => entry.todoId)).toEqual([held]);
     expect(JSON.stringify(told)).not.toContain("zebrafish");
+  });
+
+  it.each([
+    ["what is on the calendar is brought up to date", "beforeRun"],
+    ["its session is being started", "spawn"],
+  ] as const)("keeps no run open for a member whose account is deleted while %s", async (_when, step) => {
+    const { createUser, deleteUser } = await import("../../accounts/users.js");
+    const { updateOwnerSettings } = await import("../store.js");
+    const { CalendarRuns } = await import("../runs/service.js");
+    const member = createUser(h.db, { email: `${step}@example.test`, displayName: "Sol", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    const owner = `user:${member.id}`;
+    updateOwnerSettings(h.db, owner, { enabled: true }, h.context.getConfig());
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    upsertGrant(h.db, { userId: member.id, department: "platform", role: "collaborator", grantedBy: "@operator" });
+    const id = await placedTodo("theirs", { estimateMin: 60 }, { department: "platform" });
+    const item = (await expectStatus(call("GET", `/api/work-items/${id}`), 200)).workItem;
+    await expectStatus(call("PATCH", `/api/work-items/${id}`, { humanAssignee: owner, expectedVersion: item.version }), 200);
+    await settle();
+    const goes = () => { deleteUser(h.db, member.id); runs.forget(owner); };
+    const stopped: string[] = [];
+    const runs: InstanceType<typeof CalendarRuns> = new CalendarRuns({
+      config: () => h.context.getConfig(), repair: () => h.repair, announce: () => undefined,
+      stopSession: (sessionId) => void stopped.push(sessionId),
+      beforeRun: async () => { if (step === "beforeRun") goes(); },
+      spawn: async (input) => {
+        const session = h.registry.createSession({ engine: "claude", source: "calendar", sourceRef: input.provenance!.sourceRef, sessionKey: input.provenance!.sourceRef } as never);
+        if (step === "spawn") goes();
+        return { ok: true, session, dispatched: true };
+      },
+    });
+    await runs.fire(owner, "manual");
+    runs.stop();
+    const left = h.db.prepare("SELECT status, session_id AS sessionId FROM calendar_runs WHERE owner = ?").all(owner) as Array<{ status: string; sessionId: string }>;
+    if (step === "beforeRun") expect(left).toEqual([]);
+    else {
+      expect(left).toEqual([{ status: "interrupted", sessionId: expect.any(String) }]);
+      // The session came up after its run was closed: it is stopped all the same.
+      expect(stopped).toEqual([left[0]!.sessionId]);
+    }
   });
 
   it("leaves private work out of a run's record", async () => {

@@ -1,5 +1,5 @@
 import type http from "node:http";
-import { emitTodoProjectionEvent, handleApiRequest, type ApiContext } from "./api.js";
+import { calendarServices, emitTodoProjectionEvent, handleApiRequest, type ApiContext } from "./api.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
@@ -89,6 +89,8 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
     calendarRepair: () => (deps.apiContext.calendarRepair ??= new CalendarRepair({ config: () => deps.apiContext.getConfig() })),
     calendarRuns: () => calendarRunsOf(deps.apiContext, (todoId) => emitTodoProjectionEvent(deps.apiContext, todoId, "metadata-updated")),
     calendarTurnedOn: () => turnCalendarJobOn(),
+    calendarGoogle: calendarServices(deps.apiContext).google,
+    calendarGoogleSync: calendarServices(deps.apiContext).googleSync,
   });
 }
 

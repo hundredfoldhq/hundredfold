@@ -4,6 +4,7 @@ import {
   boardEmployees, changePrivacy, grantEmployeeOn, grantRefusal, personalBoardFor, personOf, revokeEmployeeOn, writeNewBoard,
   type BoardActor, type BoardAnswer,
 } from "../calendar/privacy/boards.js";
+import { ownerSlots } from "../calendar/google/boards.js";
 import { personSlots } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -88,7 +89,7 @@ export function personalBoard(host: BoardHost, actor: BoardActor): BoardAnswer {
 
 /** The personal board of a calendar's owner: where a Todo made for them goes when no board is named (FR-073). */
 export function ownerPersonalBoard(host: BoardHost, owner: string): string {
-  const actor: BoardActor = { by: owner, userId: memberIdOf(owner), slots: [owner] };
+  const actor: BoardActor = { by: owner, userId: memberIdOf(owner), slots: ownerSlots(initDb(), owner) };
   return personalBoard(host, actor).body.department as string;
 }
 

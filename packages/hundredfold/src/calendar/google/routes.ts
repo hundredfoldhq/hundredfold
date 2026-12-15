@@ -2,6 +2,7 @@ import type { ServerResponse } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { badRequest, json } from "../../gateway/route-helpers.js";
 import { resolveCalendarOwner, type CalendarCaller } from "../caller.js";
+import { ownerMayWriteTo } from "./boards.js";
 import type { GoogleCalendar } from "./client.js";
 import {
   readConnection, saveConnectionSettings, type ConnectionSettings, type GoogleConnection, type ReadCalendar,
@@ -117,37 +118,39 @@ async function readChoices(call: GoogleCall, connection: GoogleConnection, value
 }
 
 /** What is wrong with each rule field, if anything. */
-const RULE_FIELDS: Readonly<Record<string, (value: unknown, call: GoogleCall) => string | undefined>> = {
+const RULE_FIELDS: Readonly<Record<string, (value: unknown, call: GoogleCall, owner: string) => string | undefined>> = {
   calendars: (value) => (Array.isArray(value) && value.every(isText) ? undefined : "todoRules.calendars must be a list of calendar ids"),
   titleTag: (value) => (isTextOrNothing(value) ? undefined : "todoRules.titleTag must be text or null"),
-  board: (value, call) => {
+  board: (value, call, owner) => {
     if (!isTextOrNothing(value)) return "todoRules.board must be text or null";
-    return isText(value) && !isUsableBoard(call, value) ? "todoRules.board is not a board you can use" : undefined;
+    return isText(value) && !isUsableBoard(call, owner, value) ? "todoRules.board is not a board you can use" : undefined;
   },
 };
 
 /** Rules as they are stored; the reason when the body's cannot be. */
-function readRules(call: GoogleCall, value: unknown): Record<string, unknown> | string {
+function readRules(call: GoogleCall, owner: string, value: unknown): Record<string, unknown> | string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "todoRules must be an object";
   const rules: Record<string, unknown> = { calendars: [], titleTag: null, board: null };
   for (const [key, field] of Object.entries(value as Record<string, unknown>)) {
     if (!Object.hasOwn(RULE_FIELDS, key)) return `Unsupported todoRules field: ${key}`;
-    const wrong = RULE_FIELDS[key]!(field, call);
+    const wrong = RULE_FIELDS[key]!(field, call, owner);
     if (wrong) return wrong;
     rules[key] = field;
   }
   return rules;
 }
 
-export const isUsableBoard = (call: Pick<GoogleCall, "db" | "canReadBoard">, board: string): boolean =>
-  call.db.prepare("SELECT 1 FROM departments WHERE slug = ?").get(board) !== undefined && call.canReadBoard(board);
+/** A board the caller may read and the calendar's owner may write to: where their Todos may be put (FR-073). */
+export const isUsableBoard = (call: Pick<GoogleCall, "db" | "canReadBoard">, owner: string, board: string): boolean =>
+  call.db.prepare("SELECT 1 FROM departments WHERE slug = ?").get(board) !== undefined && call.canReadBoard(board)
+  && ownerMayWriteTo(call.db, owner, board);
 
 const SETTINGS: Readonly<Record<string, (call: GoogleCall, connection: GoogleConnection, value: unknown) =>
   Promise<ConnectionSettings | string> | ConnectionSettings | string>> = {
   hideTitles: (_call, _connection, value) =>
     (typeof value === "boolean" ? { hideTitles: value } : "hideTitles must be a boolean"),
-  todoRules: (call, _connection, value) => {
-    const rules = readRules(call, value);
+  todoRules: (call, connection, value) => {
+    const rules = readRules(call, connection.owner, value);
     return typeof rules === "string" ? rules : { todoRules: rules };
   },
   readCalendars: async (call, connection, value) => {
@@ -244,7 +247,7 @@ export async function googleFinish(call: GoogleCall, body: Record<string, unknow
   if (!connecting) return;
   try {
     // Queued behind a running sync, so the account never changes under one.
-    const { account, owner } = await call.sync.exclusive(connecting, () => call.auth.finish(state, redirectedUrl));
+    const { account, owner } = await call.sync.exclusive(connecting, () => call.auth.finish(state, redirectedUrl, connecting));
     json(call.res, { connected: true, account });
     // Another account starts clean: what the old one kept busy is gone.
     call.sync.announce(owner);
