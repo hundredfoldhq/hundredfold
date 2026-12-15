@@ -57,6 +57,8 @@ function sampleArgs(tool: HundredfoldMcpTool): Record<string, unknown> {
   if (tool.name === "update_note") args.body = "x";
   if (tool.name === "edit_work_item") args.title = "x";
   if (tool.name === "delegate_task") args.employee = "x";
+  // `message` is not required (a scheduled send is edited or cancelled by id), but a plain send needs it.
+  if (tool.name === "send_to_session") args.message = "x";
   return args;
 }
 
@@ -213,6 +215,14 @@ describe("remote MCP tool profile", () => {
     expect(silent).toEqual([]);
   });
 
+  it("admits the routes the send-later fields of send_to_session and read_session call", () => {
+    expect(remoteMcpRouteAllowed("POST", "/api/sessions/s-1/scheduled-messages")).toBe(true);
+    expect(remoteMcpRouteAllowed("GET", "/api/sessions/s-1/scheduled-messages")).toBe(true);
+    expect(remoteMcpRouteAllowed("PATCH", "/api/scheduled-messages/smsg_1")).toBe(true);
+    expect(remoteMcpRouteAllowed("DELETE", "/api/scheduled-messages/smsg_1")).toBe(true);
+    expect(remoteMcpRouteAllowed("POST", "/api/scheduled-messages/smsg_1/send")).toBe(true);
+  });
+
   // edit_work_item { sprint } moves through its own route, after any content
   // edit; the sweep above stops at the content edit, so the move is pinned here.
   it("admits the sprint move edit_work_item makes", () => {
@@ -231,6 +241,8 @@ describe("remote MCP tool profile", () => {
       ["POST", "/api/sessions/abc/stop"], ["POST", "/api/work-items/TST-1/attachments"], ["POST", "/api/sessions"],
       ["POST", "/api/work-items/TST-1/approval/decide"], ["GET", "/api/experiments"], ["POST", "/api/experiments"],
       ["POST", "/api/labels"], ["POST", "/api/cron"], ["PUT", "/api/config"],
+      // Dispatching a Todo, now or at a time, and cancelling a scheduled dispatch: the connector has neither.
+      ["POST", "/api/work-items/TST-1/dispatch"], ["DELETE", "/api/work-items/TST-1/dispatch-schedule"],
     ] as const) {
       expect(remoteMcpRouteAllowed(method, path), `${method} ${path}`).toBe(false);
     }

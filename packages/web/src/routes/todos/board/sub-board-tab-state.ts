@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react"
+import { onGatewayLayoutSwitch } from "@/lib/native-gateway-layout"
 import type { SubBoardDepth } from "./board-route"
 
 /* A pinned sub-board tab's own state: how deep it reads and the filters it carries, one record per Todo in
@@ -62,6 +63,13 @@ export function readSubBoardTabState(todoId: string): SubBoardTabState {
 function notify(todoId: string): void {
   listeners.get(todoId)?.forEach((listener) => listener())
 }
+
+// Another gateway's layout is now live: records held in memory are not this one's.
+onGatewayLayoutSwitch(() => {
+  memory.clear()
+  cache.clear()
+  for (const todoId of [...listeners.keys()]) notify(todoId)
+})
 
 function subscribe(todoId: string, listener: () => void): () => void {
   const set = listeners.get(todoId) ?? new Set<() => void>()

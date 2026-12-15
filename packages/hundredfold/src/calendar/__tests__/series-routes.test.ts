@@ -5,7 +5,7 @@ import { context, home } from "../../gateway/__tests__/todo-route-harness.js";
 import { writeDepartmentFile, writeEmployeeFile } from "../../gateway/__tests__/department-fixtures.js";
 import { boardsOfSession } from "../privacy/marks.js";
 import { at, call, createTodo, emptyCalendar, expectStatus, MONDAY, startCalendar, stopCalendar } from "./placement-harness.js";
-import { clearPrivacy, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
+import { clearPrivacy, encodedId, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
 
 /**
  * The series routes (contracts/calendar-api.md, "Repeating Todos") and what private boards hold on each: `home` is a
@@ -238,6 +238,19 @@ describe("the mark gate on series writes (FR-078)", () => {
     expect(inside.status, JSON.stringify(inside.body)).toBe(201);
   });
 
+  it("reads an encoded Todo id on a skip as the route does: its reason goes to the board that Todo is on", async () => {
+    const marked = callerOf("insider");
+    markSession(db, marked.id, "home");
+    const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
+    const skip = async (series: Record<string, unknown>) => {
+      const made = (await expectStatus(call("POST", "/api/calendar/series", series), 201)).series;
+      return call("POST", `/api/calendar/occurrences/${encodedId(made.occurrences[0].todoId)}/skip`, { owner: "@operator", reason: "zebrafish" }, marked.headers);
+    };
+    const open = await skip(body(daily));
+    expect([open.status, open.body.code]).toEqual([403, "private_mark"]);
+    expect(await expectStatus(skip({ ...secret(), ...daily }), 200)).toMatchObject({ skipped: true });
+  });
+
   it("refuses moving a series to a board of other readers, and a reason on a skip, but not a pause", async () => {
     const created = (await expectStatus(call("POST", "/api/calendar/series", body({ rule: { freq: "daily", interval: 1 }, leadMin: 0 })), 201)).series;
     const todoId = created.occurrences[0].todoId as string;
@@ -327,6 +340,10 @@ describe("who a series hands its Todos to", () => {
     const patch = (template: Record<string, unknown>) => call("PATCH", `/api/calendar/series/${made.id}`, { owner: "@operator", template }, marked.headers);
     const refused = await patch({ title: "zebrafish ledger" });
     expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
+    // Nor by writing the id another way: the route reads an encoded one as the same series.
+    const encoded = `%${made.id.charCodeAt(0).toString(16)}${made.id.slice(1)}`;
+    const sly = await call("PATCH", `/api/calendar/series/${encoded}`, { owner: "@operator", board: made.board, template: { title: "zebrafish ledger" } }, marked.headers);
+    expect([sly.status, sly.body.code]).toEqual([403, "private_mark"]);
     expect((await patch({ title: "zebrafish ledger", assignee: "insider" })).status).toBe(200);
     expect((await patch({ title: "zebrafish ledger 2" })).status).toBe(200);
   });

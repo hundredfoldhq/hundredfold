@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { WorkItem } from "../work-items/store.js";
 import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
@@ -60,6 +61,7 @@ export function writeScheduleFields(db: DatabaseType, todoId: string, fields: Sc
     `INSERT INTO todo_schedule (todo_id, ${columns.join(", ")}, updated_at) VALUES (?, ${columns.map(() => "?").join(", ")}, ?)
      ON CONFLICT(todo_id) DO UPDATE SET ${[...columns, "updated_at"].map((column) => `${column} = excluded.${column}`).join(", ")}`,
   ).run(todoId, ...values, at);
+  notifyDispatchScheduleChanged();
 }
 
 /** `scheduleOwnerOf` as SQL, for a query on `work_items` left-joined to `todo_schedule` as `ts`. */

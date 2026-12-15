@@ -58,6 +58,21 @@ export interface NativeVoiceStopInput {
   token?: string
 }
 
+/** The main window's state as the shell reads it from the OS, never inferred from a click. */
+export interface NativeWindowState { maximized: boolean; fullscreen: boolean }
+/**
+ * The desktop shell's window controls, for the page that draws its own title bar (the shell removes the OS one, or
+ * on macOS draws it under the page). `onState` calls back each time the window resizes, which is every time its
+ * maximised or fullscreen state changes, and resolves to the function that stops listening.
+ */
+export interface NativeWindowControls {
+  minimize(): Promise<void>
+  toggleMaximize(): Promise<void>
+  close(): Promise<void>
+  state(): Promise<NativeWindowState>
+  onState(onChange: () => void): Promise<() => void>
+}
+
 export interface HundredfoldNativeBridge {
   readonly runtime: "tauri"
   /** The OS the shell runs on, as the shell knows it. Absent on a shell that predates it (the page then reads the browser's own signals). */
@@ -66,6 +81,12 @@ export interface HundredfoldNativeBridge {
   request(input: NativeRequestInput): Promise<NativeResponsePayload>
   stream(input: NativeStreamInput, onEvent: (event: NativeStreamEvent) => void): Promise<{ streamId: string }>
   forget(input: { target: NativeGatewayTarget }): Promise<{ localRemoved: boolean; remoteRevoked: boolean }>
+  /**
+   * Whether a pairing outlives the app. `persistent: false` means the shell holds credentials in memory only
+   * (a Linux system with no Secret Service keyring), so the person pairs again after a restart.
+   * Absent on a shell that predates it.
+   */
+  credentialStoreStatus?(): Promise<{ persistent: boolean }>
   /**
    * The paired-workspace record, kept in a file the shell syncs to disk. The page's
    * own `localStorage` is written behind the page by the WebView, so a selection made
@@ -87,6 +108,8 @@ export interface HundredfoldNativeBridge {
   voicePause?(): Promise<{ ok: boolean }>
   voiceResume?(): Promise<{ ok: boolean }>
   voiceStatus?(): Promise<{ running: boolean; state: string }>
+  /** The desktop shell's window controls (absent on mobile, and on a shell that predates them, which keeps the OS title bar). */
+  readonly windowControls?: NativeWindowControls
 }
 
 declare global {

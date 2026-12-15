@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearPrivacy, grantEmployee, makePrivate } from "../../__tests__/private-boards-fixture.js";
+import { clearPrivacy, encodedId, grantEmployee, makePrivate } from "../../__tests__/private-boards-fixture.js";
 import {
   at, call, choose, expectOnlyMarkedWrites, expectStatus, freshGoogle, holdFirst, later, MONDAY, readCalendar, settle, startSync, stopSync, timed,
   toolHeaders, WORK, writes, type SyncHarness,
@@ -306,9 +306,15 @@ describe("who is told", () => {
     // The employee reads the owner's personal board and is not on this one.
     makePrivate(h.db, "home");
     markSession(h.db, id, "home");
-    for (const [method, url, body] of tries) {
-      expect((await send(method, url, { ...body, reason: "zebrafish" }, worker)).body.code, method).toBe("private_mark");
+    const encoded = `/api/calendar/events/${encodedId(WORK)}/${encodedId("m1")}`;
+    for (const [method, path, body] of tries) {
+      for (const url of [path, path.replace(EVENT, encoded)]) {
+        expect((await send(method, url, { ...body, reason: "zebrafish" }, worker)).body.code, `${method} ${url}`).toBe("private_mark");
+      }
     }
+    // Nor does one go to a board that may not have the event's words.
+    expect((await send("POST", `${encoded}/todo`, { board: "platform" }, worker)).body.code).toBe("private_mark");
+    await expectStatus(send("PATCH", encoded, { ignored: true }, worker), 200);
     expect(h.db.prepare("SELECT COUNT(*) FROM calendar_changes WHERE reason LIKE '%zebrafish%'").pluck().get()).toBe(0);
     await expectStatus(send("PATCH", EVENT, { ignored: false }, worker), 200);
   });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
+import { render } from './session-providers'
 import { ChatMessages } from '../chat-messages'
 import { ToolGroup } from '../tool-group'
 import { TranscriptExpansionProvider } from '../transcript-expansion'
@@ -245,7 +246,7 @@ describe('rows that render nothing', () => {
 
 describe('rows that carry their own arrival', () => {
   /** A delegation block animates on its own rail — `use-live-session` mints the
-   *  arrival and `ChatBlockInline` plays `.delegation-arrival` for it. */
+   *  arrival and its exchange card plays `.exchange-arrival` for it. */
   function delegation(id: string, at: number): Message {
     return {
       id,
@@ -284,7 +285,7 @@ describe('rows that carry their own arrival', () => {
     rerender(<ChatMessages messages={[...HISTORY, delegation('d1', T0 + 3_000)]} loading={false} blockArrivals={arrivals} />)
 
     // Its own rail plays, and nothing plays on top of it.
-    expect(container.querySelectorAll('[data-delegation-arrival]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-exchange-arrival]')).toHaveLength(1)
     expect(container.querySelectorAll('[data-msg-enter]')).toHaveLength(0)
   })
 })

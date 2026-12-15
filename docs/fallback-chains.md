@@ -608,7 +608,9 @@ A session's own target is normally its employee's Claude login. A session create
   or `null` to inherit).
 - `GET /api/fallback-preview?engine=claude:<name>` previews the chain a session started on that account would get.
 - `GET /api/sessions/<id>`: `fallback.chain` (`SessionFallbackChainView`): the
-  links, the position, the next hop, the hops and `servedBy`. A
+  links, the position, the next hop, the hops, `servedBy`, and `origin`: where the
+  chain is written (`source`, and `id`, the employee, account or engine), also
+  while the session has a fallback model of its own. A
   department-scoped session reading its own session gets each link's `state`
   and `until`, but not `usedPercent` or `window`, and a balanced session's
   `pick` (its recorded `AccountPick`) and each member's `group.headroom` without

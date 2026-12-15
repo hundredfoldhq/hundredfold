@@ -6,6 +6,7 @@ import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
 import type { WorkItemEvent } from "../work-items/store.js";
 import { repairCalendar, type Applied } from "./apply.js";
 import { readAttentionSwitch } from "./attention.js";
+import { readZoneConfig } from "./start-instant.js";
 import { CauseLedger } from "./causes.js";
 import { onCalendarChanges } from "./changes.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
@@ -56,6 +57,7 @@ export class CalendarRepair {
 
   constructor(private readonly options: CalendarRepairOptions) {
     readAttentionSwitch(() => this.enabled());
+    readZoneConfig(() => this.options.config());
     this.unsubscribe = [
       // The placer's own writes leave nothing to repair.
       onCalendarChanges((set) => void (set.source !== "placer" && this.request(set.owner, causeOfSet(set)))),

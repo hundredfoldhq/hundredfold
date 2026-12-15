@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../__tests__/private-boards-fixture.js";
+import { clearPrivacy, encodedId, grantEmployee, makePrivate, markSession } from "../../__tests__/private-boards-fixture.js";
 import { mcpClient, type McpClient } from "../../__tests__/mcp-client.js";
 import { at, call, choose, createTodo, expectStatus, freshGoogle, MONDAY, startSync, stopSync, timed, WORK, type SyncHarness } from "./sync-harness.js";
 
@@ -209,6 +209,49 @@ describe("a member's calendar", () => {
     // A route that reads only the body is not judged by the query.
     const operators = await session({ actsFor: "@operator", mark: "attic" });
     expect(await refusal(send(operators, "POST", `/api/calendar/busy?owner=${bob}`, { ...SPAN, title: "Surgery" }))).toBeDefined();
+  });
+
+  it("is the one its row is on however the path writes the id, as the route reads it", async () => {
+    const weekly = { mon: [["09:00", "12:00"]] };
+    const todoId = await createTodo({ title: "Release", department: "platform" });
+    const setUp = async (owner: string) => {
+      await expectStatus(call("PATCH", `/api/work-items/${todoId}/schedule`, { owner, expectedVersion: (await expectStatus(call("GET", `/api/work-items/${todoId}`), 200)).workItem.version }), 200);
+      const who = owner === bob ? (await session({ employee: null, actsFor: bob })).headers : {};
+      const { busy: { id } } = await expectStatus(call("POST", "/api/calendar/busy", { owner, ...SPAN }, who), 201);
+      const { block } = await expectStatus(call("POST", "/api/calendar/blocks", { owner, todoId, ...SPAN }, who), 201);
+      const schedule = owner === bob ? "sch_enc_bob" : "sch_enc_open";
+      h.db.prepare("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES (?, ?, 'Spare hours', NULL, ?, '', '')").run(schedule, owner, JSON.stringify(weekly));
+      return [
+        ["PATCH", `/api/calendar/busy/${encodedId(id)}`, { title: "Surgery" }],
+        ["DELETE", `/api/calendar/busy/${encodedId(id)}`, { reason: "surgery" }],
+        ["PATCH", `/api/calendar/blocks/${encodedId(block.id)}`, { pinned: false, reason: "surgery" }],
+        ["DELETE", `/api/calendar/blocks/${encodedId(block.id)}`, { reason: "surgery" }],
+        ["PUT", `/api/calendar/schedules/${encodedId(schedule)}`, { name: "Recovery", weekly }],
+        ["PUT", `/api/calendar/overrides/${encodedId(TUESDAY)}`, { owner, kind: "off", reason: "surgery" }],
+        ["DELETE", `/api/calendar/overrides/${encodedId(TUESDAY)}`, { owner, reason: "surgery" }],
+      ] as Array<[string, string, Record<string, unknown>]>;
+    };
+    const agent = await session({ employee: null, actsFor: bob, mark: "attic" });
+    try {
+      // Naming their own calendar beside it does not move the operator's row onto it.
+      for (const [method, url, body] of await setUp("@operator")) {
+        const error = await refusal(send(agent, method, url, { owner: bob, ...body }));
+        expect(error, `${method} ${url}`).toContain(url.includes("schedules") ? "write a schedule's name" : "send the change without it");
+      }
+      for (const [method, url, body] of await setUp(bob)) expect((await send(agent, method, url, body)).status, `${method} ${url}`).toBe(200);
+    } finally {
+      h.db.exec("DELETE FROM calendar_schedules WHERE id LIKE 'sch_enc_%'");
+    }
+  });
+
+  it("lets a block's reason through for the Todo it is on, whichever way its id is written", async () => {
+    const todoId = await createTodo({ title: "Book the hall", department: "den" });
+    const { block } = await expectStatus(call("POST", "/api/calendar/blocks", { todoId, ...SPAN }), 201);
+    grantEmployee(h.db, "den", "route-worker");
+    const agent = await session({ mark: "den" });
+    for (const id of [block.id, encodedId(block.id)]) {
+      expect(await refusal(send(agent, "PATCH", `/api/calendar/blocks/${id}`, { pinned: false, reason: "the hall is free" })), id).toBeUndefined();
+    }
   });
 
   it("is not an instance owner's own, which hooks are told of as the operator's", async () => {
