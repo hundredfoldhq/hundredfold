@@ -8,6 +8,7 @@ alone. This page says what the gateway enforces about a private board, and what 
 - A user with a role on it. On a personal board, its owner and nobody else.
 - An employee of its department, or one the board is granted to. A personal board has no
   department employees: only the ones its owner grants.
+  Granting one also opens your [calendar](calendar.md#agents-and-your-calendar) to it, with the titles of your Google events.
 - A session, through its employee, or through the person it acts for. A session a person starts
   acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
   the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
@@ -15,6 +16,16 @@ alone. This page says what the gateway enforces about a private board, and what 
   owns it.
 - The Todo Dispatcher the gateway starts for a Todo reads and acts on that one Todo, and nothing
   else on the board.
+
+The app has no button for granting an employee yet. The operator does it on the gateway's host, with `PUT` to grant and
+`DELETE` to take it back. `personal` is the operator's own personal board:
+
+```sh
+TOKEN=$(jq -r .token <HUNDREDFOLD_HOME>/gateway.json)
+curl -s -X PUT -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/boards/personal/employees/<employee>
+```
+
+A member's route is `/api/member/boards/<board>/employees/<employee>`, called from their own signed-in browser session.
 
 A remote MCP call acts for the account behind its verified email. An allow-listed email with **no
 account acts as the operator**, so `gateway.remoteMcp.allowedEmails` is a trust list: add only
