@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import { onGatewayLayoutSwitch } from '@/lib/native-gateway-layout'
 
 /**
  * Whether each session's context inspector is open (plan D18): a chat's, or a console's. The inspector
@@ -39,6 +40,13 @@ function read(): OpenMap {
 function emit(): void {
   for (const listener of listeners) listener()
 }
+
+// Another gateway's layout is now live: what was read from the last one is not this one's.
+onGatewayLayoutSwitch(() => {
+  cache = null
+  reveals.clear()
+  emit()
+})
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)

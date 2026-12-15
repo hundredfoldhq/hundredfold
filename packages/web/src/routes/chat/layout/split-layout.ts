@@ -441,10 +441,13 @@ function opensAlone(docTabId: string): boolean {
  * shown tab) and shows it, as a browser opens a new tab: it covers the chat it opened over rather than
  * splitting the grid, and is dragged out to a pane of its own like any tab. A new chat for the same
  * employee already open is shown instead, so pressing New chat twice does not stack blank composers.
- * With no pane in the layout nothing changes: the route's own composer is the new chat then.
+ * With no pane in the layout nothing changes: the route's own composer is the new chat then, unless the
+ * workspace was emptied on purpose (`fromEmpty`), which opens it as the layout's first tab.
  */
-export function openNewChatTab(layout: SplitLayout, employee: string | null = null): SplitLayout {
-  if (!canOpenNewChatTab(layout)) return layout
+export function openNewChatTab(layout: SplitLayout, employee: string | null = null, { fromEmpty = false }: { fromEmpty?: boolean } = {}): SplitLayout {
+  // On the empty workspace (empty-workspace.ts) there is no pane because the operator closed the last one, and
+  // the new chat is the first tab of the layout rather than the route's own composer.
+  if (!canOpenNewChatTab(layout) && !fromEmpty) return layout
   const existing = newChatTabFor(layout, employee)
   if (existing) return showTab(layout, existing)
   const target = openTargetGroup(layout)
