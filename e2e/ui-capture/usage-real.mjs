@@ -41,7 +41,7 @@ const RAN = [
 
 function record() {
   const require = createRequire(new URL('../../packages/hundredfold/package.json', import.meta.url))
-  const file = fs.readdirSync(sandboxHome, { recursive: true }).find((name) => path.basename(name) === 'registry.db')
+  const file = fs.readdirSync(sandboxHome, { recursive: true, encoding: 'utf8' }).find((name) => path.basename(name) === 'registry.db')
   const db = new (require('better-sqlite3'))(path.join(sandboxHome, file))
   const session = db.prepare('INSERT INTO sessions (id, engine, model, source, source_ref, employee, work_item_id, status, created_at, last_activity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
   const message = db.prepare('INSERT INTO messages (id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)')
