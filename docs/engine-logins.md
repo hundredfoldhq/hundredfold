@@ -112,7 +112,7 @@ If several messages failed one after another, each is answered, in order. The ro
 restarted, and names any that did not and why.
 
 Only turns refused for the login are kept. A session waiting out a usage limit resumes by itself and is never touched, and
-neither is one stopped by another profile, account or host. These are not restarted: a session that has run since, was
+neither is one stopped by another profile, account or host. These are not restarted: a session that has run or been reset since, was
 stopped or archived, now runs on another login, or whose Todo is closed; a chat message whose attachments are no longer
 held; and all but the latest missed run of a scheduled job. Heartbeat ticks and the board walk's own turns are not kept.
 

@@ -59,8 +59,14 @@ function laterFireOwed(owed: OwedSession, all: readonly OwedSession[]): boolean 
   return job !== undefined && all.slice(all.findIndex((other) => other.ref.id === owed.ref.id) + 1).some((other) => cronJobOf(other) === job);
 }
 
+/** Another attempt, or this one after all: a turn reported as failed can still be answered late, under the same attempt. */
 function hasRunSince({ session, stops }: OwedSession): boolean {
-  return session.attemptToken !== stops.at(-1)!.attemptToken || session.status === "running" || session.status === "waiting";
+  return session.attemptToken !== stops.at(-1)!.attemptToken || session.attemptOutcome === "succeeded" || session.attemptOutcome === "interrupted";
+}
+
+/** Refused, and not yet written down as failed. */
+function stillClosing({ session, stops }: OwedSession): boolean {
+  return session.attemptOutcome !== "failed" || stops.some((stop) => stop.queueItemId !== null && getQueueItem(stop.queueItemId)?.status === "running");
 }
 
 function closedTodo(session: Session): string | undefined {
@@ -71,9 +77,10 @@ function closedTodo(session: Session): string | undefined {
 /** What has become of the session since its login stopped it, when that means nobody should restart it. */
 function movedOn(owed: OwedSession, context: ApiContext): string | undefined {
   const { session } = owed;
-  if (session.archivedAt) return "it was archived";
+  // A connector's `/new` keeps a Todo's old session as evidence under an `archived:` key.
+  if (session.archivedAt || session.sessionKey?.startsWith("archived:")) return "it was archived";
   if (isStoppedByUser(session)) return "it was stopped";
-  if (hasRunSince(owed)) return "it has run since";
+  if (hasRunSince(owed)) return "it has run or been reset since";
   const config = context.getConfig();
   const employee = session.employee ? orgRegistry(config).get(session.employee) : undefined;
   if (sessionLoginKey(session, employee, config) !== owed.loginKey) return "it now runs on another login";
@@ -82,10 +89,11 @@ function movedOn(owed: OwedSession, context: ApiContext): string | undefined {
 }
 
 /** What is in the way of a session that should be restarted, and may not be next time. */
-function heldUp({ session, stops }: OwedSession, context: ApiContext): string | undefined {
+function heldUp(owed: OwedSession, context: ApiContext): string | undefined {
+  const { session } = owed;
   if (!context.sessionManager.getEngine(session.engine)) return "its engine is not available";
   if (context.sessionManager.getQueue().isPaused(session.sessionKey || session.sourceRef)) return "its queue is paused";
-  return stops.some((stop) => stop.queueItemId !== null && getQueueItem(stop.queueItemId)?.status === "running") ? "its last turn is still closing" : undefined;
+  return stillClosing(owed) ? "its last turn is still closing" : undefined;
 }
 
 export function whyNotRestarted(owed: OwedSession, all: readonly OwedSession[], context: ApiContext): NotRestarted | undefined {

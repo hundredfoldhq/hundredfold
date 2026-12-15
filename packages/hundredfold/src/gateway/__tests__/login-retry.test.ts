@@ -410,6 +410,28 @@ describe("a session that has moved on since", () => {
     await idle(good!);
   });
 
+  it("is skipped when its failed turn was answered late, or it was reset or replaced by a new chat", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const [answered, reset, replaced] = [await stopped(context), await stopped(context), await stopped(context)];
+    registry.updateSession(answered!.id, { status: "idle", attemptOutcome: "succeeded" });
+    registry.updateSession(reset!.id, { status: "interrupted", attemptOutcome: "interrupted" });
+    registry.updateSession(replaced!.id, { sessionKey: `archived:${replaced!.id}` });
+    accepts.default = true;
+    const run = await press(context, CLAUDE);
+    expect(run.skipped.map((entry) => entry.reason)).toEqual(["it has run or been reset since", "it has run or been reset since", "it was archived"]);
+    expect([answered, reset, replaced].map((session) => runsOf(session!))).toEqual([1, 1, 1]);
+  });
+
+  it("is held, not dropped, while the refused turn is still being written down", async () => {
+    const context = gateway();
+    accepts.default = false;
+    const session = await stopped(context);
+    registry.updateSession(session.id, { status: "running", attemptOutcome: null });
+    expect((await press(context, CLAUDE)).skipped).toMatchObject([{ id: session.id, reason: "its last turn is still closing" }]);
+    expect(listLoginStops()).toHaveLength(1);
+  });
+
   it("owes nothing once it has run", async () => {
     const context = gateway();
     accepts.default = false;
