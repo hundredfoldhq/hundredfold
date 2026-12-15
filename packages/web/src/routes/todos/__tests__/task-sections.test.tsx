@@ -611,7 +611,7 @@ describe("attachments + activity", () => {
     expect(screen.queryByTestId("task-composer")).toBeNull()
   })
 
-  it("a reply that arrives live sits right under its root without moving the thread, and Reply focuses the desktop composer", async () => {
+  it("a reply that arrives live sits right under its root without moving the thread, and Reply opens a box under that comment and focuses it", async () => {
     const root = comment("wic_root", "Root", "2026-07-21T08:00:00.000Z")
     const other = comment("wic_other", "Newer thread", "2026-07-22T08:00:00.000Z")
     const first = comment("wic_first", "First reply", "2026-07-21T09:00:00.000Z", { parentCommentId: "wic_root" })
@@ -629,7 +629,8 @@ describe("attachments + activity", () => {
     expect(ids).toEqual(["wic_other", "wic_root", "wic_late", "wic_first"].map((id) => `activity-comment-${id}`))
 
     fireEvent.click(screen.getByTestId("activity-reply-wic_other"))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("composer-input")))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("reply-composer-input")))
+    expect(screen.getByTestId("activity-comment-wic_other").contains(document.activeElement)).toBe(true)
   })
 
   it("keeps tombstones italic and renders deleted text instead of stored markdown", async () => {

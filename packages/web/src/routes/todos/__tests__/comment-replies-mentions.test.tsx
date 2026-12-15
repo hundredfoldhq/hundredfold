@@ -92,7 +92,7 @@ describe("replying", () => {
     const row = screen.getByText(/Replying to/).parentElement as HTMLElement
     expect(row.textContent).toContain("Build Lead")
 
-    await user.type(screen.getByTestId("composer-input"), "thanks")
+    await user.type(screen.getByTestId("reply-composer-input"), "thanks")
     await user.keyboard("{Enter}")
     await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "thanks", "r1"))
   })
@@ -102,7 +102,7 @@ describe("replying", () => {
     renderThread(thread())
 
     await user.click(await screen.findByTestId("activity-reply-root"))
-    await user.type(screen.getByTestId("composer-input"), "again")
+    await user.type(screen.getByTestId("reply-composer-input"), "again")
     await user.keyboard("{Enter}")
     await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "again", "root"))
   })

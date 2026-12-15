@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { CornerDownRight } from "@/components/ui/icon"
 import { DecisionCard } from "@/components/decisions/decision-card"
 import type { Employee, WorkItemAttachmentWire, WorkItemCommentWire } from "@/lib/api"
@@ -10,10 +10,12 @@ import { CommentAuthorName } from "./comment-author-name"
 import { CommentBody } from "./comment-body"
 import { useCommentDraft } from "./comment-draft"
 import { BUBBLE_TINT, CommentHeader, OPERATOR_TINT } from "./comment-header"
+import { AVATAR_GAP, AVATAR_SIZE, AVATAR_TOP } from "./thread-geometry"
 
 /* One comment or reply as a speech bubble. The avatar hangs to its left, outside it. Inside, in
  * order: author name, role chip and time; the text; then that comment's own files, so a file is
- * never separated from the message that carried it. The actions sit directly under the bubble. The operator's bubble is tinted (OPERATOR_TINT), everyone else's
+ * never separated from the message that carried it. The actions sit directly under the bubble, and
+ * a reply to it is written there. The operator's bubble is tinted (OPERATOR_TINT), everyone else's
  * is --fill-tertiary. A decision comment's body is the decision card, drawn flush in the bubble:
  * the bubble's header is the card's header, and it brings no frame of its own. */
 
@@ -35,6 +37,8 @@ export interface CommentEntryProps {
   busy?: boolean
   /** The comment a file's "From a comment" link led to: lit briefly so the eye finds it. */
   flash?: boolean
+  /** The box a reply to this comment is being written in, under its actions. */
+  replyBox?: ReactNode
 }
 
 /** An edit in progress survives a switch to another tab and back (comment-draft.ts). */
@@ -69,13 +73,12 @@ function Actions(props: CommentEntryProps & { edit: ReturnType<typeof useEdit> }
 }
 
 export function CommentEntry(props: CommentEntryProps) {
-  const { comment, byName, attachments, workItemId, flash = false } = props
+  const { comment, byName, attachments, workItemId, flash = false, replyBox } = props
   const edit = useEdit(workItemId, comment)
   const operator = comment.authorKind === "operator"
   return (
-    <section className="flex min-w-0 items-start gap-2" data-testid={`activity-comment-${comment.id}`} data-flash={flash ? "" : undefined}>
-      {/* 18px wide plus the 8px gap is AVATAR_COLUMN (thread-geometry.ts). Level with the header's first line. */}
-      <span className="mt-[11px] flex-none"><CommentAvatar comment={comment} /></span>
+    <section className="flex min-w-0 items-start" style={{ gap: AVATAR_GAP }} data-testid={`activity-comment-${comment.id}`} data-flash={flash ? "" : undefined}>
+      <span className="flex-none" style={{ marginTop: AVATAR_TOP }}><CommentAvatar comment={comment} size={AVATAR_SIZE} /></span>
       <div className="min-w-0 flex-1">
         <div
           data-testid={`comment-bubble-${comment.id}`}
@@ -86,6 +89,7 @@ export function CommentEntry(props: CommentEntryProps) {
           <AttachmentChips attachments={attachments} workItemId={workItemId} />
         </div>
         <Actions {...props} edit={edit} />
+        {replyBox}
       </div>
     </section>
   )

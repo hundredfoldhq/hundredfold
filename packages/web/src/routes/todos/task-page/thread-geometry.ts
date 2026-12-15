@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useState } from "react"
 
-/* How far a reply steps in, and where it stops. Each level moves in one step, measured from one bubble's edge to the next:
- * 16px, or 12px on a phone (the 700px breakpoint the rest of Todo detail uses). A bubble is never narrower than MIN_BUBBLE
- * wide, so once another step would leave it narrower the step stops growing, and a reply from there says who it answers
- * (a reply above that point says it by where it sits). The depth itself is not limited. */
+/* How far a reply steps in, where it stops, and the line that ties it to the comment it answers. Each level moves in
+ * one step, measured from one bubble's edge to the next: 36px, or 24px on a phone (the 700px breakpoint the rest of Todo
+ * detail uses), so a reply's avatar clears the line that comes down from its parent's. A bubble is never narrower than
+ * MIN_BUBBLE wide, so once another step would leave it narrower the step stops growing, and a reply from there says who it
+ * answers (a reply above that point says it by where it sits). The depth itself is not limited. */
 
-export const REPLY_STEP = 16
-export const REPLY_STEP_PHONE = 12
+export const REPLY_STEP = 36
+export const REPLY_STEP_PHONE = 24
 export const PHONE_QUERY = "(max-width: 700px)"
 /** The narrowest a bubble is allowed to get, in px. */
-export const MIN_BUBBLE = 220
-/** The avatar that hangs left of every bubble, and the gap after it: 18px and 8px. */
-export const AVATAR_COLUMN = 26
+export const MIN_BUBBLE = 200
+/** The avatar that hangs left of every bubble, the gap after it, and how far down it sits: level with the header's line. */
+export const AVATAR_SIZE = 24
+export const AVATAR_GAP = 8
+export const AVATAR_TOP = 6
+/** What the avatar and its gap take from a bubble's width. */
+export const AVATAR_COLUMN = AVATAR_SIZE + AVATAR_GAP
 
 export interface ThreadGeometry {
   /** Px a reply moves in per level. */
@@ -34,6 +39,39 @@ export function indentOf(depth: number, geometry: ThreadGeometry): number {
 /** Whether a reply is past the point where the step stopped, so its position no longer says whom it answers. */
 export function stepStopped(depth: number, geometry: ThreadGeometry): boolean {
   return depth > geometry.maxDepth
+}
+
+/** Where the line from a comment `depth` levels down runs, in px: under the middle of its avatar. */
+export function lineOf(depth: number, geometry: ThreadGeometry): number {
+  return indentOf(depth, geometry) + AVATAR_SIZE / 2
+}
+
+export interface ReplyLines {
+  /** The levels whose line runs the whole height of this row, on its way to a reply further down. */
+  passing: number[]
+  /** Whether a line turns in to this reply. Not where the step has stopped: there is nowhere to turn in to. */
+  joins: boolean
+  /** Whether a line leaves this reply's own avatar for the replies under it. */
+  starts: boolean
+}
+
+/** The lines beside each reply, for replies in reading order (each directly followed by its own replies).
+ *  A level's line comes down from a comment and ends at the last reply to it. */
+export function replyLines(depths: number[], geometry: ThreadGeometry): ReplyLines[] {
+  const out: ReplyLines[] = new Array(depths.length)
+  // Read from the bottom: which levels have a reply further down under the same comment.
+  let below: number[] = []
+  for (let i = depths.length - 1; i >= 0; i -= 1) {
+    const depth = depths[i]
+    below = below.filter((level) => level <= depth)
+    out[i] = {
+      passing: below.filter((level) => level <= geometry.maxDepth).map((level) => level - 1),
+      joins: depth <= geometry.maxDepth,
+      starts: depth < geometry.maxDepth && (depths[i + 1] ?? 0) > depth,
+    }
+    if (below[below.length - 1] !== depth) below.push(depth)
+  }
+  return out
 }
 
 function usePhone(): boolean {

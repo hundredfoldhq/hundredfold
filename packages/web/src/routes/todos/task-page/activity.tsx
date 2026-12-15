@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowUp, FileText, Image as ImageIcon, Paperclip, X } from "@/components/ui/icon"
 import {
   api,
   type Employee,
@@ -9,11 +8,10 @@ import {
   type WorkItemDetailWire,
 } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
-import { useCommentPicker } from "@/components/comment-picker"
-import { invalidateTodoComments, useAddTodoComment } from "../use-todo-comment"
+import { invalidateTodoComments } from "../use-todo-comment"
 import { useTodoComments } from "./use-todo-comments"
-import { CommentAuthor } from "../attribution"
 import { CommentCard } from "./comment-card"
+import { CommentComposer } from "./comment-composer"
 import { CommentEntry } from "./comment-entry"
 import { COMMENT_COLLAPSE_THRESHOLD } from "./comment-body"
 import { onComposerFocusRequest, takeComposerFocus } from "./composer-focus"
@@ -22,22 +20,16 @@ import { useThreadGeometry } from "./thread-geometry"
 import { useCommentDraft } from "./comment-draft"
 import { commentPowers } from "@/lib/todo-capabilities"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
-import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { useMember } from "@/hooks/use-principal"
 
 /* The Comments tab: the composer on desktop, then every thread, newest first; a thread's replies,
  * at every depth, run newest first among siblings, each under the comment it answers. (The file
  * keeps its old name from when comments and history shared one feed; the history is history.tsx.)
  * Every comment is a speech bubble and replies step in under it (comment-card.tsx,
- * thread-geometry.ts). The same multiline composer docks at the thread edge on desktop and mobile. */
+ * thread-geometry.ts). On desktop a reply is written in a composer of its own, right under the
+ * comment it answers; a phone has one composer, fixed at the bottom, for both. */
 
 export { COMMENT_COLLAPSE_THRESHOLD }
-
-/** Pending composer files (local UI until send attaches them). */
-interface PendingFile {
-  key: string
-  file: File
-}
 
 export function CommentsSection({
   detail,
@@ -92,11 +84,8 @@ export function CommentsSection({
   const rootOf = useMemo(() => threadRootIds(threads), [threads])
   const [threadsRef, geometry] = useThreadGeometry()
 
-
-  // Kept per Todo outside this tab, so a half-written comment survives a switch to another tab.
-  const [draft, setDraft] = useCommentDraft(`${id}:composer`, "")
+  // Kept per Todo outside this tab, like each composer's draft, so a reply being written survives a switch to another tab.
   const [replyTo, setReplyTo] = useCommentDraft<WorkItemCommentWire | null>(`${id}:reply-to`, null)
-  const [pending, setPending] = useCommentDraft<PendingFile[]>(`${id}:pending`, [])
   // Which threads have their replies open, kept like the draft so a tab switch does not fold them.
   const [openThreads, setOpenThreads] = useCommentDraft<string[]>(`${id}:open-threads`, [])
   const openThread = (rootId: string) => setOpenThreads((open) => (open.includes(rootId) ? open : [...open, rootId]))
@@ -127,17 +116,13 @@ export function CommentsSection({
     const timer = window.setTimeout(() => setFlashId(null), 1800)
     return () => window.clearTimeout(timer)
   }, [flashId])
-  const fileRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  const replyRef = useRef<HTMLTextAreaElement>(null)
 
   const invalidate = () => invalidateTodoComments(qc, id)
 
-  const send = useAddTodoComment(id)
   const caps = useTodoCapabilities()
   const memberId = useMember()?.user.id ?? null
-  // A member's comment wakes no one, so the picker offers no one to mention.
-  const allEmployees = useMemo(() => (caps.memberMode ? [] : [...byName.values()]), [byName, caps.memberMode])
-  const picker = useCommentPicker({ value: draft, setValue: setDraft, employees: allEmployees, todoId: id, sessionTags: !caps.memberMode, textareaRef: composerRef })
 
   // Comment edit/delete carried over from the retired sheet (stage-B review
   // disposition b): edit only what the operator authored, delete anything —
@@ -163,40 +148,23 @@ export function CommentsSection({
     }
   }
 
-  // The desktop composer heads the list, so a reply to a comment further down brings it into view.
+  // The reply's own box opens under the comment, which may be near the foot of the pane: focusing it brings it into view.
   const startReply = (target: WorkItemCommentWire) => {
     setReplyTo(target)
-    if (!mobile) requestAnimationFrame(() => composerRef.current?.focus())
-  }
-
-  const submit = () => {
-    const body = draft.trim()
-    if (!body || send.isPending) return
-    // Cleared as it goes and put back if the send fails. The answer can land after this tab has
-    // unmounted, where a per-call mutate callback never runs; the promise settles either way.
-    const sent = { draft, replyTo, pending }
-    setDraft("")
-    setReplyTo(null)
-    setPending([])
-    // A reply lands inside its thread's fold: open it, so the writer sees what was sent.
-    if (sent.replyTo) openThread(rootOf.get(sent.replyTo.id) ?? sent.replyTo.parentCommentId ?? sent.replyTo.id)
-    void send.mutateAsync({ body, parentCommentId: sent.replyTo?.id, files: sent.pending.map((p) => p.file) }).catch((error: unknown) => {
-      announce(operatorSafeTodoError(error, "Couldn't post the comment"))
-      restoreDraft(sent)
+    if (!mobile) requestAnimationFrame(() => {
+      replyRef.current?.focus({ preventScroll: true })
+      replyRef.current?.closest("[data-reply-box]")?.scrollIntoView?.({ block: "nearest" })
     })
   }
-  /** A failed send's draft comes back, unless something new has been written since. */
-  const restoreDraft = (sent: { draft: string; replyTo: WorkItemCommentWire | null; pending: PendingFile[] }) => {
-    let restored = false
-    setDraft((current) => {
-      if (current.trim()) return current
-      restored = true
-      return sent.draft
-    })
-    if (!restored) return
-    setReplyTo(sent.replyTo)
-    setPending((current) => [...sent.pending, ...current])
+  const stopReply = () => setReplyTo(null)
+  // A reply lands inside its thread's fold: open it, so the writer sees what was sent.
+  const onSent = (answered: WorkItemCommentWire | null) => {
+    if (!answered) return
+    setReplyTo((current) => (current?.id === answered.id ? null : current))
+    openThread(rootOf.get(answered.id) ?? answered.parentCommentId ?? answered.id)
   }
+  /** A failed send's text is back in its composer: point that composer at its comment again, unless another reply has been started since. */
+  const onRestored = (answered: WorkItemCommentWire | null) => setReplyTo((current) => (mobile ? answered : current ?? answered))
   // A move into Blocked asks for the composer, whether this thread mounts after the ask or was
   // already on screen; the textarea is absent for a reader who cannot comment, so the ask waits.
   useEffect(() => {
@@ -204,77 +172,6 @@ export function CommentsSection({
     take()
     return onComposerFocusRequest((requested) => { if (requested === id) take() })
   }, [id, caps.comment])
-  useEffect(() => {
-    const textarea = composerRef.current
-    if (!textarea) return
-    textarea.style.height = "auto"
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`
-  }, [draft])
-  const stageFiles = (files: File[]) => {
-    setPending((current) => [
-      ...current,
-      ...files.map((file) => ({ key: `${file.name}-${file.size}-${crypto.randomUUID()}`, file })),
-    ])
-  }
-
-  const pendingChips = pending.length > 0 && (
-    <div className="flex flex-wrap gap-2" data-testid="composer-pending">
-      {pending.map((entry) => (
-        <span
-          key={entry.key}
-          className="relative flex h-10 items-center gap-2 rounded-[10px] bg-[var(--fill-secondary)] pl-2 pr-3 text-[12.5px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-ambient)]"
-        >
-          <span className="grid size-6 place-items-center rounded-[7px] bg-[var(--fill-tertiary)] text-[var(--text-tertiary)]">
-            {entry.file.type.startsWith("image/") ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
-          </span>
-          <span className="max-w-40 truncate">{entry.file.name}</span>
-          <button
-            type="button"
-            aria-label={`Remove ${entry.file.name}`}
-            onClick={() => setPending((current) => current.filter((candidate) => candidate.key !== entry.key))}
-            className="absolute -right-1.5 -top-1.5 grid size-[18px] place-items-center rounded-full bg-[var(--bg-tertiary)] text-[var(--text-secondary)] shadow-[var(--shadow-subtle)]"
-          >
-            <X size={10} aria-hidden />
-          </button>
-        </span>
-      ))}
-    </div>
-  )
-
-  const replyRow = replyTo && (
-    <div className="mb-1 flex items-center gap-1.5 text-[12px] text-[var(--text-tertiary)]">
-      Replying to <CommentAuthor comment={replyTo} byName={byName} />
-      <button
-        type="button"
-        onClick={() => setReplyTo(null)}
-        className="focus-outline rounded-full px-1.5 font-semibold text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-tertiary)]"
-      >
-        Cancel
-      </button>
-    </div>
-  )
-
-  const inputProps = {
-    value: draft,
-    onChange: picker.onChange,
-    onSelect: picker.onSelect,
-    onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (picker.onKeyDown(e)) return
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault()
-        submit()
-      }
-    },
-    onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-      const files = [...e.clipboardData.files]
-      if (files.length > 0) {
-        e.preventDefault()
-        stageFiles(files)
-      }
-    },
-    "aria-label": replyTo ? "Reply" : "Add a comment",
-    "data-testid": "composer-input",
-  }
 
   // The fixed bar's height (a longer draft, a reply row or staged files grow it): the thread keeps
   // that much room below its last row so the row can scroll clear. Zero while the bar is hidden.
@@ -292,51 +189,13 @@ export function CommentsSection({
     return () => observer.disconnect()
   }, [barShown])
 
-  const composerCore = (
-    <div className="rounded-[22px] bg-[var(--bg-secondary)] p-3 shadow-[var(--shadow-card)]">
-      {pendingChips && <div className="mb-[9px]">{pendingChips}</div>}
-      {replyRow}
-      <div className="relative">
-        {picker.list}
-        <textarea
-          {...inputProps}
-          ref={composerRef}
-          rows={2}
-          placeholder={replyTo ? "Reply…" : mobile ? "Comment" : "Comment…  ⇧↩ for a new line"}
-          className="max-h-36 min-h-12 w-full resize-none overflow-y-auto bg-transparent px-1 text-[15px] leading-[1.5] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
-        />
-      </div>
-      {(visibleToMembers || creatorReader) && (
-        <div className="flex flex-col gap-0.5 px-1 pb-0.5">
-          {visibleToMembers && <VisibleToMembersHint testId="composer-visibility-hint" />}
-          {creatorReader && <VisibleToCreatorHint identity={creatorReader} testId="composer-creator-hint" />}
-        </div>
-      )}
-      <div className="mt-1 flex min-h-[34px] items-center gap-2">
-        <button
-          type="button"
-          aria-label="Attach"
-          data-testid="composer-attach"
-          onClick={() => fileRef.current?.click()}
-          className="focus-outline grid size-[34px] flex-none place-items-center rounded-[10px] text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-secondary)]"
-        >
-          <Paperclip size={15} aria-hidden />
-        </button>
-        <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-quaternary)] max-[700px]:hidden">
-          ↩ to send · ⇧↩ new line · markdown
-        </span>
-        <button
-          type="button"
-          aria-label="Send"
-          data-testid="composer-send"
-          disabled={send.isPending || !draft.trim()}
-          onClick={submit}
-          className="focus-outline grid size-[34px] flex-none place-items-center rounded-full outline-none disabled:opacity-40"
-          style={{ background: "var(--accent-fill)", color: "var(--accent)", boxShadow: "var(--inset-shine)" }}
-        >
-          <ArrowUp size={15} aria-hidden />
-        </button>
-      </div>
+  const composer = { workItemId: id, byName, announce, visibleToMembers, creatorReader, onSent, onRestored }
+  const mainComposer = (
+    <CommentComposer {...composer} slot="composer" phone={mobile} replyTo={mobile ? replyTo : null} onCancelReply={stopReply} textareaRef={composerRef} />
+  )
+  const replyBoxFor = (entry: WorkItemCommentWire) => caps.comment && !mobile && replyTo?.id === entry.id && entry.deletedAt === null && (
+    <div data-reply-box data-testid={`reply-box-${entry.id}`} className="scroll-my-4 pt-2">
+      <CommentComposer key={entry.id} {...composer} slot={`reply:${entry.id}`} replyTo={replyTo} onCancelReply={stopReply} textareaRef={replyRef} />
     </div>
   )
 
@@ -352,7 +211,7 @@ export function CommentsSection({
         background: "linear-gradient(to bottom, transparent, var(--bg) 18%)",
       }}
     >
-      {composerCore}
+      {mainComposer}
     </div>
   )
 
@@ -362,14 +221,14 @@ export function CommentsSection({
           the viewport bottom above the safe area. */}
       {!caps.comment ? null : !mobile ? (
         <div className="pb-3 pt-1" data-testid="task-composer">
-          {composerCore}
+          {mainComposer}
         </div>
       ) : (
         mobileBar
       )}
 
       {threads.length === 0 && <p className="py-2 text-[13px] text-[var(--text-tertiary)]">No comments yet.</p>}
-      <div ref={threadsRef} data-testid="comment-threads" className="flex flex-col gap-4">
+      <div ref={threadsRef} data-testid="comment-threads" className="flex flex-col gap-5 px-4 max-[700px]:px-1">
         {threads.map((node) => (
           <CommentCard
             key={node.comment.id}
@@ -389,6 +248,7 @@ export function CommentsSection({
                 flash={flashId === entry.id}
                 repliedTo={place.repliedTo}
                 showRepliedTo={place.stepStopped}
+                replyBox={replyBoxFor(entry)}
                 onReply={caps.comment ? () => startReply(entry) : undefined}
                 {...commentActions(entry)}
               />
@@ -398,20 +258,6 @@ export function CommentsSection({
       </div>
 
       {barShown && <div aria-hidden data-testid="task-comments-clearance" style={{ height: barHeight }} />}
-
-      <input
-        ref={fileRef}
-        type="file"
-        multiple
-        className="hidden"
-        aria-hidden
-        data-testid="composer-file-input"
-        onChange={(e) => {
-          const files = [...(e.target.files ?? [])]
-          e.target.value = ""
-          if (files.length > 0) stageFiles(files)
-        }}
-      />
     </div>
   )
 }

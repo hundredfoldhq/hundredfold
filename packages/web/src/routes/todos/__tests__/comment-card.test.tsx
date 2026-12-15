@@ -80,7 +80,7 @@ function renderCards(thread: WorkItemCommentWire[] = THREAD, focusCommentId: str
 /** `a` comes before `b` in reading order. */
 const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 const toggle = (id = "op") => screen.getByTestId(`comment-replies-toggle-${id}`)
-const indentOf = (id: string) => screen.getByTestId(`comment-row-${id}`).style.marginLeft
+const indentOf = (id: string) => screen.getByTestId(`comment-row-${id}`).style.paddingLeft
 
 /* jsdom lays nothing out: the list's width and the phone breakpoint are fed in, as the browser would measure them. */
 let observed: ((width: number) => void) | null = null
@@ -138,7 +138,7 @@ describe("the bubble", () => {
     expect(within(screen.getByTestId("comment-header-emp")).getByText("Employee").className).toContain("bg-[var(--bg)]")
   })
 
-  it("has no card, border, divider or rail around a thread", () => {
+  it("has no card, border or divider around a thread", () => {
     renderCards()
     fireEvent.click(toggle())
     const thread = screen.getByTestId("comment-card-op")
@@ -146,7 +146,7 @@ describe("the bubble", () => {
       expect(element.className).not.toMatch(/border|divide|shadow|bg-|rounded|ring/)
     }
     expect(screen.getByTestId("comment-bubble-op").className).not.toMatch(/border|ring-|divide/)
-    expect(thread.querySelector("hr, [class*='border-l'], [class*='divide-']")).toBeNull()
+    expect(thread.querySelector("hr, [class*='divide-']")).toBeNull()
     // A bubble is never inside another.
     expect(thread.querySelectorAll("[data-testid^='comment-bubble-'] [data-testid^='comment-bubble-']")).toHaveLength(0)
   })
@@ -228,10 +228,8 @@ describe("the fold", () => {
     renderCards(CHAIN)
     fireEvent.click(toggle())
     fireEvent.click(screen.getByTestId("activity-reply-d3"))
-    fireEvent.click(toggle())
-    expect(toggle().getAttribute("aria-expanded")).toBe("false")
-    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Deeper" } })
-    fireEvent.click(screen.getByTestId("composer-send"))
+    fireEvent.change(screen.getByTestId("reply-composer-input"), { target: { value: "Deeper" } })
+    fireEvent.click(screen.getByTestId("reply-composer-send"))
     await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "Deeper", "d3"))
     expect(toggle().getAttribute("aria-expanded")).toBe("true")
   })
@@ -272,13 +270,13 @@ describe("the order of replies", () => {
 })
 
 describe("the step", () => {
-  it("is 16px a level on desktop, from one bubble's edge to the next", () => {
+  it("is 36px a level on desktop, from one bubble's edge to the next", () => {
     stubViewport({ width: 900 })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["16px", "32px", "48px", "64px"])
+    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["36px", "72px", "108px", "144px"])
     // The fold's toggle starts where the first reply does.
-    expect(toggle().parentElement?.style.marginLeft).toBe("16px")
+    expect(toggle().parentElement?.style.paddingLeft).toBe("36px")
     expect(screen.queryByTestId("activity-replied-to-d4")).toBeNull()
   })
 
@@ -293,19 +291,19 @@ describe("the step", () => {
     expect(hidden.querySelector("a, button, [tabindex]")).toBeNull()
   })
 
-  it("is 12px a level at 700px wide and below", () => {
+  it("is 24px a level at 700px wide and below", () => {
     stubViewport({ width: 900, phone: true })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["12px", "24px", "36px", "48px"])
+    expect(["d1", "d2", "d3", "d4"].map(indentOf)).toEqual(["24px", "48px", "72px", "96px"])
   })
 
-  it("stops growing when another step would leave a bubble under 220px, and from there says whom each reply answers", () => {
-    // 296 wide: 26px of avatar, then a bubble that must stay 220 wide, leaves 50px of step: three of 16.
-    stubViewport({ width: 296 })
+  it("stops growing when another step would leave a bubble under 200px, and from there says whom each reply answers", () => {
+    // 375 wide: 32px of avatar, then a bubble that must stay 200 wide, leaves 143px of step: three of 36.
+    stubViewport({ width: 375 })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["16px", "32px", "48px", "48px", "48px", "48px"])
+    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["36px", "72px", "108px", "108px", "108px", "108px"])
     for (const n of [1, 2, 3]) {
       expect(screen.getByTestId(`comment-row-d${n}`).hasAttribute("data-step-stopped")).toBe(false)
       expect(screen.queryByTestId(`activity-replied-to-d${n}`)).toBeNull()
@@ -320,17 +318,17 @@ describe("the step", () => {
   })
 
   it("stops sooner on a phone's smaller step only by fitting more levels, never by narrowing a bubble", () => {
-    stubViewport({ width: 296, phone: true })
+    stubViewport({ width: 350, phone: true })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    // floor(50 / 12) = 4 levels, 48px.
-    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["12px", "24px", "36px", "48px", "48px", "48px"])
+    // floor(118 / 24) = 4 levels, 96px.
+    expect(["d1", "d2", "d3", "d4", "d5", "d6"].map(indentOf)).toEqual(["24px", "48px", "72px", "96px", "96px", "96px"])
     expect(screen.queryByTestId("activity-replied-to-d4")).toBeNull()
     expect(screen.getByTestId("activity-replied-to-d5")).toBeTruthy()
   })
 
-  it("does not step in at all in a list too narrow to hold a 220px bubble, and names whom each reply answers", () => {
-    stubViewport({ width: 240 })
+  it("does not step in at all in a list too narrow to hold a 200px bubble, and names whom each reply answers", () => {
+    stubViewport({ width: 250 })
     renderCards(CHAIN)
     fireEvent.click(toggle())
     expect(["d1", "d2", "d6"].map(indentOf)).toEqual(["0px", "0px", "0px"])
@@ -341,20 +339,79 @@ describe("the step", () => {
     stubViewport({ width: 900 })
     renderCards(CHAIN)
     fireEvent.click(toggle())
-    expect(indentOf("d6")).toBe("96px")
-    observed?.(296)
-    return waitFor(() => expect(indentOf("d6")).toBe("48px"))
+    expect(indentOf("d6")).toBe("216px")
+    observed?.(375)
+    return waitFor(() => expect(indentOf("d6")).toBe("108px"))
   })
 
   it("goes on to a depth of twelve and more without a limit in the tree", () => {
-    stubViewport({ width: 900 })
+    stubViewport({ width: 1280 })
     const deep = [comment("op", "Root", T(1), { authorKind: "operator", author: "operator" })]
     for (let n = 1; n <= 14; n += 1) deep.push(reply(`d${n}`, n === 1 ? "op" : `d${n - 1}`, 1, { createdAt: `2026-07-22T02:${String(n).padStart(2, "0")}:00.000Z` }))
     renderCards(deep)
     expect(toggle().textContent).toContain("14 replies")
     fireEvent.click(toggle())
-    expect(indentOf("d12")).toBe("192px")
+    expect(indentOf("d12")).toBe("432px")
     expect(screen.getByTestId("comment-row-d14").getAttribute("data-depth")).toBe("14")
+  })
+})
+
+describe("the reply line", () => {
+  const lines = (id: string) => [...screen.getByTestId(id).querySelectorAll(":scope > [data-thread-line]")].map((line) => line.getAttribute("data-thread-line"))
+
+  it("comes down from a comment to its toggle while folded, and on to the last reply once open", () => {
+    stubViewport({ width: 900 })
+    renderCards()
+    const row = toggle().parentElement as HTMLElement
+    const pieces = () => [...row.querySelectorAll(":scope > [data-thread-line]")].map((line) => line.getAttribute("data-thread-line"))
+    expect(screen.getByTestId("comment-card-op").querySelector("[data-thread-line='start']")).toBeTruthy()
+    expect(pieces()).toEqual(["join"])
+    fireEvent.click(toggle())
+    expect(pieces()).toEqual(["passing", "join"])
+    // Newest first: r2 is listed above r1, so the line passes r2 and ends at r1.
+    expect(lines("comment-row-r2")).toEqual(["passing", "join"])
+    expect(lines("comment-row-r1")).toEqual(["join"])
+  })
+
+  it("is not drawn on a comment nobody answered, and says nothing to a screen reader", () => {
+    renderCards()
+    expect(screen.getByTestId("comment-card-emp").querySelector("[data-thread-line]")).toBeNull()
+    for (const line of document.querySelectorAll("[data-thread-line]")) expect(line.getAttribute("aria-hidden")).toBe("true")
+  })
+})
+
+describe("the reply box", () => {
+  it("opens under the comment being answered, above its replies, and leaves the new-comment box alone", () => {
+    renderCards()
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "A new comment" } })
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    const box = screen.getByTestId("reply-box-op")
+    expect(before(screen.getByTestId("comment-bubble-op"), box)).toBe(true)
+    expect(before(box, toggle())).toBe(true)
+    expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("")
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("A new comment")
+    expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Add a comment")
+  })
+
+  it("moves to another comment, and keeps what was written under the first", () => {
+    renderCards()
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    fireEvent.change(screen.getByTestId("reply-composer-input"), { target: { value: "For op" } })
+    fireEvent.click(screen.getByTestId("activity-reply-emp"))
+    expect(screen.queryByTestId("reply-box-op")).toBeNull()
+    expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("")
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("For op")
+  })
+
+  it("stays open when a new comment is sent from the other box", async () => {
+    renderCards()
+    fireEvent.click(screen.getByTestId("activity-reply-op"))
+    fireEvent.change(screen.getByTestId("reply-composer-input"), { target: { value: "Not yet" } })
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "A new comment" } })
+    fireEvent.click(screen.getByTestId("composer-send"))
+    await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "A new comment", undefined))
+    expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("Not yet")
   })
 })
 
