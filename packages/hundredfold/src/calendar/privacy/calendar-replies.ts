@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
 import type { calendarView } from "../range.js";
+import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
 import type { Visibility } from "./readable.js";
 
@@ -17,9 +18,24 @@ export const isPrivateTodo = (db: DatabaseType, visibility: Visibility, todoId: 
 
 type CalendarView = ReturnType<typeof calendarView>;
 
+/**
+ * A run's reasons are its own words, which can name anything its session was shown, so they are kept from whoever may
+ * not read that session, as the run's record is (calendar/runs/routes.ts).
+ */
+function mayHearRun(db: DatabaseType, visibility: Visibility, runId: string): boolean {
+  const sessionId = readRun(db, runId)?.sessionId;
+  return visibility.canReadContent({ sessions: sessionId ? [{ id: sessionId }] : [] });
+}
+
+const RUN_ACTOR = "run:";
+const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
+
 function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number]) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
-  if (visibility.canReadTodo(block.todoId)) return marked;
+  if (visibility.canReadTodo(block.todoId)) {
+    const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(block.id) as string | null | undefined;
+    return runId && !mayHearRun(db, visibility, runId) ? { ...marked, reason: "" } : marked;
+  }
   const { todoId: _todoId, title: _title, ...busy } = marked;
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
@@ -69,7 +85,10 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, view: Ca
     deadlines: view.deadlines.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
     atRisk: atRiskReply(db, visibility, view.atRisk),
-    changedSinceSeen: view.changedSinceSeen.filter(readable),
+    changedSinceSeen: view.changedSinceSeen.filter(readable).map((entry) => {
+      const runId = entry.actor.startsWith(RUN_ACTOR) ? entry.actor.slice(RUN_ACTOR.length) : undefined;
+      return runId && !mayHearRun(db, visibility, runId) ? { ...entry, reason: null } : entry;
+    }),
   };
 }
 

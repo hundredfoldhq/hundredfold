@@ -6,6 +6,7 @@ import { peekJsonObject } from "../gateway/department-scope/body.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
 import { tapSuccess } from "../gateway/response-tap.js";
 import { initDb } from "../shared/db.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
 import {
@@ -18,17 +19,24 @@ import { announce } from "./member-writes.js";
 
 /**
  * A board member's calendar: the calendar routes the operator's views call, run for the member's own calendar with
- * the Todos they may read, as for any caller who is not the operator. A Todo they may not read is busy time. The
- * Google connection routes stay the operator's.
+ * the Todos they may read, as for any caller who is not the operator. A Todo they may not read is busy time.
  */
 
-const PREFIX = "/api/calendar";
-const GOOGLE_PREFIX = "/api/calendar/google";
+/**
+ * The calendar routes open to members, each on their own calendar. One that is not listed is closed to them, so a new
+ * route is opened here on purpose. Google connections and a run's own two tools are not a member's to call.
+ */
+const MEMBER_CALENDAR_ROUTES = [
+  "/api/calendar", "/api/calendar/settings", "/api/calendar/blocks", "/api/calendar/blocks/:id", "/api/calendar/busy",
+  "/api/calendar/busy/:id", "/api/calendar/time-off", "/api/calendar/overrides/:date", "/api/calendar/schedules/:id",
+  "/api/calendar/replan-from-now", "/api/calendar/day-load/:date/defer", "/api/calendar/changes/seen",
+  "/api/calendar/config", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo",
+];
 
 /** Whether the path is one a member's calendar views call outside `/api/member/`. */
 export const isMemberCalendarPath = (method: string, pathname: string): boolean =>
   (method === "GET" && pathname === "/api/features")
-  || ((pathname === PREFIX || pathname.startsWith(`${PREFIX}/`)) && !pathname.startsWith(GOOGLE_PREFIX));
+  || MEMBER_CALENDAR_ROUTES.some((pattern) => matchRoute(pattern, pathname) !== null);
 
 /** What the member may read is what their boards and their own roots give them; everything else is busy time. */
 class MemberVisibility extends Visibility {
@@ -50,12 +58,17 @@ class MemberVisibility extends Visibility {
 function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
   const identity = memberIdentity(ctx.principal.userId);
   return {
-    getConfig: ctx.deps.getConfig,
+    // The gateway hands members its whole configuration; their router only declares the part it reads itself.
+    getConfig: () => ctx.deps.getConfig() as HundredfoldConfig,
     caller: () => ({ kind: "person", slot: identity, operator: false, actor: identity }),
     visibility: () => new MemberVisibility(ctx.deps.accounts.getDb(), ctx.principal.userId),
     refuseDetached: () => false,
     announce: (item) => announce(ctx, item.id, "metadata-updated", true),
     repair: () => ctx.deps.calendarRepair!(),
+    runs: () => ctx.deps.calendarRuns!(),
+    // A member is a person: no route open to them is a run's own tool.
+    provenSession: () => undefined,
+    turnedOn: () => ctx.deps.calendarTurnedOn!(),
     google: () => { throw new Error("Google connection routes are not open to members"); },
   };
 }

@@ -10,7 +10,7 @@
 
 import { ceilGrid, type Calendar } from "./free.js"
 import { covers, overlaps, type Span } from "./intervals.js"
-import { byUrgency, fill, makeJob, mayStretch, Workload, type Filling, type Job, type Placement } from "./order.js"
+import { byUrgency, fill, makeJob, mayStretch, owesBreak, Workload, type Filling, type Job, type Placement } from "./order.js"
 import type { BlockSource, PlaceMode, PlacerBlock } from "./types.js"
 import { formatDay, toMin } from "../time.js"
 
@@ -204,6 +204,53 @@ function verdict(state: State, job: Job, block: PlanBlock): string | null {
   if (state.options.mode === "replan") return "Re-planned"
   return brokenRule(state, job, block) ?? (overCap(state, job, block) ? "Was over the daily cap" : null)
 }
+
+/** The rules a single block can break, by name, for a change somebody proposes. */
+export interface BlockRefusal {
+  rule: "FR-015" | "FR-021" | "FR-025" | "FR-038"
+  reason: string
+}
+
+const RULE_OF: Readonly<Record<string, BlockRefusal["rule"]>> = {
+  "Was before the start date": "FR-015",
+  "Was over the daily cap": "FR-038",
+  "Was in a meeting's buffer": "FR-025",
+}
+
+const refusal = (reason: string): BlockRefusal => ({ rule: RULE_OF[reason] ?? "FR-021", reason })
+
+/** How long one block of a job may run on its own before a break is owed. */
+function longestAlone(job: Job): number {
+  return job.todo.noChunks ? job.need : job.minChunk
+}
+
+/**
+ * Why `block` may not stand on a calendar beside `others`, or null. The same rules a placement keeps (FR-015, FR-021,
+ * FR-024, FR-025, FR-038), asked of one block that somebody else chose.
+ */
+export function blockRefusal(calendar: Calendar, job: Job, block: PlanBlock, others: readonly PlanBlock[]): BlockRefusal | null {
+  const until = (of: Job) => Math.min(calendar.end, Math.max(calendar.horizonEnd, of.dueAt ?? 0))
+  const options: PassOptions = { mode: "repair", urgent: new Set(), until }
+  const gap = calendar.snapshot.buffers.betweenBlocksMin
+  const state: State = { calendar, options, work: new Workload(gap), kept: [], released: [], movable: new Map() }
+  others.forEach((other) => keep(state, other))
+  const hit = collision(state, block)
+  if (hit) return refusal(hit)
+  if (state.work.padded.some((span) => overlaps(span, block))) return { rule: "FR-025", reason: "Left no gap between blocks" }
+  const broken = brokenRule(state, job, block) ?? (overCap(state, job, block) ? "Was over the daily cap" : null)
+  if (broken) return refusal(broken)
+  // A hard deadline may use a break's time, as it may a buffer (FR-025).
+  const stretched = mayStretch(job, until(job)) && block.end <= job.dueAt
+  if (!stretched && owesBreak(calendar, state.work, block, longestAlone(job))) return { rule: "FR-025", reason: "Left no break" }
+  return null
+}
+
+/** Why the block at `span` cannot stay where it is: what lies over it, so the freeze window does not hold it (FR-026). */
+export function overlapsCommitment(calendar: Calendar, span: Span): boolean {
+  return [calendar.meetings, calendar.away].some((spans) => spans.some((other) => overlaps(other, span)))
+}
+
+export { isFrozen }
 
 function judge(state: State, job: Job, block: PlanBlock): void {
   const reason = verdict(state, job, block)

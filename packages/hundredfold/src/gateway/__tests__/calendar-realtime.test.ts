@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 
 const author = { actor: "@operator", source: "api" as const };
-const write = (owner: string, ...entities: Array<"block" | "busy">) => changes.commitChangeSet(h.db, owner, author, (set) => {
+const write = (owner: string, ...entities: Array<"block" | "busy" | "config">) => changes.commitChangeSet(h.db, owner, author, (set) => {
   entities.forEach((entity, index) => set.record(entity, `${entity}-${index}`, null, { title: "zebrafish" }));
 });
 
@@ -59,6 +59,11 @@ describe("the calendar's company:changed", () => {
       { event: "company:changed", payload: { entity: "calendar", owner: "@operator", kind: "block" } },
       { event: "company:changed", payload: { entity: "calendar", owner: "@operator", kind: "mixed" } },
     ]);
+  });
+
+  it("is sent for a change to the config file like any other", () => {
+    write("@operator", "config");
+    expect(h.broadcasts.map((broadcast) => broadcast.payload)).toEqual([{ entity: "calendar", owner: "@operator", kind: "config" }]);
   });
 
   it("is not sent for a set that wrote nothing, or with the calendar off", () => {

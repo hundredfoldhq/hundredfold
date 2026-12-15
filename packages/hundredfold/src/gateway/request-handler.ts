@@ -1,5 +1,6 @@
 import type http from "node:http";
-import { handleApiRequest, type ApiContext } from "./api.js";
+import { emitTodoProjectionEvent, handleApiRequest, type ApiContext } from "./api.js";
+import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
 import { createRemoteMcpHandler, type RemoteMcpHandler } from "./remote-mcp/http.js";
@@ -86,6 +87,8 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
     accounts, getConfig: deps.apiContext.getConfig, gatewayAuthToken: deps.gatewayAuthToken, home: deps.home,
     emit: deps.apiContext.emit,
     calendarRepair: () => (deps.apiContext.calendarRepair ??= new CalendarRepair({ config: () => deps.apiContext.getConfig() })),
+    calendarRuns: () => calendarRunsOf(deps.apiContext, (todoId) => emitTodoProjectionEvent(deps.apiContext, todoId, "metadata-updated")),
+    calendarTurnedOn: () => turnCalendarJobOn(),
   });
 }
 

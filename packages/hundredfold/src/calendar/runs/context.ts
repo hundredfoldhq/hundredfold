@@ -1,0 +1,113 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { memberIdOf } from "../../work-items/member-identity.js";
+import { expandBusy, place } from "../placer/place.js";
+import type { PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
+import { listBusy } from "../placement-store.js";
+import { privateBoardsCarried } from "../privacy/detect.js";
+import { recordMarks } from "../privacy/marks.js";
+import { personSlots, Visibility } from "../privacy/readable.js";
+import { buildSnapshot } from "../snapshot.js";
+import type { CalendarConfigSource } from "../store.js";
+import { MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
+import { ownerSettings } from "./config.js";
+
+/**
+ * What a run is told about its calendar (contracts/mcp-calendar.md, `calendar_run_context`). It acts for the calendar's
+ * owner and reads what they may: a Todo they may not is busy time here, whoever the session's employee is (FR-073).
+ */
+
+export function runReader(db: DatabaseType, owner: string): Visibility {
+  return new Visibility(db, () => ({ kind: "person", slots: personSlots(db, memberIdOf(owner)) }));
+}
+
+function titlesOf(db: DatabaseType, ids: readonly string[]): Map<string, string> {
+  const rows = db.prepare("SELECT id, title FROM work_items WHERE id IN (SELECT value FROM json_each(?))")
+    .all(JSON.stringify(ids)) as Array<{ id: string; title: string }>;
+  return new Map(rows.map((row) => [row.id, row.title]));
+}
+
+function todoEntry(todo: PlacerTodo, title: string) {
+  const { id: todoId, closed: _closed, createdAt, progressMin, estimateMin, ...rest } = todo;
+  const remainingMin = estimateMin === null ? null : Math.max(0, estimateMin - progressMin);
+  return { todoId, title, createdAt, estimateMin, remainingMin, ...rest };
+}
+
+/** Busy time from the run's start to the end of the horizon, one entry per occurrence. */
+function busyAhead(db: DatabaseType, owner: string, snapshot: PlacerSnapshot, now: number) {
+  const titles = new Map(listBusy(db, owner).map((block) => [block.id, block.title]));
+  const window = { start: Math.floor(now / MINUTE_MS), end: Math.ceil(now / MINUTE_MS) + snapshot.settings.horizonDays * 24 * 60 };
+  return expandBusy(snapshot.busy, zoneOf(snapshot.timeZone), window)
+    .sort((a, b) => a.start - b.start)
+    .map(({ block, start, end }) => ({ title: titles.get(block.id) ?? "Busy", start: toInstant(start), end: toInstant(end), allDay: block.allDay }));
+}
+
+/** Blocks still to come or running; one of a Todo the owner may not read is only busy time. */
+function blocksAhead(snapshot: PlacerSnapshot, now: number, readable: ReadonlySet<string>) {
+  return snapshot.blocks.filter((block) => toMin(block.end) > now / MINUTE_MS).map((block) =>
+    readable.has(block.todoId) ? block : { start: block.start, end: block.end, busy: true });
+}
+
+function proposalOf(result: PlacerResult, readable: ReadonlySet<string>) {
+  const mine = <T extends { todoId: string }>(items: readonly T[]): T[] => items.filter((item) => readable.has(item.todoId));
+  return {
+    adds: mine(result.adds),
+    moves: mine(result.moves),
+    removes: mine(result.removes),
+    deadlines: mine(result.deadlines).map(({ todoId, state, dueAt, shortfallMin, why }) =>
+      ({ todoId, state, dueAt, shortfallMin, why: why?.text ?? null })),
+    unplaced: mine(result.unplaced),
+  };
+}
+
+const RULES = [
+  "Only auto-scheduled Todos; never a pinned block, a fixed time, a block with work done or one that has started.",
+  "Blocks sit on 5-minute steps, inside the Todo's schedule and after its start date, clear of busy time, time off, buffers and other blocks.",
+  "Only a hard deadline may use buffer time or hours outside its schedule, and only up to the deadline.",
+  "A block is at least the minimum chunk unless it is the last remainder; a no-chunks Todo is one block; daily caps hold.",
+  "A block that starts within the freeze window moves only if something now lies over it.",
+  "No Todo gets more time than it has remaining. An estimate a person confirmed is not yours to change.",
+  "A block changed by anyone since the run started is left alone.",
+];
+
+export interface RunContextInput {
+  db: DatabaseType;
+  owner: string;
+  runId: string;
+  sessionId: string;
+  config: CalendarConfigSource;
+  now: number;
+}
+
+export function runContext({ db, owner, runId, sessionId, config, now }: RunContextInput) {
+  const { snapshot } = buildSnapshot(db, owner, config);
+  const visibility = runReader(db, owner);
+  const readableIds = snapshot.todos.map((todo) => todo.id).filter((id) => visibility.canReadTodo(id));
+  const readable = new Set(readableIds);
+  const titles = titlesOf(db, readableIds);
+  const at = new Date(now).toISOString();
+  // The session has read these boards: what it may then write or say is held to them (FR-078).
+  recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds }));
+  const settings = ownerSettings(owner);
+  return {
+    runId,
+    owner,
+    now: at,
+    timeZone: snapshot.timeZone,
+    horizonDays: snapshot.settings.horizonDays,
+    rules: RULES,
+    settings: {
+      defaultEstimateMin: settings.defaultEstimateMin,
+      defaultMinChunkMin: settings.defaultMinChunkMin,
+      freezeWindowMin: settings.freezeWindowMin,
+      buffers: snapshot.buffers,
+    },
+    defaultScheduleId: snapshot.defaultScheduleId,
+    schedules: snapshot.schedules,
+    overrides: snapshot.overrides,
+    busy: busyAhead(db, owner, snapshot, now),
+    external: [],
+    blocks: blocksAhead(snapshot, now, readable),
+    todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "")),
+    proposal: proposalOf(place(snapshot, at, "replan"), readable),
+  };
+}

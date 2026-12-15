@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { CalendarConfig } from "../shared/calendar-config.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { canonicalTimeZone, hostTimeZone, parseWeekly, type Weekly } from "./time.js";
 
 /** Reads and writes of `calendar_owners` and `calendar_schedules`: a person's calendar settings. */
@@ -118,9 +117,4 @@ export function updateOwnerSettings(db: DatabaseType, owner: string, patch: Owne
       db.prepare("UPDATE calendar_owners SET default_schedule_id = ?, updated_at = ? WHERE owner = ?").run(patch.defaultScheduleId, at, owner);
     }
   }).immediate();
-}
-
-/** The config file of a calendar, relative to the instance home (contracts/config-file.md). */
-export function configPathOf(owner: string): string {
-  return `calendar/${owner === OPERATOR_ASSIGNEE ? "operator" : owner.replace(":", "-")}.md`;
 }

@@ -55,6 +55,25 @@ describe("a member's calendar", () => {
     expect((await h.as(vic, "GET", `/api/calendar?owner=user:${mia.userId}&${range}`)).status).toBe(403);
   });
 
+  it("reads and writes their own config file, lists their own runs, and never another's", async () => {
+    const own = await h.as(mia, "GET", "/api/calendar/config");
+    expect([own.status, own.body.owner]).toEqual([200, `user:${mia.userId}`]);
+    const saved = await h.as(mia, "PUT", "/api/calendar/config", { text: own.body.text, expectedVersion: own.body.version });
+    expect(saved.status, saved.text).toBe(200);
+    expect((await h.as(mia, "GET", "/api/calendar/runs")).body).toEqual({ runs: [] });
+    for (const url of ["/api/calendar/config?owner=@operator", "/api/calendar/runs?owner=@operator", `/api/calendar/config?owner=user:${vic.userId}`]) {
+      expect((await h.as(mia, "GET", url)).status, url).toBe(403);
+    }
+  });
+
+  it("is not given a run's own tools, nor a calendar route nobody listed", async () => {
+    for (const url of ["/api/calendar/run-turn/context", "/api/calendar/run-turn/submit", "/api/calendar/unlisted"]) {
+      const reply = await h.as(mia, "POST", url, {});
+      expect([url, reply.status >= 400 && reply.status < 500]).toEqual([url, true]);
+      expect(reply.body?.code, url).not.toBe("calendar_run_forbidden");
+    }
+  });
+
   it("reads a Todo the member can no longer read as busy time, and answers it as unknown", async () => {
     const { todoId, blockId } = await placed(mia, "zebrafish deed");
     h.db.prepare("UPDATE work_items SET department = 'design' WHERE id = ?").run(todoId);
