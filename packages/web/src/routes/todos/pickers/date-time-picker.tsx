@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "@/components/ui/icon"
 import { formatClock, formatWhen, schedulePresets, scheduleRefusal } from "@/lib/schedule-time"
 import { PickerRow } from "./picker-shell"
-import { inMonth, monthDays, partsOf, useCalendar, useTimeDraft, type TimeDraft, type View, type Ymd } from "./date-time-picker-model"
+import { browserTimeZone } from "@/lib/todo-dates"
+import { dayText, inMonth, monthDays, partsOf, useCalendar, useTimeDraft, type TimeDraft, type View, type Ymd } from "./date-time-picker-model"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input"
  *
  *  - date only (the default): a day is a UTC calendar day and one tap commits it, the way the start and due pickers
  *    always worked. `dayHour` is the UTC hour a committed day lands on.
- *  - with a time (`time`): the viewer's local time zone throughout. A time row (typeable HH:MM, 15-minute steps) and,
+ *  - with a time (`time`): one time zone throughout, the browser's unless `zone` gives the person's own. A time row (typeable HH:MM, 15-minute steps) and,
  *    with `presets`, the quick choices; a day and a time are confirmed together by the confirm button. Value in, ISO
  *    instant out, so a surface that needs a time of day (a dispatch, a message, later a calendar slot) takes it as a prop
  *    rather than forking the calendar. */
@@ -28,8 +29,10 @@ export interface DateTimePickerProps {
   dayHour?: number
   /** Shows the clear row, saying this. Absent: no clear row. */
   clearLabel?: string
-  /** Adds the time row and local-time days. */
+  /** Adds the time row, and days read in `zone`. */
   time?: boolean
+  /** With `time`: the zone its days and times are read in; the browser's by default. */
+  zone?: string
   /** With `time`: the quick choices (In 1 hour, This evening, Tomorrow, Monday). */
   presets?: boolean
   /** With `time`: the confirm button's words, e.g. "Schedule". */
@@ -58,10 +61,10 @@ function dayClass(opts: { time: boolean; picked: boolean; current: boolean; shee
   return `grid ${sheet ? "h-11" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${time ? dim : ""} ${tone}`
 }
 
-function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "onCommit" | "onDone" | "max"> & { clock: () => Date }) {
-  const { sheet, testPrefix, onCommit, onDone, max, clock } = props
+function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "onCommit" | "onDone" | "max"> & { clock: () => Date; zone: string }) {
+  const { sheet, testPrefix, onCommit, onDone, max, clock, zone } = props
   const [, refresh] = useState(0)
-  const list = schedulePresets(clock()).filter((p) => !scheduleRefusal(p.at, clock(), max))
+  const list = schedulePresets(clock(), zone).filter((p) => !scheduleRefusal(p.at, clock(), max))
   if (list.length === 0) return null
   return (
     <div className="pb-1" role="group" aria-label="Quick times">
@@ -71,7 +74,7 @@ function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "o
           role="button"
           sheet={sheet}
           label={preset.label}
-          trailing={preset.id === "hour" ? <span className="tabular-nums text-[12px] text-[var(--text-tertiary)]">{formatClock(preset.at)}</span> : undefined}
+          trailing={preset.id === "hour" ? <span className="tabular-nums text-[12px] text-[var(--text-tertiary)]">{formatClock(preset.at, zone)}</span> : undefined}
           onSelect={() => {
             // The list was drawn a while ago: a choice that has gone by since (This evening, once it is evening) is judged by the clock
             // now, dropped from the list, and not committed.
@@ -110,11 +113,11 @@ function DayGrid(props: {
   testPrefix: string
   picked: Ymd | null
   current: Ymd | null
-  clock: () => Date
+  today: string
   onTap: (day: number) => void
 }) {
-  const { view, time, sheet, testPrefix, picked, current, clock, onTap } = props
-  const isPast = (day: number) => time && new Date(view.year, view.month, day + 1).getTime() <= clock().getTime()
+  const { view, time, sheet, testPrefix, picked, current, today, onTap } = props
+  const isPast = (day: number) => time && dayText({ y: view.year, m: view.month, d: day }) < today
   return (
     <>
       <div className="grid grid-cols-7 gap-px px-0.5 pb-1 text-center text-[10px] text-[var(--text-quaternary)]">
@@ -185,32 +188,33 @@ function TimeInput({ testPrefix, sheet, draft, onConfirm, autoFocus }: {
 }
 
 /** The line under the time: what is wrong with it, or the instant it names. */
-function timeNote(draft: TimeDraft, clock: () => Date): string {
+function timeNote(draft: TimeDraft, clock: () => Date, zone: string): string {
   if (draft.invalid) return "Enter a time like 09:30."
   if (draft.refusal) return draft.refusal
-  return draft.chosen ? `Your time zone: ${formatWhen(draft.chosen.toISOString(), clock())}` : ""
+  return draft.chosen ? `Your time zone: ${formatWhen(draft.chosen.toISOString(), clock(), zone)}` : ""
 }
 
 /** The confirm button's words: the label, and the chosen time after it unless the surface is too narrow for both. */
-function confirmWords(label: string, showWhen: boolean, draft: TimeDraft, clock: () => Date): string {
-  return showWhen && draft.chosen && !draft.refusal ? `${label} · ${formatWhen(draft.chosen.toISOString(), clock())}` : label
+function confirmWords(label: string, showWhen: boolean, draft: TimeDraft, clock: () => Date, zone: string): string {
+  return showWhen && draft.chosen && !draft.refusal ? `${label} · ${formatWhen(draft.chosen.toISOString(), clock(), zone)}` : label
 }
 
-function TimeRow({ testPrefix, sheet, draft, confirmLabel, showWhen, clock, onConfirm, onCancel, autoFocus }: {
+function TimeRow({ testPrefix, sheet, draft, confirmLabel, showWhen, clock, zone, onConfirm, onCancel, autoFocus }: {
   testPrefix: string
   sheet?: boolean
   draft: TimeDraft
   confirmLabel: string
   showWhen: boolean
   clock: () => Date
+  zone: string
   onConfirm: () => void
   onCancel?: () => void
   autoFocus: boolean
 }) {
   const { invalid, refusal, chosen } = draft
   const flagged = invalid || !!refusal
-  const note = timeNote(draft, clock)
-  const confirmText = confirmWords(confirmLabel, showWhen, draft, clock)
+  const note = timeNote(draft, clock, zone)
+  const confirmText = confirmWords(confirmLabel, showWhen, draft, clock, zone)
   return (
     <div className="px-1 pb-1.5 pt-1">
       <TimeInput testPrefix={testPrefix} sheet={sheet} draft={draft} onConfirm={onConfirm} autoFocus={autoFocus} />
@@ -272,9 +276,10 @@ export function DateTimePicker(props: DateTimePickerProps) {
   const time = props.time === true
   const max = props.max ?? null
   const clock = props.now ?? (() => new Date())
-  const cal = useCalendar(value, time, clock)
-  const draft = useTimeDraft({ initial: cal.initial, time, picked: cal.picked, max, clock })
-  const today = partsOf(clock(), true)
+  const zone = props.zone ?? browserTimeZone()
+  const cal = useCalendar(value, time, clock, zone)
+  const draft = useTimeDraft({ initial: cal.initial, time, picked: cal.picked, max, clock, zone })
+  const today = partsOf(clock(), zone)
 
   const confirm = () => {
     if (!draft.chosen || draft.refusal || draft.recheck()) return
@@ -291,10 +296,10 @@ export function DateTimePicker(props: DateTimePickerProps) {
 
   return (
     <div className="px-1" data-testid={`${testPrefix}-picker`}>
-      {time && props.presets && <PresetList sheet={sheet} testPrefix={testPrefix} onCommit={onCommit} onDone={onDone} max={max} clock={clock} />}
+      {time && props.presets && <PresetList sheet={sheet} testPrefix={testPrefix} onCommit={onCommit} onDone={onDone} max={max} clock={clock} zone={zone} />}
       <MonthHeader sheet={sheet} view={cal.view} move={cal.move} backDisabled={time && cal.view.year === today.y && cal.view.month === today.m} />
-      <DayGrid view={cal.view} time={time} sheet={sheet} testPrefix={testPrefix} picked={cal.picked} current={cal.current} clock={clock} onTap={tapDay} />
-      {time && <TimeRow testPrefix={testPrefix} sheet={sheet} draft={draft} confirmLabel={props.confirmLabel ?? "Confirm"} showWhen={props.showWhen ?? true} clock={clock} onConfirm={confirm} onCancel={props.onCancel} autoFocus={!props.presets} />}
+      <DayGrid view={cal.view} time={time} sheet={sheet} testPrefix={testPrefix} picked={cal.picked} current={cal.current} today={dayText(today)} onTap={tapDay} />
+      {time && <TimeRow testPrefix={testPrefix} sheet={sheet} draft={draft} confirmLabel={props.confirmLabel ?? "Confirm"} showWhen={props.showWhen ?? true} clock={clock} zone={zone} onConfirm={confirm} onCancel={props.onCancel} autoFocus={!props.presets} />}
       <ClearRow props={props} />
     </div>
   )

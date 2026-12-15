@@ -2,9 +2,9 @@ import { memo, useCallback, useMemo } from "react"
 import { ChevronRight, Clock, CornerDownRight, Flag } from "@/components/ui/icon"
 import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
-import { formatTodoDate, isOverdue } from "@/lib/todo-dates"
+import { formatTodoDate, isOverdue, startsLater as startIsAhead } from "@/lib/todo-dates"
 import { useTimeZone } from "@/hooks/use-time-zone"
-import { formatFullWhen, formatStarts } from "@/lib/schedule-time"
+import { formatDispatch, formatFullDispatch, startsWords } from "@/lib/schedule-time"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
 import { escalationStopLabel, stopReasonOf } from "../util"
@@ -163,9 +163,11 @@ export const BoardCard = memo(function BoardCard({
   const zone = useTimeZone()
   const overdue = !!item.dueAt && isOverdue(item.dueAt, item.dueDateOnly === true, zone, Date.now())
   // Shown only while it holds the Todo: a first start from the backlog, before the date.
-  const startsLater = item.status === "backlog" && !!item.startAt && Date.parse(item.startAt) > Date.now()
+  const startsLater = item.status === "backlog" && !!item.startAt && startIsAhead(item.startAt, item.startDateOnly === true, zone, Date.now())
   // A start date that is also a dispatch (the Todo starts itself then) reads as a clock, not as a hold.
   const dispatchesAt = item.status === "backlog" ? item.scheduledDispatch?.at ?? null : null
+  const starts = dispatchesAt ? startsWords(formatDispatch(item, dispatchesAt, zone)) : ""
+  const dispatches = dispatchesAt ? formatFullDispatch(item, dispatchesAt, zone) : ""
   const setByAgent = !!item.scheduledDispatch?.by?.startsWith("session:")
   const addSubTask = useCallback((title: string) => onAddSubTask?.(item.id, title), [item.id, onAddSubTask])
 
@@ -333,12 +335,12 @@ export const BoardCard = memo(function BoardCard({
           <span
             data-testid="card-dispatches"
             role="img"
-            aria-label={`${formatStarts(dispatchesAt)}. Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? ", set by an agent" : ""}`}
-            title={`Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? " · set by an agent" : ""}`}
+            aria-label={`${starts}. Dispatches ${dispatches}${setByAgent ? ", set by an agent" : ""}`}
+            title={`Dispatches ${dispatches}${setByAgent ? " · set by an agent" : ""}`}
             className="inline-flex h-5 flex-none items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
           >
             <Clock size={12} aria-hidden />
-            <span aria-hidden>{formatStarts(dispatchesAt)}</span>
+            <span aria-hidden>{starts}</span>
           </span>
         )}
         {showCost && <span className="tabular-nums text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)" }}>

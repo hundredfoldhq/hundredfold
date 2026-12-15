@@ -13,7 +13,7 @@ import {
   type WorkItemStatusWire,
 } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
-import { shownDate, wireDate, type DatedTodo, type TodoDateField, type TodoDateValue } from "@/lib/todo-dates"
+import { deadlineLimit, shownDate, wireDate, type DatedTodo, type TodoDateField, type TodoDateValue } from "@/lib/todo-dates"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import type { CloseGateCounts } from "@/lib/legal-targets"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
@@ -203,12 +203,12 @@ export function useTaskPickers({
   const commitDispatchLater = useCallback((at: string) => {
     if (!id) return
     qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
-      current ? { ...current, scheduledDispatch: { at, by: "operator" }, workItem: { ...current.workItem, startAt: at } } : current)
+      current ? { ...current, scheduledDispatch: { at, by: "operator" }, workItem: { ...current.workItem, startAt: at, startDateOnly: false } } : current)
     api.scheduleDispatch(id, at)
-      .then(() => announce(`Dispatch scheduled for ${formatWhen(at)}`))
+      .then(() => announce(`Dispatch scheduled for ${formatWhen(at, new Date(), zone)}`))
       .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")))
       .finally(() => void invalidateTodoCaches(qc, id))
-  }, [id, qc, announce])
+  }, [id, qc, announce, zone])
 
   const labelsMutation = useMutation({
     mutationFn: ({ labels }: { labels: string[] }) => api.setWorkItemLabels(id!, labels),
@@ -252,8 +252,9 @@ export function useTaskPickers({
           testPrefix="dispatch"
           time
           presets
+          zone={zone}
           confirmLabel="Dispatch"
-          max={detail.workItem.dueAt ?? null}
+          max={deadlineLimit(detail.workItem, zone)}
         />
       )
       const renderers: Record<PickerKey, () => React.ReactNode> = {
@@ -270,7 +271,7 @@ export function useTaskPickers({
       }
       return renderers[key]()
     },
-    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabels, commitDispatchLater, board, announce],
+    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabels, commitDispatchLater, board, announce, zone],
   )
 
   /** The superimposed row index (law 1): the current value's option row sits

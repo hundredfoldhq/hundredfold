@@ -1,6 +1,6 @@
 import type { WorkItemCompactWire } from "@/lib/api"
-import { browserTimeZone, formatTodoDate } from "@/lib/todo-dates"
-import { formatWhen } from "@/lib/schedule-time"
+import { browserTimeZone, formatTodoDate, startsLater } from "@/lib/todo-dates"
+import { formatDispatch } from "@/lib/schedule-time"
 
 /* Whether the board's card menu offers Dispatch on a card, and in what state.
  * The row is the Todo page's Dispatch button (the same `api.dispatchTodo` call), so the gateway's own rules stay
@@ -23,11 +23,10 @@ export function cardDispatchRow(item: WorkItemCompactWire, pending: boolean, now
   if (NO_DISPATCH.has(item.status)) return null
   if (pending) return { disabled: true, reason: "Starting Dispatcher…" }
   if (item.status === "backlog" && item.scheduledDispatch) {
-    return { disabled: false, label: "Dispatch now", reason: `Dispatches ${formatWhen(item.scheduledDispatch.at, new Date(now))}` }
+    return { disabled: false, label: "Dispatch now", reason: `Dispatches ${formatDispatch(item, item.scheduledDispatch.at, zone, new Date(now))}` }
   }
-  if (item.status === "backlog" && item.startAt) {
-    const at = Date.parse(item.startAt)
-    if (Number.isFinite(at) && at > now) return { disabled: true, reason: `Starts ${formatTodoDate(item.startAt, item.startDateOnly === true, zone)}` }
+  if (item.status === "backlog" && item.startAt && startsLater(item.startAt, item.startDateOnly === true, zone, now)) {
+    return { disabled: true, reason: `Starts ${formatTodoDate(item.startAt, item.startDateOnly === true, zone)}` }
   }
   return { disabled: false }
 }

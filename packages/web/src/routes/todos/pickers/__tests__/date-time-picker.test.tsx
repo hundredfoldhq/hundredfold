@@ -188,7 +188,7 @@ describe("DateTimePicker, with a time", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return this.getAttribute("role") === "dialog"
         ? ({ top: 100, bottom: 500, left: 1134, right: 1448, width: 314, height: 400, x: 1134, y: 100, toJSON() {} } as DOMRect)
-        : ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} } as DOMRect)
+        : ({ top: 0, bottom: 900, left: 0, right: 1440, width: 1440, height: 900, x: 0, y: 0, toJSON() {} } as DOMRect)
     })
     const width = window.innerWidth
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 })
@@ -229,5 +229,19 @@ describe("DateTimePicker, with a time", () => {
     expect(onCommit).not.toHaveBeenCalled()
     expect(onDone).not.toHaveBeenCalled()
     expect(screen.queryByTestId("when-preset-evening")).toBeNull()
+  })
+})
+
+describe("DateTimePicker in a person's own time zone", () => {
+  it("reads and writes the day and the time there", () => {
+    const onCommit = vi.fn()
+    render(<DateTimePicker value="2026-12-20T20:00:00.000Z" onCommit={onCommit} onDone={() => {}} testPrefix="when" now={() => new Date("2026-12-09T12:00:00Z")} time zone="Pacific/Auckland" />)
+    expect((screen.getByTestId("when-time") as HTMLInputElement).value).toBe("09:00")
+    expect(screen.getByTestId("when-day-21").getAttribute("aria-pressed")).toBe("true")
+    expect((screen.getByTestId("when-day-9") as HTMLButtonElement).disabled).toBe(true) // it is the 10th there
+    expect((screen.getByTestId("when-day-10") as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(screen.getByTestId("when-day-22"))
+    fireEvent.click(screen.getByTestId("when-confirm"))
+    expect(onCommit).toHaveBeenCalledWith("2026-12-21T20:00:00.000Z")
   })
 })

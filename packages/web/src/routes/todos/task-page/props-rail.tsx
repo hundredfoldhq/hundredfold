@@ -23,7 +23,7 @@ import { useViewer } from "../attribution"
 import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { Button } from "@/components/ui/button"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
-import { formatWhen } from "@/lib/schedule-time"
+import { formatDispatch } from "@/lib/schedule-time"
 
 /* Todos v2 slice 6 — the chrome-free properties rail (design-doc §7.2/§7.3,
  * mock task-detail.html). No inset boxes: quiet rows on the page surface, the
@@ -238,7 +238,7 @@ export function PropsRail({
               <div className="flex min-h-[22px] items-center gap-1.5">
                 <Clock size={14} aria-hidden className="flex-none" />
                 <span className="min-w-0">
-                  Dispatches <span className="tabular-nums">{formatWhen(armed.at)}</span>
+                  Dispatches <span className="tabular-nums">{formatDispatch(item, armed.at, zone)}</span>
                   {armed.by.startsWith("session:") && <span className="font-normal opacity-80"> · set by an agent</span>}
                 </span>
               </div>
