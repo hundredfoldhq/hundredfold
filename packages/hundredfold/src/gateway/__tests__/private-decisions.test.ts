@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
 import type { Reader } from "../../calendar/privacy/readable.js";
-import { call, home, startRouteHarness, stopRouteHarness, type Registry, type WorkItems } from "./todo-route-harness.js";
+import { call, context, home, startRouteHarness, stopRouteHarness, type Registry, type WorkItems } from "./todo-route-harness.js";
 
 /**
  * Decisions under private boards (FR-073, FR-078): a question, its options and its answer are read with the Todo it is
@@ -188,15 +188,21 @@ describe("an asker that has left the board", () => {
     expect(transcript(session)).not.toContain("four percent");
   });
 
-  it("is not replaced by a session of the owner's that is off the board too", async () => {
-    const { todo, session } = executing("home");
-    const id = await asked(session, { workItemId: todo });
-    const second = newSession("insider");
-    workItems.linkSession(todo, second, null);
-    registry.updateSession(session, { archivedAt: new Date().toISOString() });
-    leave();
-    answerAsMember(id);
-    expect([...deliveriesTo(session), ...deliveriesTo(second)]).toEqual([]);
+  it("is replaced by the owner's other session while the board is open to it, and by nobody after", async () => {
+    service.setDecisionContextProvider(() => context as never);
+    for (const gone of [false, true]) {
+      grantEmployee(db, "home", "insider");
+      const { todo, session } = executing("home");
+      const id = await asked(session, { workItemId: todo });
+      const second = newSession("insider");
+      workItems.linkSession(todo, second, null);
+      registry.updateSession(session, { archivedAt: new Date().toISOString() });
+      if (gone) leave();
+      answerAsMember(id);
+      expect([deliveriesTo(session).length, deliveriesTo(second).length]).toEqual([0, gone ? 0 : 1]);
+      expect(db.prepare("SELECT delivered_to FROM decisions WHERE id = ?").pluck().get(id)).toBe(gone ? null : second);
+    }
+    service.setDecisionContextProvider(undefined);
   });
 });
 
