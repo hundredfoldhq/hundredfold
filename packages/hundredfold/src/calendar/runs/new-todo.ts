@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { calendarOn } from "../../shared/calendar-config.js";
 import { boardOfTodo } from "../../work-items/board-of.js";
 import { getWorkItem, type WorkItem } from "../../work-items/store.js";
 import { isPlaced } from "../apply.js";
@@ -31,7 +32,7 @@ function autoScheduled(current: ScheduleFields, item: WorkItem, owner: string, e
  * default estimate marked as such (FR-013). On every other board, and for every other user, nothing changes.
  */
 export function scheduleNewPersonalTodo(db: DatabaseType, todoId: string, config: CalendarConfigSource): void {
-  if (config.calendar?.enabled !== true) return;
+  if (!calendarOn(config)) return;
   const item = getWorkItem(todoId);
   const owner = item && personalOwnerOf(db, item, config);
   if (!item || !owner) return;

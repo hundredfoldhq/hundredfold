@@ -95,8 +95,8 @@ body has no `reason`; with one it is `403 private_mark` unless that board may ta
 |---|---|---|
 | `GET /api/features` | | `notesEnabled, staleChat` (unchanged) and the added `calendarEnabled: boolean` |
 
-`calendarEnabled` is `config.calendar.enabled === true`: false when the switch is off or
-missing. It is the instance switch, not the viewer's own calendar (call C18), and needs no
+`calendarEnabled` is `config.calendar.enabled !== false`: false only when the switch is set to
+off (call C51). It is the instance switch, not the viewer's own calendar (call C18), and needs no
 sign-in beyond what the route already asks. The web hook's error fallback sets it to false,
 so a failed feature read leaves the rail and the phone tab bar as they are today.
 

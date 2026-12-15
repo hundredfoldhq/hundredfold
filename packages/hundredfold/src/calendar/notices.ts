@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { notifyOperatorChannel } from "../sessions/operator-notification.js";
+import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
@@ -131,7 +132,7 @@ export class CalendarNotices {
   }
 
   private enabled(): boolean {
-    return this.options.config().calendar?.enabled === true;
+    return calendarOn(this.options.config());
   }
 
   /** Follow the calendars from now on: what a change moves is told for its new time. */

@@ -2,7 +2,7 @@ import { isTimeZone } from "../calendar/time.js";
 
 /** The `calendar` block of config.yaml (specs/013-todo-calendar/data-model.md, "Configuration"). */
 export interface CalendarConfig {
-  /** The instance switch. Off by default: with it off the calendar's routes answer 404. */
+  /** The instance switch, read through {@link calendarOn}. On unless `false`: with it off the calendar's routes answer 404. */
   enabled?: boolean;
   /** The zone of a user who has set none. Default: the host's. */
   timeZone?: string;
@@ -26,6 +26,12 @@ export interface CalendarConfig {
     allowed?: { engines?: string[]; models?: string[]; employees?: string[] };
   };
 }
+
+/**
+ * Whether this instance has the calendar: yes unless config says `calendar.enabled: false`. Each person still turns on their own
+ * (`calendar_owners.enabled`), so an instance that says nothing places nothing and starts no runs until somebody does.
+ */
+export const calendarOn = (config: { calendar?: CalendarConfig | null }): boolean => config.calendar?.enabled !== false;
 
 type Obj = Record<string, unknown>;
 

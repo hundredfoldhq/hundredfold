@@ -1,6 +1,7 @@
 import type { ApiContext } from "../../gateway/api.js";
 import { suppressionReason } from "../../board-hooks/loop-guard.js";
 import type { ActionOutcome } from "../../board-hooks/types.js";
+import { calendarOn } from "../../shared/calendar-config.js";
 import { hookEvents, runnableHooks, type BoardHookConfig, type BoardHookMatch } from "../../shared/board-hooks-config.js";
 import { initDb } from "../../shared/db.js";
 import { logger } from "../../shared/logger.js";
@@ -85,7 +86,7 @@ function fire(context: ApiContext, hook: BoardHookConfig, raw: RawEvent): void {
 }
 
 function process(context: ApiContext, raw: RawEvent): void {
-  if (context.getConfig().calendar?.enabled !== true) return;
+  if (!calendarOn(context.getConfig())) return;
   const hooks = runnableHooks(context.getConfig())
     .map(({ hook }) => hook)
     .filter((hook) => hook.enabled !== false && hookEvents(hook).includes(raw.event));
@@ -115,7 +116,7 @@ export function installCalendarHooks(context: ApiContext, google: Pick<GoogleSyn
     }
   };
   const enqueue = (events: RawEvent[]): void => {
-    if (events.length === 0 || context.getConfig().calendar?.enabled !== true) return;
+    if (events.length === 0 || !calendarOn(context.getConfig())) return;
     queue.push(...events);
     scheduled ??= setImmediate(drain);
   };

@@ -50,7 +50,7 @@ async function toolCaller(employee: string | null = "route-worker") {
 
 describe("with the calendar off", () => {
   it("answers 404 calendar_disabled on every calendar route", async () => {
-    useCalendar(undefined);
+    useCalendar({ enabled: false });
     const { id } = await create({ title: "off" });
     const routes: Array<[string, string]> = [
       ["GET", "/api/calendar?from=2026-03-01&to=2026-03-07"], ["GET", "/api/calendar/settings"], ["PATCH", "/api/calendar/settings"],
@@ -60,13 +60,19 @@ describe("with the calendar off", () => {
       const reply = await call(method, url, method === "GET" ? undefined : {});
       expect([url, reply.status, reply.body.code]).toEqual([url, 404, "calendar_disabled"]);
     }
-    useCalendar({ enabled: false });
-    expect((await call("GET", "/api/calendar/settings")).status).toBe(404);
+    useCalendar(calendar);
+  });
+
+  it("is on where config says nothing of it, with each person's own still to be turned on", async () => {
+    for (const block of [undefined, {}]) {
+      useCalendar(block);
+      expect(await call("GET", "/api/calendar/settings")).toMatchObject({ status: 200, body: { owner: "@operator", enabled: false } });
+    }
     useCalendar(calendar);
   });
 
   it("takes and stores the dates the Todo routes took before, unchanged", async () => {
-    useCalendar(undefined);
+    useCalendar({ enabled: false });
     const item = await create({ title: "dated", dueAt: "2026-03-05", startAt: "2026-03-02T09:30:00+01:00" });
     expect([item.dueAt, item.startAt]).toEqual(["2026-03-05T00:00:00.000Z", "2026-03-02T08:30:00.000Z"]);
     // A day no calendar has rolls over, as `new Date` reads it.
@@ -425,7 +431,7 @@ describe("start and due dates on one day, where either is a whole day (FR-010)",
     ["a start at a time, then an all-day deadline", { startAt: "2026-12-22T09:00" }, { dueAt: "2026-12-22" }],
     ["an all-day start, then a deadline at a time", { startAt: "2026-12-22" }, { dueAt: "2026-12-22T08:00" }],
   ])("takes %s", async (_name, first, second) => {
-    useCalendar(undefined);
+    useCalendar({ enabled: false });
     const { id } = await create({ title: "one day", ...first });
     const reply = await patch(id, second);
     expect(reply.status, JSON.stringify(reply.body)).toBe(200);
@@ -442,7 +448,7 @@ describe("start and due dates on one day, where either is a whole day (FR-010)",
   });
 
   it("still refuses a start on a later day", async () => {
-    useCalendar(undefined);
+    useCalendar({ enabled: false });
     const { id } = await create({ title: "backwards", dueAt: "2026-12-22" });
     expect((await patch(id, { startAt: "2026-12-23" })).body.error).toEqual(refusal);
     expect((await patch(id, { startAt: "2026-12-23T00:30" })).body.error).toEqual(refusal);

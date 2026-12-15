@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
+import { calendarOn } from "../shared/calendar-config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
@@ -1635,7 +1636,7 @@ export async function handleApiRequest(
       const config = context.getConfig();
       return json(res, {
         notesEnabled: config.gateway.notesEnabled === true,
-        calendarEnabled: config.calendar?.enabled === true,
+        calendarEnabled: calendarOn(config),
         staleChat: resolveStaleChatPolicy(config),
       });
     }

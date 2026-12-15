@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
+import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -264,7 +265,7 @@ export async function handleCalendarApi(
   route: ParsedRoute,
   deps: CalendarApiDeps,
 ): Promise<boolean> {
-  if (deps.getConfig().calendar?.enabled !== true) {
+  if (!calendarOn(deps.getConfig())) {
     refuseCalendarDisabled(res);
     return true;
   }

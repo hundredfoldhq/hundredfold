@@ -332,7 +332,7 @@ series has one, which also holds the hooks above it (`chain`), since it outlives
 
 ## Configuration
 
-Instance (`config.yaml`): `calendar.enabled` (default false), `calendar.timeZone`,
+Instance (`config.yaml`): `calendar.enabled` (default true, call C51), `calendar.timeZone`,
 `calendar.google.clientId`, `calendar.google.clientSecret` (sensitive),
 `calendar.maxRunsPerUserPerDay` (default 30), `calendar.runs.monthlyUsdPerUser` (default 10),
 `calendar.runs.allowUnpricedModels` (default false, call C37),
