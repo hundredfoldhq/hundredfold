@@ -1,4 +1,5 @@
 // The cold-open, failed-fetch and idle warm-up checks of menus.mjs.
+import { openChatMenu } from './chat-menu.mjs'
 const POPUP = /menu-popup-.*\.js/
 const DESKTOP = { width: 1440, height: 900 }
 
@@ -39,7 +40,7 @@ async function neverArrives({ fixtures }, { check, assert, open }) {
     assert((await trigger.getAttribute('aria-expanded')) === 'false', 'trigger left open')
     // The browser keeps a failed import of a URL for the life of the page, like any lazy chunk: this menu
     // stays shut until a reload, and the rest of the page goes on working.
-    await page.getByRole('button', { name: 'More options' }).first().click()
+    await openChatMenu(page)
     await page.getByText('Open beside').first().waitFor({ timeout: 5000 })
   })
   await context.close()

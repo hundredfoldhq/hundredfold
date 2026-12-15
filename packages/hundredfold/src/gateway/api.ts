@@ -94,7 +94,7 @@ import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralS
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
-import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopSession } from "./session-stop.js";
+import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
 export { interruptSessionTurn };
@@ -131,7 +131,7 @@ import { logger } from "../shared/logger.js";
 import { registryStatus, reportRegistryFault } from "../shared/registry-fault.js";
 import { redactText } from "../shared/redact.js";
 import { CODEX_HOMES_DIR, HUNDREDFOLD_HOME } from "../shared/paths.js";
-import { engineLimitsFeed } from "./engine-limits-feed.js";
+import { handleEngineLimitsApi } from "./engine-limits-api.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
 import { spawnSession } from "./spawn-session.js";
@@ -364,6 +364,7 @@ import {
   type RestartDetachedOptions,
 } from "./lifecycle.js";
 import { handleHeartbeatApi } from "./heartbeat-api.js";
+import { handleDecisionApi } from "./decision-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
 import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refusalForBlockingTodos, refusalForDetachedLanding } from "./session-detach-api.js";
 import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
@@ -407,7 +408,7 @@ import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
 import { ownerPersonalBoard } from "./private-boards.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
-import { workItemPageFor } from "./work-item-sprint-scope.js";
+import { decisionReaderOfHeaders, workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
@@ -1295,6 +1296,7 @@ function workItemCommentFailure(res: ServerResponse, err: unknown): void {
   if (err instanceof WorkItemCommentError) {
     if (err.code === 'comment-not-found') return notFound(res);
     if (err.code === 'comment-forbidden') return json(res, { error: err.message }, 403);
+    if (err.code === 'decision-open' || err.code === 'decision-comment') return json(res, { error: err.message, code: err.code.replace('-', '_') }, 409);
     return json(res, { error: err.message }, 409); // comment-deleted
   }
   if (err instanceof Error) return badRequest(res, err.message);
@@ -1593,6 +1595,7 @@ export async function handleApiRequest(
     if (await handleTtsApi(req, res, pathname, context.getConfig())) return;
     if (!identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) return;
     if (await handleHeartbeatApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
+    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context), visibility: () => requestVisibility(req, context) })) return;
     if (await handleSelfCompactionApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       opencodeMode: () => context.getConfig().engines.opencode?.mode,
@@ -2476,9 +2479,7 @@ export async function handleApiRequest(
       const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
       // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
-      return json(res, {
-        status: "stopped", sessionId: params.id, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
-      });
+      return json(res, stopReply(params.id, stopped, sessionReader(requestVisibility(req, context))(session)));
     }
 
     // POST /api/sessions/:id/reset — clear stuck session state (stale engine IDs, errors)
@@ -2661,7 +2662,7 @@ export async function handleApiRequest(
         const workItems = getWorkItems(ids).filter((item) => visibility.canReadTodo(item.id));
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: openWorkItemPayloads(workItems, eventsById, visibility.canSee),
+          workItems: openWorkItemPayloads(workItems, eventsById, decisionReaderOfHeaders(req.headers), visibility.canSee),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2841,7 +2842,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
-      return json(res, fullWorkItemPayload(item, requestVisibility(req, context).canSee));
+      return json(res, fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee));
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
@@ -3379,7 +3380,7 @@ export async function handleApiRequest(
         else offset = value;
       }
       const page = listComments(params.id, { limit, offset });
-      return json(res, { ...outwardCommentPage(page), limit, offset });
+      return json(res, { ...outwardCommentPage(page, decisionReaderOfHeaders(req.headers)), limit, offset });
     }
 
     // POST /api/work-items/:id/comments — add a comment (single-level threading).
@@ -5105,30 +5106,9 @@ export async function handleApiRequest(
       return json(res, enginesPayload(config));
     }
 
-    // GET /api/engine-limits — live/snapshot quota windows and static capability
-    // metadata for each engine. Some CLIs expose full quota buckets (Codex), some
-    // only expose session snapshots (Claude), and some expose no aggregate quota.
-    // Answered at once from the limits feed, which reads in the background: a CLI
-    // or SSH host that is slow delays its own card, never the response.
-    // The dashboard's set is the configured one; `?engine=` still asks for one
-    // engine by name, configured or not.
-    if (method === "GET" && pathname === "/api/engine-limits") {
-      const engine = url.searchParams.get("engine") || undefined;
-      const config = context.getConfig();
-      return json(res, engineLimitsFeed.read(config, { engine, employees: orgRegistry(config).values() }));
-    }
-
+    if (await handleEngineLimitsApi(req, res, { method, pathname, url }, context, () => sessionReader(requestVisibility(req, context)))) return;
     if (await handleBoardWalkApi(req, res, { method, pathname, url }, context)) return;
     if (await handleBoardHooksApi(req, res, { method, pathname, url }, context)) return;
-
-    // POST /api/engine-limits/refresh — read everything again, cached readings
-    // included, without waiting for it: the answer carries what is held now and
-    // `refreshing`, and a GET picks the new readings up as each one lands.
-    if (method === "POST" && pathname === "/api/engine-limits/refresh") {
-      const engine = url.searchParams.get("engine") || undefined;
-      const config = context.getConfig();
-      return json(res, engineLimitsFeed.refresh(config, { engine, employees: orgRegistry(config).values() }));
-    }
 
     // GET /api/config
     if (method === "GET" && pathname === "/api/config") {

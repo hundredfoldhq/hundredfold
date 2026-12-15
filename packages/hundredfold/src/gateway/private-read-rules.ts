@@ -13,6 +13,8 @@ export type ReadRule =
   | "session-gate"
   /** A list or search of sessions, narrowed where it is queried. */
   | "session-list"
+  /** One decision, answered as unknown to whoever may not read its Todo or chat (calendar/privacy/decision-access.ts). */
+  | "decision-gate"
   /** A calendar, its hidden Todos read as busy time (calendar/privacy/calendar-replies.ts). */
   | "calendar"
   /** Rows naming a Todo or session the caller may not read are dropped from the reply (private-read-filter.ts). */
@@ -41,7 +43,8 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/sessions/:id/inspector", "/api/sessions/:id/messages", "/api/sessions/:id/queue", "/api/sessions/:id/queue*",
     "/api/sessions/:id/queue/:itemId", "/api/sessions/:id/scheduled-messages", "/api/sessions/:id/subagents/:agentId/transcript",
     "/api/sessions/:id/tool-details/:toolId", "/api/sessions/:id/transcript", "/api/sessions/:id/waits"),
-  ...rules("session-list", "/api/sessions", "/api/search/sessions", "/api/search/messages"),
+  ...rules("session-list", "/api/sessions", "/api/search/sessions", "/api/search/messages", "/api/engine-limits", "/api/engine-limits*"),
+  ...rules("decision-gate", "/api/decisions/:id"),
   ...rules("calendar", "/api/calendar/changes", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo", "/api/calendar",
     "/api/calendar*", "/api/calendar/settings", "/api/calendar/series"),
   ...rules("pruned",
@@ -53,7 +56,7 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/auth/logout", "/api/auth/pair", "/api/auth/pairing-challenges", "/api/auth/pairing-codes", "/api/auth/state",
     "/api/boards*", "/api/boards/:department/employees", "/api/boards/personal", "/api/calendar/config", "/api/auto-dispatch/usage", "/api/calendar/google/", "/api/calendar/google/callback", "/api/calendar/google/status", "/api/calendar/google*",
     "/api/config", "/api/connectors", "/api/connectors*", "/api/connectors/:id/qr", "/api/cost/report", "/api/cron",
-    "/api/cron*", "/api/cron/:id", "/api/departments", "/api/departments/:slug", "/api/engine-limits", "/api/engine-limits*",
+    "/api/cron*", "/api/cron/:id", "/api/departments", "/api/departments/:slug",
     "/api/engines", "/api/engines*", "/api/fallback-chains", "/api/fallback-chains*", "/api/fallback-preview",
     "/api/features", "/api/heartbeats", "/api/heartbeats/:id", "/api/hooks", "/api/instances", "/api/instances*", "/api/labels",
     "/api/labels*", "/api/onboarding", "/api/org", "/api/org*", "/api/org/employees/:name", "/api/pins", "/api/pins*",
@@ -74,7 +77,8 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/calendar/series/:id", "/api/calendar/occurrences/:todoId/skip",
     "/api/callback-deliveries/:id/requeue", "/api/compactions", "/api/connectors/:name/send", "/api/connectors/reload",
     "/api/cron/:id/trigger", "/api/delegations", "/api/departments/:slug/archive", "/api/departments/:slug/unarchive",
-    "/api/engine-limits/refresh", "/api/engines/refresh", "/api/hooks/:name/enabled", "/api/instances/:id/start",
+    "/api/decisions", "/api/decisions/:id/answer", "/api/decisions/:id/withdraw",
+    "/api/engine-limits/refresh", "/api/engine-limits/logins/retry", "/api/engines/refresh", "/api/hooks/:name/enabled", "/api/instances/:id/start",
     "/api/internal/hook", "/api/plugins/:id/enabled", "/api/plugins/:id/reveal", "/api/plugins/rescan",
     "/api/sessions/:id/archive", "/api/sessions/:id/compact", "/api/sessions/:id/detach", "/api/sessions/:id/duplicate",
     "/api/sessions/:id/message", "/api/sessions/:id/queue/:itemId/send-now", "/api/sessions/:id/queue/pause",

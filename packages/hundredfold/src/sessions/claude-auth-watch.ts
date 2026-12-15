@@ -243,7 +243,8 @@ function reportClaudeAuthFailure(scope: string, reason: string, now: Date, profi
   raiseClaudeAuthOutage({ scope, note, status, reason, kind: "failure", ...(profileDir ? { profileDir } : {}) }, now);
 }
 
-function reportClaudeAuthOk(scope: string, now: Date): void {
+/** A launch on this scope authenticated: close its outage, if one is open, and say so once. */
+export function reportClaudeAuthOk(scope: string, now: Date = new Date()): void {
   const closed = noteClaudeAuthOk(scope);
   if (!closed) return;
   const host = hostname();

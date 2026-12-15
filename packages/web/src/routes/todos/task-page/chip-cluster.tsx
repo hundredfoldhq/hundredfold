@@ -1,4 +1,5 @@
 import type { Employee, WorkItemDetailWire } from "@/lib/api"
+import { blockedStatusText } from "@/components/decisions/decision-status"
 import { STATUS_LABEL, priorityLabel, reviewAddresseeEmployee } from "@/lib/todos"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
 import { StatusCircle } from "../state-glyph"
@@ -125,7 +126,7 @@ export function ChipCluster({
     >
       <Chip mobile={mobile} label="Status" testId="chip-status" onOpen={opener("status")}>
         <StatusCircle status={item.status} size={16} decorative />
-        {STATUS_LABEL[item.status]}
+        {(item.status === "blocked" && blockedStatusText(detail.openDecision)) || STATUS_LABEL[item.status]}
         {reviewFor && <ReviewForChip employee={reviewFor} byName={byName} />}
         {working && <ElapsedChip working={working} waiting={waiting} />}
       </Chip>

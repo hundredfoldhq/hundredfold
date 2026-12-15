@@ -19,6 +19,8 @@ import { scheduledDispatchesOf, scheduledDispatchOf, type ScheduledDispatchView 
 import { initDb } from "../shared/db.js";
 import { deadlineLane, deadlineLanesOf } from "../calendar/attention.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
+import { openDecisionOf, withComments } from "../decisions/readers.js";
+import type { DecisionReader, DecisionWire } from "../decisions/types.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
  *  lists, one enriched shape for the board, one full shape for the detail route. */
@@ -159,7 +161,30 @@ interface PageExtras extends PageLanes {
   personal?: Set<string>;
 }
 
-export function compactWorkItem(item: WorkItem, extras?: PageExtras): Record<string, unknown> {
+const OPERATOR_READER: DecisionReader = { kind: "operator" };
+/** A reader, or how to get one when it turns out to be needed. */
+export type ReaderSource = DecisionReader | (() => DecisionReader);
+
+/** The decision open on a blocked Todo, as the reader sees it; absent for every other Todo (only a blocked one can have one). */
+export function openDecisionField(item: Pick<WorkItem, "id" | "status">, reader: ReaderSource = OPERATOR_READER): { openDecision?: NonNullable<ReturnType<typeof openDecisionOf>> } {
+  if (item.status !== "blocked") return {};
+  const db = initDb();
+  // The reader is only worked out (a member's costs a grant lookup) for a Todo that has a decision open.
+  const open = openDecisionOf(db, item.id, () => (typeof reader === "function" ? reader() : reader));
+  return open ? { openDecision: open } : {};
+}
+
+/** Why a stopped Todo stopped, and what it waits for: other Todos, or an answer. */
+function whatItWaitsFor(item: WorkItem, waitingOn: string[] | undefined, reader: ReaderSource | undefined): Record<string, unknown> {
+  return { ...stopCause(item), ...waitingOnField(waitingOn), ...openDecisionField(item, reader) };
+}
+
+export function compactWorkItem(
+  item: WorkItem,
+  extras?: PageExtras,
+  /** Whose view of a decision the row carries; a board member's rows pass their own, and the operator's is the default. */
+  reader?: ReaderSource,
+): Record<string, unknown> {
   const waitingOn = waitingOnOf(item, extras);
   const personal = personalOf(item, extras);
   return {
@@ -189,8 +214,7 @@ export function compactWorkItem(item: WorkItem, extras?: PageExtras): Record<str
     sessionRef: sessionRef(item),
     attentionLane: attentionLaneFor(item, extras, waitingOn),
     reviewAddressee: reviewAddressee(item),
-    ...stopCause(item),
-    ...waitingOnField(waitingOn),
+    ...whatItWaitsFor(item, waitingOn, reader),
     ...scheduledDispatchField(scheduledOf(item, extras), personal),
     updatedAt: item.updatedAt,
   };
@@ -198,7 +222,11 @@ export function compactWorkItem(item: WorkItem, extras?: PageExtras): Record<str
 
 /** One page of compact rows, with every batched projection they read taken in
  *  ONE query each across the whole page rather than per item. */
-export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, canSee?: CanSee): Record<string, unknown> {
+export function workItemPagePayload(
+  page: ReturnType<typeof queryWorkItems>,
+  reader: DecisionReader = OPERATOR_READER,
+  canSee?: CanSee,
+): Record<string, unknown> {
   const ids = page.workItems.map((item) => item.id);
   const extras = {
     blocked: blockedSet(ids),
@@ -216,7 +244,7 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, can
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
     workItems: page.workItems.map((item) => {
-      const row = compactWorkItem(item, extras);
+      const row = compactWorkItem(item, extras, reader);
       // A wait on a Todo the reader may not see keeps its lane (it is still waiting) and drops the id.
       if (!canSee || !row.waitingOn) return row;
       const waitingOn = visibleWaits(row.waitingOn as string[], canSee);
@@ -255,8 +283,8 @@ function sessionRef(item: WorkItem): Record<string, string> | null {
 }
 
 /** A comment page as every outward serialiser shows it: a board member's comment is of the `member` kind, not the `system` it is stored as. */
-export function outwardCommentPage<T extends CommentPage>(page: T): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment>> } {
-  return { ...page, comments: page.comments.map((comment) => outwardComment(comment)) };
+export function outwardCommentPage<T extends CommentPage>(page: T, reader: DecisionReader = OPERATOR_READER): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment> & { decision?: DecisionWire }> } {
+  return { ...page, comments: withComments(initDb(), page.comments.map((comment) => outwardComment(comment)), reader) };
 }
 
 type NamedMember = { kind: "member"; displayName: string; owner?: true };
@@ -281,7 +309,7 @@ function isInstanceOwner(identity: string): boolean {
   }
 }
 
-export function fullWorkItemPayload(item: WorkItem, canSee?: CanSee): Record<string, unknown> {
+export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPERATOR_READER, canSee?: CanSee): Record<string, unknown> {
   const waitingOn = dependencyWaitOn(item.id);
   const personal = personalOf(item);
   const events = listWorkItemEvents(item.id);
@@ -291,7 +319,7 @@ export function fullWorkItemPayload(item: WorkItem, canSee?: CanSee): Record<str
     workItem: { ...withDateOnly(initDb(), item), ...personalBoardField(personal) },
     spendUsd: getWorkItemSpend(item.id),
     events: visibleEvents(events, canSee),
-    comments: outwardCommentPage(comments),
+    comments: outwardCommentPage(comments, reader),
     ...(Object.keys(members).length > 0 ? { members } : {}),
     relations: visibleRelations(item.id, canSee),
     labels: getWorkItemLabels(item.id),
@@ -312,6 +340,8 @@ export function fullWorkItemPayload(item: WorkItem, canSee?: CanSee): Record<str
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),
+    // Additive: the decision a blocked Todo is waiting on, with whether this reader may answer it.
+    ...openDecisionField(item, reader),
     // Additive: the attempt ledger, oldest first. Status says where the
     // Todo is; runs say what each attempt at it actually did.
     runs: listWorkItemRuns(item.id),
@@ -329,6 +359,7 @@ export function fullWorkItemPayload(item: WorkItem, canSee?: CanSee): Record<str
 export function openWorkItemPayloads(
   items: readonly WorkItem[],
   eventsById: Map<string, ReturnType<typeof listWorkItemEvents>>,
+  reader: DecisionReader = OPERATOR_READER,
   canSee?: CanSee,
 ): Array<Record<string, unknown>> {
   const dateOnly = readDateOnlyOf(initDb(), items.map((item) => item.id));
@@ -339,6 +370,7 @@ export function openWorkItemPayloads(
       events: visibleEvents(events, canSee),
       reviewAddressee: reviewAddressee(item),
       blockReason: blockReasonOf(item, events),
+      ...openDecisionField(item, reader),
     };
   });
 }
@@ -368,7 +400,7 @@ function visibleTree(tree: WorkItemTree, canSee: CanSee | undefined): WorkItemTr
   return { root: { ...tree.root, children: [] }, totals: totals as WorkItemTree["totals"], spendUsd: getWorkItemSpend(tree.root.id) };
 }
 
-/** Subtrees with `reviewAddressee` the date flags and the personal board on every node, additive to the store shape. One query each for them all. */
+/** Subtrees with `reviewAddressee`, the date flags and the personal board on every node, additive to the store shape. One query each for them all. */
 export function workItemTreesPayload(stored: Record<string, WorkItemTree>, canSee?: CanSee): Record<string, TreePayload> {
   const trees = Object.fromEntries(Object.entries(stored).map(([id, tree]) => [id, visibleTree(tree, canSee)]));
   const dateOnly = readDateOnlyOf(initDb(), Object.values(trees).flatMap((tree) => nodeIds(tree.root)));

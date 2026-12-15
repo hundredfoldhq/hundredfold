@@ -8,6 +8,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { RawData, WebSocket, WebSocketServer } from "ws";
 import type { MemberPrincipal } from "../accounts/runtime.js";
+import type { Reader } from "../calendar/privacy/readable.js";
 import { rejectCrossOriginUpgrade } from "../gateway/upgrade-guards.js";
 import { sessionIsWithinReach } from "../gateway/session-reach-guard.js";
 import { resolveCallerIdentity } from "../gateway/session-comm-guards.js";
@@ -56,6 +57,8 @@ export interface VoiceUpgradeDeps {
   enabled(): boolean;
   /** The operator's own credential, or a same-origin browser where auth is not required (the `/ws/pty` rule). */
   operatorAuthenticated(req: IncomingMessage): boolean;
+  /** Who is behind an operator's socket, under private boards; nobody when it is not said. */
+  readerOf?(req: IncomingMessage): () => Reader;
 }
 
 /** The session a voice socket may attach to, or the refusal. */
@@ -99,7 +102,7 @@ export function handleVoiceUpgrade(req: IncomingMessage, socket: Duplex, head: B
   const session = attachableSession(sessionId);
   if (session === "missing") return refuse(socket, "404 Not Found", "No such session.", req);
   if (refusedCaller(req, socket, session, deps)) return true;
-  acceptSocket(req, socket, head, deps, { sessionId, principal: { kind: "operator" } });
+  acceptSocket(req, socket, head, deps, { sessionId, principal: { kind: "operator", reader: deps.readerOf?.(req) } });
   return true;
 }
 

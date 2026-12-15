@@ -1,6 +1,8 @@
 import { act } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { startWindowChrome } from '../window-chrome-state'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { MACOS_CONTROLS_INSET_LEFT, startWindowChrome, windowControlsInsetLeft } from '../window-chrome-state'
 import { fakeWindow, installBridge, removeBridge } from './bridge'
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
@@ -8,6 +10,27 @@ const flush = () => act(async () => { await Promise.resolve(); await Promise.res
 describe('the window state the stylesheet keys on', () => {
   let stop: (() => void) | undefined
   afterEach(() => { stop?.(); stop = undefined; removeBridge() })
+
+  it('keeps clear of the macOS buttons only while they are drawn', async () => {
+    const window_ = fakeWindow()
+    installBridge('macos', window_.controls)
+    expect(windowControlsInsetLeft()).toBe(0)
+    stop = startWindowChrome()
+    expect(windowControlsInsetLeft()).toBe(MACOS_CONTROLS_INSET_LEFT)
+    window_.resizeTo({ maximized: false, fullscreen: true })
+    await flush()
+    expect(windowControlsInsetLeft()).toBe(0)
+    stop?.(); removeBridge()
+    installBridge('linux', fakeWindow().controls)
+    stop = startWindowChrome()
+    expect(windowControlsInsetLeft()).toBe(0)
+  })
+
+  it('has the stylesheet reserve the same inset the layout maths charge', () => {
+    const css = readFileSync(path.resolve(__dirname, '../window-chrome.css'), 'utf8')
+    const [, buttonsEnd, gutter] = /--window-controls-inset-left:\s*calc\(\s*(\d+)px\s*\+\s*(\d+)px\s*\)/.exec(css) ?? []
+    expect(Number(buttonsEnd) + Number(gutter)).toBe(MACOS_CONTROLS_INSET_LEFT)
+  })
 
   it('marks the document with the kind at once, before the shell has answered', () => {
     installBridge('windows', fakeWindow().controls)

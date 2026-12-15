@@ -66,6 +66,7 @@ describe("the operator's socket broadcast", () => {
       ["todo-capture:stage", { captureId: "c", stage: "landed", workItemId: secret }],
       ["session:delta", { sessionId: "s", type: "block", content: "mortgage", block: { block: { payload: { todoId: secret } } } }],
       ["session:delta", { sessionId: "s", type: "block", content: "mortgage", block: { block: { payload: { workItemId: secret } } } }],
+      ["session:delta", { sessionId: "s", type: "block", content: "mortgage", block: { block: { type: "decision", payload: { target: { kind: "todo", workItemId: secret } } } } }],
     ] as const) {
       expect(sent(event, payload, reader(holder))?.payload, event).toEqual(payload);
       expect(sent(event, payload, reader()), event).toBeNull();

@@ -1,6 +1,8 @@
 import { getComment, type WorkItemComment } from './comments.js';
 import type { WorkItem, WorkItemEvent } from './store.js';
 import { operatorCommentAfter } from './blocker-comment.js';
+import { initDb } from '../shared/db.js';
+import { decisionOfComment, decisionsTableExists } from '../decisions/store.js';
 
 type CommentAfter = (workItemId: string, after: string) => WorkItemComment | undefined;
 
@@ -37,7 +39,10 @@ function noteReason(event: WorkItemEvent): TodoBlockReason | null {
 }
 
 function commentReason(comment: WorkItemComment): TodoBlockReason {
-  return { text: comment.body, source: 'comment', commentId: comment.id, actor: comment.author, at: comment.createdAt };
+  // A decision's comment holds its whole plain-text rendering; the reason a Todo states is the question.
+  const db = initDb();
+  const decision = decisionsTableExists(db) ? decisionOfComment(db, comment.id) : undefined;
+  return { text: decision?.question ?? comment.body, source: 'comment', commentId: comment.id, actor: comment.author, at: comment.createdAt };
 }
 
 /**

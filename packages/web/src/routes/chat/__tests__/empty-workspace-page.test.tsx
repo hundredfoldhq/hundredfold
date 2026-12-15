@@ -2,6 +2,7 @@ import "@/test/preload-menus"
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import { loadSplitLayout, persistSplitLayout } from '../layout/split-layout-storage'
 import { EMPTY_WORKSPACE_STORAGE_KEY } from '../layout/empty-workspace'
 import { createSplitLayout, groupsOf, type SplitLayout } from '../layout/split-layout'
@@ -67,7 +68,7 @@ describe('the empty workspace in the chat page', () => {
       const first = renderRoute(route)
       // The page is up once the layout has loaded and the address follows the tab in front.
       await waitFor(() => expect(address()).toBe(shownAt))
-      await waitFor(() => expect(document.querySelector('[data-chat-pane-session], [data-testid="doc-view-probe"], [data-testid="doc-pane-title"]')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('[data-chat-pane-session], [data-testid="doc-view-probe"]')).not.toBeNull())
       await settle()
 
       modW()
@@ -87,12 +88,12 @@ describe('the empty workspace in the chat page', () => {
       expect(address()).toBe('/')
     })
 
-    it('from the title bar of a document pane', async () => {
+    it('from the strip of a lone document pane', async () => {
       seedOne(FILE)
       renderRoute('/')
-      await waitFor(() => expect(document.querySelector('[data-testid="doc-pane-title"]')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('[data-testid="pane-tab-strip"]')).not.toBeNull())
 
-      fireEvent.click(within(document.querySelector<HTMLElement>('[data-testid="doc-pane-title"]')!).getByRole('button', { name: 'Close notes.md' }))
+      fireEvent.click(tabButton('Close tab notes.md'))
       await waitFor(() => expect(emptyScreen()).not.toBeNull())
       expect(stored().root).toBeNull()
     })
@@ -100,23 +101,21 @@ describe('the empty workspace in the chat page', () => {
     it('from the context menu of a document pane', async () => {
       seedOne(FILE)
       renderRoute('/')
-      await waitFor(() => expect(document.querySelector('[data-testid="doc-pane-title"]')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('[data-testid="pane-tab-strip"]')).not.toBeNull())
 
-      fireEvent.contextMenu(document.querySelector('[data-testid="doc-pane-title"]')!, { clientX: 20, clientY: 20 })
+      fireEvent.contextMenu(screen.getByRole('tab', { name: /notes\.md/ }), { clientX: 20, clientY: 20 })
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Close tab' }))
       await waitFor(() => expect(emptyScreen()).not.toBeNull())
       expect(stored().root).toBeNull()
     })
 
-    it('from the menu of a lone chat\'s header, which has no title bar to close from', async () => {
+    it('from the strip of a lone chat, which draws the same bar as a pane of several', async () => {
       seedOne('a')
       renderRoute('/?session=a')
       await waitFor(() => expect(chatPanes()).toEqual(['a']))
       await settle()
-      expect(document.querySelector('[data-testid="chat-pane-title-bar"]')).toBeNull()
 
-      fireEvent.pointerDown(screen.getAllByRole('button', { name: 'More options' })[0], { button: 0, ctrlKey: false })
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Close tab' }))
+      fireEvent.click(tabButton(/^Close tab /, screen.getByTestId('chat-pane-title-bar')))
       await waitFor(() => expect(emptyScreen()).not.toBeNull())
       expect(stored().root).toBeNull()
       expect(mark()).toBe('1')
@@ -156,7 +155,7 @@ describe('the empty workspace in the chat page', () => {
       await waitFor(() => expect(emptyScreen()).not.toBeNull())
     }
 
-    it('opens a new chat as the first tab, which closes from its own pane and lands back on the empty screen', async () => {
+    it('opens a new chat as the first tab, which closes from its own strip and lands back on the empty screen', async () => {
       await emptied()
 
       fireEvent.click(within(emptyScreen()!).getByRole('button', { name: /New chat/ }))
@@ -168,14 +167,10 @@ describe('the empty workspace in the chat page', () => {
       expect(chatPanes()).toEqual(['new'])
       expect(address()).toBe('/')
 
-      const close = document.querySelector<HTMLButtonElement>('[data-lone-composer-close]')
-      expect(close).not.toBeNull()
-      expect(close!.getAttribute('aria-label')).toBe('Close tab')
-      fireEvent.click(close!)
+      fireEvent.click(tabButton(/^Close tab New chat/, screen.getByTestId('chat-pane-title-bar')))
       await waitFor(() => expect(emptyScreen()).not.toBeNull())
       expect(stored().root).toBeNull()
       expect(mark()).toBe('1')
-      expect(document.querySelector('[data-lone-composer-close]')).toBeNull()
     })
 
     it('closes the route\'s own composer with Mod+W when it is all there is, to the same place', async () => {
@@ -211,22 +206,12 @@ describe('the empty workspace in the chat page', () => {
     it('closes a lone new chat with Mod+W as well, to the same place', async () => {
       await emptied()
       fireEvent.click(within(emptyScreen()!).getByRole('button', { name: /New chat/ }))
-      await waitFor(() => expect(document.querySelector('[data-lone-composer-close]')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('[data-testid="pane-tab-strip"]')).not.toBeNull())
       await settle()
 
       modW()
       await waitFor(() => expect(emptyScreen()).not.toBeNull())
       expect(stored().root).toBeNull()
-    })
-
-    it('draws no composer close once the composer has company', async () => {
-      await emptied()
-      fireEvent.click(within(emptyScreen()!).getByRole('button', { name: /New chat/ }))
-      await waitFor(() => expect(document.querySelector('[data-lone-composer-close]')).not.toBeNull())
-
-      go('/todos')
-      await waitFor(() => expect(tabsOf(stored()).flat()).toContain('todos:'))
-      expect(document.querySelector('[data-lone-composer-close]')).toBeNull()
     })
 
     it('opens the Todos tab from its button', async () => {

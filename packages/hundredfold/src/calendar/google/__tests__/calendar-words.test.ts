@@ -162,6 +162,27 @@ describe("a member's calendar", () => {
     expect(await agent.calendar({ op: "busy", reason: "moved", args: { id, remove: true } })).toContain("Removed");
   });
 
+  it("holds a question to their board once its words are read, and asks none nobody could answer (C47)", async () => {
+    const { createWorkItem, linkSession } = await import("../../../work-items/store.js");
+    grantEmployee(h.db, "attic", "route-worker");
+    const ask = async (agent: Agent, department?: string) => {
+      const workItemId = department && createWorkItem({ title: "Plan the week", department, assignee: "route-worker", status: "executing" }).id;
+      if (workItemId) linkSession(workItemId, agent.id, null);
+      const { status, body } = await send(agent, "POST", "/api/decisions", { question: "Work through the surgery?", options: [{ label: "Yes" }, { label: "No" }], ...(workItemId && { workItemId }) });
+      return [status, body.code];
+    };
+    const [before, after] = [await session(), await session()];
+    for (const agent of [before, after]) await busy(agent, bob);
+    expect(await ask(before, "platform")).toEqual([201, undefined]);
+
+    h.db.prepare("UPDATE calendar_busy_blocks SET title = 'Surgery' WHERE owner = ?").run(bob);
+    expect(await read(after, bob)).toContain("Surgery");
+    expect(marks(after)).toEqual(["attic"]);
+    expect(await ask(after, "platform")).toEqual([403, "private_mark"]);
+    expect(await ask(after)).toEqual([403, "decision_operator_only"]);
+    expect(await ask(after, "attic")).toEqual([201, undefined]);
+  });
+
   it("is refused words from a session that carries another private board, which it still names nothing of", async () => {
     grantEmployee(h.db, "attic", "route-worker");
     grantEmployee(h.db, "vault", "route-worker");

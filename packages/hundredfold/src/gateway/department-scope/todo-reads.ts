@@ -25,7 +25,7 @@ export function serveTodoRead(g: GateRequest): boolean {
   if (!item) return false;
   const { id: sessionId, employee } = g.caller.session;
   const privacy = new Visibility(initDb(), { kind: "session", sessionId, employee: employee ?? null });
-  const payload = fullWorkItemPayload(item, privacy.canSee);
+  const payload = fullWorkItemPayload(item, { kind: "agent" }, privacy.canSee);
   const relations = (payload.relations ?? []) as WorkItemRelationView[];
   const visible = relations.filter((relation) => todoInDepartment(relation.other.id, g.caller.department));
   json(g.res, { ...payload, relations: visible, hiddenRelations: relations.length - visible.length });
