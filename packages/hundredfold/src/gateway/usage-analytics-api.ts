@@ -7,6 +7,7 @@ import {
   type UsageFilter,
 } from "../shared/usage-analytics-wire.js";
 import { planUsageBuckets } from "../sessions/usage-analytics-buckets.js";
+import { UsageAnalyticsCancelled } from "../sessions/usage-analytics-pace.js";
 import { readUsageAnalytics } from "../sessions/usage-analytics-store.js";
 import type { ApiContext } from "./api.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
@@ -16,7 +17,8 @@ import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
  * range of local days, bucketed and filterable. Read-only, and the operator's: department-scoped sessions are refused
  * it in department-scope/rules.ts, board members never reach it (the member router has no such route) and the remote
  * MCP connector's profile does not list it. The answer holds counts, durations, costs and the names in `options`,
- * never message text, titles or session ids.
+ * never message text, titles or session ids. It runs in slices, giving way to the rest of the gateway between
+ * statements, one request at a time (sessions/usage-analytics-pace.ts).
  */
 
 const MAX_FILTER_VALUES = 50;
@@ -73,7 +75,14 @@ async function getUsageAnalytics(res: ServerResponse, url: URL, context: ApiCont
   const { orgRegistry } = await import("./org-registry.js");
   const departments = new Map<string, string>();
   for (const [name, employee] of orgRegistry(context.getConfig())) departments.set(name, employee.department ?? "");
-  json(res, readUsageAnalytics(initDb(), { ...parsed, buckets, departments }));
+  // Someone clicking through filters leaves requests behind: one whose client has gone is dropped, queued or running.
+  let gone = res.destroyed;
+  res.on("close", () => { gone = !res.writableFinished; });
+  try {
+    json(res, await readUsageAnalytics(initDb(), { ...parsed, buckets, departments }, { cancelled: () => gone }));
+  } catch (error) {
+    if (!(error instanceof UsageAnalyticsCancelled)) throw error;
+  }
 }
 
 /** `/api/usage/analytics`. See route-helpers.ts for the domain-module contract. */

@@ -30,20 +30,45 @@ interface Query {
   filters?: Partial<Record<UsageFilter, string[]>>;
 }
 
-function run(query: Query = {}): UsageAnalytics {
+function run(query: Query = {}, pace: import("../usage-analytics-pace.js").PaceOptions = {}): Promise<UsageAnalytics> {
   const { from = "2025-03-10", to = "2025-03-12", tz = "UTC", bucket = "day", filters = {} } = query;
   const plan = buckets.planUsageBuckets(from, to, tz, bucket);
   if ("error" in plan) throw new Error(plan.error);
-  return store.readUsageAnalytics(db, { from, to, timeZone: tz, bucket, buckets: plan, filters, departments: DEPARTMENTS });
+  return store.readUsageAnalytics(db, { from, to, timeZone: tz, bucket, buckets: plan, filters, departments: DEPARTMENTS }, pace);
 }
 
 const wipe = () => db.exec("DELETE FROM turn_usage; DELETE FROM messages; DELETE FROM sessions; DELETE FROM engine_spend");
 
+/** The sums of the buckets, the engines and the models each equal the totals, kind by kind. */
+function expectReconciled({ totals, buckets: rows, byEngine, byModel }: UsageAnalytics): void {
+  const sum = (list: Array<UsageSpend>) => {
+    const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, turns: 0, turnsWithoutTokens: 0, cost: 0 as number, costed: false };
+    for (const row of list) {
+      acc.input += row.tokens.input; acc.output += row.tokens.output; acc.cacheRead += row.tokens.cacheRead; acc.cacheWrite += row.tokens.cacheWrite;
+      acc.total += row.tokens.total; acc.turns += row.turns; acc.turnsWithoutTokens += row.turnsWithoutTokens;
+      if (row.cost !== null) { acc.cost += row.cost; acc.costed = true; }
+    }
+    return acc;
+  };
+  const expected = sum([totals]);
+  for (const part of [rows, byEngine, byModel] as UsageSpend[][]) {
+    const got = sum(part);
+    expect(got).toMatchObject({ input: expected.input, output: expected.output, cacheRead: expected.cacheRead, cacheWrite: expected.cacheWrite, total: expected.total, turns: expected.turns, turnsWithoutTokens: expected.turnsWithoutTokens, costed: expected.costed });
+    expect(got.cost).toBeCloseTo(expected.cost, 9);
+  }
+  // Each figure's total is its four kinds.
+  for (const spend of [totals, ...rows, ...byEngine, ...byModel]) expect(spend.tokens.total).toBe(spend.tokens.input + spend.tokens.output + spend.tokens.cacheRead + spend.tokens.cacheWrite);
+  expect(rows.reduce((n, b) => n + b.sessions, 0)).toBe(totals.sessions);
+  expect(rows.reduce((n, b) => n + b.activeMs, 0)).toBe(totals.activeMs);
+  expect(rows.reduce((n, b) => n + b.messages.toAgents, 0)).toBe(totals.messages.toAgents);
+  expect(rows.reduce((n, b) => n + b.messages.fromAgents, 0)).toBe(totals.messages.fromAgents);
+}
+
 describe("an empty database", () => {
   beforeEach(wipe);
 
-  it("answers every bucket with zeros, a null cost and nothing to filter by", () => {
-    const answer = run({ from: "2025-03-10", to: "2025-03-16", bucket: "day" });
+  it("answers every bucket with zeros, a null cost and nothing to filter by", async () => {
+    const answer = await run({ from: "2025-03-10", to: "2025-03-16", bucket: "day" });
     expect(answer.range).toEqual({ from: "2025-03-10", to: "2025-03-16", timeZone: "UTC", bucket: "day" });
     expect(answer.tokensSince).toBeNull();
     expect(answer.buckets).toHaveLength(7);
@@ -55,8 +80,8 @@ describe("an empty database", () => {
     expect(answer.options).toEqual({ engine: [], model: [], employee: [], department: [], source: [] });
   });
 
-  it("answers the same, with every filter set", () => {
-    const answer = run({ filters: { engine: ["claude"], model: ["sonnet"], employee: ["alice"], department: ["ops"], source: ["web"] } });
+  it("answers the same, with every filter set", async () => {
+    const answer = await run({ filters: { engine: ["claude"], model: ["sonnet"], employee: ["alice"], department: ["ops"], source: ["web"] } });
     expect(answer.buckets).toHaveLength(3);
     expect(answer.totals.turns).toBe(0);
     expect(answer.totals.cost).toBeNull();
@@ -68,56 +93,56 @@ describe("bucketing", () => {
 
   const turn = (iso: string, extra: Record<string, unknown> = {}) => seedTurn(db, { atMs: at(iso), input: 10, output: 1, durationMs: 100, cost: 0.01, ...extra });
 
-  it("counts a turn in the day it ended, a bucket's first instant inclusive and its end exclusive", () => {
+  it("counts a turn in the day it ended, a bucket's first instant inclusive and its end exclusive", async () => {
     turn("2025-03-10T00:00:00.000Z");
     turn("2025-03-10T23:59:59.999Z");
     turn("2025-03-11T00:00:00.000Z");
     turn("2025-03-12T23:59:59.999Z");
     turn("2025-03-13T00:00:00.000Z"); // after the range
     turn("2025-03-09T23:59:59.999Z"); // before it
-    expect(run().buckets.map((b) => b.turns)).toEqual([2, 1, 1]);
-    expect(run().totals.turns).toBe(4);
+    expect((await run()).buckets.map((b) => b.turns)).toEqual([2, 1, 1]);
+    expect((await run()).totals.turns).toBe(4);
   });
 
-  it("buckets by week from Monday, the first bucket starting at `from` in the middle of a week", () => {
+  it("buckets by week from Monday, the first bucket starting at `from` in the middle of a week", async () => {
     // 2025-03-12 is a Wednesday.
     for (const day of ["12", "14", "16", "17", "23", "24"]) turn(`2025-03-${day}T12:00:00Z`);
-    const answer = run({ from: "2025-03-12", to: "2025-03-24", bucket: "week" });
+    const answer = await run({ from: "2025-03-12", to: "2025-03-24", bucket: "week" });
     expect(answer.buckets.map((b) => [b.start, b.end, b.turns])).toEqual([
       ["2025-03-12", "2025-03-16", 3], ["2025-03-17", "2025-03-23", 2], ["2025-03-24", "2025-03-24", 1],
     ]);
   });
 
-  it("buckets by month, the first starting at `from` and the last ending at `to`", () => {
+  it("buckets by month, the first starting at `from` and the last ending at `to`", async () => {
     for (const day of ["2025-01-20", "2025-01-31", "2025-02-01", "2025-02-28", "2025-03-01", "2025-03-05"]) turn(`${day}T12:00:00Z`);
-    const answer = run({ from: "2025-01-15", to: "2025-03-10", bucket: "month" });
+    const answer = await run({ from: "2025-01-15", to: "2025-03-10", bucket: "month" });
     expect(answer.buckets.map((b) => [b.start, b.end, b.turns])).toEqual([
       ["2025-01-15", "2025-01-31", 2], ["2025-02-01", "2025-02-28", 2], ["2025-03-01", "2025-03-10", 2],
     ]);
   });
 
-  it("puts a turn either side of local midnight in the day it fell in there, in a zone far from UTC", () => {
+  it("puts a turn either side of local midnight in the day it fell in there, in a zone far from UTC", async () => {
     // Kiritimati is UTC+14: local midnight is 10:00 UTC.
     turn("2025-06-14T09:59:59.999Z");
     turn("2025-06-14T10:00:00.000Z");
-    expect(run({ from: "2025-06-13", to: "2025-06-15", tz: "Pacific/Kiritimati" }).buckets.map((b) => [b.start, b.turns])).toEqual([["2025-06-13", 0], ["2025-06-14", 1], ["2025-06-15", 1]]);
+    expect((await run({ from: "2025-06-13", to: "2025-06-15", tz: "Pacific/Kiritimati" })).buckets.map((b) => [b.start, b.turns])).toEqual([["2025-06-13", 0], ["2025-06-14", 1], ["2025-06-15", 1]]);
     // Pago Pago is UTC-11: local midnight is 11:00 UTC.
     wipe();
     turn("2025-06-15T10:59:59.999Z");
     turn("2025-06-15T11:00:00.000Z");
-    expect(run({ from: "2025-06-14", to: "2025-06-16", tz: "Pacific/Pago_Pago" }).buckets.map((b) => [b.start, b.turns])).toEqual([["2025-06-14", 1], ["2025-06-15", 1], ["2025-06-16", 0]]);
+    expect((await run({ from: "2025-06-14", to: "2025-06-16", tz: "Pacific/Pago_Pago" })).buckets.map((b) => [b.start, b.turns])).toEqual([["2025-06-14", 1], ["2025-06-15", 1], ["2025-06-16", 0]]);
   });
 
-  it("counts a turn in a 23-hour day in that day, and one at its last minute too", () => {
+  it("counts a turn in a 23-hour day in that day, and one at its last minute too", async () => {
     // London, 30 March 2025: 00:00 GMT to 00:00 BST, 23 hours.
     turn("2025-03-29T23:59:59.999Z");
     turn("2025-03-30T00:00:00.000Z");
     turn("2025-03-30T22:59:59.999Z");
     turn("2025-03-30T23:00:00.000Z");
-    expect(run({ from: "2025-03-29", to: "2025-03-31", tz: "Europe/London" }).buckets.map((b) => [b.start, b.turns])).toEqual([["2025-03-29", 1], ["2025-03-30", 2], ["2025-03-31", 1]]);
+    expect((await run({ from: "2025-03-29", to: "2025-03-31", tz: "Europe/London" })).buckets.map((b) => [b.start, b.turns])).toEqual([["2025-03-29", 1], ["2025-03-30", 2], ["2025-03-31", 1]]);
   });
 
-  it("counts a turn in a 25-hour day in that day, the repeated hour included", () => {
+  it("counts a turn in a 25-hour day in that day, the repeated hour included", async () => {
     // London, 26 October 2025: 00:00 BST to 00:00 GMT the next day, 25 hours, with 01:00 to 02:00 local twice.
     turn("2025-10-25T22:59:59.999Z");
     turn("2025-10-25T23:00:00.000Z");
@@ -125,25 +150,25 @@ describe("bucketing", () => {
     turn("2025-10-26T01:30:00.000Z"); // 01:30 GMT
     turn("2025-10-26T23:59:59.999Z"); // 23:59 GMT: still the 26th
     turn("2025-10-27T00:00:00.000Z");
-    const answer = run({ from: "2025-10-25", to: "2025-10-27", tz: "Europe/London" });
+    const answer = await run({ from: "2025-10-25", to: "2025-10-27", tz: "Europe/London" });
     expect(answer.buckets.map((b) => [b.start, b.turns])).toEqual([["2025-10-25", 1], ["2025-10-26", 4], ["2025-10-27", 1]]);
   });
 
-  it("buckets sessions by when they started and messages by when they were sent, in the zone too", () => {
+  it("buckets sessions by when they started and messages by when they were sent, in the zone too", async () => {
     const early = seedSession(db, { createdAt: "2025-06-14T09:59:59.999Z" });
     const late = seedSession(db, { createdAt: "2025-06-14T10:00:00.000Z" });
     seedMessage(db, { sessionId: early, role: "user", at: at("2025-06-14T09:59:59.999Z") });
     seedMessage(db, { sessionId: late, role: "assistant", at: at("2025-06-14T10:00:00.000Z") });
-    const answer = run({ from: "2025-06-13", to: "2025-06-15", tz: "Pacific/Kiritimati" });
+    const answer = await run({ from: "2025-06-13", to: "2025-06-15", tz: "Pacific/Kiritimati" });
     expect(answer.buckets.map((b) => [b.sessions, b.messages.toAgents, b.messages.fromAgents])).toEqual([[0, 0, 0], [1, 1, 0], [1, 0, 1]]);
   });
 
-  it("bounds sessions and messages by the range as it does turns", () => {
+  it("bounds sessions and messages by the range as it does turns", async () => {
     const session = seedSession(db, { createdAt: "2025-03-09T23:59:59.999Z" });
     seedSession(db, { createdAt: "2025-03-13T00:00:00.000Z" });
     seedMessage(db, { sessionId: session, at: at("2025-03-09T23:59:59.999Z") });
     seedMessage(db, { sessionId: session, at: at("2025-03-13T00:00:00.000Z") });
-    const answer = run();
+    const answer = await run();
     expect(answer.totals.sessions).toBe(0);
     expect(answer.totals.messages).toEqual({ toAgents: 0, fromAgents: 0 });
   });
@@ -152,10 +177,10 @@ describe("bucketing", () => {
 describe("what a turn adds up to", () => {
   beforeEach(wipe);
 
-  it("sums every kind of token, the cost, the time and the turns", () => {
+  it("sums every kind of token, the cost, the time and the turns", async () => {
     seedTurn(db, { atMs: at("2025-03-10T09:00:00Z"), input: 100, output: 10, cacheRead: 1000, cacheWrite: 5, cost: 0.5, durationMs: 1500 });
     seedTurn(db, { atMs: at("2025-03-10T10:00:00Z"), input: 1, output: 2, cacheRead: 3, cacheWrite: 4, cost: 0.25, durationMs: 500 });
-    const { totals } = run();
+    const { totals } = await run();
     expect(totals.tokens).toEqual({ input: 101, output: 12, cacheRead: 1003, cacheWrite: 9, total: 1125 });
     expect(totals.cost).toBeCloseTo(0.75, 10);
     expect(totals.turns).toBe(2);
@@ -163,66 +188,66 @@ describe("what a turn adds up to", () => {
     expect(totals.activeMs).toBe(2000);
   });
 
-  it("counts a turn whose engine reported no tokens, in turns and in turnsWithoutTokens, and in no token sum", () => {
+  it("counts a turn whose engine reported no tokens, in turns and in turnsWithoutTokens, and in no token sum", async () => {
     seedTurn(db, { atMs: at("2025-03-10T09:00:00Z"), input: 100, output: 10, cost: 0.5 });
     seedTurn(db, { atMs: at("2025-03-10T10:00:00Z"), cost: 0.25, durationMs: 700 });
     seedTurn(db, { atMs: at("2025-03-10T11:00:00Z"), cost: null });
-    const { totals } = run();
+    const { totals } = await run();
     expect(totals).toMatchObject({ turns: 3, turnsWithoutTokens: 2, activeMs: 700, tokens: { input: 100, output: 10, total: 110 } });
     expect(totals.cost).toBeCloseTo(0.75, 10);
   });
 
-  it("answers a null cost when no turn has one, and zero when one cost zero", () => {
+  it("answers a null cost when no turn has one, and zero when one cost zero", async () => {
     seedTurn(db, { atMs: at("2025-03-10T09:00:00Z"), input: 1, output: 1, cost: null });
-    expect(run().totals.cost).toBeNull();
+    expect((await run()).totals.cost).toBeNull();
     seedTurn(db, { atMs: at("2025-03-11T09:00:00Z"), input: 1, output: 1, cost: 0 });
-    const answer = run();
+    const answer = await run();
     expect(answer.totals.cost).toBe(0);
     expect(answer.buckets.map((b) => b.cost)).toEqual([null, 0, null]);
   });
 
-  it("counts the second row of a turn's other model in its tokens but not its turns or time", () => {
+  it("counts the second row of a turn's other model in its tokens but not its turns or time", async () => {
     seedTurn(db, { turnId: "t1", atMs: at("2025-03-10T09:00:00Z"), model: "opus", input: 10, output: 1, turns: 1, durationMs: 900, cost: 0.2 });
     seedTurn(db, { turnId: "t1", atMs: at("2025-03-10T09:00:00Z"), model: "haiku", input: 4, output: 1, turns: 0, durationMs: null, cost: 0.01 });
-    const answer = run();
+    const answer = await run();
     expect(answer.totals).toMatchObject({ turns: 1, activeMs: 900, tokens: { input: 14, output: 2 } });
     expect(answer.byModel.map((g) => [g.key, g.tokens.total, g.turns])).toEqual([["opus", 11, 1], ["haiku", 5, 0]]);
   });
 
-  it("names a turn's engine and model, and a model never named as __none__, largest first", () => {
+  it("names a turn's engine and model, and a model never named as __none__, largest first", async () => {
     seedTurn(db, { atMs: at("2025-03-10T09:00:00Z"), engine: "claude", model: "sonnet", input: 100, output: 0 });
     seedTurn(db, { atMs: at("2025-03-10T09:01:00Z"), engine: "claude", model: "opus", input: 500, output: 0 });
     seedTurn(db, { atMs: at("2025-03-10T09:02:00Z"), engine: "codex", model: null, input: 300, output: 0 });
     seedTurn(db, { atMs: at("2025-03-10T09:03:00Z"), engine: "codex", model: null, input: 1, output: 0 });
-    const answer = run();
+    const answer = await run();
     expect(answer.byEngine.map((g) => [g.key, g.tokens.total, g.turns])).toEqual([["claude", 600, 2], ["codex", 301, 2]]);
     expect(answer.byModel.map((g) => [g.key, g.tokens.total])).toEqual([["opus", 500], ["__none__", 301], ["sonnet", 100]]);
   });
 
-  it("orders groups with equal tokens by turns, then name", () => {
+  it("orders groups with equal tokens by turns, then name", async () => {
     seedTurn(db, { atMs: at("2025-03-10T09:00:00Z"), engine: "b-engine", input: 5, output: 0 });
     seedTurn(db, { atMs: at("2025-03-10T09:01:00Z"), engine: "a-engine", input: 5, output: 0 });
     seedTurn(db, { atMs: at("2025-03-10T09:02:00Z"), engine: "c-engine", input: 5, output: 0 });
     seedTurn(db, { atMs: at("2025-03-10T09:03:00Z"), engine: "c-engine", input: 0, output: 0 });
-    expect(run().byEngine.map((g) => g.key)).toEqual(["c-engine", "a-engine", "b-engine"]);
+    expect((await run()).byEngine.map((g) => g.key)).toEqual(["c-engine", "a-engine", "b-engine"]);
   });
 
-  it("reports when the oldest token count was recorded, not the oldest turn, whatever the range", () => {
+  it("reports when the oldest token count was recorded, not the oldest turn, whatever the range", async () => {
     seedTurn(db, { atMs: at("2024-05-01T00:00:00Z"), cost: 0.1 }); // a backfilled cost: no tokens
     seedTurn(db, { atMs: at("2024-06-01T10:00:00Z"), input: 1, output: 1 });
     seedTurn(db, { atMs: at("2024-07-01T00:00:00Z"), input: 1, output: 1 });
-    expect(run().tokensSince).toBe("2024-06-01T10:00:00.000Z");
-    expect(run({ from: "2024-07-01", to: "2024-07-01" }).tokensSince).toBe("2024-06-01T10:00:00.000Z");
+    expect((await run()).tokensSince).toBe("2024-06-01T10:00:00.000Z");
+    expect((await run({ from: "2024-07-01", to: "2024-07-01" })).tokensSince).toBe("2024-06-01T10:00:00.000Z");
     // A turn that reports only a cache read has tokens too, and moves it.
     seedTurn(db, { atMs: at("2024-05-15T00:00:00Z"), cacheRead: 7 });
-    expect(run().tokensSince).toBe("2024-05-15T00:00:00.000Z");
+    expect((await run()).tokensSince).toBe("2024-05-15T00:00:00.000Z");
   });
 });
 
 describe("messages", () => {
   beforeEach(wipe);
 
-  it("counts what is sent to a session as to agents and a turn's reply as from agents, and nothing else", () => {
+  it("counts what is sent to a session as to agents and a turn's reply as from agents, and nothing else", async () => {
     const s = seedSession(db, { createdAt: "2025-03-10T08:00:00Z" });
     const base = at("2025-03-10T09:00:00Z");
     seedMessage(db, { sessionId: s, role: "user", at: base });
@@ -237,7 +262,7 @@ describe("messages", () => {
     seedMessage(db, { sessionId: s, role: "assistant", at: base + 7, blocks: '[{"id":"b2"}]', seq: 4, partial: 1 });
     seedMessage(db, { sessionId: s, role: "notification", at: base + 8 });
     seedMessage(db, { sessionId: s, role: "system", at: base + 9 });
-    expect(run().totals.messages).toEqual({ toAgents: 2, fromAgents: 1 });
+    expect((await run()).totals.messages).toEqual({ toAgents: 2, fromAgents: 1 });
   });
 });
 
@@ -336,8 +361,8 @@ describe("the seed the filters are judged against", () => {
 
   const read = (answer: UsageAnalytics) => answer.buckets.map((b) => ({ turns: b.turns, tokens: b.tokens.total, input: b.tokens.input, sessions: b.sessions, to: b.messages.toAgents, from: b.messages.fromAgents, ms: b.activeMs }));
 
-  it("answers the unfiltered figures as written out by hand", () => {
-    const answer = run();
+  it("answers the unfiltered figures as written out by hand", async () => {
+    const answer = await run();
     expect(answer.buckets.map((b) => [b.start, b.turns, b.sessions, b.messages.toAgents, b.messages.fromAgents])).toEqual([
       ["2025-03-10", 2, 2, 2, 1], ["2025-03-11", 2, 2, 3, 2], ["2025-03-12", 3, 2, 2, 3],
     ]);
@@ -348,7 +373,7 @@ describe("the seed the filters are judged against", () => {
     expect(answer.tokensSince).toBe("2025-03-10T12:00:00.000Z");
   });
 
-  it("offers every value seen in the range, whatever the filters say", () => {
+  it("offers every value seen in the range, whatever the filters say", async () => {
     const expected = {
       engine: ["claude", "codex", "opencode"],
       model: ["gpt-5", "haiku", "kimi", "opus", "sonnet", USAGE_NONE],
@@ -356,10 +381,10 @@ describe("the seed the filters are judged against", () => {
       department: ["design", "ops", USAGE_NONE],
       source: ["agent", "connector", "cron", "todo", "web"],
     };
-    expect(run().options).toEqual(expected);
-    expect(run({ filters: { engine: ["opencode"], source: ["agent"] } }).options).toEqual(expected);
+    expect((await run()).options).toEqual(expected);
+    expect((await run({ filters: { engine: ["opencode"], source: ["agent"] } })).options).toEqual(expected);
     // A value outside the range is not offered.
-    expect(run({ from: "2025-03-10", to: "2025-03-10" }).options).toEqual({
+    expect((await run({ from: "2025-03-10", to: "2025-03-10" })).options).toEqual({
       engine: ["claude", "codex"], model: ["gpt-5", "sonnet"], employee: ["alice", "bob"], department: ["design", "ops"], source: ["cron", "web"],
     });
   });
@@ -390,82 +415,61 @@ describe("the seed the filters are judged against", () => {
     ["all five", { engine: ["claude"], model: ["sonnet"], employee: ["alice"], department: ["ops"], source: ["web"] }],
   ];
 
-  it.each(cases)("filters tokens, sessions and messages by %s as the oracle reads them", (_name, filters) => {
-    expect(read(run({ filters }))).toEqual(oracle(filters));
+  it.each(cases)("filters tokens, sessions and messages by %s as the oracle reads them", async (_name, filters) => {
+    expect(read(await run({ filters }))).toEqual(oracle(filters));
   });
 
-  it("reads an engine filter on a session as set to it, or ran on it", () => {
+  it("reads an engine filter on a session as set to it, or ran on it", async () => {
     // s-cron is a codex session whose turns include one on claude, so claude includes it and its messages.
-    const claude = run({ filters: { engine: ["claude"] } });
+    const claude = await run({ filters: { engine: ["claude"] } });
     expect(claude.totals.sessions).toBe(4); // s-web, s-cron, s-chat, s-todo
     // s-agent has no model and its turn ran on no named model: a model filter for sonnet leaves it out; opencode keeps it.
-    expect(run({ filters: { engine: ["opencode"] } }).totals).toMatchObject({ sessions: 1, messages: { toAgents: 1, fromAgents: 1 } });
+    expect((await run({ filters: { engine: ["opencode"] } })).totals).toMatchObject({ sessions: 1, messages: { toAgents: 1, fromAgents: 1 } });
   });
 
-  it("reads a model filter on a session as set to it, or ran on it", () => {
+  it("reads a model filter on a session as set to it, or ran on it", async () => {
     // s-chat names no model; its ledger rows say opus and haiku.
-    expect(run({ filters: { model: ["opus"] } }).totals).toMatchObject({ sessions: 1, messages: { toAgents: 1, fromAgents: 1 } });
+    expect((await run({ filters: { model: ["opus"] } })).totals).toMatchObject({ sessions: 1, messages: { toAgents: 1, fromAgents: 1 } });
     // s-cron names none and ran on sonnet in the range.
-    expect(run({ filters: { model: ["sonnet"] } }).totals.sessions).toBe(3); // s-web, s-cron, s-todo
+    expect((await run({ filters: { model: ["sonnet"] } })).totals.sessions).toBe(3); // s-web, s-cron, s-todo
   });
 
-  it("resolves a department through the org when the query runs", () => {
-    const ops = run({ filters: { department: ["ops"] } });
+  it("resolves a department through the org when the query runs", async () => {
+    const ops = await run({ filters: { department: ["ops"] } });
     expect(ops.totals.turns).toBe(oracleTurns({ department: ["ops"] }));
     // alice and carol are in ops, bob in design, ghost in none.
-    expect(run({ filters: { department: ["ops"] } }).byEngine.map((g) => g.key)).toEqual(["claude"]);
-    expect(run({ filters: { department: [USAGE_NONE] } }).totals).toMatchObject({ turns: 2, sessions: 2 });
+    expect((await run({ filters: { department: ["ops"] } })).byEngine.map((g) => g.key)).toEqual(["claude"]);
+    expect((await run({ filters: { department: [USAGE_NONE] } })).totals).toMatchObject({ turns: 2, sessions: 2 });
   });
 
   function oracleTurns(filters: Partial<Record<UsageFilter, string[]>>): number {
     return oracle(filters).reduce((sum, b) => sum + b.turns, 0);
   }
 
-  it("leaves a ledger row whose session is gone in the totals, and counts no session for it", () => {
-    const withGhost = run({ filters: { employee: ["ghost"] } });
+  it("leaves a ledger row whose session is gone in the totals, and counts no session for it", async () => {
+    const withGhost = await run({ filters: { employee: ["ghost"] } });
     expect(withGhost.totals).toMatchObject({ turns: 1, sessions: 1 });
     db.prepare("DELETE FROM sessions WHERE id = 's-ghost'").run();
     db.prepare("DELETE FROM messages WHERE session_id = 's-ghost'").run();
-    expect(run({ filters: { employee: ["ghost"] } }).totals).toMatchObject({ turns: 1, sessions: 0, messages: { toAgents: 0, fromAgents: 0 } });
+    expect((await run({ filters: { employee: ["ghost"] } })).totals).toMatchObject({ turns: 1, sessions: 0, messages: { toAgents: 0, fromAgents: 0 } });
   });
 
   const reconcileSets: Array<Partial<Record<UsageFilter, string[]>>> = [{}, { engine: ["claude"] }, { employee: [USAGE_NONE] }, { department: ["ops", "design"] }, { source: ["web", "cron"], model: ["sonnet", "gpt-5"] }];
 
-  it.each(reconcileSets)("sums the tokens of buckets, engines and models to the totals, for %j", (filters) => {
-    const { totals, buckets: rows, byEngine, byModel } = run({ filters });
-    const sum = (list: Array<UsageSpend>) => {
-      const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, turns: 0, turnsWithoutTokens: 0, cost: 0 as number, costed: false };
-      for (const row of list) {
-        acc.input += row.tokens.input; acc.output += row.tokens.output; acc.cacheRead += row.tokens.cacheRead; acc.cacheWrite += row.tokens.cacheWrite;
-        acc.total += row.tokens.total; acc.turns += row.turns; acc.turnsWithoutTokens += row.turnsWithoutTokens;
-        if (row.cost !== null) { acc.cost += row.cost; acc.costed = true; }
-      }
-      return acc;
-    };
-    const expected = sum([totals]);
-    for (const part of [rows, byEngine, byModel] as UsageSpend[][]) {
-      const got = sum(part);
-      expect(got).toMatchObject({ input: expected.input, output: expected.output, cacheRead: expected.cacheRead, cacheWrite: expected.cacheWrite, total: expected.total, turns: expected.turns, turnsWithoutTokens: expected.turnsWithoutTokens, costed: expected.costed });
-      expect(got.cost).toBeCloseTo(expected.cost, 9);
-    }
-    // Each figure's total is its four kinds.
-    for (const spend of [totals, ...rows, ...byEngine, ...byModel]) expect(spend.tokens.total).toBe(spend.tokens.input + spend.tokens.output + spend.tokens.cacheRead + spend.tokens.cacheWrite);
-    expect(rows.reduce((n, b) => n + b.sessions, 0)).toBe(totals.sessions);
-    expect(rows.reduce((n, b) => n + b.activeMs, 0)).toBe(totals.activeMs);
-    expect(rows.reduce((n, b) => n + b.messages.toAgents, 0)).toBe(totals.messages.toAgents);
-    expect(rows.reduce((n, b) => n + b.messages.fromAgents, 0)).toBe(totals.messages.fromAgents);
+  it.each(reconcileSets)("sums the tokens of buckets, engines and models to the totals, for %j", async (filters) => {
+    expectReconciled(await run({ filters }));
   });
 
-  it("holds no message text, title or session id, only the figures and the names in options", () => {
+  it("holds no message text, title or session id, only the figures and the names in options", async () => {
     db.prepare("UPDATE sessions SET title = 'TITLE-SENTINEL ' || id").run();
     db.prepare("UPDATE messages SET content = 'CONTENT-SENTINEL'").run();
     db.prepare("UPDATE turn_usage SET turn_id = 'TURNID-SENTINEL-' || id").run();
-    const text = JSON.stringify(run());
+    const text = JSON.stringify(await run());
     for (const secret of ["TITLE-SENTINEL", "CONTENT-SENTINEL", "TURNID-SENTINEL", "s-web", "s-cron", "s-agent", "s-chat", "s-todo", "s-ghost", "deleted-session"]) expect(text, secret).not.toContain(secret);
   });
 
-  it("answers exactly the fields of the wire types, no more and no fewer", () => {
-    const answer = run();
+  it("answers exactly the fields of the wire types, no more and no fewer", async () => {
+    const answer = await run();
     const keys = (value: object) => Object.keys(value).sort();
     const spend = ["cost", "tokens", "turns", "turnsWithoutTokens"];
     expect(keys(answer)).toEqual(["buckets", "byEngine", "byModel", "options", "range", "tokensSince", "totals"]);
@@ -479,19 +483,20 @@ describe("the seed the filters are judged against", () => {
     for (const value of Object.values(answer.options)) expect(value.every((entry) => typeof entry === "string")).toBe(true);
   });
 
-  it("leaves nothing behind on the connection, and answers the same twice", () => {
-    const first = run({ filters: { engine: ["claude"] } });
-    expect(run({ filters: { engine: ["claude"] } })).toEqual(first);
-    expect(db.prepare("SELECT COUNT(*) AS n FROM temp.usage_buckets").get()).toEqual({ n: 0 });
-    expect(db.prepare("SELECT COUNT(*) AS n FROM temp.usage_matching_sessions").get()).toEqual({ n: 0 });
+  it("leaves nothing behind on the connection, and answers the same twice", async () => {
+    const first = await run({ filters: { engine: ["claude"] } });
+    expect(await run({ filters: { engine: ["claude"] } })).toEqual(first);
+    for (const table of ["usage_slices", "usage_matching_sessions", "usage_ran_engine", "usage_ran_model"]) {
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM temp.${table}`).get(), table).toEqual({ n: 0 });
+    }
   });
 
-  it("clears its scratch tables when a query fails", () => {
+  it("clears its scratch tables when a query fails", async () => {
     const plan = buckets.planUsageBuckets("2025-03-10", "2025-03-12", "UTC", "day") as import("../usage-analytics-buckets.js").UsageBucketPlan[];
     const broken = { from: "2025-03-10", to: "2025-03-12", timeZone: "UTC", bucket: "day" as const, buckets: plan, filters: { engine: ["claude"] }, departments: DEPARTMENTS };
     db.exec("DROP TABLE turn_usage");
     try {
-      expect(() => store.readUsageAnalytics(db, broken)).toThrow();
+      await expect(store.readUsageAnalytics(db, broken)).rejects.toThrow();
     } finally {
       db.exec(`CREATE TABLE turn_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL, session_id TEXT NOT NULL, engine TEXT NOT NULL, model TEXT, employee TEXT, source TEXT NOT NULL, at_ms INTEGER NOT NULL, turns INTEGER NOT NULL, duration_ms INTEGER, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, cost REAL); CREATE INDEX idx_turn_usage_at ON turn_usage (at_ms)`);
       store.ensureUsageAnalyticsIndexes(db);
@@ -500,38 +505,136 @@ describe("the seed the filters are judged against", () => {
   });
 });
 
+describe("sharing the gateway", () => {
+  beforeEach(wipe);
+  const seed = () => {
+    for (const [i, engine] of ["claude", "codex", "claude", "opencode"].entries()) {
+      seedSession(db, { id: `w${i}`, engine, employee: i % 2 ? "bob" : "alice", createdAt: at(`2025-03-1${i % 3}T09:00:00Z`) });
+      seedMessage(db, { sessionId: `w${i}`, role: "user", at: at(`2025-03-1${i % 3}T09:00:01Z`) });
+      seedTurn(db, { sessionId: `w${i}`, engine, model: i % 2 ? "m1" : null, employee: i % 2 ? "bob" : "alice", source: "web", atMs: at(`2025-03-1${i % 3}T10:00:00Z`), input: 10 * (i + 1), output: i, cost: 0.1 * i, durationMs: 100 });
+    }
+  };
+  const everyStatement = { sliceMs: 0 };
+
+  it("answers the same when it gives way after every statement as when it never does", async () => {
+    seed();
+    for (const filters of [{}, { engine: ["claude"] }, { model: ["__none__"], department: ["ops"] }]) {
+      expect(await run({ filters }, everyStatement)).toEqual(await run({ filters }, { sliceMs: 60_000 }));
+    }
+  });
+
+  it("really lets the event loop run between statements", async () => {
+    seed();
+    let turns = 0;
+    let running = true;
+    const spin = () => { turns++; if (running) setImmediate(spin); };
+    setImmediate(spin);
+    await run({}, everyStatement);
+    running = false;
+    expect(turns).toBeGreaterThan(5);
+  });
+
+  it("gives each of two overlapping requests, of different filters and ranges, its own answer", async () => {
+    seed();
+    const first = { filters: { engine: ["claude"] } };
+    const second = { from: "2025-03-09", to: "2025-03-16", tz: "Asia/Tokyo", bucket: "week" as const, filters: { employee: ["bob"], model: ["m1"] } };
+    const alone = [await run(first, everyStatement), await run(second, everyStatement)];
+    const together = await Promise.all([run(first, everyStatement), run(second, everyStatement), run({}, everyStatement)]);
+    expect(together[0]).toEqual(alone[0]);
+    expect(together[1]).toEqual(alone[1]);
+    expect(together[2]).toEqual(await run({}, everyStatement));
+    expect(alone[0]!.byEngine.map((g) => g.key)).toEqual(["claude"]);
+    expect(alone[1]!.byEngine.map((g) => g.key).sort()).toEqual(["codex", "opencode"]);
+  });
+
+  it("runs one request at a time: the second starts only when the first is done", async () => {
+    seed();
+    const order: string[] = [];
+    const first = run({}, { sliceMs: 0, onPause: () => { order.push("first paused"); } }).then(() => order.push("first done"));
+    const second = run({}, { sliceMs: 0, onPause: () => { order.push("second paused"); } }).then(() => order.push("second done"));
+    await Promise.all([first, second]);
+    expect(order.indexOf("first done")).toBeLessThan(order.indexOf("second paused"));
+  });
+
+  it("goes on to the next request when one throws, and leaves its scratch tables empty", async () => {
+    seed();
+    const failing = run({ filters: { engine: ["claude"] } }, { sliceMs: 0, onPause: () => { throw new Error("boom"); } });
+    const next = run({}, everyStatement);
+    await expect(failing).rejects.toThrow("boom");
+    expect((await next).totals.turns).toBe(4);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM temp.usage_slices").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM temp.usage_ran_engine").get()).toEqual({ n: 0 });
+  });
+
+  it("drops a request whose client has gone before it starts, and stops one that goes while it runs", async () => {
+    seed();
+    const { UsageAnalyticsCancelled } = await import("../usage-analytics-pace.js");
+    let paused = 0;
+    const blocker = run({}, { sliceMs: 0 });
+    const abandoned = run({}, { sliceMs: 0, cancelled: () => true, onPause: () => { paused++; } });
+    await expect(abandoned).rejects.toBeInstanceOf(UsageAnalyticsCancelled);
+    await blocker;
+    expect(paused).toBe(0);
+
+    let gone = false;
+    const leaving = run({ filters: { engine: ["claude"] } }, { sliceMs: 0, cancelled: () => gone, onPause: () => { gone = true; } });
+    await expect(leaving).rejects.toBeInstanceOf(UsageAnalyticsCancelled);
+    expect((await run({}, everyStatement)).totals.turns).toBe(4);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM temp.usage_slices").get()).toEqual({ n: 0 });
+  });
+
+  it("keeps the sums in step when turns are recorded while it is paused", async () => {
+    seed();
+    let recorded = 0;
+    const answer = await run({}, {
+      sliceMs: 0,
+      onPause: () => {
+        recorded++;
+        seedTurn(db, { engine: ["claude", "codex", "opencode"][recorded % 3]!, model: recorded % 2 ? "m1" : "m2", atMs: at(`2025-03-1${recorded % 3}T11:00:00Z`), input: recorded, output: 1, cost: 0.01 });
+      },
+    });
+    expect(recorded).toBeGreaterThan(10);
+    expectReconciled(answer);
+    // Some of what was recorded in the meantime was read, and none of it twice.
+    expect(answer.totals.turns).toBeGreaterThanOrEqual(4);
+    expect(answer.totals.turns).toBeLessThanOrEqual(4 + recorded);
+    expectReconciled(await run());
+  });
+});
+
 describe("query plans", () => {
   beforeEach(wipe);
   const details = (statement: { sql: string; params: unknown[] }) =>
     (db.prepare(`EXPLAIN QUERY PLAN ${statement.sql}`).all(...statement.params) as Array<{ detail: string }>).map((row) => row.detail);
-  const query = (filters: Partial<Record<UsageFilter, string[]>>) => {
-    run({ filters }); // makes the scratch tables the statements name
+  const query = async (filters: Partial<Record<UsageFilter, string[]>>) => {
+    await run({ filters }); // makes the scratch tables the statements name
     const plan = buckets.planUsageBuckets("2025-03-10", "2025-03-12", "UTC", "day") as import("../usage-analytics-buckets.js").UsageBucketPlan[];
     return { from: "2025-03-10", to: "2025-03-12", timeZone: "UTC", bucket: "day" as const, buckets: plan, filters, departments: DEPARTMENTS };
   };
 
   it.each([[{}], [{ engine: ["claude"] }], [{ department: ["ops"], model: ["sonnet"], employee: ["alice"], source: ["web"] }]])(
     "counts messages from the covering index alone, never the message table, with filters %j",
-    (filters) => {
-      const plan = details(store.usageAnalyticsStatements(query(filters)).messages);
+    async (filters) => {
+      const plan = details(store.usageAnalyticsStatements(await query(filters)).messages);
       expect(plan.filter((line) => /\bmessages\b|\bm\b/.test(line))).toEqual([expect.stringMatching(/^SEARCH m USING COVERING INDEX idx_messages_counted \(timestamp>\? AND timestamp<\?\)$/)]);
       expect(plan.join(" ")).not.toMatch(/SCAN m|idx_messages_session/);
     },
   );
 
-  it.each([[{}], [{ engine: ["claude"], employee: ["alice"] }]])("reads the ledger by its engine, model and time range, from the index alone, with filters %j", (filters) => {
-    const plan = details(store.usageAnalyticsStatements(query(filters)).ledger);
-    expect(plan[0]).toBe("SCAN b");
+  it.each([[{}], [{ engine: ["claude"], employee: ["alice"] }]])("reads the ledger by its engine, model and time range, from the index alone, with filters %j", async (filters) => {
+    const plan = details(store.usageAnalyticsStatements(await query(filters)).ledger);
+    expect(plan[0]).toBe("SEARCH b USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)");
     expect(plan.filter((line) => /\btu\b/.test(line))).toEqual(["SEARCH tu USING COVERING INDEX idx_turn_usage_engine_model_at (engine=? AND model=? AND at_ms>? AND at_ms<?)"]);
   });
 
-  it.each([[{}], [{ source: ["web"] }]])("reads sessions started by index range, with filters %j", (filters) => {
-    const plan = details(store.usageAnalyticsStatements(query(filters)).sessions);
+  it.each([[{}], [{ source: ["web"] }]])("reads sessions started by index range, with filters %j", async (filters) => {
+    const plan = details(store.usageAnalyticsStatements(await query(filters)).sessions);
+    expect(plan[0]).toBe("SEARCH b USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)");
     expect(plan.join(" | ")).toMatch(/SEARCH s USING (COVERING )?INDEX idx_sessions_created_at \(created_at>\? AND created_at<\?\)/);
     expect(plan.join(" | ")).not.toMatch(/SCAN s/);
   });
 
-  it("finds the employees and sources of the range by hopping an index, not by reading the ledger", () => {
+  it("finds the employees and sources of the range by hopping an index, not by reading the ledger", async () => {
     for (const [sql, index] of [
       ["SELECT MIN(employee) AS value FROM turn_usage WHERE employee > ?", "idx_turn_usage_employee_at"],
       ["SELECT 1 FROM turn_usage WHERE employee = ? AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_employee_at"],

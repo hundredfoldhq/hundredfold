@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { logger } from "../shared/logger.js";
 import {
     USAGE_NONE,
   type UsageActivity,
@@ -11,15 +12,17 @@ import {
   type UsageTokens,
 } from "../shared/usage-analytics-wire.js";
 import { filterSql, type FilterColumns, type Sql } from "./usage-analytics-filters.js";
+import { createPause, runOneAtATime, type PaceOptions, type Pause } from "./usage-analytics-pace.js";
 import { usageSourceSql } from "./usage-ledger.js";
 import type { UsageBucketPlan } from "./usage-analytics-buckets.js";
 
 /**
  * The queries behind `GET /api/usage/analytics` (docs/design/usage-analytics.md).
  *
- * The gateway's database calls are synchronous, so a slow query here stops every session. Hence the shape:
- * - The buckets are a small temp table, the outer loop of every query, so each bucket is one index seek and one scan
- *   of exactly its own rows, and a `GROUP BY` on its index streams instead of sorting.
+ * The gateway's database calls are synchronous, so a slow query stops every session. Hence the shape:
+ * - The range is cut into slices of at most a day, kept in a small temp table, and every statement reads a few of
+ *   them: one index seek and one scan of exactly its own rows, so no statement is big. The request gives way to the
+ *   rest of the gateway between statements (`usage-analytics-pace.ts`).
  * - The ledger is read once per engine and model that has turns, from an index led by them (see below), and its rows
  *   feed `totals`, `buckets`, `byEngine` and `byModel`, so those cannot disagree.
  * - Messages are counted from a partial covering index that holds only the rows counted, so the message table, whose
@@ -53,8 +56,20 @@ CREATE INDEX IF NOT EXISTS idx_turn_usage_with_tokens ON turn_usage (at_ms)
   WHERE input_tokens IS NOT NULL OR output_tokens IS NOT NULL OR cache_read_tokens IS NOT NULL OR cache_write_tokens IS NOT NULL
 `;
 
+const INDEX_NAMES = [
+  "idx_messages_counted", "idx_sessions_created_at", "idx_turn_usage_engine_model_at",
+  "idx_turn_usage_employee_at", "idx_turn_usage_source_at", "idx_turn_usage_with_tokens",
+];
+
+/** Makes the indexes the queries rely on. The first time on a database it logs, because on a large one it takes a while. */
 export function ensureUsageAnalyticsIndexes(database: Database.Database): void {
+  const have = new Set((database.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as Array<{ name: string }>).map((row) => row.name));
+  const missing = INDEX_NAMES.filter((name) => !have.has(name));
+  if (missing.length === 0) return;
+  const started = performance.now();
+  logger.info(`Building usage analytics indexes (${missing.join(", ")}): one-off, and slow on a large database`);
   database.exec(CREATE_USAGE_ANALYTICS_INDEXES);
+  logger.info(`Built usage analytics indexes in ${Math.round(performance.now() - started)} ms`);
 }
 
 export interface UsageAnalyticsQuery {
@@ -73,6 +88,7 @@ const SESSION_COLUMNS: FilterColumns = { engine: "s.engine", model: "s.model", e
 const LEDGER_COLUMNS: FilterColumns = { engine: "tu.engine", model: "tu.model", employee: "tu.employee", source: "tu.source" };
 
 const and = (parts: string[]): string => (parts.length > 0 ? ` AND ${parts.join(" AND ")}` : "");
+const json = (values: readonly unknown[]): string => JSON.stringify(values);
 
 const tokens = (input: number, output: number, cacheRead: number, cacheWrite: number): UsageTokens => ({
   input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite,
@@ -128,33 +144,95 @@ export interface Statement {
   params: unknown[];
 }
 
-const BUCKETS = "usage_buckets";
-/** The sessions a filter lets through, for the message count to probe. */
-const MATCHING_SESSIONS = "usage_matching_sessions";
+/** A slice is at most this long, so no statement over one reads more than a day's rows. */
+const SLICE_MS = 86_400_000;
+/** How many slices one ledger or session statement reads. */
+const CHUNK = 8;
+/** How many session rows one scan of the sessions table reads. */
+const SESSION_ROWS = 4000;
+
+const SLICES = "usage_slices";
+const MATCHING = "usage_matching_sessions";
+const RAN_ENGINE = "usage_ran_engine";
+const RAN_MODEL = "usage_ran_model";
+const RAN_ON = { sessionId: "s.id", engineTable: RAN_ENGINE, modelTable: RAN_MODEL };
+
+interface Slice {
+  bucket: number;
+  lo: number;
+  hi: number;
+}
+
+/** Every bucket cut into pieces of at most a day, in order. */
+function slicesOf(plan: UsageBucketPlan[]): Slice[] {
+  const slices: Slice[] = [];
+  plan.forEach((bucket, index) => {
+    // A day a zone skipped is an empty bucket: one empty slice keeps it in step with the plan.
+    if (bucket.hi <= bucket.lo) slices.push({ bucket: index, lo: bucket.lo, hi: bucket.lo });
+    for (let lo = bucket.lo; lo < bucket.hi; lo += SLICE_MS) slices.push({ bucket: index, lo, hi: Math.min(lo + SLICE_MS, bucket.hi) });
+  });
+  return slices;
+}
 
 /**
- * The buckets as a temp table keyed by position, and the sessions that match the filters (when there are any).
- * Both live on the connection only while one query runs: the database calls are synchronous, so nothing else sees
- * them, and both are emptied afterwards.
+ * Temp tables on the connection: the slices, and the session ids the filters let through (the ones that match, and
+ * for an engine or model filter the ones the ledger shows ran on it). One request at a time uses them, emptied when
+ * it is done (`usage-analytics-pace.ts`).
  */
-function withScratch<T>(database: Database.Database, query: UsageAnalyticsQuery, matching: Sql | undefined, run: () => T): T {
+function prepareScratch(database: Database.Database): void {
   database.exec(`
-    CREATE TEMP TABLE IF NOT EXISTS ${BUCKETS} (idx INTEGER PRIMARY KEY, lo INTEGER NOT NULL, hi INTEGER NOT NULL, iso_lo TEXT NOT NULL, iso_hi TEXT NOT NULL);
-    CREATE TEMP TABLE IF NOT EXISTS ${MATCHING_SESSIONS} (id TEXT PRIMARY KEY) WITHOUT ROWID;
-    DELETE FROM ${BUCKETS}; DELETE FROM ${MATCHING_SESSIONS}`);
-  try {
-    const add = database.prepare(`INSERT INTO ${BUCKETS} VALUES (?, ?, ?, ?, ?)`);
-    query.buckets.forEach((bucket, index) => add.run(index, bucket.lo, bucket.hi, new Date(bucket.lo).toISOString(), new Date(bucket.hi).toISOString()));
-    if (matching) database.prepare(`INSERT INTO ${MATCHING_SESSIONS} SELECT s.id FROM sessions s WHERE ${matching.where.join(" AND ")}`).run(...matching.params);
-    return run();
-  } finally {
-    database.exec(`DELETE FROM ${BUCKETS}; DELETE FROM ${MATCHING_SESSIONS}`);
+    CREATE TEMP TABLE IF NOT EXISTS ${SLICES} (idx INTEGER PRIMARY KEY, bucket INTEGER NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, iso_lo TEXT NOT NULL, iso_hi TEXT NOT NULL);
+    CREATE TEMP TABLE IF NOT EXISTS ${MATCHING} (id TEXT PRIMARY KEY) WITHOUT ROWID;
+    CREATE TEMP TABLE IF NOT EXISTS ${RAN_ENGINE} (id TEXT PRIMARY KEY) WITHOUT ROWID;
+    CREATE TEMP TABLE IF NOT EXISTS ${RAN_MODEL} (id TEXT PRIMARY KEY) WITHOUT ROWID;`);
+  clearScratch(database);
+}
+
+function clearScratch(database: Database.Database): void {
+  database.exec(`DELETE FROM ${SLICES}; DELETE FROM ${MATCHING}; DELETE FROM ${RAN_ENGINE}; DELETE FROM ${RAN_MODEL}`);
+}
+
+function fillSlices(database: Database.Database, slices: Slice[]): void {
+  const add = database.prepare(`INSERT INTO ${SLICES} VALUES (?, ?, ?, ?, ?, ?)`);
+  database.transaction(() => {
+    slices.forEach((slice, index) => add.run(index, slice.bucket, slice.lo, slice.hi, new Date(slice.lo).toISOString(), new Date(slice.hi).toISOString()));
+  })();
+}
+
+/**
+ * The sessions the ledger shows ran on the engine or model a filter names, from the range's start on, collected a
+ * day of turns at a time.
+ */
+async function fillRanOn(database: Database.Database, target: { table: string; column: "engine" | "model"; values: string[] }, sinceMs: number, pause: Pause): Promise<void> {
+  const { table, column, values } = target;
+  const latest = (database.prepare("SELECT MAX(at_ms) AS at FROM turn_usage").get() as { at: number | null }).at;
+  if (latest === null) return;
+  const names = values.filter((value) => value !== USAGE_NONE);
+  const unnamed = column === "model" && values.includes(USAGE_NONE);
+  const insert = database.prepare(
+    `INSERT OR IGNORE INTO ${table} SELECT session_id FROM turn_usage WHERE at_ms >= ? AND at_ms < ?
+     AND (${column} IN (SELECT value FROM json_each(?))${unnamed ? ` OR ${column} IS NULL` : ""})`,
+  );
+  for (let from = sinceMs; from <= latest; from += SLICE_MS) {
+    insert.run(from, from + SLICE_MS, json(names));
+    await pause();
+  }
+}
+
+/** The sessions that satisfy every filter, found a few thousand rows at a time. */
+async function fillMatching(database: Database.Database, filter: Sql, pause: Pause): Promise<void> {
+  const span = database.prepare("SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM sessions").get() as { lo: number | null; hi: number | null };
+  if (span.lo === null || span.hi === null) return;
+  const insert = database.prepare(`INSERT INTO ${MATCHING} SELECT s.id FROM sessions s WHERE s.rowid >= ? AND s.rowid < ? AND ${filter.where.join(" AND ")}`);
+  for (let from = span.lo; from <= span.hi; from += SESSION_ROWS) {
+    insert.run(from, from + SESSION_ROWS, ...filter.params);
+    await pause();
   }
 }
 
 /**
- * One engine and model's turns per bucket. `tu.model IS ?` takes the NULL of a turn whose model was never named.
- * `GROUP BY b.idx` is the buckets' own order, so nothing is sorted, and every column is in the index.
+ * One engine and model's turns per slice. `tu.model IS ?` takes the NULL of a turn whose model was never named.
+ * `GROUP BY b.idx` is the slices' own order, so nothing is sorted, and every column is in the index.
  */
 function ledgerStatement(query: UsageAnalyticsQuery): string {
   const filter = filterSql(query, LEDGER_COLUMNS);
@@ -166,29 +244,29 @@ function ledgerStatement(query: UsageAnalyticsQuery): string {
       COALESCE(SUM(tu.input_tokens), 0) AS input, COALESCE(SUM(tu.output_tokens), 0) AS output,
       COALESCE(SUM(tu.cache_read_tokens), 0) AS cacheRead, COALESCE(SUM(tu.cache_write_tokens), 0) AS cacheWrite,
       COALESCE(SUM(tu.cost), 0) AS cost, COUNT(tu.cost) AS costed
-    FROM ${BUCKETS} b CROSS JOIN turn_usage tu
-    WHERE tu.engine = ? AND tu.model IS ? AND tu.at_ms >= b.lo AND tu.at_ms < b.hi${and(filter.where)}
+    FROM ${SLICES} b CROSS JOIN turn_usage tu
+    WHERE b.idx >= ? AND b.idx < ? AND tu.engine = ? AND tu.model IS ? AND tu.at_ms >= b.lo AND tu.at_ms < b.hi${and(filter.where)}
     GROUP BY b.idx`;
 }
 
-/** Sessions started per bucket, by `created_at`, an ISO-8601 string that sorts as time does. */
+/** Sessions started per slice, by `created_at`, an ISO-8601 string that sorts as time does. */
 function sessionsStatement(filter: Sql): string {
   return `SELECT b.idx AS idx, COUNT(*) AS n
-    FROM ${BUCKETS} b CROSS JOIN sessions s
-    WHERE s.created_at >= b.iso_lo AND s.created_at < b.iso_hi${and(filter.where)}
+    FROM ${SLICES} b CROSS JOIN sessions s
+    WHERE b.idx >= ? AND b.idx < ? AND s.created_at >= b.iso_lo AND s.created_at < b.iso_hi${and(filter.where)}
     GROUP BY b.idx`;
 }
 
 /**
- * Messages in one bucket, by role. The `seq`, `tool_call`, `blocks` and role terms repeat the index's own predicate,
+ * Messages in one slice, by role. The `seq`, `tool_call`, `blocks` and role terms repeat the index's own predicate,
  * which is what lets SQLite use it. With filters, the `+` keeps SQLite from walking the session set instead, a range
- * seek per session per bucket, and has it probe the set once per counted message.
+ * seek per session per slice, and has it probe the set once per counted message.
  */
 function messagesStatement(filtered: boolean): string {
   return `SELECT COALESCE(SUM(m.role = 'user'), 0) AS toAgents, COALESCE(SUM(m.role = 'assistant'), 0) AS fromAgents
     FROM messages m
     WHERE m.timestamp >= ? AND m.timestamp < ?
-      AND m.seq IS NULL AND m.tool_call IS NULL AND m.blocks IS NULL AND m.role IN ('user', 'assistant')${filtered ? ` AND +m.session_id IN (SELECT id FROM ${MATCHING_SESSIONS})` : ""}`;
+      AND m.seq IS NULL AND m.tool_call IS NULL AND m.blocks IS NULL AND m.role IN ('user', 'assistant')${filtered ? ` AND +m.session_id IN (SELECT id FROM ${MATCHING})` : ""}`;
 }
 
 interface MessageCounts {
@@ -198,14 +276,14 @@ interface MessageCounts {
 
 /**
  * The statements a query runs, with parameters where a sample can stand for them: what the plan tests explain. The
- * ledger's takes an engine and a model, the messages' a bucket's bounds.
+ * ledger's takes slices, an engine and a model, the sessions' slices, the messages' a slice's bounds.
  */
 export function usageAnalyticsStatements(query: UsageAnalyticsQuery): { ledger: Statement; sessions: Statement; messages: Statement } {
   const first = query.buckets[0]!;
-  const sessionFilter = filterSql(query, SESSION_COLUMNS, { sinceMs: first.lo, sessionId: "s.id" });
+  const sessionFilter = filterSql(query, SESSION_COLUMNS, RAN_ON);
   return {
-    ledger: { sql: ledgerStatement(query), params: ["claude", null, ...filterSql(query, LEDGER_COLUMNS).params] },
-    sessions: { sql: sessionsStatement(sessionFilter), params: sessionFilter.params },
+    ledger: { sql: ledgerStatement(query), params: [0, CHUNK, "claude", null, ...filterSql(query, LEDGER_COLUMNS).params] },
+    sessions: { sql: sessionsStatement(sessionFilter), params: [0, CHUNK, ...sessionFilter.params] },
     messages: { sql: messagesStatement(sessionFilter.where.length > 0), params: [first.lo, first.hi] },
   };
 }
@@ -214,11 +292,11 @@ export function usageAnalyticsStatements(query: UsageAnalyticsQuery): { ledger: 
  * What the ledger has in the range: its engines and models, employees and sources. Each is found by hopping an
  * index from one distinct value to the next, a few seeks however long the ledger is, never by reading its rows.
  */
-function ledgerSeen(database: Database.Database, lo: number, hi: number): {
+async function ledgerSeen(database: Database.Database, lo: number, hi: number, pause: Pause): Promise<{
   groups: Array<{ engine: string; model: string | null }>;
   employees: Array<string | null>;
   sources: string[];
-} {
+}> {
   const hop = (column: string, within: string) => {
     const next = database.prepare(`SELECT MIN(${column}) AS value FROM turn_usage WHERE ${within}${column} > ?`);
     return (given: unknown[], from: string): string | null => (next.get(...given, from) as { value: string | null }).value;
@@ -227,11 +305,14 @@ function ledgerSeen(database: Database.Database, lo: number, hi: number): {
     const found = database.prepare(`SELECT 1 AS found FROM turn_usage WHERE ${where} AND at_ms >= ? AND at_ms < ? LIMIT 1`);
     return (...given: unknown[]): boolean => found.get(...given, lo, hi) !== undefined;
   };
-  const values = (column: "employee" | "source"): string[] => {
+  const values = async (column: "employee" | "source"): Promise<string[]> => {
     const next = hop(column, "");
     const here = exists(`${column} = ?`);
     const found: string[] = [];
-    for (let value = next([], ""); value !== null; value = next([], value)) if (here(value)) found.push(value);
+    for (let value = next([], ""); value !== null; value = next([], value)) {
+      if (here(value)) found.push(value);
+      await pause();
+    }
     return found;
   };
 
@@ -242,10 +323,13 @@ function ledgerSeen(database: Database.Database, lo: number, hi: number): {
   const namedHere = exists("engine = ? AND model = ?");
   for (let engine = nextEngine([], ""); engine !== null; engine = nextEngine([], engine)) {
     if (unnamedHere(engine)) groups.push({ engine, model: null });
-    for (let model = nextModel([engine], ""); model !== null; model = nextModel([engine], model)) if (namedHere(engine, model)) groups.push({ engine, model });
+    for (let model = nextModel([engine], ""); model !== null; model = nextModel([engine], model)) {
+      if (namedHere(engine, model)) groups.push({ engine, model });
+      await pause();
+    }
   }
   const noEmployee = exists("employee IS NULL")() || exists("employee = ''")();
-  return { groups, employees: [...values("employee"), ...(noEmployee ? [null] : [])], sources: values("source") };
+  return { groups, employees: [...(await values("employee")), ...(noEmployee ? [null] : [])], sources: await values("source") };
 }
 
 /**
@@ -262,35 +346,35 @@ function readTokensSince(database: Database.Database): string | null {
 const NONE_LAST = (a: string, b: string): number => (a === USAGE_NONE ? 1 : b === USAGE_NONE ? -1 : a < b ? -1 : a > b ? 1 : 0);
 const sorted = (values: Set<string>): string[] => [...values].sort(NONE_LAST);
 
-/** The values of the sessions that started in the range. A session that names no model says nothing about the models. */
-function sessionsStartedSeen(database: Database.Database, range: { isoLo: string; isoHi: string }, into: Record<"engine" | "model" | "employee" | "source", Set<string>>): void {
+type Seen = Record<"engine" | "model" | "employee" | "source", Set<string>>;
+
+/** The values of the sessions that started in the range, a few slices at a time. A session that names no model says nothing about the models. */
+async function sessionsStartedSeen(database: Database.Database, slices: number, into: Seen, pause: Pause): Promise<void> {
   const started = database.prepare(
     `SELECT DISTINCT s.engine AS engine, s.model AS model, s.employee AS employee, ${usageSourceSql("s")} AS source
-     FROM sessions s WHERE s.created_at >= ? AND s.created_at < ?`,
-  ).all(range.isoLo, range.isoHi) as Array<{ engine: string; model: string | null; employee: string | null; source: string }>;
-  for (const session of started) {
-    into.engine.add(session.engine);
-    if (session.model) into.model.add(session.model);
-    into.employee.add(session.employee ? session.employee : USAGE_NONE);
-    into.source.add(session.source);
+     FROM ${SLICES} b CROSS JOIN sessions s WHERE b.idx >= ? AND b.idx < ? AND s.created_at >= b.iso_lo AND s.created_at < b.iso_hi`,
+  );
+  for (let from = 0; from < slices; from += CHUNK) {
+    for (const session of started.all(from, from + CHUNK) as Array<{ engine: string; model: string | null; employee: string | null; source: string }>) {
+      into.engine.add(session.engine);
+      if (session.model) into.model.add(session.model);
+      into.employee.add(session.employee ? session.employee : USAGE_NONE);
+      into.source.add(session.source);
+    }
+    await pause();
   }
 }
 
 /** Every value each filter can be set to, seen in the range by the ledger or by a session started in it. */
-function readOptions(
-  database: Database.Database,
-  query: UsageAnalyticsQuery,
-  seen: ReturnType<typeof ledgerSeen>,
-  range: { isoLo: string; isoHi: string },
-): Record<UsageFilter, string[]> {
-  const values = { engine: new Set<string>(), model: new Set<string>(), employee: new Set<string>(), source: new Set<string>() };
+async function readOptions(database: Database.Database, query: UsageAnalyticsQuery, seen: Awaited<ReturnType<typeof ledgerSeen>>, slices: number, pause: Pause): Promise<Record<UsageFilter, string[]>> {
+  const values: Seen = { engine: new Set(), model: new Set(), employee: new Set(), source: new Set() };
   for (const group of seen.groups) {
     values.engine.add(group.engine);
     values.model.add(group.model ?? USAGE_NONE);
   }
   for (const employee of seen.employees) values.employee.add(employee ? employee : USAGE_NONE);
   for (const source of seen.sources) values.source.add(source);
-  sessionsStartedSeen(database, range, values);
+  await sessionsStartedSeen(database, slices, values, pause);
 
   const departments = new Set<string>();
   for (const employee of values.employee) departments.add((employee === USAGE_NONE ? undefined : query.departments.get(employee)) || USAGE_NONE);
@@ -324,46 +408,85 @@ interface Spends {
 
 const entryOf = (spends: Map<string, Spend>, key: string): Spend => spends.get(key) ?? spends.set(key, emptySpend()).get(key)!;
 
-/** The ledger, session and message figures, read while the scratch tables hold the buckets and matching sessions. */
-function readFigures(database: Database.Database, query: UsageAnalyticsQuery, seen: ReturnType<typeof ledgerSeen>): Spends {
-  const plan = query.buckets;
-  const lo = plan[0]!.lo;
-  const sessionFilter = filterSql(query, SESSION_COLUMNS, { sinceMs: lo, sessionId: "s.id" });
-  const filtered = sessionFilter.where.length > 0;
-  const figures: Spends = { perBucket: plan.map(() => emptySpend()), total: emptySpend(), engines: new Map(), models: new Map(), sessions: new Map(), messages: [] };
+/** Fills the scratch tables the filters need: the slices, and the session ids that match or ran on an engine or model. */
+async function fillScratch(database: Database.Database, query: UsageAnalyticsQuery, slices: Slice[], pause: Pause): Promise<void> {
+  fillSlices(database, slices);
+  const sinceMs = query.buckets[0]!.lo;
+  const { engine, model } = query.filters;
+  if (engine?.length) await fillRanOn(database, { table: RAN_ENGINE, column: "engine", values: engine }, sinceMs, pause);
+  if (model?.length) await fillRanOn(database, { table: RAN_MODEL, column: "model", values: model }, sinceMs, pause);
+  const sessionFilter = filterSql(query, SESSION_COLUMNS, RAN_ON);
+  if (sessionFilter.where.length > 0) await fillMatching(database, sessionFilter, pause);
+}
 
-  withScratch(database, query, filtered ? sessionFilter : undefined, () => {
-    const ledger = database.prepare(ledgerStatement(query));
-    const ledgerFilter = filterSql(query, LEDGER_COLUMNS).params;
-    for (const group of seen.groups) {
-      const rows = ledger.all(group.engine, group.model, ...ledgerFilter) as LedgerRow[];
-      if (rows.length === 0) continue; // The filters let none of this engine and model's turns through.
-      const engine = entryOf(figures.engines, group.engine);
-      const model = entryOf(figures.models, group.model ?? USAGE_NONE);
-      for (const row of rows) {
-        for (const spend of [figures.perBucket[row.idx]!, figures.total, engine, model]) addSpend(spend, row);
-      }
+/** What every read of the figures shares. */
+interface Reading {
+  database: Database.Database;
+  query: UsageAnalyticsQuery;
+  slices: Slice[];
+  pause: Pause;
+}
+
+function addRows(figures: Spends, slices: Slice[], group: { engine: string; model: string | null }, rows: LedgerRow[]): void {
+  if (rows.length === 0) return; // The filters let none of this engine and model's turns of these slices through.
+  const targets = [figures.total, entryOf(figures.engines, group.engine), entryOf(figures.models, group.model ?? USAGE_NONE)];
+  for (const row of rows) for (const spend of [figures.perBucket[slices[row.idx]!.bucket]!, ...targets]) addSpend(spend, row);
+}
+
+/** The ledger rows of every engine and model, a few slices at a time. */
+async function readLedgerFigures(reading: Reading, seen: Awaited<ReturnType<typeof ledgerSeen>>, figures: Spends): Promise<void> {
+  const { database, query, slices, pause } = reading;
+  const ledger = database.prepare(ledgerStatement(query));
+  const ledgerFilter = filterSql(query, LEDGER_COLUMNS).params;
+  for (const group of seen.groups) {
+    for (let from = 0; from < slices.length; from += CHUNK) {
+      addRows(figures, slices, group, ledger.all(from, from + CHUNK, group.engine, group.model, ...ledgerFilter) as LedgerRow[]);
+      await pause();
     }
-    for (const row of database.prepare(sessionsStatement(sessionFilter)).all(...sessionFilter.params) as Array<{ idx: number; n: number }>) {
-      figures.sessions.set(row.idx, row.n);
+  }
+}
+
+/** Sessions started per bucket, a few slices at a time. */
+async function readSessionFigures(reading: Reading, filter: Sql, figures: Spends): Promise<void> {
+  const { database, slices, pause } = reading;
+  const started = database.prepare(sessionsStatement(filter));
+  for (let from = 0; from < slices.length; from += CHUNK) {
+    for (const row of started.all(from, from + CHUNK, ...filter.params) as Array<{ idx: number; n: number }>) {
+      const bucket = slices[row.idx]!.bucket;
+      figures.sessions.set(bucket, (figures.sessions.get(bucket) ?? 0) + row.n);
     }
-    const count = database.prepare(messagesStatement(filtered));
-    figures.messages = plan.map((bucket) => count.get(bucket.lo, bucket.hi) as MessageCounts);
-  });
+    await pause();
+  }
+}
+
+/** Messages per bucket, a slice at a time. */
+async function readMessageFigures(reading: Reading, filtered: boolean, figures: Spends): Promise<void> {
+  const count = reading.database.prepare(messagesStatement(filtered));
+  for (const slice of reading.slices) {
+    const counted = count.get(slice.lo, slice.hi) as MessageCounts;
+    figures.messages[slice.bucket]!.toAgents += counted.toAgents;
+    figures.messages[slice.bucket]!.fromAgents += counted.fromAgents;
+    await reading.pause();
+  }
+}
+
+/** The ledger, session and message figures: each statement reads a few slices, and the request gives way between them. */
+async function readFigures(reading: Reading, seen: Awaited<ReturnType<typeof ledgerSeen>>): Promise<Spends> {
+  const sessionFilter = filterSql(reading.query, SESSION_COLUMNS, RAN_ON);
+  const figures: Spends = {
+    perBucket: reading.query.buckets.map(() => emptySpend()), total: emptySpend(), engines: new Map(), models: new Map(), sessions: new Map(),
+    messages: reading.query.buckets.map(() => ({ toAgents: 0, fromAgents: 0 })),
+  };
+  await readLedgerFigures(reading, seen, figures);
+  await readSessionFigures(reading, sessionFilter, figures);
+  await readMessageFigures(reading, sessionFilter.where.length > 0, figures);
   return figures;
 }
 
 const sum = <T>(items: T[], pick: (item: T) => number): number => items.reduce((total, item) => total + pick(item), 0);
 
-/** Answers `UsageAnalytics` for the query. See the module comment for how the figures are kept in step. */
-export function readUsageAnalytics(database: Database.Database, query: UsageAnalyticsQuery): UsageAnalytics {
-  const plan = query.buckets;
-  const lo = plan[0]!.lo;
-  const hi = plan[plan.length - 1]!.hi;
-  const seen = ledgerSeen(database, lo, hi);
-  const figures = readFigures(database, query, seen);
-
-  const buckets: UsageBucket[] = plan.map((bucket, index) => ({
+function assemble(query: UsageAnalyticsQuery, figures: Spends, tokensSince: string | null, options: Record<UsageFilter, string[]>): UsageAnalytics {
+  const buckets: UsageBucket[] = query.buckets.map((bucket, index) => ({
     start: bucket.start,
     end: bucket.end,
     ...spendOf(figures.perBucket[index]!),
@@ -378,11 +501,36 @@ export function readUsageAnalytics(database: Database.Database, query: UsageAnal
   };
   return {
     range: { from: query.from, to: query.to, timeZone: query.timeZone, bucket: query.bucket },
-    tokensSince: readTokensSince(database),
+    tokensSince,
     totals: { ...spendOf(figures.total), ...activity },
     buckets,
     byEngine: grouped(figures.engines),
     byModel: grouped(figures.models),
-    options: readOptions(database, query, seen, { isoLo: new Date(lo).toISOString(), isoHi: new Date(hi).toISOString() }),
+    options,
   };
+}
+
+/**
+ * Answers `UsageAnalytics` for the query, one request at a time and giving way to the rest of the gateway between
+ * statements. Rejects with `UsageAnalyticsCancelled` when `cancelled()` turns true before it is done. See the module
+ * comment for how the figures are kept in step: every figure is summed from the ledger rows read, so they reconcile
+ * even when turns are recorded while the request is paused.
+ */
+export function readUsageAnalytics(database: Database.Database, query: UsageAnalyticsQuery, pace: PaceOptions = {}): Promise<UsageAnalytics> {
+  return runOneAtATime(async () => {
+    const pause = createPause(pace);
+    const slices = slicesOf(query.buckets);
+    const lo = query.buckets[0]!.lo;
+    const hi = query.buckets[query.buckets.length - 1]!.hi;
+    prepareScratch(database);
+    try {
+      await fillScratch(database, query, slices, pause);
+      const seen = await ledgerSeen(database, lo, hi, pause);
+      const figures = await readFigures({ database, query, slices, pause }, seen);
+      const options = await readOptions(database, query, seen, slices.length, pause);
+      return assemble(query, figures, readTokensSince(database), options);
+    } finally {
+      clearScratch(database);
+    }
+  }, pace.cancelled);
 }

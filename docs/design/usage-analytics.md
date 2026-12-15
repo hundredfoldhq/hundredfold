@@ -75,7 +75,11 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
   shows ran on it. A session often names no model of its own.
 - **Departments** are resolved to employees through the current org when the query runs.
 - **Bounded cost.** Every query is limited to the date range by an index, and reads no message content. The gateway's
-  database calls block it, so a 90-day query over 500,000 messages and 100,000 turns must take under 250 ms.
+  database calls block it, so a request never holds the gateway for long at a stretch: the range is cut into slices of
+  at most a day, each statement reads a few of them, and between statements, once about 10 ms have passed, the request
+  waits one turn of the event loop. Requests run one at a time (they share temp tables), and one whose client has gone
+  is dropped, queued or running. On a database of 500,000 messages and 100,000 turns, a 90-day request, unfiltered or
+  filtered, holds the event loop no more than 50 ms at a stretch and answers within a second.
 - **Access.** Operator only, like `/api/cost/report`: refused to board members, department-scoped sessions and the
   remote MCP connector. The answer holds counts, durations, costs and the names in `options`. Never message text,
   titles or session ids.

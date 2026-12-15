@@ -19,10 +19,14 @@ export interface FilterColumns {
   source: string;
 }
 
-/** For sessions: the ones the ledger shows ran on an engine or model count as set to it, from this time on. */
+/**
+ * For sessions: the ones the ledger shows ran on an engine or model count as set to it. The ids are collected in
+ * advance, one temp table each, so that the session scan only probes them.
+ */
 export interface RanOn {
-  sinceMs: number;
   sessionId: string;
+  engineTable: string;
+  modelTable: string;
 }
 
 export interface FilterInput {
@@ -47,22 +51,16 @@ const unset = (column: string): Clause => ({ sql: `COALESCE(${column}, '') = ''`
 const without = (values: string[]): string[] => values.filter((value) => value !== USAGE_NONE);
 const hasNone = (values: string[]): boolean => values.includes(USAGE_NONE);
 
-/** Sessions the ledger shows ran on a ledger value (`engine` or `model`) among `names`, or on none when `orUnnamed`. */
-function ranOnClause(ran: RanOn, column: "engine" | "model", names: string[], orUnnamed: boolean): Clause {
-  const inner = inList(column, names);
-  const sql = orUnnamed ? `(${inner.sql} OR ${column} IS NULL)` : inner.sql;
-  return { sql: `${ran.sessionId} IN (SELECT session_id FROM turn_usage WHERE at_ms >= ? AND ${sql})`, params: [ran.sinceMs, ...inner.params] };
-}
+const ranOnClause = (ran: RanOn, table: string): Clause => ({ sql: `${ran.sessionId} IN (SELECT id FROM ${table})`, params: [] });
 
 const alternativesOf: Record<UsageFilter, (values: string[], context: Context) => Clause[]> = {
-  engine: (values, { columns, ranOn }) => [inList(columns.engine, values), ...(ranOn ? [ranOnClause(ranOn, "engine", values, false)] : [])],
+  engine: (values, { columns, ranOn }) => [inList(columns.engine, values), ...(ranOn ? [ranOnClause(ranOn, ranOn.engineTable)] : [])],
   source: (values, { columns }) => [inList(columns.source, values)],
   model: (values, { columns, ranOn }) => {
-    const none = hasNone(values);
     return [
       inList(columns.model, without(values)),
-      ...(none ? [{ sql: `${columns.model} IS NULL`, params: [] }] : []),
-      ...(ranOn ? [ranOnClause(ranOn, "model", without(values), none)] : []),
+      ...(hasNone(values) ? [{ sql: `${columns.model} IS NULL`, params: [] }] : []),
+      ...(ranOn ? [ranOnClause(ranOn, ranOn.modelTable)] : []),
     ];
   },
   employee: (values, { columns }) => [inList(columns.employee, without(values)), ...(hasNone(values) ? [unset(columns.employee)] : [])],

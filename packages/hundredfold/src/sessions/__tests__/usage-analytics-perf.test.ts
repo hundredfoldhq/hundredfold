@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 
 /**
  * The cost of the usage analytics queries on a large database. Off by default: it seeds a file database with
@@ -9,7 +10,10 @@ import path from "node:path";
  *
  *   USAGE_ANALYTICS_BENCH=1 npx vitest run src/sessions/__tests__/usage-analytics-perf.test.ts
  *
- * It prints the one-off index build and the query times, and holds the query to the 250 ms the design allows.
+ * It prints the one-off index build and, for the unfiltered request and four filtered ones, the longest the event
+ * loop was held at a stretch and how long the whole answer took, and holds them to the limits in the design doc:
+ * no block over 50 ms, the answer within a second. Run it on a quiet host: the figures include whatever else runs.
+ * USAGE_ANALYTICS_CONTENT sets the length of a message's text (300 by default): index builds read past it.
  */
 const enabled = process.env.USAGE_ANALYTICS_BENCH === "1";
 const MESSAGES = Number(process.env.USAGE_ANALYTICS_MESSAGES ?? 500_000);
@@ -39,7 +43,7 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
   const models = ["sonnet", "opus", "haiku", "gpt-5", "gpt-5-mini", "deepseek", "kimi", "glm"];
   const employees = Array.from({ length: 20 }, (_, i) => `worker-${i}`);
   const sources = ["web", "cron", "delegation", "telegram", "web"];
-  const text = "x".repeat(300);
+  const text = "x".repeat(Number(process.env.USAGE_ANALYTICS_CONTENT ?? 300));
 
   beforeAll(async () => {
     db = (await import("../../shared/db.js")).initDb();
@@ -76,19 +80,25 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
     const buckets_ = buckets.planUsageBuckets(range.from, range.to, "Europe/London", "day") as import("../usage-analytics-buckets.js").UsageBucketPlan[];
     return { from: range.from, to: range.to, timeZone: "Europe/London", bucket: "day" as const, buckets: buckets_, filters, departments: new Map(employees.map((e, i) => [e, `dept-${i % 4}`])) };
   };
-  const timed = (query: ReturnType<typeof plan>) => {
-    const runs: number[] = [];
-    const cpu: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const used = process.cpuUsage();
+  /** Runs the request three times while the event loop is watched, and answers the worst of each figure. */
+  const timed = async (query: ReturnType<typeof plan>) => {
+    const monitor = monitorEventLoopDelay({ resolution: 1 });
+    const result = { totalMs: 0, maxBlockMs: 0, firstTotalMs: 0 };
+    for (let i = 0; i < 3; i++) {
+      monitor.reset();
+      monitor.enable();
       const start = performance.now();
-      store.readUsageAnalytics(db, query);
-      runs.push(performance.now() - start);
-      const after = process.cpuUsage(used);
-      cpu.push((after.user + after.system) / 1000);
+      await store.readUsageAnalytics(db, query);
+      const total = performance.now() - start;
+      monitor.disable();
+      if (i === 0) result.firstTotalMs = total;
+      result.totalMs = Math.max(result.totalMs, total);
+      result.maxBlockMs = Math.max(result.maxBlockMs, monitor.max / 1e6);
     }
-    return { first: runs[0]!, best: Math.min(...runs), worst: Math.max(...runs), cpuBest: Math.min(...cpu), cpuWorst: Math.max(...cpu) };
+    return result;
   };
+  const describeRun = (r: Awaited<ReturnType<typeof timed>>) =>
+    `longest block ${r.maxBlockMs.toFixed(0)} ms, whole answer first ${r.firstTotalMs.toFixed(0)} ms and at most ${r.totalMs.toFixed(0)} ms, load average ${os.loadavg().map((n) => n.toFixed(0)).join("/")} on ${os.cpus().length} cores`;
 
   it("builds its indexes once, and says how long that took", () => {
     const messageCount = (db.prepare("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n;
@@ -104,12 +114,13 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
     expect(counted).toBeGreaterThan(0);
   }, 300_000);
 
-  it("answers 90 days in under 250 ms", () => {
+  it("answers 90 days without holding the event loop for 50 ms, within a second", async () => {
     const query = plan({ from: "2026-09-17", to: "2026-12-15" });
-    const answer = store.readUsageAnalytics(db, query);
-    const result = timed(query);
-    report(`90 days, no filter: first ${result.first.toFixed(0)} ms, best ${result.best.toFixed(0)} ms, worst ${result.worst.toFixed(0)} ms (CPU time ${result.cpuBest.toFixed(0)} to ${result.cpuWorst.toFixed(0)} ms); ${answer.totals.turns} turns, ${answer.totals.messages.toAgents + answer.totals.messages.fromAgents} messages, ${answer.totals.sessions} sessions`);
-    expect(result.cpuBest).toBeLessThan(250);
+    const answer = await store.readUsageAnalytics(db, query);
+    const result = await timed(query);
+    report(`90 days, no filter (${answer.totals.turns} turns, ${answer.totals.messages.toAgents + answer.totals.messages.fromAgents} messages, ${answer.totals.sessions} sessions): ${describeRun(result)}`);
+    expect(result.maxBlockMs).toBeLessThan(50);
+    expect(result.totalMs).toBeLessThan(1000);
   });
 
   it.each([
@@ -117,16 +128,17 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
     ["employee", { employee: ["worker-3", "worker-4"] }],
     ["department", { department: ["dept-1"] }],
     ["model and source", { model: ["sonnet", "opus"], source: ["web"] }],
-  ])("answers 90 days filtered by %s in under 250 ms", (_name, filters) => {
-    const query = plan({ from: "2026-09-17", to: "2026-12-15" }, filters);
-    const result = timed(query);
-    report(`90 days, ${_name}: first ${result.first.toFixed(0)} ms, best ${result.best.toFixed(0)} ms, worst ${result.worst.toFixed(0)} ms (CPU time ${result.cpuBest.toFixed(0)} to ${result.cpuWorst.toFixed(0)} ms)`);
-    expect(result.cpuBest).toBeLessThan(250);
+  ])("answers 90 days filtered by %s without holding the event loop for 50 ms, within a second", async (_name, filters) => {
+    const result = await timed(plan({ from: "2026-09-17", to: "2026-12-15" }, filters));
+    report(`90 days, ${_name}: ${describeRun(result)}`);
+    expect(result.maxBlockMs).toBeLessThan(50);
+    expect(result.totalMs).toBeLessThan(1000);
   });
 
-  it("prints the query plans", () => {
+  it("prints the query plans", async () => {
     const statements = store.usageAnalyticsStatements(plan({ from: "2026-09-17", to: "2026-12-15" }));
-    db.exec("CREATE TEMP TABLE IF NOT EXISTS usage_buckets (idx INTEGER PRIMARY KEY, lo INTEGER NOT NULL, hi INTEGER NOT NULL, iso_lo TEXT NOT NULL, iso_hi TEXT NOT NULL); CREATE TEMP TABLE IF NOT EXISTS usage_matching_sessions (id TEXT PRIMARY KEY) WITHOUT ROWID");
+    // The statements name temp tables a request makes: run one first.
+    await store.readUsageAnalytics(db, plan({ from: "2026-09-17", to: "2026-09-18" }));
     for (const [name, statement] of Object.entries(statements)) {
       const rows = db.prepare(`EXPLAIN QUERY PLAN ${statement.sql}`).all(...statement.params) as Array<{ detail: string }>;
       report(`plan ${name}: ${rows.map((row) => row.detail).join(" | ")}`);
