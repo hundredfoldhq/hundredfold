@@ -1,28 +1,23 @@
 import { SessionLink } from "@/components/chat/session-link"
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
 import { formatRelativeTime } from "../util"
-import { CommentAuthor, CommentAvatar, isMemberComment, useViewer } from "../attribution"
+import { CommentAuthor, isMemberComment, useViewer } from "../attribution"
 import { CommentSessionLink, DetachedBadge, useSessionDirectory } from "./session-ref"
 
-/* A comment's header band: who, in what role, and when. An operator's band is tinted with the
- * accent, and that tint is the only thing that tells their comment apart. */
+/* A comment's header, the first line inside its bubble: who, in what role, and when. The avatar
+ * is not here: it hangs to the left of the bubble (comment-entry.tsx). */
 
-const OPERATOR_BAND = "bg-[color-mix(in_oklab,var(--accent)_13%,var(--bg))] dark:bg-[color-mix(in_oklab,var(--accent)_22%,var(--bg))]"
+/** The operator's bubble. Everyone else's is --fill-tertiary (BUBBLE_TINT). */
+export const OPERATOR_TINT = "bg-[color-mix(in_oklab,var(--accent)_13%,var(--bg))] dark:bg-[color-mix(in_oklab,var(--accent)_22%,var(--bg))]"
+export const BUBBLE_TINT = "bg-[var(--fill-tertiary)]"
 const ROLE_CHIP = "inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-[var(--separator)] bg-[var(--bg)] px-2 text-[11px] leading-[1.6] text-[var(--text-secondary)]"
 
-/** A root comment heads its card, so its band is closed off; a reply's row has a band only when tinted. */
-function bandClass(operator: boolean, reply: boolean): string {
-  if (reply) return operator ? OPERATOR_BAND : ""
-  return `rounded-t-[15px] border-b border-[var(--separator)] ${operator ? OPERATOR_BAND : "bg-[var(--fill-tertiary)]"}`
-}
-
-export function CommentHeader({ comment, byName, reply }: { comment: WorkItemCommentWire; byName: Map<string, Employee>; reply: boolean }) {
+export function CommentHeader({ comment, byName }: { comment: WorkItemCommentWire; byName: Map<string, Employee> }) {
   const operator = comment.authorKind === "operator"
   const edited = comment.editedAt && comment.deletedAt === null
   return (
-    <header data-testid={`comment-header-${comment.id}`} data-operator={operator || undefined} className={`flex items-start gap-2 px-3.5 py-2 ${bandClass(operator, reply)}`}>
+    <header data-testid={`comment-header-${comment.id}`} data-operator={operator || undefined} className="flex items-start gap-2">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-        <CommentAvatar comment={comment} />
         <span className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--text-primary)]"><CommentAuthor comment={comment} byName={byName} /></span>
         <RoleChip comment={comment} byName={byName} />
         {edited && <span className="text-[11px] text-[var(--text-secondary)]">(edited)</span>}
