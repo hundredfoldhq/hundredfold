@@ -162,6 +162,14 @@ describe("quick fixes", () => {
     expect(spans(await blocksOf(id))).toEqual(["04 11:00-17:00"]);
   });
 
+  it("moves a deadline to a whole day the start time falls on, and not to one before it", async () => {
+    const id = await planned("same day", { estimateMin: 60 }, { startAt: at("2027-01-05", "09:00"), dueAt: at("2027-01-07", "17:00") });
+    const move = (dueAt: string) => call("POST", `/api/work-items/${id}/deadline-fixes`, { kind: "move_deadline", dueAt });
+    expect((await move("2027-01-04")).status).toBe(400);
+    expect((await move("2027-01-05")).status).toBe(200);
+    expect(await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).toMatchObject({ dueDateOnly: true });
+  });
+
   it("is the operator's to apply, and refuses what it does not know", async () => {
     const id = await tooMuch();
     const identity = await import("../../mcp/identity.js");

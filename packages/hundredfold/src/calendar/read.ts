@@ -57,7 +57,7 @@ function blocksIn(query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<s
   return snapshot.blocks.filter(overlapping(query.range)).map((block) => ({
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
-    // Private boards are read by the privacy rules (FR-073); no board is private yet.
+    // The reply says which are private and narrows what a reader may not see (privacy/calendar-replies.ts).
     private: false, reason: reasons.get(block.id) ?? "",
   }));
 }
@@ -125,10 +125,10 @@ function datesOf(range: Range, zone: string): { first: string; last: string } {
 export interface PlacementView {
   overrides: unknown[];
   busy: unknown[];
-  blocks: unknown[];
-  atRisk: unknown[];
+  blocks: ReturnType<typeof blocksIn>;
+  atRisk: ReturnType<typeof atRiskView>;
   days: unknown[];
-  changedSinceSeen: unknown[];
+  changedSinceSeen: ReturnType<typeof changedSinceSeen>;
   /** Deadline state by Todo, and why each Todo the placer could not place has no time. */
   states: Map<string, string>;
   unplaced: Map<string, UnplacedWhy>;

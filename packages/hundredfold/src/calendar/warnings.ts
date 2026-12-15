@@ -3,6 +3,7 @@ import type { notifyOperatorChannel } from "../sessions/operator-notification.js
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { fixText, quickFixes } from "./fixes.js";
 import { listBusy } from "./placement-store.js";
+import { personSlots, Visibility } from "./privacy/readable.js";
 import { buildSnapshot } from "./snapshot.js";
 import type { CalendarConfigSource } from "./store.js";
 import { formatDuration } from "./time.js";
@@ -91,9 +92,15 @@ function tellOperator(context: WarnContext, untold: readonly UntoldRow[]): void 
   }, "calendar");
 }
 
+/** The channel is the operator's, so it names only what the operator may read (FR-073). */
+function operatorReadable(db: DatabaseType, rows: readonly UntoldRow[]): UntoldRow[] {
+  const operator = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, undefined) }));
+  return rows.filter((row) => operator.canReadTodo(row.todoId));
+}
+
 /** Tell the owner of every deadline that newly is at risk. Another user's warning is the in-app one alone. */
 export function sendDeadlineWarnings(context: WarnContext, owner: string): void {
   const rows = context.db.prepare(UNTOLD_SQL).all(owner) as UntoldRow[];
-  if (owner === OPERATOR_ASSIGNEE) tellOperator(context, rows);
+  if (owner === OPERATOR_ASSIGNEE) tellOperator(context, operatorReadable(context.db, rows));
   else for (const row of rows) markTold(context.db, row);
 }

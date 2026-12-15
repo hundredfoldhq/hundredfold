@@ -6,6 +6,7 @@ import type { CalendarCaller } from "./caller.js";
 import { commitChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
+import { isPrivateTodo } from "./privacy/calendar-replies.js";
 import { addProgress } from "./progress.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
@@ -34,11 +35,11 @@ async function writeOf(r: CalendarRequest, optional = false): Promise<Write | un
   return body && { r, db: initDb(), caller, body };
 }
 
-function blockView(db: DatabaseType, block: WorkBlock) {
+function blockView({ db, r }: Write, block: WorkBlock) {
   const { id, todoId, start, end, source, pinned, doneMin, reason } = block;
   const state = db.prepare("SELECT state FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(todoId) as string | undefined;
   const title = getWorkItem(todoId)?.title ?? null;
-  return { id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null, private: false, reason };
+  return { id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null, private: isPrivateTodo(db, r.deps.visibility(), todoId), reason };
 }
 
 /** A block's times, checked: on the 5-minute grid, in order and no longer than a day. */
@@ -55,9 +56,10 @@ function readAt(write: Write, value: unknown, field: string, owner: string): str
 }
 
 /** The open Todo a new block is for, which must be on this calendar. */
-function todoForBlock(db: DatabaseType, todoId: unknown, owner: string): WorkItem {
-  const item = getWorkItem(readText(todoId, "todoId", 64));
-  if (!item) throw missing("Todo");
+function todoForBlock({ db, r, body }: Write, owner: string): WorkItem {
+  const item = getWorkItem(readText(body.todoId, "todoId", 64));
+  // A Todo the caller may not read is answered as one that does not exist (FR-073).
+  if (!item || !r.deps.visibility().canReadTodo(item.id)) throw missing("Todo");
   if (scheduleOwnerOf(readScheduleFields(db, item.id), item) !== owner) {
     throw new CalendarError(400, "calendar_todo_elsewhere", "That Todo is on another calendar");
   }
@@ -73,7 +75,7 @@ async function createBlock(r: CalendarRequest): Promise<void> {
   const owner = write && ownerFor(r, write.caller, write.body.owner);
   if (!write || !owner) return;
   onlyFields(write.body, ["owner", "todoId", "start", "end", "reason"]);
-  const item = todoForBlock(write.db, write.body.todoId, owner);
+  const item = todoForBlock(write, owner);
   if (r.deps.refuseDetached(item.id)) return;
   const start = readAt(write, write.body.start, "start", owner);
   const end = readAt(write, write.body.end, "end", owner);
@@ -81,13 +83,13 @@ async function createBlock(r: CalendarRequest): Promise<void> {
   const author = authorOf(write.caller, owner, readReason(write.body.reason));
   const block = commitChangeSet(write.db, owner, author, (set) => insertBlock(write.db, set,
     { todoId: item.id, start, end, source: "person", pinned: true, doneMin: 0, runId: null, reason: "Placed by hand" }));
-  json(r.res, { block: blockView(write.db, block), version: block.version }, 201);
+  json(r.res, { block: blockView(write, block), version: block.version }, 201);
 }
 
 /** The stored block a route names, if this caller may use its calendar and was not detached from its Todo. */
 function namedBlock(write: Write): WorkBlock | undefined {
   const block = readBlock(write.db, write.r.params.id!);
-  if (!block) throw missing("work block");
+  if (!block || !write.r.deps.visibility().canReadTodo(block.todoId)) throw missing("work block");
   if (!ownerFor(write.r, write.caller, block.owner)) return undefined;
   return write.r.deps.refuseDetached(block.todoId) ? undefined : block;
 }
@@ -137,7 +139,7 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   });
   const item = delta === 0 ? undefined : getWorkItem(block.todoId);
   if (item) r.deps.announce(item);
-  json(r.res, { block: blockView(write.db, stored), version: stored.version });
+  json(r.res, { block: blockView(write, stored), version: stored.version });
 }
 
 async function removeBlock(r: CalendarRequest): Promise<void> {

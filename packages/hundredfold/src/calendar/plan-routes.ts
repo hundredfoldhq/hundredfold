@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { json, notFound } from "../gateway/route-helpers.js";
 import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
+import { startsAfterDue } from "../work-items/start-date.js";
 import { getWorkItem, updateWorkItemConditional, WorkItemVersionConflictError, type UpdateWorkItemInput, type WorkItem } from "../work-items/store.js";
 import { deferDay, releaseUnfinished } from "./actions.js";
 import { isPlaced } from "./apply.js";
@@ -10,6 +11,8 @@ import { commitChangeSet } from "./changes.js";
 import { quickFixes, type FixKind } from "./fixes.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
 import { deleteBusy, listBusy, readBlock, readBusy, updateBlock } from "./placement-store.js";
+import { readDateOnly } from "./precision.js";
+import { deferReply } from "./privacy/calendar-replies.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
@@ -62,7 +65,7 @@ async function deferLoad(r: CalendarRequest): Promise<void> {
   r.deps.repair().flush(owner);
   const author = authorOf(write.caller, owner, readReason(body.reason));
   const done = commitChangeSet(db, owner, author, (set) => deferDay(db, set, { date, config: r.deps.getConfig(), now: Date.now() }));
-  json(r.res, done);
+  json(r.res, deferReply(r.deps.visibility(), done));
 }
 
 /* ── Quick fixes ────────────────────────────────────────────────────────────── */
@@ -83,7 +86,11 @@ function fixesBody(r: CalendarRequest, db: DatabaseType, { item, owner }: NamedT
   const view = scheduleView(db, getWorkItem(item.id)!);
   const { snapshot } = buildSnapshot(db, owner, config);
   const placed = isPlaced(db, owner, config);
-  const fixes = placed ? quickFixes({ snapshot, now: new Date().toISOString(), todoId: item.id, busyTitles: listBusy(db, owner) }) : [];
+  const found = placed ? quickFixes({ snapshot, now: new Date().toISOString(), todoId: item.id, busyTitles: listBusy(db, owner) }) : [];
+  // Unpinning names another Todo's block: not one the reader may not see.
+  const visibility = r.deps.visibility();
+  const blockTodos = new Map(snapshot.blocks.map((block) => [block.id, block.todoId]));
+  const fixes = found.filter((fix) => !fix.blockId || visibility.canReadTodo(blockTodos.get(fix.blockId)!));
   const shortfallMin = db.prepare("SELECT shortfall_min FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(item.id) as number | undefined;
   return { todoId: item.id, deadlineState: view.deadlineState, riskReason: view.riskReason, shortfallMin: shortfallMin ?? 0, fixes, version: view.version };
 }
@@ -101,10 +108,10 @@ function listFixes(r: CalendarRequest): void {
 interface FixWrite extends Write { item: WorkItem }
 
 /** Change the Todo's own fields, as the same change through the Todo routes would. */
-function editTodo({ item, r, caller }: FixWrite, input: UpdateWorkItemInput): void {
+function editTodo({ item, r, caller }: FixWrite, input: UpdateWorkItemInput, dateZone?: () => string): void {
   let updated: WorkItem | undefined;
   try {
-    updated = updateWorkItemConditional(item.id, input, { expectedVersion: item.version, actor: caller.actor })?.item;
+    updated = updateWorkItemConditional(item.id, input, { expectedVersion: item.version, actor: caller.actor, dateZone })?.item;
   } catch (error) {
     if (error instanceof WorkItemVersionConflictError) throw new CalendarError(409, "todo_version_conflict", error.message);
     throw error;
@@ -128,13 +135,16 @@ function moveDeadline(write: FixWrite): void {
   const zone = () => ownerTimeZone(db, owner, r.deps.getConfig());
   const read = readDateInput(readText(body.dueAt, "dueAt", 40), zone);
   if (!read) throw invalid("dueAt must be an ISO 8601 date or date and time");
-  if (item.startAt && Date.parse(item.startAt) > Date.parse(read.instant)) throw invalid("dueAt must not be before the start date");
-  editTodo(write, { dueAt: read.instant, dueDateOnly: read.dateOnly || body.dateOnly === true });
+  const dueDateOnly = read.dateOnly || body.dateOnly === true;
+  const dates = { startAt: item.startAt, startDateOnly: readDateOnly(db, item.id).start, dueAt: read.instant, dueDateOnly };
+  if (startsAfterDue(dates, zone())) throw invalid("dueAt must not be before the start date");
+  editTodo(write, { dueAt: read.instant, dueDateOnly }, zone);
 }
 
-function unpinBlock({ db, body, owner, caller }: FixWrite): void {
+function unpinBlock({ db, body, owner, caller, r }: FixWrite): void {
   const block = readBlock(db, readText(body.blockId, "blockId", 64));
-  if (!block || block.owner !== owner || block.source === "fixed") throw missing("pinned work block on this calendar");
+  const usable = block && block.owner === owner && block.source !== "fixed" && r.deps.visibility().canReadTodo(block.todoId);
+  if (!usable) throw missing("pinned work block on this calendar");
   commitChangeSet(db, owner, authorOf(caller, owner, "Quick fix"), (set) => updateBlock(db, set, block, { ...block, pinned: false }));
 }
 

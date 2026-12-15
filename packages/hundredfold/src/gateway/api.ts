@@ -648,6 +648,7 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
     repair: () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() })),
+    visibility: () => requestVisibility(req, context),
     google: () => (context.googleAuth ??= new GoogleAuth({
       db: initDb, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, config: () => context.getConfig(),
     })),

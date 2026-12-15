@@ -10,6 +10,8 @@ import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./call
 import type { GoogleAuth } from "./google/oauth.js";
 import { googleFinish, googleStart, googleStatus, type GoogleCall } from "./google/routes.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
+import { calendarReply } from "./privacy/calendar-replies.js";
+import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
 import { CalendarError, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
@@ -32,6 +34,8 @@ export interface CalendarApiDeps {
   getConfig(): CalendarConfigSource;
   /** Who is asking; undefined once the refusal is written. */
   caller(): CalendarCaller | undefined;
+  /** What private boards let this caller see. */
+  visibility(): Visibility;
   /** True once a session detached from the Todo has been refused. */
   refuseDetached(todoId: string): boolean;
   /** Tell the gateway's listeners a Todo's scheduling fields changed. */
@@ -62,7 +66,7 @@ function readCalendar(r: CalendarRequest): void {
   const range = readRange(query.get("from"), query.get("to"), ownerTimeZone(db, owner, config));
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
-  json(r.res, calendarView(db, owner, range.range, config));
+  json(r.res, calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config)));
 }
 
 function settingsBody(owner: string, config: CalendarConfigSource) {

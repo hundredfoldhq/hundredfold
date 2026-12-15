@@ -1,0 +1,217 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { home } from "../../gateway/__tests__/todo-route-harness.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
+import {
+  at, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, sent, settle, startCalendar, stopCalendar, type Block,
+} from "./placement-harness.js";
+
+/**
+ * FR-073 on the calendar: `home` is a private board, `route-worker` is not on it and `insider` is. Each surface that
+ * answers with a calendar's Todos is asked by someone who may not read them, and nothing private comes back.
+ */
+
+fs.writeFileSync(path.join(home, "org", "insider.yaml"),
+  "name: insider\ndisplayName: Insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
+
+type Harness = Awaited<ReturnType<typeof startCalendar>>;
+let db: Harness["db"];
+let registry: Harness["registry"];
+let repair: Harness["repair"];
+let context: Harness["context"];
+let identity: typeof import("../../mcp/identity.js");
+let outsider: Record<string, string>;
+let insider: Record<string, string>;
+
+/** A tool call from a new session of `employee`. */
+function toolCaller(employee: string): Record<string, string> {
+  const session = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee } as never);
+  return {
+    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+    [identity.CALLER_SESSION_HEADER]: session.id,
+    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(session.id),
+  };
+}
+
+beforeAll(async () => {
+  ({ db, registry, repair, context } = await startCalendar());
+  identity = await import("../../mcp/identity.js");
+  outsider = toolCaller("route-worker");
+  insider = toolCaller("insider");
+});
+afterAll(stopCalendar);
+
+beforeEach(() => {
+  vi.setSystemTime(new Date(at(MONDAY, "08:00")));
+  emptyCalendar(db);
+  clearPrivacy(db);
+  makePrivate(db, "home");
+  grantEmployee(db, "home", "insider");
+});
+
+const hidden = (title: string, fields: Record<string, unknown>, todo: Record<string, unknown> = {}) =>
+  planned(`zebrafish ${title}`, fields, { department: "home", ...todo });
+
+const leaks = (body: unknown, ...ids: string[]) => {
+  const text = JSON.stringify(body);
+  return text.includes("zebrafish") || ids.some((id) => new RegExp(`${id}(?!\\d)`).test(text));
+};
+
+const asOperatorCalendar = (who: Record<string, string>) =>
+  expectStatus(call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-17`, undefined, who), 200);
+
+/** Private work in every list a calendar answers with, beside one open Todo it conflicts with. */
+async function mixedCalendar() {
+  const late = await hidden("late", { estimateMin: 1000 }, { dueAt: at(MONDAY, "17:00") });
+  const unplaced = await hidden("unplaced", { estimateMin: 600, noChunks: true });
+  const pinned = await hidden("pinned", { autoSchedule: false });
+  const open = await planned("release", { autoSchedule: false }, { department: "platform" });
+  const block = (todoId: string, from: string, to: string) =>
+    expectStatus(call("POST", "/api/calendar/blocks", { todoId, start: at("2027-01-06", from), end: at("2027-01-06", to) }), 201);
+  await block(open, "10:00", "11:00");
+  await block(pinned, "10:30", "11:30");
+  await settle();
+  return { late, unplaced, pinned, open, secrets: [late, unplaced, pinned] };
+}
+
+describe("GET /api/calendar", () => {
+  it("shows a non-member the time of private work as busy and nothing else of it", async () => {
+    const { late, unplaced, pinned, open, secrets } = await mixedCalendar();
+    const full = await asOperatorCalendar(insider);
+    // The member's reply holds private work in each list, so an empty one below is the filter's doing.
+    for (const [list, id] of [["blocks", late], ["deadlines", late], ["unscheduled", unplaced], ["atRisk", unplaced], ["changedSinceSeen", late]] as const) {
+      expect(full[list].map((row: { todoId: string }) => row.todoId), list).toContain(id);
+    }
+    expect(full.atRisk).toContainEqual(expect.objectContaining({ kind: "conflict", todoId: open, with: { kind: "todo", id: pinned } }));
+    expect(full.blocks.filter((row: Block) => row.private).map((row: Block) => row.todoId).sort()).toContain(late);
+
+    const reply = await asOperatorCalendar(outsider);
+    expect(leaks(reply, ...secrets)).toBe(false);
+    const times = (rows: Block[]) => rows.map((row) => [row.id, row.start, row.end]);
+    expect(times(reply.blocks)).toEqual(times(full.blocks));
+    const busy = reply.blocks.filter((row: Block) => row.private);
+    expect(busy.length).toBeGreaterThan(0);
+    for (const row of busy) {
+      expect(row).toMatchObject({ doneMin: 0, deadlineState: null, reason: "" });
+      expect(Object.keys(row)).not.toContain("todoId");
+      expect(Object.keys(row)).not.toContain("title");
+    }
+    expect(reply.atRisk).toContainEqual(expect.objectContaining({ kind: "conflict", todoId: open, with: { kind: "busy" } }));
+    expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: open, title: "release", private: false }));
+  });
+
+  it("leaves the reply whole while no board is private", async () => {
+    const { late } = await mixedCalendar();
+    clearPrivacy(db);
+    const reply = await asOperatorCalendar(outsider);
+    expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: late, title: "zebrafish late", private: false }));
+  });
+});
+
+describe("a Todo's schedule and deadline fixes", () => {
+  it("answer a non-member as for a Todo that does not exist", async () => {
+    const id = await hidden("late", { estimateMin: 1000 }, { dueAt: at(MONDAY, "17:00") });
+    for (const route of ["schedule", "deadline-fixes"]) {
+      expect((await call("GET", `/api/work-items/${id}/${route}`, undefined, insider)).status).toBe(200);
+      const reply = await call("GET", `/api/work-items/${id}/${route}`, undefined, outsider);
+      expect([reply.status, leaks(reply.body)]).toEqual([404, false]);
+    }
+  });
+
+  it("offer no fix that names the block of a Todo the reader may not see", async () => {
+    // Auto-scheduled, so unpinning its block would move it out of the way.
+    const pinned = await hidden("pinned", { estimateMin: 480 });
+    const placed = await expectStatus(
+      call("POST", "/api/calendar/blocks", { todoId: pinned, start: at(MONDAY, "09:00"), end: at(MONDAY, "17:00") }), 201);
+    const open = await planned("release", { estimateMin: 120 }, { department: "platform", dueAt: at(MONDAY, "17:30") });
+    await settle();
+    const fixes = async (who?: Record<string, string>) =>
+      (await expectStatus(call("GET", `/api/work-items/${open}/deadline-fixes`, undefined, who ?? {}), 200)).fixes as Array<{ blockId?: string }>;
+    expect((await fixes()).map((fix) => fix.blockId)).toContain(placed.block.id);
+
+    // Now the board is another person's own: the operator is not on it.
+    makePrivate(db, "home", { personalOwner: "user:someone" });
+    expect((await fixes()).map((fix) => fix.blockId)).not.toContain(placed.block.id);
+    const applied = await call("POST", `/api/work-items/${open}/deadline-fixes`, { kind: "free_block", blockId: placed.block.id });
+    expect([applied.status, applied.body.code]).toEqual([404, "calendar_not_found"]);
+    expect(db.prepare("SELECT pinned FROM calendar_work_blocks WHERE id = ?").pluck().get(placed.block.id)).toBe(1);
+  });
+});
+
+describe("the block routes", () => {
+  it("answer a non-member naming a private Todo or its block as for one that does not exist", async () => {
+    const id = await hidden("pinned", { autoSchedule: false });
+    const span = { start: at("2027-01-06", "10:00"), end: at("2027-01-06", "11:00") };
+    const placed = await expectStatus(call("POST", "/api/calendar/blocks", { todoId: id, owner: "@operator", ...span }, insider), 201);
+    expect(placed.block).toMatchObject({ todoId: id, title: "zebrafish pinned", private: true });
+
+    const sized = { ...outsider, "content-length": "1" };
+    const attempts = [
+      await call("POST", "/api/calendar/blocks", { todoId: id, owner: "@operator", ...span }, outsider),
+      await call("PATCH", `/api/calendar/blocks/${placed.block.id}`, { doneMin: 30 }, outsider),
+      await call("PATCH", `/api/calendar/blocks/${placed.block.id}`, {}, outsider),
+      await call("DELETE", `/api/calendar/blocks/${placed.block.id}`, {}, sized),
+    ];
+    for (const reply of attempts) expect([reply.status, reply.body.code, leaks(reply.body)]).toEqual([404, "calendar_not_found", false]);
+    expect(db.prepare("SELECT done_min FROM calendar_work_blocks WHERE id = ?").pluck().get(placed.block.id)).toBe(0);
+  });
+});
+
+describe("lightening a day", () => {
+  it("moves private work for a non-member without naming it", async () => {
+    await planned("high", { estimateMin: 240 }, { department: "platform", priority: 3 });
+    await planned("medium", { estimateMin: 120 }, { department: "platform", priority: 2 });
+    const low = await hidden("low", { estimateMin: 120 }, { priority: 1 });
+    await settle();
+
+    const reply = await expectStatus(
+      call("POST", `/api/calendar/day-load/${MONDAY}/defer`, { owner: "@operator" }, { ...outsider, "content-length": "1" }), 200);
+    expect([reply.moved, reply.added, leaks(reply, low)]).toEqual([[], [], false]);
+    // The calendar is still lightened: only the reply is narrowed.
+    expect((await readCalendar()).days[0]).toMatchObject({ plannedMin: 360 });
+  });
+});
+
+describe("repair's own output", () => {
+  it("tells the operator nothing of a deadline on a board they are not on", async () => {
+    await hidden("late", { estimateMin: 1000 }, { dueAt: at(MONDAY, "17:00") });
+    await planned("overdue", { estimateMin: 1000 }, { department: "platform", dueAt: at(MONDAY, "17:00") });
+    await settle();
+    makePrivate(db, "home", { personalOwner: "user:someone" });
+    db.prepare("UPDATE calendar_deadline_states SET told_state = NULL").run();
+    sent.length = 0;
+    repair.run("@operator");
+    await settle();
+    expect(sent.join("\n")).toContain("overdue");
+    expect(leaks(sent)).toBe(false);
+  });
+
+  it("keeps a private deadline out of the attention list of someone not on the board", async () => {
+    const id = await hidden("late", { estimateMin: 1000 }, { dueAt: at(MONDAY, "17:00") });
+    await settle();
+    const queue = async () => (await expectStatus(call("GET", "/api/work-items?needsAttentionFor=me"), 200)).workItems;
+    expect((await queue()).map((row: { id: string }) => row.id)).toContain(id);
+    makePrivate(db, "home", { personalOwner: "user:someone" });
+    expect(leaks(await queue(), id)).toBe(false);
+  });
+});
+
+describe("the frames calendar writes send", () => {
+  it("reach no socket that may not read the Todo", async () => {
+    const id = await hidden("pinned", { autoSchedule: false });
+    const placed = await expectStatus(
+      call("POST", "/api/calendar/blocks", { todoId: id, start: at("2027-01-06", "10:00"), end: at("2027-01-06", "11:00") }), 201);
+    const emit = vi.spyOn(context, "emit");
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${placed.block.id}`, { doneMin: 30 }), 200);
+    const frames = emit.mock.calls.map(([event, payload]) => [event, payload] as const);
+    emit.mockRestore();
+    expect(frames.length).toBeGreaterThan(0);
+    const { operatorMessages } = await import("../privacy/feed.js");
+    for (const [event, payload] of frames) {
+      const forSocket = operatorMessages(() => db, event, payload);
+      expect(forSocket(() => ({ kind: "nobody" }))).toBeNull();
+      expect(forSocket(() => ({ kind: "person", slots: ["@operator"] }))).not.toBeNull();
+    }
+  });
+});
