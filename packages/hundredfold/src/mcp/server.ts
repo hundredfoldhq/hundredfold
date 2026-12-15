@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { HundredfoldMcpContext, HundredfoldMcpTool } from "./toolkit.js";
+import { runWithPrivateNotice } from "./private-notice.js";
 import { buildSessionTools } from "./session-tools.js";
 import { buildSearchTools } from "./search-tools.js";
 import { buildKnowledgeTools, type KnowledgeSearchWording } from "./knowledge-tools.js";
@@ -256,7 +257,7 @@ export async function handleMcpRequest(
     }
     try {
       const args = parseToolArguments(tool, msg.params?.arguments ?? {});
-      const result = await tool.handler(args, {
+      const result = await runWithPrivateNotice(tool, args, {
         ...ctx,
         activityOperation: { id: crypto.randomUUID(), toolName: tool.name },
       });

@@ -7,6 +7,7 @@ import { assertDepartmentTakesNewTodos, usableDefaultDepartment } from './depart
 import { assertTodoDepartmentAllowed, resolveTodoDepartmentPolicy, type TodoDepartmentPolicy } from '../shared/todo-departments-config.js';
 import { parseTodoId, resolveTodoIdPrefix } from './id.js';
 import { resolveDepartmentPrefix, resolveSubtaskDepartment } from './departments.js';
+import { isPrivacyBoard } from '../calendar/privacy/private-board.js';
 import { assertCreateMayHold, assertSessionMayLink, guardWorkItemUpdate } from './department-guard.js';
 import { canonicalUpdateFingerprint, idempotencyKeyDigest, UPDATE_FIELD_COLUMNS, updateChangesItem } from './update-fields.js';
 import { allocateWorkItemId, useWorkItemAllocationClaim } from './migrate.js';
@@ -391,7 +392,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   // Only a department the caller names is checked: a sub-task inheriting a
   // parent classified before the policy existed stays with its parent. Under a
   // policy with a default, nothing lands unclassified in the company namespace.
-  if (input.department !== undefined) assertTodoDepartmentAllowed(departmentPolicy, input.department);
+  if (input.department !== undefined && !(input.department && isPrivacyBoard(db, input.department))) assertTodoDepartmentAllowed(departmentPolicy, input.department);
   const named = resolveSubtaskDepartment(parent, input.department, getWorkItem);
   const department = named ?? usableDefaultDepartment(db, departmentPolicy?.defaultDepartment);
   // Every create path lands here — routes, MCP, delegation, cron, plugins — and a
@@ -866,7 +867,7 @@ export function updateWorkItemConditional(
     }
     // Leaving a pre-policy department in place is not a reclassification.
     if (typeof input.department === 'string' && input.department !== current.department) {
-      assertTodoDepartmentAllowed(resolveTodoDepartments(), input.department);
+      if (!(input.department && isPrivacyBoard(db, input.department))) assertTodoDepartmentAllowed(resolveTodoDepartments(), input.department);
       assertDepartmentTakesNewTodos(db, input.department);
     }
 

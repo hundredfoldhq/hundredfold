@@ -7,6 +7,7 @@ import {
   TOOL_CALL_HEADER_VALUE,
   UNIDENTIFIED_TOOL_CALL_ERROR,
 } from "./identity.js";
+import { PRIVATE_NOTICE_HEADER } from "../calendar/privacy/notice.js";
 import type { z } from "zod";
 
 /**
@@ -45,6 +46,8 @@ export interface HundredfoldMcpContext {
   /** False when the caller has no host of its own to read files on (the remote
    *  connector): results then omit this-host paths and URLs. */
   hostLocations?: boolean;
+  /** Collects the private-board notices of the gateway answers one tools/call reads (private-notice.ts). */
+  privateNotices?: Set<string>;
 }
 
 /**
@@ -81,6 +84,12 @@ export class HundredfoldMcpToolError extends Error {}
 
 export function assertBoundCaller(ctx: HundredfoldMcpContext): asserts ctx is HundredfoldMcpContext & { callerSessionId: string; sessionCapability: string } {
   if (!ctx.callerSessionId || !ctx.sessionCapability) throw new HundredfoldMcpToolError(UNIDENTIFIED_TOOL_CALL_ERROR);
+}
+
+/** Keep the private-board notice an answer came with: its own key, or for a list, its header (private-notice.ts). */
+function noteNotice(ctx: HundredfoldMcpContext, body: unknown, header: string | null | undefined): void {
+  const notice = header ? decodeURIComponent(header) : (body as { privateNotice?: unknown } | null)?.privateNotice;
+  if (typeof notice === "string") ctx.privateNotices?.add(notice);
 }
 
 /**
@@ -134,7 +143,7 @@ export async function gatewayRequest(
 
   const attempt = (async () => {
     const res = await doFetch(url, init);
-    return { status: res.status, text: await res.text() };
+    return { status: res.status, text: await res.text(), header: res.headers?.get(PRIVATE_NOTICE_HEADER) };
   })();
   // The raced-out attempt may still settle later (e.g. the abort rejects it) —
   // swallow that so a timeout never becomes an unhandled rejection.
@@ -152,7 +161,7 @@ export async function gatewayRequest(
     }, timeoutMs);
   });
 
-  let result: { status: number; text: string };
+  let result: { status: number; text: string; header?: string | null };
   try {
     result = await Promise.race([attempt, timeout]);
   } catch (e) {
@@ -174,6 +183,7 @@ export async function gatewayRequest(
   } catch {
     /* non-JSON body: keep the raw text */
   }
+  noteNotice(ctx, parsed, result.header);
   return { status: result.status, body: parsed };
 }
 
