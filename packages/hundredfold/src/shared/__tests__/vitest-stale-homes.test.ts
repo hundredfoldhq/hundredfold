@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   OWNER_MARKER,
   UNMARKED_MIN_IDLE_MS,
+  pidNamespace,
   processStartToken,
   reapStaleTestHomes,
   writeOwnerMarker,
@@ -97,13 +98,42 @@ describe('reapStaleTestHomes', () => {
     }
   });
 
-  it('keeps a home whose marker is unreadable, since its run may be starting', () => {
+  it('keeps a home whose marker is unreadable while it is fresh, since its run may be starting', () => {
     const home = makeRun('hundredfold-vitest-half-written');
     fs.writeFileSync(path.join(home, OWNER_MARKER), '{"pid":');
 
     reapStaleTestHomes({ root });
 
     expect(fs.existsSync(home)).toBe(true);
+  });
+
+  it('removes a home whose marker stayed unreadable and nothing has touched for an hour', () => {
+    const home = makeRun('hundredfold-vitest-truncated');
+    fs.writeFileSync(path.join(home, OWNER_MARKER), '');
+    setAge(home, UNMARKED_MIN_IDLE_MS + 60_000);
+    fs.utimesSync(path.join(home, OWNER_MARKER), new Date(Date.now() - UNMARKED_MIN_IDLE_MS - 60_000), new Date(Date.now() - UNMARKED_MIN_IDLE_MS - 60_000));
+
+    expect(reapStaleTestHomes({ root }).removed).toEqual([home]);
+  });
+
+  it('does not judge an owner by a pid from another PID namespace', async () => {
+    if (pidNamespace() === null) return;
+    const dead = await startLiveOwner();
+    const home = makeRun('hundredfold-vitest-foreign-ns');
+    writeOwnerMarker(home, dead.pid);
+    const marker = JSON.parse(fs.readFileSync(path.join(home, OWNER_MARKER), 'utf8')) as Record<string, unknown>;
+    fs.writeFileSync(path.join(home, OWNER_MARKER), JSON.stringify({ ...marker, pidns: 'pid:[1]' }));
+    await killAndWait(dead);
+
+    // The pid is dead here, but here is not where it was issued: a fresh home is kept.
+    expect(reapStaleTestHomes({ root }).removed).toEqual([]);
+    expect(fs.existsSync(home)).toBe(true);
+
+    // Once nothing has touched it for an hour it is reaped like an unmarked one.
+    const old = new Date(Date.now() - UNMARKED_MIN_IDLE_MS - 60_000);
+    setAge(home, UNMARKED_MIN_IDLE_MS + 60_000);
+    fs.utimesSync(path.join(home, OWNER_MARKER), old, old);
+    expect(reapStaleTestHomes({ root }).removed).toEqual([home]);
   });
 
   it('removes an old home that has no marker and nothing holds, and keeps a recent one', () => {
@@ -147,17 +177,20 @@ describe('reapStaleTestHomes', () => {
     expect(fs.existsSync(held)).toBe(true);
   });
 
-  it('ignores directories that are not a run\'s, and links', () => {
+  it('ignores directories that are not a run\'s, and never follows a link out of the root', () => {
     const other = path.join(root, 'someone-elses-dir');
     fs.mkdirSync(other);
+    // An old directory with a name no run uses, reachable only through a link that does carry a run's prefix.
     const target = makeRun('real-target');
     const link = path.join(root, 'hundredfold-vitest-link');
     fs.symlinkSync(target, link);
     setAge(target, UNMARKED_MIN_IDLE_MS + 60_000);
 
-    reapStaleTestHomes({ root });
+    const result = reapStaleTestHomes({ root });
 
+    expect(result.removed).toEqual([]);
     expect(fs.existsSync(other)).toBe(true);
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
     expect(fs.existsSync(path.join(target, 'tmp-x', 'payload.bin'))).toBe(true);
   });
 
@@ -197,8 +230,9 @@ describe('writeOwnerMarker', () => {
     const home = makeRun('hundredfold-vitest-marked');
     writeOwnerMarker(home);
 
-    const marker = JSON.parse(fs.readFileSync(path.join(home, OWNER_MARKER), 'utf8')) as { pid: number; start: string | null };
+    const marker = JSON.parse(fs.readFileSync(path.join(home, OWNER_MARKER), 'utf8')) as { pid: number; start: string | null; pidns: string | null };
     expect(marker.pid).toBe(process.pid);
     expect(marker.start).toBe(processStartToken(process.pid));
+    expect(marker.pidns).toBe(pidNamespace());
   });
 });

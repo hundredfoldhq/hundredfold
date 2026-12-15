@@ -13,9 +13,11 @@ import path from 'node:path';
  * whose owner is gone. Liveness is decided by that evidence, never by age alone:
  * a concurrent run on the same machine keeps its directories.
  *
- * Directories from before the marker existed carry no owner. They are removed
- * only when nothing holds them: no process has one as its working directory or
- * names it in its environment, and nothing inside has changed for a while.
+ * Directories from before the marker existed carry no owner, and so do those whose
+ * marker cannot be read or names a process in another PID namespace (a pid says
+ * nothing outside the namespace that issued it). They are removed only when nothing
+ * holds them: no process has one as its working directory or names it in its
+ * environment, and nothing inside has changed for a while.
  */
 
 export const OWNER_MARKER = '.vitest-owner.json';
@@ -23,10 +25,19 @@ export const OWNER_MARKER = '.vitest-owner.json';
 /** Prefixes of the directories a run creates directly in the system temp root. */
 export const REAPABLE_PREFIXES = ['hundredfold-vitest-', 'hundredfold-engine-shims-'] as const;
 
-/** An unmarked directory younger than this (by its newest entry) is left alone. */
+/** A directory with no judgeable owner, younger than this (by its newest entry) is left alone. */
 export const UNMARKED_MIN_IDLE_MS = 60 * 60 * 1000;
 
-type OwnerMarker = { pid: number; start: string | null };
+type OwnerMarker = { pid: number; start: string | null; pidns: string | null };
+
+/** Identity of the calling process's PID namespace (Linux), or null where there is none to read. */
+export function pidNamespace(): string | null {
+  try {
+    return fs.readlinkSync('/proc/self/ns/pid');
+  } catch {
+    return null;
+  }
+}
 
 /** An opaque token for when `pid` started, so a recycled pid is not mistaken for its previous owner. */
 export function processStartToken(pid: number): string | null {
@@ -58,7 +69,7 @@ function pidIsAlive(pid: number): boolean {
 
 /** Record the calling process as the owner of `dir`. Best effort: a missing marker only makes the directory reapable by the unmarked rule. */
 export function writeOwnerMarker(dir: string, pid: number = process.pid): void {
-  const marker: OwnerMarker = { pid, start: processStartToken(pid) };
+  const marker: OwnerMarker = { pid, start: processStartToken(pid), pidns: pidNamespace() };
   try {
     fs.writeFileSync(path.join(dir, OWNER_MARKER), `${JSON.stringify(marker)}\n`);
   } catch {
@@ -76,12 +87,22 @@ function readOwnerMarker(dir: string): OwnerMarker | 'unmarked' | 'unreadable' {
   try {
     const parsed = JSON.parse(raw) as Partial<OwnerMarker>;
     if (Number.isInteger(parsed.pid) && (parsed.pid as number) > 0) {
-      return { pid: parsed.pid as number, start: typeof parsed.start === 'string' ? parsed.start : null };
+      return {
+        pid: parsed.pid as number,
+        start: typeof parsed.start === 'string' ? parsed.start : null,
+        pidns: typeof parsed.pidns === 'string' ? parsed.pidns : null,
+      };
     }
   } catch {
     // A half-written marker belongs to a run that is only just starting.
   }
   return 'unreadable';
+}
+
+/** A pid is only meaningful inside the namespace that issued it: a run in another one cannot be judged from here. */
+function ownerIsForeign(marker: OwnerMarker): boolean {
+  const own = pidNamespace();
+  return marker.pidns !== null && own !== null && marker.pidns !== own;
 }
 
 function ownerIsAlive(marker: OwnerMarker): boolean {
@@ -193,8 +214,7 @@ export function reapStaleTestHomes(options: ReapOptions = {}): ReapResult {
         continue;
       }
       const marker = readOwnerMarker(dir);
-      if (marker === 'unreadable') result.kept.push(dir);
-      else if (marker === 'unmarked') unmarked.push(dir);
+      if (marker === 'unreadable' || marker === 'unmarked' || ownerIsForeign(marker)) unmarked.push(dir);
       else if (ownerIsAlive(marker)) result.kept.push(dir);
       else doomed.push(dir);
     } catch {

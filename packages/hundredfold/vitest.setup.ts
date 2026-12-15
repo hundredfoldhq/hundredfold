@@ -20,6 +20,10 @@ assertIsolatedClaudeConfigDir(process.env.CLAUDE_CONFIG_DIR);
 // home until it ends (a thousand of them, over a gigabyte), and a run that is killed leaves them all.
 // A path that cannot be removed now (a handle still open) stays for teardown and the next run's reaper.
 const fileHomeBase = path.dirname(fileHome);
+// Only the per-file base directory is removed: refuse to delete anything else if the helper's layout changes.
+if (path.basename(fileHome) !== 'home' || !path.basename(fileHomeBase).startsWith('hundredfold-vitest-file-')) {
+  throw new Error(`unexpected per-file test home layout: ${fileHome}`);
+}
 afterAll(() => {
   try {
     fs.rmSync(fileHomeBase, { recursive: true, force: true });
