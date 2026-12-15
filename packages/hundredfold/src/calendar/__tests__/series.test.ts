@@ -243,6 +243,8 @@ describe("skippable series (FR-045, FR-046, research R10)", () => {
     sweep(at("2027-01-05", "00:00"));
     expect(rows(created.id).map((row) => [row.period, row.outcome])).toEqual([["2027-01-04", "skipped"], ["2027-01-05", null]]);
     expect(statusOf(monday)).toBe("cancelled");
+    // Said in words wherever it is read, as a reason is.
+    expect(db.prepare("SELECT reason FROM calendar_changes WHERE entity = 'series' AND json_extract(after, '$.skipped') = ?").pluck().get(monday)).toBe("The next one was due");
     const view = (await expectStatus(call("GET", "/api/calendar/series"), 200)).series[0];
     expect(view.occurrences.map((occurrence: { periodStart: string; outcome: string | null }) => [occurrence.periodStart, occurrence.outcome])).toEqual([["2027-01-04", "skipped"], ["2027-01-05", null]]);
   });

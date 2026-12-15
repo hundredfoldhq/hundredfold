@@ -3,6 +3,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 /** On a phone every field and button is a thumb's size, the one that closes the sheet included. */
 const TOUCH = [
   "max-[700px]:[&_input:not([type=radio])]:!h-11", "max-[700px]:[&_[data-slot=button]]:!min-h-11", "max-[700px]:[&_[data-slot=select-trigger]]:!min-h-11",
+  // The corner X, which the dialog draws last.
+  "max-[700px]:[&>button:last-child]:!size-11", "max-[700px]:[&>button:last-child]:!top-2.5", "max-[700px]:[&>button:last-child]:!right-2.5",
 ].join(" ")
 
 /** The calendar's editors: a dialog on a desktop and a bottom sheet on a phone, over the one dialog primitive. */

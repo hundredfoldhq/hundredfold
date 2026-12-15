@@ -365,7 +365,7 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
   // With the board the Todo is on, which says who may be told of it.
   const item = getWorkItem(occurrence.todoId);
   const board = (item && boardOfTodo(item)) ?? readSeries(db, occurrence.seriesId)?.board;
-  set.record("series", occurrence.seriesId, null, { board, [mark]: occurrence.todoId, outcome }, reason ?? `Skipped ${occurrence.periodStart}`);
+  set.record("series", occurrence.seriesId, null, { board, [mark]: occurrence.todoId, outcome }, reason);
   return true;
 }
 
@@ -380,7 +380,7 @@ export function skipSuperseded(ctx: SweepContext, series: Series): number {
   const due = over.filter(({ todoId }) => liveWorkOn(ctx.db, todoId) === undefined && !hasOpenBelow(ctx.db, todoId));
   if (due.length === 0) return 0;
   return commitChangeSet(ctx.db, series.owner, SERIES_AUTHOR, (set) =>
-    due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { mark: "skipped", outcome: "skipped", actor: SERIES_ACTOR })).length);
+    due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { mark: "skipped", outcome: "skipped", actor: SERIES_ACTOR, reason: "The next one was due" })).length);
 }
 
 export type SkipRefusal = "not_an_occurrence" | "not_open" | "open_sub_todos";

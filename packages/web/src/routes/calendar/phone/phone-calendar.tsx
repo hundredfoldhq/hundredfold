@@ -142,7 +142,7 @@ export function PhoneCalendar() {
   const data = read.data
   return (
     <PageScaffold scrollLabel="Calendar">
-      <div className="flex min-w-0 flex-col gap-2 pb-4">
+      <div className="flex min-w-0 flex-col gap-2 pb-4 pt-3">
         <Heading whole={whole} selected={selected} day={day} owner={owner} zone={zone} onToggle={toggle} />
         <OwnerSwitch owner={owner} options={options} />
         {!data || !day ? <ReadState failed={read.isError} error={read.error} onRetry={() => void read.refetch()} /> : (
