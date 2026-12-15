@@ -25,6 +25,77 @@ describe("native gateway profiles", () => {
     })
   })
 
+  it("pairs a typed bare address and tries https before falling back to http for a local host", async () => {
+    const { bridge } = bridgeFixture()
+    const pair = vi.mocked(bridge.pair)
+    pair.mockRejectedValueOnce({ code: "transport-failed", message: "The gateway request failed" })
+    const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+
+    const profile = await profiles.pair("  localhost:7779/  ", "alpha-code", { activate: true })
+
+    expect(pair.mock.calls.map(([input]) => input.target.origin)).toEqual([
+      "https://localhost:7779",
+      "http://localhost:7779",
+    ])
+    expect(profile.origin).toBe("http://localhost:7779")
+  })
+
+  it("normalises a full URL with a path before pairing and never downgrades a public bare domain", async () => {
+    const { bridge } = bridgeFixture()
+    const pair = vi.mocked(bridge.pair)
+    const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+
+    await profiles.pair(" https://gateway.example.com/todos/ ", "alpha-code")
+    expect(pair).toHaveBeenCalledWith({
+      target: { origin: "https://gateway.example.com" },
+      code: "alpha-code",
+    })
+
+    pair.mockClear()
+    pair.mockRejectedValueOnce({ code: "transport-failed", message: "The gateway request failed" })
+    await expect(profiles.pair("gateway.example.com", "alpha-code")).rejects.toMatchObject({ code: "transport-failed" })
+    expect(pair.mock.calls.map(([input]) => input.target.origin)).toEqual(["https://gateway.example.com"])
+  })
+
+  it.each(["pair-rejected", "pair-failed", "redirect-denied", "invalid-request"])(
+    "stops after the gateway replies with %s instead of retrying http",
+    async (code) => {
+      const { bridge } = bridgeFixture()
+      const pair = vi.mocked(bridge.pair)
+      const error = { code, message: "The gateway answered" }
+      pair.mockRejectedValueOnce(error)
+      const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+
+      await expect(profiles.pair("localhost:7779", "alpha-code")).rejects.toBe(error)
+
+      expect(pair).toHaveBeenCalledTimes(1)
+      expect(pair).toHaveBeenCalledWith({ target: { origin: "https://localhost:7779" }, code: "alpha-code" })
+    },
+  )
+
+  it("rejects with the last error when both local candidates fail to reach a gateway", async () => {
+    const { bridge } = bridgeFixture()
+    const pair = vi.mocked(bridge.pair)
+    const first = { code: "transport-failed", message: "The gateway request failed" }
+    const second = { code: "transport-failed", message: "The gateway request failed on http too" }
+    pair.mockRejectedValueOnce(first).mockRejectedValueOnce(second)
+    const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+
+    await expect(profiles.pair("localhost:7779", "alpha-code")).rejects.toBe(second)
+    expect(pair.mock.calls.map(([input]) => input.target.origin)).toEqual([
+      "https://localhost:7779",
+      "http://localhost:7779",
+    ])
+  })
+
+  it("refuses a malformed gateway address before calling the shell, with the accepted formats", async () => {
+    const { bridge } = bridgeFixture()
+    const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+
+    await expect(profiles.pair("not a url", "alpha-code")).rejects.toThrow(/Invalid gateway address\. Enter .*https:\/\/gateway\.example\.com/)
+    expect(bridge.pair).not.toHaveBeenCalled()
+  })
+
   it("switches A to B to A while preserving the exact active identity", async () => {
     const { bridge } = bridgeFixture()
     const storage = new MemoryStorage()
