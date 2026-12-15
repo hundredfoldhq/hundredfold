@@ -223,9 +223,13 @@ function deliveredTo(session: Session, input: WakeOnTodoInput, started: boolean)
 }
 
 function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
-  const slot = employee?.name ?? ROOT_SESSION_SLOT;
+  // A private board closes the Todo to whoever is not on it, live session or new one (FR-070).
   const barred = wakeRefusal(input.workItemId, employee?.name ?? null);
-  if (barred) return { ok: false, error: barred };
+  return barred ? { ok: false, error: barred } : wakeAllowed(context, input, employee);
+}
+
+function wakeAllowed(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
+  const slot = employee?.name ?? ROOT_SESSION_SLOT;
   // Delivering needs no engine: only a start is refused for want of one.
   const live = existingSession(input, employee);
   if (live) {

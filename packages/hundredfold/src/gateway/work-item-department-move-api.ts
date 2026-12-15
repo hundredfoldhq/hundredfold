@@ -105,8 +105,8 @@ async function readRequest(req: HttpRequest, res: ServerResponse): Promise<MoveR
   if (unsupported.length > 0) return badRequest(res, "request contains unsupported fields: only department, includeSubtasks and confirm"), undefined;
   const department = typeof body.department === "string" ? body.department.trim() : "";
   if (!department) return badRequest(res, "department must be a non-empty string: the slug of the department to move the Todo to"), undefined;
-  if (body.includeSubtasks !== undefined && typeof body.includeSubtasks !== "boolean") return badRequest(res, "includeSubtasks must be a boolean"), undefined;
-  if (body.confirm !== undefined && typeof body.confirm !== "boolean") return badRequest(res, "confirm must be a boolean"), undefined;
+  const notBoolean = ["includeSubtasks", "confirm"].find((key) => body[key] !== undefined && typeof body[key] !== "boolean");
+  if (notBoolean) return badRequest(res, `${notBoolean} must be a boolean`), undefined;
   return { department, includeSubtasks: body.includeSubtasks === true, confirmed: body.confirm === true };
 }
 

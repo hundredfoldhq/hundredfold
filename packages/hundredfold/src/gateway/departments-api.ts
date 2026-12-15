@@ -223,11 +223,7 @@ async function patchDepartment(req: HttpRequest, res: ServerResponse, slug: stri
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
   if (!parsed.body || typeof parsed.body !== "object" || Array.isArray(parsed.body)) return badRequest(res, "update body must be a JSON object");
-  if ("private" in parsed.body) {
-    const actor = operatorActor(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts));
-    const answer = setBoardPrivacy({ getConfig: () => context.getConfig(), emit: context.emit }, actor, slug, parsed.body as Record<string, unknown>);
-    return answer.status === 200 ? json(res, { department: definitionWire(slug, context) }) : json(res, answer.body, answer.status);
-  }
+  if ("private" in parsed.body) return patchPrivacy(req, res, slug, context, parsed.body as Record<string, unknown>);
   try {
     const patch = readDepartmentPatch(parsed.body as Record<string, unknown>);
     const refused = scopeChangeRefusal(slug, patch.scope, context);
@@ -237,12 +233,26 @@ async function patchDepartment(req: HttpRequest, res: ServerResponse, slug: stri
     if (!(err instanceof DepartmentWriteError)) throw err;
     return json(res, { error: err.message }, WRITE_STATUS[err.code]);
   }
-  // Re-scan org/ before answering, through the gateway's own reload, so its employee list
-  // and the clients (`org:changed`) see the write now rather than when the watcher catches
-  // up, and the response and the next read never trail it. A context without the hook
-  // (some tests) re-scans directly.
+  reloadAfterWrite(context);
+  json(res, { department: definitionWire(slug, context) });
+}
+
+/**
+ * Re-scan org/ before answering, through the gateway's own reload, so its employee list
+ * and the clients (`org:changed`) see the write now rather than when the watcher catches
+ * up, and the response and the next read never trail it. A context without the hook
+ * (some tests) re-scans directly.
+ */
+function reloadAfterWrite(context: ApiContext): void {
   if (context.reloadOrg) context.reloadOrg();
   else refreshOrg(context.getConfig());
+}
+
+/** `{ private, confirm }`: whether the department's board is private (private-boards.ts). */
+function patchPrivacy(req: HttpRequest, res: ServerResponse, slug: string, context: ApiContext, body: Record<string, unknown>): void {
+  const actor = operatorActor(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts));
+  const answer = setBoardPrivacy({ getConfig: () => context.getConfig(), emit: context.emit }, actor, slug, body);
+  if (answer.status !== 200) return json(res, answer.body, answer.status);
   json(res, { department: definitionWire(slug, context) });
 }
 
@@ -327,15 +337,24 @@ export async function handleDepartmentsApi(req: HttpRequest, res: ServerResponse
     return true;
   }
   if (await handleArchiveRoutes(req, res, route, context)) return true;
+  return handleDepartmentRoute(req, res, route, context, reader);
+}
+
+/** Another person's personal board is as unknown to a reader as a department that does not exist (FR-075). */
+function anothersPersonalBoard(slug: string, reader: () => Reader): boolean {
+  const board = privateBoards(initDb()).get(slug);
+  return board !== undefined && board.personalOwner !== null && !isMember(initDb(), reader(), board);
+}
+
+/** GET and PATCH /api/departments/:slug; `false` when the path is neither. */
+async function handleDepartmentRoute(req: HttpRequest, res: ServerResponse, { method, pathname }: ParsedRoute, context: ApiContext, reader: () => Reader): Promise<boolean> {
   const params = matchRoute("/api/departments/:slug", pathname);
   if (!params || (method !== "GET" && method !== "PATCH")) return false;
   if (!SLUG.test(params.slug) || !knownDepartment(params.slug, context)) {
     notFound(res);
     return true;
   }
-  // Another person's personal board is as unknown to a reader as a department that does not exist (FR-075).
-  const board = method === "GET" ? privateBoards(initDb()).get(params.slug) : undefined;
-  if (board && board.personalOwner !== null && !isMember(initDb(), reader(), board)) notFound(res);
+  if (method === "GET" && anothersPersonalBoard(params.slug, reader)) notFound(res);
   else if (method === "GET") json(res, { department: definitionWire(params.slug, context) });
   else await patchDepartment(req, res, params.slug, context);
   return true;

@@ -132,6 +132,19 @@ function refuseDetachedEnd(res: ServerResponse, caller: WorkItemCaller, item: Wo
   return refuseDetachedCaller(res, caller, item.id) || (parent !== undefined && refuseDetachedCaller(res, caller, parent.id));
 }
 
+/** Whether the move takes the Todo across boards in a way the private-board rule refuses; answers it itself. */
+function refuseBoardMove(
+  res: ServerResponse,
+  boardMove: ReparentApiOptions["boardMove"],
+  caller: WorkItemCaller,
+  { item, parent, confirmed }: { item: WorkItem; parent: WorkItem | undefined; confirmed: boolean },
+): boolean {
+  // Detached, a Todo's own department becomes its board.
+  const refused = boardMove(caller, { from: boardOfTodo(item), to: parent ? boardOfTodo(parent) : item.department }, confirmed);
+  if (refused) json(res, refused.body, refused.status);
+  return refused !== undefined;
+}
+
 /** The Todo and its new parent (if any), both standing-checked. Answers every refusal itself. */
 async function resolveReparent(
   req: HttpRequest,
@@ -149,10 +162,7 @@ async function resolveReparent(
   if (body.parentId !== null && !parent) return json(res, { error: `parent Todo ${body.parentId} not found` }, 404), undefined;
   if (refuseDetachedEnd(res, caller, item, parent)) return undefined;
   if (!mayReparent(res, caller, item, parent)) return undefined;
-  // Detached, a Todo's own department becomes its board.
-  const move = { from: boardOfTodo(item), to: parent ? boardOfTodo(parent) : item.department };
-  const moved = boardMove(caller, move, body.confirmed);
-  if (moved) return json(res, moved.body, moved.status), undefined;
+  if (refuseBoardMove(res, boardMove, caller, { item, parent, confirmed: body.confirmed })) return undefined;
   return { item, parentId: body.parentId };
 }
 

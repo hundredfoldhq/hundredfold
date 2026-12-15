@@ -4,6 +4,7 @@ import { initialsOf } from "./initials.js";
 import {
   BOARD_ROLES, getGrant, isBoardRole, listGrantsForBoard, removeGrant, upsertGrant,
 } from "./board-members.js";
+import type { BoardRole } from "./board-members.js";
 import { INVITE_TTL_MS, getTokenById, issueToken, listPendingInvites, revokeOpenInvites, revokeToken, tokenState } from "./tokens.js";
 import { requestOrigin } from "./origin.js";
 import { getUserByEmail, getUserById, normalizeEmail } from "./users.js";
@@ -50,13 +51,21 @@ export function membersAndInvites(ctx: AccountRouteContext, department: string):
   json(ctx.res, { members, invites: listPendingInvites(db, { department, now: ctx.rt.now() }).map(inviteView) });
 }
 
-export async function inviteToBoard(ctx: AccountRouteContext, department: string, actor: BoardShareActor = { kind: "operator" }): Promise<void> {
-  if (refusePersonal(ctx, department, "shared")) return;
+/** The invite asked for, or undefined once it has been refused. */
+async function readInvite(ctx: AccountRouteContext, department: string): Promise<{ email: string; role: BoardRole } | undefined> {
+  if (refusePersonal(ctx, department, "shared")) return undefined;
   const body = await readObjectBody(ctx);
-  if (!body) return;
+  if (!body) return undefined;
   const email = normalizeEmail(body.email);
-  if (!email) return json(ctx.res, { error: "A valid email address is required" }, 400);
-  if (!isBoardRole(body.role)) return json(ctx.res, { error: `role must be one of ${BOARD_ROLES.join(", ")}` }, 400);
+  if (!email) return void json(ctx.res, { error: "A valid email address is required" }, 400);
+  if (!isBoardRole(body.role)) return void json(ctx.res, { error: `role must be one of ${BOARD_ROLES.join(", ")}` }, 400);
+  return { email, role: body.role };
+}
+
+export async function inviteToBoard(ctx: AccountRouteContext, department: string, actor: BoardShareActor = { kind: "operator" }): Promise<void> {
+  const invite = await readInvite(ctx, department);
+  if (!invite) return;
+  const { email, role } = invite;
   const db = ctx.rt.getDb();
   const existing = getUserByEmail(db, email);
   if (existing) {
@@ -64,12 +73,12 @@ export async function inviteToBoard(ctx: AccountRouteContext, department: string
     const current = getGrant(db, existing.id, department);
     if (!ownerMayTouch(ctx, actor, { userId: existing.id, instanceRole: existing.instanceRole, boardRole: current?.role })) return;
     // An active account is added straight to the board: there is no link to hand over.
-    const grant = upsertGrant(db, { userId: existing.id, department, role: body.role, grantedBy: grantedBy(actor), now: ctx.rt.now() });
+    const grant = upsertGrant(db, { userId: existing.id, department, role, grantedBy: grantedBy(actor), now: ctx.rt.now() });
     return json(ctx.res, { granted: true, user: { id: existing.id, email: existing.email, displayName: existing.displayName }, role: grant.role });
   }
   revokeOpenInvites(db, email, department, ctx.rt.now());
   const { token, record } = issueToken(db, {
-    purpose: "invite", email, department, role: body.role, createdBy: grantedBy(actor), ttlMs: INVITE_TTL_MS, now: ctx.rt.now(),
+    purpose: "invite", email, department, role, createdBy: grantedBy(actor), ttlMs: INVITE_TTL_MS, now: ctx.rt.now(),
   });
   const origin = requestOrigin(ctx.req);
   json(ctx.res, { granted: false, invite: inviteView(record), link: origin ? `${origin}/invite#${token}` : null, expiresAt: record.expiresAt });

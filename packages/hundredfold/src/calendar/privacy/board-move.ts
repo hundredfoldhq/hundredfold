@@ -65,14 +65,19 @@ function noNewReader(db: DatabaseType, to: PrivateBoard, from: PrivateBoard, emp
   return readers.people.every(reads) && readers.employees.every((employee) => employeeIsMember(db, employee, from));
 }
 
+/** Why the request may not put a Todo onto `to`: only its owner moves one onto a personal board. */
+function ontoPersonalRefusal(to: PrivateBoard | undefined, mover: Mover): BoardMoveRefusal | undefined {
+  if (!to || to.personalOwner === null || mover.slots.includes(to.personalOwner)) return undefined;
+  return refusal("personal_board", `Only the owner of the personal board "${to.department}" moves a Todo onto it`);
+}
+
 /** Why the move is refused, or undefined. */
 export function boardMoveRefusal(db: DatabaseType, move: BoardMove, mover: Mover): BoardMoveRefusal | undefined {
   if (move.from === move.to) return undefined;
   const boards = privateBoards(db);
   const to = move.to === null ? undefined : boards.get(move.to);
-  if (to && to.personalOwner !== null && !mover.slots.includes(to.personalOwner)) {
-    return refusal("personal_board", `Only the owner of the personal board "${to.department}" moves a Todo onto it`);
-  }
+  const onto = ontoPersonalRefusal(to, mover);
+  if (onto) return onto;
   const from = move.from === null ? undefined : boards.get(move.from);
   if (!from || (to && noNewReader(db, to, from, mover.employeesIn))) return undefined;
   if (mover.confirmed && ownsBoard(db, mover.slots, from)) return undefined;

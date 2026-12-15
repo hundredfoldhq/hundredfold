@@ -4,7 +4,7 @@ import { gatewayGet, handleMcpRequest, type HundredfoldMcpContext, type Hundredf
 /** A tool result built from an answer that carried the gateway's private-board notice starts with it (FR-077). */
 
 const ctx = (body: unknown): HundredfoldMcpContext => ({
-  gatewayUrl: "http://127.0.0.1:7777",
+  gatewayUrl: "http://127.0.0.1:8899",
   token: "t",
   fetchFn: (async () => ({ status: 200, text: async () => JSON.stringify(body) })) as unknown as typeof fetch,
 });
