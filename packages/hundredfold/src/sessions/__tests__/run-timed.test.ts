@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { runTimed } from "../run-timed.js";
+import { runTimed, timedEngine } from "../run-timed.js";
 import type { EngineResult, EngineRunOpts } from "../../shared/types.js";
 
 describe("runTimed", () => {
@@ -39,5 +39,10 @@ describe("runTimed", () => {
 
   it("lets a run that throws throw, with no result to time", async () => {
     await expect(runTimed({ run: async () => { throw new Error("no binary"); } }, opts)).rejects.toThrow("no binary");
+  });
+
+  it("times a call made through timedEngine the same way", async () => {
+    const engine = timedEngine({ run: async (): Promise<EngineResult> => ({ sessionId: "s", result: "r" }) });
+    expect((await engine.run(opts)).runMs).toBeGreaterThanOrEqual(0);
   });
 });

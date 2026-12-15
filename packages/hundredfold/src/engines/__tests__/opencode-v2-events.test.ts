@@ -203,6 +203,7 @@ describe("the lines fed to OpencodeTurn", () => {
       result: "tool done",
       numTurns: 2,
       cost: 0.75,
+      usage: [expect.objectContaining({ inputTokens: expect.any(Number), outputTokens: expect.any(Number) })],
       contextTokens: 2000,
     });
     expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "text"]);

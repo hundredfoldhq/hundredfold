@@ -11,3 +11,8 @@ export async function runTimed(engine: Pick<Engine, "run">, opts: EngineRunOpts)
   result.runMs = Math.max(0, Date.now() - startedAt);
   return result;
 }
+
+/** `engine`, whose `run()` is timed by {@link runTimed}. A call site keeps reading `engine.run({...})`. */
+export function timedEngine(engine: Pick<Engine, "run">): Pick<Engine, "run"> {
+  return { run: (opts) => runTimed(engine, opts) };
+}
