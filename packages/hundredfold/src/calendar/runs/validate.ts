@@ -172,16 +172,29 @@ function overPlaced(trial: Trial): Failure | null {
   return null;
 }
 
-/** A block shorter than the minimum chunk stands only as the one last remainder; a no-chunks Todo has one whole block (FR-023). */
+/** Whether a block is staying where it is anyway: started, frozen, pinned or with work done, and not put there now. */
+function stays(trial: Trial, block: PlanBlock): boolean {
+  if ([...trial.put.values()].includes(block)) return false;
+  return block.pinned || block.doneMin > 0 || isFrozen(trial.context.calendar, block);
+}
+
+/** A no-chunks Todo has all that is left in one block, beside only those that stay (FR-023). */
+function wholeRefusal(trial: Trial, job: Job, block: PlanBlock, own: readonly PlanBlock[]): Refusal | null {
+  const others = own.filter((other) => other !== block);
+  const left = ceilGrid(Math.max(0, job.need - others.reduce((sum, other) => sum + other.end - other.start - other.doneMin, 0)));
+  return others.every((other) => stays(trial, other)) && block.end - block.start >= left
+    ? null : no("FR-023", "The Todo takes one block of all that is left");
+}
+
+/** A block shorter than the minimum chunk stands only as the one last remainder (FR-023). */
 function chunkRefusal(trial: Trial, block: PlanBlock): Refusal | null {
   const job = trial.job(block.todoId);
   const own = trial.kept.filter((other) => other.todoId === block.todoId && unfinished(trial.context.calendar, other));
-  const need = ceilGrid(job.need);
-  const length = block.end - block.start;
-  if (job.todo.noChunks) return own.length === 1 && length >= need ? null : no("FR-023", "The Todo takes one block of all that is left");
+  if (job.todo.noChunks) return wholeRefusal(trial, job, block, own);
   const smallest = Math.min(job.minChunk, job.dailyCap ?? Infinity);
-  if (length >= smallest) return null;
-  const lastRemainder = placedMin(trial, block.todoId) >= need && own.every((other) => other === block || other.end - other.start >= smallest);
+  if (block.end - block.start >= smallest) return null;
+  const lastRemainder = placedMin(trial, block.todoId) >= ceilGrid(job.need)
+    && own.every((other) => other === block || other.end - other.start >= smallest || stays(trial, other));
   return lastRemainder ? null : no("FR-023", "The block is shorter than the minimum chunk");
 }
 
