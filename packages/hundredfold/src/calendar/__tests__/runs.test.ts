@@ -491,6 +491,41 @@ describe("private boards (FR-073)", () => {
     expect(reply.rejected).toEqual([expect.objectContaining({ rule: "FR-020" })]);
   });
 
+  const marks = (sessionId: string) =>
+    h.db.prepare("SELECT department FROM session_private_marks WHERE session_id = ? ORDER BY department").pluck().all(sessionId);
+
+  it("marks the run's session with each private board it was shown, and no other", async () => {
+    await placedTodo("zebrafish mine", { estimateMin: 60 }, { department: "home" });
+    await placedTodo("zebrafish theirs", { estimateMin: 60 }, { department: "theirs" });
+    makePrivate(h.db, "home", { personalOwner: "@operator" });
+    makePrivate(h.db, "theirs", { personalOwner: "user:someone", changedBy: "user:someone" });
+    const run = await fireRun(h);
+    expect(marks(run.sessionId)).toEqual([]);
+    await contextOf(run.sessionId);
+    expect(marks(run.sessionId)).toEqual(["home"]);
+  });
+
+  it("withholds a run's words from a viewer who is not on a board the run was shown", async () => {
+    const open = await placedTodo("open work");
+    await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
+    makePrivate(h.db, "home");
+    const [a] = await blocksOf(open);
+    const run = await fireRun(h);
+    await contextOf(run.sessionId);
+    // No change names the private Todo: only what the session was shown says the words may carry it.
+    await submitAs(run.sessionId, { summary: "Left room for the zebrafish plan.", changes: [move(open, a!.id, "14:00", "15:00")] });
+    expect((await readRuns())[0]!.summary).toContain("zebrafish");
+
+    const outsider = h.registry.createSession({ engine: "codex", source: "web", sourceRef: "web:outsider", employee: "route-worker" } as never);
+    const headers = await asSession(outsider.id);
+    const list = await expectStatus(call("GET", "/api/calendar/runs?owner=@operator", undefined, headers), 200);
+    const one = await expectStatus(call("GET", `/api/calendar/runs/${run.runId}`, undefined, headers), 200);
+    for (const view of [list.runs[0], one]) {
+      expect(view.summary).toBeNull();
+      expect(view.changes.map((item: { todoId: string; why: string }) => [item.todoId, item.why])).toEqual([[open, ""]]);
+    }
+  });
+
   it("leaves private work out of a run's record", async () => {
     const open = await placedTodo("open work");
     const todo = await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
