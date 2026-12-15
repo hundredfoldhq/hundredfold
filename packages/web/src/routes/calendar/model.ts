@@ -111,23 +111,30 @@ function onReaderDay(day: string, zone: string, from: string, ranges: (date: str
   })
 }
 
+const overrideOn = (data: CalendarWire, date: string): OverrideWire | undefined =>
+  data.overrides.find((other) => other.date === date)
+
+const timeOffOn = (data: CalendarWire, date: string): BusyWire[] =>
+  data.busy.filter((busy) => busy.allDay && coversDay(busy, date, data.timeZone))
+
+/** A date closed as a whole: no tasks, or time off. */
+const isShut = (data: CalendarWire, date: string): boolean =>
+  overrideOn(data, date)?.kind === "off" || timeOffOn(data, date).length > 0
+
 function workOn(data: CalendarWire, day: string, zone: string): Array<[number, number]> {
   return union(data.schedules.flatMap((schedule) =>
-    onReaderDay(day, zone, schedule.timeZone ?? data.timeZone, (date) => workRanges(schedule, date))))
+    onReaderDay(day, zone, schedule.timeZone ?? data.timeZone, (date) => (isShut(data, date) ? [] : workRanges(schedule, date)))))
 }
 
-/** Time off and a day with no tasks close that day wherever it is read from; other changes are times of day. */
-function closedOn(data: CalendarWire, day: string, zone: string, timeOff: boolean): Array<[number, number]> {
-  const overrideOn = (date: string) => data.overrides.find((other) => other.date === date)
-  if (timeOff || overrideOn(day)?.kind === "off") return [[0, DAY_MIN]]
-  return union(onReaderDay(day, zone, data.timeZone, (date) => {
-    const override = overrideOn(date)
-    return override?.kind === "off" ? [] : closedBy(override)
-  }))
+/** A date shut as a whole closes that day wherever it is read from, and also the hours it covers where the calendar
+ *  is, which may run into the day before or after. Other changes are times of day. */
+function closedOn(data: CalendarWire, day: string, zone: string): Array<[number, number]> {
+  if (isShut(data, day)) return [[0, DAY_MIN]]
+  return union(onReaderDay(day, zone, data.timeZone, (date) =>
+    (isShut(data, date) ? [[0, DAY_MIN]] : closedBy(overrideOn(data, date)))))
 }
 
 export function dayModel(data: CalendarWire, day: string, zone: string, today: string): DayModel {
-  const timeOff = data.busy.filter((busy) => busy.allDay && coversDay(busy, day, data.timeZone))
   return {
     day,
     isToday: day === today,
@@ -135,10 +142,10 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
       .filter((deadline) => deadlineDay(deadline, zone) === day)
       .sort((a, b) => Number(b.dateOnly) - Number(a.dateOnly) || a.dueAt.localeCompare(b.dueAt)),
     items: timedItems(data, day, zone),
-    timeOff,
-    override: data.overrides.find((other) => other.date === day),
+    timeOff: timeOffOn(data, day),
+    override: overrideOn(data, day),
     work: workOn(data, day, zone),
-    closed: closedOn(data, day, zone, timeOff.length > 0),
+    closed: closedOn(data, day, zone),
     calendarZone: data.timeZone,
     load: data.days.find((load) => load.date === day),
   }

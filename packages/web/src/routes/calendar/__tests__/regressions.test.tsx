@@ -19,7 +19,7 @@ import { PhoneCalendar } from "../phone/phone-calendar"
 import { calendarFixture } from "./fixtures"
 
 const calls = vi.hoisted(() => ({
-  getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), putOverride: vi.fn(),
+  getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), putOverride: vi.fn(), patchBusy: vi.fn(),
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
@@ -28,6 +28,7 @@ vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   patchBlock: calls.patchBlock,
   createBlock: calls.createBlock,
   putOverride: calls.putOverride,
+  patchBusy: calls.patchBusy,
 }))
 vi.mock("@/lib/todo-schedule-api", () => ({
   getTodoSchedule: async () => ({ todoId: "TSK-1", estimateMin: 120, estimateKind: "confirmed", progressMin: 0, remainingMin: 120, autoSchedule: true, scheduleId: null, noChunks: false, minChunkMin: null, deadlineKind: "soft", version: 3 }),
@@ -74,6 +75,26 @@ describe("a timed busy block longer than a night", () => {
   it("leaves a block over one night to its times alone", () => {
     const night = busy("2026-03-06T23:00:00.000Z", "2026-03-07T01:00:00.000Z")
     expect(busyForm(night, "", "UTC").endsOn).toBeNull()
+  })
+
+  it("is not saved, or cut to a day, while its end day is empty", async () => {
+    show(<DesktopCalendar withLists={false} />, { busy: [long] })
+    fireEvent.click((await screen.findAllByRole("button", { name: /Away/ }))[0]!)
+    fireEvent.change(screen.getByLabelText("Ends on"), { target: { value: "" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(screen.getByRole("alert").textContent).toBe("Give a day, a start and an end")
+    expect(screen.getByLabelText("Ends on")).toBeTruthy()
+    expect(calls.patchBusy).not.toHaveBeenCalled()
+  })
+
+  it("keeps its length when its first day is emptied and typed again", () => {
+    const retyped = onDay(onDay(busyForm(long, "", "UTC"), ""), "2026-03-13")
+    expect(busyInput(retyped, long, "UTC")).toMatchObject({ start: "2026-03-13T09:00:00.000Z", end: "2026-03-15T17:00:00.000Z" })
+  })
+
+  it("can end at the time it starts, days later", () => {
+    const whole = busy("2026-03-06T09:00:00.000Z", "2026-03-07T09:00:00.000Z")
+    expect(busyInput(busyForm(whole, "", "UTC"), whole, "UTC")).toMatchObject({ start: whole.start, end: whole.end })
   })
 
   it("shows the day it ends on", async () => {
@@ -201,6 +222,15 @@ describe("a calendar kept in another zone than the reader's", () => {
 
   it("draws its working hours when the reader has them", () => {
     expect(read("2026-03-05").work).toEqual([[240, 750]])
+  })
+
+  it.each([
+    ["a day with no tasks", { overrides: [{ date: TODAY, kind: "off" as const, ranges: [] }] }],
+    ["time off", { busy: [{ ...busy(`${TODAY}T00:00:00.000Z`, "2026-03-07T00:00:00.000Z"), allDay: true }] }],
+  ])("shuts the hours of %s that fall on the reader's next day", (_what, shut) => {
+    const next = dayModel({ ...london, overrides: [], ...shut }, "2026-03-07", "Asia/Tokyo", TODAY)
+    expect(next.work).toEqual([])
+    expect(next.closed).toEqual([[0, 540]])
   })
 
   it("names a whole-day deadline at risk by the day it was set for", () => {

@@ -12,8 +12,11 @@ export interface BusyForm {
   lastDay: string
   start: string
   end: string
-  /** The day a timed block ends on, where its start and end times alone do not say (more than a night long). */
+  /** The day a timed block ends on, where its start and end times alone do not say (more than a night long); ""
+   *  while its field is empty, which is not the same as having none. */
   endsOn: string | null
+  /** The last day `day` held, so that emptying the field and filling it again keeps the block's length. */
+  heldDay: string
   allDay: boolean
   repeat: RepeatChoice
   before: string
@@ -29,19 +32,21 @@ const endDayOf = (day: string, from: number, to: number): string => (to < from ?
 export const onDay = (form: BusyForm, day: string): BusyForm => ({
   ...form,
   day,
-  endsOn: form.endsOn && day && form.day ? addDays(form.endsOn, daysBetween(form.day, day)) : form.endsOn,
+  heldDay: day || form.heldDay,
+  endsOn: form.endsOn && day && form.heldDay ? addDays(form.endsOn, daysBetween(form.heldDay, day)) : form.endsOn,
 })
 
 /** An existing block is edited at its series' own times; a new one starts on `day`. */
 export function busyForm(busy: BusyWire | undefined, day: string, zone: string): BusyForm {
   if (!busy) {
-    return { title: "", day, lastDay: day, start: "13:00", end: "14:00", endsOn: null, allDay: false, repeat: "none", before: DEFAULT_BUFFER, after: DEFAULT_BUFFER }
+    return { title: "", day, heldDay: day, lastDay: day, start: "13:00", end: "14:00", endsOn: null, allDay: false, repeat: "none", before: DEFAULT_BUFFER, after: DEFAULT_BUFFER }
   }
   const start = zoned(busy.seriesStart, zone)
   const end = zoned(busy.seriesEnd, zone)
   return {
     title: busy.title,
     day: start.day,
+    heldDay: start.day,
     lastDay: zoned(Date.parse(busy.seriesEnd) - 1, zone).day,
     start: clock(start.minute),
     end: clock(end.minute),
@@ -69,7 +74,7 @@ function timesOf(form: BusyForm, zone: string): { start: string; end: string } |
   }
   const from = minuteOf(form.start)
   const to = minuteOf(form.end)
-  if (!form.day || from === undefined || to === undefined) return "Give a day, a start and an end"
+  if (!form.day || form.endsOn === "" || from === undefined || to === undefined) return "Give a day, a start and an end"
   const endDay = form.endsOn ?? endDayOf(form.day, from, to)
   const start = instantAt(form.day, from, zone)
   const end = instantAt(endDay, to, zone)

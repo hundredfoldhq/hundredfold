@@ -38,7 +38,7 @@ function Times({ form, change }: { form: BusyForm; change: Change }) {
           <Field label="Start"><Input type="time" value={form.start} onChange={(event) => change({ start: event.target.value })} /></Field>
           <Field label="End"><Input type="time" value={form.end} onChange={(event) => change({ end: event.target.value })} /></Field>
           {form.endsOn !== null && (
-            <Field label="Ends on"><Input type="date" value={form.endsOn} min={form.day} onChange={(event) => change({ endsOn: event.target.value || null })} /></Field>
+            <Field label="Ends on"><Input type="date" value={form.endsOn} min={form.day} onChange={(event) => change({ endsOn: event.target.value })} /></Field>
           )}
         </>
       )}
