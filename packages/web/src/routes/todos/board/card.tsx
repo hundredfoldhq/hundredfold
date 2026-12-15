@@ -5,6 +5,7 @@ import { stateKeyOf } from "@/lib/todos"
 import { formatFullWhen, formatStarts } from "@/lib/schedule-time"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
+import { AutoDispatchStateMark } from "../auto-dispatch-mark"
 import { escalationStopLabel, stopReasonOf } from "../util"
 import { CardTree } from "./card-tree"
 import { hasStopLead, StopCauseLead, stopLeadKey } from "./stop-cause"
@@ -15,7 +16,7 @@ import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
 
 /* The board card, Variant A: four rows, the same four on every card.
- * ID + the person and the agent, status glyph + title, priority + labels + roll-up, cost + due.
+ * ID + the person and the agent, status glyph + title, labels + roll-up + sprint, priority + cost + auto-dispatch + due.
  *
  * Every row is unconditional, so a card's height is settled by its title alone
  * and enrichment landing later cannot push the column around. The price, taken
@@ -255,7 +256,7 @@ export const BoardCard = memo(function BoardCard({
       {/* A waiting decision: its question and whose move it is, in words. The board card's own fixed grid takes it as one row. */}
       {item.openDecision && <DecisionStatusRow decision={item.openDecision} clamp />}
 
-      {/* Row 3 — priority, labels, roll-up, sprint. Fixed height so a chip arriving with
+      {/* Row 3 — labels, roll-up, sprint. Fixed height so a chip arriving with
        *  enrichment fills the row instead of growing it.
        *
        *  The labels are what yield when the row runs out of width, never the
@@ -264,7 +265,6 @@ export const BoardCard = memo(function BoardCard({
        *  edge — still in the DOM, zero pixels wide, unclickable. Ornament
        *  truncates; the control keeps its intrinsic width. */}
       <div className="flex h-5 items-center gap-[5px] overflow-hidden">
-        <PriorityGlyph priority={priority} muted />
         {item.labels?.map((label) => (
           <span
             key={label.id}
@@ -331,10 +331,11 @@ export const BoardCard = memo(function BoardCard({
         </div>
       )}
 
-      {/* Row 4 — what it has cost, and when it is due. The cost renders at $0.00
-       *  too: a row that only some cards have is a row that changes heights. */}
-      {/* A member does not see what a Todo has cost, so for them the row exists only when it has a date to show. */}
-      {(showCost || startsLater || dispatchesAt || item.dueAt) && <div className="flex items-center gap-2 text-[calc(11px*var(--text-scale))]">
+      {/* Row 4 — the priority, what it has cost, whether the walk starts it, and when it is due. The priority is always
+       *  there, so the row is too, and the cost renders at $0.00: a row that only some cards have is a row that changes
+       *  heights. A member does not see what a Todo has cost, so for them it holds the priority and any dates. */}
+      <div className="flex min-h-4 items-center gap-2 text-[calc(11px*var(--text-scale))]">
+        <PriorityGlyph priority={priority} muted />
         {dispatchesAt && (
           // The Hero start chip: a clock and "Starts Mon 09:00" on the accent-soft ground. The full date and time, and who set
           // it, are in its tooltip and its accessible name.
@@ -352,6 +353,9 @@ export const BoardCard = memo(function BoardCard({
         {showCost && <span className="tabular-nums text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)" }}>
           ${spendUsd.toFixed(2)}
         </span>}
+        {/* Beside the cost. A board member's Todos are all created with auto-dispatch off and the field is not sent to
+         *  them, so for them the state is unknown and nothing is drawn. */}
+        {!ghost && !member && <AutoDispatchStateMark item={item} />}
         {!dispatchesAt && startsLater && (
           <span data-testid="card-starts" className="ml-auto text-[var(--text-tertiary)]" title="Not started before this date">
             Starts {formatDue(item.startAt!)}
@@ -362,7 +366,7 @@ export const BoardCard = memo(function BoardCard({
             {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatDue(item.dueAt)}
           </span>
         )}
-      </div>}
+      </div>
 
       {/* In-place tree tray. */}
       {expanded && !flat && tree && (

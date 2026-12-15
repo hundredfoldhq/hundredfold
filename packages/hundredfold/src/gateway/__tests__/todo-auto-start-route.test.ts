@@ -60,4 +60,25 @@ describe("autoStart on the Todo's dispatch config", () => {
     const restored = await call("PUT", `/api/work-items/${id}/dispatch-config`, { autoStart: true });
     expect(restored.body.dispatchConfig).toMatchObject({ autoStart: true });
   });
+
+  it("is on every operator list row: false only for a Todo that opted out, and it follows the write", async () => {
+    const on = (await call("POST", "/api/work-items", { title: "walk may start" })).body.workItem.id as string;
+    const off = (await call("POST", "/api/work-items", { title: "walk never starts", autoStart: false })).body.workItem.id as string;
+    const flipped = (await call("POST", "/api/work-items", { title: "flipped later" })).body.workItem.id as string;
+    // A pinned engine with the flag untouched is still on: only an explicit opt-out reads off.
+    expect((await call("PUT", `/api/work-items/${flipped}/dispatch-config`, { engine: "codex" })).status).toBe(200);
+
+    const rowOf = async (id: string) => {
+      const page = await call("GET", "/api/work-items?limit=200");
+      return (page.body.workItems as Array<{ id: string; autoStart: unknown }>).find((row) => row.id === id);
+    };
+    expect((await rowOf(on))?.autoStart).toBe(true);
+    expect((await rowOf(off))?.autoStart).toBe(false);
+    expect((await rowOf(flipped))?.autoStart).toBe(true);
+
+    expect((await call("PUT", `/api/work-items/${flipped}/dispatch-config`, { autoStart: false })).status).toBe(200);
+    expect((await rowOf(flipped))?.autoStart).toBe(false);
+    expect((await call("PUT", `/api/work-items/${flipped}/dispatch-config`, { autoStart: true })).status).toBe(200);
+    expect((await rowOf(flipped))?.autoStart).toBe(true);
+  });
 });
