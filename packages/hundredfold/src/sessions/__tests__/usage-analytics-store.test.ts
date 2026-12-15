@@ -726,7 +726,7 @@ describe("query plans", () => {
     expect(plan.filter((line) => /\btu\b/.test(line))).toEqual(["SEARCH tu USING COVERING INDEX idx_turn_usage_engine_account_model_at (engine=? AND account=? AND model=? AND at_ms>? AND at_ms<?)"]);
   });
 
-  it.each([[{}], [{ source: ["web"] }]])("reads sessions started by index range, with filters %j", async (filters) => {
+  it.each([[{}], [{ source: ["web"] }], [{ account: ["claude:work"] }], [{ account: [USAGE_NONE], engine: ["codex"] }]])("reads sessions started by index range, with filters %j", async (filters) => {
     const plan = details(store.usageAnalyticsStatements(await query(filters)).sessions);
     expect(plan[0]).toBe("SEARCH b USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)");
     expect(plan.join(" | ")).toMatch(/SEARCH s USING (COVERING )?INDEX idx_sessions_created_at \(created_at>\? AND created_at<\?\)/);

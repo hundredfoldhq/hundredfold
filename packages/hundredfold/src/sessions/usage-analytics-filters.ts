@@ -55,7 +55,11 @@ const unset = (column: string): Clause => ({ sql: `COALESCE(${column}, '') = ''`
 const without = (values: string[]): string[] => values.filter((value) => value !== USAGE_NONE);
 const hasNone = (values: string[]): boolean => values.includes(USAGE_NONE);
 
-const ranOnClause = (ran: RanOn, table: string): Clause => ({ sql: `${ran.sessionId} IN (SELECT id FROM ${table})`, params: [] });
+/**
+ * The `+` keeps the planner from driving the session scan off the set (one probe of `sessions` for every id in it, in
+ * every slice) when nothing else in the filter says how to read the sessions: an account filter has only this.
+ */
+const ranOnClause = (ran: RanOn, table: string): Clause => ({ sql: `+${ran.sessionId} IN (SELECT id FROM ${table})`, params: [] });
 
 const alternativesOf: Record<UsageFilter, (values: string[], context: Context) => Clause[]> = {
   engine: (values, { columns, ranOn }) => [inList(columns.engine, values), ...(ranOn ? [ranOnClause(ranOn, ranOn.engineTable)] : [])],
