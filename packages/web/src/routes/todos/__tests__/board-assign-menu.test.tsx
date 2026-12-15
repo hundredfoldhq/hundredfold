@@ -239,6 +239,23 @@ describe("Assign to, from a card's right-click menu", () => {
     await waitFor(() => expect(circles("TSK-1").getByTestId("person-circle")).toBeTruthy())
   })
 
+  it("does nothing when the person who has it is chosen again", async () => {
+    renderBoard()
+    const flyout = await openFlyout("TSK-3", "person")
+    fireEvent.click(await flyout.findByTestId("assign-person-operator"))
+    await waitFor(() => expect(screen.queryByTestId("assign-person-flyout")).toBeNull())
+    expect(assignWorkItem).not.toHaveBeenCalled()
+    expect(updateWorkItem).not.toHaveBeenCalled()
+  })
+
+  it("says so in the Person flyout when no one else has access to the board", async () => {
+    listPeople.mockResolvedValue([PEOPLE[0]])
+    renderBoard()
+    const flyout = await openFlyout("TSK-1", "person")
+    expect((await flyout.findByTestId("assign-person-note")).textContent).toBe("No one else has access to this board.")
+    expect(flyout.queryByTestId("assign-person-pat1")).toBeNull()
+  })
+
   it("makes the operator the person of a Todo nobody has through the assign route, as the Todo page does", async () => {
     renderBoard()
     const flyout = await openFlyout("TSK-1", "person")
@@ -264,6 +281,8 @@ describe("Assign to, from a card's right-click menu", () => {
     assignWorkItem.mockRejectedValue(new ApiError(400, "Not on the roster"))
     renderBoard()
     const flyout = await openFlyout("TSK-1", "employee")
+    // The board's re-read after the refusal never answers: only the put-back itself can restore the card.
+    listWorkItems.mockImplementation(() => new Promise(() => {}))
     fireEvent.click(flyout.getByTestId("assign-employee-max-lead"))
 
     await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/Not on the roster/))
@@ -321,6 +340,17 @@ describe("the assignee circle", () => {
     await screen.findByTestId("board-card-TSK-9")
     expect(within(cardOf("TSK-9")).queryByTestId("assign-trigger-TSK-9")).toBeNull()
     expect(within(cardOf("TSK-9")).getByTestId("assignee-circles")).toBeTruthy()
+  })
+
+  it("puts focus on the first entry when a keyboard press opened the menu, so Right opens its flyout at once", async () => {
+    renderBoard()
+    const trigger = await triggerOf("TSK-1")
+    trigger.focus()
+    fireEvent.click(trigger, { detail: 0 })
+    const employee = await screen.findByTestId("assign-employee")
+    await waitFor(() => expect(document.activeElement).toBe(employee))
+    fireEvent.keyDown(employee, { key: "ArrowRight" })
+    expect(await screen.findByTestId("assign-employee-flyout")).toBeTruthy()
   })
 
   it("hands focus back to the circle when a keyboard press opened the menu and it is closed", async () => {

@@ -125,7 +125,7 @@ export function AssigneeCircles({
       // The press is the circles' own: it neither lifts the card nor opens the Todo. The menu opens from the board's click handler.
       onPointerDown={(event) => event.stopPropagation()}
       // Raised above the card title's stretched hit area (card.tsx). The hit area is larger than the circles, with the margin taking it back, so the layout is the plain circles'.
-      className="focus-outline relative z-[1] -m-1 flex-none cursor-pointer rounded-full p-1 outline-none transition-colors duration-150 hover:bg-[var(--fill-quaternary)] max-[700px]:-m-2 max-[700px]:p-2"
+      className="focus-outline relative z-[1] -m-1 flex-none cursor-pointer rounded-full p-1 outline-none transition-colors duration-150 hover:bg-[var(--fill-quaternary)]"
     >
       {pair}
     </button>

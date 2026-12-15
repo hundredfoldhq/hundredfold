@@ -196,7 +196,10 @@ function PersonFlyout({ item, assign }: { item: WorkItemCompactWire; assign: Car
       {!waiting && viewer === "operator" && <OperatorRow self={self} checked={current === OPERATOR_ASSIGNEE} onPick={() => pick(OPERATOR_ASSIGNEE)} />}
       {!waiting && others.map((person) => <PersonRow key={person.id} person={person} current={current} handsOn={handsOn} onPick={pick} />)}
       {!waiting && answered && others.length === 0 && (
-        <EmptyNote>{item.department ? "No one else has access to this board." : "Choose a board to name someone else."}</EmptyNote>
+        // A menu keeps only items, so the note is a row nothing can choose.
+        <ContextMenuItem disabled className={`${MENU_ITEM_CLASS} !opacity-100 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]`} data-testid="assign-person-note">
+          {item.department ? "No one else has access to this board." : "Choose a board to name someone else."}
+        </ContextMenuItem>
       )}
     </ContextMenuSubContent>
   )

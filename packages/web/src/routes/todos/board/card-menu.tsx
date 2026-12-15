@@ -186,10 +186,28 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
   return { onContextMenu, onKeyDown, onClick, menu }
 }
 
+/** A menu opened from the circle by the keyboard (a click with no pointer) leaves focus on the menu's list, where Right and Enter do
+ *  nothing: put it on the first entry, once the menu has loaded and drawn it. */
+function useFocusFirstAssignEntry(wanted: boolean) {
+  useEffect(() => {
+    if (!wanted) return
+    let frame = 0
+    let tries = 0
+    const focus = () => {
+      const entry = document.querySelector<HTMLElement>('[data-testid="assign-employee"]')
+      if (entry) entry.focus()
+      else if (tries++ < 30) frame = requestAnimationFrame(focus)
+    }
+    frame = requestAnimationFrame(focus)
+    return () => cancelAnimationFrame(frame)
+  }, [wanted])
+}
+
 /** The menu for the target's view: the card's, the assign entries under a circle, or the phone's sheet. */
 function CardMenuHost({ target, options, onClose, onSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void }) {
   const { item } = target
   const { assign } = options
+  useFocusFirstAssignEntry(target.view === "assign" && target.point.keyboard === true)
   if (target.view === "sheet" && assign) return <AssignSheet item={item} assign={assign} onClose={onClose} />
   if (target.view === "assign" && assign) {
     return (
