@@ -9,7 +9,8 @@ import { useCommentDraft } from "./comment-draft"
 import { CommentHeader } from "./comment-header"
 
 /* One comment or reply inside a card: header, body, its files, then its actions, so a file is
- * never separated from the message that carried it. */
+ * never separated from the message that carried it. A reply's text hangs under its author's
+ * name, clear of the avatar. */
 
 export interface CommentEntryProps {
   comment: WorkItemCommentWire
@@ -60,14 +61,16 @@ export function CommentEntry(props: CommentEntryProps) {
       data-flash={flash ? "" : undefined}
     >
       <CommentHeader comment={comment} byName={byName} reply={reply} />
-      <div className="min-w-0 px-3.5 pt-2.5 text-[14.5px] leading-[1.5]">
-        {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
-        {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
+      <div className={reply ? "pl-[26px]" : undefined}>
+        <div className={`min-w-0 px-3.5 text-[14.5px] leading-[1.5] ${reply ? "" : "pt-2.5"}`}>
+          {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
+          {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
+        </div>
+        <AttachmentChips attachments={attachments} workItemId={workItemId} />
+        {!tombstoned && !edit.editing && (
+          <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={onEdit ? edit.start : undefined} onDelete={onDelete} />
+        )}
       </div>
-      <AttachmentChips attachments={attachments} workItemId={workItemId} />
-      {!tombstoned && !edit.editing && (
-        <CommentActions commentId={comment.id} busy={busy} onReply={onReply} onEditStart={onEdit ? edit.start : undefined} onDelete={onDelete} />
-      )}
     </section>
   )
 }
