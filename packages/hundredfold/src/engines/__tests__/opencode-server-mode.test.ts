@@ -356,6 +356,21 @@ describe("OpencodeServerPool", { timeout: 20_000 }, () => {
       expect(pool.size()).toBe(0);
     });
 
+    it("ends the health wait when the server exits, even if a health check never answers", async () => {
+      process.env.FAKE_OPENCODE_SERVE_FAIL = "1";
+      // The port's new owner takes the connection and says nothing: no health read ever settles.
+      const readHealth = vi.spyOn(OpencodeServerPool.prototype as unknown as { readHealth: () => Promise<never> }, "readHealth")
+        .mockImplementation(() => new Promise<never>(() => {}));
+      try {
+        const { pool } = harness({ startTimeoutMs: 60_000 });
+        // Without the exit ending the wait, this never settles and the test times out.
+        await expect(pool.acquire("sess-1", { cwd: HUNDREDFOLD_HOME, bin: FAKE })).rejects.toThrow(/the server process exited/);
+        expect(readHealth).toHaveBeenCalled();
+      } finally {
+        readHealth.mockRestore();
+      }
+    }, 8000);
+
     it("does not retry a start that failed for another reason", async () => {
       process.env.FAKE_OPENCODE_SERVE_FAIL = "1";
       const pickPort = vi.fn(async () => freeLocalPort());
