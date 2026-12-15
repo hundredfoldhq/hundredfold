@@ -48,7 +48,7 @@ export const asGoogle = ({ db, owner, config }: SyncContext) => (expectedVersion
 
 /** Set a Todo's fixed time, or clear it: as a change that came from Google, unless `as` says who is making it. */
 export function applyTodoTime(
-  context: SyncContext, todoId: string, span: TimeSpan | null, reason: string, as: (expectedVersion: number) => ScheduleWriteContext = asGoogle(context),
+  context: SyncContext, todoId: string, span: TimeSpan | null, reason: string | undefined, as: (expectedVersion: number) => ScheduleWriteContext = asGoogle(context),
 ): void {
   const item = getWorkItem(todoId);
   if (!item) return;

@@ -263,11 +263,13 @@ function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
   writeMovedDates(draft);
   if (fields.length > 0) recordScheduleChange(draft, fields);
+  // The Todo's history says where its time came from; the calendar's record gives only a reason somebody gave.
+  const reason = patch.reason ?? (ctx.fromEvent ? "Turned into a Todo from Google Calendar" : undefined);
   appendWorkItemEvent({
     workItemId: item.id,
     kind: "metadata_edited",
     actor: ctx.actor,
-    detail: { updatedFields, ...(patch.reason ? { reason: patch.reason } : {}) },
+    detail: { updatedFields, ...(reason ? { reason } : {}) },
     versionEffect: "state",
   });
   return { item: getWorkItem(item.id)!, updatedFields };

@@ -77,7 +77,7 @@ export function createLinkedTodo({ db, owner, event, detail, board, context, by 
       ...readScheduleFields(db, item.id), owner, autoSchedule: false, estimateMin: null, estimateKind: null,
     }, at);
     const as = (version: number): ScheduleWriteContext => ({ ...(by?.as ?? asGoogle(context))(version), fromEvent: true });
-    applyTodoTime(context, item.id, onGrid(event.start, event.end), by?.reason ?? "Turned into a Todo from Google Calendar", as);
+    applyTodoTime(context, item.id, onGrid(event.start, event.end), by?.reason, as);
     saveSyncRow(db, {
       owner, kind: "link", ref: linkRef(event.calendarId, event.eventId), calendarId: event.calendarId,
       eventId: event.eventId, todoId: item.id, wanted: todoShape(db, getWorkItem(item.id)!)!, seen: shapeOf(event),

@@ -150,6 +150,10 @@ describe("taking it back", () => {
 
   it("does not unmake a Todo, and says what to do instead", async () => {
     const todoId = await makeTodo();
+    // Nobody gave a reason, and none is put in their mouth; the Todo's own history says where its time is from.
+    expect((await listed())[0]!.reason).toBeNull();
+    const told = h.db.prepare("SELECT actor, json_extract(detail, '$.reason') AS reason FROM work_item_events WHERE work_item_id = ? AND kind = 'metadata_edited'").all(todoId);
+    expect(told).toEqual([{ actor: "route-worker", reason: "Turned into a Todo from Google Calendar" }]);
     const refused = await undo((await listed())[0]!.id);
     expect(refused.body).toMatchObject({ code: "calendar_change_not_undoable", error: expect.stringMatching(/unlink the event, and close the Todo/) });
     expect(await event()).toMatchObject({ todoId });
