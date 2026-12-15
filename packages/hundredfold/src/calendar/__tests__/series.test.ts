@@ -173,6 +173,15 @@ describe("must-do stacking (FR-043, FR-044)", () => {
     expect(view).toMatchObject({ openCount: 2, overdueCount: 1, atRisk: null });
   });
 
+  it("places a missed occurrence before the next of the same series, since the placer works soonest due first (FR-043)", async () => {
+    const created = await make({ leadMin: 0, template: { title: "Tidy", estimateMin: 60 } });
+    sweep(at("2027-01-05", "09:00"));
+    await settle();
+    const [older, newer] = rows(created.id);
+    const first = async (todoId: string) => Math.min(...(await blocksOf(todoId)).map((block: { start: string }) => Date.parse(block.start)));
+    expect(await first(older!.todoId)).toBeLessThan(await first(newer!.todoId));
+  });
+
   it("stops at the stack limit, drops nothing, and flags the series until the stack shrinks", async () => {
     const created = await make({ leadMin: 0, stackLimit: 3 });
     sweep(at("2027-01-10", "09:00"));

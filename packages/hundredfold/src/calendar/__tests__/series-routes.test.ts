@@ -181,6 +181,19 @@ describe("changing a series keeps what the change leaves out", () => {
   });
 });
 
+describe("a fixed time of a daily series", () => {
+  const daily = (extra: Record<string, unknown>) => body({ rule: { freq: "daily", interval: 1 }, ...extra });
+
+  it("is refused when the estimate would run past midnight, when made and when changed, and not for a longer period", async () => {
+    const late = { fixedTime: "23:45", template: { title: "Late", estimateMin: 60 } };
+    expect((await call("POST", "/api/calendar/series", daily(late))).status).toBe(400);
+    expect((await call("POST", "/api/calendar/series", daily({ fixedTime: "23:00", template: { title: "Late", estimateMin: 60 } }))).status).toBe(201);
+    expect((await call("POST", "/api/calendar/series", body({ ...late }))).status).toBe(201);
+    const made = (await expectStatus(call("POST", "/api/calendar/series", daily({ fixedTime: "09:00", template: { title: "Early", estimateMin: 60 } })), 201)).series;
+    expect((await call("PATCH", `/api/calendar/series/${made.id}`, { fixedTime: "23:45" })).status).toBe(400);
+  });
+});
+
 describe("who a series hands its Todos to", () => {
   it("refuses an employee nobody knows, when made and when changed", async () => {
     const template = { title: "x", assignee: "nobody-here" };

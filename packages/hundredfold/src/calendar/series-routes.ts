@@ -207,10 +207,21 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
     if (write.body[field] !== undefined) next = { ...next, ...read(write.body[field], context) };
   }
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
+  checkFixedTimeFits(next);
   if (next.template.assignee && (next.template.assignee !== series.template.assignee || next.board !== series.board)) {
     checkTemplateAssignee(write, next.template.assignee, next.board);
   }
   return next;
+}
+
+/** A Todo that starts at a fixed time of a day-long period must end within it, or it is late from the day it is made. */
+function checkFixedTimeFits(series: Series): void {
+  if (series.fixedTime === null || series.rule.freq !== "daily" || series.rule.interval !== 1) return;
+  const [hour, minute] = series.fixedTime.split(":").map(Number);
+  const estimate = series.template.estimateMin || ownerSettings(series.owner).defaultEstimateMin;
+  if (hour! * 60 + minute! + Math.ceil(estimate / GRID_MIN) * GRID_MIN > 24 * 60) {
+    throw invalid("fixedTime and the estimate must end within the day for a series that repeats every day");
+  }
 }
 
 /** Whoever each Todo is handed to must be able to hold one there, as for a Todo made by hand. */
