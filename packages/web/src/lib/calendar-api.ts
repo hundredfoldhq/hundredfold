@@ -275,6 +275,8 @@ export interface SeriesTemplateWire {
   body?: string | null
   priority?: number
   estimateMin?: number | null
+  /** The employee each Todo is handed to; set by an agent or the API, and taken off here. */
+  assignee?: string | null
 }
 
 export type OccurrenceOutcomeWire = "done" | "skipped" | "skipped_by_person"
@@ -310,7 +312,7 @@ export interface SeriesWire {
   overdueCount: number
   /** A must-do series with periods owed and no room for them (FR-044). */
   atRisk: { kind: "stack_full"; open: number; limit: number; waiting: number } | null
-  problem: { code: "board_unreadable" | "board_read_only" | "board_archived"; message: string } | null
+  problem: { code: "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused"; message: string } | null
   /** Its owner lost its board: the title is empty and no occurrence is named. */
   private: boolean
   nextPeriod: string | null
@@ -405,5 +407,6 @@ export const createSeries = (owner: string | undefined, input: SeriesInput) => p
 /** A change to a series. One that takes it off a private board is refused until `confirm` is sent with it. */
 export const patchSeries = (id: string, input: Partial<SeriesInput>, confirm = false) =>
   patch<{ series: SeriesWire }>(`/api/calendar/series/${enc(id)}`, confirm ? { ...input, confirm } : input)
-export const deleteSeries = (id: string, closeOpen: boolean) => del(`/api/calendar/series/${enc(id)}${query({ closeOpen: closeOpen ? "true" : undefined })}`)
+/** `left` is how many of its Todos stay open: with `closeOpen`, the ones this person could not close. */
+export const deleteSeries = (id: string, closeOpen: boolean) => del<{ deleted: true; closed: number; left: number }>(`/api/calendar/series/${enc(id)}${query({ closeOpen: closeOpen ? "true" : undefined })}`)
 export const skipOccurrence = (todoId: string) => post(`/api/calendar/occurrences/${enc(todoId)}/skip`, {})
