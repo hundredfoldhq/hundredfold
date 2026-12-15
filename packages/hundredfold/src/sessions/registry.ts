@@ -2198,6 +2198,8 @@ export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedT
   engine?: string;
   /** How long the engine's `run()` took. Absent for work recorded between turns. */
   durationMs?: number;
+  /** The login the work ran on, from the run's own options. Absent: not known, and the ledger keeps no account. */
+  login?: import('./run-account.js').RunAccount;
 };
 
 /**

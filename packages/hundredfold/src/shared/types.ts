@@ -409,6 +409,8 @@ export interface EngineResult {
   /** How long `run()` took, as the gateway timed it (`runTimed`). Unlike `durationMs`, which an engine reports as it
    *  sees fit, queueing and waiting for a usage limit to lift are not in it. */
   runMs?: number;
+  /** The login the run was started on, as the gateway worked it out from the run's own options (`runTimed`). */
+  login?: import("../sessions/run-account.js").RunAccount;
   numTurns?: number;
   /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
   unpricedTurns?: number;

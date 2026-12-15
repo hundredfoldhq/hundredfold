@@ -10,9 +10,10 @@ export function claudeSpendLedger(emit: GatewayEmit): SpendLedger {
   return {
     mark: (sessionId, conversation) => readCostMark(initDb(), sessionId, conversation),
     turnOpen: (sessionId) => getSession(sessionId)?.status === "running",
-    record: (sessionId, cost) => {
+    record: (sessionId, { account, ...cost }) => {
       if (!getSession(sessionId)) return true; // deleted: there is no cost to add to
-      const recorded = recordTurnAccounting(sessionId, { ...cost, engine: "claude" });
+      // The login the process was started on, not the one the session runs on by now.
+      const recorded = recordTurnAccounting(sessionId, { ...cost, engine: "claude", ...(account ? { login: { engine: "claude", account } } : {}) });
       if (!recorded) return false;
       emit("session:updated", { sessionId });
       notifyLateTurnCost(sessionId);

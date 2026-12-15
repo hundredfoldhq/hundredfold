@@ -3,7 +3,11 @@ import type { StoredCostMark } from "../shared/cost-mark.js";
 import type { EngineResult, RemoteTarget } from "../shared/types.js";
 
 /** A cost as an engine reports it, with the mark that says what it covers. */
-export type MarkedCost = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark" | "usage"> & { model?: string };
+export type MarkedCost = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark" | "usage"> & {
+  model?: string;
+  /** The Claude login the spending process was started on, in the key Limits lists it under. Absent: not known. */
+  account?: string;
+};
 
 /** Where the gateway keeps what its sessions spent. */
 export interface SpendLedger {
@@ -19,7 +23,11 @@ export interface SpendLedger {
 export interface SpendSource {
   sessionId: string;
   transcriptPath: string;
-  launch: Pick<RemoteTarget, "remoteHost" | "remoteUser"> & { model?: string };
+  launch: Pick<RemoteTarget, "remoteHost" | "remoteUser"> & {
+    model?: string;
+    /** The login the process was started on, whatever the session runs on by the time its spend is counted. */
+    account?: string;
+  };
 }
 
 /** How long a session must have been quiet before its transcripts are read: they are read whole, and Claude Code writes

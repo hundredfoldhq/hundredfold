@@ -38,6 +38,8 @@ export interface SeedTurn {
   turnId?: string;
   sessionId?: string;
   engine?: string;
+  /** The login the turn ran on; NULL (the default) is not known. */
+  account?: string | null;
   model?: string | null;
   employee?: string | null;
   source?: string;
@@ -54,12 +56,12 @@ export interface SeedTurn {
 export function seedTurn(db: Database.Database, input: SeedTurn): void {
   db.prepare(
     `INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms,
-                             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, account)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     input.turnId ?? `turn-${next()}`, input.sessionId ?? "gone", input.engine ?? "claude", input.model ?? null, input.employee ?? null,
     input.source ?? "web", input.atMs, input.turns ?? 1, input.durationMs ?? null,
-    input.input ?? null, input.output ?? null, input.cacheRead ?? null, input.cacheWrite ?? null, input.cost ?? null,
+    input.input ?? null, input.output ?? null, input.cacheRead ?? null, input.cacheWrite ?? null, input.cost ?? null, input.account ?? null,
   );
 }
 

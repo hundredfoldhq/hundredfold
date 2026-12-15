@@ -22,8 +22,8 @@ beforeAll(async () => {
   seedSession(h.db, { id: "other-session-id", engine: "codex", employee: null, source: "cron", createdAt: "2025-03-11T09:00:00Z" });
   seedMessage(h.db, { sessionId: "secret-session-id", role: "user", content: "CONTENT-SENTINEL", at: at("2025-03-10T09:00:01Z") });
   seedMessage(h.db, { sessionId: "secret-session-id", role: "assistant", content: "CONTENT-SENTINEL", at: at("2025-03-10T09:01:00Z") });
-  seedTurn(h.db, { sessionId: "secret-session-id", engine: "claude", model: "sonnet", employee: "alice", source: "web", atMs: at("2025-03-10T09:01:00Z"), input: 100, output: 10, cacheRead: 1000, cost: 0.5, durationMs: 1200 });
-  seedTurn(h.db, { sessionId: "other-session-id", engine: "codex", model: null, employee: null, source: "cron", atMs: at("2025-03-11T09:01:00Z"), cost: 0.25 });
+  seedTurn(h.db, { sessionId: "secret-session-id", engine: "claude", account: "claude", model: "sonnet", employee: "alice", source: "web", atMs: at("2025-03-10T09:01:00Z"), input: 100, output: 10, cacheRead: 1000, cost: 0.5, durationMs: 1200 });
+  seedTurn(h.db, { sessionId: "other-session-id", engine: "codex", account: "codex@dev@box", model: null, employee: null, source: "cron", atMs: at("2025-03-11T09:01:00Z"), cost: 0.25 });
 }, 60_000);
 afterAll(async () => { await h.close(); });
 
@@ -73,7 +73,7 @@ describe("what it answers", () => {
     const { body } = await h.operator("GET", url(OK));
     const keys = (value: object) => Object.keys(value).sort();
     const spend = ["cost", "tokens", "turns", "turnsWithoutTokens"];
-    expect(keys(body)).toEqual(["buckets", "byEngine", "byModel", "options", "range", "tokensSince", "totals"]);
+    expect(keys(body)).toEqual(["accounts", "buckets", "byAccount", "byEngine", "byModel", "options", "range", "tokensSince", "totals"]);
     expect(body.range).toEqual({ from: "2025-03-10", to: "2025-03-12", timeZone: "UTC", bucket: "day" });
     expect(typeof body.tokensSince).toBe("string");
     expect(keys(body.totals)).toEqual([...spend, "sessions", "activeMs", "messages"].sort());
@@ -81,9 +81,17 @@ describe("what it answers", () => {
     expect(keys(body.totals.messages)).toEqual(["fromAgents", "toAgents"]);
     expect(body.buckets).toHaveLength(3);
     for (const bucket of body.buckets) expect(keys(bucket)).toEqual([...spend, "sessions", "activeMs", "messages", "start", "end"].sort());
-    for (const group of [...body.byEngine, ...body.byModel]) expect(keys(group)).toEqual([...spend, "key"].sort());
+    for (const group of [...body.byEngine, ...body.byModel]) expect(keys(group)).toEqual([...spend, "key", "perBucket"].sort());
+    for (const group of body.byAccount) {
+      expect(keys(group)).toEqual([...spend, "key", "perBucket", "engine", "byModel"].sort());
+      for (const model of group.byModel) expect(keys(model)).toEqual([...spend, "key"].sort());
+    }
+    for (const account of body.accounts) expect(keys(account)).toEqual(["engine", "host", "key", "name"]);
     expect(keys(body.options)).toEqual([...USAGE_FILTERS].sort());
-    expect(body.options).toEqual({ engine: ["claude", "codex"], model: ["sonnet", "__none__"], employee: ["alice", "__none__"], department: ["__none__", "ops"].sort((a, b) => (a === "__none__" ? 1 : b === "__none__" ? -1 : a.localeCompare(b))), source: ["cron", "web"] });
+    // The gateway's own Claude login has no name and no host; another machine's login is named by its host.
+    expect(body.accounts).toEqual([{ key: "claude", engine: "claude", name: null, host: null }, { key: "codex@dev@box", engine: "codex", name: null, host: "box" }]);
+    expect(body.byAccount.map((g: { engine: string; key: string; turns: number }) => [g.engine, g.key, g.turns])).toEqual([["claude", "claude", 1], ["codex", "codex@dev@box", 1]]);
+    expect(body.options).toEqual({ engine: ["claude", "codex"], account: ["claude", "codex@dev@box"], model: ["sonnet", "__none__"], employee: ["alice", "__none__"], department: ["__none__", "ops"].sort((a, b) => (a === "__none__" ? 1 : b === "__none__" ? -1 : a.localeCompare(b))), source: ["cron", "web"] });
     expect(body.byModel.map((g: { key: string }) => g.key)).toEqual(["sonnet", "__none__"]);
   });
 
@@ -97,6 +105,11 @@ describe("what it answers", () => {
     expect(await totals("engine=claude")).toMatchObject({ turns: 1, sessions: 1 });
     expect(await totals("engine=claude&engine=codex")).toMatchObject({ turns: 2, sessions: 2 });
     expect(await totals("engine=claude&engine=claude")).toMatchObject({ turns: 1 });
+    expect(await totals("account=claude")).toMatchObject({ turns: 1, sessions: 1 });
+    expect(await totals("account=claude&account=codex%40dev%40box")).toMatchObject({ turns: 2, sessions: 2 });
+    expect(await totals("account=__none__")).toMatchObject({ turns: 0, sessions: 0 });
+    expect(await totals("account=claude%3Agone")).toMatchObject({ turns: 0, sessions: 0 });
+    expect(await totals("account=claude&engine=codex")).toMatchObject({ turns: 0 });
     expect(await totals("model=sonnet")).toMatchObject({ turns: 1 });
     expect(await totals("model=__none__")).toMatchObject({ turns: 1, sessions: 1 });
     expect(await totals("employee=alice")).toMatchObject({ turns: 1 });
@@ -157,6 +170,7 @@ describe("every 400", () => {
     ["an empty filter value", `${OK}&engine=`, /engine must not be empty/],
     ["a blank filter value among others", `${OK}&engine=claude&engine=%20`, /engine must not be empty/],
     ["a control character in a filter", `${OK}&model=a%00b`, /model must not be empty or hold control characters/],
+    ["an empty account", `${OK}&account=`, /account must not be empty/],
     ["an overlong filter value", `${OK}&employee=${"x".repeat(201)}`, /employee values are at most 200 characters/],
     ["too many filter values", `${OK}&${Array.from({ length: 51 }, (_, i) => `source=v${i}`).join("&")}`, /source takes at most 50 values/],
   ];
@@ -206,7 +220,7 @@ describe("a client that goes away", () => {
     left.abort();
     await leaving;
     expect((await h.operator("GET", url(OK))).status).toBe(200);
-    for (const table of ["usage_slices", "usage_matching_sessions", "usage_ran_engine", "usage_ran_model"]) {
+    for (const table of ["usage_slices", "usage_matching_sessions", "usage_ran_engine", "usage_ran_account", "usage_ran_model"]) {
       expect((h.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n).toBe(0);
     }
   });
