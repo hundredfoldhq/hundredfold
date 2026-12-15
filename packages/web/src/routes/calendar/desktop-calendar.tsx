@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button"
 import { ChevronLeft, ChevronRight, RefreshCw } from "@/components/ui/icon"
 import { replanFromNow, type CalendarWire } from "@/lib/calendar-api"
 import { setCalendarUi, useCalendarUi } from "./calendar-store"
-import { ChangesBanner } from "./changes-banner"
 import { AddMenu } from "./editors/add-menu"
 import { useDrop } from "./grid/use-drop"
 import { TimeGrid } from "./grid/time-grid"
@@ -12,6 +11,7 @@ import { CalendarLists } from "./lists/lists"
 import { dayModel, gridWindow, viewDays, weekColumns, type DayModel, type ViewMode } from "./model"
 import { OwnerSwitch } from "./owner-switch"
 import { ReadState } from "./read-state"
+import { SchedulerBar } from "./runs/scheduler-bar"
 import { OverCapacity, SyncStatus } from "./status"
 import { addDays, spanLabel } from "./time"
 import { useCalendar, useCalendarOwner, useCalendarWrite, useToday } from "./use-calendar"
@@ -63,7 +63,7 @@ function Body({ data, days, columns, owner, withLists }: {
   return (
     <>
       <SyncStatus sync={data.sync} />
-      <ChangesBanner changes={data.changedSinceSeen} lastRun={data.lastRun} owner={owner} sheet={false} />
+      <SchedulerBar data={data} owner={owner} sheet={false} />
       <OverCapacity days={days} owner={owner} />
       {error && <p role="alert" className="text-[12.5px] text-[var(--system-red)]">{error}</p>}
       <div className="min-w-0 rounded-[var(--radius-lg)] bg-surface-secondary p-1">

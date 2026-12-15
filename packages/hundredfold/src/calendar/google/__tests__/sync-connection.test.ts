@@ -102,6 +102,19 @@ describe("when Google fails", () => {
     expect(await status()).toMatchObject({ status: "ok", lastError: null });
   });
 
+  it("is heard each time, once what happened can be read, by whoever follows its status", async () => {
+    const heard: unknown[] = [];
+    const statusNow = () => h.db.prepare("SELECT status FROM calendar_connections WHERE owner = ?").pluck().get(OWNER);
+    const stop = h.services().sync.onSynced((owner) => heard.push([owner, statusNow()]));
+    const usual = h.fake.handler;
+    h.fake.handler = (sent) => (sent.url.hostname === "www.googleapis.com" ? { status: 500 } : usual(sent));
+    await h.sync();
+    h.fake.handler = usual;
+    await h.sync();
+    stop();
+    expect(heard).toEqual([[OWNER, "error"], [OWNER, "ok"]]);
+  });
+
   it("keeps scheduling on what it last read, and writes its own events once Google is back", async () => {
     h.google.userAdds(WORK, "m1", timed(MONDAY, "09:00", "10:00", "Standup"));
     await choose({ id: WORK });

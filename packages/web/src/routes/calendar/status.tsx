@@ -3,27 +3,33 @@ import { deferDayLoad, type SyncWire } from "@/lib/calendar-api"
 import { Button } from "@/components/ui/button"
 import { ArrowRight, Check, Globe, TriangleAlert } from "@/components/ui/icon"
 import { useMember } from "@/hooks/use-principal"
-import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { whenText } from "./labels"
 import type { DayModel } from "./model"
-import { clock, dayShort, zoned } from "./time"
-import { useCalendarWrite } from "./use-calendar"
+import { dayShort } from "./time"
+import { useCalendarWrite, useToday } from "./use-calendar"
+
+const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+/** What puts a failing sync right: consent given again, or for a passing fault nothing but time. */
+const syncFix = (sync: SyncWire, where: string): string =>
+  (sync.status === "auth_expired" ? `Reconnect it in ${where}.` : `It is tried again by itself. If it goes on failing, see ${where}.`)
 
 /** When the external calendar last synced, or why it is not (FR-009). Nothing when none is connected. */
 export function SyncStatus({ sync }: { sync: SyncWire }) {
-  const zone = useTimeZone()
+  const clockNow = useToday()
   // A member has no Settings tab: their own page is in the account menu.
   const where = useMember() ? "the account menu's Calendar settings" : "Settings → Calendar"
+  if (!sync.connected) return null
+  const at = sync.lastSyncAt ? `Synced ${whenText(sync.lastSyncAt, clockNow)}` : "Not synced yet"
   if (sync.lastError) {
     return (
-      <p role="alert" className="flex items-center gap-1.5 text-[12px] text-[var(--text-primary)]">
-        <TriangleAlert size={13} aria-hidden />
-        <span><span className="font-semibold">Google Calendar isn&apos;t syncing:</span> {sync.lastError}. Reconnect it in {where}.</span>
+      <p role="alert" className="flex items-start gap-1.5 text-[12px] text-[var(--text-primary)]">
+        <TriangleAlert size={13} aria-hidden className="mt-0.5 flex-none" />
+        <span className="min-w-0 break-words"><span className="font-semibold">Google Calendar isn&apos;t syncing:</span> {sentence(sync.lastError)} {syncFix(sync, where)} {sync.lastSyncAt ? `Last ${at.toLowerCase()}` : at}.</span>
       </p>
     )
   }
-  if (!sync.connected) return null
-  const at = sync.lastSyncAt ? `Synced ${clock(zoned(sync.lastSyncAt, zone).minute)}` : "Not synced yet"
   return (
     <p className="flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
       <Globe size={13} aria-hidden />
