@@ -64,7 +64,8 @@ describe("turning an event into a Todo", () => {
     const { todoId } = await expectStatus(call("POST", `${eventUrl("m2")}/todo`, {}, headers), 201);
     const session = { kind: "employee", employee: "route-worker", sessionId: expect.any(String) };
     expect(created(todoId)).toMatchObject(session);
-    expect(eventsOf(todoId).filter((event) => event.actor === "google").map(causeOfEvent)).toEqual([expect.objectContaining({ ...session, raw: "google" })]);
+    // Its time is theirs too (FR-072), and nothing of it Google's.
+    expect(eventsOf(todoId).filter((event) => event.kind === "metadata_edited").map(causeOfEvent)).toEqual([expect.objectContaining({ ...session, raw: "route-worker" })]);
   });
 
   it("refuses an all-day event, an event there is not and a board there is not", async () => {

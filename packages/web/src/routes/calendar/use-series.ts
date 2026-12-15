@@ -4,11 +4,17 @@ import { getSeries, type OccurrenceWire, type SeriesWire } from "@/lib/calendar-
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { CALENDAR_KEY } from "./use-calendar"
 
-/** The owner's repeating Todos, under the calendar's key so a change to a Todo or a series reads them again. */
-export function useSeries(owner: string | undefined, enabled = true) {
+type SeriesReply = Awaited<ReturnType<typeof getSeries>>
+
+const seriesOf = (reply: SeriesReply) => reply.series
+const boardsOf = (reply: SeriesReply) => reply.boards ?? []
+
+/** The reply, under the calendar's key so a change to a Todo or a series reads it again. */
+function useSeriesReply<T>(owner: string | undefined, select: (reply: SeriesReply) => T, enabled = true) {
   return useQuery({
     queryKey: [...CALENDAR_KEY, owner ?? null, "series"],
-    queryFn: async () => (await getSeries(owner)).series,
+    queryFn: () => getSeries(owner),
+    select,
     ...TODO_QUERY_FRESHNESS,
     enabled,
     placeholderData: keepPreviousData,
@@ -16,6 +22,12 @@ export function useSeries(owner: string | undefined, enabled = true) {
     refetchInterval: 5 * 60_000,
   })
 }
+
+/** The owner's repeating Todos. */
+export const useSeries = (owner: string | undefined, enabled = true) => useSeriesReply(owner, seriesOf, enabled)
+
+/** The boards a repeating Todo of theirs may be made on, as the gateway says. */
+export const useBoardsForSeries = (owner: string | undefined) => useSeriesReply(owner, boardsOf)
 
 export interface OccurrenceInfo {
   series: SeriesWire

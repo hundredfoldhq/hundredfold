@@ -1,7 +1,7 @@
 import type { BlockWire, ExternalWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { Ban, Check, Clock, Globe, Pin, Repeat, Sparkles, TriangleAlert, type IconComponent } from "@/components/ui/icon"
-import { DEADLINE_STATE } from "../labels"
+import { DEADLINE_STATE, UNTITLED } from "../labels"
 import { chunkOf, isDone, type CalendarItem } from "../model"
 
 /* What a card says and how it is tinted. The tint never says anything the words and the icon do not. */
@@ -85,7 +85,7 @@ export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: str
     return { title: item.block.title ?? "Busy", sub: blockSub(item.block, blocks, parentId, repeat), ...look }
   }
   if (item.kind === "busy") {
-    return { title: item.busy.title, sub: item.busy.repeat ? "Busy block · Repeats" : "Busy block", icon: item.busy.repeat ? Repeat : Ban, tone: "busy" }
+    return { title: item.busy.title ?? UNTITLED, sub: item.busy.repeat ? "Busy block · Repeats" : "Busy block", icon: item.busy.repeat ? Repeat : Ban, tone: "busy" }
   }
   return { title: item.external.title ?? "Busy", sub: eventSub(item.external), icon: Globe, tone: "busy" }
 }

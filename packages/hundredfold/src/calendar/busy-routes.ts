@@ -55,6 +55,10 @@ function readRepeat(value: unknown): PlacerRepeat | null {
 const readBuffer = (value: unknown, field: string): number | null =>
   (value === null ? null : readInteger(value, field, 0, MAX_BUFFER_MIN));
 
+/** A busy block needs no title. One sent as null or blank takes away the one it has. */
+const readTitle = (value: unknown): string | null =>
+  (value === null || (typeof value === "string" && value.trim() === "") ? null : readText(value, "title"));
+
 const namesNoTime = (body: Body): boolean => body.start === undefined && body.end === undefined && body.allDay === undefined;
 
 /** The times a body leaves a busy block with: an all-day one covers whole days in the owner's zone. */
@@ -73,7 +77,7 @@ function busyTimes(body: Body, block: BusyBlock, zone: string): Pick<BusyBlock, 
 function applyBusy(body: Body, block: BusyBlock, zone: string): BusyBlock {
   onlyFields(body, BUSY_FIELDS);
   const next: BusyBlock = { ...block, ...busyTimes(body, block, zone) };
-  if (body.title !== undefined) next.title = readText(body.title, "title");
+  if (body.title !== undefined) next.title = readTitle(body.title);
   if (body.repeat !== undefined) next.repeat = readRepeat(body.repeat);
   if (body.bufferBeforeMin !== undefined) next.bufferBeforeMin = readBuffer(body.bufferBeforeMin, "bufferBeforeMin");
   if (body.bufferAfterMin !== undefined) next.bufferAfterMin = readBuffer(body.bufferAfterMin, "bufferAfterMin");
@@ -95,7 +99,7 @@ function commitBusy(write: Write, block: BusyBlock, status: number): void {
 
 function emptyBusy(write: Write, owner: string): BusyBlock {
   return {
-    id: newId("busy"), owner, title: "", start: "", end: "", allDay: false, repeat: null,
+    id: newId("busy"), owner, title: null, start: "", end: "", allDay: false, repeat: null,
     bufferBeforeMin: null, bufferAfterMin: null, createdBy: authorOf(write.caller, owner).actor, reason: null,
   };
 }
@@ -104,7 +108,7 @@ async function createBusy(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const owner = write && ownerFor(r, write.caller, write.body.owner);
   if (!write || !owner) return;
-  for (const field of ["title", "start", "end"]) {
+  for (const field of ["start", "end"]) {
     if (write.body[field] === undefined) throw invalid(`${field} is required`);
   }
   commitBusy(write, applyBusy(write.body, emptyBusy(write, owner), zoneOfOwner(write, owner)), 201);

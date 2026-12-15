@@ -5,7 +5,7 @@ import { context, home } from "../../gateway/__tests__/todo-route-harness.js";
 import { writeDepartmentFile, writeEmployeeFile } from "../../gateway/__tests__/department-fixtures.js";
 import { boardsOfSession } from "../privacy/marks.js";
 import { at, call, createTodo, emptyCalendar, expectStatus, MONDAY, startCalendar, stopCalendar } from "./placement-harness.js";
-import { clearPrivacy, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
+import { clearPrivacy, encodedId, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
 
 /**
  * The series routes (contracts/calendar-api.md, "Repeating Todos") and what private boards hold on each: `home` is a
@@ -57,6 +57,93 @@ const body = (extra: Record<string, unknown> = {}) =>
   ({ board: "platform", template: { title: "Weekly review" }, rule: { freq: "weekly", interval: 1, days: ["fri"] }, kind: "must_do", startsOn: MONDAY, ...extra });
 
 const secret = (extra: Record<string, unknown> = {}) => body({ board: "home", template: { title: "zebrafish ledger" }, ...extra });
+
+describe("the boards a person is offered for one", () => {
+  const offered = async (headers?: Record<string, string>) => (await expectStatus(call("GET", "/api/calendar/series?owner=@operator", undefined, headers), 200)).boards;
+  const slugs = async () => ((await offered()) as Array<{ slug: string }>).map((board) => board.slug);
+
+  it("include a department that has never held a Todo, which then takes the series", async () => {
+    fs.mkdirSync(path.join(home, "org", "garden"), { recursive: true });
+    expect(db.prepare("SELECT 1 FROM departments WHERE slug = 'garden'").get()).toBeUndefined();
+    expect(await offered()).toContainEqual({ slug: "garden", displayName: null });
+    const { series } = await expectStatus(call("POST", "/api/calendar/series", body({ board: "garden", rule: { freq: "daily", interval: 1 } })), 201);
+    expect(series).toMatchObject({ board: "garden", problem: null });
+    expect(store.getWorkItem(series.occurrences[0].todoId)?.department).toBe("garden");
+  });
+
+  it("are refused when there is no such department, and never made by asking", async () => {
+    expect(await slugs()).not.toContain("nowhere");
+    expect((await call("POST", "/api/calendar/series", body({ board: "nowhere" }))).status).toBe(404);
+    expect(db.prepare("SELECT 1 FROM departments WHERE slug = 'nowhere'").get()).toBeUndefined();
+  });
+
+  it("leave out an archived one, the gateway's own department and a private one the operator is not on", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const { id } = createUser(db, { email: "offered@example.test", displayName: "Offered", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    expect(await slugs()).toEqual(expect.arrayContaining(["home", "platform"]));
+    expect(await slugs()).not.toContain("system");
+    makePrivate(db, "home", { changedBy: `user:${id}` });
+    upsertGrant(db, { userId: id, department: "home", role: "owner", grantedBy: `user:${id}` });
+    expect(await slugs()).not.toContain("home");
+    db.prepare("INSERT INTO department_archives (slug, archived_at) VALUES ('platform', '2027-01-04T08:00:00.000Z')").run();
+    try {
+      expect(await slugs()).not.toContain("platform");
+    } finally {
+      db.prepare("DELETE FROM department_archives WHERE slug = 'platform'").run();
+    }
+  });
+
+  it("are the same while the config file cannot be read, as the gateway runs on the last it could", async () => {
+    const config = path.join(home, "config.yaml");
+    const kept = fs.existsSync(config) ? fs.readFileSync(config) : undefined;
+    const before = await slugs();
+    expect(before.length).toBeGreaterThan(1);
+    fs.writeFileSync(config, "gateway: [not: closed");
+    try {
+      expect(await slugs()).toEqual(before);
+    } finally {
+      if (kept) fs.writeFileSync(config, kept);
+      else fs.rmSync(config);
+    }
+  });
+
+  it("are those a closed department policy names, and the ones people made for themselves", async () => {
+    fs.mkdirSync(path.join(home, "org", "orchard"), { recursive: true });
+    makePrivate(db, "home");
+    expect(await slugs()).toEqual(expect.arrayContaining(["home", "orchard", "platform"]));
+    const getConfig = context.getConfig;
+    (context as { getConfig: () => unknown }).getConfig = () => ({ ...getConfig(), gateway: { todoDepartments: { allowed: ["platform"], default: "platform" } } });
+    try {
+      expect(await slugs()).toEqual(["home", "platform"]);
+      expect((await call("POST", "/api/calendar/series", body({ board: "orchard" }))).status).toBe(404);
+    } finally {
+      (context as { getConfig: typeof getConfig }).getConfig = getConfig;
+      fs.rmSync(path.join(home, "org", "orchard"), { recursive: true });
+    }
+  });
+
+  it("leave out one where a member may only look", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const { boardsFor } = await import("../series-boards.js");
+    const { Visibility } = await import("../privacy/readable.js");
+    const { id } = createUser(db, { email: "looks@example.test", displayName: "Looks", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    const owner = `user:${id}`;
+    const seen = () => boardsFor(db, context.getConfig(), owner, new Visibility(db, { kind: "person", slots: [owner] })).map((board) => board.slug);
+    upsertGrant(db, { userId: id, department: "platform", role: "viewer", grantedBy: "operator" });
+    upsertGrant(db, { userId: id, department: "home", role: "collaborator", grantedBy: "operator" });
+    expect(seen()).toEqual(["home"]);
+    upsertGrant(db, { userId: id, department: "platform", role: "collaborator", grantedBy: "operator" });
+    expect(seen()).toEqual(["home", "platform"]);
+  });
+
+  it("name the owner's personal board as that, and go to no session", async () => {
+    makePrivate(db, "home", { personalOwner: "@operator" });
+    expect(await offered()).toContainEqual({ slug: "home", displayName: null, personal: true });
+    expect(await offered(callerOf("insider").headers)).toBeUndefined();
+  });
+});
 
 describe("making a series", () => {
   it("answers what was made, with its defaults and the stack limit from the owner's config", async () => {
@@ -149,6 +236,19 @@ describe("the mark gate on series writes (FR-078)", () => {
     // On the private board itself the words stay among its members.
     const inside = await call("POST", "/api/calendar/series", { ...secret(), owner: "@operator" }, marked.headers);
     expect(inside.status, JSON.stringify(inside.body)).toBe(201);
+  });
+
+  it("reads an encoded Todo id on a skip as the route does: its reason goes to the board that Todo is on", async () => {
+    const marked = callerOf("insider");
+    markSession(db, marked.id, "home");
+    const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
+    const skip = async (series: Record<string, unknown>) => {
+      const made = (await expectStatus(call("POST", "/api/calendar/series", series), 201)).series;
+      return call("POST", `/api/calendar/occurrences/${encodedId(made.occurrences[0].todoId)}/skip`, { owner: "@operator", reason: "zebrafish" }, marked.headers);
+    };
+    const open = await skip(body(daily));
+    expect([open.status, open.body.code]).toEqual([403, "private_mark"]);
+    expect(await expectStatus(skip({ ...secret(), ...daily }), 200)).toMatchObject({ skipped: true });
   });
 
   it("refuses moving a series to a board of other readers, and a reason on a skip, but not a pause", async () => {

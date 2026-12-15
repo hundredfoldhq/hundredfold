@@ -170,7 +170,7 @@ export function SeriesEditor({ series, day, owner, sheet, onClose }: {
   sheet: boolean
   onClose: () => void
 }) {
-  const boards = useSeriesBoards()
+  const boards = useSeriesBoards(owner)
   const [form, setForm] = useState(() => seriesForm(series, day, ""))
   const board = form.board || boards[0]?.value || ""
   const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))

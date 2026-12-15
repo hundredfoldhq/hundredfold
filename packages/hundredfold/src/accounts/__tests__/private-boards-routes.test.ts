@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { encodedId } from "../../calendar/__tests__/private-boards-fixture.js";
 import { startBoardHarness, type BoardHarness, type Member } from "./board-harness.js";
 
 /**
@@ -152,6 +153,36 @@ describe("employees on a private board", () => {
     expect((await h.as(member, "GET", `/api/member/boards/${slug}/employees`)).body).toEqual({ employees: ["alice"] });
   });
 
+  it("are never one of the gateway's own, whoever asks, and one already there can be taken off", async () => {
+    const slug = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
+    const mine = (await h.operator("GET", "/api/boards/personal")).body.department as string;
+    for (const reply of [
+      await h.as(member, "PUT", `/api/member/boards/${slug}/employees/todo-dispatcher`),
+      await h.operator("PUT", `/api/boards/${mine}/employees/todo-dispatcher`),
+    ]) expect([reply.status, reply.body.code]).toEqual([409, "system_employee"]);
+    expect((await h.as(member, "GET", `/api/member/boards/${slug}/employees`)).body).toEqual({ employees: [] });
+    const { initDb } = await import("../../shared/db.js");
+    initDb().prepare("INSERT INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, 'todo-dispatcher', 'x', 'x')").run(slug);
+    expect((await h.as(member, "DELETE", `/api/member/boards/${slug}/employees/todo-dispatcher`)).body).toEqual({ employees: [] });
+  });
+
+  it("are held to the same rules however the path writes the board and the employee", async () => {
+    const slug = (await h.as(member, "POST", "/api/member/boards", { name: "Mel encodes" })).body.department as string;
+    const mine = (await h.operator("POST", "/api/boards", { name: "Encoding" })).body.department as string;
+    const grant = (board: string, employee: string) => `boards/${encodedId(board)}/employees/${encodedId(employee)}`;
+    for (const method of ["PUT", "DELETE"]) {
+      const operators = await h.operator(method, `/api/${grant(slug, "alice")}`);
+      expect([operators.status, operators.body.code], method).toEqual([403, "not_board_owner"]);
+    }
+    for (const reply of [await h.as(member, "PUT", `/api/member/${grant(slug, "todo-dispatcher")}`), await h.operator("PUT", `/api/${grant(mine, "todo-dispatcher")}`)]) {
+      expect([reply.status, reply.body.code]).toEqual([409, "system_employee"]);
+    }
+    expect((await h.operator("PUT", `/api/${grant("ops", "alice")}`)).body.code).toBe("board_not_private");
+    expect((await h.as(member, "PUT", `/api/member/${grant(slug, "alice")}`)).body).toEqual({ employees: ["alice"] });
+    expect((await h.operator("PUT", `/api/${grant(mine, "alice")}`)).body).toEqual({ employees: ["alice"] });
+    expect((await h.operator("DELETE", `/api/${grant(mine, "alice")}`)).body).toEqual({ employees: [] });
+  });
+
   it("are never an agent's to change, nor is anything else here", async () => {
     const registry = await import("../../sessions/registry.js");
     const id = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:agent", employee: "alice" } as never).id;
@@ -163,6 +194,7 @@ describe("employees on a private board", () => {
     for (const [method, url, body] of [
       ["GET", "/api/boards/personal", undefined], ["POST", "/api/boards", { name: "agent" }],
       ["PUT", "/api/boards/side-project/employees/alice", undefined], ["DELETE", "/api/boards/side-project/employees/alice", undefined],
+      ["PUT", `/api/boards/${encodedId("side-project")}/employees/${encodedId("alice")}`, undefined],
       ["PATCH", "/api/departments/side-project", { private: false, confirm: true }],
     ] as const) {
       const reply = await h.request(method, url, { bearer: true, headers, ...(body ? { body } : {}) });

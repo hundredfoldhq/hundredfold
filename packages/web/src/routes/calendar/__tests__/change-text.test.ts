@@ -16,6 +16,8 @@ describe("a change in words", () => {
     ["an added block", { before: null, after: block }, { title: "Write the plan", to: "Added · Fri 6 Mar, 08:00–09:00" }],
     ["a removed block", { before: block, after: null }, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Removed" }],
     ["renamed busy time", { entity: "busy", before: busy, after: { ...busy, title: "Plumber", bufferAfterMin: 15 } }, { title: "Plumber", to: "Was “Roofer” · Buffers changed" }],
+    ["busy time with no title", { entity: "busy", before: null, after: { ...busy, title: null } }, { title: "Busy", to: "Added · Fri 6 Mar, 08:00–09:00" }],
+    ["busy time given a title", { entity: "busy", before: { ...busy, title: null }, after: busy }, { title: "Roofer", to: "Was “Busy”" }],
     // Midnight to midnight where the calendar is, which is not where the reader is.
     ["a whole day's busy time", { entity: "busy", before: null, after: { ...busy, allDay: true, start: "2026-03-08T23:00:00.000Z", end: "2026-03-10T23:00:00.000Z" } }, { title: "Roofer", to: "Added · Mon 9 Mar to Tue 10 Mar, all day" }],
     ["a day off", { entity: "override", before: null, after: { date: "2026-03-09", kind: "off", ranges: [] } }, { title: "Mon 9 Mar", from: "Usual hours", to: "No tasks" }],
@@ -25,6 +27,12 @@ describe("a change in words", () => {
       { title: "Write the plan", to: "Estimate ~30m → 1h 30m · Fixed time none → Mon 9 Mar, 09:00" }],
     ["a Todo a repeating one made", { entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true, fixedStart: null } }, { title: "Write the plan", to: "Added by its repeating Todo" }],
     ["one made at a fixed time", { entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true, fixedStart: "2026-03-09T09:00:00.000Z" } }, { title: "Write the plan", to: "Added by its repeating Todo · Fixed time Mon 9 Mar, 09:00" }],
+    ["one made from a Google event", { entity: "todo_schedule", before: null, after: { fixedStart: "2026-03-09T09:00:00.000Z", fixedDurationMin: 30, fromEvent: true } }, { title: "Write the plan", to: "Made from a Google event · Fixed time Mon 9 Mar, 09:00" }],
+    ["an ignored event", { entity: "event", title: "Standup", todoId: undefined, before: { ignored: false }, after: { ignored: true } }, { title: "Standup", to: "Google event ignored when planning" }],
+    ["an event counted again", { entity: "event", title: "Standup", todoId: undefined, before: { ignored: true }, after: { ignored: false } }, { title: "Standup", to: "Google event counted again when planning" }],
+    ["an event since gone from Google", { entity: "event", title: null, todoId: undefined, before: { ignored: false }, after: { ignored: true } }, { title: "A Google event", to: "Google event ignored when planning" }],
+    ["an unlinked event", { entity: "event", before: { todoId: "TSK-1" }, after: { todoId: null } }, { title: "Write the plan", to: "Unlinked from its Google event" }],
+    ["one linked again", { entity: "event", before: { todoId: null }, after: { todoId: "TSK-1" } }, { title: "Write the plan", to: "Linked to its Google event again" }],
     ["an estimate's mark alone", { entity: "todo_schedule", before: { estimateKind: "suggested" }, after: { estimateKind: "confirmed" } }, { title: "Write the plan", to: "Estimate confirmed" }],
     ["the config file", { entity: "config", before: { version: "a" }, after: { version: "b" } }, { title: "The scheduler's config file", to: "Edited" }],
     ["a repeating Todo", { entity: "series", before: null, after: { template: { title: "Water the plants" } } }, { title: "Water the plants", to: "Added" }],
@@ -63,6 +71,13 @@ it("says why a change has no Undo without claiming an edit that may not have hap
   expect(why({})).toContain("undone already, or its Todo is closed")
   expect(why({ entity: "busy" })).toBe("Can't be undone: it has changed since or was undone already.")
   for (const patch of [{ entity: "config" }, { entity: "todo_schedule", before: { seriesId: null } }] as const) expect(why(patch)).toContain("This kind of change")
+})
+
+it("says what to do about a Todo made from an event, and why an unlinked one can't go back", () => {
+  const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }), "member")
+  expect(why({ entity: "todo_schedule", before: null, after: { fromEvent: true } })).toBe("Can't be undone here. Unlink the event if it still has one, and close the Todo if you don't want it.")
+  expect(why({ entity: "event", before: { todoId: "TSK-1" }, after: { todoId: null } })).toContain("the event or its Todo has changed since")
+  expect(why({ entity: "event", todoId: undefined, before: { ignored: false }, after: { ignored: true } })).toBe("Can't be undone: it has changed since or was undone already.")
 })
 
 it("says how to put a repeating Todo's change right by hand, for a skip, a deletion and an edit", () => {

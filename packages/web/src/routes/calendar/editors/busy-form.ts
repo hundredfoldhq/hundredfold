@@ -44,7 +44,7 @@ export function busyForm(busy: BusyWire | undefined, day: string, zone: string):
   const start = zoned(busy.seriesStart, zone)
   const end = zoned(busy.seriesEnd, zone)
   return {
-    title: busy.title,
+    title: busy.title ?? "",
     day: start.day,
     heldDay: start.day,
     lastDay: zoned(Date.parse(busy.seriesEnd) - 1, zone).day,
@@ -82,11 +82,10 @@ function timesOf(form: BusyForm, zone: string): { start: string; end: string } |
 }
 
 export function busyInput(form: BusyForm, was: BusyWire | undefined, zone: string): BusyInput | string {
-  if (!form.title.trim()) return "Give it a title"
   const times = timesOf(form, zone)
   if (typeof times === "string") return times
   return {
-    title: form.title.trim(), ...times, allDay: form.allDay, repeat: repeatOf(form.repeat, was?.repeat),
+    title: form.title.trim() || null, ...times, allDay: form.allDay, repeat: repeatOf(form.repeat, was?.repeat),
     bufferBeforeMin: buffer(form.before), bufferAfterMin: buffer(form.after),
   }
 }

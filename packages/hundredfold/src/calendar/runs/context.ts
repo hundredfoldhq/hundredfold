@@ -3,7 +3,7 @@ import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { expandBusy, place } from "../placer/place.js";
 import type { PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
 import { listBusy } from "../placement-store.js";
-import { privateBoardsCarried } from "../privacy/detect.js";
+import { calendarsNamedIn, privateBoardsCarried } from "../privacy/detect.js";
 import { recordMarks } from "../privacy/marks.js";
 import type { Visibility } from "../privacy/readable.js";
 import { buildSnapshot } from "../snapshot.js";
@@ -89,10 +89,8 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   const readable = new Set(readableIds);
   const titles = titlesOf(db, readableIds);
   const at = new Date(now).toISOString();
-  // The session has read these boards: what it may then write or say is held to them (FR-078).
-  recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds }));
   const settings = ownerSettings(owner);
-  return {
+  const context = {
     runId,
     owner,
     now: at,
@@ -114,4 +112,7 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "")),
     proposal: proposalOf(place(snapshot, at, "replan"), readable),
   };
+  // The session has read these boards: what it may then write or say is held to them (FR-078).
+  recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds, eventsOf: calendarsNamedIn(db, context) }));
+  return context;
 }

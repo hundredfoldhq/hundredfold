@@ -75,7 +75,7 @@ block's reason. `undoable` says whether it could be put back at the time of read
 refused and the page shows the refusal. A change to a repeating Todo, or a skip of one of its Todos (listed with that
 Todo's `todoId` and `title`), is never undoable from here (`409
 calendar_change_not_undoable`, whose message says what to do instead; call C40). A skip has `after.skipped` (the Todo's id), a Todo closed with its deleted series `after.closedWithSeries` (its id), and the deletion itself `after.ended: true`. A Todo a
-series made is listed once, by its own `todo_schedule` change. The refusals: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
+series made is listed once, by its own `todo_schedule` change. What was done with an external event (entity `event`, `after.ignored` or `after.todoId`) is listed, with the event's `title` or its Todo's, only for a reader of that calendar's events; a Todo made from one has `after.fromEvent: true` and is not undoable either (call C46). The refusals: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
 calendar_schedule_name_taken`, `400` when a schedule the Todo used is gone, `403` for a session whose Todo is now on a
 calendar closed to it.
 
@@ -131,10 +131,14 @@ version}`, `{schedule, version}` or `{block, version}` (the block with the `bloc
 delete answers `{deleted: true, version}`. `replan-from-now` answers `{owner, released[], added,
 moved, removed}`. A block's version is its own; the others count the changes recorded for them.
 
+A session that carries private content writes a title, a reason or a schedule's name here only where that
+content may go (`403 private_mark` otherwise): on a member's calendar as on their personal board, on a block
+also where its Todo's board may take it, and never on `@operator`'s calendar, which any employee reads (call C44).
+
 | Method and path | Body | Notes |
 |---|---|---|
-| `POST /api/calendar/busy` | `owner?, title, start, end, allDay?, repeat?, bufferBeforeMin?, bufferAfterMin?, reason?` | `201 {busy}`; triggers repair and a run request |
-| `PATCH /api/calendar/busy/:id` | any field, `reason?` | |
+| `POST /api/calendar/busy` | `owner?, title?, start, end, allDay?, repeat?, bufferBeforeMin?, bufferAfterMin?, reason?` | `201 {busy}`; triggers repair and a run request. With no title, or a null or blank one, `title` is null and is shown as "Busy" |
+| `PATCH /api/calendar/busy/:id` | any field, `reason?` | a null or blank `title` takes it away |
 | `DELETE /api/calendar/busy/:id` | `reason?` | |
 | `POST /api/calendar/time-off` | `owner?, from (date), to (date), reason?` | an all-day busy block |
 | `PUT /api/calendar/overrides/:date` | `owner?, kind, ranges?, reason?` | FR-029a. `ranges` are `["HH:MM","HH:MM"]` pairs naming the parts of the day that stay **open** (a mask over every schedule): `start_later` takes one range ending `24:00`, `stop_early` one starting `00:00`, `off` none, `block` the open parts around what is blocked |
@@ -157,7 +161,7 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 | `POST /api/calendar/replan-from-now` | `owner?, reason?` | FR-036: releases unfinished past blocks, repairs, requests a run |
 | `POST /api/calendar/day-load/:date/defer` | `owner?, reason?` | FR-035: moves the lowest-priority movable work to later days. A Todo moves only if it keeps all its time, inside its schedule, ending by its deadline; else 409 `calendar_nothing_to_defer` when none can. `{date, moved[], added[]}` |
 | `POST /api/calendar/changes/seen` | `owner?` | `{owner, seenAt}`; a person only (FR-034) |
-| `GET /api/work-items/:id/deadline-fixes` | | `todoId, deadlineState, riskReason, shortfallMin, fixes[], version` (FR-033). A fix is `{kind, state, shortfallMin}` plus what to send back: `move_deadline` `{dueAt, dateOnly}`, `make_hard`, `shorten_estimate` `{estimateMin}`, `free_block` `{busyId, title}` or `{blockId}`, `raise_priority` `{priority}`. Only fixes the placer checks to help are listed |
+| `GET /api/work-items/:id/deadline-fixes` | | `todoId, owner, deadlineState, riskReason, shortfallMin, fixes[], version` (FR-033). A fix is `{kind, state, shortfallMin}` plus what to send back: `move_deadline` `{dueAt, dateOnly}`, `make_hard`, `shorten_estimate` `{estimateMin}`, `free_block` `{busyId, title}` or `{blockId}`, `raise_priority` `{priority}`. Only fixes the placer checks to help are listed |
 | `POST /api/work-items/:id/deadline-fixes` | `kind` and that fix's fields | applies it and plans the calendar again; answers as the `GET`. The owner's choice: a session gets `403 calendar_fix_forbidden` |
 | `POST /api/calendar/changes/:id/undo` | | `{undone: true, id, entity, entityId}`. Puts back what a person's or an employee's change replaced, while it is still as the change left it and once only, else `409 calendar_change_superseded`. A removed block comes back under its own id. Done time on a block is two changes, the block's and its Todo's progress: undoing either puts both back. The placer's, Google's and a run's are `409 calendar_change_not_undoable`: a run is undone whole. A member needs the collaborator role for a change to the Todo itself |
 
@@ -165,7 +169,7 @@ moved, removed}`. A block's version is its own; the others count the changes rec
 
 | Method and path | Body / query | Response |
 |---|---|---|
-| `GET /api/calendar/series` | `owner?`, `board?` | `{owner, series[]}`: the owner's series, deleted ones left out. One on a board its owner can no longer read is answered to them withheld (`private`, below). A session is shown a private board's only when it names the board |
+| `GET /api/calendar/series` | `owner?`, `board?` | `{owner, series[], boards[]}`: the owner's series, deleted ones left out. `boards[]` (`slug, displayName, personal?`), for a person only, is every board a series may be made on: one the owner may add Todos to that is not archived, a department that has never held a Todo included. One on a board its owner can no longer read is answered to them withheld (`private`, below). A session is shown a private board's only when it names the board |
 | `POST /api/calendar/series` | `owner?, board, template, rule, fixedTime?, kind, stackLimit?, leadMin?, startsOn, endsOn?, paused?` | `201 {series, version}`; `400` when a `fixedTime` and the estimate would run past midnight on a series with a period of one day (daily, or weekly on two days running); `409 calendar_owner_off` while the owner's calendar is off |
 | `PATCH /api/calendar/series/:id` | any field, including `paused` and `endsOn` (affects occurrences not yet created, FR-047, FR-048), `confirm?`; `template` fields left out stay as they are | `{series, version}`; `409 private_board_move` or `personal_board` as for moving a Todo (FR-073); `409 calendar_board_unreadable` for a change other than a pause, or a move with a new title, to a series whose board its owner cannot read |
 | `DELETE /api/calendar/series/:id` | `closeOpen?: boolean` | `{deleted, closed, left, version}`; `closeOpen` closes the open Todos the caller could skip (call C39 for a session), and `left` counts those still open |
@@ -190,9 +194,9 @@ a second one for its period.
 | `PATCH /api/calendar/google` | `readCalendars?, hideTitles?, todoRules?` | |
 | `POST /api/calendar/google/sync` | | `202 {syncing: true}` |
 | `POST /api/calendar/google/disconnect` | `{deleteCalendar: boolean}` | `{connected: false}` (FR-065) |
-| `POST /api/calendar/events/:calendarId/:eventId/todo` | `{board?}` | `201 {todoId}`: turn an event into a linked Todo |
-| `DELETE /api/calendar/events/:calendarId/:eventId/todo` | | `{todoId, unlinked: true}` |
-| `PATCH /api/calendar/events/:calendarId/:eventId` | `{ignored: boolean}` | `{ignored}` (FR-069) |
+| `POST /api/calendar/events/:calendarId/:eventId/todo` | `{board?, reason?}` | `201 {todoId}`: turn an event into a linked Todo |
+| `DELETE /api/calendar/events/:calendarId/:eventId/todo` | `reason?` | `{todoId, unlinked: true}` |
+| `PATCH /api/calendar/events/:calendarId/:eventId` | `{ignored: boolean, reason?}` | `{ignored}` (FR-069) |
 
 `PATCH /api/calendar/google` answers with the connection's settings. `todoRules` is
 `{calendars?: string[], titleTag?: string|null, board?: string|null}`, `readCalendars` is
@@ -232,7 +236,7 @@ is on their own `status` (`status: "error"`, `lastError`); only the operator's c
 | `POST /api/work-items/:id/department`, `PUT /api/work-items/:id/parent` | gain `confirm` | moving a Todo off a private board to one with other readers needs the board's owner and `confirm: true`, else `409 private_board_move`; onto a personal board, only its owner (FR-073) |
 | `POST /api/work-items/:id/capture-landing` | | `409 personal_board` on a personal board |
 | `PATCH /api/departments/:slug` | gains `private: boolean` | owner of the board or operator; making a board not private needs `confirm: true` |
-| `PUT /api/boards/:slug/employees/:employee` | | grant an employee on a private board |
+| `PUT /api/boards/:slug/employees/:employee` | | grant an employee on a private board; `409 system_employee` for one of the gateway's own |
 | `DELETE /api/boards/:slug/employees/:employee` | | |
 
 ## Realtime

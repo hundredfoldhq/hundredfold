@@ -258,7 +258,8 @@ describe("link_event", () => {
     const linked = await agent.calendar({ op: "link_event", args: event });
     const todo = /The event is (\S+)\.$/.exec(linked)![1];
     expect(linked).toMatch(/^PRIVATE BOARD /);
-    expect(await agent.calendar({ op: "link_event", args: { ...event, unlink: true } })).toContain(`The event and ${todo} no longer follow each other.`);
+    expect(await agent.calendar({ op: "link_event", reason: "it was cancelled", args: { ...event, unlink: true } })).toContain(`The event and ${todo} no longer follow each other.`);
+    expect(h.db.prepare("SELECT reason FROM calendar_changes WHERE entity = 'event'").pluck().all()).toEqual(["it was cancelled"]);
     expect(await agent.calendar({ op: "link_event", args: { ...event, ignore: true } })).toContain("no longer takes up time");
     expect(await read()).toContain("ignored]");
     expect(await agent.calendar({ op: "link_event", args: { ...event, ignore: false } })).toContain("takes up time again");
