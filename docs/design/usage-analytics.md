@@ -37,8 +37,10 @@ copied in from `engine_spend`. Sessions and messages have their full history.
   run ahead of a turn, and what a Claude session spent between turns. Their tokens, cost and any engine time still
   count. A record with `turns = 0` and no tokens, cost or duration writes no row, and a turn a usage limit refused
   outright spent nothing and records nothing, so its time is not kept either. A turn a usage limit cut off and
-  another engine finished is one turn in all, with each engine's tokens on its own rows. `sessions.total_turns` and
-  `unpriced_turns` keep their own counts and do not follow this one.
+  another engine finished, or the same engine finished once the limit lifted, is one turn in all, with each engine's tokens on its own rows. A turn a usage limit stopped that then ends
+  with no answer (the wait timed out, or the account has no balance) has no receipt with accounting, so what it spent
+  is in the ledger and the turn is not counted. `sessions.total_turns` and `unpriced_turns` keep their own counts and
+  do not follow this one.
 - `duration_ms` is the time the engine's `run()` took, measured by the gateway where it calls the engine
   (`EngineResult.runMs`; an engine's own `durationMs` is not used). Waiting in a queue or for a usage limit to lift is
   not in it, and a turn that ran on a fallback engine has its time on that engine's row. Work recorded between turns
