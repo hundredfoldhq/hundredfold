@@ -20,6 +20,26 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+/** The registry's lists and searches of sessions, and the one built on them. */
+const LISTS_SESSIONS = /\b(?:listSessions|searchSessions|searchSessionsFiltered|searchMessages|listPinnedSessions|listRecentPerGroup|listSessionsForGroup|listChildSessions|listSessionsByWorkItem|listSessionsByIdPrefix|listSessionsCreatedSince|getSessionGroupCounts|listStartedSessions\w*)\(/;
+const ASKS_WHO_MAY_READ = /from "[./]+\/calendar\/privacy\/(?:session-access|run-sessions)\.js"/;
+
+/** Modules that list sessions and ask nobody who is reading, each with why nothing it lists is handed to a caller. */
+const NOT_HANDED_OUT: Readonly<Record<string, string>> = {
+  "accounts/member-routes.ts": "a member's own sign-ins, which are not chat sessions",
+  "gateway/board-walk-api.ts": "its replies are pruned (private-read-filter.ts)",
+  "gateway/delegation-fresh-session.ts": "the caller's own children, to pick one to hand a Todo to",
+  "gateway/server.ts": "ids, to sweep files left by sessions that are gone",
+  "gateway/session-fallback-cascade.ts": "the sessions below one the caller may change; a scheduler run has no parent",
+  "gateway/status-reconciler.ts": "to settle sessions left running",
+  "gateway/todo-capture-facts.ts": "the sessions on a captured Todo",
+  "gateway/todo-dispatch.ts": "the sessions on a Todo, to decide whether it may start",
+  "gateway/work-item-authority.ts": "the sessions on a Todo, to decide who may change it",
+  "gateway/work-item-owner.ts": "the sessions on a Todo, to find its owner",
+  "gateway/work-item-status-lane.ts": "the sessions on a Todo, to find its producer",
+  "search/global-search.ts": "entity-results.ts, which asks",
+};
+
 const literals = new Set(["gateway", "calendar"].flatMap((dir) => sourceFiles(path.join(src, dir))).flatMap((file) =>
   [...fs.readFileSync(file, "utf-8").matchAll(/["'`](\/api\/[A-Za-z0-9_/:.*-]*)/g)].map((match) => match[1])));
 
@@ -42,5 +62,14 @@ describe("the private-board read inventory", () => {
   it("calls no route write-only that the scoped table reads", () => {
     const read = SCOPED_ROUTES.filter((row) => (row.method === "GET" || row.method === "*") && READ_RULES[row.route] === "write-only");
     expect(read.map((row) => row.route)).toEqual([]);
+  });
+
+  it("has an answer for who may read in every module that lists sessions", () => {
+    const listing = ["gateway", "search", "accounts", "mcp"].flatMap((dir) => sourceFiles(path.join(src, dir)))
+      .map((file) => ({ name: path.relative(src, file).split(path.sep).join("/"), text: fs.readFileSync(file, "utf-8") }))
+      .filter(({ text }) => LISTS_SESSIONS.test(text));
+    expect(listing.length).toBeGreaterThan(15);
+    const unanswered = listing.filter(({ text }) => !ASKS_WHO_MAY_READ.test(text)).map(({ name }) => name);
+    expect(unanswered.sort()).toEqual(Object.keys(NOT_HANDED_OUT).sort());
   });
 });

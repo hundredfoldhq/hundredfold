@@ -400,10 +400,13 @@ export class CalendarRuns {
   private async begin(owner: string, trigger: RunTrigger, runner: Runner, check: ConfigCheck, fingerprint: string): Promise<FireResult> {
     const runId = this.open(owner, trigger, runner, fingerprint);
     try {
-      const outcome = await this.options.spawn(spawnInput({ runId, owner, trigger, rules: check.rules }, runner));
+      const tie = (sessionId: string): void => updateRun(initDb(), runId, { sessionId });
+      const outcome = await this.options.spawn(spawnInput({ runId, owner, trigger, rules: check.rules }, runner, tie));
       if (!outcome.ok) return this.refused(runId, outcome.error);
       const { session, dispatched } = outcome;
-      updateRun(initDb(), runId, { sessionId: session.id, engine: session.engine, model: session.model ?? runner.model ?? null });
+      updateRun(initDb(), runId, { engine: session.engine, model: session.model ?? runner.model ?? null });
+      // How the operator finds a run to stop: its ids, and nothing of whose it is or what it holds.
+      logger.info(`[calendar] run ${runId} is session ${session.id} (${session.employee ?? "no employee"}, ${session.engine})`);
       // Its owner's account went while the session was being started, when there was no session yet to stop.
       if (readRun(initDb(), runId)?.status === "interrupted") this.options.stopSession(session.id, GONE);
       if (!dispatched) this.close(runId, { status: "failed", failReason: "session_error" });
