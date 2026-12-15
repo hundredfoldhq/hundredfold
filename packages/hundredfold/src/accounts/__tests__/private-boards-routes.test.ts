@@ -53,6 +53,18 @@ describe("the personal board", () => {
     expect((await h.operator("GET", `/api/work-items/${todo.id}`)).status).toBe(404);
   });
 
+  it("takes a Todo from its owner alone: nobody else moves one onto it, by the move or the pen", async () => {
+    const mine = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
+    const theirs = await todoOn("ops");
+    const moved = await h.operator("POST", `/api/work-items/${theirs.id}/department`, { department: mine, confirm: true });
+    const version = (await h.operator("GET", `/api/work-items/${theirs.id}`)).body.workItem.version;
+    const penned = await h.operator("PATCH", `/api/work-items/${theirs.id}`, {
+      department: mine, confirm: true, expectedVersion: version, idempotencyKey: crypto.randomUUID(),
+    });
+    expect([moved, penned].map((reply) => [reply.status, reply.body.code])).toEqual([[409, "personal_board"], [409, "personal_board"]]);
+    expect((await h.operator("GET", `/api/work-items/${theirs.id}`)).body.workItem.department).toBe("ops");
+  });
+
   it("is never made not private, archived or shared", async () => {
     const mine = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
     const refusals = [

@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { wireHeader } from "../../shared/wire-names.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 
 /**
@@ -7,6 +8,8 @@ import { privateBoardsCarried, type CarriedContent } from "./detect.js";
  */
 
 export const PRIVATE_NOTICE_KEY = "privateNotice";
+/** Where an answer that is a list carries the notice, URI-encoded. */
+export const PRIVATE_NOTICE_HEADER = wireHeader("private-notice");
 
 /** The notice for this content, or undefined when it carries nothing private. */
 export function privateNotice(db: DatabaseType, content: CarriedContent): string | undefined {
