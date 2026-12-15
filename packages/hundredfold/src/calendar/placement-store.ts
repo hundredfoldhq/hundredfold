@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
-import type { ChangeSet } from "./changes.js";
+import { changeVersion, type ChangeSet } from "./changes.js";
 import type { BlockSource, OverrideKind, PlacerRepeat } from "./placer/types.js";
 import type { Weekly } from "./time.js";
 
@@ -150,13 +150,16 @@ export function readBlock(db: DatabaseType, id: string): WorkBlock | undefined {
 const blockImage = ({ todoId, start, end, source, pinned, doneMin, reason }: WorkBlock) =>
   ({ todoId, start, end, source, pinned, doneMin, reason });
 
-export function insertBlock(db: DatabaseType, set: ChangeSet, block: Omit<WorkBlock, "id" | "owner" | "version">): WorkBlock {
-  const row: WorkBlock = { ...block, id: newId("blk"), owner: set.owner, version: 1 };
+/** Add a block. One put back keeps its `id`, and takes a version it has not had. */
+export function insertBlock(
+  db: DatabaseType, set: ChangeSet, block: Omit<WorkBlock, "id" | "owner" | "version">, id = newId("blk"),
+): WorkBlock {
+  const row: WorkBlock = { ...block, id, owner: set.owner, version: changeVersion(db, "block", id) + 1 };
   db.prepare(
     `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, run_id, reason,
-       version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+       version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(row.id, row.todoId, row.owner, row.start, row.end, row.source, Number(row.pinned), row.doneMin, row.runId,
-    row.reason, set.at, set.at);
+    row.reason, row.version, set.at, set.at);
   set.record("block", row.id, null, blockImage(row), row.reason);
   return row;
 }

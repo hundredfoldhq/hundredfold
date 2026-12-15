@@ -135,6 +135,139 @@ describe("undo", () => {
     expect(db.prepare("SELECT 1 FROM calendar_work_blocks WHERE id = ?").get(block.id)).toBeUndefined();
   });
 
+  const blockOn = async (id: string, from = "16:00", to = "17:00") =>
+    (await expectStatus(call("POST", "/api/calendar/blocks", { todoId: id, start: at(TUESDAY, from), end: at(TUESDAY, to) }), 201)).block;
+  const superseded = async (id: string) => {
+    expect((await changes()).find((change) => change.id === id)!.undoable).toBe(false);
+    const again = await undo(id);
+    expect([again.status, again.body.code]).toEqual([409, "calendar_change_superseded"]);
+  };
+
+  it("brings a removed block back once, as the block it was, and not again once its owner removes it", async () => {
+    const id = await createTodo({ title: "one of it" });
+    const block = await blockOn(id);
+    await asAgent("DELETE", `/api/calendar/blocks/${block.id}`, {});
+    const removed = await latest("block");
+    const stored = () => db.prepare('SELECT id, "start", pinned, version FROM calendar_work_blocks WHERE todo_id = ?').all(id);
+    await expectStatus(undo(removed.id), 200);
+    expect(stored()).toEqual([{ id: block.id, start: block.start, pinned: 1, version: 3 }]);
+    await superseded(removed.id);
+    await expectStatus(call("DELETE", `/api/calendar/blocks/${block.id}`, {}), 200);
+    await superseded(removed.id);
+    expect(stored()).toEqual([]);
+  });
+
+  it("does not take back a second time what its owner has since done again", async () => {
+    const off = { kind: "off" };
+    await asAgent("PUT", `/api/calendar/overrides/${TUESDAY}`, { owner: "@operator", ...off });
+    const change = await latest("override");
+    await expectStatus(undo(change.id), 200);
+    await expectStatus(call("PUT", `/api/calendar/overrides/${TUESDAY}`, off), 200);
+    await superseded(change.id);
+    // The same done again by somebody else is a change of its own.
+    await expectStatus(call("DELETE", `/api/calendar/overrides/${TUESDAY}`, {}), 200);
+    vi.setSystemTime(new Date(at(MONDAY, "08:05")));
+    await asAgent("PUT", `/api/calendar/overrides/${TUESDAY}`, { owner: "@operator", ...off });
+    await expectStatus(undo((await latest("override")).id), 200);
+  });
+
+  describe("done time marked on a block", () => {
+    const state = (id: string) => db.prepare(`SELECT ts.progress_min AS progress, b.done_min AS done FROM todo_schedule ts
+      JOIN calendar_work_blocks b ON b.todo_id = ts.todo_id WHERE ts.todo_id = ?`).get(id);
+    const fields = {
+      "a planned block": { estimateMin: 120, minChunkMin: 120, progressMin: 30 },
+      "a fixed block": { progressMin: 30, fixedStart: at(TUESDAY, "09:00"), fixedDurationMin: 60 },
+    };
+
+    it.each([
+      ["a planned block", "block", "todo_schedule"], ["a planned block", "todo_schedule", "block"],
+      ["a fixed block", "block", "todo_schedule"], ["a fixed block", "todo_schedule", "block"],
+    ] as const)("goes back with the Todo's progress, once: %s, by its %s change", async (kind, first, second) => {
+      const id = kind === "a planned block" ? await planned("marked", fields[kind]) : await createTodo({ title: "marked" });
+      if (kind === "a fixed block") await schedule(id, fields[kind]);
+      const [block] = await blocksOf(id);
+      await asAgent("PATCH", `/api/calendar/blocks/${block!.id}`, { doneMin: 15 });
+      expect(state(id)).toEqual({ progress: 45, done: 15 });
+      const rows = await changes();
+      const named = (entity: string) => rows.find((change) => change.entity === entity)!;
+      expect([named(first).undoable, named(second).undoable]).toEqual([true, true]);
+      await expectStatus(undo(named(first).id), 200);
+      expect(state(id)).toEqual({ progress: 30, done: 0 });
+      await superseded(named(second).id);
+      await superseded(named(first).id);
+      expect(state(id)).toEqual({ progress: 30, done: 0 });
+    });
+
+    it("takes off only what it added, when the Todo has gained progress since or had less to lose", async () => {
+      const id = await planned("both", fields["a planned block"]);
+      const [block] = await blocksOf(id);
+      await asAgent("PATCH", `/api/calendar/blocks/${block!.id}`, { doneMin: 15 });
+      const marked = await latest("block");
+      await schedule(id, { progressMin: 60 });
+      await expectStatus(undo(marked.id), 200);
+      expect(state(id)).toEqual({ progress: 45, done: 0 });
+
+      await expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { doneMin: 40 }), 200);
+      await schedule(id, { progressMin: 10 });
+      vi.setSystemTime(new Date(at(MONDAY, "08:05")));
+      await asAgent("PATCH", `/api/calendar/blocks/${block!.id}`, { doneMin: 0 });
+      expect(state(id)).toEqual({ progress: 0, done: 0 });
+      await expectStatus(undo((await latest("block")).id), 200);
+      expect(state(id)).toEqual({ progress: 10, done: 40 });
+    });
+
+    it("is not mistaken for progress set on the Todo itself", async () => {
+      const id = await planned("apart", fields["a planned block"]);
+      const [block] = await blocksOf(id);
+      await asAgent("PATCH", `/api/calendar/blocks/${block!.id}`, { pinned: true });
+      const { version } = await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200);
+      await asAgent("PATCH", `/api/work-items/${id}/schedule`, { expectedVersion: version, progressMin: 50 });
+      await expectStatus(undo((await latest("todo_schedule")).id), 200);
+      expect(state(id)).toEqual({ progress: 30, done: 0 });
+      expect(db.prepare("SELECT pinned FROM calendar_work_blocks WHERE id = ?").pluck().get(block!.id)).toBe(1);
+    });
+
+    it("is not mistaken for progress set just after it, when it had none to take with it", async () => {
+      const id = await createTodo({ title: "by hand" });
+      const block = await blockOn(id);
+      await expectStatus(call("PATCH", `/api/calendar/blocks/${block.id}`, { doneMin: 20 }), 200);
+      await schedule(id, { progressMin: 0 });
+      await asAgent("PATCH", `/api/calendar/blocks/${block.id}`, { doneMin: 0 });
+      vi.setSystemTime(new Date(at(MONDAY, "08:05")));
+      const { version } = await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200);
+      await asAgent("PATCH", `/api/work-items/${id}/schedule`, { expectedVersion: version, progressMin: 50 });
+      await expectStatus(undo((await latest("todo_schedule")).id), 200);
+      expect(state(id)).toEqual({ progress: 0, done: 0 });
+    });
+  });
+
+  it("does not bring a block back for a Todo that has left the calendar", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const { id: userId } = createUser(db, { email: "pat@example.test", displayName: "pat", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    upsertGrant(db, { userId, department: "platform", role: "collaborator", grantedBy: "@operator" });
+    const id = await createTodo({ title: "leaving", department: "platform" });
+    await asAgent("DELETE", `/api/calendar/blocks/${(await blockOn(id)).id}`, {});
+    const removed = await latest("block");
+    expect(removed.undoable).toBe(true);
+    const { version } = await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200);
+    await expectStatus(call("PATCH", `/api/work-items/${id}`, { humanAssignee: `user:${userId}`, expectedVersion: version }), 200);
+    await superseded(removed.id);
+    expect(db.prepare("SELECT COUNT(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(id)).toBe(0);
+
+    // Nor is a Todo's schedule put back by a session its new calendar is closed to (plan call C36).
+    const sized = await createTodo({ title: "sized, leaving", department: "platform" });
+    const before = await expectStatus(call("GET", `/api/work-items/${sized}/schedule`), 200);
+    await asAgent("PATCH", `/api/work-items/${sized}/schedule`, { expectedVersion: before.version, estimateMin: 60 });
+    const change = (await changes()).find((row) => row.entityId === sized)!;
+    const now = await expectStatus(call("GET", `/api/work-items/${sized}/schedule`), 200);
+    await expectStatus(call("PATCH", `/api/work-items/${sized}`, { humanAssignee: `user:${userId}`, expectedVersion: now.version }), 200);
+    const refused = await undo(change.id, agent);
+    expect([refused.status, refused.body.code]).toEqual([403, "calendar_owner_forbidden"]);
+    expect(db.prepare("SELECT estimate_min FROM todo_schedule WHERE todo_id = ?").pluck().get(sized)).toBe(60);
+    await expectStatus(undo(change.id), 200);
+  });
+
   it("does not bring a block back for a Todo that is closed", async () => {
     const id = await createTodo({ title: "closing" });
     const { block } = await expectStatus(call("POST", "/api/calendar/blocks", { todoId: id, start: at(TUESDAY, "16:00"), end: at(TUESDAY, "17:00") }), 201);
@@ -170,6 +303,36 @@ describe("undo", () => {
     await expectStatus(undo(removed.id), 200);
     expect(db.prepare("SELECT name FROM calendar_schedules WHERE id = 'mornings'").pluck().get()).toBe("Mornings");
     await expectStatus(call("DELETE", "/api/calendar/schedules/mornings", {}), 200);
+  });
+
+  it("is not for a session detached from the Todo it is about", async () => {
+    const { linkSession } = await import("../../work-items/store.js");
+    const { detachSessionFromTodo } = await import("../../work-items/todo-detachments.js");
+    const id = await createTodo({ title: "taken off it" });
+    const block = await blockOn(id);
+    await asAgent("DELETE", `/api/calendar/blocks/${block.id}`, {});
+    const worker = toolCaller();
+    const sessionId = worker[identity.CALLER_SESSION_HEADER]!;
+    linkSession(id, sessionId, "operator");
+    detachSessionFromTodo({ todoId: id, sessionId, by: "operator" });
+    const removed = await latest("block");
+    const refused = await undo(removed.id, worker);
+    expect([refused.status, refused.body.code]).toEqual([403, "SESSION_DETACHED_FROM_TODO"]);
+    expect(await blocksOf(id)).toEqual([]);
+    await expectStatus(undo(removed.id, agent), 200);
+  });
+
+  it("does not take away a schedule that open Todos use", async () => {
+    await asAgent("PUT", "/api/calendar/schedules/late", { owner: "@operator", name: "Late", weekly: { mon: [["18:00", "20:00"]] } });
+    const made = await latest("schedule");
+    const id = await createTodo({ title: "in the evening" });
+    await schedule(id, { scheduleId: "late" });
+    const refused = await undo(made.id);
+    expect([refused.status, refused.body.code]).toEqual([409, "calendar_schedule_in_use"]);
+    expect(db.prepare("SELECT name FROM calendar_schedules WHERE id = 'late'").pluck().get()).toBe("Late");
+    await schedule(id, { scheduleId: null });
+    await expectStatus(undo(made.id), 200);
+    expect(db.prepare("SELECT 1 FROM calendar_schedules WHERE id = 'late'").get()).toBeUndefined();
   });
 
   it("leaves what has changed since alone", async () => {

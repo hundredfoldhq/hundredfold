@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../work-items/store.js";
 import { memberIdOf } from "../work-items/member-identity.js";
+import { CHANGE_SELECT } from "./change-log.js";
 import { parseChange, type CalendarChange, type ChangeSource } from "./changes.js";
 import { hearRunSession } from "./privacy/calendar-replies.js";
 import { personSlots, type Visibility } from "./privacy/readable.js";
@@ -15,13 +16,7 @@ import { isUndoable, todoOfChange } from "./undo-change.js";
 /** How far back a page looks for rows its reader may see. */
 const SCAN_LIMIT = 1000;
 
-const CHANGE_SELECT = `SELECT id, owner, at, actor, source, entity, entity_id AS entityId, before, after, reason FROM calendar_changes`;
 const RUN_ACTOR = "run:";
-
-export function readChange(db: DatabaseType, id: string): CalendarChange | undefined {
-  const row = db.prepare(`${CHANGE_SELECT} WHERE id = ?`).get(id);
-  return row === undefined ? undefined : parseChange(row);
-}
 
 /** Whether this reader may be told of the change at all. A repeating Todo's carries its title, on its board. */
 export function mayReadChange(visibility: Visibility, change: CalendarChange): boolean {

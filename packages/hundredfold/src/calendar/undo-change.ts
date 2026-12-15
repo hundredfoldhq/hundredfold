@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
+import { changeAfter, changeBefore, laterFor } from "./change-log.js";
 import { commitChangeSet, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import {
   deleteBlock, deleteBusy, deleteOverride, deleteScheduleRow, insertBlock, readBlock, readBusy, readOverride,
@@ -14,8 +15,8 @@ import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
 
 /**
  * Taking one recorded change back (FR-072): what it changed is put as it was before, while it is still as the change
- * left it. Who undid it is a change of its own. A run's changes go back together (runs/undo.ts), and what the placer
- * or Google did is theirs to work out again.
+ * left it, and once. Who undid it is a change of its own. A run's changes go back together (runs/undo.ts), and what the
+ * placer or Google did is theirs to work out again.
  */
 
 type Image = Record<string, unknown>;
@@ -57,9 +58,43 @@ interface Entity {
 
 const overrideDate = (change: CalendarChange): string => change.entityId.slice(change.owner.length + 1);
 
-/** A block goes back only while its Todo is open and on this calendar. A fixed one is its Todo's time, not its own. */
+/** Whether the undo is the change the other way round. It may have put back more, such as an estimate's mark. */
+const reverses = (undo: CalendarChange, { before, after }: CalendarChange): boolean =>
+  (undo.after === null) === (before === null) && isStill(undo.after ?? undefined, before)
+  && (undo.before === null) === (after === null) && isStill(undo.before ?? undefined, after);
+
+/** Put back once already: what was stored may look like the change's again since, but that is somebody's later doing. */
+const wasUndone = (db: DatabaseType, change: CalendarChange): boolean =>
+  laterFor(db, change, UNDONE).some((undo) => reverses(undo, change));
+
+const ofOneSet = (one: CalendarChange, other: CalendarChange): boolean =>
+  one.at === other.at && one.actor === other.actor && one.source === other.source;
+
+const minutes = (image: Image | null, key: string): number => Number(image?.[key] ?? 0);
+
+/**
+ * Minutes marked done on a block are two changes in one set, the block's and right after it its Todo's progress
+ * (progress.ts). They are one thing to take back, whichever of them is named.
+ */
+function progressOfBlock(block: CalendarChange | undefined, progress: CalendarChange | undefined): boolean {
+  if (block?.entity !== "block" || progress?.entity !== "todo_schedule" || todoOfChange(block) !== progress.entityId) return false;
+  return ofOneSet(block, progress) && minutes(block.before, "doneMin") !== minutes(block.after, "doneMin") && Object.keys(progress.after ?? {}).join() === "progressMin";
+}
+
+/** The change that takes this one back: the block's, for progress that came of marking one done. */
+function leadOf(db: DatabaseType, change: CalendarChange): CalendarChange {
+  const block = change.entity === "todo_schedule" ? changeBefore(db, change) : undefined;
+  return block && progressOfBlock(block, change) ? block : change;
+}
+
+/** What marking the block done took the Todo's progress by, which stops at none. */
+function progressOf(db: DatabaseType, block: CalendarChange): number {
+  const progress = changeAfter(db, block);
+  return progress && progressOfBlock(block, progress) ? minutes(progress.after, "progressMin") - minutes(progress.before, "progressMin") : 0;
+}
+
+/** A block goes back only while its Todo is open and on this calendar. */
 function blockMayReturn(db: DatabaseType, change: CalendarChange): boolean {
-  if (change.before?.source === "fixed" || change.after?.source === "fixed") return false;
   const item = getWorkItem(todoOfChange(change)!);
   if (!item || item.status === "done" || item.status === "cancelled") return false;
   return scheduleOwnerOf(readScheduleFields(db, item.id), item) === change.owner;
@@ -70,9 +105,9 @@ function restoreBlock({ db, set, change, actor }: Undo): void {
   const block = readBlock(db, change.entityId);
   if (!before) return deleteBlock(db, set, block!, UNDONE);
   // The block is no run's any more: who put it back is on the record.
-  if (!block) return void insertBlock(db, set, { ...before, runId: null });
+  if (!block) return void insertBlock(db, set, { ...before, runId: null }, change.entityId);
   updateBlock(db, set, block, { ...block, ...before }, UNDONE);
-  addProgress(db, set, block.todoId, before.doneMin - block.doneMin, actor);
+  addProgress(db, set, block.todoId, -progressOf(db, change), actor);
 }
 
 const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
@@ -118,8 +153,13 @@ function schedulePatch(db: DatabaseType, change: CalendarChange): SchedulePatch 
 }
 
 /** Whether a person's or an employee's change can be taken back now. */
-export function isUndoable(db: DatabaseType, change: CalendarChange): boolean {
-  if (!BY_HAND.has(change.source)) return false;
+export function isUndoable(db: DatabaseType, named: CalendarChange): boolean {
+  if (!BY_HAND.has(named.source)) return false;
+  const change = leadOf(db, named);
+  return isAsLeft(db, change) && !wasUndone(db, change);
+}
+
+function isAsLeft(db: DatabaseType, change: CalendarChange): boolean {
   if (change.entity === "todo_schedule") {
     const item = getWorkItem(change.entityId);
     return !!item && schedulePatch(db, change) !== undefined && isStill(readScheduleFields(db, item.id), change.after);
@@ -137,9 +177,10 @@ export interface UndoContext {
 }
 
 /** Put it back, or throw why not. Answers the Todo whose own fields that changed. */
-export function undoChange(db: DatabaseType, change: CalendarChange, { author, actor, schedule }: UndoContext): WorkItem | undefined {
+export function undoChange(db: DatabaseType, named: CalendarChange, { author, actor, schedule }: UndoContext): WorkItem | undefined {
   return db.transaction(() => {
-    if (!isUndoable(db, change)) throw refusal(change);
+    if (!isUndoable(db, named)) throw refusal(named);
+    const change = leadOf(db, named);
     if (change.entity === "todo_schedule") return restoreFields(db, change, schedule(getWorkItem(change.entityId)!.version));
     const todoId = todoOfChange(change);
     const before = todoId && getWorkItem(todoId);

@@ -1,8 +1,8 @@
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
+import { readChange } from "../calendar/change-log.js";
 import type { CalendarChange } from "../calendar/changes.js";
 import { EVENT_PATH, EVENT_TODO_PATH } from "../calendar/google/event-routes.js";
 import { readBlock } from "../calendar/placement-store.js";
-import { readChange } from "../calendar/recent-changes.js";
 import { todoOfChange } from "../calendar/undo-change.js";
 import { peekJsonObject } from "../gateway/department-scope/body.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";

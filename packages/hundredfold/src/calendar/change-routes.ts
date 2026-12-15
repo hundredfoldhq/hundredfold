@@ -1,9 +1,10 @@
 import { json } from "../gateway/route-helpers.js";
 import { initDb } from "../shared/db.js";
+import { readChange } from "./change-log.js";
 import type { ChangeSource } from "./changes.js";
 import { readInteger } from "./input.js";
 import { runNotice } from "./privacy/calendar-replies.js";
-import { mayReadChange, readChange, recentChanges } from "./recent-changes.js";
+import { mayReadChange, recentChanges } from "./recent-changes.js";
 import { authorOf, invalid, missing, ownerFor, type CalendarRequest, type CalendarRoute } from "./request.js";
 import { scheduleWriteFor } from "./schedule-access.js";
 import { todoOfChange, undoChange } from "./undo-change.js";
