@@ -200,8 +200,9 @@ it to another board to start it again.
 ### When one is at risk
 
 The [deadline rules](#deadlines) apply, with one difference. The warning before a deadline is left out when it would
-cover the whole time a Todo has. A daily one is therefore on track wherever it is in its day, and at risk only when it
-does not fit before the end of the day. One with a longer time, such as a weekly one, is warned about as usual.
+cover the whole time a Todo has. A daily one is therefore **On track** wherever it is in its day, and goes straight to
+**Will miss** when it does not fit before the end of the day. One with a longer time, such as a weekly one, is warned
+about as usual.
 
 ## Block out time
 
@@ -287,7 +288,8 @@ with its reason. **Mark reviewed** clears the list.
 
 Press the clock on the **Scheduler** line, then **Recent changes**. It lists what anyone but you changed on your calendar:
 who, when, what it was and is now, and the reason if one was given. It covers employees, other people, the planner, the
-scheduler and Google Calendar. Your own changes are not in it.
+scheduler, Google Calendar, and **The calendar** itself, which makes and skips the Todos of repeating ones. Your own
+changes are not in it.
 
 **Undo** puts back one change that an employee or another person made to a block, busy time, time off, a day's hours, a
 schedule or a Todo's scheduling. If the same thing has changed since, nothing is touched and the list says why.
@@ -299,6 +301,7 @@ The rest has no Undo there. Put it right like this:
 | By a scheduler run | [Undo the whole run](#undo-a-run) |
 | By the planner | Move or pin the block |
 | From Google Calendar | Change it in Google. For a Todo made from an event, [unlink it](#use-one-event) |
+| The calendar made a Todo from a repeating one | [Skip it](#skip-one), or [pause or end](#pause-or-end-it) the repeating one |
 | A repeating Todo was edited | Edit it again |
 | A repeating Todo was deleted | Make it again. The operator can also reopen a Todo that was closed with it |
 | One of its Todos was skipped | [Reopen that Todo](#skip-one) |
@@ -318,8 +321,8 @@ then is left as it is, and listed. A run cannot be undone while another is going
 
 ## Agents and your calendar
 
-While the calendar is on, employees have a `calendar` tool. Ask one in a chat, for example: "Keep Friday afternoon free
-and move what was there."
+While the calendar is on, employees have a `calendar` tool. The operator can ask one in a chat, for example: "Keep
+Friday afternoon free and move what was there." Board members have no chats; theirs is reached through a remote connector.
 
 **What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add busy
 time and time off, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
@@ -330,22 +333,29 @@ it, start a scheduler run, and re-plan from now. It cannot make or change a repe
 | Calendar | Agents that can use it |
 |---|---|
 | The operator's | Every employee, except in a scoped department |
-| Yours, as a board member | One acting for you, and employees you granted on your personal board |
+| A board member's | The member's own [remote connector](remote-mcp.md), and employees they granted on their personal board |
 
 Granting an employee opens more than your calendar: see [Who is on a private board](private-boards.md#who-is-on-a-private-board).
 There is no button for it in the app yet.
 
-A [remote connector](remote-mcp.md) uses the calendar of the person it acts for. An agent the gateway started for one Todo,
+A remote connector uses the calendar of the person it acts for. An agent the gateway started for one Todo,
 whether dispatched or handed it by a person, can also set that Todo's own scheduling, whoever's calendar it is on. It
 gets nothing else there: not the blocks and not the busy time.
 
 **What an agent cannot skip.** Skipping cancels a Todo, so an agent is refused one that is in review, in progress for
 somebody else, or has open sub-Todos. A person can skip any Todo without open sub-Todos.
 
-An estimate from an agent counts as a guess (`~`) until you confirm it. What an agent changes is in [Recent
+An estimate from an agent counts as a guess (`~`) until it is confirmed. The agent can confirm it too, and is told to do so
+only when you said the estimate is right. A scheduler run no longer changes it then.
+
+What an agent changes is in [Recent
 changes](#what-others-changed) under its name, and most of it can be undone there. Google events are the exception: a
-Todo an agent made from one is listed as Google Calendar's, and an unlinked or ignored event is not listed. An agent
-that has read a private board cannot put a title or a reason on a calendar that people off that board can read.
+Todo an agent made from one is listed as Google Calendar's, and an unlinked or ignored event is not listed.
+
+**After reading something private.** An agent that has read a Todo on a private board, or a calendar with Google events,
+can no longer write a title or a reason on a calendar. It can still take time off and change a day's hours if it gives no
+reason, but it cannot add busy time, which needs a title. Ask for busy time in a new chat, before the agent reads the
+calendar, or add it yourself.
 
 **Hooks.** A [board hook](board-hooks.md#calendar-events) can start an employee, run a command or send a message when
 the operator's calendar changes: busy time, time off, a moved or pinned block, a Google sync, or a Todo that becomes at
@@ -600,8 +610,9 @@ account and your choices are kept.
 A board member has a calendar of their own: **Calendar** at the top of their app, or `/calendar` on the instance's
 address. It is theirs alone: they cannot open anyone else's, and the operator cannot open theirs.
 
-They can do everything on this page with it, except what only the operator decides: the [limits](#costs-and-limits), which
-models and employees runs may use, and the Google client. Some parts also depend on their role on a board:
+They can do everything on this page with it, except ask an employee in a chat, which board members do not have, and what
+only the operator decides: the [limits](#costs-and-limits), which models and employees runs may use, and the Google
+client. Some parts also depend on their role on a board:
 
 - **A Todo's scheduling.** The Todo's page has the same **Schedule** fields as the operator's. A collaborator or owner of
   the board can change them; a viewer can only read them. The start and due dates are the operator's to set.
@@ -641,6 +652,8 @@ A failed sync shows on the member's own settings page. The operator's message ch
 | Any other employee | Only the operator's calendar, with the titles of its busy blocks. Google events and Todos on private boards they are not on are busy time |
 | An employee of a scoped department | Nothing |
 | Whoever runs the host | Everything, in the database |
+
+An account with the Owner role counts as the operator, so every such account sees the operator's calendar in full.
 
 **Who can open a run.** Each scheduler run is a session, and its transcript holds everything listed under "What a run is
 shown" below. A run on a member's calendar can be read only by that member. The operator can stop one, and sees only its
