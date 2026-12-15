@@ -10,8 +10,11 @@ import { isOpenSelectionInbound, useCommittedSelection } from './selection-commi
  * The pane runs one step behind the URL: `committedId`, not the selection the
  * URL carries, is the session it is mounted for. A bare `/` withholds the mount
  * until the auto-select lands, so the new-chat composer never paints only to be
- * replaced; a switch keeps the outgoing transcript up until the incoming one can
- * paint. `selection-commit.ts` owns that lag and explains both halves.
+ * replaced; a switch to a chat the layout has yet to open keeps the outgoing
+ * transcript up until the incoming one can paint. A chat the layout already holds
+ * is shown at once while the pane is held (`routeChatShown`,
+ * layout/use-split-working-set.ts). `selection-commit.ts` owns that lag and
+ * explains both halves.
  *
  * This hook owns only the URL-backed primary pane. Selecting a *different*
  * primary session tears the old pane down. Session-backed grid companions do
@@ -34,6 +37,8 @@ export interface PaneIdentity {
   committedId: string | null
   /** No pane at all yet: `/` has not decided which chat it opens. */
   awaitingOpen: boolean
+  /** The URL's selection while the pane is held on the chat before it (selection-commit.ts). */
+  heldId: string | null
   /** Optimistic bubble to seed the pane with, when it belongs to this selection. */
   pendingMessage: Message | undefined
   /** The element the pane is rendered in. A phone hides this slot behind the
@@ -43,7 +48,9 @@ export interface PaneIdentity {
   /** A reader-initiated open, which puts the pane slot on screen in the same
    *  paint it happens in. */
   revealSelection: (sessionId: string) => void
-  /** The pane created this session — keep it mounted under its current key. */
+  /** The pane created this session — keep it mounted under its current key. It commits at once (nothing lags out
+   *  of a composer, selection-commit.ts): a New chat tab that becomes its chat sits over another chat, and holding
+   *  that one would put it back in front of the send. */
   adoptSession: (sessionId: string, pending?: Message) => void
   /** The user asked for a blank composer — give them a fresh pane. */
   startComposer: () => void
@@ -72,7 +79,7 @@ export function usePaneIdentity(
   pendingEmployee: string | null,
   opening: OpeningState,
 ): PaneIdentity {
-  const { committedId, awaitingOpen, commitWithoutHold } = useCommittedSelection(
+  const { committedId, awaitingOpen, commitWithoutHold, heldId } = useCommittedSelection(
     urlSelectedId,
     isOpenSelectionInbound({ selectedId: urlSelectedId, ...opening }),
   )
@@ -85,9 +92,7 @@ export function usePaneIdentity(
     setAdopted(null)
     setComposerCount((count) => count + 1)
   }, [])
-  const adoptSession = useCallback((sessionId: string, pending?: Message) => {
-    setAdopted({ sessionId, pending })
-  }, [])
+  const adoptSession = useCallback((sessionId: string, pending?: Message) => { setAdopted({ sessionId, pending }); commitWithoutHold(sessionId) }, [commitWithoutHold])
   // Let the adoption go once the user genuinely selects another session: that is
   // a different pane, and a stale bubble would re-seed if they navigated back.
   useEffect(() => {
@@ -109,6 +114,7 @@ export function usePaneIdentity(
     paneKey,
     committedId,
     awaitingOpen,
+    heldId,
     pendingMessage: adopted?.sessionId === committedId ? adopted?.pending : undefined,
     paneSlotRef,
     revealSelection,

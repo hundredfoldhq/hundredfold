@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo } from "react"
 import { ArrowUpRight } from "@/components/ui/icon"
 import type { Employee } from "@/lib/api"
 import { useOpenSession } from "@/components/chat/file-open-context"
+import { SessionLink } from "@/components/chat/session-link"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { sessionIdFromActor, type DetachedRootWire, type SessionDirectoryEntryWire } from "@/lib/session-tree-api"
 import {
@@ -102,20 +103,26 @@ export function SessionActor({
   return <SessionRef sessionId={sessionId} byName={byName} inline />
 }
 
-/** The "session" link in a comment's header: the session that wrote the comment.
- *  Absent when the gateway did not record one (older comments, and comments
+/** A "session" link to the session that wrote a comment: on a stored Blocked reason, and in a
+ *  comment card's header when that session no longer exists. Absent when the gateway did not record one (older comments, and comments
  *  written from the browser). */
 export function CommentSessionLink({ sessionId, byName }: { sessionId: string | undefined; byName: Map<string, Employee> }) {
-  const detached = useContext(DetachedRoots)
   if (!sessionId) return null
   return (
     <span className="text-[10.5px] text-[var(--text-quaternary)]">
       <SessionRef sessionId={sessionId} byName={byName} inline label="session" />
-      {detached.has(sessionId) && (
-        <span data-testid={`comment-detached-${sessionId}`} title="This session has been detached from the Todo" className="ml-1.5 rounded-[9px] bg-[var(--fill-tertiary)] px-[6px] py-[1px] font-medium">
-          detached
-        </span>
-      )}
+      <DetachedBadge sessionId={sessionId} />
+    </span>
+  )
+}
+
+/** Says that the session named beside it has been detached from the Todo; nothing otherwise. */
+export function DetachedBadge({ sessionId }: { sessionId: string }) {
+  const detached = useContext(DetachedRoots)
+  if (!detached.has(sessionId)) return null
+  return (
+    <span data-testid={`comment-detached-${sessionId}`} title="This session has been detached from the Todo" className="ml-1.5 rounded-[9px] bg-[var(--fill-tertiary)] px-[6px] py-[1px] font-medium">
+      detached
     </span>
   )
 }
@@ -200,5 +207,24 @@ export function SessionRef({ sessionId, byName, inline, label: labelOverride }: 
         className="flex-none text-[var(--text-quaternary)] opacity-0 transition-opacity group-hover/ref:opacity-100"
       />
     </button>
+  )
+}
+
+/** A session as a chip in the Activity feed: its avatar, the app's own session
+ *  link (which opens the chat in its tabs) and what it is doing now. */
+export function SessionChip({ sessionId, byName }: { sessionId: string; byName: Map<string, Employee> }) {
+  const directory = useSessionDirectory()
+  const entry = directory?.[sessionId]
+  const label = sessionRefLabel(sessionId, directory, byName)
+  return (
+    <span data-testid={`session-chip-${sessionId}`} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-[var(--fill-tertiary)] py-0.5 pl-1.5 pr-2 align-middle text-[12px] font-medium text-[var(--text-secondary)]">
+      {entry?.missing ? <MissingRef sessionId={sessionId} label={label} /> : (
+        <>
+          <RefGlyph employee={entry?.employee} />
+          <SessionLink sessionId={sessionId} fallbackLabel={label} />
+          <RefState entry={entry} />
+        </>
+      )}
+    </span>
   )
 }

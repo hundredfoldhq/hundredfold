@@ -80,21 +80,24 @@ export function useRouteTabs(args: RouteTabsArgs) {
   return { routeTab }
 }
 
-/** Address to tab. Keyed on the address alone: a tab the operator closes while its address is still the window's is
- *  not opened again until the address names it again (Back, a link). */
+/** Address to tab. Keyed on the address and its history entry: a tab the operator closes while its address is still
+ *  the window's is not opened again until a new entry names it (Back, a link). */
 function useAddressToTab({ location, navigate, workingSet, keptChat, setKeptChat }: RouteTabsArgs, routeTab: RouteTabMatch | null, ready: boolean) {
   const { openRoute, adoptRouteChat } = workingSet
   const latest = useLatest({ routeTab, layout: workingSet.split.layout, keptChat, location })
   const routeKey = tabKey(routeTab)
+  // Every entry is an arrival, the same address included: a link to the board's own address, taken while the window
+  // still draws it over a chat chosen a moment ago (location updates are transitions, a commit behind the layout's),
+  // replaces that chat's entry with a new one for the board, and must bring the board in front.
+  const entryKey = location.key
   // The address entry this last ran on. Only arriving on an entry (a new one, or an earlier one by Back) opens its
   // tab: the effect also runs when the page's handlers change, and the address the window still shows while a
-  // close's own move is in flight (location updates are transitions, a commit behind the layout's) must not re-open
-  // the tab that was just closed.
+  // close's own move is in flight must not re-open the tab that was just closed.
   const handled = useRef<string | null>(null)
   useEffect(() => {
     const { routeTab: tab, layout, keptChat: kept, location: at } = latest.current
     if (!ready) return
-    const entry = `${routeKey}\n${at.key}`
+    const entry = `${routeKey}\n${entryKey}`
     if (handled.current === entry) return
     handled.current = entry
     if (!tab) return
@@ -107,19 +110,22 @@ function useAddressToTab({ location, navigate, workingSet, keptChat, setKeptChat
     // An address that says the same as the tab's own in other words (a legacy path) is put in the tab's words.
     const canonical = tabPath(tab.tabId, tab.state)
     if (canonical && canonical !== `${at.pathname}${at.search}`) void navigate(canonical, { replace: true, state: at.state })
-  }, [adoptRouteChat, latest, navigate, openRoute, ready, routeKey, setKeptChat])
+  }, [adoptRouteChat, entryKey, latest, navigate, openRoute, ready, routeKey, setKeptChat])
 }
 
 /** The chat route, arrived at while a tab with an address of its own is in front (Back to a chat, a link to one):
  *  the address names the chat, so the chat comes in front. A tab with no address (a file over its chat) stays, as
- *  the chat's address is its address too. */
-function useChatAddressInFront({ location, workingSet }: RouteTabsArgs, ready: boolean) {
+ *  the chat's address is its address too. Not while the phone's list is in front of the pane: the page there
+ *  settles on a chat by itself (the newest, once the list loads) and names it in the address, and that is no
+ *  request to move the pane behind the list; the reader's own way to a chat shows it (and takes the list away). */
+function useChatAddressInFront({ location, workingSet, listShown }: RouteTabsArgs, ready: boolean) {
   const { show } = workingSet.split
-  const latest = useLatest(workingSet.split.layout)
+  const latest = useLatest({ layout: workingSet.split.layout, listShown })
   const addressChat = isChatPath(location.pathname) ? parseSelectedSession(location.search) : null
   useEffect(() => {
     if (!ready || !addressChat) return
-    const layout = latest.current
+    const { layout, listShown: listInFront } = latest.current
+    if (listInFront) return
     const front = focusedTab(layout)
     if (!front || front.tabId === addressChat || tabKindOf(front.tabId) === 'session' || !tabPath(front.tabId, front.state)) return
     if (groupOfSession(layout, addressChat)) show(addressChat)

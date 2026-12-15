@@ -103,7 +103,7 @@ export const EXPECTED_REQUIRED = {
   search_messages: ["query"],
   search_sessions: [],
   search_work_items: [],
-  send_to_session: ["sessionId", "message"],
+  send_to_session: ["sessionId"],
   set_work_item_dispatch: ["id"],
   send_connector_message: ["connector", "channel", "text"],
   spawn_session: ["prompt"],

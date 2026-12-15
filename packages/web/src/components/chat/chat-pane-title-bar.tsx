@@ -13,6 +13,8 @@ import { isTerminalSession } from '@/lib/terminal-session'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import type { ViewMode } from '@/lib/view-mode'
 import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
+import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
+import { WindowDragSpace, loneLabelGrowClass } from '@/components/shell/window-chrome/drag-space'
 
 const UUID_PATTERN = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i
 
@@ -182,11 +184,12 @@ function LonePaneLabel({ active, employee, title }: { active: boolean; employee:
       <span
         title={title}
         data-chat-pane-title
-        className={`min-w-0 flex-1 truncate text-[length:var(--text-subheadline)] transition-colors duration-[var(--duration-fast)] ${active ? 'font-[var(--weight-medium)] text-[var(--text-primary)]' : 'font-[var(--weight-regular)] text-[var(--text-tertiary)]'}`}
+        className={`min-w-0 ${loneLabelGrowClass()} truncate text-[length:var(--text-subheadline)] transition-colors duration-[var(--duration-fast)] ${active ? 'font-[var(--weight-medium)] text-[var(--text-primary)]' : 'font-[var(--weight-regular)] text-[var(--text-tertiary)]'}`}
       >
         {id ? <span className={`transition-colors duration-[var(--duration-fast)] ${active ? 'text-[var(--text-secondary)]' : 'text-[var(--text-quaternary)]'}`}>{id} </span> : null}
         <span>{rest}</span>
       </span>
+      <WindowDragSpace />
     </>
   )
 }
@@ -204,7 +207,8 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
 
   return (
     <div
-      data-testid="chat-pane-title-bar" data-pane-bar data-chat-pane-titlebar={String(active)}
+      data-testid="chat-pane-title-bar" data-pane-bar data-chat-pane-titlebar={String(active)} data-window-top-row=""
+      {...dragRegionProps(undefined, tabs !== null)}
       className={`flex h-[34px] shrink-0 items-center gap-2 px-[8px] ${barInset(tabs !== null, backTo !== undefined)}`}
     >
       {backTo ? (

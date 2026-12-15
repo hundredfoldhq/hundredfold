@@ -14,7 +14,7 @@ export function AttachmentChips({ attachments, workItemId }: { attachments: Work
   if (attachments.length === 0) return null
   const images = attachments.filter((attachment) => preview.canPreview(attachment))
   return (
-    <div className="ml-[38px] mt-[7px] flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2 px-3.5 pt-2.5">
       {attachments.map((attachment) =>
         preview.canPreview(attachment) ? (
           <AttachmentTile

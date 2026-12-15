@@ -81,6 +81,16 @@ describe('ChatMessages jump affordance', () => {
     expect(column.className).toContain('var(--composer-overlap,0px)')
   })
 
+  it('sizes the rows from the pane and not the scroller, so the scrollbar does not leave the composer wider than the thread', () => {
+    const { container } = render(<ChatMessages messages={messages} loading={false} />)
+
+    const scroller = container.querySelector('.chat-messages-scroll')!
+    expect(scroller.parentElement!.className).toContain('@container')
+    const column = scroller.querySelector(':scope > div')!
+    expect(column.className).toContain('w-[min(100cqw,var(--chat-measure))]')
+    expect(column.className).not.toContain('w-full')
+  })
+
   it('keeps the touch affordance at 40px and shrinks only for fine pointers', () => {
     render(<ChatMessages messages={messages} loading={false} />)
 

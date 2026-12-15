@@ -198,6 +198,7 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
       && isOptionalBoolean(value.paused)
       && isOptionalString(value.withdrawnMessageId)
       && isOptionalStringArray(value.withdrawnMessageIds),
+  "scheduled-messages:updated": isSessionIdPayload,
   "hooks:run": (value) => isRecord(value) && isString(value.id) && isString(value.hook) && isString(value.status),
   "company:changed": isCompanyChangedEvent,
   "pins:changed": isEmptyPayload,

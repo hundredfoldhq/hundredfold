@@ -17,9 +17,10 @@ function stored(key: string): Record<string, unknown> {
   return JSON.parse(raw) as Record<string, unknown>
 }
 
-/** The panes still carrying a chat, and the composer pane that is the app's empty state. */
+/** The panes still carrying a chat, the composer pane, and the empty workspace a wide window shows once nothing is open. */
 const sessionPanes = () => document.querySelectorAll('[data-chat-pane-session]:not([data-chat-pane-session="new"])')
 const composerPane = () => document.querySelector('[data-chat-pane-session="new"]')
+const emptyScreen = () => document.querySelector('[data-empty-workspace]')
 
 /** The pane tree a reload restores: one group per entry, the `focused` one in front. */
 function seedLayout(groups: string[][], focused = 0) {
@@ -64,7 +65,8 @@ describe('closing every tab from the tab bar', () => {
     await pressCloseAll()
 
     await waitFor(() => expect(sessionPanes()).toHaveLength(0))
-    expect(composerPane()).not.toBeNull()
+    expect(emptyScreen()).not.toBeNull()
+    expect(composerPane()).toBeNull()
     expect(screen.getByTestId('route-location').textContent).toBe('/')
     // What a reload hydrates from: no panes, nobody to reopen.
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
@@ -84,9 +86,31 @@ describe('closing every tab from the tab bar', () => {
     await new Promise((resolve) => setTimeout(resolve, 120))
 
     expect(sessionPanes()).toHaveLength(0)
-    expect(composerPane()).not.toBeNull()
+    expect(emptyScreen()).not.toBeNull()
+    expect(composerPane()).toBeNull()
     expect(screen.getByTestId('route-location').textContent).toBe('/')
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
+  })
+
+  it('keeps a pinned chat and shows no empty workspace when other tabs close with it', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
+    seedWorkingSet(['a', 'b'])
+    seedLayout([['a'], ['b']], 1)
+    const layout = stored(SPLIT_LAYOUT_STORAGE_KEY)
+    localStorage.setItem(SPLIT_LAYOUT_STORAGE_KEY, JSON.stringify({ ...layout, pinned: ['a'] }))
+    renderRoute()
+    await waitFor(() => expect(sessionPanes()).toHaveLength(2))
+
+    await pressCloseAll()
+
+    await waitFor(() => expect(sessionPanes()).toHaveLength(1))
+    expect(sessionPanes()[0].getAttribute('data-chat-pane-session')).toBe('a')
+    // Give a late empty-state or auto-select every chance to show before calling it stable.
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(emptyScreen()).toBeNull()
+    expect(sessionPanes()).toHaveLength(1)
+    expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).not.toBeNull()
   })
 
   it('closes every tab from the phone strip, leaving the chat list and an empty stored layout', async () => {
@@ -106,7 +130,7 @@ describe('closing every tab from the tab bar', () => {
     expect(screen.getByTestId('chat-sidebar')).toBeTruthy()
   })
 
-  it('closes the beside-picker too, leaving one composer rather than two', async () => {
+  it('closes the beside-picker too, leaving the empty workspace and neither a picker nor a composer', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
     seedWorkingSet()
@@ -119,7 +143,8 @@ describe('closing every tab from the tab bar', () => {
     await pressCloseAll()
     await waitFor(() => expect(sessionPanes()).toHaveLength(0))
     expect(document.querySelector('[data-testid="session-picker-search"]')).toBeNull()
-    expect(document.querySelectorAll('[data-chat-pane-session="new"]')).toHaveLength(1)
+    expect(emptyScreen()).not.toBeNull()
+    expect(document.querySelectorAll('[data-chat-pane-session="new"]')).toHaveLength(0)
   })
 
   it('offers the close in the phone strip while it holds only pages, and closes them', async () => {
@@ -168,7 +193,8 @@ describe('closing every tab from the tab bar', () => {
 
     await pressCloseAll()
     await waitFor(() => expect(sessionPanes()).toHaveLength(0))
-    expect(composerPane()).not.toBeNull()
+    expect(emptyScreen()).not.toBeNull()
+    expect(composerPane()).toBeNull()
     expect(stored(SPLIT_LAYOUT_STORAGE_KEY).root).toBeNull()
   })
 

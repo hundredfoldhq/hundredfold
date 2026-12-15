@@ -7,7 +7,7 @@ import { CommentSessionLink } from "./session-ref"
 import { CommentBody } from "./comment-body"
 
 /* A reason that older Todos stored on the move into Blocked, read back into the
- * thread as the entry it would be today: the author and time of the move, the
+ * feed as the entry it would be today: the author and time of the move, the
  * reason in the comment's own shape. Nothing was written to the comment table
  * for it, so it has no reply, edit or delete. */
 
@@ -43,8 +43,7 @@ export function LegacyBlockedNote({ event, note, byName, isDark }: { event: Work
         <span className="text-[10.5px] text-[var(--text-quaternary)]">{formatRelativeTime(event.createdAt)}</span>
         <CommentSessionLink sessionId={comment.sessionId} byName={byName} />
       </div>
-      <div className="relative ml-[26px] mt-[5px] pl-3 text-[14.5px] leading-[1.5]">
-        <span aria-hidden className="absolute bottom-[3px] left-0 top-[3px] w-[2px] rounded-[1px] bg-[var(--fill-primary)]" />
+      <div className="ml-[26px] mt-[5px] text-[14.5px] leading-[1.5]">
         <CommentBody body={note} byName={byName} isDark={isDark} expanded={expanded} onToggle={() => setExpanded((open) => !open)} previewTestId={`activity-preview-${event.id}`} inlineRefs />
       </div>
     </div>

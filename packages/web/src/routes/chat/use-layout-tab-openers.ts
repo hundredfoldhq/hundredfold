@@ -6,6 +6,7 @@ import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
 import type { OpenSubagent, OpenTodo, OpenViewTab, OpenTodoBoardTab } from '@/components/chat/file-open-context'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
+import { holdsAfterClose, isPinned } from './layout/pinned-tabs'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
 
@@ -15,8 +16,8 @@ type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
  * route's own composer) when the layout holds nothing to open it beside.
  */
 export function useNewChatTabOpener(openNewChat: SplitWorkingSet['openNewChat']) {
-  return useCallback((employee: string | null) => {
-    if (!openNewChat(employee)) return false
+  return useCallback((employee: string | null, fromEmpty = false) => {
+    if (!openNewChat(employee, fromEmpty)) return false
     // Ready to type, as the route composer is: the new chat's pane is the active one once it lands.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus()
@@ -55,7 +56,12 @@ export function useSubagentTabOpener(openSubagent: SplitWorkingSet['openSubagent
  * chat's, in its slot, and the route moves to it as it does for the route's own composer, as a new
  * history entry; or it was closed. Opening the tab adds no entry, as opening a file tab adds none.
  */
-export function useNewChatTabHandlers(workingSet: SplitWorkingSet, onSessionCreated: (sessionId: string, pending: Message | undefined, history: 'push') => void) {
+export function useNewChatTabHandlers(
+  workingSet: SplitWorkingSet,
+  onSessionCreated: (sessionId: string, pending: Message | undefined, history: 'push') => void,
+  /** The closed tab was the last of the last pane. */
+  onEmptied?: () => void,
+) {
   const { remove, split } = workingSet
   return useMemo(() => ({
     onSessionCreated: (tabId: string, sessionId: string, pending?: Message) => {
@@ -63,8 +69,12 @@ export function useNewChatTabHandlers(workingSet: SplitWorkingSet, onSessionCrea
       // Opening the tab left the route (and history) on the chat it opened over: the new chat is a new entry.
       onSessionCreated(sessionId, pending, 'push')
     },
-    onClose: split.close,
-  }), [onSessionCreated, remove, split.close])
+    onClose: (tabId: string) => {
+      const emptied = holdsAfterClose(split.layout, tabId) === false && !isPinned(split.layout, tabId)
+      split.close(tabId)
+      if (emptied) onEmptied?.()
+    },
+  }), [onEmptied, onSessionCreated, remove, split])
 }
 
 /** The query of the chat route, whose `open` and `employee` parameters are links to it; any other page's query

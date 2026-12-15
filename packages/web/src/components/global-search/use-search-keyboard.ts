@@ -1,5 +1,6 @@
 import { useCallback } from "react"
 import type { KeyboardEvent } from "react"
+import { isLiteralSearchKey } from "./literal-search-key"
 
 export interface SearchKeyboardOptions {
   rowCount: number
@@ -10,7 +11,8 @@ export interface SearchKeyboardOptions {
 }
 
 /**
- * ↑↓ move the selection, ⏎ opens it, ⌘⏎ re-runs the query literally. Movement
+ * ↑↓ move the selection, ⏎ opens it, and the platform's primary modifier with ⏎
+ * (⌘⏎ on a Mac, Ctrl+Enter elsewhere) re-runs the query literally. Movement
  * wraps, so both ends of a list are one keypress from the other. Esc is not
  * here: the dialog owns dismissal, and clearing the query is a step before it.
  *
@@ -28,7 +30,7 @@ export function useSearchKeyboard({
 }: SearchKeyboardOptions) {
   return useCallback((event: KeyboardEvent) => {
     if (insideOwnKeys(event.target)) return
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    if (isLiteralSearchKey(event.nativeEvent)) {
       event.preventDefault()
       onToggleLiteral()
       return

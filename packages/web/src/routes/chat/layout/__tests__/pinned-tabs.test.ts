@@ -23,7 +23,7 @@ import {
   workingSetFromLayout,
   type SplitLayout,
 } from '../split-layout'
-import { canCloseTab, closeAllUnpinned, closeUserTab, isPinned, pinTab, pinnedChats, unpinTab } from '../pinned-tabs'
+import { canCloseTab, closeAllUnpinned, closeOtherUnpinned, closeUserTab, hasOtherUnpinnedTabs, isPinned, pinTab, pinnedChats, unpinTab } from '../pinned-tabs'
 
 const docA = todoTabId('T-1')
 const docB = todoTabId('T-2')
@@ -289,5 +289,43 @@ describe('eviction', () => {
   it('keeps the only chat group when nothing else holds the layout open', () => {
     const layout = showTab(appendSession(createSplitLayout(['a'], 'a'), 'b'), 'b')
     expect(findGroup(evictToCap(layout, 1), groupOfSession(layout, 'b')!.id)).not.toBeNull()
+  })
+})
+
+describe('closeOtherUnpinned: close others', () => {
+  /** Two panes: `a b c` (b shown, focused) beside `d e`. */
+  function twoPanes(): SplitLayout {
+    let layout = createSplitLayout(['a'], 'a')
+    layout = placeTab(layout, groupsOf(layout)[0].id, 'b')
+    layout = placeTab(layout, groupsOf(layout)[0].id, 'c')
+    layout = splitGroup(layout, groupsOf(layout)[0].id, 'right', 'd')
+    layout = placeTab(layout, groupOfSession(layout, 'd')!.id, 'e')
+    return showTab(layout, 'b')
+  }
+
+  it('closes every unpinned tab but the one in front, in every pane, and closes a pane left with none', () => {
+    const next = closeOtherUnpinned(twoPanes())
+    expect(groupsOf(next).map((group) => group.tabs)).toEqual([['b']])
+    expect(next.focusedGroupId).toBe(groupOfSession(next, 'b')?.id)
+  })
+
+  it('keeps pinned tabs wherever they are, and a pinned tab in front keeps only itself and the other pinned ones', () => {
+    const layout = pinTab(twoPanes(), 'e')
+    expect(groupsOf(closeOtherUnpinned(layout)).map((group) => group.tabs)).toEqual([['b'], ['e']])
+    const pinnedFront = pinTab(showTab(layout, 'b'), 'b')
+    expect(groupsOf(closeOtherUnpinned(pinnedFront)).flatMap((group) => group.tabs).sort()).toEqual(['b', 'e'])
+  })
+
+  it('is the layout itself when nothing else is open, or nothing is pinned apart from the tab in front', () => {
+    const lone = createSplitLayout(['a'], 'a')
+    expect(closeOtherUnpinned(lone)).toBe(lone)
+    expect(closeOtherUnpinned(emptySplitLayout())).toEqual(emptySplitLayout())
+  })
+
+  it('knows when there is something to close', () => {
+    expect(hasOtherUnpinnedTabs(twoPanes())).toBe(true)
+    expect(hasOtherUnpinnedTabs(createSplitLayout(['a'], 'a'))).toBe(false)
+    const pinnedRest = pinTab(pinTab(createSplitLayout(['a', 'b'], 'a'), 'b'), 'a')
+    expect(hasOtherUnpinnedTabs(pinnedRest)).toBe(false)
   })
 })
