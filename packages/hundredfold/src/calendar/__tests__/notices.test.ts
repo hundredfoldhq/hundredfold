@@ -33,11 +33,19 @@ const operatorLines: string[] = [];
 /** Whether the operator's connector takes a message, and who has the app open. */
 let connected = true;
 let open: (owner: string) => boolean = () => true;
+/** Whether the connector has a channel to send to, and the answers it has yet to give when it is slow. */
+let channel = true;
+let slow: Array<(sent: boolean) => void> | undefined;
 
 const make = () => new notices.CalendarNotices({
   config: () => ({ calendar: { enabled: calendarOn } }),
   emit: ({ owner, notice }) => void told.push({ owner, ...notice }),
-  notify: (message, onResult) => { operatorLines.push(message); onResult?.(connected); },
+  notify: (message, onResult) => {
+    operatorLines.push(message);
+    if (slow) slow.push(onResult!);
+    else onResult?.(connected);
+  },
+  hasChannel: () => channel,
   reaches: (owner) => open(owner),
   now: () => clock,
   setTimer: (run, ms) => { const timer = { run, ms, live: true }; timers.push(timer); return timer; },
@@ -71,6 +79,8 @@ beforeEach(() => {
   calendarOn = true;
   connected = true;
   open = () => true;
+  channel = true;
+  slow = undefined;
   timers.length = 0;
   told.length = 0;
   operatorLines.length = 0;
@@ -383,6 +393,8 @@ describe("told means it got there", () => {
     const notice = make();
     notice.tick();
     expect(armed().map((timer) => timer.ms)).toEqual([15_000]);
+    // Seen, so it stays recorded: a restart does not show it again.
+    expect(rows()).toBe(1);
     clock += 15_000;
     notice.tick();
     expect(armed().map((timer) => timer.ms)).toEqual([30_000]);
@@ -392,6 +404,127 @@ describe("told means it got there", () => {
     notice.tick();
     expect(operatorLines).toHaveLength(3);
     expect(told).toHaveLength(1);
+    expect(armed()).toEqual([]);
+  });
+
+  /** Run the timers up to `end` as they fall due, and say what the app showed and when. */
+  function play(notice: ReturnType<typeof make>, end: number) {
+    const shown: string[] = [];
+    notice.plan();
+    for (let turns = 0; turns < 500; turns += 1) {
+      const next = armed()[0];
+      if (!next || clock + next.ms > end) return shown;
+      clock += next.ms;
+      next.live = false;
+      const before = told.length;
+      next.run();
+      shown.push(...told.slice(before).map((entry) => `${new Date(clock).toISOString().slice(11, 19)} ${entry.title}`));
+    }
+    throw new Error("the notices never came to rest");
+  }
+  const BOTH = ON.replace("dailyPlan: false", "dailyPlan: true");
+  const IN_TIME = ["09:00:00 Today's plan: 3 blocks", "09:02:00 Starting at 09:07: first", "09:13:00 Starting at 09:18: second", "09:28:00 Starting at 09:33: third"];
+  const morning = () => {
+    calendarOf("@operator", "UTC", BOTH);
+    for (const [title, start] of [["first", "07"], ["second", "18"], ["third", "33"]]) place("@operator", todo(title!).id, `2027-01-04T09:${start}:00.000Z`, `2027-01-04T09:${String(Number(start) + 2).padStart(2, "0")}:00.000Z`);
+    clock = at("08:59");
+  };
+
+  it("in an open app each notice shows when it falls due and once, whatever became of the ones before it at the connector", () => {
+    morning();
+    connected = false;
+    expect(play(make(), at("09:50"))).toEqual(IN_TIME);
+    // Each was sent when it fell due too, and again by itself.
+    expect(operatorLines.filter((line) => line.startsWith("Starting at 09:18")).length).toBeGreaterThan(1);
+  });
+
+  it("with no channel set up the operator has the app alone: in time, with nothing sent or tried again", () => {
+    morning();
+    channel = false;
+    expect(play(make(), at("09:50"))).toEqual(IN_TIME);
+    expect(operatorLines).toEqual([]);
+    // Shut, it waits for the app to open, as a member's does.
+    db.exec("DELETE FROM calendar_notices");
+    told.length = 0;
+    open = () => false;
+    clock = at("09:30");
+    const notice = make();
+    notice.tick();
+    expect([told.length, rows()]).toEqual([0, 0]);
+    open = () => true;
+    notice.tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Starting at 09:33: third", "Today's plan: 3 blocks"]);
+  });
+
+  it("one that neither got there is shown as the app opens, without waiting for the connector, and is still owed after a restart", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Write the report").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    connected = false;
+    open = () => false;
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    expect([told.length, operatorLines.length, rows()]).toEqual([0, 1, 0]);
+    clock += 1_000;
+    open = () => true;
+    notice.plan();
+    expect(armed()[0]!.ms).toBe(0);
+    notice.tick();
+    expect([told.length, operatorLines.length, rows()]).toEqual([1, 1, 1]);
+    expect(armed().map((timer) => timer.ms)).toEqual([14_000]);
+    // Seen, so a new process does not show it again.
+    make().tick();
+    expect(told).toHaveLength(1);
+  });
+
+  it("one still on its way to the connector is not sent a second time", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Write the report").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    slow = [];
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    notice.tick();
+    expect([told.length, operatorLines.length]).toEqual([1, 1]);
+    slow[0]!(false);
+    clock += 15_000;
+    notice.tick();
+    notice.tick();
+    slow[1]!(true);
+    notice.tick();
+    expect([told.length, operatorLines.length, armed().length]).toEqual([1, 2, 0]);
+  });
+
+  it("one the connector did not take is let go when it is no longer wanted", () => {
+    calendarOf("@operator", "UTC", ON);
+    const id = place("@operator", todo("Write the report").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    connected = false;
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    db.prepare("DELETE FROM calendar_work_blocks WHERE id = ?").run(id);
+    clock += 15_000;
+    notice.tick();
+    expect(operatorLines).toHaveLength(1);
+    expect(armed()).toEqual([]);
+  });
+
+  it("is tried again even when its record could not be taken back, and the callback never throws", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Write the report").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    open = () => false;
+    slow = [];
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    db.exec("CREATE TEMP TRIGGER no_release BEFORE DELETE ON calendar_notices BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    expect(() => slow![0]!(false)).not.toThrow();
+    expect(armed().map((timer) => timer.ms)).toEqual([15_000]);
+    db.exec("DROP TRIGGER no_release");
+    clock += 15_000;
+    notice.tick();
+    slow[1]!(true);
+    expect(operatorLines).toHaveLength(2);
     expect(armed()).toEqual([]);
   });
 
@@ -422,5 +555,23 @@ describe("told means it got there", () => {
     const hashed = ["", "@operator", "block_start"].map((part) => createHash("sha256").update(`${part}${item.id}|2027-01-04T10:00:00.000Z`).digest("hex").slice(0, 16));
     expect(told[0]!.key).toMatch(/^[0-9a-f]{16}$/);
     expect(hashed).not.toContain(told[0]!.key);
+  });
+
+  it("the key is made with a secret of this process, so another cannot work it out", async () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Write the report").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    clock = at("09:55");
+    const here = notices;
+    const keys = [];
+    for (const load of [async () => here, async () => here, async () => { vi.resetModules(); return import("../notices.js"); }]) {
+      db.exec("DELETE FROM calendar_notices");
+      notices = await load();
+      make().tick();
+      keys.push(told.at(-1)!.key);
+    }
+    notices = here;
+    expect(told).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 });

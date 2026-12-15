@@ -30,6 +30,7 @@ import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunnin
 import { initDb } from "../shared/db.js";
 import { SessionManager, type RouteOptions } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
+import { operatorHears } from "../shared/operator-notification-target.js";
 import { reviewHeldInterimRepliesOnTodoStatusChange, reviewHeldInterimReply } from "../sessions/held-replies.js";
 import { InteractiveClaudeEngine } from "../engines/claude-interactive.js";
 import { enforcePtyIdleCap, ptyIdleCapForHost, PtyLifecycleManager, type PtyLifecycleOpts } from "../engines/pty-lifecycle.js";
@@ -1062,6 +1063,7 @@ export async function startGateway(
   // Calendars stay placed with no session: on every change, and on a sweep for what only time changes.
   const calendarNotices = (apiContext.calendarNotices = new CalendarNotices({
     config: () => apiContext.getConfig(), emit: (payload) => apiContext.emit("company:changed", payload), notify: notifyOperatorChannel,
+    hasChannel: () => operatorHears(apiContext.getConfig(), "calendar"),
     reaches: (owner) => accounts.memberSockets.reaches(memberIdOf(owner) ?? "") || [...wsClients].some((client) => client.readyState === 1 && isReadBy(socketReaders.get(client), owner)),
   }));
   accounts.memberSockets.onJoined(() => calendarNotices.plan());

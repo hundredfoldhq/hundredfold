@@ -309,7 +309,8 @@ plan goes out when the owner's working day starts, in the owner's time zone; a b
 before it. What was told is kept, so a restart, or a block placed again at a time it was told for, does not tell twice.
 Someone who has only the app is told when it is open: a notice that fell due while it was shut is shown when they open
 it, if a block has not started or the working day began less than an hour ago. A message the operator's connector did
-not take is sent again after 15 seconds, then at longer intervals, for as long.
+not take is sent again after 15 seconds, then at longer intervals, for as long; the notice in an open app does not wait
+for it. With no operator channel set up, or `notifications.events.calendar: false`, the operator has the app alone too.
 
 ## Actions
 
