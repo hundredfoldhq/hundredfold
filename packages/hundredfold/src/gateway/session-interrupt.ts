@@ -3,11 +3,13 @@
 // them may pull `api.ts` in behind it.
 import type { Engine, Session } from "../shared/types.js";
 import { isInterruptibleEngine } from "../shared/types.js";
+import { isBackgroundTasksSource, type BackgroundTaskWait } from "../shared/session-waits.js";
 import { updateSession } from "../sessions/registry.js";
 import { notifySessionSettled } from "../sessions/settled-listeners.js";
 import type { ApiContext } from "./api.js";
 
-export function killSessionEngines(context: ApiContext, session: Session, reason: string): void {
+/** Every engine that may hold a process for the session: its own, and any it ran on before. */
+function enginesOf(context: ApiContext, session: Session): Set<Engine> {
   const engines = new Set<Engine>();
   const primary = context.sessionManager.getEngine(session.engine);
   const pty = context.ptyViewEngines?.[session.engine];
@@ -15,8 +17,21 @@ export function killSessionEngines(context: ApiContext, session: Session, reason
   if (pty) engines.add(pty);
   for (const engine of context.sessionManager.getEngines().values()) engines.add(engine);
   for (const engine of Object.values(context.ptyViewEngines ?? {})) engines.add(engine);
+  return engines;
+}
 
-  for (const engine of engines) {
+/** The background tasks the session's engines are tracking for it now. */
+export function sessionBackgroundTasks(context: ApiContext, session: Session): BackgroundTaskWait[] {
+  const tasks = new Map<string, BackgroundTaskWait>();
+  for (const engine of enginesOf(context, session)) {
+    if (!isBackgroundTasksSource(engine)) continue;
+    for (const task of engine.backgroundTasks(session.id).tasks) tasks.set(task.id, task);
+  }
+  return [...tasks.values()];
+}
+
+export function killSessionEngines(context: ApiContext, session: Session, reason: string): void {
+  for (const engine of enginesOf(context, session)) {
     if (isInterruptibleEngine(engine)) engine.kill(session.id, reason);
   }
   // Reached for a terminal only on delete: /stop and /reset refuse terminals.

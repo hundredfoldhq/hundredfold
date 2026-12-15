@@ -423,6 +423,18 @@ describe("session tools — unit (stub gateway)", () => {
     expect(held.action).toBe("stopped");
     expect(String(held.hint)).toMatch(/not running; it is now held stopped/);
 
+    const monitor = { kind: "monitor", id: "m1", description: "watch the suite", command: "tail -f run.log", agentType: null, startedAt: "2026-01-01T00:00:00.000Z", lastOutput: null, timeoutMs: null };
+    const ended = stub(() => ({ status: 200, body: { status: "stopped", sessionId: "c", wasRunning: false, endedBackgroundTasks: [monitor], runningBackgroundTasks: [] } }), "p");
+    const endedOut = (await tool("stop_session").handler({ sessionId: "c" }, ended.ctx)) as Record<string, unknown>;
+    expect(endedOut.endedBackgroundTasks).toEqual([{ id: "m1", kind: "monitor", what: "tail -f run.log" }]);
+    expect(endedOut.runningBackgroundTasks).toBeUndefined();
+    expect(String(endedOut.hint)).toMatch(/nothing starts it on its own.*nohup/);
+
+    const spared = stub(() => ({ status: 200, body: { status: "stopped", sessionId: "c", wasRunning: true, endedBackgroundTasks: [], runningBackgroundTasks: [monitor] } }), "p");
+    const sparedOut = (await tool("stop_session").handler({ sessionId: "c" }, spared.ctx)) as Record<string, unknown>;
+    expect(sparedOut.runningBackgroundTasks).toEqual([{ id: "m1", kind: "monitor", what: "tail -f run.log" }]);
+    expect(String(sparedOut.hint)).not.toMatch(/nothing starts it/);
+
     const denied = stub(() => ({ status: 403, body: { error: "not a descendant of your session" } }), "p");
     await expect(tool("stop_session").handler({ sessionId: "x" }, denied.ctx)).rejects.toThrow(/403.*descendant/);
   });

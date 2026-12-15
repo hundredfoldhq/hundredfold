@@ -1,5 +1,6 @@
 import { assertBoundCaller, gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { SESSION_FALLBACK_MODES } from "../shared/session-fallback-config.js";
+import type { BackgroundTaskWait } from "../shared/session-waits.js";
 import { agentReadableContent } from "../shared/full-message.js";
 import { isScheduledSendCall, pendingScheduledSends, scheduledSend } from "./scheduled-send.js";
 
@@ -154,6 +155,24 @@ function summarize(s: SessionRecord): Record<string, unknown> {
     parentSessionId: s.parentSessionId ?? null,
     ...(s.stopped === true ? { stopped: true } : {}),
   };
+}
+
+/** A command the session detached from its shell is no task of the engine's: nothing lists it and it outlives the
+ *  engine's process, so whoever takes the worktree over has to look for it. */
+const STOP_HOLDS =
+  " and nothing starts it on its own. A command it detached itself (nohup, setsid) is not tracked and may still run: check before reusing its worktree.";
+/** The one stop that spares the engine's process: the operator is typing a turn into its terminal. */
+const STOP_LEFT_TASKS =
+  ", but runningBackgroundTasks go on and can start a turn: their process is still finishing a turn typed into its terminal. Stop it again once that turn ends.";
+
+/** The background tasks a stop reports, cut to what tells the caller which they are. */
+function stoppedTasks(value: unknown): Array<{ id: string; kind?: string; what?: string }> {
+  if (!Array.isArray(value)) return [];
+  return (value as Array<Partial<BackgroundTaskWait>>).flatMap((task) => {
+    if (typeof task?.id !== "string") return [];
+    const what = task.command ?? task.description;
+    return [{ id: task.id, ...(task.kind ? { kind: task.kind } : {}), ...(what ? { what: asText(what, 160) } : {}) }];
+  });
 }
 
 /** Deterministic next-step hint from a session's status alone. */
@@ -509,17 +528,21 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       // correctly shows `idle`. A `status: "stopped"` return masqueraded
       // as that state field and contradicted read; `action: "stopped"` reads as
       // "the stop succeeded" without inventing a fake persistent 'stopped' state.
-      const stopped = body as { cancelledMessages?: unknown; noop?: unknown; wasRunning?: unknown };
+      const stopped = body as { cancelledMessages?: unknown; noop?: unknown; wasRunning?: unknown; endedBackgroundTasks?: unknown; runningBackgroundTasks?: unknown };
       const dropped = stopped.cancelledMessages;
       if (stopped.noop === true) {
         return { action: "already-stopped", sessionId, hint: "It was already stopped; nothing changed. Next: read_session." };
       }
+      const ended = stoppedTasks(stopped.endedBackgroundTasks);
+      const running = stoppedTasks(stopped.runningBackgroundTasks);
       const turn = stopped.wasRunning === false ? "It was not running; it is now held stopped" : "Its turn was cut short";
       return {
         action: "stopped",
         sessionId,
         ...(typeof dropped === "number" && dropped > 0 ? { droppedMessages: dropped } : {}),
-        hint: `${turn}. Queued messages were dropped and nothing starts it on its own. Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
+        ...(ended.length > 0 ? { endedBackgroundTasks: ended } : {}),
+        ...(running.length > 0 ? { runningBackgroundTasks: running } : {}),
+        hint: `${turn}. Queued messages were dropped${running.length > 0 ? STOP_LEFT_TASKS : STOP_HOLDS} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
       };
     },
   };
