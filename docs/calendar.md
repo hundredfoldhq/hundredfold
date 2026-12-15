@@ -443,16 +443,17 @@ account and your choices are kept.
 
 ## Board members
 
-A board member has a calendar of their own, at `/calendar` on the instance's address. There is no link to it in their app,
-so send them the address.
+A board member has a calendar of their own, at `/calendar` on the instance's address. In their app, open the account menu,
+choose **Calendar settings**, then **Calendar**.
 
 There they can turn it on, see their blocks and deadlines, move and pin blocks, mark work done, add busy time and time
 off, change a single day, re-plan and use the quick fixes their board role allows. Their runs have their own daily and
 monthly limits.
 
-They cannot connect Google, open anyone else's calendar, or edit their calendar file in the app. The Todo page shows
-them the start and due dates but not the other schedule fields. To have their personal Todos planned, set
-`autoScheduleNewPersonalTodos: true` in their [calendar file](#your-calendar-file).
+They can also [connect their own Google account](#board-members-connect-their-own-account). They cannot open anyone else's
+calendar, or edit their calendar file in the app. The Todo page shows them the start and due dates but not the other
+schedule fields. To have their personal Todos planned, set `autoScheduleNewPersonalTodos: true` in their
+[calendar file](#your-calendar-file).
 
 ## Privacy
 
