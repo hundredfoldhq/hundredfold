@@ -254,21 +254,21 @@ describe("cost report (GRS-020c cost-only)", () => {
     mkSession("cost-employee-a", { employee: "alpha-cost", engine: "codex", createdAt: "2026-07-10T10:00:00.000Z" });
     mkSession("cost-employee-b", { employee: "beta-cost", engine: "claude", createdAt: "2026-07-11T10:00:00.000Z" });
     mkSession("cost-employee-c", { employee: null as never, engine: "codex", createdAt: "2026-07-11T11:00:00.000Z" });
-    reg.accumulateSessionCost("cost-employee-a", 1.25, 3);
+    reg.accumulateSessionCost("cost-employee-a", 1.25, 3, 2);
     reg.accumulateSessionCost("cost-employee-b", 2.5, 4);
     reg.accumulateSessionCost("cost-employee-c", 0.75, 2);
 
     const byEmployee = reg.getCostReport({ groupBy: "employee", since: "2026-07-10T00:00:00.000Z" });
     expect(byEmployee.rows).toEqual([
-      { key: "beta-cost", cost: 2.5, turns: 4, sessions: 1 },
-      { key: "alpha-cost", cost: 1.25, turns: 3, sessions: 1 },
-      { key: "__unassigned__", cost: 0.75, turns: 2, sessions: 1 },
+      { key: "beta-cost", cost: 2.5, turns: 4, unpricedTurns: 0, sessions: 1 },
+      { key: "alpha-cost", cost: 1.25, turns: 3, unpricedTurns: 2, sessions: 1 },
+      { key: "__unassigned__", cost: 0.75, turns: 2, unpricedTurns: 0, sessions: 1 },
     ]);
-    expect(byEmployee.total).toEqual({ cost: 4.5, turns: 9, sessions: 3 });
+    expect(byEmployee.total).toEqual({ cost: 4.5, turns: 9, unpricedTurns: 2, sessions: 3 });
 
     const byDay = reg.getCostReport({ groupBy: "day", employee: "beta-cost" });
-    expect(byDay.rows).toEqual([{ key: "2026-07-11", cost: 2.5, turns: 4, sessions: 1 }]);
-    expect(byDay.total).toEqual({ cost: 2.5, turns: 4, sessions: 1 });
+    expect(byDay.rows).toEqual([{ key: "2026-07-11", cost: 2.5, turns: 4, unpricedTurns: 0, sessions: 1 }]);
+    expect(byDay.total).toEqual({ cost: 2.5, turns: 4, unpricedTurns: 0, sessions: 1 });
   });
 });
 

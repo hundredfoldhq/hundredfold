@@ -192,6 +192,12 @@ describe('ModelSelectorRow chip', () => {
     expect(label()).toBe('Model and effort: Antigravity · Gemini 3 Flash')
   })
 
+  it('writes the engine and account under the model where asked, with the same accessible name', () => {
+    renderRow(<ModelSelectorRow mode="existing" twoLine value={{ engine: 'claude', model: 'opus', effortLevel: 'high', profile: 'work' }} onChange={() => {}} />)
+    const chip = screen.getByRole('button', { name: 'Model and effort: Claude · work · Opus 4.8 · High' })
+    expect(chip.textContent).toBe('✦Opus 4.8 · High▾Claude · work')
+  })
+
   it('drops effort first and then the profile on a narrow composer', () => {
     renderRow(<ModelSelectorRow mode="existing" value={{ engine: 'claude', model: 'opus', effortLevel: 'high', profile: 'work' }} onChange={() => {}} />)
     const chip = screen.getByRole('button', { name: /model and effort/i })

@@ -1,6 +1,11 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readDateOnly } from "../calendar/precision.js";
+import { startName, todoStart } from "../calendar/start-instant.js";
 import { localDate } from "../calendar/time.js";
+import { initDb } from "../shared/db.js";
+import { disarmDispatchSchedule } from "./dispatch-schedule.js";
+import { notifyDispatchScheduleChanged } from "./dispatch-schedule-changes.js";
+import type { WorkItem } from "./store.js";
 
 /** A Todo's start date: the moment before which nothing starts it.
  *
@@ -41,6 +46,8 @@ export function writeWorkItemStartAt(db: DatabaseType, workItemId: string, start
     `INSERT INTO work_item_start_dates (work_item_id, start_at) VALUES (?, ?)
      ON CONFLICT(work_item_id) DO UPDATE SET start_at = excluded.start_at`,
   ).run(workItemId, startAt);
+  // A moved date may now be due, so the ticker looks at once.
+  notifyDispatchScheduleChanged();
 }
 
 /** Boot verification: every row belongs to a live Todo and holds a date. */
@@ -111,31 +118,50 @@ function editedDates(
 
 type TodoDateEdit = { startAt?: string | null; dueAt?: string | null; startDateOnly?: boolean; dueDateOnly?: boolean };
 
+/** What the metadata pen's start-date half did, for its event and its `updatedFields`. */
+export interface StartAtEditResult {
+  /** The edit named a start date (a date or null) and it was written. */
+  edited: boolean;
+  /** The date, as it is named, when clearing it took an armed dispatch with it (the start date is the dispatch's time, so
+   *  none is left to fire). */
+  disarmed?: string;
+}
+
 /** The metadata pen's half for the start date, inside its transaction: refuse
  *  a result whose start is after its due date, then write the start date if the
- *  edit names one. True when it did, for the edit's `updatedFields`. */
+ *  edit names one. Clearing it disarms a scheduled dispatch in the same
+ *  transaction; moving it needs nothing, since the dispatch fires at the date. */
 export function applyStartAtEdit(
   db: DatabaseType,
   current: { id: string; startAt: string | null; dueAt: string | null },
   input: TodoDateEdit,
   zone?: () => string,
-): boolean {
-  if (input.startAt === undefined && input.dueAt === undefined) return false;
+): StartAtEditResult {
+  if (input.startAt === undefined && input.dueAt === undefined) return { edited: false };
   const startAt = startAtInstant(input.startAt);
   assertTodoDateOrder(editedDates(db, current, input, startAt), zone?.());
-  if (startAt === undefined) return false;
+  if (startAt === undefined) return { edited: false };
   writeWorkItemStartAt(db, current.id, startAt);
-  return true;
+  const named = startDateName(current);
+  const disarmed = startAt === null && named !== null && disarmDispatchSchedule(db, current.id);
+  return { edited: true, ...(disarmed ? { disarmed: named } : {}) };
+}
+
+/** A Todo's start date as the hold and the board walk name it, or null without one. */
+export function startDateName(item: Pick<WorkItem, "id" | "startAt">): string | null {
+  return item.startAt && startName({ startAt: item.startAt, dateOnly: readDateOnly(initDb(), item.id).start });
 }
 
 /** Why a Todo may not be started yet, or undefined once its start date has
- *  passed (or it has none). Only a first start is held: a Todo out of
+ *  begun (or it has none): a whole day begins at its midnight on the Todo's
+ *  calendar (`todoStart`). Only a first start is held: a Todo out of
  *  `backlog` is already under way (a delegation or a wake may have begun it
  *  before the date was set), and refusing its restart after a rate limit would
  *  strand it `executing` with nothing running once the resume sweep gives up. */
-export function startDateHold(item: { id: string; status: string; startAt: string | null }, now: number): string | undefined {
+export function startDateHold(item: Pick<WorkItem, "id" | "startAt"> & { status: string; humanAssignee?: string | null }, now: number): string | undefined {
   if (!item.startAt || item.status !== "backlog") return undefined;
-  const at = Date.parse(item.startAt);
+  const start = todoStart(initDb(), item);
+  const at = start ? Date.parse(start.at) : Number.NaN;
   if (!Number.isFinite(at) || at <= now) return undefined;
-  return `Todo ${item.id} has a start date of ${item.startAt} and is not started before it; clear or move the start date to start it sooner`;
+  return `Todo ${item.id} has a start date of ${startDateName(item)} and is not started before it; clear or move the start date to start it sooner`;
 }

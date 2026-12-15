@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,6 +52,21 @@ describe("employee spend caps", () => {
     expect(budgets.isBudgetExhausted("boundary", { boundary: 10 })).toBe(true);
     expect(budgets.isBudgetExhausted("boundary", { boundary: 10.01 })).toBe(false);
     expect(budgets.isBudgetExhausted("boundary", undefined)).toBe(false);
+  });
+
+  it("says once that a capped employee has turns the cap cannot count", async () => {
+    const { logger } = await import("../../shared/logger.js");
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      seedSpend("part-known", 1);
+      dbModule.initDb().prepare("UPDATE sessions SET unpriced_turns = 3 WHERE id = 'seed-part-known'").run();
+      expect(budgets.isBudgetExhausted("part-known", { "part-known": 10 })).toBe(false);
+      budgets.isBudgetExhausted("part-known", { "part-known": 10 });
+      const named = warn.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('"part-known"'));
+      expect(named).toEqual([expect.stringMatching(/3 turn\(s\).*no known cost/)]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("runWebSession blocks an over-budget employee before the engine runs", async () => {

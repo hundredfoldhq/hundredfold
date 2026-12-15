@@ -36,7 +36,8 @@ export function boardEventNames(event: WorkItemEvent): TodoHookEvent[] {
   const names: TodoHookEvent[] = [];
   const first = boardEventName(event);
   if (first) names.push(first);
-  if (isSchedulingEdit(event)) names.push("todo.scheduling_changed");
+  // Scheduling a dispatch writes the start date as an edit of it does, under an event of its own.
+  if (isSchedulingEdit(event) || event.startMoved) names.push("todo.scheduling_changed");
   return names;
 }
 

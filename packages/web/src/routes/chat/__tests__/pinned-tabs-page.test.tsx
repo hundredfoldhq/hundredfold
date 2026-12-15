@@ -3,10 +3,18 @@ import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
+import type { HundredfoldNativeBridge } from '@/platform/native-bridge'
 import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { tabPath } from '@/components/shell/tabs/registry'
 
 vi.mock('@/routes/todos/task-page/task-page', () => ({ TaskView: ({ todoId }: { todoId: string }) => <div data-testid="todo-view">{todoId}</div> }))
+
+// Cmd+W is the desktop app's key (a browser keeps it), so the press is made as the app: the shell's bridge is there for it only.
+function cmdW() {
+  window.__HUNDREDFOLD_NATIVE__ = { runtime: 'tauri', platform: 'macos' } as HundredfoldNativeBridge
+  fireEvent.keyDown(window, { key: 'w', metaKey: true })
+  delete window.__HUNDREDFOLD_NATIVE__
+}
 
 interface SeedGroup { tabs: string[]; activeTab?: string }
 
@@ -114,14 +122,14 @@ describe('pinned tabs on the chat page', () => {
     renderRoute('/?session=a')
     await waitFor(() => expect(tabIds()).toEqual(['a', 'b']))
 
-    fireEvent.keyDown(window, { key: 'w', metaKey: true })
+    cmdW()
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect(tabIds()).toEqual(['a', 'b'])
 
     const tabB = () => strip().querySelector<HTMLElement>('[data-pane-tab-id="b"]')!
     fireEvent.click(tabB())
     await waitFor(() => expect(tabB().getAttribute('aria-selected')).toBe('true'))
-    fireEvent.keyDown(window, { key: 'w', metaKey: true })
+    cmdW()
     // Only the pinned tab is left, so its group has no strip any more.
     await waitFor(() => expect(document.querySelector('[data-testid="pane-tab-strip"]')).toBeNull())
     expect(storedLayout().pinned).toEqual(['a'])
@@ -152,7 +160,7 @@ describe('pinned tabs on the chat page', () => {
       renderRoute('/?session=a')
       await waitFor(() => expect(tabIds()).toEqual([standalone, 'a']))
 
-      fireEvent.keyDown(window, { key: 'w', metaKey: true })
+      cmdW()
 
       await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe(tabPath(standalone, undefined)))
       await settled()

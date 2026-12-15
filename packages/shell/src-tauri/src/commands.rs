@@ -7,7 +7,10 @@ use tauri::{State, WebviewWindow};
 use url::Url;
 
 use crate::{
-    credentials::{platform_store, GatewayCredential, SharedCredentialStore},
+    credentials::{
+        blocking, get_off_runtime, put_off_runtime, DeferredStore, GatewayCredential,
+        SharedCredentialStore,
+    },
     origin::{CanonicalOrigin, GatewayTarget},
     stream::{close_origin_streams, StreamRegistry},
 };
@@ -152,6 +155,9 @@ impl NativeError {
 pub struct NativeState {
     pub client: reqwest::Client,
     pub credentials: SharedCredentialStore,
+    /// The same store as `credentials`, kept to ask whether it survives the app being
+    /// closed. Chosen off the startup path: see [`DeferredStore`].
+    pub credential_choice: Arc<DeferredStore>,
     pub streams: StreamRegistry,
 }
 
@@ -163,9 +169,11 @@ impl NativeState {
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|_| NativeError::transport())?;
+        let credential_choice = Arc::new(DeferredStore::start(crate::credentials::os_store()));
         Ok(Self {
             client,
-            credentials: platform_store(),
+            credentials: credential_choice.clone(),
+            credential_choice,
             streams: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         })
     }
@@ -278,7 +286,10 @@ pub async fn pair(
     let body = read_response_bounded(response, MAX_RESPONSE_BYTES).await?;
     // Preserve the parsing rule in one helper without retaining the response.
     let (credential, device) = parse_pair_parts(&headers, &body)?;
-    if state.credentials.put(&origin, &credential).is_err() {
+    if put_off_runtime(&state.credentials, &origin, &credential)
+        .await
+        .is_err()
+    {
         let _ = revoke_with_credential(&state.client, &origin, &credential).await;
         return Err(NativeError::credential_store());
     }
@@ -370,9 +381,8 @@ pub async fn request(
 ) -> Result<ResponsePayload, NativeError> {
     confine(&window)?;
     let origin = CanonicalOrigin::parse(&input.target.origin)?;
-    let credential = state
-        .credentials
-        .get(&origin)?
+    let credential = get_off_runtime(&state.credentials, &origin)
+        .await?
         .ok_or_else(NativeError::not_paired)?;
     let (method, body) = decode_request(&input)?;
     let mut request = state
@@ -436,6 +446,29 @@ async fn revoke_with_credential(
         .is_ok_and(|response| response.status().is_success())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CredentialStoreStatus {
+    pub persistent: bool,
+}
+
+/// Whether pairings outlive the app. False means they are held in memory only, so the
+/// person pairs again after a restart; the pairing screen says so.
+#[tauri::command]
+pub async fn credential_store_status(
+    window: WebviewWindow,
+    state: State<'_, NativeState>,
+) -> Result<CredentialStoreStatus, NativeError> {
+    confine(&window)?;
+    // The answer may have to wait for the keyring probe, so it is asked off the UI thread
+    // and the async runtime's workers.
+    let choice = state.credential_choice.clone();
+    let persistent = tauri::async_runtime::spawn_blocking(move || choice.persistent())
+        .await
+        .map_err(|_| NativeError::credential_store())?;
+    Ok(CredentialStoreStatus { persistent })
+}
+
 #[tauri::command]
 pub async fn forget(
     window: WebviewWindow,
@@ -448,8 +481,19 @@ pub async fn forget(
     // Local removal is the authoritative operation. An unreachable gateway
     // must not retain a keychain credential merely because best-effort remote
     // revocation could not finish.
-    let credential = state.credentials.get(&origin)?;
-    let local_removed = state.credentials.delete(&origin)?;
+    // A failed read only costs the remote revocation; the removal is still attempted.
+    let (credential, local_removed) = {
+        let (store, origin) = (state.credentials.clone(), origin.clone());
+        blocking(move || {
+            let credential = store.get(&origin).ok().flatten();
+            Ok((credential, store.delete(&origin)?))
+        })
+        .await?
+    };
+    // A stream that read the credential before the removal and registered after the first
+    // close is closed here; one that registers later finds the credential gone and closes
+    // itself (see `open_gateway_stream`).
+    close_origin_streams(&state.streams, &origin);
     let remote_revoked = match credential {
         Some(credential) => revoke_with_credential(&state.client, &origin, &credential).await,
         None => false,
@@ -464,7 +508,7 @@ pub async fn forget(
 mod tests {
     use super::{
         append_bounded, decode_request, forbidden_header, pair_status_error, parse_pair_parts,
-        trusted_document, HeaderPair, RequestInput,
+        trusted_document, CredentialStoreStatus, HeaderPair, RequestInput,
     };
     use crate::origin::GatewayTarget;
     use reqwest::header::{HeaderMap, HeaderValue, SET_COOKIE};
@@ -559,5 +603,13 @@ mod tests {
         assert_eq!(body, b"123456");
         assert!(append_bounded(&mut body, b"7", 6).is_err());
         assert_eq!(body, b"123456");
+    }
+
+    /// `credential_store_status` tells the page one fact and carries nothing of any
+    /// credential: the page never sees a token.
+    #[test]
+    fn the_credential_store_status_carries_only_whether_it_persists() {
+        let json = serde_json::to_string(&CredentialStoreStatus { persistent: true }).unwrap();
+        assert_eq!(json, r#"{"persistent":true}"#);
     }
 }

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useSyncExternalStore, type MouseEvent, ty
 import { NavigationType, useNavigate } from "react-router-dom"
 import { useFileLinkSession } from "@/components/chat/file-link-session-context"
 import { useOpenTodo } from "@/components/chat/file-open-context"
+import { onGatewayLayoutSwitch } from "@/lib/native-gateway-layout"
 import { todoPath } from "@/lib/todo-id"
 import { BoardLocationContext, type BoardLocation } from "./board-location"
 import { boardKey, parseBoardParam, type BoardId } from "./board-route"
@@ -87,6 +88,12 @@ export function readTodosTabLocation(): { board: BoardId; search: string } {
   return getSnapshot()
 }
 export { subscribe as subscribeTodosTabLocation }
+
+// Another gateway's layout is now live: a location held in memory is not this one's.
+onGatewayLayoutSwitch(() => {
+  memoryRaw = null
+  listeners.forEach((listener) => listener())
+})
 
 /** Test-only: forget a location held in memory because storage refused it. */
 export function clearTodosTabLocationMemory(): void {

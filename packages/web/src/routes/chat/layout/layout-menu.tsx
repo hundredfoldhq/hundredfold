@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { layoutFor } from '../grid-layout'
-import { groupsOf, type SplitLayout } from './split-layout'
+import { measure } from './pane-measure'
+import type { SplitLayout } from './split-layout'
 import { snapOptions, type SnapId, type SnapOption } from './layout-snap'
 import { viewportCap } from './use-split-working-set'
 
@@ -24,24 +24,6 @@ function LayoutGlyph({ snap, size = 'md' }: { snap: SnapId | 'grid'; size?: 'sm'
       ))}
     </span>
   )
-}
-
-/** The pane the strip sits in, and the grid around it, as drawn. */
-interface PaneMeasure {
-  box: { width: number; height: number }
-  gap: number
-  columns: number
-}
-
-function measure(trigger: HTMLElement | null, layout: SplitLayout): PaneMeasure | null {
-  const pane = trigger?.closest<HTMLElement>('[data-chat-grid-pane]')
-  const grid = trigger?.closest<HTMLElement>('[data-testid="chat-grid"]')
-  if (!pane || !grid) return null
-  const rect = pane.getBoundingClientRect()
-  const gap = Number.parseFloat(getComputedStyle(grid).getPropertyValue('--space-2')) || 0
-  const drawn = Number(grid.dataset.columns)
-  const columns = Number.isFinite(drawn) && drawn > 0 ? drawn : layoutFor(groupsOf(layout).length, window.innerWidth, window.innerHeight).columns
-  return { box: { width: rect.width, height: rect.height }, gap, columns }
 }
 
 export interface LayoutMenuProps {

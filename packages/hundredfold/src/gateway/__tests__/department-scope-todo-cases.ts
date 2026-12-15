@@ -91,6 +91,21 @@ const dispatch: CaseBuilder = (fx) => {
   };
 };
 
+/** Cancelling a scheduled dispatch is held to the department as pressing Dispatch is: the assignee must be a member. */
+const dispatchSchedule: CaseBuilder = (fx) => {
+  const [mine, theirs] = [fx.mine(), fx.theirs()];
+  const at = (id: string): [string, string, unknown] => ["DELETE", `/api/work-items/${id}/dispatch-schedule`, undefined];
+  const unknown = unknownOf(theirs.id);
+  return {
+    allow: at(mine.id),
+    allowStatus: 200,
+    refuse: [
+      { kind: "unknown", req: at(theirs.id), like: at(unknown), ids: [theirs.id, unknown] },
+      { kind: "forbidden", req: at(fx.mine("eng-dev").id), reason: /eng-dev is not a member of department "side-project"/ },
+    ],
+  };
+};
+
 /**
  * Detach and re-attach are the operator's: the gate holds a scoped session to its department (the Todo's assignee
  * must be a member, an outside Todo reads as unknown), and the route then refuses every session caller. So a
@@ -176,6 +191,7 @@ export const TODO_CASES: Record<string, CaseBuilder> = {
   "PUT /api/work-items/:id/parent": reparent,
   "POST /api/work-items/:id/department": todoRoute("POST", "/department", 403, { department: "engineering" }),
   "POST /api/work-items/:id/dispatch": dispatch,
+  "DELETE /api/work-items/:id/dispatch-schedule": dispatchSchedule,
   "POST /api/work-items/:id/sessions/:sessionId/detach": sessionDetach("detach"),
   "POST /api/work-items/:id/sessions/:sessionId/reattach": sessionDetach("reattach"),
   "POST /api/work-items/:id/capture-landing": todoRoute("POST", "/capture-landing", 200, {}),

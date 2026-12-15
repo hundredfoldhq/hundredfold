@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatTodoDate, instantOf, isOverdue, shownDate, todoDateOf, wireDate } from "../todo-dates"
+import { deadlineLimit, formatTodoDate, instantOf, isOverdue, shownDate, startsLater, todoDateOf, wireDate } from "../todo-dates"
 
 describe("a Todo's dates", () => {
   it("shows a date-only value as the UTC date of its instant in every zone", () => {
@@ -48,5 +48,20 @@ describe("a Todo's dates", () => {
     expect(isOverdue("2026-12-16T00:00:00.000Z", true, "Pacific/Kiritimati", noon)).toBe(true)
     expect(isOverdue("2026-12-16T11:59:00.000Z", false, "UTC", noon)).toBe(true)
     expect(isOverdue("2026-12-16T12:01:00.000Z", false, "UTC", noon)).toBe(false)
+  })
+
+  it("starts later until a whole day begins where the user is, or until a time passes", () => {
+    const noon = Date.parse("2026-12-16T12:00:00.000Z")
+    expect(startsLater("2026-12-17T00:00:00.000Z", true, "UTC", noon)).toBe(true)
+    expect(startsLater("2026-12-17T00:00:00.000Z", true, "Pacific/Kiritimati", noon)).toBe(false)
+    expect(startsLater("2026-12-16T12:01:00.000Z", false, "Pacific/Kiritimati", noon)).toBe(true)
+    expect(startsLater("2026-12-16T12:00:00.000Z", false, "UTC", noon)).toBe(false)
+  })
+
+  it("a whole-day deadline allows any time of that day where the user is, and a timed one up to its time", () => {
+    const whole = { dueAt: "2026-12-16T12:00:00.000Z", dueDateOnly: true }
+    expect(deadlineLimit(whole, "America/New_York")).toBe("2026-12-17T04:59:00.000Z")
+    expect(deadlineLimit({ dueAt: "2026-12-16T12:00:00.000Z" }, "America/New_York")).toBe("2026-12-16T12:00:00.000Z")
+    expect(deadlineLimit({ dueAt: null }, "UTC")).toBeNull()
   })
 })

@@ -273,6 +273,8 @@ export interface WorkItemEvent {
   /** Parsed JSON payload (critique text, session id, policy note, …). */
   detail: Record<string, unknown> | null;
   createdAt: string;
+  /** As `AppendWorkItemEventInput.startMoved`: only on the event as it is written, never on one read back. */
+  startMoved?: boolean;
 }
 
 export interface AppendWorkItemEventInput {
@@ -282,6 +284,9 @@ export interface AppendWorkItemEventInput {
   toStatus?: WorkItemStatus | null;
   actor?: string | null;
   detail?: Record<string, unknown> | null;
+  /** The write behind a scheduled dispatch's event moved the Todo's start date too. Told to whoever follows the trail
+   * (the board hooks) and not stored, so the history reads as it did. */
+  startMoved?: boolean;
   /** `state` advances the Todo revision for a standalone operator-visible note
    * or verification result. `companion` records the audit for a row mutation
    * that already advanced it. `audit` is telemetry/visibility only. */
@@ -304,6 +309,7 @@ export function appendWorkItemEvent(input: AppendWorkItemEventInput): WorkItemEv
     actor: input.actor ?? null,
     detail: input.detail ?? null,
     createdAt: now,
+    ...(input.startMoved ? { startMoved: true } : {}),
   };
   const versionEffect = input.versionEffect
     ?? (input.kind === 'note' || input.kind === 'verify_result' ? 'state' : 'companion');
@@ -884,7 +890,7 @@ export function updateWorkItemConditional(
         .filter((key) => owned[key] !== undefined)
         .map((key) => ({ column: UPDATE_FIELD_COLUMNS[key], name: key, value: owned[key] }));
       guardWorkItemUpdate(db, current, owned, opts.actor, appendWorkItemEvent);
-      const startDateEdited = applyStartAtEdit(db, current, input, opts.dateZone);
+      const startDateEdit = applyStartAtEdit(db, current, input, opts.dateZone);
       applyDateOnly(db, id, input);
       if (typeof input.department === 'string') ensureDepartmentRegistered(input.department);
       const now = new Date().toISOString();
@@ -900,8 +906,18 @@ export function updateWorkItemConditional(
       // The person is a label beside the agent: its own `person_changed` event, never `metadata_edited`, which a board hook reads.
       // An assignee the person slot cleared is not an assignment either; one it set (the operator chosen with no agent) is.
       const clearedByPerson = input.assignee === undefined && owned.assignee !== undefined && owned.assignee !== OPERATOR_ASSIGNEE;
-      const updatedFields = [...fields.map((field) => field.name).filter((name) => !(name === 'assignee' && clearedByPerson)), ...(startDateEdited ? ['startAt'] : [])];
+      const updatedFields = [...fields.map((field) => field.name).filter((name) => !(name === 'assignee' && clearedByPerson)), ...(startDateEdit.edited ? ['startAt'] : [])];
       writeOwnership(db, current, plan, { actor: opts.actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+      // Clearing the start date took a scheduled dispatch with it: say so, since nothing will start the Todo now.
+      if (startDateEdit.disarmed) {
+        appendWorkItemEvent({
+          workItemId: id,
+          kind: 'dispatch_schedule_cancelled',
+          actor: opts.actor ?? null,
+          detail: { at: startDateEdit.disarmed, reason: 'start date cleared' },
+          versionEffect: 'companion',
+        });
+      }
       if (updatedFields.length > 0 || input.humanAssignee === undefined) {
         appendWorkItemEvent({
           workItemId: id,
