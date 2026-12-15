@@ -37,7 +37,7 @@ const differs = (before: unknown, after: unknown): boolean => JSON.stringify(bef
 /** Where a thing was and went: added, removed, moved, or left in place with `rest` changed about it. */
 function moveWords(from: string | undefined, to: string | undefined, rest: string[]): Omit<ChangeWords, "title"> {
   if (to === undefined) return { from, to: "Removed" }
-  if (from === undefined) return { to }
+  if (from === undefined) return { to: `Added · ${to}` }
   if (from === to) return { to: rest.join(" · ") || "Changed" }
   return { from, to: [to, ...rest].join(" · ") }
 }

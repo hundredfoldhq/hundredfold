@@ -13,11 +13,11 @@ describe("a change in words", () => {
   it.each<[string, Partial<RecentChangeWire>, object]>([
     ["a moved block", {}, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Fri 6 Mar, 14:00–15:00 · Pinned" }],
     ["a block's done time", { before: block, after: { ...block, doneMin: 30 } }, { title: "Write the plan", to: "30m done, was 0m" }],
-    ["an added block", { before: null, after: block }, { title: "Write the plan", to: "Fri 6 Mar, 08:00–09:00" }],
+    ["an added block", { before: null, after: block }, { title: "Write the plan", to: "Added · Fri 6 Mar, 08:00–09:00" }],
     ["a removed block", { before: block, after: null }, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Removed" }],
     ["renamed busy time", { entity: "busy", before: busy, after: { ...busy, title: "Plumber", bufferAfterMin: 15 } }, { title: "Plumber", to: "Was “Roofer” · Buffers changed" }],
     // Midnight to midnight where the calendar is, which is not where the reader is.
-    ["a whole day's busy time", { entity: "busy", before: null, after: { ...busy, allDay: true, start: "2026-03-08T23:00:00.000Z", end: "2026-03-10T23:00:00.000Z" } }, { title: "Roofer", to: "Mon 9 Mar to Tue 10 Mar, all day" }],
+    ["a whole day's busy time", { entity: "busy", before: null, after: { ...busy, allDay: true, start: "2026-03-08T23:00:00.000Z", end: "2026-03-10T23:00:00.000Z" } }, { title: "Roofer", to: "Added · Mon 9 Mar to Tue 10 Mar, all day" }],
     ["a day off", { entity: "override", before: null, after: { date: "2026-03-09", kind: "off", ranges: [] } }, { title: "Mon 9 Mar", from: "Usual hours", to: "No tasks" }],
     ["a day given back", { entity: "override", before: { date: "2026-03-09", kind: "block", ranges: [["00:00", "13:00"], ["15:00", "24:00"]] }, after: null }, { title: "Mon 9 Mar", from: "Open 00:00–13:00, 15:00–24:00", to: "Usual hours" }],
     ["a schedule's hours", { entity: "schedule", before: { name: "Work", timeZone: null, weekly: {} }, after: { name: "Work", timeZone: null, weekly: { mon: [["09:00", "10:00"]] } } }, { title: "Schedule “Work”", to: "Hours changed" }],
