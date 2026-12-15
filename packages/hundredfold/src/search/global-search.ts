@@ -1,3 +1,4 @@
+import type { Visibility } from "../calendar/privacy/readable.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import {
   cronCandidates,
@@ -30,6 +31,8 @@ export interface GlobalSearchRequest {
   config: HundredfoldConfig;
   /** Notes root; the gateway's test-injectable home when it has one. */
   home?: string;
+  /** What the private boards let the searcher see. */
+  visibility: Visibility;
 }
 
 export type GlobalSearchOutcome =
@@ -44,8 +47,8 @@ interface KindResults {
 function resultsForKind(kind: SearchKind, parsed: ParsedQuery, request: GlobalSearchRequest): KindResults {
   const { limit, config } = request;
   const words = textWords(parsed.freeText);
-  if (kind === "todo") return searchTodos(parsed, limit);
-  if (kind === "session") return searchSessions(parsed, limit);
+  if (kind === "todo") return searchTodos(parsed, limit, request.visibility);
+  if (kind === "session") return searchSessions(parsed, limit, request.visibility);
   if (kind === "note") return searchEntities(kind, noteCandidates(request.home), words, limit);
   if (kind === "employee") return searchEntities(kind, employeeCandidates(config), words, limit);
   if (kind === "cron") return searchEntities(kind, cronCandidates(), words, limit);

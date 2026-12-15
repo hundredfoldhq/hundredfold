@@ -9,6 +9,7 @@ import { getAttachment } from "../work-items/attachments.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, listComments } from "../work-items/comments.js";
 import { memberIdentity, memberIdOf } from "../work-items/member-identity.js";
 import { WORK_ITEM_STATUS_VALUES, ensureDepartmentRegistered, getWorkItem, getWorkItemTree, queryWorkItems, type WorkItem, type WorkItemPage, type WorkItemTotals } from "../work-items/store.js";
+import { personSlots, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
 import { creatorAccess, grantedBoard, grantedTodo } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
@@ -53,7 +54,9 @@ export function boardTodos(ctx: MemberRouteContext): void {
       return personId !== undefined && !viewer.knows(personId) ? "member" : person;
     }).join(",");
   }
-  json(ctx.res, memberPagePayload(queryWorkItems({ ...scoped, rootDepartment: department, limit, offset }), viewer));
+  const db = ctx.deps.accounts.getDb();
+  const privacy = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, ctx.principal.userId) }));
+  json(ctx.res, memberPagePayload(queryWorkItems(visibleFilter(privacy, { ...scoped, rootDepartment: department, limit, offset })), viewer));
 }
 
 /**

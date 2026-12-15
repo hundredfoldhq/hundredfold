@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { isMemberIdentity } from "../work-items/member-identity.js";
+import { isPersonSlot } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
 
@@ -20,8 +20,6 @@ export type OwnerResolution = { ok: true; owner: string } | { ok: false; status:
 const FORBIDDEN: OwnerResolution = {
   ok: false, status: 403, code: "calendar_owner_forbidden", error: "You may not use that calendar",
 };
-
-const isPersonSlot = (value: string): boolean => value === OPERATOR_ASSIGNEE || (isMemberIdentity(value) && value !== "user:");
 
 function ownerForPerson(caller: Extract<CalendarCaller, { kind: "person" }>, requested: string | undefined): OwnerResolution {
   // Every `@operator` Todo is on `@operator`'s calendar, so that is the one an instance owner means by default.

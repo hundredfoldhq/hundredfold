@@ -1,5 +1,8 @@
+import { visibleFilter, Visibility } from "../../calendar/privacy/readable.js";
+import { initDb } from "../../shared/db.js";
 import { addComment, type WorkItemComment } from "../../work-items/comments.js";
-import { createWorkItem, listWorkItems, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
+import { usableDefaultDepartment } from "../../work-items/department-archive.js";
+import { createWorkItem, listWorkItems, resolveTodoDepartments, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
 import { assertVerbAllowed } from "./permissions.js";
 import { provenanceRef } from "./provenance.js";
 
@@ -20,14 +23,23 @@ export interface PluginHostTodos {
   comment(todoId: string, body: string): WorkItemComment;
 }
 
+/** A plugin is on no private board: it lists none of their Todos and cannot write on or under one. */
+function privacy(): Visibility {
+  return new Visibility(initDb(), { kind: "nobody" });
+}
+
 export function todoVerbs(pluginId: string, author: string): PluginHostTodos {
   return {
     list(filter) {
       assertVerbAllowed(pluginId, "todos.list");
-      return listWorkItems(filter);
+      return listWorkItems(visibleFilter(privacy(), { ...filter }));
     },
     create(draft) {
       assertVerbAllowed(pluginId, "todos.create");
+      if (draft.parentId && !privacy().canReadTodo(draft.parentId)) throw new Error(`parent Todo ${draft.parentId} not found`);
+      // A root with no department named lands on the default one, which may be private too.
+      const board = draft.department ?? (draft.parentId ? undefined : usableDefaultDepartment(initDb(), resolveTodoDepartments()?.defaultDepartment));
+      if (board && !privacy().canReadBoard(board)) throw new Error(`department ${board} not found`);
       return createWorkItem({
         title: draft.title,
         body: draft.body,
@@ -45,6 +57,7 @@ export function todoVerbs(pluginId: string, author: string): PluginHostTodos {
     },
     comment(todoId, body) {
       assertVerbAllowed(pluginId, "todos.comment");
+      if (!privacy().canReadTodo(todoId)) throw new Error(`Todo ${todoId} not found`);
       return addComment({ workItemId: todoId, body, author, authorKind: "system" });
     },
   };

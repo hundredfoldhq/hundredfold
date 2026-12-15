@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForUser } from "./board-members.js";
 import { memberFrameFor, readTodoChange, type TodoChange } from "./member-feed.js";
 import { Viewer } from "./member-serialise.js";
@@ -75,7 +76,8 @@ interface Offer {
 function frameFor(deps: RegistryDeps, userId: string, offer: Offer): string | undefined {
   let boards = offer.boardsOf.get(userId);
   if (!boards) {
-    boards = new Set(listGrantsForUser(deps.getDb(), userId).map((grant) => grant.department));
+    const privacy = new Visibility(deps.getDb(), () => ({ kind: "person", slots: personSlots(deps.getDb(), userId) }));
+    boards = new Set(listGrantsForUser(deps.getDb(), userId).map((grant) => grant.department).filter((department) => privacy.canReadBoard(department)));
     offer.boardsOf.set(userId, boards);
   }
   let viewer = offer.viewers.get(userId);

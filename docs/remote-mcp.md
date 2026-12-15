@@ -67,6 +67,10 @@ gateway:
     # allowedOrigins: []    # leave empty; no real client sends an Origin
 ```
 
+`allowedEmails` is a trust list. A call acts for the account with that email, and for the
+operator when the email is an instance owner's or has no account: it reads what the operator
+reads, private boards included.
+
 Config reloads live, so no restart is needed. With `enabled: false` (the default), `/mcp`
 answers `404`. With `enabled: true` but the Access pair or allow-list missing, every
 request is refused as `misconfigured`.
