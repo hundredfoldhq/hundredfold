@@ -29,7 +29,7 @@ function renderAt(search: string) {
   client.setQueryData(queryKeys.org.all, { employees: [{ name: "dev-one", displayName: "Dana Dev" }, { name: "dev-two", displayName: "Sam Developer" }] })
   client.setQueryData(queryKeys.engines.all, {
     default: "claude",
-    engines: { claude: { name: "claude", models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }, { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }] } },
+    engines: { claude: { name: "claude", models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }, { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }, { id: "claude-opus-5-5-preview", label: "Claude Opus 5.5" }] } },
   })
   client.setQueryData(["departments"], [{ slug: "platform", displayName: "Platform Team" }])
   return render(
@@ -425,7 +425,8 @@ describe("what the legend leaves to draw", () => {
     renderAt("")
     await ready()
     fireEvent.click(within(screen.getByTestId("chart-models")).getByRole("button", { name: "Show as table" }))
-    expect(within(within(screen.getByTestId("chart-models")).getByRole("table")).getAllByRole("row")).toHaveLength(3)
+    const table = within(within(screen.getByTestId("chart-models")).getByRole("table"))
+    expect(table.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(["Claude Opus 5.5", "Claude Opus 5.5"])
     expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false)
     errors.mockRestore()
   })

@@ -4,10 +4,12 @@
 //
 // The command opens the screen from the chat page and from another Settings section; so does the Settings list, and a
 // phone's list; a filter change changes the address and sends exactly one request; Reload, Back and switching tabs
-// away and back keep the filters; Clear all resets them; no page scrolls sideways at 320px. By default the gateway's
-// answer is the fixture (usage-fixture.mjs); with HUNDREDFOLD_USAGE_LIVE=real the sandbox's own endpoint answers, which
-// is the check that the screen and the gateway agree. Exits non-zero when a check fails. Run it through
-// scripts/capture-ui.sh with HUNDREDFOLD_CAPTURE_TOOL=usage-live.mjs and HUNDREDFOLD_CAPTURE_BROWSER=chromium.
+// away and back keep the filters; Clear all resets them; a range command run on the screen changes only the range; no
+// page scrolls sideways at 320px. By default the gateway's answer is the fixture (usage-fixture.mjs); with
+// HUNDREDFOLD_USAGE_LIVE=real the sandbox's own endpoint answers, which is the check that the screen and the gateway
+// agree. Exits non-zero when a check fails. Run it through scripts/capture-ui.sh with
+// HUNDREDFOLD_CAPTURE_TOOL=usage-live.mjs and HUNDREDFOLD_CAPTURE_BROWSER=chromium. It drives the built web app, so
+// build first: an old packages/hundredfold/dist/web is tested as happily as a new one.
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from '@playwright/test'
@@ -56,6 +58,9 @@ const tokensTile = (page) => page.getByTestId('tile-tokens').innerText()
 
 async function runCommand(page, title, id) {
   await page.keyboard.press('F1')
+  // The palette loads on first use. Typed before its input has focus, the letters are the page's own shortcuts (n, j,
+  // k, c), which take the window to another chat before the command runs.
+  await page.locator('input[aria-label^="Search "]:focus').waitFor({ timeout: 10_000 })
   await page.keyboard.type(title)
   await page.getByTestId(`command-row-${id}`).click({ timeout: 10_000 })
 }
@@ -140,12 +145,28 @@ async function persisting(page) {
   await page.screenshot({ path: path.join(outDir, 'live-desktop-cleared.png') })
 }
 
+/** A range command run on the screen changes the range and nothing else the address holds. */
+async function commandsKeepTheView(page) {
+  const rest = 'bucket=week&engine=claude&hide=cacheRead'
+  const run = async (name, from, title, id, expected) => {
+    await page.goto(`${baseUrl}/settings/usage?${from}`, { waitUntil: 'networkidle' })
+    await screenUp(page)
+    await runCommand(page, title, id)
+    await page.waitForFunction((want) => location.pathname + location.search === want, expected, { timeout: 5_000 }).catch(() => {})
+    check(name, where(page) === expected, where(page))
+  }
+  await run('the 7-day command keeps the bucket, filters and legend', `range=90d&${rest}`, 'Token Analytics: Last 7', 'token-analytics-7d', `/settings/usage?range=7d&${rest}`)
+  await run('the 30-day command keeps them too', `range=90d&${rest}`, 'Token Analytics: Last 30', 'token-analytics-30d', `/settings/usage?${rest}`)
+  await run('the 90-day command replaces a custom range and keeps the filter', 'from=2026-10-01&to=2026-10-31&engine=codex', 'Token Analytics: Last 90', 'token-analytics-90d', '/settings/usage?engine=codex&range=90d')
+}
+
 async function desktop() {
   const { context, page, requests } = await openPage({ width: 1440, height: 900 })
   try {
     const sevenDays = await opening(page)
     await filtering(page, requests, sevenDays)
     await persisting(page)
+    await commandsKeepTheView(page)
   } finally {
     await context.close()
   }
