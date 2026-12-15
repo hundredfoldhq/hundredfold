@@ -55,7 +55,8 @@ A change about a Todo the reader may not read is left out of `changes[]`, and un
 a run's `reason` is there only for a reader who may read its session; `before` and `after` never carry a
 block's reason. `undoable` says whether it could be put back at the time of reading, so an undo may still be
 refused and the page shows the refusal. A change to a repeating Todo, or a skip of one of its Todos (listed with that
-Todo's `todoId` and `title`), is never undoable from here (`409 calendar_change_not_undoable`). A Todo a
+Todo's `todoId` and `title`), is never undoable from here (`409
+calendar_change_not_undoable`, whose message says what to do instead; call C40). A skip has `after.skipped`, a deletion `after.ended: true`. A Todo a
 series made is listed once, by its own `todo_schedule` change. The refusals: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
 calendar_schedule_name_taken`, `400` when a schedule the Todo used is gone, `403` for a session whose Todo is now on a
 calendar closed to it.

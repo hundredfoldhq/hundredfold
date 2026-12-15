@@ -488,4 +488,49 @@ describe("a change to a repeating Todo", () => {
     const listed = (await changes("source=api")).filter((change) => change.todoId === todoId);
     expect(listed.map((change) => [change.entity, change.actor, change.title, change.undoable])).toEqual([["todo_schedule", "calendar", "open", false]]);
   });
+
+  it("says what to do instead of undoing it, for an edit, a skip and a deletion (plan call C40)", async () => {
+    const made = await make(series({ board: "platform", template: { title: "open" } }), agent);
+    const url = `/api/calendar/series/${made.id}`;
+    await expectStatus(call("PATCH", url, { template: { title: "opened" } }, agent), 200);
+    await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, {}, agent), 200);
+    await expectStatus(call("DELETE", url, {}, agent), 200);
+    const why = async (kind: (change: Change) => unknown) => {
+      const refused = await undo((await changes()).find((change) => change.entity === "series" && kind(change))!.id);
+      return [refused.status, refused.body.code, /: (.*)/.exec(refused.body.error)![1]];
+    };
+    const refusal = (instead: string) => [409, "calendar_change_not_undoable", instead];
+    expect(await why(({ before, after }) => before && !after!.ended)).toEqual(refusal("edit the repeating Todo instead"));
+    expect(await why(({ after }) => after!.skipped)).toEqual(refusal("open the skipped Todo again instead, and the repeating Todo leaves it open"));
+    expect(await why(({ after }) => after!.ended)).toEqual(refusal("make it again instead"));
+  });
+
+  describe("the way back from a skip: its owner opens the Todo again (plan call C40)", () => {
+    const occurrences = (seriesId: string) =>
+      db.prepare("SELECT o.period_start, w.status, o.outcome FROM calendar_occurrences o JOIN work_items w ON w.id = o.todo_id WHERE o.series_id = ? ORDER BY 1").raw().all(seriesId);
+    /** The gateway's sweep, at each of these times, as the hourly job and a restart ask for it. */
+    async function sweepAt(...times: string[]) {
+      const { sweepSeries } = await import("../series.js");
+      const { context } = await import("../../gateway/__tests__/todo-route-harness.js");
+      for (const time of times) {
+        vi.setSystemTime(new Date(time));
+        sweepSeries(db, context.getConfig(), Date.parse(time));
+      }
+    }
+
+    it.each(["must_do", "skippable"])("keeps it open, and makes no second one for its day, for a %s series", async (kind) => {
+      const { settle } = await import("./placement-harness.js");
+      const made = await make(series({ board: "platform", template: { title: "open" }, kind }), agent);
+      const todoId = made.occurrences[0].todoId as string;
+      await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}, agent), 200);
+      const status = (who = {}) => call("PUT", `/api/work-items/${todoId}/status`, { status: "backlog" }, who);
+      expect((await status(agent)).status).toBe(403);
+      await expectStatus(status(), 200);
+      await settle();
+      expect(occurrences(made.id)).toEqual([[MONDAY, "backlog", null]]);
+      await sweepAt(at(MONDAY, "09:20"), at(MONDAY, "23:20"), at(TUESDAY, "09:20"), at(TUESDAY, "10:20"));
+      await settle();
+      expect(occurrences(made.id)).toEqual([[MONDAY, "backlog", null], [TUESDAY, "backlog", null]]);
+    });
+  });
 });

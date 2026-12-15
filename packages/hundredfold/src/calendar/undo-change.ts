@@ -44,14 +44,19 @@ export function todoOfChange({ entity, entityId, before, after }: CalendarChange
 const UNDONE = "Undone";
 const BY_HAND: ReadonlySet<string> = new Set(["web", "tool", "api"]);
 
+/** What to do instead about a repeating Todo's change, which is never taken back from the list (plan call C40). */
+function seriesWayBack(after: CalendarChange["after"]): string {
+  if (after?.skipped !== undefined) return "A skip is not undone from here: open the skipped Todo again instead, and the repeating Todo leaves it open";
+  if (after?.ended === true) return "Deleting a repeating Todo is not undone from here: make it again instead";
+  return "A change to a repeating Todo is not undone from here: edit the repeating Todo instead";
+}
+
 /** Why a change cannot be taken back now, or at all. */
-function refusal({ source, entity }: CalendarChange): CalendarError {
-  if (!BY_HAND.has(source)) {
-    return new CalendarError(409, "calendar_change_not_undoable", "Only a person's or an employee's change is taken back on its own: undo a scheduler run whole");
-  }
-  if (entity === "series" || entity === "config") {
-    return new CalendarError(409, "calendar_change_not_undoable", "That is not taken back from here: change the repeating Todo or the calendar's file itself");
-  }
+function refusal({ source, entity, after }: CalendarChange): CalendarError {
+  const never = (why: string) => new CalendarError(409, "calendar_change_not_undoable", why);
+  if (entity === "series") return never(seriesWayBack(after));
+  if (!BY_HAND.has(source)) return never("Only a person's or an employee's change is taken back on its own: undo a scheduler run whole");
+  if (entity === "config") return never("A change to the calendar's file is not undone from here: edit the file instead");
   return new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back");
 }
 
