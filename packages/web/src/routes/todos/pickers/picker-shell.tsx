@@ -24,7 +24,7 @@ const ROW_H = 36
  *  (disabled rows are focusable so screen readers hear the reason — skipped by
  *  Enter, which each row enforces via aria-disabled); Esc closes and returns
  *  focus to the anchor row. */
-function usePickerKeyboard(containerRef: React.RefObject<HTMLDivElement | null>, onClose: () => void) {
+function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
   // Esc is heard on the document, in capture, rather than on the picker: the
   // sheet shell takes no focus of its own, so on the phone the key never enters
   // the picker's subtree and a container listener never fires. Capture also puts
@@ -41,11 +41,20 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLDivElement | null>,
     return () => document.removeEventListener("keydown", onKey, true)
   }, [onClose])
 
+  usePickerArrows(containerRef)
+}
+
+/** ↑↓ move among a container's option rows (`data-picker-row`). Exported for a surface that is not one of these shells but
+ *  holds the same rows (the composer's Schedule popover, which the app's popover draws). */
+export function usePickerArrows(containerRef: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+      // A text field in the picker owns its arrows (the time row steps with them). This listener is native, on the container, so it
+      // runs before any React handler on the field and cannot be stopped by one: the field is left out here instead.
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       const rows = [...container.querySelectorAll<HTMLElement>("[data-picker-row]")]
       if (rows.length === 0) return
       event.preventDefault()
@@ -57,7 +66,7 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLDivElement | null>,
     }
     container.addEventListener("keydown", onKey)
     return () => container.removeEventListener("keydown", onKey)
-  }, [containerRef, onClose])
+  }, [containerRef])
 }
 
 function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
@@ -79,8 +88,11 @@ export function PickerPopover({
   children,
   testId,
   label,
+  role = "menu",
 }: {
   onClose: () => void
+  /** `dialog` for a picker that holds more than option rows (the calendar's days, a time field): a menu may hold only items. */
+  role?: "menu" | "dialog"
   /** Index of the current value's option row — the one that superimposes the
    *  anchor (law 1). Search-led pickers pass 0: the shell's top aligns over
    *  the anchor instead. */
@@ -92,6 +104,7 @@ export function PickerPopover({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [shift, setShift] = useState(0)
+  const [shiftX, setShiftX] = useState(0)
   usePickerKeyboard(ref, onClose)
   useDismissOutside(ref, onClose)
 
@@ -106,6 +119,10 @@ export function PickerPopover({
     const overflowTop = 8 - rect.top
     if (overflowBottom > 0) setShift(-Math.min(overflowBottom, Math.max(0, rect.top - 8)))
     else if (overflowTop > 0) setShift(overflowTop)
+    // And across: an anchor near the window's right edge would push the 314px box past it. Slide it left
+    // until its right edge is 8px inside the window, never past its own left edge's 8px margin.
+    const overflowRight = rect.right - (window.innerWidth - 8)
+    if (overflowRight > 0) setShiftX(-Math.min(overflowRight, Math.max(0, rect.left - 8)))
   }, [])
 
   useEffect(() => {
@@ -118,11 +135,11 @@ export function PickerPopover({
   return (
     <div
       ref={ref}
-      role="menu"
+      role={role}
       aria-label={label}
       data-testid={testId}
       className="absolute z-30 w-[314px] cursor-default rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
-      style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 }}
+      style={{ top: -7 - currentIndex * ROW_H + shift, left: -6 + shiftX }}
     >
       {children}
     </div>
@@ -142,6 +159,10 @@ export function PickerSheet({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   usePickerKeyboard(ref, onClose)
+  // A sheet that opens under a finger (a long press on a button at the screen's edge) puts its own controls where that finger
+  // lifts. The release is not a tap on them: a press-generated click (detail > 0) counts only after a press began inside the sheet.
+  // A keyboard or assistive click carries no detail and is never held back.
+  const pressBegan = useRef(false)
   // A modal of its own, so one opened from inside a dialog or another sheet nests in it: the sheet below goes
   // inert behind this one and keeps its place when this closes. Above the app's other phone sheets (z-100): a
   // picker opened from inside one is the sheet you are answering, so it has to be the one on top.
@@ -154,6 +175,13 @@ export function PickerSheet({
       overlayClassName="z-[120]"
       aria-label={title}
       data-testid={testId}
+      onPointerDownCapture={() => { pressBegan.current = true }}
+      onClickCapture={(event) => {
+        if (event.detail === 0) return
+        if (pressBegan.current) { pressBegan.current = false; return }
+        event.preventDefault()
+        event.stopPropagation()
+      }}
       className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-[var(--radius-2xl)] bg-overlay p-3 shadow-overlay pb-[max(12px,env(safe-area-inset-bottom))]"
     >
       <div className="flex justify-center pb-1.5 pt-0.5">
@@ -225,6 +253,7 @@ export function PickerRow({
   testId,
   trailing,
   sheet,
+  role = "menuitem",
 }: {
   glyph?: React.ReactNode
   label: React.ReactNode
@@ -237,11 +266,13 @@ export function PickerRow({
   testId?: string
   trailing?: React.ReactNode
   sheet?: boolean
+  /** `button` for a row that is not inside a menu (the quick times in a popover or sheet). */
+  role?: "menuitem" | "button"
 }) {
   return (
     <button
       type="button"
-      role="menuitem"
+      role={role}
       data-picker-row
       data-testid={testId}
       aria-disabled={disabled || undefined}

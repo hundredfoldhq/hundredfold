@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { disarmDispatchSchedule, notifyDispatchScheduleChanged } from "./dispatch-schedule.js";
 
 /** A Todo's start date: the moment before which nothing starts it.
  *
@@ -73,20 +74,32 @@ export function assertTodoDateOrder(startAt: string | null | undefined, dueAt: s
   if (startAt && dueAt && Date.parse(startAt) > Date.parse(dueAt)) throw new TodoDateOrderError(startAt, dueAt);
 }
 
+/** What the metadata pen's start-date half did, for its event and its `updatedFields`. */
+export interface StartAtEditResult {
+  /** The edit named a start date (a date or null) and it was written. */
+  edited: boolean;
+  /** Clearing the date took an armed dispatch with it (the start date is the dispatch's time, so none is left to fire). */
+  disarmed: boolean;
+}
+
 /** The metadata pen's half for the start date, inside its transaction: refuse
  *  a result whose start is after its due date, then write the start date if the
- *  edit names one. True when it did, for the edit's `updatedFields`. */
+ *  edit names one. Clearing it disarms a scheduled dispatch in the same
+ *  transaction; moving it needs nothing, since the dispatch fires at the date. */
 export function applyStartAtEdit(
   db: DatabaseType,
   current: { id: string; startAt: string | null; dueAt: string | null },
   input: { startAt?: string | null; dueAt?: string | null },
-): boolean {
-  if (input.startAt === undefined && input.dueAt === undefined) return false;
+): StartAtEditResult {
+  if (input.startAt === undefined && input.dueAt === undefined) return { edited: false, disarmed: false };
   const startAt = startAtInstant(input.startAt);
   assertTodoDateOrder(startAt !== undefined ? startAt : current.startAt, input.dueAt !== undefined ? input.dueAt : current.dueAt);
-  if (startAt === undefined) return false;
+  if (startAt === undefined) return { edited: false, disarmed: false };
   writeWorkItemStartAt(db, current.id, startAt);
-  return true;
+  const disarmed = startAt === null && disarmDispatchSchedule(db, current.id);
+  // A moved date may now be due, so the ticker looks at once (deferred until this transaction has committed).
+  if (startAt !== null) notifyDispatchScheduleChanged();
+  return { edited: true, disarmed };
 }
 
 /** Why a Todo may not be started yet, or undefined once its start date has

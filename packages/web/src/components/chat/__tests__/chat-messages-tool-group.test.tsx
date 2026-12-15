@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { Bot, FileText, Globe, ListTodo, PenLine, Plug, Search, Terminal, Wrench } from '@/components/ui/icon'
 import { ChatMessages, toolGlyphForName } from '../chat-messages'
+import { render as renderWithSessions } from './session-providers'
 import type { Message } from '@/lib/conversations'
 
 /** Activity blocks render CompanyActivityCard, which reads useNavigate — those
@@ -285,7 +286,7 @@ describe('ChatMessages tool groups', () => {
       },
     ]
 
-    render(<ChatMessages messages={messages} loading={false} />)
+    renderWithSessions(<ChatMessages messages={messages} loading={false} />)
 
     expect(screen.getByRole('button', { name: /^1 tool$/i })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /^1 tool$/i }))

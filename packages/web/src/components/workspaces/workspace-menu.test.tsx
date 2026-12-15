@@ -1,7 +1,8 @@
 import "@/test/preload-menus"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { WorkspaceLauncher, type WorkspaceInfo } from "./workspace-menu"
+import { requestGatewaySwitcher } from "./gateway-switcher-request"
 
 const workspaces: WorkspaceInfo[] = [
   { id: "main", name: "hundredfold", displayName: "Main company", port: 7777, running: true, current: true, switchUrl: "https://machine.example.ts.net/" },
@@ -150,6 +151,34 @@ describe("WorkspaceLauncher", () => {
 
       expect(await screen.findByText("Offline company")).toBeTruthy()
       expect(screen.getByText("Port already in use")).toBeTruthy()
+    })
+  })
+
+  describe("the Switch Gateway command", () => {
+    it("opens the sidebar title's own menu, which tells its host as a click does", async () => {
+      const onOpenChange = vi.fn()
+      render(<WorkspaceLauncher trigger="title" workspaces={workspaces} onAdd={vi.fn()} onStart={vi.fn()} onOpenChange={onOpenChange} />)
+      expect(screen.queryByText("Team company")).toBeNull()
+
+      let asked = false
+      act(() => { asked = requestGatewaySwitcher() })
+
+      expect(asked).toBe(true)
+      expect(await screen.findByText("Team company")).toBeTruthy()
+      expect(onOpenChange).toHaveBeenCalledWith(true)
+      // The menu takes keyboard focus, as it does from a click, and Escape closes it.
+      expect(screen.getByRole("menu").contains(document.activeElement) || screen.getByRole("menu") === document.activeElement).toBe(true)
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+      expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    })
+
+    it("is left to the sidebar title: the rail's icon launcher does not answer it, and with none mounted nothing opens", () => {
+      const { unmount } = render(<WorkspaceLauncher workspaces={workspaces} onAdd={vi.fn()} onStart={vi.fn()} />)
+      let asked = true
+      act(() => { asked = requestGatewaySwitcher() })
+      expect(asked).toBe(false)
+      expect(screen.queryByText("Team company")).toBeNull()
+      unmount()
     })
   })
 })

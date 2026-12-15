@@ -1,7 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Bot, FileText, Image as ImageIcon } from '@/components/ui/icon'
+import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Clock, Bot, FileText, Image as ImageIcon } from '@/components/ui/icon'
 import { ChildSessionsList, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { useOpenGatewayFile, useOpenTodo } from '@/components/chat/file-open-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
@@ -14,7 +14,9 @@ import { todoPath } from '@/lib/todo-id'
 import { engineDisplayName } from '@/lib/engine-names'
 import { gatewayFileRef, viewHref } from '@/lib/gateway-file'
 import { cn } from '@/lib/utils'
-import { useSessionInspector, type InspectorAttachment, type InspectorTodo, type SessionInspectorWire } from './inspector-api'
+import { formatWhen } from '@/lib/schedule-time'
+import { requestScheduledEdit } from '@/components/chat/scheduled-edit-request'
+import { useSessionInspector, type ScheduledSend, type InspectorAttachment, type InspectorTodo, type SessionInspectorWire } from './inspector-api'
 import { useInspectorReveal } from './inspector-store'
 import { InspectorFrame, INSPECTOR_LABEL as LABEL, InspectorRow as Row, InspectorSectionBlock as Section, type InspectorLayout, type InspectorReveal as Reveal } from './inspector-frame'
 
@@ -69,6 +71,7 @@ export function ChatInspector(props: ChatInspectorProps) {
         <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
         <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
         <SpendSection data={data} sessionId={sessionId} reveal={reveal} />
+        <ScheduledSection data={data} sessionId={sessionId} reveal={reveal} onPick={layout === 'column' ? undefined : onClose} />
       </FileLinkSessionContext.Provider>
     </InspectorFrame>
   )
@@ -252,13 +255,44 @@ function ToolsSection({ data, sessionId, reveal }: { data?: SessionInspectorWire
 }
 
 /* ── Spend ───────────────────────────────────────────── */
-// Scheduled sends are not drawn: send-later is not in this build (plan D16), and the route answers null.
 
 function SpendSection({ data, sessionId, reveal }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal }) {
   if (!data || data.spendUsd === null) return null
   return (
     <Section id="spend" title="Spend" icon={<DollarSign aria-hidden />} defaultOpen sessionId={sessionId} reveal={reveal}>
       <dl className="m-0"><Row label="This chat"><span className="font-[family-name:var(--font-mono)] tabular-nums" data-testid="inspector-spend">{formatUsd(data.spendUsd)}</span></Row></dl>
+    </Section>
+  )
+}
+
+/* ── Scheduled sends ─────────────────────────────────── */
+
+/**
+ * The chat's pending send-later messages, earliest first. A row opens that message's editor in the strip above the composer.
+ * Where the inspector covers the chat (the sheet, the overlay), `onPick` closes it so the editor is not left hidden behind it.
+ */
+function ScheduledSection({ data, sessionId, reveal, onPick }: { data?: SessionInspectorWire; sessionId: string; reveal: Reveal; onPick?: () => void }) {
+  const sends: ScheduledSend[] = data?.scheduledSends ?? []
+  if (sends.length === 0) return null
+  const now = new Date()
+  return (
+    <Section id="scheduled" title="Scheduled sends" icon={<Clock aria-hidden />} count={sends.length} defaultOpen sessionId={sessionId} reveal={reveal}>
+      <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+        {sends.map((send) => (
+          <li key={send.id}>
+            <button
+              type="button"
+              data-inspector-scheduled={send.id}
+              title={send.preview}
+              onClick={() => { requestScheduledEdit(sessionId, send.id); onPick?.() }}
+              className="flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[var(--radius-md)] px-2 py-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-secondary)] md:min-h-0"
+            >
+              <span className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] tabular-nums text-[var(--text-secondary)]">{formatWhen(send.at, now)}</span>
+              <span className="line-clamp-2 min-w-0 max-w-full [overflow-wrap:anywhere] text-[length:var(--text-footnote)]">{send.preview}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </Section>
   )
 }

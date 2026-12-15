@@ -67,7 +67,7 @@ async function settleRecoveredTurn(
     error: recovered.error ?? null,
     cost: recovered.cost,
     durationMs: recovered.durationMs,
-    accounting: { cost: recovered.cost, numTurns: recovered.numTurns, ...(served.ranOn ? { model: served.ranOn } : {}) },
+    accounting: { cost: recovered.cost, numTurns: recovered.numTurns, unpricedTurns: recovered.unpricedTurns, ...(served.ranOn ? { model: served.ranOn } : {}) },
     ...(engineSession ? { engineSession } : {}),
     fields: recoveredFields(args, recovered, served),
     employee: args.input.employee,
