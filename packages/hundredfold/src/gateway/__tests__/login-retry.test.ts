@@ -487,6 +487,16 @@ describe("the Limits route", () => {
     accepts.default = false;
     await stopped(context);
     expect((await rows(context)).claude).toMatchObject({ state: "refused", stopped: [{}] });
+
+    // And as working again once it has restarted it, not at the next reading.
+    accepts.default = true;
+    await call(context, "POST", "/api/engine-limits/logins/retry", { key: "claude" });
+    const after = await vi.waitFor(async () => {
+      const row = (await rows(context)).claude!;
+      expect(row.retry).toMatchObject({ phase: "done", outcome: "restarted" });
+      return row;
+    });
+    expect(after.state).toBe("ok");
   });
 
   it("gives a row to a login no reader lists, when it stopped a session", async () => {
@@ -496,6 +506,11 @@ describe("the Limits route", () => {
     const session = await stopped(context, "open-dev");
     await call(context, "POST", "/api/engine-limits/refresh");
     await vi.waitFor(async () => expect((await rows(context))["opencode/acme"]).toMatchObject({ account: "acme", state: "refused", stopped: [{ id: session.id }] }));
+    accepts.acme = true;
+    await call(context, "POST", "/api/engine-limits/logins/retry", { key: "opencode/acme" });
+    // The row outlives its sessions: it carries how the retry went.
+    await vi.waitFor(async () => expect((await rows(context))["opencode/acme"]).toMatchObject({ state: "unknown", retry: { phase: "done", outcome: "restarted" } }));
+    await idle(session);
   });
 
   it("refuses a key that names no login", async () => {

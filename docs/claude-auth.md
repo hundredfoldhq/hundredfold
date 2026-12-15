@@ -50,7 +50,8 @@ Two consequences shape everything below:
    refresh token past its own expiry) or when a launch already proved it and
    nothing has changed since (access token expired, same pair failed within the
    last hour). The refusal settles the session as failed with the fix in the
-   error, so cron history records a failed run without spawning a CLI. It is a
+   error, so cron history records a failed run without spawning a CLI. Only the
+   terminal view is exempt: a person is there to read the CLI's own words. It is a
    cooldown, not a lock: one launch per hour re-probes, and a login lifts it
    immediately because the pair on disk changes. Remote employees are never
    refused — their credentials are on a host the gateway cannot read. A turn

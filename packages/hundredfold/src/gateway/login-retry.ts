@@ -91,6 +91,11 @@ export class LoginRetries {
     return this.runs.get(key);
   }
 
+  /** The logins with a run to report. */
+  reported(): string[] {
+    return [...this.runs.keys()].filter((key) => this.report(key) !== undefined);
+  }
+
   /** Start a run for the login, or join the one under way. Answers at once; the run reports through {@link report}. */
   start(login: LoginRef, context: ApiContext): LoginRetry {
     const current = this.runs.get(login.key);
@@ -108,8 +113,7 @@ export class LoginRetries {
   }
 
   private async run(run: LoginRetry, login: LoginRef, context: ApiContext): Promise<LoginRetryOutcome> {
-    const row = await this.feed.recheckLogin(context.getConfig(), login, { employees: orgRegistry(context.getConfig()).values() });
-    const state = credentialState(row);
+    const state = credentialState(await this.read(login, context));
     if (state === "signed-out") return "signed-out";
     const owed = owedSessions().filter((entry) => entry.loginKey === login.key);
     const scope = outageScope(login, owed, context);
@@ -118,10 +122,16 @@ export class LoginRetries {
     if (due.length === 0) {
       if (state === "unreadable") return "unreadable";
       if (scope !== undefined) noteClaudeAuthOk(scope);
+      await this.read(login, context);
       return "signed-in";
     }
     if (scope !== undefined) allowClaudeRecheck(scope);
     return await this.restartAll(run, { login, scope, due }, context);
+  }
+
+  private read(login: LoginRef, context: ApiContext): Promise<EngineLogin | undefined> {
+    const config = context.getConfig();
+    return this.feed.recheckLogin(config, login, { employees: orgRegistry(config).values() });
   }
 
   /** The sessions to restart. One that should not be is reported, and forgotten unless the next press may restart it. */
@@ -144,12 +154,15 @@ export class LoginRetries {
       if (login.engine === "claude") reportClaudeAuthOk(scope);
       else noteClaudeAuthOk(scope);
     }
+    // The reading the page holds was taken while the outage stood.
+    const reread = this.read(login, context);
     run.phase = "restarting";
     for (const { ref } of rest) {
       await pause(this.timing.staggerMs);
       if (this.anyRefused(run)) return "refused";
       this.restartOne(run, ref.id, context);
     }
+    await reread;
     return "restarted";
   }
 

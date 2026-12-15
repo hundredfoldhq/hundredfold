@@ -90,6 +90,36 @@ seen up to one tick late, and the first tick after the gateway starts reads each
 State lives in `$HUNDREDFOLD_HOME/tmp/claude-auth-outage.json` (the Claude ledger: per-login expiry warnings under
 `loginExpiryWarnedFor`, other engines' outages under `login:<key>` scopes) and survives restarts.
 
+## Signing in again
+
+Sessions do not recover from a sign-out by themselves: a turn its login refused has failed. The gateway keeps each such
+turn against the login that refused it, and the login's row lists the sessions with a button, **I've logged in, try
+again**. Sign in first (below), then press it. The button is also there on a login that is down with nothing stopped.
+
+What a press does:
+
+1. **Reads that login again**, from its own machine and past any cached reading, with its usage behind it. If the
+   credentials still say signed out, the page says so with the command to run, and nothing is restarted.
+2. **Lifts what the outage held**: the block on launches, and the "unavailable" record that steers new sessions to
+   another engine. A usage limit on the same login stands.
+3. **Restarts one session**, the one waiting longest. Credentials on disk do not prove the provider accepts them, and
+   some logins cannot be read at all (state unknown), so this one is the proof. The first answer from the provider is enough; its turn
+   need not finish. A session that fails for a reason of its own says nothing about the login, and the next is tried.
+4. **Restarts the rest**, five seconds apart. If the login refuses one again, the others stay listed for the next press.
+
+A restarted session is the same session, given the message that failed: no new chat and no second copy of the message.
+If several messages failed one after another, each is answered, in order. The row then says how many sessions
+restarted, and names any that did not and why.
+
+Only turns refused for the login are kept. A session waiting out a usage limit resumes by itself and is never touched, and
+neither is one stopped by another profile, account or host. These are not restarted: a session that has run since, was
+stopped or archived, now runs on another login, or whose Todo is closed; a chat message whose attachments are no longer
+held; and all but the latest missed run of a scheduled job. Heartbeat ticks and the board walk's own turns are not kept.
+
+The record is in the instance's database (`login_stops`) and survives a restart of the gateway. A press during a run
+joins it, so two tabs cannot restart anything twice. If the gateway restarts during a run, the run ends, and whatever it had
+not restarted is still listed.
+
 ## API
 
 The route never starts a CLI or opens an SSH connection before answering. It answers from readings the gateway takes
@@ -103,8 +133,15 @@ once.
 
 `GET /api/engine-limits` carries `logins`, one record per login: `key`, `engine`, `account`, `host`,
 `location` (`local` | `remote`), `auth` (`oauth` | `api-key` | `env` | `unknown`), `state`, `expiresAt` (ISO, only
-when stated), `checkedAt`, `detail`, `renew`, and `signedIn` where something shows a sign-in. Only the engines
-listed above are included unless `?engine=` asks for one.
+when stated), `checkedAt`, `detail`, `renew`, `signedIn` where something shows a sign-in, and `stored` where the
+credentials themselves say something other than `state`. Only the engines listed above are included unless `?engine=` asks for
+one. A login that stopped sessions also carries `stopped` (each session's `id`, `title`, `employee` and `stoppedAt`), and one
+that was retried in the last hour `retry` (`phase`, `outcome`, `restarted`, `skipped` with a `reason`); it is listed
+whatever its engine.
+
+`POST /api/engine-limits/logins/retry` with `{ "key": "<login key>" }` is the button. It answers at once (202) with the run,
+and the GET above carries its progress. Only the operator may call it: a session, a department-scoped employee and a board
+member are refused.
 
 ## Renewing
 

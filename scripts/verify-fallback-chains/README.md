@@ -160,6 +160,17 @@ and drop it when the work lands.
 To check the gateway of another checkout against this harness's fakes and scenarios (for
 instance `main`, to confirm scenario e passes there too), set `HUNDREDFOLD_VERIFY_GATEWAY_REPO`.
 
+### Sign-outs
+
+`login-scenarios.mjs` signs logins out (the fakes refuse a turn as the real CLIs do) and drives the Limits page's "I've logged
+in, try again" through its API ([`docs/engine-logins.md`](../../docs/engine-logins.md), "Signing in again").
+
+| id | |
+|---|---|
+| la | the default login, a profile, a remote account and (run mode) an opencode provider go down together: a press while still refused tries one session, the list survives a gateway restart, two presses are one run, each session gets its message once, and the other logins are left alone |
+| lb | no credentials on disk: nothing is launched by a turn or by a press until somebody signs in |
+| lc | a session waiting out a usage limit on the same login is left waiting |
+
 ## The ledger proves who served each hop
 
 Every turn a fake takes is a line in the ledger (`$VERIFY_ROOT/ledger.jsonl`; `--retain DIR`

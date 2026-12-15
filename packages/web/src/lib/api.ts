@@ -14,7 +14,7 @@ import { createVoiceApi } from "@/lib/api-voice"
 import { createTodoCaptureApi } from "@/lib/api-todo-capture"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
-export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, ProviderUsage } from "@/lib/api-engine-limits"
+export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, LoginRetry, ProviderUsage, StoppedSession } from "@/lib/api-engine-limits"
 export type { TodoCaptureWire, TodoCaptureStageWire, TodoCaptureRouteWire } from "@/lib/api-todo-capture"
 import type { StaleChatPolicy } from "@/lib/stale-chat"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
@@ -647,6 +647,8 @@ export const api = {
     get<EngineLimitsResponse>(`/api/engine-limits${engine ? `?engine=${encodeURIComponent(engine)}` : ""}`, init),
   refreshEngineLimits: (engine?: string) =>
     post<EngineLimitsResponse>(`/api/engine-limits/refresh${engine ? `?engine=${encodeURIComponent(engine)}` : ""}`, {}),
+  /** Read a login again and restart the sessions its sign-out stopped. Answers at once; the login's `retry` carries the run. */
+  retryLogin: (key: string) => post<{ key: string; retry: unknown }>("/api/engine-limits/logins/retry", { key }),
   getSessions: () => get<SessionsResponse>("/api/sessions"),
   getPinnedSessions: async () => {
     const payload = await get<unknown>("/api/sessions?pinned=1")

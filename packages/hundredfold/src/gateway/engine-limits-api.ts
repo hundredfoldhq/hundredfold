@@ -38,12 +38,15 @@ function refOf(key: string): LoginRef | undefined {
   return { key, engine, host };
 }
 
-/** A row for a login no reader lists (an account whose key is a variable, a credential that was removed), because it stopped sessions. */
-function unlistedRow({ key, engine, host }: LoginRef, stopped: StoppedSession[]): LoginRow {
+/** A row for a login no reader lists (an account whose key is a variable, a credential that was removed), while it has stopped sessions or a retry to report. */
+function unlistedRow({ key, engine, host }: LoginRef, stopped: StoppedSession[] | undefined): LoginRow {
   const account = /^opencode\/([^@]+)/.exec(key)?.[1] ?? engine;
+  const last = stopped?.at(-1);
   return {
-    key, engine, account, host, location: key.includes("@") ? "remote" : "local", auth: "unknown", state: "refused",
-    checkedAt: stopped.at(-1)!.stoppedAt, detail: "Sessions on this login were refused as signed out. Its credentials are not read.", renew: renewFor(engine, host), stopped,
+    key, engine, account, host, location: key.includes("@") ? "remote" : "local", auth: "unknown", renew: renewFor(engine, host),
+    ...(last
+      ? { state: "refused", checkedAt: last.stoppedAt, detail: "Sessions on this login were refused as signed out. Its credentials are not read." }
+      : { state: "unknown", checkedAt: new Date().toISOString(), detail: "Its credentials are not read. It is flagged if a request is refused." }),
   };
 }
 
@@ -61,17 +64,16 @@ function decorated(login: EngineLogin, stopped: StoppedSession[] | undefined): L
   return { ...login, ...(stopped ? { stopped, ...knownBySessions(login, stopped) } : {}), ...(retry ? { retry } : {}) };
 }
 
-/** The response with each login's stopped sessions and retry, and a row for any login that stopped sessions and is not listed. */
+/** The response with each login's stopped sessions and retry, and a row for any login that has either and is not listed. */
 function withStoppedSessions(response: EngineLimitsResponse, context: ApiContext, engine: string | undefined): EngineLimitsResponse {
   const stopped = stoppedSessionsByLogin(context);
   const rows = (response.logins ?? []).map((login) => decorated(login, stopped.get(login.key)));
   const listed = new Set(rows.map((row) => row.key));
-  const unlisted = [...stopped].flatMap(([key, sessions]) => {
+  const unlisted = [...new Set([...stopped.keys(), ...loginRetries.reported()])].flatMap((key) => {
     const ref = listed.has(key) ? undefined : refOf(key);
     // A host still being read may yet list it.
     if (!ref || (engine && ref.engine !== engine) || (key.includes("@") && response.loginsPending)) return [];
-    const retry = loginRetries.report(key);
-    return [{ ...unlistedRow(ref, sessions), ...(retry ? { retry } : {}) }];
+    return [decorated(unlistedRow(ref, stopped.get(key)), stopped.get(key))];
   });
   return { ...response, logins: [...rows, ...unlisted] };
 }
