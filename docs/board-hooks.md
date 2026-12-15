@@ -275,7 +275,8 @@ whose one action is a `spawn` of an employee who may be given that Todo, and its
 notice; to every other hook that block is busy time (`"private": true`, with its times and nothing else). A
 `deadline` entry for a Todo the hook may not be given is left out, and an `at_risk_changed` left with no entry fires
 nothing. A scheduler run's own words (a block's `reason`) go through the same check as on the calendar's reads and are
-left out when the run's session was shown anything private. The title of busy time is given only for the operator's own
+left out when the run's session was shown anything private, and always for a run on a board member's calendar, which
+only that member may read. The title of busy time is given only for the operator's own
 calendar. On a personal board nothing is ever named.
 
 **Loop guard.** The same chain as for a Todo's events. The payload's `actor` names the session that made the write, so

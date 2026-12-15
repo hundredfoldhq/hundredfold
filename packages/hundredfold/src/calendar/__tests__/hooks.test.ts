@@ -208,6 +208,17 @@ describe("a calendar event and private boards (FR-073)", () => {
     expect(JSON.stringify(spawnMock.mock.calls[1])).not.toContain("walrus");
   });
 
+  it("tells nobody what a run on a member's calendar said, private boards or none: it is that member's to read", async () => {
+    const open = todo("Open work");
+    hookConfig = [spawnHook("to-agent", "calendar.block_changed"), commandHook("out", "calendar.block_changed")];
+    const run = runsStore.insertRun(db, { owner: "user:ada", trigger: "hourly", status: "running", fingerprint: "", startedAt: "2027-01-04T09:00:00.000Z", sessionId: registry.createSession({ engine: "claude", source: "calendar", sourceRef: "member-run", sessionKey: "member-run" } as never).id });
+    write({ owner: "user:ada", actor: `run:${run}`, source: "run", reason: "Before the walrus rule ends" }, "block", "blk_1", block({ todoId: open.id }), block({ todoId: open.id, start: "2027-01-04T12:00:00.000Z", end: "2027-01-04T13:00:00.000Z" }));
+    await flush();
+    expect(payloadOf().changes[0]).toMatchObject({ todoId: open.id, title: "Open work", reason: null });
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify([spawnMock.mock.calls.map((call) => call[1]), sent])).not.toContain("walrus");
+  });
+
   it("leaves a deadline on a Todo the hook may not read out of the at-risk list, and fires nothing when that is all there was", async () => {
     const secret = privateTodo("walrus deadline");
     const open = todo("Ship it");

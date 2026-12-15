@@ -15,8 +15,8 @@ import type { RawEntry, RawEvent } from "./events.js";
  * What a calendar hook is told (FR-054, FR-073). A calendar holds every Todo of its owner, and a hook is the
  * instance's, so each hook is told only what it could be given on a Todo's own event (`board-hooks/dispatcher.ts`):
  * a Todo on a private board is named only to a hook whose one action is a session for an employee who may be given it,
- * and a run's own words only when the run's session carried nothing private. To every other hook that time is busy
- * time, with no Todo, title or reason, as it is to a reader who is not on the board.
+ * and a run's own words only when it ran on the operator's calendar and its session carried nothing private. To every
+ * other hook that time is busy time, with no Todo, title or reason, as it is to a reader who is not on the board.
  */
 
 export interface CalendarHookBase {
@@ -66,8 +66,10 @@ function standing(db: DatabaseType, audience: Audience, todoId: string): "open" 
   return audience.kind === "employee" && dispatchRefusal(db, item, audience.employee) === undefined ? "private" : "closed";
 }
 
+/** A change's reason; a run's words on a member's calendar are that member's alone, whatever boards the run touched. */
 function reasonFor(db: DatabaseType, raw: RawEvent, reason: string | null): string | null {
   if (!reason || raw.runId === null) return reason;
+  if (raw.owner !== OPERATOR_ASSIGNEE) return null;
   return hearRunSession(db, nobody(db), readRun(db, raw.runId)?.sessionId, new Set()) ? reason : null;
 }
 
