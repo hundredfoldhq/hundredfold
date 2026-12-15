@@ -45,7 +45,7 @@ describe("turning an event into a Todo", () => {
     expect(h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(id)).toBe(0);
     expect(h.google.own()).toEqual([]);
     const view = await readCalendar();
-    expect(view.external).toEqual([expect.objectContaining({ title: "Client call", linkedTodoId: id, editable: false })]);
+    expect(view.external).toEqual([expect.objectContaining({ title: "Client call", todoId: id, editable: false })]);
     // The meeting is the Todo's own time, so the two are no conflict.
     expect(view.atRisk).toEqual([]);
     expect((await expectStatus(call("POST", `${eventUrl("m1")}/todo`, {}), 201)).todoId).toBe(id);
@@ -130,7 +130,7 @@ describe("an event the user may edit", () => {
     await schedule(id, { fixedStart: null });
     await h.sync();
     expect(h.google.standing(WORK)).toHaveLength(1);
-    expect((await readCalendar()).external[0].linkedTodoId).toBeNull();
+    expect((await readCalendar()).external[0]).not.toHaveProperty("todoId");
   });
 });
 

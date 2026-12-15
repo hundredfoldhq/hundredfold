@@ -66,11 +66,11 @@ function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarVi
  */
 function externalReply(db: DatabaseType, visibility: Visibility, owner: string, events: CalendarView["external"]) {
   const mine = events.length > 0 && readsExternalEvents(db, visibility.reader, owner);
-  return events.map(({ calendarId, eventId, title, linkedTodoId, ...times }) => {
+  return events.map(({ calendarId, eventId, title, todoId, ...times }) => {
     if (!mine) return times;
     // A Todo made from it on a board the reader is not on carries its title.
-    if (linkedTodoId && !visibility.canReadTodo(linkedTodoId)) return { ...times, calendarId, eventId };
-    return { ...times, calendarId, eventId, title, linkedTodoId };
+    if (todoId && !visibility.canReadTodo(todoId)) return { ...times, calendarId, eventId };
+    return { ...times, calendarId, eventId, title, ...(todoId ? { todoId } : {}) };
   });
 }
 

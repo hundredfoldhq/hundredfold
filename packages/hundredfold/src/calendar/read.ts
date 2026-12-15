@@ -130,7 +130,8 @@ function externalIn(db: DatabaseType, owner: string, zone: string, range: Range)
   return readExternalEvents(db, owner, zone).filter(overlapping(range)).map((event) => {
     const { calendarId, eventId, title, editable } = stored.get(event.id)!;
     const { id, start, end, allDay, busy, ignored, linkedTodoId } = event;
-    return { id, calendarId, eventId, title, start, end, allDay, busy, ignored, editable, linkedTodoId };
+    const row = { id, calendarId, eventId, title, start, end, allDay, busy, ignored, editable };
+    return { ...row, ...(linkedTodoId ? { todoId: linkedTodoId } : {}) };
   });
 }
 
