@@ -214,6 +214,42 @@ test("a tab dragged to a pane edge splits, joins another pane by a centre drop, 
   await context.close()
 })
 
+test('a page tab drags like a chat tab: it splits out from the strip, joins a pane, re-orders among pages, and survives a reload', async ({ browser }) => {
+  const { context, page, ids: [a] } = await openWithChat(browser, { video: true })
+  const rail = (label: string) => page.locator('nav[aria-label="Primary"]').getByRole('link', { name: label, exact: true })
+  const LIMITS = 'app:limits'
+  const CRON = 'app:cron'
+  await rail('Limits').click()
+  await rail('Cron').click()
+  await expect.poll(() => tabIds(strip(page))).toEqual([LIMITS, CRON, a])
+  await expect(cell(page, CRON)).toHaveAttribute('draggable', 'true')
+  await expect(tab(page, CRON)).toHaveAttribute('aria-selected', 'true')
+  // The page's own render settles before a press on its tab: a strip replaced mid-press loses the drag.
+  await page.waitForTimeout(600)
+
+  // Edge: the Cron page tab dragged to the right edge of the grid becomes a pane of its own.
+  await drag(page, tab(page, CRON), await pointIn(page.getByTestId('chat-grid'), 0.94, 0.5))
+  await expect(page.locator('[data-chat-grid-pane]')).toHaveCount(2)
+  await expect.poll(() => tabIds(stripWith(page, CRON))).toEqual([CRON])
+  await expect.poll(() => tabIds(stripWith(page, a))).toEqual([LIMITS, a])
+  await page.screenshot({ path: artifactPath('page-tab-split.png') })
+
+  // A lone page tab is a handle too: Limits dragged onto the middle of the Cron pane joins its strip.
+  const cronPane = page.locator('[data-chat-grid-pane]').filter({ has: page.locator(`[data-pane-tab-id="${CRON}"]`) })
+  await drag(page, tab(page, LIMITS), await pointIn(cronPane, 0.5, 0.55))
+  await expect.poll(() => tabIds(stripWith(page, CRON))).toEqual([CRON, LIMITS])
+
+  // Within the strip: Limits dragged ahead of Cron.
+  const head = await tab(stripWith(page, CRON), CRON).boundingBox()
+  await drag(page, tab(stripWith(page, CRON), LIMITS), { x: head!.x + 4, y: head!.y + head!.height / 2 })
+  await expect.poll(() => tabIds(stripWith(page, CRON))).toEqual([LIMITS, CRON])
+
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(page.locator('[data-chat-grid-pane]')).toHaveCount(2)
+  await expect.poll(() => tabIds(stripWith(page, CRON))).toEqual([LIMITS, CRON])
+  await context.close()
+})
+
 test('tabs, their order and the preview mark survive a reload', async ({ browser }) => {
   const { context, page, ids: [a, b, c] } = await openWithChat(browser, {})
   await openFromSidebar(page, b)
