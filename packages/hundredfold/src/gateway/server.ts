@@ -1211,7 +1211,7 @@ export async function startGateway(
   // Sync skill symlinks to .claude/skills/ and .agents/skills/
   syncSkillSymlinks();
 
-  // Dictation (the Notes and Todo mics, Telegram voice notes) runs on voice mode's speech-to-text provider.
+  // Dictation (the Notes mic, Telegram voice notes) runs on voice mode's speech-to-text provider.
   setDictationConfig(() => currentConfig);
 
   // Start file watchers

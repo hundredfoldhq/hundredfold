@@ -16,7 +16,7 @@ function boardParts(ctx) {
 <div class="h-boardhead__t"><h1 class="h-h1"><button class="h-switcher" type="button" aria-haspopup="menu" aria-label="Board: ${B.name}. Switch board">${B.name}${ic("chevdown", 20)}</button></h1>
 <a class="h-attn" href="#" aria-label="Attention: ${B.attentionBadge} Todos">${ic("alert", 14)}<span>Attention</span><span class="h-attn__n">${B.attentionBadge}</span></a>
 <p class="h-sub h-num">${B.open} open · ${B.blocked} blocked</p></div>
-<div class="h-pagehead__a">${btn("Quick capture", { v: "tertiary", icon: ic("inbox", 16) })}${btn("Share", { v: "tertiary", icon: ic("share", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
+<div class="h-pagehead__a">${btn("Share", { v: "tertiary", icon: ic("share", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
 </header>`;
   const filters = `<div class="h-filterbar" role="toolbar" aria-label="Filters">
 ${fparts.map(([a, b]) => filt(a, b)).join("")}
