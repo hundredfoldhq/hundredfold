@@ -260,7 +260,26 @@ const SCHEDULER = [
 
 const showing = (words) => async (page) => { await page.getByText(words).first().waitFor(); await settle(page) }
 
+/** A notification as the gateway sends one to the page, worded as calendar/notices.ts words them. */
+const NOTICES = {
+  block_start: { title: 'Starting at 14:10: Draft the release notes', body: 'SAN-1 · until 14:45' },
+  daily_plan: { title: "Today's plan: 12 blocks", body: ['09:30–10:30 Draft the release notes', '10:45–12:00 Write the onboarding guide', '12:00–12:20 Draft the release notes', '12:20–13:00 Write the onboarding guide', '14:10–14:45 Prepare the quarterly report with figures from every department', '14:45–15:00 Check the backups', '15:00–15:15 Chase the invoices', '15:15–15:30 Busy', '15:30–16:15 Review the pricing page', '16:15–16:45 Weekly review of everything still open', 'and 2 more'].join('\n') },
+}
+/** The app's own notices draw their button at this height, whatever they are about. */
+const NOTICE_TOUCH = 34
+const sockets = new WeakMap()
+/** Stands in for the gateway's end of the socket, which takes no sign-in from this browser's headers. */
+const listening = async (page) => { await page.routeWebSocket(/\/ws$/, (socket) => { sockets.set(page, socket) }) }
+const notice = (kind) => async (page) => {
+  await calendar(page)
+  const payload = { entity: 'calendar', owner: '@operator', kind: 'notice', notice: { kind, key: 'check', at: new Date().toISOString(), ...NOTICES[kind] } }
+  sockets.get(page).send(JSON.stringify({ event: 'company:changed', payload }))
+  await page.locator('[data-notices]').waitFor()
+}
+
 const STATES = [
+  scene('notice-block', 'A notification that work starts soon', { root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('block_start') }),
+  scene('notice-plan', 'A notification of the day\'s plan', { root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('daily_plan') }),
   scene('turn-on', 'A calendar its owner has not turned on', { who: 'ned', open: showing('Your calendar is not turned on') }),
   scene('load-failed', 'The calendar could not be read', { open: showing("Couldn't load the calendar"), setup: refusing(CALENDAR_READ, 500, { error: 'The calendar could not be read' }, 'GET') }),
   scene('write-refused', 'A re-plan the gateway refuses', {
