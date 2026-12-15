@@ -109,22 +109,36 @@ describe('the context figures of a chat', () => {
     expect(mounts).toEqual(['s1', 's2'])
   })
 
-  it('folds to a strip with a button for each tab, and the Sessions one opens the inspector on that tab', () => {
+  it('keeps a rail of view icons at the right edge: an icon shows its view, the one already shown hides it, and the rail stays', () => {
     resetInspectorStoreForTest()
     setInspectorOpen('s1', false)
     render(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} sessionActions={{ pinnedIds: new Set() } as unknown as PaneSessionActions} />)
+    const context = () => screen.getByRole('button', { name: 'Context' })
+    const sessions = () => screen.getByRole('button', { name: 'Sessions' })
     expect(screen.queryByTestId('inspector')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show the sessions' }))
+    expect(context().getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(sessions())
     expect(screen.getByTestId('inspector')).toBeTruthy()
     expect(inspectorTabOf('s1')).toBe('sessions')
+    expect(sessions().getAttribute('aria-pressed')).toBe('true')
+    expect(context().getAttribute('aria-pressed')).toBe('false')
+    // The other icon switches the view without closing the bar.
+    fireEvent.click(context())
+    expect(screen.getByTestId('inspector')).toBeTruthy()
+    expect(inspectorTabOf('s1')).toBe('context')
+    expect(context().getAttribute('aria-pressed')).toBe('true')
+    // The shown one hides the bar; the rail is still there to bring it back.
+    fireEvent.click(context())
+    expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(sessions().getAttribute('aria-pressed')).toBe('false')
   })
 
-  it('offers no Sessions button on the folded strip where the page gives the pane no session actions', () => {
+  it('has no Sessions icon on the rail where the page gives the pane no session actions', () => {
     resetInspectorStoreForTest()
     setInspectorOpen('s1', false)
     renderPane('s1')
-    expect(screen.getByRole('button', { name: 'Show the context inspector' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Show the sessions' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Context' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
   })
 
   it('has no session inspector, and no meter, on a new chat: its inspector holds only the model controls', () => {
@@ -148,7 +162,7 @@ describe('the context inspector on a phone (T407)', () => {
   it('is a context line above the composer, not a column or its toggle, and the line opens the sheet', () => {
     renderPane('s1')
     expect(screen.queryByTestId('inspector')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Show the context inspector' })).toBeNull()
+    expect(screen.queryByRole('toolbar', { name: 'Inspector views' })).toBeNull()
     expect(screen.queryByTestId('inspector-sheet')).toBeNull()
     const line = screen.getByTestId('context-line')
     // Above the composer, in document order.

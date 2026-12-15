@@ -170,12 +170,10 @@ export const CHAT_SCREENS = [
     url: (f) => `/?session=${f.sessionTreeSession}`,
     ready: 'Which endpoint shape do you prefer',
     prepare: async (page) => {
-      // A build from before the tab has nothing to press: the screen is then the chat as it was.
-      const tab = page.getByRole('tab', { name: 'Sessions' }).locator('visible=true').first()
-      const button = page.getByRole('button', { name: 'Show the session tree' }).locator('visible=true').first()
-      const opener = (await tab.count()) ? tab : button
-      if (await opener.count()) {
-        await opener.click()
+      // The rail's Sessions icon at the right edge. A build from before it has nothing to press: the screen is then the chat as it was.
+      const icon = page.locator('[data-inspector-rail-button="sessions"]').locator('visible=true').first()
+      if (await icon.count()) {
+        await icon.click()
         await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
       }
       await page.waitForTimeout(600)

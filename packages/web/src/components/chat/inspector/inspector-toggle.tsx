@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { ListTree, PanelRightOpen } from '@/components/ui/icon'
+import { Info, ListTree } from '@/components/ui/icon'
 import type { InspectorTab } from './inspector-store'
 
 /** Under this pane width the inspector is a toggle that opens over the chat, not a column beside it (plan D11). */
@@ -29,26 +29,46 @@ export function usePaneWidth(): [(node: HTMLElement | null) => void, number | nu
   return [ref, width]
 }
 
-/** The folded inspector: a slim strip at the chat's right edge with a button for each view it can show (Context, and Sessions where the chat has that tab). `working` pulses a dot on it, since the status it would show is folded away with it. */
-export function InspectorToggle({ onOpen, topInset, working = false, sessionsTab = false }: { onOpen: (tab: InspectorTab) => void; topInset?: string; working?: boolean; sessionsTab?: boolean }) {
+/**
+ * The inspector's rail: a slim strip at the chat's right edge that is always there, like the sidebar's on the left. It
+ * has an icon for each view the chat can show (Context, and Sessions where the chat has that view); an icon shows its
+ * view beside the chat, and pressing the one already shown hides it. `working` pulses a dot on the rail, since the
+ * status it would show lives in the view.
+ */
+export function InspectorRail({ active, onSelect, topInset, working = false, sessionsTab = false }: { active: InspectorTab | null; onSelect: (tab: InspectorTab) => void; topInset?: string; working?: boolean; sessionsTab?: boolean }) {
   return (
     <div
-      data-inspector-toggle
+      data-inspector-rail
       data-pane-focus-preserving
-      className="flex w-10 shrink-0 flex-col items-center border-l border-[var(--separator)] bg-surface pt-1.5"
+      role="toolbar"
+      aria-label="Inspector views"
+      aria-orientation="vertical"
+      className="z-[9] flex w-10 shrink-0 flex-col items-center gap-0.5 border-l border-[var(--separator)] bg-surface pt-1.5"
       style={topInset ? { paddingTop: `calc(${topInset} + 6px)` } : undefined}
     >
-      <Button variant="ghost" size="icon-sm" aria-label="Show the context inspector" title="Show the context inspector" onClick={() => onOpen('context')}>
-        <PanelRightOpen aria-hidden />
-      </Button>
-      {sessionsTab ? (
-        <Button variant="ghost" size="icon-sm" className="mt-0.5" aria-label="Show the sessions" title="Show the sessions" onClick={() => onOpen('sessions')}>
-          <ListTree aria-hidden />
-        </Button>
-      ) : null}
+      <RailButton tab="context" label="Context" active={active} onSelect={onSelect}><Info aria-hidden /></RailButton>
+      {sessionsTab ? <RailButton tab="sessions" label="Sessions" active={active} onSelect={onSelect}><ListTree aria-hidden /></RailButton> : null}
       {working ? (
-        <span role="img" aria-label="Working" title="Working" data-inspector-toggle-working className="mt-1.5 size-1.5 rounded-full bg-[var(--system-orange)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none" />
+        <span role="img" aria-label="Working" title="Working" data-inspector-rail-working className="mt-1.5 size-1.5 rounded-full bg-[var(--system-orange)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none" />
       ) : null}
     </div>
+  )
+}
+
+function RailButton({ tab, label, active, onSelect, children }: { tab: InspectorTab; label: string; active: InspectorTab | null; onSelect: (tab: InspectorTab) => void; children: ReactNode }) {
+  const shown = active === tab
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={label}
+      aria-pressed={shown}
+      data-inspector-rail-button={tab}
+      title={shown ? `Hide ${label}` : `Show ${label}`}
+      className={shown ? 'bg-[var(--fill-secondary)] text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]'}
+      onClick={() => onSelect(tab)}
+    >
+      {children}
+    </Button>
   )
 }

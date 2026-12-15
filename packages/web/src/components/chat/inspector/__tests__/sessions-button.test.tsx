@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { SessionsButton } from '../sessions-button'
-import { InspectorToggle } from '../inspector-toggle'
+import { InspectorRail } from '../inspector-toggle'
 import { inspectorTabOf, isInspectorOpen, pendingInspectorReveal, resetInspectorStoreForTest, setInspectorOpen } from '../inspector-store'
 
 const principal = vi.hoisted(() => ({ value: null as { kind: string } | null }))
@@ -48,22 +48,30 @@ describe('the header Sessions button', () => {
   })
 })
 
-describe('the folded inspector strip', () => {
-  it('offers a button for each tab, and Sessions only where the chat has that tab', () => {
-    const onOpen = vi.fn()
-    const { rerender } = render(<InspectorToggle onOpen={onOpen} />)
-    expect(screen.queryByRole('button', { name: 'Show the sessions' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show the context inspector' }))
-    expect(onOpen).toHaveBeenLastCalledWith('context')
-    rerender(<InspectorToggle onOpen={onOpen} sessionsTab />)
-    fireEvent.click(screen.getByRole('button', { name: 'Show the sessions' }))
-    expect(onOpen).toHaveBeenLastCalledWith('sessions')
+describe('the inspector rail', () => {
+  it('has an icon for each view, and Sessions only where the chat has that view', () => {
+    const onSelect = vi.fn()
+    const { rerender } = render(<InspectorRail active={null} onSelect={onSelect} />)
+    expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
+    expect(onSelect).toHaveBeenLastCalledWith('context')
+    rerender(<InspectorRail active={null} onSelect={onSelect} sessionsTab />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sessions' }))
+    expect(onSelect).toHaveBeenLastCalledWith('sessions')
   })
 
-  it('pulses a dot only while the session is working, since the status is folded away with it', () => {
-    const { rerender } = render(<InspectorToggle onOpen={() => {}} />)
-    expect(document.querySelector('[data-inspector-toggle-working]')).toBeNull()
-    rerender(<InspectorToggle onOpen={() => {}} working />)
+  it('marks the view shown, and only that one', () => {
+    const { rerender } = render(<InspectorRail active="sessions" onSelect={() => {}} sessionsTab />)
+    expect(screen.getByRole('button', { name: 'Sessions' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Context' }).getAttribute('aria-pressed')).toBe('false')
+    rerender(<InspectorRail active={null} onSelect={() => {}} sessionsTab />)
+    expect(screen.getByRole('button', { name: 'Sessions' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('pulses a dot only while the session is working', () => {
+    const { rerender } = render(<InspectorRail active={null} onSelect={() => {}} />)
+    expect(document.querySelector('[data-inspector-rail-working]')).toBeNull()
+    rerender(<InspectorRail active={null} onSelect={() => {}} working />)
     expect(screen.getByRole('img', { name: 'Working' })).toBeTruthy()
   })
 })

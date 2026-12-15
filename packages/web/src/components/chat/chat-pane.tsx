@@ -6,8 +6,8 @@ import type { CommsPeekData } from '@/components/chat/thread-peek'
 import { ChatInput } from '@/components/chat/chat-input'
 import { ChatInspector } from '@/components/chat/inspector/chat-inspector'
 import { NewChatInspector, PhoneNewChatInspector } from '@/components/chat/inspector/new-chat-inspector'
-import { InspectorToggle, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
-import { NEW_CHAT_INSPECTOR_KEY, setInspectorTab, useInspectorOpen, useInspectorReveal, type InspectorTab } from '@/components/chat/inspector/inspector-store'
+import { InspectorRail, INSPECTOR_MIN_PANE_WIDTH, usePaneWidth } from '@/components/chat/inspector/inspector-toggle'
+import { NEW_CHAT_INSPECTOR_KEY, setInspectorTab, useInspectorOpen, useInspectorReveal, useInspectorTab, type InspectorTab } from '@/components/chat/inspector/inspector-store'
 import { PhoneInspector } from '@/components/chat/inspector/inspector-sheet'
 import { ConsoleInspector } from '@/components/consoles/console-inspector'
 import { useCanHoldTab } from '@/lib/tab-layout-width'
@@ -668,7 +668,11 @@ export function ChatPane({
     liveContextTokens,
   }
   const closeInspector = () => { if (narrowPane) setInspectorTransient(false); else setInspectorOpen(false) }
-  const openInspector = (tab: InspectorTab) => {
+  const shownTab = useInspectorTab(inspectorKey)
+  const hasSessionsTab = Boolean(inspectorSessionId && sessionActions && !terminalPane)
+  // The rail's icons: one shows its view beside the chat; the one already shown hides it.
+  const selectInspectorTab = (tab: InspectorTab) => {
+    if (inspectorShown && shownTab === tab) return closeInspector()
     if (inspectorKey !== null) setInspectorTab(inspectorKey, tab)
     if (narrowPane) setInspectorTransient(true)
     else setInspectorOpen(true)
@@ -880,10 +884,10 @@ export function ChatPane({
       />
       </>)}
       </div>
-      {inspectorKey !== null && !phone && !inspectorShown ? (
-        <InspectorToggle topInset={inspectorTopInset} working={sessionWorking} sessionsTab={Boolean(inspectorSessionId && sessionActions && !terminalPane)} onOpen={openInspector} />
-      ) : null}
       {inspector}
+      {inspectorKey !== null && !phone ? (
+        <InspectorRail active={inspectorShown ? (hasSessionsTab ? shownTab : 'context') : null} topInset={inspectorTopInset} working={sessionWorking && !inspectorShown} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab} />
+      ) : null}
       {newChatControlsParked ? <div hidden inert>{modelControl}</div> : null}
       {shownFile ? (
         <div data-testid={docViewTestId(shownFile)} className="absolute inset-0 z-[6] flex flex-col bg-[var(--bg)]">

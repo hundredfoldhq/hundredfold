@@ -92,7 +92,7 @@ describe('ChatPane for a terminal session', () => {
     unmount()
     renderPane()
     expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show the context inspector' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
     expect(screen.getByRole('complementary', { name: 'Console context' })).toBeTruthy()
   })
 })

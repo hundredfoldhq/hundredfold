@@ -20,7 +20,7 @@ import { setInspectorTab, type InspectorTab, takeInspectorReveal, useInspectorRe
 import { SessionsPanel } from './sessions-panel'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import type { Session } from '@/components/chat/session-signals'
-import { InspectorFrame, INSPECTOR_LABEL as LABEL, InspectorRow as Row, InspectorSectionBlock as Section, type InspectorLayout, type InspectorReveal as Reveal } from './inspector-frame'
+import { InspectorFrame, INSPECTOR_LABEL as LABEL, TAB_LABEL, InspectorRow as Row, InspectorSectionBlock as Section, type InspectorLayout, type InspectorReveal as Reveal } from './inspector-frame'
 
 /**
  * The chat's context inspector (spec 014 US4): everything about the session that is not the
@@ -69,12 +69,12 @@ export function ChatInspector(props: ChatInspectorProps) {
   const { sessionId, layout, onClose, topInset, sessionActions } = props
   const shownTab = useInspectorTab(sessionId)
   const tab = sessionActions ? shownTab : 'context'
-  const tabs = sessionActions ? { active: tab, onSelect: (next: InspectorTab) => (next === tab ? onClose() : setInspectorTab(sessionId, next)) } : undefined
+  const tabs = sessionActions && layout === 'sheet' ? { active: tab, onSelect: (next: InspectorTab) => (next === tab ? onClose() : setInspectorTab(sessionId, next)) } : undefined
   const reveal = useInspectorReveal(sessionId)
   // A reveal of the Sessions tab has no section to take it, so it is taken once the tab is up.
   useEffect(() => { if (reveal?.section === 'sessions' && tab === 'sessions') takeInspectorReveal(sessionId, reveal.seq) }, [reveal, tab, sessionId])
   return (
-    <InspectorFrame layout={layout} onClose={onClose} topInset={topInset} tabs={tabs}>
+    <InspectorFrame layout={layout} onClose={onClose} topInset={topInset} title={TAB_LABEL[tab]} tabs={tabs}>
       <FileLinkSessionContext.Provider value={sessionId}>
         <StatusBlock>{props.statusControl}</StatusBlock>
         {tab === 'sessions' && sessionActions ? (

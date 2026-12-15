@@ -22,9 +22,9 @@ export interface InspectorTabsProps {
   onSelect: (tab: InspectorTab) => void
 }
 
-const TAB_LABEL: Record<InspectorTab, string> = { context: 'Context', sessions: 'Sessions' }
+export const TAB_LABEL: Record<InspectorTab, string> = { context: 'Context', sessions: 'Sessions' }
 
-/** The inspector's views, side by side. The tab shown is pressed again to fold the inspector away. */
+/** The inspector's views, side by side, in the phone's sheet (which has no rail). The tab shown is pressed again to close the sheet. */
 function InspectorTabs({ active, onSelect }: InspectorTabsProps) {
   return (
     <div role="tablist" aria-label="Inspector views" className="flex min-w-0 items-center gap-1">
@@ -49,12 +49,14 @@ function InspectorTabs({ active, onSelect }: InspectorTabsProps) {
   )
 }
 
-export function InspectorFrame({ layout, onClose, topInset, tabs, children }: {
+export function InspectorFrame({ layout, onClose, topInset, title = 'Context', tabs, children }: {
   layout: InspectorLayout
   onClose: () => void
   /** Space kept clear at the top for a header floating over the pane. */
   topInset?: string
-  /** A chat's inspector has two views; a console's has one, so it draws a plain title. */
+  /** The view shown, named in the header beside the pane; the rail's icons choose it. */
+  title?: string
+  /** In the phone's sheet, which has no rail, the views are tabs. */
   tabs?: InspectorTabsProps
   children: ReactNode
 }) {
@@ -66,15 +68,15 @@ export function InspectorFrame({ layout, onClose, topInset, tabs, children }: {
       className={cn(
         'flex min-h-0 flex-col text-[length:var(--text-footnote)]',
         layout === 'column' && 'w-[288px] shrink-0 border-l border-[var(--separator)] bg-surface',
-        layout === 'overlay' && 'absolute inset-y-0 right-0 z-[8] w-[min(320px,100%)] bg-overlay shadow-overlay',
+        layout === 'overlay' && 'absolute inset-y-0 right-10 z-[8] w-[min(320px,100%)] bg-overlay shadow-overlay',
         // In the sheet the box draws the surface; the inspector fills what is left under its title and scrolls (D19).
         layout === 'sheet' && 'w-full flex-1',
       )}
       style={topInset ? { paddingTop: topInset } : undefined}
     >
       {layout !== 'sheet' && (
-        <header className={cn('flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pr-1.5', tabs ? 'pl-2' : 'pl-4')}>
-          {tabs ? <InspectorTabs {...tabs} /> : <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Context</h2>}
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-1.5">
+          <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</h2>
           <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Hide the context inspector" title="Hide the context inspector" onClick={onClose}>
             <PanelRightOpen aria-hidden />
           </Button>

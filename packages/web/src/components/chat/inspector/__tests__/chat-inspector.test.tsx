@@ -8,7 +8,7 @@ import { usageFixture } from '@/components/chat/session-status/__tests__/fixture
 import type { ContextUsageWire } from '@/lib/api-context-usage'
 import { ChatInspector } from '../chat-inspector'
 import type { SessionInspectorWire } from '../inspector-api'
-import { inspectorTabOf, pendingInspectorReveal, resetInspectorStoreForTest, revealInspectorSection } from '../inspector-store'
+import { inspectorTabOf, pendingInspectorReveal, resetInspectorStoreForTest, revealInspectorSection, setInspectorTab } from '../inspector-store'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { takeScheduledEdit, useScheduledEditRequest } from '@/components/chat/scheduled-edit-request'
 
@@ -137,8 +137,8 @@ describe('the context inspector', () => {
     expect((document.querySelector('[data-inspector-status]') as HTMLElement).childElementCount).toBe(0)
   })
 
-  it('has a Context tab and a Sessions tab, and shows the one pressed', async () => {
-    renderInspector({ tabs: true })
+  it('in the phone sheet has a Context tab and a Sessions tab, and shows the one pressed', async () => {
+    renderInspector({ tabs: true, layout: 'sheet' })
     await section('Model')
     expect(screen.getByRole('tab', { name: 'Context' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.queryByTestId('sessions-panel')).toBeNull()
@@ -150,9 +150,9 @@ describe('the context inspector', () => {
     expect(await section('Model')).toBeTruthy()
   })
 
-  it('hides the inspector when the tab already shown is pressed again', async () => {
+  it('closes the phone sheet when the tab already shown is pressed again', async () => {
     const onClose = vi.fn()
-    renderInspector({ tabs: true, onClose })
+    renderInspector({ tabs: true, layout: 'sheet', onClose })
     await section('Model')
     fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
     expect(onClose).not.toHaveBeenCalled()
@@ -171,7 +171,19 @@ describe('the context inspector', () => {
     expect(await section('Model')).toBeTruthy()
   })
 
-  it('draws the tabs in the phone sheet too, and has none where there are no session actions', async () => {
+  it('beside the chat draws no tabs (the rail chooses the view) and titles the view shown', async () => {
+    const column = renderInspector({ tabs: true })
+    await section('Model')
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Context' })).toBeTruthy()
+    act(() => { setInspectorTab('S1', 'sessions') })
+    expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeTruthy()
+    expect(screen.getByTestId('sessions-panel')).toBeTruthy()
+    act(() => { setInspectorTab('S1', 'context') })
+    column.unmount()
+  })
+
+  it('draws the tabs in the phone sheet, and has none where there are no session actions', async () => {
     const sheet = renderInspector({ tabs: true, layout: 'sheet' })
     await section('Model')
     expect(screen.getByRole('tablist', { name: 'Inspector views' })).toBeTruthy()
