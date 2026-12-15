@@ -23,6 +23,8 @@ describe("a change in words", () => {
     ["a schedule's hours", { entity: "schedule", before: { name: "Work", timeZone: null, weekly: {} }, after: { name: "Work", timeZone: null, weekly: { mon: [["09:00", "10:00"]] } } }, { title: "Schedule “Work”", to: "Hours changed" }],
     ["a Todo's fields", { entity: "todo_schedule", before: { estimateMin: 30, estimateKind: "default", fixedStart: null }, after: { estimateMin: 90, estimateKind: "confirmed", fixedStart: "2026-03-09T09:00:00.000Z" } },
       { title: "Write the plan", to: "Estimate ~30m → 1h 30m · Fixed time none → Mon 9 Mar, 09:00" }],
+    ["a Todo a repeating one made", { entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true, fixedStart: null } }, { title: "Write the plan", to: "Added by its repeating Todo" }],
+    ["one made at a fixed time", { entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true, fixedStart: "2026-03-09T09:00:00.000Z" } }, { title: "Write the plan", to: "Added by its repeating Todo · Fixed time Mon 9 Mar, 09:00" }],
     ["an estimate's mark alone", { entity: "todo_schedule", before: { estimateKind: "suggested" }, after: { estimateKind: "confirmed" } }, { title: "Write the plan", to: "Estimate confirmed" }],
     ["the config file", { entity: "config", before: { version: "a" }, after: { version: "b" } }, { title: "The scheduler's config file", to: "Edited" }],
     ["a repeating Todo", { entity: "series", before: null, after: { template: { title: "Water the plants" } } }, { title: "Water the plants", to: "Added" }],

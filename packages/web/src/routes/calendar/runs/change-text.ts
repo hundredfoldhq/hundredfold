@@ -118,7 +118,13 @@ function fieldText(key: string, { before, after }: Images, zone: string): string
   return before ? `${field.label} ${field.show(before[key], before, zone)} → ${is}` : `${field.label} ${is}`
 }
 
+/** A Todo made by a repeating one, with the time it is fixed at: one a period, so no more than that. */
+function madeText(images: Images, zone: string): string {
+  return ["Added by its repeating Todo", images.after?.fixedStart ? fieldText("fixedStart", images, zone) : null].filter(Boolean).join(" · ")
+}
+
 function fieldsText(images: Images, zone: string): string {
+  if (!images.before && images.after?.seriesId) return madeText(images, zone)
   const texts = Object.keys(images.after ?? images.before ?? {}).map((key) => fieldText(key, images, zone)).filter(Boolean)
   if (texts.length > 0) return texts.join(" · ")
   return images.after && "estimateKind" in images.after ? `Estimate ${String(images.after.estimateKind ?? "cleared")}` : "Scheduling changed"
