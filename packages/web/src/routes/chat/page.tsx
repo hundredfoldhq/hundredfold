@@ -381,6 +381,15 @@ function ChatPage() {
     if (!removedSessionIdsRef.current.has(sessionId)) handleFocusPane(sessionId)
   }, [handleFocusPane])
 
+  // A focus event on the pane held in front is not a move to another chat: while the route holds the
+  // chat it left for a chat the layout has yet to open (selection-commit.ts), the old pane stays in
+  // front and a pending composer auto-focus lands on it; selecting it here would drag the address back
+  // and cancel the chosen chat. Commands that move to a chat call handlePaneFocus directly.
+  const handleGridPaneFocus = useCallback((sessionId: string) => {
+    if (heldId !== null && sessionId === committedId) return
+    handlePaneFocus(sessionId)
+  }, [committedId, handlePaneFocus, heldId])
+
   // A strip tab chosen is shown, as a chat chosen from the list is: from a page in front it is the way back to the chat.
   const handleMobileWorkingSetSelect = useCallback((sessionId: string) => {
     workingSet.split.show(sessionId)
@@ -1223,7 +1232,7 @@ function ChatPage() {
                 }}
                 viewport={viewport}
                 chatless={chatless}
-                onFocus={handlePaneFocus}
+                onFocus={handleGridPaneFocus}
                 onRemove={handleRemovePane}
                 metaById={paneState.metaById} sessionTitleFor={(id) => sessionsQuery.data?.find((session) => String(session.id ?? '') === id)?.title}
                 runtime={{ portalName, subscribe, engineRegistry, connectionSeq, skillsVersion }}

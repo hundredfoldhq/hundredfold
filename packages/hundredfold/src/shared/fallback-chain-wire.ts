@@ -182,9 +182,18 @@ export interface FallbackHopNoticeMeta {
 /** Where a session's chain came from, highest precedence first. */
 export type FallbackChainSource = "session" | "employee" | "account" | "engine" | "none";
 
+/** The written chain a session follows: `id` names the employee, declared account or engine it is written on; absent for `none`. */
+export interface FallbackChainOrigin {
+  source: Exclude<FallbackChainSource, "session">;
+  id?: string;
+}
+
 /** A session's chain as the session API reports it (`fallback.chain`). */
 export interface SessionFallbackChainView {
   source: FallbackChainSource;
+  /** The chain the session follows when it has no target of its own, which is the one an editor opens; a session
+   *  with its own target (`source` is `session`) still says it. Absent on an older gateway. */
+  origin?: FallbackChainOrigin;
   /** Index 0 is the session's own target; the rest is the chain in order. */
   links: ResolvedFallbackLink[];
   /** Index into `links` of the target the session is on now. */

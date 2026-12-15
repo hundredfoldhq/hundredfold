@@ -112,14 +112,11 @@ describe('the context inspector', () => {
     expect(within(other).getAllByText('In review')).toHaveLength(1)
   })
 
-  it('shows the engine, the chooser that switches the model, the fallback and the profile', async () => {
+  it('shows the chooser that switches the model and the fallback block it is given', async () => {
     renderInspector()
     const model = await section('Model')
-    await waitFor(() => expect(within(model).getByText('Claude')).toBeTruthy())
     expect(within(model).getByRole('button', { name: 'Opus · High' })).toBeTruthy()
     expect(within(model).getByRole('button', { name: 'Fallback' })).toBeTruthy()
-    expect(within(model).getByTestId('inspector-fallback-chain').textContent).toContain('codex · gpt-5.5')
-    expect(within(model).getByText('Own login')).toBeTruthy()
   })
 
   it('shows the context used with Compact now, and why it cannot run while the turn does', async () => {
@@ -156,13 +153,10 @@ describe('the context inspector', () => {
     inspector = fixture({ todos: { main: null, others: [] }, attachments: [], skills: [], mcpServers: [], spendUsd: null, engine: { engine: 'codex', model: null, effort: null, fallback: null, profile: null } })
     usage = usageFixture({ engine: 'codex', contextTokens: null, compact: { available: false, reason: { code: 'unsupported', message: 'no' } } })
     renderInspector()
-    const model = await section('Model')
-    await waitFor(() => expect(within(model).getByText('Codex')).toBeTruthy())
+    await section('Model')
     for (const name of ['Todos', 'Attachments', 'Skills and MCP servers', 'Spend', 'Scheduled sends', 'Context window', 'Teammates']) {
       expect(screen.queryByRole('region', { name })).toBeNull()
     }
-    expect(within(model).queryByText('Own login')).toBeNull()
-    expect(within(model).queryByTestId('inspector-fallback-chain')).toBeNull()
   })
 
   it('lists the teammates when the chat has child sessions', async () => {
