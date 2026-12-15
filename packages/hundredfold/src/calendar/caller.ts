@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { isPersonSlot } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import type { SessionCalendars } from "./privacy/session-calendars.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
 
 /**
@@ -8,12 +9,12 @@ import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
  *
  * A person (the operator or a board member) has a slot of their own: `user:<id>` when signed in as an account,
  * else `@operator`. An instance owner is the operator (`operator: true`) whether or not they are signed in, so
- * their request is about `@operator`'s calendar unless it names theirs. A session has no slot: until sessions
- * carry a requester it must name the calendar it means.
+ * their request is about `@operator`'s calendar unless it names theirs. A session has no slot: it uses the calendars
+ * its requester and its employee open to it, and one that acts for nobody must name the calendar it means.
  */
 export type CalendarCaller =
   | { kind: "person"; slot: string; operator: boolean; actor: string }
-  | { kind: "session"; employee: string | null; actor: string };
+  | { kind: "session"; calendars: SessionCalendars; actor: string };
 
 export type OwnerResolution = { ok: true; owner: string } | { ok: false; status: 400 | 403; error: string; code: string };
 
@@ -29,16 +30,17 @@ function ownerForPerson(caller: Extract<CalendarCaller, { kind: "person" }>, req
 }
 
 function ownerForSession(caller: Extract<CalendarCaller, { kind: "session" }>, requested: string | undefined): OwnerResolution {
-  if (requested === undefined) {
-    return { ok: false, status: 400, code: "calendar_owner_required", error: "A session must name the calendar: owner" };
+  const owner = requested ?? caller.calendars.own;
+  if (owner === undefined) {
+    return { ok: false, status: 400, code: "calendar_owner_required", error: "This session acts for no one person, so it must name the calendar: owner" };
   }
-  return requested === OPERATOR_ASSIGNEE && caller.employee ? { ok: true, owner: OPERATOR_ASSIGNEE } : FORBIDDEN;
+  return caller.calendars.opens(owner) ? { ok: true, owner } : FORBIDDEN;
 }
 
 /**
  * The calendar a request is about. A member gets their own. The operator gets `@operator`'s, and signed in may
- * also name their own. A session of an employee may name `@operator` (spec A4); another person's calendar is
- * refused.
+ * also name their own. A session gets its requester's, and may name any open to it (spec A4); another person's
+ * calendar is refused.
  */
 export function resolveCalendarOwner(caller: CalendarCaller, requested: unknown): OwnerResolution {
   if (requested !== undefined && (typeof requested !== "string" || !isPersonSlot(requested))) {

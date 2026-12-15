@@ -17,11 +17,12 @@ const calls = vi.hoisted(() => ({
   getCalendar: vi.fn(), getCalendarSettings: vi.fn(), markChangesSeen: vi.fn(), startRun: vi.fn(), listRuns: vi.fn(), getRun: vi.fn(),
   previewUndoRun: vi.fn(), undoRun: vi.fn(), listChanges: vi.fn(), undoChange: vi.fn(),
 }))
+const signedIn = vi.hoisted(() => ({ principal: null as object | null }))
 const gateway = vi.hoisted(() => ({ hear: undefined as ((event: unknown) => void) | undefined }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/calendar-api")>()), ...calls }))
 vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => "UTC" }))
-vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => null }))
+vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => ({ principal: signedIn.principal }) }))
 vi.mock("@/hooks/use-gateway", () => ({
   useGateway: () => ({ connectionSeq: 1, subscribe: (hear: (event: unknown) => void) => { gateway.hear = hear; return () => { gateway.hear = undefined } } }),
 }))
@@ -58,6 +59,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date(`${TODAY}T12:00:00.000Z`))
   resetCalendarUi()
+  signedIn.principal = null
   settings = SETTINGS
   calls.getCalendar.mockImplementation(async () => calendarFixture(held))
   calls.getCalendarSettings.mockImplementation(async () => settings)
@@ -331,6 +333,21 @@ describe("what others changed", () => {
     calls.undoChange.mockRejectedValue(new ApiError(409, "What it changed has moved on since, so there is nothing to put back"))
     fireEvent.click(within((await rows())[0]!).getByRole("button", { name: "Undo" }))
     expect((await screen.findByRole("alert")).textContent).toBe("Not undone. What it changed has moved on since, so there is nothing to put back.")
+  })
+
+  it("tells a member which changes were automatic, though the gateway gives them its generic authors", async () => {
+    signedIn.principal = { kind: "member", user: { id: "usr_1", displayName: "Mia" }, boards: [] }
+    changes = [
+      recentChange({ id: "a", at: `${TODAY}T10:04:00.000Z`, actor: "agent", source: "placer", undoable: false }),
+      recentChange({ id: "b", at: `${TODAY}T10:03:00.000Z`, actor: "system", source: "run", undoable: false }),
+      recentChange({ id: "c", at: `${TODAY}T10:02:00.000Z`, actor: "agent", source: "sync", undoable: false }),
+      recentChange({ id: "d", at: `${TODAY}T10:01:00.000Z`, actor: "agent", source: "tool" }),
+      recentChange({ id: "e", at: `${TODAY}T10:00:00.000Z`, actor: "operator", source: "web" }),
+    ]
+    await open()
+    const all = await rows()
+    expect(all.map((row) => row.querySelector("p")!.textContent)).toEqual(["10:04The planner", "10:03The scheduler", "10:02Google Calendar", "10:01Agent", "10:00Operator"])
+    expect(all.map((row) => within(row).queryAllByRole("button", { name: "Undo" }).length)).toEqual([0, 0, 0, 1, 1])
   })
 
   it("takes Undo off the row that went back with another, as a block's done time does with its Todo's progress", async () => {
