@@ -235,15 +235,15 @@ Producer senior, QA principal. Depends on: B1, C2. Checkpoint: hourly runs adjus
 
 Producer senior, QA principal. Depends on: C2, G1. Operator's security sign-off (plan R-e) is requested when G2 passes QA, and is required before the release reaches `main`.
 
-- [ ] T073 [US6] Writes of blocks, fixed times and deadlines with the private marker and version; closed or deleted Todos' events removed at the next sync; never an unmarked write (FR-061, FR-062, FR-065)
-- [ ] T074 [US6] Two-way rules of FR-064 in `G/calendar/google/reconcile.ts`: own events moved, renamed, deleted; linked events edited only when `editable` (organiser, no other attendees, owned calendar); later wins; tests per rule with a fake Google
-- [ ] T075 [US6] Automatic Todos from `todo_rules` (chosen calendars or a title tag), linked, created once per event (FR-064)
+- [x] T073 [US6] Writes of blocks, fixed times and deadlines with the private marker and version; closed or deleted Todos' events removed at the next sync; never an unmarked write (FR-061, FR-062, FR-065)
+- [x] T074 [US6] Two-way rules of FR-064 in `G/calendar/google/reconcile.ts`: own events moved, renamed, deleted; linked events edited only when `editable` (organiser, no other attendees, owned calendar); later wins; tests per rule with a fake Google
+- [x] T075 [US6] Automatic Todos from `todo_rules` (chosen calendars or a title tag), linked, created once per event (FR-064)
 - [ ] T076 [US6] Sync loop per owner every 15 minutes and before runs; triggers repair and a run when external changes arrive; sync status (FR-009)
-- [ ] T077 [P] [US6] Event to Todo, unlink, ignore (FR-064, FR-069) routes
-- [ ] T078 [P] [US6] Disconnect with optional calendar deletion (FR-065)
-- [ ] T079 [P] [US6] Web: connect flow with the paste-back step, calendar choice, hide titles, Todo rules, ignore, status; operator client settings
-- [ ] T080 [P] [US6] Docs: Google setup in about 15 minutes (SC-008), the unverified screen, the 100-user cap, backups include tokens (plan R-e)
-- [ ] T080a Backup option to leave `secrets/calendar/` out of the archive (`G/backup/archive.ts:9`, plan R-e, call C24), off by default; documented with what a restore then loses (Google must be reconnected); a test that the option drops exactly that folder
+- [x] T077 [P] [US6] Event to Todo, unlink, ignore (FR-064, FR-069) routes
+- [x] T078 [P] [US6] Disconnect with optional calendar deletion (FR-065)
+- [x] T079 [P] [US6] Web: connect flow with the paste-back step, calendar choice, hide titles, Todo rules, ignore, status; operator client settings
+- [x] T080 [P] [US6] Docs: Google setup in about 15 minutes (SC-008), the unverified screen, the 100-user cap, backups include tokens (plan R-e)
+- [x] T080a Backup option to leave `secrets/calendar/` out of the archive (`G/backup/archive.ts:9`, plan R-e, call C24), off by default; documented with what a restore then loses (Google must be reconnected); a test that the option drops exactly that folder
 
 ## Wave 4
 

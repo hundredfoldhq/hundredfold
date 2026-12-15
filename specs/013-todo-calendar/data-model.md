@@ -113,7 +113,7 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 | done_min | int | minutes of this block marked done |
 | run_id | text null | the run that placed or last moved it |
 | reason | text | why it is here, one line (FR-039) |
-| google_event_id | text null | once written to Google |
+| google_event_id | text null | unused: what has been written to Google is kept in `calendar_google_events` |
 | version | int | bumped on every change; written to Google's marker |
 | created_at, updated_at | text | |
 
@@ -242,6 +242,20 @@ config key, redacted on read and withheld from child processes.
 | ignored | int 0/1 | "ignore for scheduling" (FR-069) |
 | etag, updated | text | Google's, for the later-wins rule |
 | buffer_before_min, buffer_after_min | int null | per-event override |
+
+### `calendar_google_events`
+What sync has written to Google, and the events linked to Todos.
+
+| column | type | notes |
+|---|---|---|
+| owner | text | PK with `kind`, `ref` |
+| kind | text | `block` \| `fixed` \| `deadline` (Hundredfold's own events) \| `link` (an event turned into a Todo) |
+| ref | text | the block id, the Todo id, or for a link `["<calendarId>","<eventId>"]` |
+| calendar_id, event_id | text | |
+| todo_id | text null | |
+| wanted | json | `{title, start, end, allDay}`: what Hundredfold last wanted there. It writes again only when this changes, so an edit made in Google is never written over unless Hundredfold's side changed |
+| seen | json | the same shape as last read from Google; an incoming event that differs was changed there |
+| dismissed | int 0/1 | a block deleted in Google (its slot is avoided until it is past), or an event unlinked (a rule does not link it again) |
 
 ## Privacy
 
