@@ -88,6 +88,8 @@ const DETAILS = [
     await openCard('Book the venue')(page, context)
     if (!context.phone) await page.getByRole('button', { name: 'Move…' }).click()
     await page.getByTestId('move-fields').scrollIntoViewIfNeeded()
+    // Off the button, whose hover colour is the app's and not the calendar's.
+    await page.mouse.move(2, 2)
   }),
   over('event', 'A Google event', openCard('Partner call')),
   over('event-linked', 'An event that became a Todo', openCard('Draft the keynote outline', () => dayFrom(1))),
@@ -175,6 +177,25 @@ const history = async (page) => {
   await bar(page).getByRole('button', { name: 'Calendar history' }).click()
   await page.getByTestId('runs-list').waitFor()
 }
+const changes = async (page) => {
+  await history(page)
+  await page.getByRole('tab', { name: 'Recent changes' }).click()
+  await page.getByTestId('recent-changes').waitFor()
+  await page.mouse.move(2, 2)
+}
+/** A row of what others changed, brought to the top of the list. */
+const changeRow = (words) => async (page) => {
+  await changes(page)
+  await page.getByTestId('recent-changes').locator('li').filter({ hasText: words }).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
+}
+const REPEATED = /Todos? added by repeating Todos/
+const openRepeated = async (page) => {
+  await changes(page)
+  const row = page.getByTestId('recent-changes').locator('li').filter({ hasText: REPEATED }).last()
+  await row.getByRole('button', { expanded: false }).click()
+  await row.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await page.mouse.move(2, 2)
+}
 const openRun = (words) => async (page) => {
   await history(page)
   await page.getByTestId('runs-list').getByRole('button', { name: words }).first().click()
@@ -199,6 +220,14 @@ const SCHEDULER = [
   over('review', 'What changed since you last looked', async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Review' }).click(); await page.getByTestId('changes-review').waitFor(); await page.waitForTimeout(500) }),
   over('runs', 'Calendar history: the runs', history),
   over('runs-foot', 'Calendar history: skipped runs', async (page) => { await history(page); await page.getByTestId('runs-list').locator('li').last().scrollIntoViewIfNeeded() }),
+  over('changes', 'Recent changes by others', changes),
+  over('changes-series', 'Recent changes: repeating Todos edited, skipped and deleted', changeRow('Clear the inbox')),
+  over('changes-calendar', 'Recent changes: one the calendar skipped itself', changeRow('Read the industry news')),
+  over('changes-repeated', 'Recent changes: the Todos repeating ones made, folded', changeRow(REPEATED)),
+  over('changes-repeated-open', 'The same, opened', openRepeated),
+  over('changes-undo', 'Recent changes: one with Undo', changeRow('Interview preparation')),
+  over('changes-member', 'Recent changes, a member', changes, { who: 'mia' }),
+  over('runs-member', 'Calendar history, a member', history, { who: 'mia' }),
   over('run-applied', 'A run that changed something', openRun(/2 changes|3 changes|4 changes|1 change/)),
   over('run-failed', 'A run stopped at its deadline', openRun(/Stopped at its deadline/)),
   over('undo', 'Undoing a run, told before it is done', async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Undo the last run' }).click(); await page.getByTestId('undo-preview').waitFor() }),
@@ -296,6 +325,7 @@ const TODO = [
   todoPage('todo-rail-default', 'A Todo with nothing set', (world) => world.ids.sort),
   todoPage('todo-rail-estimate', 'Choosing an estimate', (world) => world.ids.review, { root: '[data-testid=schedule-picker-estimate]', open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(600); await pickEstimate(page) } }),
   todoPage('todo-rail-collaborator', 'The same for a collaborator', (world) => world.shared.brochure, { who: 'mia' }),
+  todoPage('todo-reopen', 'A skipped Todo its member may open again', (world) => world.shared.skipped, { who: 'mia', root: 'div:has(> [data-testid=task-reopen])', touch: 36, open: async (page) => { await page.getByTestId('task-reopen').waitFor(); await page.waitForTimeout(900) } }),
   todoPage('todo-rail-viewer', 'The same for a viewer', (world) => world.shared.brochure, { who: 'vic' }),
 ]
 

@@ -95,7 +95,7 @@ async function operatorTodos(call) {
 }
 
 async function operatorTime(call) {
-  await call('POST', '/api/calendar/busy', { title: 'Lunch', ...span(workday(1), '12:00', '13:00'), repeat: { freq: 'daily', interval: 1 } })
+  await call('POST', '/api/calendar/busy', { title: 'Lunch', ...span(workday(1), '12:00', '13:00'), repeat: { freq: 'weekly', interval: 1, days: ['mon', 'tue', 'wed', 'thu', 'fri'] } })
   await call('POST', '/api/calendar/busy', { title: 'Dentist', ...span(workday(1), '10:30', '11:15'), bufferAfterMin: 15 })
   await call('POST', '/api/calendar/time-off', { from: workday(4), to: workday(4), reason: 'Away' })
   await call('PUT', `/api/calendar/overrides/${workday(3)}`, { kind: 'stop_early', ranges: [['00:00', '15:00']] })
@@ -218,6 +218,42 @@ function pastRuns(ids) {
   return { failed: ids0[3], older: ids0[0] }
 }
 
+/* ── What others changed ────────────────────────────────────────────────────── */
+
+const inSandboxDb = (write) => {
+  const Database = requireFrom('better-sqlite3')
+  const db = new Database(path.join(home, 'sessions', 'registry.db'))
+  try { return write(db) } finally { db.close() }
+}
+
+/** An employee's hand on the calendar, and the calendar's own: series edited, skipped and deleted, and a busy block that can be undone. */
+async function changesByOthers(call) {
+  const sessionId = inSandboxDb((db) => {
+    const { id } = db.prepare("SELECT id FROM sessions WHERE title LIKE '%Design pass'").get()
+    db.prepare("UPDATE sessions SET employee = 'assistant' WHERE id = ?").run(id)
+    return id
+  })
+  const headers = await sessionHeaders(sessionId)
+  const employee = (method, url, body) => call(method, url, body, headers)
+  const daily = async (title, kind) => {
+    // On the shared board: the operator's own is private, and closed to an employee.
+    await call('POST', '/api/calendar/series', { board: 'studio', kind, startsOn: dayFrom(0), rule: { freq: 'daily', interval: 1 }, template: { title, estimateMin: 15 } })
+    const find = async () => (await call('GET', '/api/calendar/series')).series.find((one) => one.template.title === title && one.occurrences.length > 0)
+    return until(`the first Todo of ${title}`, find)
+  }
+  const inbox = await daily('Clear the inbox', 'skippable')
+  const news = await daily('Read the industry news', 'skippable')
+  const invoices = await daily('Chase the invoices', 'must_do')
+  const old = await daily('Write the stand-up notes', 'must_do')
+  await employee('PATCH', `/api/calendar/series/${invoices.id}`, { template: { estimateMin: 20 }, reason: 'Twenty minutes has been enough.' })
+  await employee('POST', `/api/calendar/occurrences/${inbox.occurrences[0].todoId}/skip`, { reason: 'Nothing new came in.' })
+  await employee('DELETE', `/api/calendar/series/${old.id}`, { reason: 'The stand-up keeps its own notes now.' })
+  // Its period is over, so the calendar skips it the next time it looks, which an edit makes it do.
+  inSandboxDb((db) => db.prepare('UPDATE calendar_occurrences SET due_at = ? WHERE todo_id = ?').run(new Date(Date.now() - 60_000).toISOString(), news.occurrences[0].todoId))
+  await call('PATCH', `/api/calendar/series/${news.id}`, { template: { title: 'Read the industry news' } })
+  await employee('POST', '/api/calendar/busy', { owner: '@operator', title: 'Interview preparation', ...span(workday(2), '15:00', '15:30'), reason: 'The candidate asked for an earlier start.' })
+}
+
 /* ── Members ────────────────────────────────────────────────────────────────── */
 
 async function join(call, baseUrl, displayName, role) {
@@ -270,7 +306,15 @@ async function memberStates(call, baseUrl, people) {
   await connectGoogle(people.ravi.as, baseUrl, 'expired-ravi', (status) => status.status === 'auth_expired')
   await startRun(people.ravi.as)
   await quietRun(call, people.mia.as)
-  return { brochure }
+  return { brochure, skipped: await skippedByMember(people.mia.as) }
+}
+
+/** A repeating Todo on the member's own calendar, its first one skipped, which is the one cancelled Todo they may open again. */
+async function skippedByMember(as) {
+  const { series } = await as('POST', '/api/calendar/series', { board: 'studio', kind: 'skippable', startsOn: dayFrom(0), rule: { freq: 'weekly', interval: 1, days: EVERY_DAY }, template: { title: 'Sort the photo shoot', estimateMin: 30 } })
+  const { todoId } = await until('the member\'s first repeating Todo', async () => (await as('GET', '/api/calendar/series')).series.find((one) => one.id === series.id)?.occurrences[0])
+  await as('POST', `/api/calendar/occurrences/${todoId}/skip`, {})
+  return todoId
 }
 
 /* ── Private boards ─────────────────────────────────────────────────────────── */
@@ -301,6 +345,7 @@ async function seedWorld() {
   const runs = { ...pastRuns(ids), applied: await appliedRun(call, ids) }
   const people = await members(call, baseUrl)
   const shared = await memberStates(call, baseUrl, people)
+  await changesByOthers(call)
   const cookies = Object.fromEntries(Object.entries(people).map(([key, { cookie, id }]) => [key, { cookie, id }]))
   breakConfig(`user-${people.priya.id}`)
   const world = { ids, boards, series: made, blocks, runs, people: cookies, shared, account }
