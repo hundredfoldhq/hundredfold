@@ -138,7 +138,8 @@ describe("changing a filter", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Employee: all/ }))
     expect(await screen.findByRole("checkbox", { name: "Dana Dev" })).toBeTruthy()
     expect(screen.getByRole("checkbox", { name: "Sam Developer" })).toBeTruthy()
-    expect(screen.getByRole("checkbox", { name: "No employee" })).toBeTruthy()
+    // By name, with "none" after every name, as the gateway lists it.
+    expect(screen.getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual(["Dana Dev", "Sam Developer", "No employee"])
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     fireEvent.click(screen.getByRole("button", { name: /^Model: all/ }))
     expect(await screen.findByRole("checkbox", { name: "Claude Opus 5.5" })).toBeTruthy()

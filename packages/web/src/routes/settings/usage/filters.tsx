@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react"
-import { USAGE_FILTERS, USAGE_MAX_BUCKETS, type UsageAnalytics, type UsageBucketSize, type UsageFilter } from "@hundredfold/usage-analytics-wire"
+import { USAGE_FILTERS, USAGE_MAX_BUCKETS, USAGE_NONE, type UsageAnalytics, type UsageBucketSize, type UsageFilter } from "@hundredfold/usage-analytics-wire"
 import { Input } from "@/components/ui/input"
 import { OptionPills } from "@/components/ui/option-pills"
 import { MultiSelect, type ChoiceOption } from "./multi-select"
@@ -92,7 +92,7 @@ function WidenedNote({ request }: { request: UsageRequest | null }) {
 function FilterRow({ view, update, options, nameOf }: { view: UsageView; update: Update; options: UsageAnalytics["options"] | undefined; nameOf: (filter: UsageFilter, value: string) => string }) {
   const choicesFor = (filter: UsageFilter): ChoiceOption[] => {
     const values = [...new Set([...(options?.[filter] ?? []), ...view.filters[filter]])]
-    return values.map((value) => ({ value, label: nameOf(filter, value) })).sort((a, b) => a.label.localeCompare(b.label))
+    return values.map((value) => ({ value, label: nameOf(filter, value) })).sort((a, b) => Number(a.value === USAGE_NONE) - Number(b.value === USAGE_NONE) || a.label.localeCompare(b.label))
   }
   return (
     <div className="flex flex-wrap items-center gap-[var(--space-2)]">
