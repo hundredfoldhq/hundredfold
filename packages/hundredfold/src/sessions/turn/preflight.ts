@@ -179,7 +179,8 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
-    boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true),
+    // A scheduler run's session has no Todo tools to apply it with.
+    boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
     ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
     compaction,
     prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),

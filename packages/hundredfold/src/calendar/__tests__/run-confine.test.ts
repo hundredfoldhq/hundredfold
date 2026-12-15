@@ -120,6 +120,8 @@ describe("a turn of a run's session", () => {
       expect(servers).toHaveLength(1);
       expect(servers[0]!.args).toEqual(expect.arrayContaining(["--hundredfold-toolset", "calendar-run"]));
       expect(opts!.prompt).toContain("calendar_run_submit");
+      // It has no Todo tools, so none of the gateway's Todo procedure.
+      expect(opts!.prompt).not.toContain("[Gateway reminder]");
       const run = h.db.prepare("SELECT session_id AS session, status FROM calendar_runs").get() as { session: string; status: string };
       expect(run.status).toBe("running");
       expect(requesterOf(h.db, run.session)).toMatchObject({ person: "@operator", source: "calendar_run", scopeBoard: null });
