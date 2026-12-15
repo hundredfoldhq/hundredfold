@@ -38,7 +38,14 @@ runs (contracts/http.md, "One place splits refs"). They go on comparing plain de
 | `gateway/private-mark-recorder.ts:130` | Learns project ids |
 | `gateway/work-item-payload.ts:47`, `visibleEvents` | Looks up project names for the reader |
 | `accounts/member-serialise.ts:350` | Lists `project_changed` |
-| `calendar/series.ts` (repeating Todos, in review) | Occurrences take the series' project (FR-015) |
+| `calendar/series.ts`, `calendar/series-routes.ts` (repeating Todos, in review) | The series' template keeps `projectId`, and occurrences take the project (FR-015). No table change |
+| `accounts/member-calendar-routes.ts` | Series writes check the member's role on the board: the ref is split before that |
+| `gateway/private-mark-rules.ts`, the rows for series, Google events and undo (in review) | No edit: the ref is split before the table is read, not in each row |
+| `calendar/google/links.ts`, `calendar/google/boards.ts` (in review) | No edit. A Google event made into a Todo, by hand or by a rule, goes to a department and to no project in this version. These routes do not split refs, so a project ref fails their own board check |
+| `calendar/hooks/payload.ts` (in review) | No edit while its payload names no project. If it ever does, the rule that hides a private block from a hook covers the name too |
+
+The rows marked "in review" were read on their branches. The calendar's owner agreed to this list and to
+the wording above on 2026-12-15. Check the table again once the calendar release is on `main`.
 
 ### Checked, and not changed
 

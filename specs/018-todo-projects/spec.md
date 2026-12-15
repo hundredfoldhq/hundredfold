@@ -182,7 +182,7 @@ brief and error message.
 - **A department already registered with a colon in its name**: it keeps working, and wins over
   reading the text as department and project. No new one can be made.
 - **A repeating Todo's project is archived, or the series moves to another board**: later
-  occurrences land in no project.
+  occurrences land in no project, and the series says why.
 - **A scope part is archived**: it still shows. Links to finished work keep working.
 - **A scope part no longer resolves**: the rest shows, with a note that part of the board is not
   available. When nothing resolves, the board says so instead of showing everything.
@@ -380,6 +380,8 @@ sections named.
 - A page per project with files, notes or a timeline; project status and dates.
 - Changing a Todo's project from the remote MCP connector. It can file a new Todo in one and list
   one; its route list has no department move today, and this version does not add it.
+- A project for Todos made from Google events (spec 013 FR-064). They land in their department and
+  can be filed from there.
 - Employees creating projects; a hook or auto-start rule that matches on project.
 - A board over several departments for a member (a person who is not an owner of the instance).
   Members get one project, several projects of one department, and the department.

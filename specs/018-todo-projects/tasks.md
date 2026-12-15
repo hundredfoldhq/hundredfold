@@ -22,7 +22,8 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit A: storage and the rule (US1)
 
-- [ ] T001 Re-pin plan.md's references on the new base and correct any that moved.
+- [ ] T001 Re-pin plan.md's references and the module table in changes-to-other-specs.md on the new
+  base, and correct any that moved.
 - [ ] T002 `work-items/projects-schema.ts`: the two tables, their boot check and the repair
   (data-model.md). Register them in `work-items/migrate.ts`. Test: a database an older build has
   changed boots, and the repair logs its count.
@@ -78,7 +79,9 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 - [ ] T016 [P] Live frames for projects, sent only to those who may read the department
   (`calendar/privacy/feed.ts`).
 - [ ] T017 Repeating Todos keep a project (FR-015): the series' template, its routes (contracts/http.md,
-  Repeating Todos) and its occurrences. Test: changing the title keeps the project.
+  Repeating Todos) and its occurrences. A series whose
+  project is archived shows a problem, as one whose board cannot be read does. Tests: changing the
+  title keeps the project; changing the board clears it.
 
 **Checkpoint**: everything in quickstart.md's API section works with curl.
 
