@@ -23,7 +23,7 @@ import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
-import { CalendarError, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
+import { CalendarError, causeOf, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
 import { seedConfigFile } from "./runs/config.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
@@ -174,7 +174,7 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
   }
   if (patch.enabled === true) turnOn(r, owner);
   // Turned on, or moved to another zone: what is placed depends on both.
-  r.deps.repair().request(owner);
+  r.deps.repair().request(owner, causeOf(caller, owner));
   json(r.res, settingsBody(owner, r.deps));
 }
 

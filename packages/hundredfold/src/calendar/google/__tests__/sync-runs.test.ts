@@ -60,7 +60,7 @@ describe("runs and Google", () => {
     expect(request).not.toHaveBeenCalled();
     meeting();
     await h.sync();
-    expect(request).toHaveBeenCalledWith(OWNER, "sync");
+    expect(request).toHaveBeenCalledWith(OWNER, "sync", { raw: "google", kind: "system" });
   });
 
   it("reads Google before a run is decided", async () => {

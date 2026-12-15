@@ -2,9 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody } from "../gateway/http-helpers.js";
 import { isJsonMediaType } from "../gateway/media-type.js";
 import { badRequest, json, type ParsedRoute } from "../gateway/route-helpers.js";
+import type { HookActor } from "../board-hooks/types.js";
 import { initDb } from "../shared/db.js";
 import { CALENDAR_FORBIDDEN, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import type { ChangeAuthor } from "./changes.js";
+import { actorOfChange } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
 import type { CalendarApiDeps } from "./routes.js";
 
@@ -71,10 +73,19 @@ export function sessionActor(actor: string): string {
   return actor.startsWith("session:") ? actor : `employee:${actor}`;
 }
 
+/** The session a caller is, when it is one. */
+export const sessionOf = (caller: CalendarCaller): string | undefined => (caller.kind === "session" ? caller.sessionId : undefined);
+
 /** Who a calendar change is recorded as (data-model.md, `calendar_changes.actor`). */
 export function authorOf(caller: CalendarCaller, owner: string, reason?: string): ChangeAuthor {
-  if (caller.kind === "session") return { actor: sessionActor(caller.actor), source: "tool", reason };
+  if (caller.kind === "session") return { actor: sessionActor(caller.actor), source: "tool", reason, sessionId: caller.sessionId };
   // The operator acting on `@operator`'s calendar is its owner, however they signed in.
   const actor = caller.operator && owner !== caller.slot ? "@operator" : caller.slot;
   return { actor, source: "web", reason };
+}
+
+/** The same caller, as whoever is behind what the calendar then does by itself (causes.ts). */
+export function causeOf(caller: CalendarCaller, owner: string): HookActor {
+  const { actor, sessionId } = authorOf(caller, owner);
+  return actorOfChange(actor, { sessionId });
 }

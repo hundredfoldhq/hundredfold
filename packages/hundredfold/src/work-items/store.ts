@@ -11,7 +11,7 @@ import { isPrivacyBoard } from '../calendar/privacy/private-board.js';
 import { assertCreateMayHold, assertSessionMayLink, guardWorkItemUpdate } from './department-guard.js';
 import { canonicalUpdateFingerprint, idempotencyKeyDigest, UPDATE_FIELD_COLUMNS, updateChangesItem } from './update-fields.js';
 import { allocateWorkItemId, useWorkItemAllocationClaim } from './migrate.js';
-import { createdEventDetail, type WriteOrigin } from './origin.js';
+import { actorSession, createdEventDetail, onBehalfOf, type WriteOrigin } from './origin.js';
 import { HOME_SCOPE_SQL, KEPT_EXISTS_SQL } from './kept.js';
 import { sprintFilterCondition } from './sprints-schema.js';
 import { isNoSprint, placeNewTodoInTxn, subTaskSprintRefusal } from './sprint-membership.js';
@@ -806,6 +806,8 @@ export interface ConditionalWorkItemUpdateOptions {
   expectedVersion: number;
   idempotencyKey?: string;
   actor?: string | null; origin?: WriteOrigin;
+  /** The session that made the edit, which `actor` does not say when it names the session's employee. */
+  sessionId?: string;
   /** As `CreateWorkItemInput.dateZone`. */
   dateZone?: () => string;
 }
@@ -917,6 +919,7 @@ export function updateWorkItemConditional(
           actor: opts.actor ?? null,
           detail: {
             updatedFields,
+            ...actorSession(opts.sessionId),
             ...(opts.origin ? { origin: opts.origin } : {}),
             ...(releasedSessions.length > 0 ? { releasedSessions } : {}),
           },
@@ -940,7 +943,7 @@ export function updateWorkItemConditional(
 /** Internal compatibility write for migration and trusted non-HTTP callers.
  * Public operator edits use updateWorkItemConditional. Status is deliberately
  * absent: lifecycle changes belong to the guarded transitions module. */
-export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: string | null): WorkItem | undefined {
+export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: string | null, person?: string): WorkItem | undefined {
   const db = initDb();
   const fields: Array<{ column: string; name: keyof typeof UPDATE_FIELD_COLUMNS; value: unknown }> = [];
   if (input.title !== undefined) fields.push({ column: 'title', name: 'title', value: input.title });
@@ -975,7 +978,7 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
       workItemId: id,
       kind: 'note',
       actor: actor ?? null,
-      detail: { updatedFields: changedFields.map((field) => field.name), ...(releasedSessions.length > 0 ? { releasedSessions } : {}) },
+      detail: { updatedFields: changedFields.map((field) => field.name), ...onBehalfOf(person), ...(releasedSessions.length > 0 ? { releasedSessions } : {}) },
       versionEffect: 'companion',
     });
     return getWorkItem(id);

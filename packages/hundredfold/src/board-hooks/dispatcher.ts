@@ -1,15 +1,16 @@
 import type { ApiContext } from "../gateway/api.js";
-import { runnableHooks, hookEvents, type BoardHookConfig, type BoardHookEvent } from "../shared/board-hooks-config.js";
+import { runnableHooks, hookEvents, type BoardHookConfig, type BoardHookEvent, type TodoHookEvent } from "../shared/board-hooks-config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { setBoardEventListener } from "../work-items/board-event-tap.js";
 import { getWorkItem, type WorkItemEvent } from "../work-items/store.js";
+import { standingOf } from "../calendar/causes.js";
+import { causeInSeries } from "../calendar/hooks/actor.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
 import { stopHookCommands } from "./command-action.js";
-import { boardEventName } from "./events.js";
+import { boardEventNames } from "./events.js";
 import { fireHook, recordFailure } from "./fire.js";
-import { eventChain } from "./loop-guard.js";
 import { buildBasePayload } from "./payload.js";
 import { interruptLeftoverRuns } from "./run-store.js";
 import type { BasePayload } from "./types.js";
@@ -54,13 +55,19 @@ function evaluate(event: WorkItemEvent, name: BoardHookEvent): Evaluated | null 
   const base = buildBasePayload(event, name);
   // Members start, wake and steer no agent: nothing a member does fires a hook. Keyed on the resolved
   // actor, never on the raw event actor (the created event records the source there, not the user).
-  if (!base || base.actor.kind === "member") return null;
-  return { base, chain: eventChain(base.actor.sessionId) };
+  // What a calendar run writes is judged by whoever the run was for, and what time does to a repeating Todo's by
+  // whoever set it to repeat (calendar/causes.ts).
+  const { memberOnly, chain } = standingOf(base ? [causeInSeries(event) ?? base.actor] : []);
+  return base && !memberOnly ? { base, chain } : null;
 }
 
 function processEvent(context: ApiContext, event: WorkItemEvent): void {
-  const name = boardEventName(event);
-  if (!name || !rowExists(event.id)) return;
+  const names = boardEventNames(event);
+  if (names.length === 0 || !rowExists(event.id)) return;
+  for (const name of names) processNamed(context, event, name);
+}
+
+function processNamed(context: ApiContext, event: WorkItemEvent, name: TodoHookEvent): void {
   const hooks = allowedFor(event.workItemId, hooksFor(context, name));
   if (hooks.length === 0) return;
   let evaluated: Evaluated | null;
@@ -96,7 +103,7 @@ function drain(): void {
 
 /** The tap's listener: take the event off the write path and handle it on the next turn of the loop. */
 function enqueue(event: WorkItemEvent): void {
-  if (!installed || boardEventName(event) === null) return;
+  if (!installed || boardEventNames(event).length === 0) return;
   queue.push(event);
   if (drainScheduled) return;
   drainScheduled = true;

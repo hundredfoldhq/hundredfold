@@ -52,6 +52,8 @@ export interface AddCommentInput {
   userId?: string;
   /** The surface the write was issued from, when the request declared one. */
   origin?: WriteOrigin;
+  /** Whose doing it tells of, when a service writes it: the person whose Google account a change came from. */
+  onBehalfOf?: string;
   /** Stable machine-operation identity. When present, an exact retry returns
    *  the first committed comment and changed input fails closed. */
   idempotencyKey?: string;

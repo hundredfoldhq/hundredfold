@@ -272,8 +272,8 @@ Producer senior, QA senior. Depends on: C2, D3.
 
 Producer senior, QA senior. Depends on: E.
 
-- [ ] T085 Board hook events `todo.scheduling_changed` (`G/shared/board-hooks-config.ts`, `G/board-hooks/events.ts`) and the calendar events of research R8, including `calendar.block_changed` for a work block pinned or moved, with a calendar payload and the `calendar_hook_runs` table; `docs/board-hooks.md` updated and its "time-based events out of scope" line corrected
-- [ ] T086 Block-start notifications and the daily plan (FR-037), off by default, from the repair service's timer; the operator's connector, in-app, and phone notifications through the shell's `notifications.present` (`W/platform/contracts.ts`)
+- [x] T085 Board hook events `todo.scheduling_changed` (`G/shared/board-hooks-config.ts`, `G/board-hooks/events.ts`) and the calendar events of research R8, including `calendar.block_changed` for a work block pinned or moved, with a calendar payload and the `calendar_hook_runs` table; `docs/board-hooks.md` updated and its "time-based events out of scope" line corrected
+- [x] T086 Block-start notifications and the daily plan (FR-037), off by default, from the repair service's timer; the operator's connector, in-app, and phone notifications through the shell's `notifications.present` (`W/platform/contracts.ts`)
 
 ### Stream D4: Settings, runs history, live wiring, Hero conformance
 

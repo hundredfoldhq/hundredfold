@@ -2,6 +2,7 @@ import type { ServerResponse } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { badRequest, json } from "../../gateway/route-helpers.js";
 import { resolveCalendarOwner, type CalendarCaller } from "../caller.js";
+import { causeOf } from "../request.js";
 import { ownerMayWriteTo } from "./boards.js";
 import type { GoogleCalendar } from "./client.js";
 import {
@@ -186,7 +187,7 @@ export async function googleSettings(call: GoogleCall, body: Record<string, unkn
   }
   json(call.res, connectionBody(readConnection(call.db, owner)!));
   // Calendars dropped or added change what is busy; titles hidden change what is written.
-  call.sync.announce(owner);
+  call.sync.announce(owner, causeOf(call.caller, owner));
   void call.sync.sync(owner);
 }
 
@@ -208,7 +209,7 @@ export async function googleDisconnect(call: GoogleCall, body: Record<string, un
   } catch (err) {
     return answerGoogleError(call.res, err);
   }
-  sync.announce(owner);
+  sync.announce(owner, causeOf(call.caller, owner));
   json(call.res, { connected: false });
 }
 
@@ -250,7 +251,7 @@ export async function googleFinish(call: GoogleCall, body: Record<string, unknow
     const { account, owner } = await call.sync.exclusive(connecting, () => call.auth.finish(state, redirectedUrl, connecting));
     json(call.res, { connected: true, account });
     // Another account starts clean: what the old one kept busy is gone.
-    call.sync.announce(owner);
+    call.sync.announce(owner, causeOf(call.caller, owner));
     void call.sync.sync(owner);
   } catch (err) {
     answerGoogleError(call.res, err);
