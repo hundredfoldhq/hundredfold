@@ -1,0 +1,440 @@
+# Feature Specification: Memory Stores and the Memory Page
+
+**Feature Branch**: `spec/memory-stores` (built on `feat/memory-stores`)
+
+**Created**: 2026-12-15
+
+**Status**: Draft
+
+**Input**: Memory becomes a gateway feature. The gateway decides which memory store each session
+may read and write, holds the only credential to the memory backend, refuses cross-store
+writes, tells every session how its memory routing works, and gives people a Memory page to
+search and manage memory.
+
+## Why this matters *(constitution Principle II)*
+
+**Rung 3.** Agents that share one memory bank mix what they learn: a fact from one department
+surfaces in another's work, and a personal fact told to a coordinator is readable by everyone.
+Today the operator closes that loop by hand, by telling each agent where to write and by
+cleaning up after it. This moves the routing decision to the system, and gives the operator a
+page on which every write, and every refused one, can be audited.
+
+It also removes a rung-4 blind spot: nobody can currently see what the company remembers.
+
+## Words used here
+
+- **Store**: one separated set of memory entries. There is a *company* store, one *board store*
+  per department (a board is a department), and one *personal store* per user (the store of
+  their personal board).
+- **Private store**: the store of a private board, personal boards included.
+- **Entry**: one remembered text, with who wrote it, when, from which session and Todo, and its
+  kind (`fact` or `log`).
+- **Write store**: the one store a session writes to unless it names another it may use.
+- **Marked session**: a session that has received private content (spec 013, FR-078).
+- **Deposit**: a write into a personal store by a session that cannot read it.
+- **Person a session acts for**: spec 013's session requester.
+
+## Clarifications
+
+### Session 2026-12-15
+
+The operator's recommendations were adopted as decisions (they can still be changed):
+
+- Q: Which store does a session of an open department write to by default? → A: its
+  department's. Company only when the session asks for it.
+- Q: Which backend? → A: an adapter, with mem0 first. A built-in store may come later.
+- Q: Are pinned entries put into each session by scope? → A: yes, in the last phase.
+- Q: Can a connector message be routed to a named employee? → A: yes, in phase 3.
+- Q: Does the private mark travel with a reply, or is the reply withheld? → A: it travels.
+  Spec 013 already builds this; this feature reuses it.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - A session remembers in the right place (Priority: P1)
+
+An agent working on a department's Todo saves what it learned and later sessions on that
+department find it. It never chose where to save: the gateway did, and said so. A session
+elsewhere does not find it.
+
+**Why this priority**: this is the feature. Everything else manages what this produces.
+
+**Independent Test**: two departments, one session on each, one unique fact written by each.
+Each session recalls its own fact and the company's, never the other's.
+
+**Acceptance Scenarios**:
+
+1. **Given** a session dispatched on a Todo of board A, **When** it writes a memory without
+   naming a store, **Then** it lands in A's store and the result names that store.
+2. **Given** an employee of department B delegated a Todo on board A, **When** it writes,
+   **Then** the entry lands in A's store, because the Todo's board comes before the employee's
+   department.
+3. **Given** that session is later linked to another Todo on board C, **When** it writes,
+   **Then** the entry still lands in A's store.
+4. **Given** a session with no Todo and no employee, **When** it writes, **Then** the entry
+   lands in the company store.
+5. **Given** a session on board A, **When** it recalls or writes naming board B's store,
+   **Then** it is refused, told which stores it may use, and the refusal appears in Activity.
+6. **Given** a session on board A, **When** it writes naming the company store, **Then** the
+   entry lands there.
+
+---
+
+### User Story 2 - Every session is told how its memory works (Priority: P1)
+
+A session starts knowing which store it writes to and why, what it recalls, and what it may
+name. The operator does not write or maintain those rules in any instructions file.
+
+**Why this priority**: an agent that does not know the rule retries refused writes or files
+facts in notes instead.
+
+**Independent Test**: start one session on each engine; its instructions hold a Memory section
+that matches what `GET /api/memory/scope` answers for it.
+
+**Acceptance Scenarios**:
+
+1. **Given** sessions on a Claude engine and an opencode engine, **When** they start, **Then**
+   each one's instructions name its write store and the rule that chose it.
+2. **Given** a private store the session may not read, **When** its Memory section is built,
+   **Then** nothing in it names, counts or hints at that store.
+3. **Given** a running session whose memory rules change, **When** its next turn starts,
+   **Then** that turn tells it what changed, on every engine.
+
+---
+
+### User Story 3 - See and manage what is remembered (Priority: P2)
+
+The operator opens Memory, searches every store they can read, opens an entry to see its text,
+its history and where it came from, corrects it, archives what is wrong and restores what was
+archived too soon. Activity shows recent writes and every refused one.
+
+**Why this priority**: routing that nobody can check is a black box (Principle II).
+
+**Independent Test**: seed entries in two stores, then search, filter, edit, archive and
+restore them in the page, on desktop and phone.
+
+**Acceptance Scenarios**:
+
+1. **Given** entries in several stores, **When** the operator searches all stores, **Then**
+   results show their store and can be filtered by kind, writer, date, strength, and source
+   Todo or session.
+2. **Given** an entry written by a session, **When** its drawer opens, **Then** it shows the
+   writer, session, Todo, dates, strength and every change made to it.
+3. **Given** a user who belongs to one board, **When** they open Memory, **Then** they see that
+   board's store and their own, and no sign of any other.
+4. **Given** an archived entry, **When** it is restored, **Then** it keeps its id, history and
+   store and is found by recall again.
+
+---
+
+### User Story 4 - A personal store that stays personal (Priority: P2)
+
+A user keeps personal facts in a store only they read. They grant one employee to work with it.
+A session that reads it can no longer write anywhere shared, and neither can a session it
+replies to.
+
+**Why this priority**: it is what makes it safe to tell an agent something personal. It needs
+the private boards of spec 013.
+
+**Independent Test**: a granted employee's session reads a personal store, then tries a company
+write, a shared note, and a message to a non-member. Each is refused and recorded.
+
+**Acceptance Scenarios**:
+
+1. **Given** a session that may read a personal store, **When** it recalls without naming it,
+   **Then** nothing from that store is returned and the session is not marked.
+2. **Given** the same session, **When** it recalls naming that store, **Then** the results are
+   labelled private, the session is marked, and its next turn says so.
+3. **Given** a marked session, **When** it writes without naming a store, **Then** the entry
+   lands in the private store.
+4. **Given** a marked session, **When** it writes to the company store, a department's, shared
+   notes or state files, or messages or delegates to a non-member, **Then** it is refused with
+   the reason and the refusal appears in Activity.
+5. **Given** a marked session that replies to the session that asked, **When** the reply
+   arrives, **Then** the receiving session is marked too and told so.
+6. **Given** a session with no right to read a personal store, **When** it names that store,
+   **Then** the answer is the same as for a store that does not exist.
+
+---
+
+### User Story 5 - File a personal fact without reading the store (Priority: P2)
+
+A coordinator is told something personal. It files it in that person's store, learns nothing
+about what is already there, and carries on with shared work.
+
+**Independent Test**: deposit a fact the store already holds; compare the result, and the
+store, with a deposit into an empty store.
+
+**Acceptance Scenarios**:
+
+1. **Given** a session acting for a user, **When** it writes to `personal`, **Then** the result
+   is an id and "stored" and nothing else, and the session is not marked.
+2. **Given** a store that already holds the same fact, **When** it is deposited again, **Then**
+   the result has the same shape and no existing entry changes.
+3. **Given** a session acting for nobody (cron, hook or board-walk work), **When** it writes to
+   `personal`, **Then** it is refused.
+
+---
+
+### User Story 6 - Reach a named employee from a connector (Priority: P3)
+
+A user sends a personal request from their phone to the employee they granted, without it
+passing through a shared coordinator session.
+
+**Acceptance Scenarios**:
+
+1. **Given** a connector with no fixed employee, **When** a message starts with `@<employee>`,
+   **Then** that employee's own session for that chat receives it, not the coordinator's.
+2. **Given** an answer from that employee in the chat, **When** the user replies to it with the
+   connector's reply feature, **Then** the reply goes to the same employee.
+3. **Given** a name that is no employee, or one who cannot be reached by a connector, **When**
+   a message starts with it, **Then** the user is told and no session receives it.
+
+---
+
+### User Story 7 - Sort an existing bank into stores (Priority: P3)
+
+An operator with one shared memory bank brings it in, previews a bulk move of entries to the
+stores they belong in, runs it, and works through suggestions in the Review tab.
+
+**Acceptance Scenarios**:
+
+1. **Given** an export of an existing bank with strengths and archived entries, **When** it is
+   adopted, **Then** every entry keeps its id, strength, recall count and archived state.
+2. **Given** a bulk move with dry run on, **When** it is sent, **Then** it answers what would
+   move and changes nothing.
+3. **Given** suggested moves, flagged personal-looking entries and duplicate deposits,
+   **When** the viewer selects several, **Then** they accept, change or reject them in one go.
+
+---
+
+### User Story 8 - Pinned entries are always in front of a session (Priority: P3)
+
+Entries pinned in a store are in the instructions of every session that recalls that store by
+default, replacing state files read by hand.
+
+**Acceptance Scenarios**:
+
+1. **Given** an entry pinned in board A's store, **When** a session on A starts, **Then** its
+   instructions contain it; a session on B does not.
+2. **Given** an entry pinned in a private store, **When** any unmarked session starts, **Then**
+   its instructions do not contain it.
+
+### Edge Cases
+
+- **The backend is down.** Writes succeed and are indexed later. Recall answers from a
+  word search and says it is degraded. Nothing is lost.
+- **The backend answers without a credential.** The gateway sends it nothing and reports it,
+  since anyone who can reach it could read every store.
+- **A caller sends only the gateway's bearer token.** It is refused: every session's shell holds
+  that token, so it says nothing about who is asking.
+- **The session's Todo moves to another board.** The session's write store follows it, and the
+  next turn says so.
+- **The Todo is deleted.** The session falls to its next rule.
+- **A session carries marks of two private boards.** It must name a store, and may name only
+  one that all readers of the other may read too; otherwise its write is refused.
+- **A board is made private, or stops being private.** Its store follows on the next request.
+- **A department is archived.** Its store is readable on the page and takes no new writes.
+- **A user's account is disabled or deleted.** Nobody reads or deposits into their store.
+- **A refused write names a private store.** Activity shows that name only to someone who may
+  read that store. The refused text is never recorded.
+- **Two people edit one entry.** The second is told it changed and shown the current text.
+- **An entry is too long.** Refused with the limit; agents are told to write one fact each.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Stores**
+
+- **FR-001**: There MUST be one company store, one store per department, and one personal store
+  per user, which is the store of the personal board of spec 013. A store comes into being the
+  first time it is needed.
+- **FR-002**: Every entry MUST belong to exactly one store. The gateway's own record decides
+  which, never the backend's.
+- **FR-003**: A private board's store MUST be readable only by that board's members as spec 013
+  FR-073 defines them. An owner's grant of an employee on their personal board is also the
+  grant on their personal store.
+
+**Which store a session uses**
+
+- **FR-004**: The gateway MUST resolve a session's write store by the first rule that applies:
+  1. *private mark*: the session is marked: the private store it is marked with;
+  2. *department scope*: it is a scoped session: its department's;
+  3. *Todo*: it was dispatched or delegated to execute a Todo: the store of that Todo's board;
+  4. *employee*: it has an employee: their department's;
+  5. *default*: company.
+- **FR-005**: The Todo of rule 3 MUST be the one the session started on. Todos linked later, by
+  any route, do not count. A Todo on the company board gives the company store.
+- **FR-006**: Every result of a write that is not a deposit MUST name the store it used.
+- **FR-007**: A session MAY name a store. An unmarked session may name its own write store, the
+  company store, and, to read, a private store it is a member of. Naming anything else MUST be
+  refused, with the same answer whether that store exists or not.
+
+**Recall and the private mark**
+
+- **FR-008**: Recall that names no store MUST cover the session's own store and the company's,
+  and nothing else.
+- **FR-009**: A private store MUST be read only when the request names it or when the session
+  already carries its mark. That read MUST mark the session, using spec 013's mark (FR-078);
+  no second mark may exist.
+- **FR-010**: Results from a private store MUST be labelled private and carry spec 013's notice
+  (FR-077).
+- **FR-011**: A reply, message, spawn or delegation from a marked session MUST mark the session
+  that receives it.
+
+**Deposits**
+
+- **FR-012**: A session acting for a user MUST be able to write into that user's personal store
+  without being able to read it and without being marked.
+- **FR-013**: A deposit MUST reveal nothing about the store. Its result is an id and "stored".
+  It MUST be stored as given, without extraction, comparison or merging. It MUST NOT change or
+  remove any entry. Its result and its path MUST be the same whatever the store holds.
+- **FR-014**: A write into a private store by a session that is not marked with it MUST be
+  handled as a deposit even where the session is entitled to read the store.
+
+**Enforcement**
+
+- **FR-015**: A marked session MUST be refused every write that spec 013 FR-078 refuses, and
+  every memory write outside its private store.
+- **FR-016**: Every refused memory request, and every write refused because of the mark, MUST be
+  recorded with who, when, what kind of request, and which rule. It MUST NOT record the text.
+- **FR-017**: The gateway MUST hold the only credential to the backend. It MUST NOT appear in a
+  session's environment, instructions, tool results, logs, or the configuration API's answers.
+- **FR-018**: The gateway MUST refuse to use a backend that answers requests without a
+  credential.
+- **FR-019**: Memory requests MUST come from an identified session or a signed-in person. The
+  gateway's shared bearer token alone MUST be refused, and the refusal MUST say how a command
+  line tool identifies its session.
+
+**Instructions**
+
+- **FR-020**: Every session, on every engine, scoped or not, MUST get a generated Memory section
+  in its instructions that states: its write store and the rule that chose it; the stores it
+  recalls by default; the private stores it may name and that reading one marks it; the deposit,
+  when it acts for someone; and what is refused once it is marked.
+- **FR-021**: The section MUST NOT reveal a private store the session may not read.
+- **FR-022**: When a session's memory rules change after it started, its next turn MUST say so
+  on every engine. The refusal message MUST repeat the reason. A slash command's turn is left
+  as written, and the turn after it carries the notice.
+- **FR-023**: The product documentation MUST describe the routing in full and say what is
+  enforced and what is instruction only.
+
+**Lifecycle**
+
+- **FR-024**: Hundredfold MUST own strength and decay, archive and restore, pinning, and store
+  membership, independently of the backend.
+- **FR-025**: An entry's strength MUST fall with time since it was last recalled by a session,
+  edited or restored, more slowly the more often it has been recalled, and more slowly for
+  facts than for logs. Being found by a person in the page MUST NOT change it.
+- **FR-026**: An entry whose strength falls below a fixed floor MUST be archived automatically.
+  Pinned entries never are. Archived entries are not recalled.
+- **FR-027**: Restore MUST bring an entry back with its id, history and store.
+- **FR-028**: An entry MUST keep its id for life: through edits, moves, archive and restore.
+- **FR-029**: Every change to an entry MUST be in its history, with who made it and the text
+  before and after.
+- **FR-030**: An existing bank MUST be adoptable from an export file, keeping each entry's id,
+  strength, recall count and archived state. Adoption MUST have a dry run and be safe to repeat.
+
+**Agent surface**
+
+- **FR-031**: Agents MUST have one memory tool, offered only where memory is on. It covers
+  recall, write, edit and archive. It MUST work for scoped sessions.
+- **FR-032**: The same operations MUST be available over HTTP to a command line tool run in a
+  session's shell, with that session's rules applied.
+- **FR-033**: A session MAY edit or archive entries only in the store it writes to, or in the
+  company store. It MUST NOT move entries.
+
+**State files**
+
+- **FR-034**: A session's note tools MUST refuse writes to another department's folder and to
+  another employee's file, for open departments as already for scoped ones. Reading is
+  unchanged.
+- **FR-035**: In the last phase, pinned entries MUST be put in the instructions of sessions by
+  scope, within a fixed size, with a note when some were left out.
+
+**Connector routing**
+
+- **FR-036**: A connector message MUST be routable to a named employee by starting it with
+  `@<employee>`, or by replying to that employee's message. Nothing else about the message
+  decides where it goes.
+
+**Memory page**
+
+- **FR-037**: The page MUST have a store switcher, search over every store the viewer may read,
+  and filters for kind, writer, date, strength, and source Todo or session.
+- **FR-038**: An entry MUST open in a drawer with its text, history and provenance, and the
+  actions edit, move, archive, restore and pin, as the viewer's role allows. Moving an entry
+  out of a private store MUST ask for confirmation that names who will be able to read it.
+- **FR-039**: The page MUST have the tabs Pinned, Review, Archive and Activity beside the entry
+  list. Review MUST support bulk accept, change and reject.
+- **FR-040**: The operator MUST see every store but other users' private ones. A personal store
+  MUST be visible only to its owner. Other users MUST see the stores of the boards they belong
+  to and not the company store.
+- **FR-041**: A board viewer reads its store; a collaborator also edits, archives, restores and
+  pins; a move needs that right in both stores.
+- **FR-042**: The page MUST follow the Hero design (spec 014) on desktop and phone, light and
+  dark, with no AA contrast failure.
+
+**Migration**
+
+- **FR-043**: The operator MUST be able to move many entries between stores by id or filter,
+  with a dry run. A moved entry MUST record the store it came from. Archived entries MUST be
+  included, and restoring one MUST use its new store.
+- **FR-044**: Suggested moves MUST come from a file or the API, and from the gateway's own
+  checks for personal-looking entries in shared stores and duplicate deposits.
+- **FR-045**: A check of an entry in a private store MUST NOT send its text to any model or
+  service other than the memory backend.
+
+**Switch**
+
+- **FR-046**: Memory MUST be off by default. While off, nothing about the gateway changes: no
+  tool, no instructions section, no nav item.
+
+### Key Entities
+
+- **Store**: company or a board's. Whether it is private follows its board.
+- **Entry**: id, store, text, kind, writer, source session and Todo, dates, strength inputs,
+  pinned, archived, the store it came from.
+- **Activity record**: a write, deposit, change or refusal: who, when, which store and entry,
+  which rule. Never a refused text.
+- **Suggestion**: a proposed move, a flag or a duplicate pair, its source, and its outcome.
+
+## Success Criteria *(mandatory)*
+
+- **SC-001**: In a test that writes a unique fact from each of three departments, no session
+  recalls another department's fact by any route, on a Claude and on an opencode session.
+- **SC-002**: Every engine's first prompt contains a Memory section equal to the session's
+  resolved scope.
+- **SC-003**: With a private store present, the bytes of a non-member's Memory section, scope
+  answer, tool results and refusals are the same as with that store absent.
+- **SC-004**: The result of a deposit into a store holding the same fact differs from one into
+  an empty store only in the id, and the store's other rows are byte-identical before and after.
+- **SC-005**: A session that read a personal store is refused each of: company write, other
+  department write, shared note, state file, message to a non-member, delegation to a
+  non-member. All of them appear in Activity.
+- **SC-006**: With the backend stopped, every write succeeds, and after it returns every one of
+  them is found by semantic recall within two minutes.
+- **SC-007**: Recall over 50,000 entries adds at most 50 ms to the backend's own time.
+- **SC-008**: With memory off, the tool manifest, instructions and navigation are byte-identical
+  to before the feature.
+- **SC-009**: Every page screen passes AA contrast and has no clipped or overlapping content at
+  1440×900 and 390×844, light and dark.
+
+## Assumptions
+
+- Phases 1 and 2 need nothing from spec 013. Phase 3 needs its private boards, requesters,
+  marks, mark gate and notice on `main`.
+- Gateway sign-in is on wherever memory is on.
+- Guardrails hold against agents that follow the tools and the API. A session with a shell on
+  the gateway's host runs as the gateway's OS user, so it can read the gateway's files if it
+  sets out to. This is the existing trust boundary (spec 005, "Scope of the boundary") and the
+  documentation says so (FR-023).
+- The backend server is the operator's to run.
+
+## Out of scope
+
+- A built-in store with no external backend.
+- Memory through the remote MCP connector.
+- Extracting facts from conversations automatically. Agents write what they choose to.
+- Deleting an entry for good from the page. See plan, open question Q1.
+- Stores for projects inside a department.
