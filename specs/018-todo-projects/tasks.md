@@ -70,14 +70,15 @@ suite once at the end, with workers capped; screenshots of every changed screen 
   owner only.
 - [ ] T015b Event reads look up project names for the reader, for the operator, members and sessions.
   Tests: a Todo moved off a private board, and a board made private afterwards. A session on the
-  private board reads the moved Todo, is not marked, and can still comment on it; so does the session
-  that made the move. A person on the board still sees the old project, and a non-member sees no event.
+  private board reads the moved Todo, is not marked, and can still comment on it; so does a
+  session that moved it by id without reading it first. (One that read it on the private board was
+  marked then, correctly.) A person on the board still sees the old project, and a non-member sees no event.
   A scoped session sees no other department's project in any event, since `department-scope/redact.ts`
   hides only session and Todo ids.
 - [ ] T016 [P] Live frames for projects, sent only to those who may read the department
   (`calendar/privacy/feed.ts`).
 - [ ] T017 Repeating Todos keep a project (FR-015): the series' template, its routes (contracts/http.md,
-  Repeating Todos) and its occurrences.
+  Repeating Todos) and its occurrences. Test: changing the title keeps the project.
 
 **Checkpoint**: everything in quickstart.md's API section works with curl.
 

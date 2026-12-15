@@ -104,8 +104,9 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 The series routes take the project as a ref in `board`, split like every other ref, so their own check of
 `board` sees a plain department. The project must be open, in that board, and readable by the caller;
 otherwise the answers are the ones above (`project_archived`, `project_unknown`). It is stored as
-`projectId` in the series' `template`, which clients cannot send themselves. `board` without a project
-clears it. A series' answer carries `project` like a Todo's.
+`projectId` in the series' `template`, which clients cannot send themselves; an edit that sends a new
+`template` keeps it. As for a Todo, the series' own board without a project leaves the project as it
+is, `<department>:-` clears it, and another board clears it. A series' answer carries `project` like a Todo's.
 
 ## Members
 
