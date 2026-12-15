@@ -9,7 +9,7 @@ is disabled, is left out of the palette and its key does nothing.
 `Mod` is Command on macOS and Control on Windows and Linux. A **chord** is two keys in turn: press the
 first, release, then press the second. While a chord waits, the app says so ("Ctrl+K was pressed. Waiting
 for the second key…"); an unknown second key cancels it and does nothing else. In the desktop app that key is
-swallowed (it neither types into the composer nor sends it), as in VS Code.
+swallowed, Escape included (it neither types into the composer nor sends it, and never reaches a terminal), as in VS Code.
 
 ## Desktop app and browser
 

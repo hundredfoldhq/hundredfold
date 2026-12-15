@@ -174,9 +174,9 @@ class Dispatcher {
     this.disarm()
     if (!match) {
       // A prefix that did nothing itself (the desktop app's Mod+K) leaves no palette to type into: the key ends the
-      // chord and is spent, as in VS Code, rather than landing in the composer. Escape is still left to whatever
-      // overlay it may be dismissing.
-      if (!pending.ranCommand && e.key !== 'Escape') {
+      // chord and is spent, as in VS Code, rather than landing in the composer. Escape too: in a focused terminal it
+      // would go on to the program running there, which may read it as an interrupt.
+      if (!pending.ranCommand) {
         // Stopped as well as cancelled: a composer reads Enter as send from its own handler, whatever the default was.
         e.preventDefault()
         e.stopPropagation()

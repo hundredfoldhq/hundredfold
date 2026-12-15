@@ -468,14 +468,29 @@ describe('chords', () => {
     expect(next.defaultPrevented).toBe(false)
   })
 
-  it('cancels on Escape, the other key a wrong turn is, and leaves it to any overlay it dismisses', () => {
+  it('cancels on Escape and swallows it, so a focused terminal never passes it on as an interrupt', () => {
     const handlers = closeAll()
-    mount(handlers, 'linux')
-    press('k', { ctrlKey: true })
-    expect(press('Escape').defaultPrevented).toBe(false)
+    mount(handlers, 'mac')
+    const terminal = document.createElement('div')
+    terminal.className = 'xterm'
+    const field = document.createElement('textarea')
+    terminal.append(field)
+    document.body.append(terminal)
+    const reached = vi.fn()
+    field.addEventListener('keydown', reached)
+    field.focus()
+    press('k', { metaKey: true }, field)
+    expect(screen.getByRole('status')).toBeTruthy()
+    reached.mockClear()
+    expect(press('Escape', {}, field).defaultPrevented).toBe(true)
+    expect(reached).not.toHaveBeenCalled()
     expect(screen.queryByRole('status')).toBeNull()
-    press('w', { ctrlKey: true })
+    // The chord is over: the next Escape is the terminal's again.
+    press('Escape', {}, field)
+    expect(reached).toHaveBeenCalledOnce()
+    press('w', { metaKey: true }, field)
     expect(handlers['close-all-tabs'].run).not.toHaveBeenCalled()
+    terminal.remove()
   })
 
   it('does not take the modifier going down for the second key, nor a held prefix repeating', () => {
