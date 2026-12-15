@@ -21,7 +21,7 @@ import { nativeBridge } from './platform/native-bridge'
 import './routes/app.css'
 import './components/shell/window-chrome/window-chrome.css'
 import { startWindowChrome } from './components/shell/window-chrome/window-chrome-state'
-import { WindowControls, WindowDragStrip } from './components/shell/window-chrome/window-controls'
+import { MacosButtonsCutout, WindowControls, WindowDragStrip } from './components/shell/window-chrome/window-controls'
 
 let profiles: NativeGatewayProfiles | undefined
 let initialNativeOrigin: string | undefined
@@ -176,6 +176,7 @@ function App() {
         <RouterProvider router={router} />
       </AppErrorBoundary>
       <WindowDragStrip narrowOnly />
+      <MacosButtonsCutout />
       <WindowControls />
     </>
   )
