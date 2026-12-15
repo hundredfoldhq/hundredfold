@@ -42,6 +42,16 @@ describe("making a board private", () => {
     expect(isPrivate("design")).toBe(false);
   });
 
+  it("is decided by who created the board, not by who last changed it", async () => {
+    const slug = await made(mel, "Mel toggled");
+    await setPrivate(mel, slug, false);
+    await h.operator("PATCH", `/api/departments/${slug}`, { private: true });
+    await h.operator("PATCH", `/api/departments/${slug}`, { private: false, confirm: true });
+    expect(h.db.prepare("SELECT changed_by, created_by FROM board_privacy WHERE department = ?").get(slug))
+      .toEqual({ changed_by: "@operator", created_by: `user:${mel.userId}` });
+    expect((await setPrivate(mel, slug, true)).status).toBe(200);
+  });
+
   it("stays the creator's on a board they made, and is nobody else's who owns it too", async () => {
     const slug = await made(mel, "Mel reopens");
     expect((await setPrivate(mel, slug, false)).status).toBe(200);
