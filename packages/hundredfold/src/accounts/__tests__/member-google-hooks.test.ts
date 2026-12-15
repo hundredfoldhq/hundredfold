@@ -171,6 +171,41 @@ it("skipping one of their repeating Todos and opening it again, and what its cal
   expect(fired()).toEqual([]);
 });
 
+it("an instance owner's own calendar is the operator's: making, skipping, opening again and deleting what repeats there fires", async () => {
+  const { userId } = await h.join("boss@example.test", "collaborator", "ops", "Boss");
+  expect((await h.operator("PATCH", `/api/people/${userId}`, { instanceRole: "owner" })).status).toBe(200);
+  // The promotion signed them out.
+  const boss = await h.join("boss@example.test", "collaborator");
+  const whose = `user:${boss.userId}`;
+  expect((await h.as(boss, "PATCH", "/api/calendar/settings", { owner: whose, enabled: true })).status).toBe(200);
+  const told = async () => {
+    await settle();
+    await pause(60);
+    const rows = h.db.prepare("SELECT event, status, json_extract(payload, '$.actor') AS actor FROM board_hook_runs ORDER BY rowid").all() as Array<{ event: string; status: string; actor: string }>;
+    forget();
+    return rows.map(({ event, status, actor }) => `${event} ${status} ${JSON.parse(actor).kind}`);
+  };
+  await told();
+  const body = { owner: whose, board: "ops", template: { title: "Water the plants", estimateMin: 15 }, rule: { freq: "daily", interval: 1 }, kind: "must_do", leadMin: 0 };
+  const made = await h.as(boss, "POST", "/api/calendar/series", body);
+  expect(made.status, made.text).toBe(201);
+  const { id, occurrences: [{ todoId }] } = made.body.series;
+  expect(await told()).toEqual(["todo.created ok operator"]);
+  const skip = await h.as(boss, "POST", `/api/calendar/occurrences/${todoId}/skip`, { owner: whose });
+  expect(skip.status, skip.text).toBe(200);
+  expect(await told()).toEqual(["todo.status_changed ok operator"]);
+  (await import("../../work-items/transitions.js")).transition(todoId, "backlog", whose, { human: true });
+  expect(await told()).toEqual(["todo.status_changed ok operator"]);
+  const gone = await h.as(boss, "DELETE", `/api/calendar/series/${id}`, { owner: whose, closeOpen: true });
+  expect(gone.status, gone.text).toBe(200);
+  expect(await told()).toEqual(["todo.status_changed ok operator"]);
+  // A Todo made under their own name, as one made of their Google event is, whatever its source.
+  for (const [source, createdBy, kind] of [["human", whose, "operator"], ["connector", whose, "operator"], ["connector", owner(), null]] as const) {
+    store.createWorkItem({ title: "Made", department: "ops", source, sourceRef: `${source}:${createdBy}`, createdBy } as never);
+    expect(await told()).toEqual(kind ? [`todo.created ok ${kind}`] : []);
+  }
+});
+
 it("deleting their account, after which nothing is kept of who their calendar was waiting for", async () => {
   const kept = () => h.db.prepare("SELECT scope FROM calendar_causes WHERE owner = ? AND scope NOT LIKE 'run:%' ORDER BY scope").pluck().all(owner());
   expect((await h.as(mia, "PATCH", `${EVENT}/review`, { ignored: true })).status).toBe(200);

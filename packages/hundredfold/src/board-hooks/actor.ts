@@ -37,6 +37,16 @@ function isOperator(event: WorkItemEvent, comment: WorkItemComment | undefined):
 }
 
 /**
+ * The board member who made the write, who is neither the operator nor an employee, whatever kind the row was stored
+ * as; an instance owner is the operator. What came from a member's Google account is theirs too, unless a session here
+ * brought it in.
+ */
+function memberBehind(event: WorkItemEvent, raw: string | null | undefined, sessionId: string | undefined): string | undefined {
+  const db = initDb();
+  return boardMemberIdOf(db, raw) ?? (sessionId ? undefined : boardMemberIdOf(db, stringDetail(event, "onBehalfOf")));
+}
+
+/**
  * Who made the write, in the three kinds a matcher knows. The operator is the
  * operator; anything a known employee did (by `actorEmployee`, by the session's
  * employee, or as a comment's employee author) is that employee; everything else,
@@ -46,11 +56,9 @@ export function actorOf(event: WorkItemEvent, comment?: WorkItemComment): HookAc
   const sessionId = actorSessionId(event, comment);
   const raw = comment ? comment.author : event.actor;
   const base = { raw, ...(sessionId ? { sessionId } : {}) };
-  // A board member is neither the operator nor an employee, whatever kind the row was stored as.
-  // What came from their Google account is theirs too, unless a session here brought it in.
-  const member = memberIdOf(raw) ?? (sessionId ? undefined : boardMemberIdOf(initDb(), stringDetail(event, "onBehalfOf")));
+  const member = memberBehind(event, raw, sessionId);
   if (member) return { ...base, kind: "member", member };
-  if (isOperator(event, comment)) {
+  if (isOperator(event, comment) || memberIdOf(raw)) {
     // A close an employee carried out on the operator's word in their chat is the operator's, made by that employee.
     const onBehalf = comment ? undefined : stringDetail(event, "asOperatorEmployee");
     return { ...base, kind: "operator", ...(onBehalf ? { employee: onBehalf } : {}) };
