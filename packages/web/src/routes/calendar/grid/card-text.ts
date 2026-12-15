@@ -14,6 +14,8 @@ export interface CardText {
   icon: IconComponent
   tone: Tone
   struck?: boolean
+  /** Its length is a guess until a person confirms it: drawn dashed, and said in words. */
+  guess?: boolean
 }
 
 export const TONE_CLASS: Record<Tone, string> = {
@@ -30,14 +32,20 @@ function riskTone(block: BlockWire): Tone | undefined {
   return block.deadlineState === "at_risk" ? "warning" : undefined
 }
 
-function blockLook(block: BlockWire): Pick<CardText, "icon" | "tone" | "struck"> {
+function blockLook(block: BlockWire): Pick<CardText, "icon" | "tone" | "struck" | "guess"> {
   if (!block.todoId) return { icon: Ban, tone: "busy" }
   if (isDone(block)) return { icon: Check, tone: "done", struck: true }
   const pinned = block.pinned || block.source === "fixed"
   const risk = riskTone(block)
   if (risk) return { icon: TriangleAlert, tone: risk }
   if (pinned) return { icon: block.source === "fixed" ? Clock : Pin, tone: "pinned" }
-  return { icon: Sparkles, tone: "work" }
+  return { icon: Sparkles, tone: "work", guess: guessText(block) !== "" }
+}
+
+/** `Suggested ~45m`: an estimate nobody has confirmed, marked with whose guess it is (FR-013). */
+function guessText(block: BlockWire): string {
+  if (!block.estimateMin || !block.estimateKind || block.estimateKind === "confirmed" || isDone(block)) return ""
+  return `${block.estimateKind === "suggested" ? "Suggested" : "Default"} ~${formatMinutes(block.estimateMin)}`
 }
 
 function progressText(block: BlockWire): string {
@@ -52,7 +60,7 @@ function blockSub(block: BlockWire, blocks: BlockWire[], parentId: string | unde
   const state = block.deadlineState && block.deadlineState !== "on_track" && !isDone(block) ? DEADLINE_STATE[block.deadlineState] : ""
   const kind = block.source === "fixed" ? "Fixed time" : block.pinned ? "Pinned" : ""
   return [
-    state, block.todoId, parentId && `under ${parentId}`, chunk && `${chunk.index} of ${chunk.of}`, kind, progressText(block),
+    state, block.todoId, parentId && `under ${parentId}`, chunk && `${chunk.index} of ${chunk.of}`, kind, guessText(block), progressText(block),
   ].filter(Boolean).join(" · ")
 }
 

@@ -11,7 +11,7 @@
       "path": "CLAUDE.md",
       "operation": "modify",
       "baseSha256": "92e89f2320a11c89f5fbae41c28df1920467d53d7e6e6308c83a42e758d0425a",
-      "targetSha256": "b7fbb6418d0721ef987b2c401fde7a3bfb248c7cc70e834d4acb7fa1b34d50df",
+      "targetSha256": "d730b198ab5c1953ff5334e4ddf55ab5c1f2a309d82e1b7c944ce07cd947770a",
       "basePayload": "files/base/CLAUDE.md",
       "targetPayload": "files/target/CLAUDE.md"
     },
@@ -99,7 +99,7 @@
       "path": "docs/skills.md",
       "operation": "modify",
       "baseSha256": "f5e252061ff70903a284ac085e34ce2372c40eb5f4058d456c3b3acaf2b62296",
-      "targetSha256": "d1ddc3401d2801d6f549f9dc2bdd9e0a9717995619ac2b268c907503b7fab636",
+      "targetSha256": "2d4321d62c90f5ca8ce0f20b130183ad6bfbecca2fd50bd8e63974bbfb2aebee",
       "basePayload": "files/base/docs/skills.md",
       "targetPayload": "files/target/docs/skills.md"
     },
@@ -118,6 +118,14 @@
       "targetSha256": "21ddb15b15960220d4e2ea032944e028d5951a86566621cea118a4b2efce90da",
       "basePayload": null,
       "targetPayload": "files/target/skills/calendar-scheduler/SKILL.md"
+    },
+    {
+      "path": "skills/calendar/SKILL.md",
+      "operation": "add",
+      "baseSha256": null,
+      "targetSha256": "836959538e83e254d9453d11d95ccc6cc5f3e9e8e12d3ffe931df9c42c62eedc",
+      "basePayload": null,
+      "targetPayload": "files/target/skills/calendar/SKILL.md"
     },
     {
       "path": "skills/cron-manager/SKILL.md",

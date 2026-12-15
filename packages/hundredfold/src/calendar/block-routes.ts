@@ -40,10 +40,11 @@ function blockView({ db, r }: Write, block: WorkBlock, heard: Set<string>) {
   const { id, todoId, start, end, source, pinned, doneMin, reason } = block;
   const state = db.prepare("SELECT state FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(todoId) as string | undefined;
   const title = getWorkItem(todoId)?.title ?? null;
+  const { estimateMin, estimateKind } = readScheduleFields(db, todoId);
   const visibility = r.deps.visibility();
   return {
-    id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null,
-    private: isPrivateTodo(db, visibility, todoId), reason: blockReason(db, visibility, id, reason, heard),
+    id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null, estimateMin, estimateKind,
+    private: isPrivateTodo(db, visibility, todoId), ...blockReason(db, visibility, id, reason, heard),
   };
 }
 

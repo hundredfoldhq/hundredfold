@@ -10,6 +10,8 @@ import type { Range } from "./range.js";
 import { buildSnapshot } from "./snapshot.js";
 import type { CalendarConfigSource } from "./store.js";
 import { DAY_MS, localDate, MINUTE_MS, toInstant, zoneOf } from "./time.js";
+import { titlesOf } from "./titles.js";
+import type { EstimateKind } from "./todo-schedule.js";
 
 /**
  * The part of `GET /api/calendar` that comes from the placer's tables: what is stored, plus what the placer says
@@ -25,12 +27,6 @@ export interface PlacementQuery {
   range: Range;
   config: CalendarConfigSource;
   now: number;
-}
-
-function titlesOf(db: DatabaseType, ids: Iterable<string>): Map<string, string> {
-  const rows = db.prepare("SELECT id, title FROM work_items WHERE id IN (SELECT value FROM json_each(?))")
-    .all(JSON.stringify([...new Set(ids)])) as Array<{ id: string; title: string }>;
-  return new Map(rows.map((row) => [row.id, row.title]));
 }
 
 function overlapping(range: Range) {
@@ -52,15 +48,20 @@ function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: R
     });
 }
 
+interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null }
+
 function blocksIn(query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>) {
-  const stored = query.db.prepare("SELECT id, reason FROM calendar_work_blocks WHERE owner = ?").all(query.owner) as
-    Array<{ id: string; reason: string }>;
-  const reasons = new Map(stored.map((block) => [block.id, block.reason]));
+  const stored = query.db.prepare(
+    `SELECT block.id, block.reason, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind
+       FROM calendar_work_blocks block LEFT JOIN todo_schedule ts ON ts.todo_id = block.todo_id WHERE block.owner = ?`,
+  ).all(query.owner) as BlockExtras[];
+  const extras = new Map(stored.map((block) => [block.id, block]));
   return snapshot.blocks.filter(overlapping(query.range)).map((block) => ({
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
+    estimateMin: extras.get(block.id)?.estimateMin ?? null, estimateKind: extras.get(block.id)?.estimateKind ?? null,
     // The reply says which are private and narrows what a reader may not see (privacy/calendar-replies.ts).
-    private: false, reason: reasons.get(block.id) ?? "",
+    private: false, reason: extras.get(block.id)?.reason ?? "",
   }));
 }
 

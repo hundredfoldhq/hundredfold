@@ -189,10 +189,11 @@ function refuse(state: HandlerState, res: http.ServerResponse, refusal: Refusal)
 function toolsFor(state: HandlerState, config: HundredfoldConfig): HundredfoldMcpTool[] {
   const notesEnabled = config.gateway.notesEnabled === true;
   const knowledge = { guidance: config.knowledge?.guidance, missHint: config.knowledge?.missHint };
-  const key = JSON.stringify([notesEnabled, knowledge.guidance ?? null, knowledge.missHint ?? null]);
+  const calendarEnabled = config.calendar?.enabled === true;
+  const key = JSON.stringify([notesEnabled, calendarEnabled, knowledge.guidance ?? null, knowledge.missHint ?? null]);
   let tools = state.tools.get(key);
   if (!tools) {
-    tools = buildRemoteMcpTools(notesEnabled, knowledge);
+    tools = buildRemoteMcpTools(notesEnabled, knowledge, calendarEnabled);
     state.tools.clear(); // only the current config's tool set is ever served
     state.tools.set(key, tools);
   }

@@ -43,13 +43,16 @@ export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): { [PRIV
   return notice ? { [PRIVATE_NOTICE_KEY]: notice } : {};
 }
 
+/** On whatever a run's words were kept from, so that a reader can be told so and not that there were none. */
+export interface Withheld { reasonWithheld?: true }
+
 /** A block's stored reason as this reader may have it: a run's words only for who may read its session. */
 export function blockReason(
   db: DatabaseType, visibility: Visibility, blockId: string, reason: string, heard: Set<string>,
-): string {
-  if (!visibility.active || !reason) return reason;
+): { reason: string } & Withheld {
+  if (!visibility.active || !reason) return { reason };
   const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(blockId) as string | null | undefined;
-  return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? "" : reason;
+  return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? { reason: "", reasonWithheld: true } : { reason };
 }
 
 const RUN_ACTOR = "run:";
@@ -57,8 +60,8 @@ const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
 
 function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number], heard: Set<string>) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
-  if (visibility.canReadTodo(block.todoId)) return { ...marked, reason: blockReason(db, visibility, block.id, block.reason, heard) };
-  const { todoId: _todoId, title: _title, ...busy } = marked;
+  if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, heard) };
+  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, ...busy } = marked;
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
 }
@@ -112,6 +115,12 @@ function externalReply(db: DatabaseType, visibility: Visibility, owner: string, 
   });
 }
 
+/** The last run, counting only what it changed of Todos this reader may read, as the run's own record does. */
+function lastRunReply(db: DatabaseType, visibility: Visibility, lastRun: CalendarView["lastRun"]) {
+  const changes = lastRun && readRun(db, lastRun.id)?.changes;
+  return changes ? { ...lastRun, changeCount: changes.filter((change) => visibility.canReadTodo(change.todoId)).length } : lastRun;
+}
+
 export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
   const view = { ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external) };
   if (!visibility.active) return view;
@@ -120,7 +129,8 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
   const blocks = view.blocks.map((block) => blockReply(db, visibility, block, heard));
   const changedSinceSeen = view.changedSinceSeen.filter(readable).map((entry) => {
     const runId = entry.reason && entry.actor.startsWith(RUN_ACTOR) ? entry.actor.slice(RUN_ACTOR.length) : undefined;
-    return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? { ...entry, reason: null } : entry;
+    return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard)
+      ? { ...entry, reason: null, reasonWithheld: true } : entry;
   });
   return {
     ...runNotice(db, heard),
@@ -129,6 +139,7 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
     deadlines: view.deadlines.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
     atRisk: atRiskReply(db, visibility, view.atRisk),
+    lastRun: lastRunReply(db, visibility, view.lastRun),
     changedSinceSeen,
   };
 }

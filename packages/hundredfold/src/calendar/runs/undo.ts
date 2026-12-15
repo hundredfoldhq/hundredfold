@@ -19,6 +19,8 @@ export interface Undone { restored: Restored[]; notRestored: NotRestored[] }
 interface Undo {
   db: DatabaseType;
   set: ChangeSet;
+  /** Set when only asking what would happen: nothing is said to a Todo's history, whose followers act as they hear. */
+  preview?: boolean;
 }
 
 const CHANGED = "It changed since the run";
@@ -63,11 +65,12 @@ function putBack(undo: Undo, change: AppliedChange, keep: ReadonlySet<string>): 
   return null;
 }
 
-function restoreEstimate({ db, set }: Undo, change: AppliedChange): string | null {
+function restoreEstimate({ db, set, preview }: Undo, change: AppliedChange): string | null {
   const after = change.after as EstimateImage;
   const before = change.before as EstimateImage;
   const current = readScheduleFields(db, change.todoId);
   if (current.estimateMin !== after.estimateMin || current.estimateKind !== after.estimateKind) return CHANGED;
+  if (preview) return null;
   writeScheduleFields(db, change.todoId, { ...current, estimateMin: before.estimateMin, estimateKind: before.estimateKind as EstimateKind | null }, set.at);
   set.record("todo_schedule", change.todoId, after, before, "Run undone");
   appendWorkItemEvent({
@@ -91,22 +94,45 @@ function clearAftermath({ db, set }: Undo, run: CalendarRun): void {
   }
 }
 
+function takeBack(undo: Undo, run: CalendarRun): Undone {
+  const done: Undone = { restored: [], notRestored: [] };
+  clearAftermath(undo, run);
+  // The run's own blocks that are being put back are not in each other's way.
+  const own = new Set(run.changes.flatMap((change) => (change.op === "move" ? [change.blockId!] : [])));
+  const note = (change: AppliedChange, reason: string | null) => {
+    const entry = { op: change.op, todoId: change.todoId, blockId: change.blockId };
+    if (reason) done.notRestored.push({ ...entry, reason });
+    else done.restored.push(entry);
+  };
+  // What the run added goes first, so what it moved or removed finds its place free.
+  for (const change of run.changes.filter((item) => item.op === "place")) note(change, unplace(undo, change));
+  for (const change of run.changes.filter((item) => item.op === "move" || item.op === "remove")) note(change, putBack(undo, change, own));
+  for (const change of run.changes.filter((item) => item.op === "estimate")) note(change, restoreEstimate(undo, change));
+  return done;
+}
+
 export function undoRun(db: DatabaseType, run: CalendarRun, author: ChangeAuthor): Undone {
-  return commitChangeSet(db, run.owner, author, (set) => {
-    const undo = { db, set };
-    const done: Undone = { restored: [], notRestored: [] };
-    clearAftermath(undo, run);
-    // The run's own blocks that are being put back are not in each other's way.
-    const own = new Set(run.changes.flatMap((change) => (change.op === "move" ? [change.blockId!] : [])));
-    const note = (change: AppliedChange, reason: string | null) => {
-      const entry = { op: change.op, todoId: change.todoId, blockId: change.blockId };
-      if (reason) done.notRestored.push({ ...entry, reason });
-      else done.restored.push(entry);
-    };
-    // What the run added goes first, so what it moved or removed finds its place free.
-    for (const change of run.changes.filter((item) => item.op === "place")) note(change, unplace(undo, change));
-    for (const change of run.changes.filter((item) => item.op === "move" || item.op === "remove")) note(change, putBack(undo, change, own));
-    for (const change of run.changes.filter((item) => item.op === "estimate")) note(change, restoreEstimate(undo, change));
-    return done;
-  });
+  return commitChangeSet(db, run.owner, author, (set) => takeBack({ db, set }, run));
+}
+
+/** Carries the answer out of a transaction that is rolled back. */
+class Previewed extends Error {
+  constructor(readonly undone: Undone) {
+    super("previewed");
+  }
+}
+
+/**
+ * What `undoRun` would do now. One change's fate turns on the ones before it (a block finds its place taken, or
+ * freed), so it is found by doing it and rolling back: no row stays written, and nobody is told.
+ */
+export function previewUndo(db: DatabaseType, run: CalendarRun): Undone {
+  const set: ChangeSet = { owner: run.owner, actor: run.owner, at: new Date().toISOString(), record: () => 0 };
+  try {
+    db.transaction(() => { throw new Previewed(takeBack({ db, set, preview: true }, run)); }).immediate();
+  } catch (error) {
+    if (error instanceof Previewed) return error.undone;
+    throw error;
+  }
+  throw new Error("an undo preview did not roll back");
 }
