@@ -962,6 +962,30 @@ describe("board states (states mock §6 — stage C)", () => {
     expect(screen.getByTestId("board-skeleton").children).toHaveLength(6)
   })
 
+  it("every state under the filter bar takes 12px off its top padding, so nothing shifts when data lands", async () => {
+    // The filter bar leaves a 12px gap below it (so the sticky column heads clear it); the loaded board, the
+    // skeleton, the error card and the filtered-empty card each give those 12px back.
+    rows = {}
+    const loaded = renderBoard("/todos/b/platform")
+    await waitFor(() => expect(screen.getByTestId("board-column-backlog")).toBeTruthy())
+    expect(screen.getByTestId("board-column-backlog").parentElement?.className).toContain("pt-2")
+    loaded.unmount()
+
+    listWorkItems.mockImplementation(() => new Promise(() => {}))
+    const loading = renderBoard("/todos/b/platform")
+    expect((await screen.findByTestId("board-skeleton")).className).toContain("pt-2")
+    loading.unmount()
+
+    listWorkItems.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }))
+    const failed = renderBoard("/todos/b/platform")
+    expect((await screen.findByTestId("board-error")).parentElement?.className).toContain("pt-2")
+    failed.unmount()
+
+    listWorkItems.mockImplementation((params: { status?: WorkItemStatusWire }) => Promise.resolve(listResponse(params)))
+    renderBoard("/todos/b/platform?assignee=scout&due=week")
+    expect((await screen.findByTestId("board-filtered-empty")).className).toContain("pt-11")
+  })
+
   it("a board load failure surfaces the calm error card, not a blank surface", async () => {
     listWorkItems.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }))
     renderBoard("/todos/b/platform")

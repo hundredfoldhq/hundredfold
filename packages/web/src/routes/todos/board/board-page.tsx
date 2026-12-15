@@ -628,6 +628,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     )
   }
 
+  // The filter bar leaves a gap below it so the sticky column heads, which stick
+  // to the top of the scroller, never land flush against it. The board's own top
+  // padding gives that gap back so the resting layout is unchanged.
+  const showFilterBar = !isAttention && !mobile && !gate.member
+
   return (
     <Frame>
       <PageScaffold
@@ -677,8 +682,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
         {/* The planner takes the board's body while it is open; the board stays mounted behind it, so its scroll and
             loaded columns are where they were on the way back. */}
         <div hidden={!!sprintTools.planner} className={sprintTools.planner ? undefined : "contents"} data-testid="board-body">
-        {!isAttention && !mobile && !gate.member && (
-          <div className="flex-none px-[var(--space-3)] md:px-[var(--space-10)]">
+        {showFilterBar && (
+          <div className="flex-none px-[var(--space-3)] pb-3 md:px-[var(--space-10)]">
             <FilterBar
               filters={filters}
               onChange={setFilters}
@@ -805,13 +810,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             className="min-h-0 flex-1 overflow-auto pb-[var(--hundredfold-scaffold-bottom)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 lg:pb-10"
           >
             {data.isError ? (
-              <BoardErrorCard error={data.error} />
+              <BoardErrorCard error={data.error} belowFilterBar={showFilterBar} />
             ) : data.isLoading ? (
-              <BoardSkeleton embedded={embedded} />
+              <BoardSkeleton embedded={embedded} belowFilterBar={showFilterBar} />
             ) : filteredEmpty ? (
-              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} />
+              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} belowFilterBar={showFilterBar} />
             ) : (
-            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
+            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 ${showFilterBar ? "pt-2" : "pt-5"} max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
               {CLOSED_STATUSES.some(listStatusInScope) && (closedOpen ? (
                 <section
