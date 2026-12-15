@@ -1,4 +1,4 @@
-import { Pause } from "@/components/ui/icon"
+import { Pause, Play } from "@/components/ui/icon"
 import type { WorkItemCompactWire } from "@/lib/api"
 
 /* Whether a Todo is started by the board walk, as the Todo list shows it.
@@ -23,7 +23,11 @@ export function autoDispatchOff(item: Pick<WorkItemCompactWire, "autoStart">): b
 
 export const AUTO_DISPATCH_OFF_HINT = "Auto-dispatch off: the board walk never starts this Todo"
 
-export function AutoDispatchOffMark({ item }: { item: Pick<WorkItemCompactWire, "id" | "status" | "autoStart"> }) {
+export const AUTO_DISPATCH_ON_HINT = "Auto-dispatch on: the board walk starts this Todo when it is ready"
+
+type MarkItem = Pick<WorkItemCompactWire, "id" | "status" | "autoStart">
+
+export function AutoDispatchOffMark({ item, className = "size-5" }: { item: MarkItem; className?: string }) {
   if (!autoDispatchApplies(item) || !autoDispatchOff(item)) return null
   return (
     <span
@@ -31,9 +35,26 @@ export function AutoDispatchOffMark({ item }: { item: Pick<WorkItemCompactWire, 
       aria-label={AUTO_DISPATCH_OFF_HINT}
       title={AUTO_DISPATCH_OFF_HINT}
       data-testid={`auto-dispatch-off-${item.id}`}
-      className="grid size-5 flex-none place-items-center rounded-full bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"
+      className={`grid ${className} flex-none place-items-center rounded-full bg-[var(--fill-tertiary)] text-[var(--text-secondary)]`}
     >
       <Pause size={11} aria-hidden filled />
+    </span>
+  )
+}
+
+/** The board card's mark, which shows both states: a pause chip for "off" and a quiet play glyph for "on". */
+export function AutoDispatchStateMark({ item }: { item: MarkItem }) {
+  if (!autoDispatchApplies(item)) return null
+  if (autoDispatchOff(item)) return <AutoDispatchOffMark item={item} className="size-4" />
+  return (
+    <span
+      role="img"
+      aria-label={AUTO_DISPATCH_ON_HINT}
+      title={AUTO_DISPATCH_ON_HINT}
+      data-testid={`auto-dispatch-on-${item.id}`}
+      className="grid size-4 flex-none place-items-center text-[var(--text-quaternary)]"
+    >
+      <Play size={11} aria-hidden filled />
     </span>
   )
 }

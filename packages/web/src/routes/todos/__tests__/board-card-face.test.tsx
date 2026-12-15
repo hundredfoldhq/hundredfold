@@ -93,7 +93,7 @@ describe("the four rows, in order", () => {
   })
   const enrichment = { tree: tree("TSK-1", { totals: { executing: 2, done: 1 }, spendUsd: 4.2 }) }
 
-  it("renders exactly four rows: id + assignee, glyph + title, priority + labels + roll-up, cost + due", () => {
+  it("renders exactly four rows: id + assignee, glyph + title, labels + roll-up, priority + cost + due", () => {
     const { card } = renderCard(item, { enrichment })
     const rows = rowsOf(card)
     expect(rows).toHaveLength(4)
@@ -101,7 +101,8 @@ describe("the four rows, in order", () => {
     expect(rows[0].querySelector('[data-testid="avatar-scout"]')).toBeTruthy()
     expect(rows[1].textContent).toBe("Ship the parser")
     expect(rows[2].textContent).toBe("infra1/2")
-    expect(rows[2].querySelector('[data-testid="prio-bars"]')).toBeTruthy()
+    expect(rows[2].querySelector('[data-testid="prio-bars"]')).toBeNull()
+    expect(rows[3].querySelector('[data-testid="prio-bars"]')).toBeTruthy()
     expect(rows[3].textContent).toBe("$4.20Aug 29")
   })
 
@@ -171,7 +172,7 @@ describe("one height for one title, whatever enrichment brings", () => {
 
   it("renders priority bars at Medium, which desktop cards used to hide", () => {
     const { card } = renderCard(compact({ id: "TSK-5", status: "backlog" }), { enrichment: { tree: tree("TSK-5") } })
-    const bars = rowsOf(card)[2].querySelector('[data-testid="prio-bars"]')
+    const bars = rowsOf(card)[3].querySelector('[data-testid="prio-bars"]')
     expect(bars?.getAttribute("data-priority")).toBe("2")
   })
 
@@ -180,7 +181,7 @@ describe("one height for one title, whatever enrichment brings", () => {
     const row = rowsOf(card)[2]
     expect(row.textContent).toBe("")
     expect(row.className).toContain("h-5")
-    expect(row.querySelector('[data-testid="prio-bars"]')).toBeTruthy()
+    expect(row.querySelector('[data-testid="prio-bars"]')).toBeNull()
   })
 
   it("cannot let enrichment move the column: the layout key ignores it", () => {
@@ -303,5 +304,26 @@ describe("a stopped card still leads with its cause", () => {
     expect(rows).toHaveLength(5)
     expect(rows[0]).toBe(screen.getByTestId("stop-lead-TSK-13"))
     expect(rows[2].textContent).toBe("Renew the provider contract")
+  })
+})
+
+describe("the auto-dispatch mark on the bottom row", () => {
+  it("draws play for a default Todo and pause for one that opted out, in row 4 after the cost", () => {
+    const on = renderCard(compact({ id: "TSK-20", status: "backlog" }), { enrichment: { tree: tree("TSK-20") } })
+    const row = rowsOf(on.card)[3]
+    expect(row.querySelector('[data-testid="auto-dispatch-on-TSK-20"]')).toBeTruthy()
+    expect(rowsOf(on.card)[0].querySelector('[data-testid^="auto-dispatch-"]')).toBeNull()
+    on.unmount()
+    const off = renderCard(compact({ id: "TSK-21", status: "backlog", autoStart: false }), { enrichment: { tree: tree("TSK-21") } })
+    expect(rowsOf(off.card)[3].querySelector('[data-testid="auto-dispatch-off-TSK-21"]')).toBeTruthy()
+    expect(off.card.querySelector('[data-testid="auto-dispatch-on-TSK-21"]')).toBeNull()
+  })
+
+  it("draws nothing for a Todo the walk never starts, nor on the drag preview", () => {
+    const done = renderCard(compact({ id: "TSK-22", status: "done" }))
+    expect(done.card.querySelector('[data-testid^="auto-dispatch-"]')).toBeNull()
+    done.unmount()
+    const ghost = renderCard(compact({ id: "TSK-23", status: "backlog" }), { ghost: true })
+    expect(ghost.card.querySelector('[data-testid^="auto-dispatch-"]')).toBeNull()
   })
 })

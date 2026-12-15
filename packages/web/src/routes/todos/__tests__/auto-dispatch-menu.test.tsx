@@ -321,6 +321,19 @@ describe("the board card's menu", () => {
     expect(card("TSK-4").queryByTestId("auto-dispatch-off-TSK-4")).toBeNull()
   })
 
+  it("shows a play glyph on the cards the walk may start, beside the cost on the bottom row", async () => {
+    renderBoard()
+    const card = (id: string) => within(screen.getByTestId(`board-card-${id}`))
+    await screen.findByTestId("board-card-TSK-1")
+    const on = card("TSK-1").getByTestId("auto-dispatch-on-TSK-1")
+    expect(on.getAttribute("title")).toBe("Auto-dispatch on: the board walk starts this Todo when it is ready")
+    const bottom = screen.getByTestId("board-card-TSK-1").lastElementChild as HTMLElement
+    expect(bottom.contains(on)).toBe(true)
+    expect(bottom.querySelector('[data-testid="prio-bars"]')).toBeTruthy()
+    expect(card("TSK-2").queryByTestId("auto-dispatch-on-TSK-2")).toBeNull()
+    expect(card("TSK-4").queryByTestId("auto-dispatch-on-TSK-4")).toBeNull()
+  })
+
   it("leaves it out for a Todo in review", async () => {
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-4"))
