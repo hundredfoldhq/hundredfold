@@ -60,81 +60,92 @@ async function runCommand(page, title, id) {
   await page.getByTestId(`command-row-${id}`).click({ timeout: 10_000 })
 }
 
+async function opening(page) {
+  await page.goto(`${baseUrl}/?session=${fixtures.chatSession}`, { waitUntil: 'networkidle' })
+  await page.locator(`[data-chat-pane-session="${fixtures.chatSession}"]`).waitFor({ timeout: 15_000 })
+  await runCommand(page, 'Token Analytics', 'open-token-analytics')
+  await screenUp(page)
+  await figuresUp(page)
+  check('the command opens the screen from the chat page', where(page) === '/settings/usage', where(page))
+
+  await runCommand(page, 'Token Analytics: Last 7', 'token-analytics-7d')
+  await page.waitForFunction(() => location.search.includes('range=7d'))
+  await figuresUp(page)
+  check('the 7-day command sets the range in the address', where(page) === '/settings/usage?range=7d', where(page))
+  const sevenDays = await tokensTile(page)
+
+  await page.goto(`${baseUrl}/settings/engines`, { waitUntil: 'networkidle' })
+  await page.locator('[data-settings-section="engines"]').waitFor({ timeout: 15_000 })
+  await runCommand(page, 'Token Analytics: Last 90', 'token-analytics-90d')
+  await screenUp(page)
+  check('the command opens the screen from another Settings section', where(page) === '/settings/usage?range=90d', where(page))
+
+  await page.goto(`${baseUrl}/settings/appearance`, { waitUntil: 'networkidle' })
+  await page.getByRole('link', { name: 'Token analytics' }).click()
+  await screenUp(page)
+  await figuresUp(page)
+  check('the Settings list opens the screen', where(page) === '/settings/usage', where(page))
+  return sevenDays
+}
+
+/** One request per filter change, and every tile moves with it. */
+async function filtering(page, requests, sevenDays) {
+  const before = requests.length
+  const thirtyDays = await tokensTile(page)
+  await page.getByRole('radio', { name: '7 days' }).click()
+  await page.waitForFunction(() => location.search.includes('range=7d'))
+  await figuresUp(page)
+  await page.waitForTimeout(600)
+  check('a date preset changes the address and sends one request', requests.length === before + 1 && where(page) === '/settings/usage?range=7d', `${requests.length - before} requests, ${where(page)}`)
+  check('the tiles show that answer', (await tokensTile(page)) !== thirtyDays)
+  check('the 7-day tile matches the 7-day command', (await tokensTile(page)) === sevenDays)
+
+  const beforeEngine = requests.length
+  await page.getByRole('button', { name: /^Engine: all/ }).click()
+  await page.getByRole('checkbox', { name: 'Claude' }).click()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => location.search.includes('engine=claude'))
+  await page.waitForTimeout(800)
+  check('a multi-select filter sends one request', requests.length === beforeEngine + 1, `${requests.length - beforeEngine}`)
+  check('the address holds the filter', where(page) === '/settings/usage?range=7d&engine=claude', where(page))
+
+  await page.getByRole('button', { name: /Cache read/ }).click()
+  check('the legend writes hide= and sends no request', where(page).endsWith('&hide=cacheRead') && requests.length === beforeEngine + 1, where(page))
+}
+
+/** Away and back (the tab carries the address's query), Reload, Back, and Clear all. */
+async function persisting(page) {
+  const filtered = where(page)
+  await page.screenshot({ path: path.join(outDir, 'live-desktop-filtered.png') })
+  await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Todos', exact: true }).click()
+  await page.getByTestId('todo-board-scroll').waitFor({ timeout: 15_000 }).catch(() => {})
+  await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Settings', exact: true }).click()
+  await screenUp(page)
+  await figuresUp(page)
+  check('switching tabs away and back keeps the filters', where(page) === filtered, where(page))
+
+  await page.reload({ waitUntil: 'networkidle' })
+  await screenUp(page)
+  check('Reload keeps the filters', where(page) === filtered, where(page))
+  check('the legend is still off after a reload', (await page.getByRole('button', { name: /Cache read/ }).getAttribute('aria-pressed')) === 'false')
+
+  await page.goto(`${baseUrl}/settings/engines`, { waitUntil: 'networkidle' })
+  await page.goBack({ waitUntil: 'networkidle' })
+  await screenUp(page)
+  check('Back returns to the screen with its filters', where(page) === filtered, where(page))
+
+  await page.getByTestId('clear-filters').click()
+  await page.waitForFunction(() => !location.search.includes('range='))
+  check('Clear all resets the range and filters', where(page) === '/settings/usage?hide=cacheRead', where(page))
+  await page.screenshot({ path: path.join(outDir, 'live-desktop-cleared.png') })
+}
+
 async function desktop() {
   const { context, page, requests } = await openPage({ width: 1440, height: 900 })
   try {
-    await page.goto(`${baseUrl}/?session=${fixtures.chatSession}`, { waitUntil: 'networkidle' })
-    await page.locator(`[data-chat-pane-session="${fixtures.chatSession}"]`).waitFor({ timeout: 15_000 })
-    await runCommand(page, 'Token Analytics', 'open-token-analytics')
-    await screenUp(page)
-    await figuresUp(page)
-    check('the command opens the screen from the chat page', where(page) === '/settings/usage', where(page))
-
-    await runCommand(page, 'Token Analytics: Last 7', 'token-analytics-7d')
-    await page.waitForFunction(() => location.search.includes('range=7d'))
-    await figuresUp(page)
-    check('the 7-day command sets the range in the address', where(page) === '/settings/usage?range=7d', where(page))
-    const sevenDays = await tokensTile(page)
-
-    await page.goto(`${baseUrl}/settings/engines`, { waitUntil: 'networkidle' })
-    await page.locator('[data-settings-section="engines"]').waitFor({ timeout: 15_000 })
-    await runCommand(page, 'Token Analytics: Last 90', 'token-analytics-90d')
-    await screenUp(page)
-    check('the command opens the screen from another Settings section', where(page) === '/settings/usage?range=90d', where(page))
-
-    await page.goto(`${baseUrl}/settings/appearance`, { waitUntil: 'networkidle' })
-    await page.getByRole('link', { name: 'Token analytics' }).click()
-    await screenUp(page)
-    await figuresUp(page)
-    check('the Settings list opens the screen', where(page) === '/settings/usage', where(page))
-
-    // One request per filter change, every tile moves with it.
-    const before = requests.length
-    const thirtyDays = await tokensTile(page)
-    await page.getByRole('radio', { name: '7 days' }).click()
-    await page.waitForFunction(() => location.search.includes('range=7d'))
-    await figuresUp(page)
-    await page.waitForTimeout(600)
-    check('a date preset changes the address and sends one request', requests.length === before + 1 && where(page) === '/settings/usage?range=7d', `${requests.length - before} requests, ${where(page)}`)
-    check('the tiles show that answer', (await tokensTile(page)) !== thirtyDays)
-    check('the 7-day tile matches the 7-day command', (await tokensTile(page)) === sevenDays)
-
-    const beforeEngine = requests.length
-    await page.getByRole('button', { name: /^Engine: all/ }).click()
-    await page.getByRole('checkbox', { name: 'Claude' }).click()
-    await page.keyboard.press('Escape')
-    await page.waitForFunction(() => location.search.includes('engine=claude'))
-    await page.waitForTimeout(800)
-    check('a multi-select filter sends one request', requests.length === beforeEngine + 1, `${requests.length - beforeEngine}`)
-    check('the address holds the filter', where(page) === '/settings/usage?range=7d&engine=claude', where(page))
-
-    await page.getByRole('button', { name: /Cache read/ }).click()
-    check('the legend writes hide= and sends no request', where(page).endsWith('&hide=cacheRead') && requests.length === beforeEngine + 1, where(page))
-    const filtered = where(page)
-    await page.screenshot({ path: path.join(outDir, 'live-desktop-filtered.png') })
-
-    // Away and back: the tab carries the address's query.
-    await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Todos', exact: true }).click()
-    await page.getByTestId('todo-board-scroll').waitFor({ timeout: 15_000 }).catch(() => {})
-    await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Settings', exact: true }).click()
-    await screenUp(page)
-    await figuresUp(page)
-    check('switching tabs away and back keeps the filters', where(page) === filtered, where(page))
-
-    await page.reload({ waitUntil: 'networkidle' })
-    await screenUp(page)
-    check('Reload keeps the filters', where(page) === filtered, where(page))
-    check('the legend is still off after a reload', (await page.getByRole('button', { name: /Cache read/ }).getAttribute('aria-pressed')) === 'false')
-
-    await page.goto(`${baseUrl}/settings/engines`, { waitUntil: 'networkidle' })
-    await page.goBack({ waitUntil: 'networkidle' })
-    await screenUp(page)
-    check('Back returns to the screen with its filters', where(page) === filtered, where(page))
-
-    await page.getByTestId('clear-filters').click()
-    await page.waitForFunction(() => !location.search.includes('range='))
-    check('Clear all resets the range and filters', where(page) === '/settings/usage?hide=cacheRead', where(page))
-    await page.screenshot({ path: path.join(outDir, 'live-desktop-cleared.png') })
+    const sevenDays = await opening(page)
+    await filtering(page, requests, sevenDays)
+    await persisting(page)
   } finally {
     await context.close()
   }
