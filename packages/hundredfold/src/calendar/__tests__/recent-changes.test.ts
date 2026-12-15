@@ -481,4 +481,11 @@ describe("a change to a repeating Todo", () => {
     const reader = await insider();
     expect((await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, reader), 200)).privateNotice).toContain('"home"');
   });
+
+  it("lists a Todo it made once, as that Todo's, and not again as the series'", async () => {
+    const made = await make(series({ board: "platform", template: { title: "open" } }), agent);
+    const todoId = made.occurrences[0].todoId as string;
+    const listed = (await changes("source=api")).filter((change) => change.todoId === todoId);
+    expect(listed.map((change) => [change.entity, change.actor, change.title, change.undoable])).toEqual([["todo_schedule", "calendar", "open", false]]);
+  });
 });

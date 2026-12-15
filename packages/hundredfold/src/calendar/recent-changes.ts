@@ -32,6 +32,9 @@ export function mayReadChange(db: DatabaseType, visibility: Visibility, change: 
   return [change.before, change.after].every((image) => !image || readsBoard(db, visibility, change.owner, image.board));
 }
 
+/** The series' own row for a Todo it made: the Todo's row, of the same change set, says so already. */
+const isRepeated = ({ entity, after }: CalendarChange): boolean => entity === "series" && after?.occurrence !== undefined;
+
 /** A block's image carries the reason written on the block, which may be an earlier run's words. */
 function unworded(image: CalendarChange["before"]): CalendarChange["before"] {
   if (!image) return null;
@@ -60,7 +63,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
     `${CHANGE_SELECT} WHERE owner = ? AND at > ? AND actor NOT IN (SELECT value FROM json_each(?)) AND (? IS NULL OR source = ?)
       ORDER BY at DESC, rowid DESC LIMIT ${SCAN_LIMIT}`,
   ).all(query.owner, query.since ?? "", own, query.source, query.source).map(parseChange);
-  return rows.filter((change) => mayReadChange(db, visibility, change)).slice(0, query.limit).map((change) => {
+  return rows.filter((change) => !isRepeated(change) && mayReadChange(db, visibility, change)).slice(0, query.limit).map((change) => {
     const { id, at, actor, source, entity, entityId } = change;
     const todoId = todoOfChange(change);
     return {
