@@ -118,6 +118,10 @@ function fieldText(key: string, { before, after }: Images, zone: string): string
   return before ? `${field.label} ${field.show(before[key], before, zone)} → ${is}` : `${field.label} ${is}`
 }
 
+/** Whether it says a repeating Todo made this one. */
+const isMade = ({ entity, source, before, after }: RecentChangeWire): boolean =>
+  entity === "todo_schedule" && source === "api" && !before && Boolean(after?.seriesId)
+
 /** A Todo made by a repeating one, with the time it is fixed at: one a period, so no more than that. */
 function madeText(images: Images, zone: string): string {
   return ["Added by its repeating Todo", images.after?.fixedStart ? fieldText("fixedStart", images, zone) : null].filter(Boolean).join(" · ")
@@ -189,24 +193,32 @@ export function whyNotUndoable(change: RecentChangeWire, viewer: Viewer): string
 
 export type RecentRow =
   | { kind: "one"; change: RecentChangeWire }
-  /** What the planner, a run or the sync did in one go. */
+  /** What the planner, a run or the sync did in one go, or the Todos repeating ones made one after another. */
   | { kind: "set"; changes: RecentChangeWire[] }
 
 const sameSet = (a: RecentChangeWire, b: RecentChangeWire): boolean => a.at === b.at && a.actor === b.actor && a.source === b.source
 
-/** The changes, newest first, with what one automatic pass did as one row: it may move every block there is. */
+/** Whether a change goes in the row of the one before it. */
+const folds = (last: RecentChangeWire, change: RecentChangeWire): boolean =>
+  (isMade(last) && isMade(change)) || (automaticWho(change) !== null && sameSet(last, change))
+
+/**
+ * The changes, newest first, with what one automatic pass did as one row: it may move every block there is. So are the
+ * Todos repeating ones made with nothing else in between, whenever each was made: there is one a period for every one.
+ */
 export function recentRows(changes: readonly RecentChangeWire[]): RecentRow[] {
   const sets: RecentChangeWire[][] = []
   for (const change of changes) {
     const last = sets[sets.length - 1]
-    if (last && automaticWho(change) && sameSet(last[0]!, change)) last.push(change)
+    if (last && folds(last[0]!, change)) last.push(change)
     else sets.push([change])
   }
   return sets.map((set) => (set.length === 1 ? { kind: "one", change: set[0]! } : { kind: "set", changes: set }))
 }
 
-/** `2 blocks added, 1 moved, 1 other change` */
+/** `2 blocks added, 1 moved, 1 other change`, or `3 Todos added by repeating Todos` */
 export function setText(changes: readonly RecentChangeWire[]): string {
+  if (changes.every(isMade)) return `${countOf(changes.length, "Todo")} added by repeating Todos`
   const blocks = changes.filter((change) => change.entity === "block")
   const counts = [
     ["added", blocks.filter((change) => !change.before).length],

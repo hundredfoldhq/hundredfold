@@ -49,6 +49,15 @@ it("takes one automatic pass as one row, and each person's change as its own", (
   expect(setText([placer("c"), placer("d", { before: null }), placer("f", { entity: "todo_schedule" })])).toBe("1 block added, 1 moved, 1 other change")
 })
 
+it("folds the Todos repeating ones made one after another, and nothing else with them", () => {
+  const made = (id: string, patch: Partial<RecentChangeWire> = {}) => recentChange({ id, at: `2026-03-0${id}T00:00:00.000Z`, entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true }, undoable: false, ...patch })
+  const skip = made("7", { entity: "series", after: { skipped: "TSK-1", outcome: "skipped" } })
+  const byHand = made("5", { source: "tool", actor: "alice" })
+  const rows = recentRows([made("9"), made("8"), skip, made("6"), byHand, made("4"), made("3"), made("2")])
+  expect(rows.map((row) => (row.kind === "one" ? row.change.id : row.changes.map(({ id }) => id)))).toEqual([["9", "8"], "7", "6", "5", ["4", "3", "2"]])
+  expect(setText([made("4"), made("3"), made("2")])).toBe("3 Todos added by repeating Todos")
+})
+
 it("says why a change has no Undo without claiming an edit that may not have happened", () => {
   const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }), "operator")
   expect(why({})).toContain("undone already, or its Todo is closed")

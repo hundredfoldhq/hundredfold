@@ -389,6 +389,16 @@ describe("what others changed", () => {
     }
   })
 
+  it("folds the Todos repeating ones made into one row of the calendar's, which opens to name them", async () => {
+    const made = (id: string, title: string) => recentChange({ id, title, todoId: `TSK-${id}`, entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true }, reason: null, undoable: false })
+    changes = [made("1", "Water the plants"), made("2", "Feed the cat")]
+    await open()
+    const all = await rows()
+    expect(all.map((row) => row.textContent)).toEqual(["10:40The calendar2 Todos added by repeating Todos"])
+    fireEvent.click(within(all[0]!).getByRole("button"))
+    for (const words of ["TSK-1 Water the plants", "TSK-2 Feed the cat", "Added by its repeating Todo"]) expect(all[0]!.textContent).toContain(words)
+  })
+
   it("takes Undo off the row that went back with another, as a block's done time does with its Todo's progress", async () => {
     changes = [
       recentChange({ id: "chg_2", entity: "todo_schedule", entityId: "TSK-1", before: { progressMin: 0 }, after: { progressMin: 30 } }),
