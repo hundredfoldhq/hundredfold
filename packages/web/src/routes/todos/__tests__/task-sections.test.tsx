@@ -491,10 +491,9 @@ describe("attachments + activity", () => {
 
     await openTaskTab("Activity")
     const history = screen.getByTestId("task-activity")
-    fireEvent.click(within(history).getByRole("button", { name: "History" }))
+    fireEvent.click(within(history).getByRole("button", { name: /field changes/ }))
     expect(history.textContent).toContain("created this todo")
     expect(history.textContent).toContain("changed the labels")
-    expect(history.textContent).not.toContain("Form states are in")
   })
 
   it("renders comment markdown and line breaks while hiding pipeline markers", async () => {
@@ -560,7 +559,7 @@ describe("attachments + activity", () => {
     ])
 
     await openTaskTab("Activity")
-    fireEvent.click(within(screen.getByTestId("task-activity")).getByRole("button", { name: "History" }))
+    fireEvent.click(within(screen.getByTestId("task-activity")).getByRole("button", { name: /field changes/ }))
     const history = [...screen.getByTestId("task-activity").querySelectorAll('[data-testid^="whisper-"]')]
       .map((node) => node.getAttribute("data-testid"))
     expect(history).toEqual(["whisper-e1", "whisper-e2", "whisper-e3", "whisper-e4"])

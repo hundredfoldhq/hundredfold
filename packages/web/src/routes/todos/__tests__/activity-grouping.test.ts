@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { LinkedSessionWire } from "@/lib/api"
-import { buildActivity, dayLabel, filterActivity, groupByDay, groupRows, type ActivityItem, type ActivityRow } from "../task-page/activity-feed"
+import { buildActivity, dayLabel, groupByDay, groupRows, type ActivityRow } from "../task-page/activity-feed"
 import { fieldWords } from "../task-page/whisper"
 import { comment, event, run } from "./fixtures/task-wire"
 
-/* The pure grouping and filtering behind the Activity tab. Times are built in
+/* The pure model and grouping behind the Activity tab. Times are built in
  * local time, so day boundaries hold in any time zone. */
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 6, day, hour, minute).toISOString()
@@ -14,7 +14,6 @@ const field = (id: string, when: string) => event(id, "label_changed", when)
 const linked = (id: string, sessionId: string, when: string) => event(id, "session_linked", when, { detail: { sessionId } })
 
 const shape = (rows: ActivityRow[]) => rows.map((row) => (row.kind === "group" ? `${row.group}×${row.items.length}` : row.item.kind))
-const ids = (items: ActivityItem[]) => items.map((item) => item.id)
 
 describe("day headings", () => {
   it("names today, yesterday, then dates, with the year only when it is not this one", () => {
@@ -70,32 +69,14 @@ describe("grouping", () => {
   })
 })
 
-describe("the filters", () => {
-  const items = buildActivity({
-    events: [field("e1", at(22, 1)), linked("e2", "s1", at(22, 2)), linked("e3", "s1", at(22, 3)), linked("e4", "gone", at(22, 4))],
-    runs: [run("r1", { endedAt: at(22, 5) })],
-    comments: [comment("c1", "Hi", at(22, 6))],
-    sessions: [{ id: "s1" }, { id: "s2", createdAt: at(22, 7) }] as unknown as LinkedSessionWire[],
-  })
-
-  it("All shows everything, a linked session no event names included", () => {
-    expect(ids(filterActivity(items, "all"))).toEqual(["e1", "e2", "e3", "e4", "r1", "c1", "session-s2"])
-  })
-
-  it("History shows field changes and links", () => {
-    expect(ids(filterActivity(items, "history"))).toEqual(["e1", "e2", "e3", "e4", "session-s2"])
-  })
-
-  it("Runs shows runs", () => {
-    expect(ids(filterActivity(items, "runs"))).toEqual(["r1"])
-  })
-
-  it("Sessions lists each session linked now once, and not one since detached", () => {
-    expect(ids(filterActivity(items, "sessions"))).toEqual(["e3", "session-s2"])
-  })
-
-  it("Sessions reads the events alone until the session list has loaded", () => {
-    const unloaded = buildActivity({ events: [linked("e2", "s1", at(22, 2)), linked("e3", "s1", at(22, 3))], runs: [] })
-    expect(ids(filterActivity(unloaded, "sessions"))).toEqual(["e3"])
+describe("the feed", () => {
+  it("holds everything, oldest first, a linked session no event names included", () => {
+    const items = buildActivity({
+      events: [field("e1", at(22, 1)), linked("e2", "s1", at(22, 2)), linked("e3", "s1", at(22, 3)), linked("e4", "gone", at(22, 4))],
+      runs: [run("r1", { endedAt: at(22, 5) })],
+      comments: [comment("c1", "Hi", at(22, 6))],
+      sessions: [{ id: "s1" }, { id: "s2", createdAt: at(22, 7) }] as unknown as LinkedSessionWire[],
+    })
+    expect(items.map((item) => item.id)).toEqual(["e1", "e2", "e3", "e4", "r1", "c1", "session-s2"])
   })
 })
