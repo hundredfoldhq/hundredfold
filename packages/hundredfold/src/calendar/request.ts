@@ -81,5 +81,5 @@ export function authorOf(caller: CalendarCaller, owner: string, reason?: string)
 /** The same caller, as whoever is behind what the calendar then does by itself (causes.ts). */
 export function causeOf(caller: CalendarCaller, owner: string): HookActor {
   const { actor, sessionId } = authorOf(caller, owner);
-  return actorOfChange(actor, sessionId);
+  return actorOfChange(actor, { sessionId });
 }

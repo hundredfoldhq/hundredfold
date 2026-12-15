@@ -51,7 +51,7 @@ export class CalendarRepair {
   private readonly retry = { after: 0 };
   private readonly unsubscribe: Array<() => void>;
   private sweeping: NodeJS.Timeout | undefined;
-  private readonly causes = new CauseLedger();
+  private readonly causes = new CauseLedger("repair");
 
   constructor(private readonly options: CalendarRepairOptions) {
     readAttentionSwitch(() => this.enabled());
@@ -78,7 +78,7 @@ export class CalendarRepair {
    * pause are repaired anyway once the first of them has waited the longest allowed. `cause` is who changed it.
    */
   request(owner: string, cause?: HookActor): void {
-    this.causes.note(owner, cause);
+    if (this.enabled()) this.causes.note(owner, cause);
     clearTimeout(this.timers.get(owner));
     this.timers.set(owner, this.runAfter(owner, this.options.debounceMs ?? REPAIR_DEBOUNCE_MS));
     if (!this.latest.has(owner)) this.latest.set(owner, this.runAfter(owner, this.options.maxWaitMs ?? REPAIR_MAX_WAIT_MS));
@@ -111,7 +111,9 @@ export class CalendarRepair {
     const db = initDb();
     const config = this.options.config();
     const now = this.options.now?.() ?? Date.now();
-    const applied = repairCalendar(db, owner, { config, now, mode, causes: this.causes.take(owner) });
+    const applied = repairCalendar(db, owner, { config, now, mode, causes: this.causes.held(owner) });
+    // Only now: a repair that fails is tried again for the same people.
+    this.causes.clear(owner);
     if (applied) this.warnSoon(owner);
     // A calendar turned off raises no attention.
     else db.prepare("DELETE FROM calendar_deadline_states WHERE owner = ?").run(owner);

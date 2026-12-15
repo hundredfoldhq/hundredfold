@@ -38,7 +38,7 @@ beforeAll(async () => {
     h.broadcasts.push({ event, payload });
     h.rt.memberSockets.publish(event, payload);
   }, () => enabled, {
-    onExternalChanges: (listener) => { syncBrought = listener; return () => { syncBrought = () => {}; }; },
+    onExternalChanges: (listener) => { syncBrought = (owner) => listener(owner, { raw: "google", kind: "system" }); return () => { syncBrought = () => {}; }; },
     onSynced: (listener) => { synced = listener; return () => { synced = () => {}; }; },
   }, { onRuns: (listener) => { runTold = listener; return () => { runTold = () => {}; }; } });
 }, 60_000);

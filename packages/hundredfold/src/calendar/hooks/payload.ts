@@ -17,6 +17,9 @@ import type { RawEntry, RawEvent } from "./events.js";
  * a Todo on a private board is named only to a hook whose one action is a session for an employee who may be given it,
  * and a run's own words only when it ran on the operator's calendar and its session carried nothing private. To every
  * other hook that time is busy time, with no Todo, title or reason, as it is to a reader who is not on the board.
+ *
+ * Of a calendar that is not the operator's it is told whose it is, what happened and how many changes there were, and
+ * nothing of them: only its owner may open it (`caller.ts`), and a hook is the operator's.
  */
 
 export interface CalendarHookBase {
@@ -66,10 +69,8 @@ function standing(db: DatabaseType, audience: Audience, todoId: string): "open" 
   return audience.kind === "employee" && dispatchRefusal(db, item, audience.employee) === undefined ? "private" : "closed";
 }
 
-/** A change's reason; a run's words on a member's calendar are that member's alone, whatever boards the run touched. */
 function reasonFor(db: DatabaseType, raw: RawEvent, reason: string | null): string | null {
   if (!reason || raw.runId === null) return reason;
-  if (raw.owner !== OPERATOR_ASSIGNEE) return null;
   return hearRunSession(db, nobody(db), readRun(db, raw.runId)?.sessionId, new Set()) ? reason : null;
 }
 
@@ -88,8 +89,7 @@ function todoEntry(db: DatabaseType, audience: Audience, raw: RawEvent, entry: E
 }
 
 function told(db: DatabaseType, audience: Audience, raw: RawEvent, entry: RawEntry, named: Set<string>): Record<string, unknown> | undefined {
-  if (entry.entity === "busy") return { ...entry, title: raw.owner === OPERATOR_ASSIGNEE ? entry.title : null };
-  if (entry.entity === "override") return entry;
+  if (entry.entity === "busy" || entry.entity === "override") return entry;
   return todoEntry(db, audience, raw, entry, named);
 }
 
@@ -102,12 +102,13 @@ export function tellHook(db: DatabaseType, hook: Pick<BoardHookConfig, "action">
     return one ? [one] : [];
   });
   if (changes.length === 0 && raw.entries.length > 0) return undefined;
+  const opens = raw.owner === OPERATOR_ASSIGNEE;
   return {
     base: {
       version: 1, event: raw.event, eventId: raw.eventId, at: raw.at, owner: raw.owner,
-      actor: actorOfChange(raw.actor, raw.sessionId), summary: raw.summary(changes.length), changes,
+      actor: actorOfChange(raw.actor, raw), summary: raw.summary(changes.length), changes: opens ? changes : [],
     },
-    named: [...named],
+    named: opens ? [...named] : [],
   };
 }
 

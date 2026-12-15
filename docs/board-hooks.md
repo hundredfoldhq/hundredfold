@@ -249,7 +249,8 @@ the at-risk list changed or a Google sync brings changes in), on the next turn o
 | `calendar.at_risk_changed` | a Todo entered or left the at-risk list (`at_risk`, `will_miss`) when the calendar was placed | `deadline` entries with `from` and `to` |
 
 The placer's own writes fire nothing (they follow every change), and neither does anything a board member does, nor
-what the placer or a scheduler run then does for a member's change alone.
+what the placer or a scheduler run then does for a member's change alone. What a member does in their own Google
+Calendar is the member's doing too, though its `actor` is `google`. An instance owner is the operator, not a member.
 
 ```jsonc
 {
@@ -275,15 +276,19 @@ whose one action is a `spawn` of an employee who may be given that Todo, and its
 notice; to every other hook that block is busy time (`"private": true`, with its times and nothing else). A
 `deadline` entry for a Todo the hook may not be given is left out, and an `at_risk_changed` left with no entry fires
 nothing. A scheduler run's own words (a block's `reason`) go through the same check as on the calendar's reads and are
-left out when the run's session was shown anything private, and always for a run on a board member's calendar, which
-only that member may read. The title of busy time is given only for the operator's own
-calendar. On a personal board nothing is ever named.
+left out when the run's session was shown anything private. On a personal board nothing is ever named. A session that is
+given a private Todo is marked with its board from the start, as one that reads it is ([private boards](private-boards.md)).
+
+**Other people's calendars.** Only its owner may open a calendar, and a hook is the operator's. So of any calendar but
+`@operator`'s a hook is told whose it is, which event it was and how many changes there were (`summary`), and `changes`
+is empty: no times, no Todos, no titles.
 
 **Loop guard.** The same chain as for a Todo's events. The payload's `actor` names the session that made the write, so
 the hook that started it, and every hook upstream of it, is `suppressed` for that event, and a loop of several hooks
 ends the same way. What follows from such a write by itself is guarded too, though its `actor` is the placer or a run:
 a Todo entering or leaving the at-risk list, and what a scheduler run does to blocks and estimates, count as made by
-everyone whose changes they settle. That link is kept in memory, so a run still owed across a restart starts with none.
+everyone whose changes they settle. That is kept (`calendar_causes`) until a repair or a run has settled them, so it
+outlives a restart, a repair that fails and a run that comes to nothing.
 
 **Run log.** Table `calendar_hook_runs` (there is no `todo_id` to put in `board_hook_runs`): `id` (also the fire id, `chf_…`),
 `hook_id`, `event`, `owner`, `action`, `status`, `chain`, `started_at`, `ended_at`, `error`, and `payload_digest`, a
@@ -300,6 +305,9 @@ where that is allowed, else as a notice in the app; the mobile shell has no noti
 the notice in the app. The daily
 plan goes out when the owner's working day starts, in the owner's time zone; a block start goes out `leadMin` minutes
 before it. What was told is kept, so a restart, or a block placed again at a time it was told for, does not tell twice.
+Someone who has only the app is told when it is open: a notice that fell due while it was shut is shown when they open
+it, if a block has not started or the working day began less than an hour ago. A message the operator's connector did
+not take is sent again after 15 seconds, then at longer intervals, for as long.
 
 ## Actions
 

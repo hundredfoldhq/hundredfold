@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asSession, contextOf, emptyRuns, fireRun, startRuns, stopRuns, submitAs, type RunsHarness } from "./runs-harness.js";
 import { at, blocksOf, call, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle } from "./placement-harness.js";
-import { clearPrivacy } from "./private-boards-fixture.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
 /**
  * Hooks and loops, through the routes an employee's tools call. A session's writes are recorded under its employee's
@@ -24,7 +24,8 @@ beforeAll(async () => {
   const board = await import("../../board-hooks/dispatcher.js");
   board.installBoardHooks(h.context);
   stopBoardHooks = board.stopBoardHooks;
-  stopHooks = (await import("../hooks/dispatcher.js")).installCalendarHooks(h.context, { onExternalChanges: () => () => undefined });
+  const { calendarServices } = await import("../../gateway/api.js");
+  stopHooks = (await import("../hooks/dispatcher.js")).installCalendarHooks(h.context, calendarServices(h.context).googleSync());
 }, 60_000);
 afterAll(async () => {
   stopHooks?.();
@@ -122,6 +123,20 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     await undoLast("todo_schedule");
     expect(statuses("board_hook_runs")).toEqual(["ok", "suppressed"]);
   });
+
+  it("when it ignores a Google event", async () => {
+    grantEmployee(h.db, "me", "route-worker");
+    makePrivate(h.db, "me", { personalOwner: "@operator" });
+    h.db.prepare(`INSERT INTO calendar_external_events (owner, calendar_id, event_id, title, "start", "end", all_day, busy, organizer_self, attendee_count, editable, etag, updated)
+      VALUES ('@operator', 'work', 'e1', 'Standup', ?, ?, 0, 1, 1, 0, 1, 'x', ?)`).run(at(MONDAY, "10:00"), at(MONDAY, "10:30"), at(MONDAY, "07:00"));
+    hookConfig = [hook("calendar.synced")];
+    const ignore = (ignored: boolean, headers?: Record<string, string>) => expectStatus(call("PATCH", "/api/calendar/events/work/e1", { owner: "@operator", ignored }, headers), 200);
+    await ignore(true);
+    await settle();
+    await ignore(false, await asHookSession());
+    await settle();
+    expect(statuses("calendar_hook_runs")).toEqual(["ok", "suppressed"]);
+  });
 });
 
 describe("what follows by itself from a hook's session is that session's doing", () => {
@@ -197,6 +212,33 @@ describe("what follows by itself from a hook's session is that session's doing",
   });
 });
 
+/** A member with a calendar and one placed Todo on an open board, which a run has already looked at. */
+async function memberWithWork(email: string) {
+  const { createUser } = await import("../../accounts/users.js");
+  const user = createUser(h.db, { email, displayName: "M", passwordHash: "x", createdBy: "operator", now: Date.now() });
+  const owner = `user:${user.id}`;
+  (await import("../store.js")).updateOwnerSettings(h.db, owner, { enabled: true, timeZone: "Europe/London" }, { calendar: { enabled: true } });
+  (await import("../../work-items/store.js")).ensureDepartmentRegistered("ops");
+  (await import("../../accounts/board-members.js")).upsertGrant(h.db, { userId: user.id, department: "ops", role: "collaborator", grantedBy: "test" });
+  const id = await planned("mine", { estimateMin: 30, owner }, { department: "ops" });
+  await settle();
+  const run = await fireRun(h, owner);
+  await contextOf(run.sessionId);
+  await submitAs(run.sessionId, { summary: "As it is.", changes: [] });
+  await settle();
+  h.db.exec("DELETE FROM calendar_hook_runs");
+  return { owner, id };
+}
+
+async function busyBy(actor: string, owner: string, hour = "15") {
+  const { commitChangeSet } = await import("../changes.js");
+  const { writeBusy } = await import("../placement-store.js");
+  commitChangeSet(h.db, owner, { actor, source: "web" }, (set) => void writeBusy(h.db, set, {
+    id: `bz_${owner}`, owner, title: "Doctor", start: at(MONDAY, `${hour}:00`), end: at(MONDAY, `${hour}:30`), allDay: false, createdBy: actor, reason: null,
+  } as never));
+  await settle();
+}
+
 describe("what follows from a board member's change fires no hook", () => {
   const changes = () => import("../changes.js");
 
@@ -223,4 +265,61 @@ describe("what follows from a board member's change fires no hook", () => {
     expect(heard).toEqual([owner, owner]);
     expect(statuses("calendar_hook_runs")).toEqual(["ok"]);
   });
+
+  it.each([
+    ["is started", async () => undefined],
+    ["is started after a restart", async () => { h.runs.stop(); h.runs.start(); }],
+    ["follows one that passed its deadline", async (owner: string) => { const { runId } = await fireRun(h, owner); (h.runs as unknown as { expire(id: string): void }).expire(runId); }],
+    ["follows one a restart cut off", async (owner: string) => { await fireRun(h, owner); h.runs.stop(); h.runs.start(); }],
+  ])("when the run it asked for %s", async (how, first) => {
+    const { owner, id } = await memberWithWork(`${how.replaceAll(" ", "-")}@example.test`);
+    hookConfig = [hook("calendar.block_changed")];
+    await busyBy(owner, owner);
+    await first(owner);
+    const move = async (hour: string) => {
+      const run = await fireRun(h, owner);
+      await contextOf(run.sessionId);
+      const blockId = h.db.prepare("SELECT id FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(id);
+      const reply = await submitAs(run.sessionId, { summary: "Moved.", changes: [{ op: "move", todoId: id, blockId, start: at(MONDAY, `${hour}:00`), end: at(MONDAY, `${hour}:30`), why: "Afternoon" }] });
+      expect(reply.rejected).toEqual([]);
+      await settle();
+    };
+    await move("14");
+    expect(statuses("calendar_hook_runs")).toEqual([]);
+    // Done for them: the next run is for whoever changes it next.
+    await busyBy("@operator", owner, "16");
+    await move("13");
+    expect(statuses("calendar_hook_runs")).toEqual(["ok"]);
+  });
+
+  it("when the repair it asked for fails at first", async () => {
+    const { owner, id } = await memberWithWork("repair@example.test");
+    hookConfig = [hook("calendar.at_risk_changed")];
+    const { getWorkItem, updateWorkItemConditional } = await import("../../work-items/store.js");
+    h.db.exec("CREATE TEMP TRIGGER no_states BEFORE INSERT ON calendar_deadline_states BEGIN SELECT RAISE(ABORT, 'no'); END");
+    updateWorkItemConditional(id, { dueAt: at(MONDAY, "08:10") }, { expectedVersion: getWorkItem(id)!.version, actor: owner });
+    await settle();
+    h.db.exec("DROP TRIGGER no_states");
+    h.repair.sweep();
+    await settle();
+    expect(h.db.prepare("SELECT state FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(id)).toBe("will_miss");
+    expect(statuses("calendar_hook_runs")).toEqual([]);
+  });
+});
+
+it("an instance owner is the operator, so what they do to a calendar of their own fires hooks", async () => {
+  const { createUser } = await import("../../accounts/users.js");
+  const boss = createUser(h.db, { email: "boss@example.test", displayName: "B", passwordHash: "x", instanceRole: "owner", createdBy: "operator", now: Date.now() });
+  hookConfig = [hook("calendar.busy_changed")];
+  await busyBy(`user:${boss.id}`, `user:${boss.id}`);
+  expect(statuses("calendar_hook_runs")).toEqual(["ok"]);
+});
+
+it("an all-day block turned into a timed one is time off taken back, and busy time", async () => {
+  const made = await expectStatus(call("POST", "/api/calendar/busy", { owner: "@operator", title: "Away", allDay: true, start: "2027-01-06", end: "2027-01-07" }), 201);
+  await settle();
+  hookConfig = [hook(["calendar.time_off_changed", "calendar.busy_changed"])];
+  await expectStatus(call("PATCH", `/api/calendar/busy/${made.busy?.id ?? made.block?.id ?? made.id}`, { allDay: false, start: at("2027-01-06", "10:00"), end: at("2027-01-06", "11:00") }), 200);
+  await settle();
+  expect(h.db.prepare("SELECT event FROM calendar_hook_runs ORDER BY event").pluck().all()).toEqual(["calendar.busy_changed", "calendar.time_off_changed"]);
 });

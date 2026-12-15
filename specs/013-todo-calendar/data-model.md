@@ -316,7 +316,13 @@ the payload is not kept, so the log holds no title.
 What block-start notifications and daily plans have been told, so a restart or a block
 placed again at the same time does not tell twice: `owner, kind` (`block_start`,
 `daily_plan`), `key` (`<todoId>|<start>` or the local date), `sent_at`; primary key
-`(owner, kind, key)`. Rows older than three days are pruned.
+`(owner, kind, key)`. Rows older than three days are pruned. One that reached nobody has no row.
+
+### `calendar_causes`
+Who is behind what the placer and a scheduler run do, which hooks judge their writes by: `scope` (`repair` or `owed`,
+the calendar still owes one for them; `run:<id>`, that run was started for them), `owner`, `cause` (JSON, a hook's actor:
+ids only), `noted_at`; primary key `(scope, owner, cause)`. A repair's are deleted once it has gone through. A run's move
+from `owed` to the run as it starts, go back if it fails, is refused or is cut off, and are pruned after a day.
 
 ## Configuration
 

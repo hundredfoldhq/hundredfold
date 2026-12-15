@@ -7,6 +7,9 @@ import type { Database as DatabaseType } from "better-sqlite3";
  *
  * `calendar_notices` remembers which block starts and daily plans have been told, so a restart, or a block placed again
  * at a time it was already told for, does not tell twice.
+ *
+ * `calendar_causes` is who the calendar still owes a repair or a scheduler run to, and who each recent run was for
+ * (calendar/causes.ts).
  */
 
 export const CALENDAR_HOOK_RUNS_TABLE_DDL = `
@@ -33,6 +36,16 @@ CREATE TABLE IF NOT EXISTS calendar_notices (
   PRIMARY KEY (owner, kind, key)
 )`;
 
+/** `scope`: `repair`, `owed` (a run), or `run:<id>` once that run has started. `cause` is a hook's `HookActor`. */
+export const CALENDAR_CAUSES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_causes (
+  scope    TEXT NOT NULL CHECK (scope IN ('repair', 'owed') OR scope LIKE 'run:%'),
+  owner    TEXT NOT NULL,
+  cause    TEXT NOT NULL CHECK (json_valid(cause)),
+  noted_at TEXT NOT NULL,
+  PRIMARY KEY (scope, owner, cause)
+)`;
+
 export const CALENDAR_HOOK_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   {
     name: "calendar_hook_runs",
@@ -47,6 +60,7 @@ CREATE INDEX IF NOT EXISTS idx_calendar_hook_runs_owner ON calendar_hook_runs(ow
     ddl: `${CALENDAR_NOTICES_TABLE_DDL};
 CREATE INDEX IF NOT EXISTS idx_calendar_notices_sent ON calendar_notices(sent_at);`,
   },
+  { name: "calendar_causes", tableDdl: CALENDAR_CAUSES_TABLE_DDL, ddl: `${CALENDAR_CAUSES_TABLE_DDL};` },
 ];
 
 const isInstant = (value: string | null): boolean => value === null || Number.isFinite(Date.parse(value));
@@ -56,5 +70,6 @@ export function hookRowsAreSound(db: DatabaseType): boolean {
   const runs = db.prepare("SELECT started_at AS startedAt, ended_at AS endedAt FROM calendar_hook_runs").all() as
     Array<{ startedAt: string; endedAt: string | null }>;
   const notices = db.prepare("SELECT sent_at AS sentAt FROM calendar_notices").all() as Array<{ sentAt: string }>;
-  return runs.every((row) => isInstant(row.startedAt) && isInstant(row.endedAt)) && notices.every((row) => isInstant(row.sentAt));
+  const causes = db.prepare("SELECT noted_at FROM calendar_causes").pluck().all() as string[];
+  return runs.every((row) => isInstant(row.startedAt) && isInstant(row.endedAt)) && notices.every((row) => isInstant(row.sentAt)) && causes.every(isInstant);
 }

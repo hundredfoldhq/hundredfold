@@ -122,7 +122,7 @@ export function installCalendarHooks(context: ApiContext, google: Pick<GoogleSyn
   const stops = [
     onCalendarChanges((set) => enqueue(eventsOfSet(set))),
     onDeadlineChanges((owner, moves, causes) => enqueue([atRiskEvent(owner, new Date(now()).toISOString(), moves, causes)])),
-    google.onExternalChanges((owner) => enqueue([syncedEvent(owner, new Date(now()).toISOString())])),
+    google.onExternalChanges((owner, cause) => enqueue([syncedEvent(owner, new Date(now()).toISOString(), cause)])),
   ];
   return () => {
     for (const stop of stops) stop();

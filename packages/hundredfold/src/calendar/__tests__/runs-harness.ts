@@ -94,6 +94,7 @@ export async function stopRuns(harness: RunsHarness): Promise<void> {
 /** Forget every run and what is owed, so the next test starts clean. */
 export function emptyRuns(harness: RunsHarness): void {
   harness.db.prepare("DELETE FROM calendar_runs").run();
+  harness.db.prepare("DELETE FROM calendar_causes").run();
   harness.db.prepare("UPDATE calendar_owners SET run_requested_at = NULL").run();
   harness.spawned.length = 0;
   harness.stopped.length = 0;

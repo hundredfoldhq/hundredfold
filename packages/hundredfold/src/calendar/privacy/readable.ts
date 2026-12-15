@@ -48,6 +48,12 @@ export function privateBoardOfTodo(db: DatabaseType, item: Pick<WorkItem, "id" |
 
 const isInstanceOwner = (db: DatabaseType, userId: string): boolean => getUserById(db, userId)?.instanceRole === "owner";
 
+/** The board member a slot is, whose account may be gone; undefined for the operator, who an instance owner is too. */
+export function boardMemberIdOf(db: DatabaseType, slot: string | null | undefined): string | undefined {
+  const id = memberIdOf(slot);
+  return id !== undefined && !isInstanceOwner(db, id) ? id : undefined;
+}
+
 /**
  * The person slots someone holds: the operator's alone without an account; a user's own, and for an instance owner the
  * operator's too (they stand in the operator's place). A disabled account holds none, whatever still runs for it.

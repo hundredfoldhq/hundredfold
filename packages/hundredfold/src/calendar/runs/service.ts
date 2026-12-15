@@ -12,7 +12,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { isPlaced } from "../apply.js";
-import { CauseLedger, rememberRunCauses } from "../causes.js";
+import { CauseLedger, returnRunCauses, startRunCauses } from "../causes.js";
 import { ownerIsActive } from "../owner-active.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
 import { causeOfEvent, causeOfSet } from "../hooks/actor.js";
@@ -136,7 +136,7 @@ export class CalendarRuns {
   /** Each block's version as its run first saw it; a run open across a restart is closed, so memory is enough. */
   private readonly versions = new Map<string, Map<string, number>>();
   /** Whoever the next run of each calendar is for. */
-  private readonly causes = new CauseLedger();
+  private readonly causes = new CauseLedger("owed");
   private readonly listeners = new Set<(owner: string) => void>();
   private unsubscribe: Array<() => void> = [];
 
@@ -157,7 +157,10 @@ export class CalendarRuns {
   /** Close what a restart cut off, follow the changes that ask for a run, and take up the runs still owed. */
   start(): void {
     const db = initDb();
-    for (const run of runningRuns(db)) updateRun(db, run.id, { status: "interrupted", endedAt: this.at() });
+    for (const run of runningRuns(db)) {
+      updateRun(db, run.id, { status: "interrupted", endedAt: this.at() });
+      returnRunCauses(db, run.id);
+    }
     this.unsubscribe = [
       onCalendarChanges((set) => this.quietly("a calendar change", () => this.changed(set))),
       addWorkItemEventFollower((event) => this.quietly("a Todo change", () => this.todoChanged(event))),
@@ -169,7 +172,6 @@ export class CalendarRuns {
   stop(): void {
     for (const stop of this.unsubscribe) stop();
     this.unsubscribe = [];
-    this.causes.clear();
     for (const timer of this.deadlines.values()) clearTimeout(timer);
     this.deadlines.clear();
     for (const waiting of [this.timers, this.staggered]) {
@@ -301,13 +303,12 @@ export class CalendarRuns {
       timers.delete(owner);
     }
     this.triggers.delete(owner);
-    this.causes.take(owner);
     const db = initDb();
     setRunRequested(db, owner, null);
     const run = runningRun(db, owner);
-    if (!run) return;
-    this.close(run.id, { status: "interrupted" });
-    if (run.sessionId) this.options.stopSession(run.sessionId, GONE);
+    if (run) this.close(run.id, { status: "interrupted" });
+    this.causes.clear(owner);
+    if (run?.sessionId) this.options.stopSession(run.sessionId, GONE);
   }
 
   /* ── Starting one ─────────────────────────────────────────────────────────── */
@@ -349,7 +350,7 @@ export class CalendarRuns {
     const { fingerprint, hasWork } = fingerprintOf(db, owner, config);
     if (!hasWork || lastSettledRun(db, owner)?.fingerprint === fingerprint) {
       // What was changed came to nothing, so no later run is on its account.
-      this.causes.take(owner);
+      this.causes.clear(owner);
       return this.skip(owner, trigger, "unchanged", fingerprint);
     }
     const runner = resolveRunner(config, check.settings, this.options.job?.());
@@ -404,7 +405,7 @@ export class CalendarRuns {
       deadlineAt: new Date(this.now() + minutes * 60_000).toISOString(),
       employee: runner.employee?.name ?? null, engine: runner.engine, model: runner.model ?? null, effort: runner.effort ?? null,
     });
-    rememberRunCauses(runId, this.causes.take(owner));
+    startRunCauses(db, runId, owner);
     this.versions.set(runId, new Map(listBlocks(db, owner).map((block) => [block.id, block.version])));
     this.expireAfter(runId, minutes * 60_000);
     this.tell(owner);
@@ -458,6 +459,7 @@ export class CalendarRuns {
     const run = readRun(db, runId);
     if (run?.status !== "running") return;
     updateRun(db, runId, { ...patch, endedAt: this.at() });
+    if (patch.status !== "applied") returnRunCauses(db, runId);
     this.release(runId);
     for (const owner of requestedOwners(db)) {
       if (this.timers.has(owner) || runningRun(db, owner)) continue;

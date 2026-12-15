@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HookActor } from "../../board-hooks/types.js";
 import { useTempHome } from "../../board-hooks/__tests__/db-fixtures.js";
 import { clearPrivacy, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
 
@@ -21,14 +22,14 @@ const sent: string[] = [];
 const emitted: string[] = [];
 let calendarOn = true;
 let hookConfig: unknown[] = [];
-let externalListener: ((owner: string) => void) | undefined;
+let externalListener: ((owner: string, cause: HookActor) => void) | undefined;
 
 const context = {
   getConfig: () => ({ calendar: { enabled: calendarOn }, hooks: hookConfig }),
   emit: (_event: string, payload: { status: string }) => void emitted.push(payload.status),
   connectors: new Map([["chat", { capabilities: {}, sendMessage: async (_target: unknown, text: string) => { sent.push(text); } }]]),
 } as never;
-const google = { onExternalChanges: (listener: (owner: string) => void) => { externalListener = listener; return () => { externalListener = undefined; }; } };
+const google = { onExternalChanges: (listener: (owner: string, cause: HookActor) => void) => { externalListener = listener; return () => { externalListener = undefined; }; } };
 
 let stop: (() => void) | undefined;
 
@@ -84,7 +85,7 @@ describe("a calendar event", () => {
     ["calendar.busy_changed", () => write(OPERATOR, "busy", "bz_1", null, { id: "bz_1", title: "Dentist", start: "2027-01-04T10:00:00.000Z", end: "2027-01-04T11:00:00.000Z", allDay: false })],
     ["calendar.time_off_changed", () => write(OPERATOR, "busy", "bz_2", null, { id: "bz_2", title: "Away", start: "2027-01-05T00:00:00.000Z", end: "2027-01-06T00:00:00.000Z", allDay: true })],
     ["calendar.time_off_changed", () => write(OPERATOR, "override", "@operator/2027-01-05", null, { date: "2027-01-05", kind: "off", ranges: [] })],
-    ["calendar.synced", () => externalListener!("@operator")],
+    ["calendar.synced", () => externalListener!("@operator", { raw: "google", kind: "system" })],
     ["calendar.at_risk_changed", () => changes.announceDeadlineChanges(db, "@operator", [{ todoId: todo("Late").id, from: null, to: "at_risk" }])],
   ])("fires %s once, to the hooks that ask for it and no others", async (event, cause) => {
     hookConfig = [spawnHook("wanted", event), spawnHook("other", "calendar.synced" === event ? "calendar.busy_changed" : "calendar.synced")];
@@ -124,7 +125,7 @@ describe("a calendar event", () => {
     write({ actor: "user:ada", source: "web", owner: "user:ada" }, "block", "blk_1", block(), block({ pinned: true }));
     calendarOn = false;
     write(OPERATOR, "block", "blk_1", block(), block({ pinned: true }));
-    externalListener!("@operator");
+    externalListener!("@operator", { raw: "google", kind: "system" });
     await flush();
     expect(spawnMock).not.toHaveBeenCalled();
     expect(rows()).toEqual([]);
@@ -208,17 +209,36 @@ describe("a calendar event and private boards (FR-073)", () => {
     expect(JSON.stringify(spawnMock.mock.calls[1])).not.toContain("walrus");
   });
 
-  it("tells nobody what a run on a member's calendar said, private boards or none: it is that member's to read", async () => {
-    const open = todo("Open work");
-    hookConfig = [spawnHook("to-agent", "calendar.block_changed"), commandHook("out", "calendar.block_changed")];
-    const session = registry.createSession({ engine: "claude", source: "calendar", sourceRef: "calendar-run:m" } as never);
+  it("is told of a member's calendar whose it is, what happened and how many, and nothing of what", async () => {
+    const open = todo("walrus work");
+    hookConfig = [spawnHook("to-agent", ["calendar.block_changed", "calendar.busy_changed", "calendar.at_risk_changed"]), commandHook("out", "calendar.block_changed")];
     const run = runsStore.insertRun(db, { owner: "user:ada", trigger: "hourly", status: "running", fingerprint: "", startedAt: "2027-01-04T09:00:00.000Z" });
-    runsStore.updateRun(db, run, { sessionId: session.id });
     write({ owner: "user:ada", actor: `run:${run}`, source: "run", reason: "Before the walrus rule ends" }, "block", "blk_1", block({ todoId: open.id }), block({ todoId: open.id, start: "2027-01-04T12:00:00.000Z", end: "2027-01-04T13:00:00.000Z" }));
+    write({ owner: "user:ada", actor: "employee:worker", source: "tool" }, "busy", "bz_1", null, { id: "bz_1", title: "walrus surgery", start: "2027-01-04T10:00:00.000Z", end: "2027-01-04T11:00:00.000Z", allDay: false });
+    changes.announceDeadlineChanges(db, "user:ada", [{ todoId: open.id, from: null, to: "at_risk" }]);
     await flush();
-    expect(payloadOf().changes[0]).toMatchObject({ todoId: open.id, title: "Open work", reason: null });
+    expect([0, 1, 2].map((call) => { const { owner, event, summary, changes: told } = payloadOf(call); return { owner, event, summary, told }; })).toEqual([
+      { owner: "user:ada", event: "calendar.block_changed", summary: "1 work block change", told: [] },
+      { owner: "user:ada", event: "calendar.busy_changed", summary: "1 busy block change", told: [] },
+      { owner: "user:ada", event: "calendar.at_risk_changed", summary: "1 deadline changed in the at-risk list", told: [] },
+    ]);
     expect(sent).toHaveLength(1);
-    expect(JSON.stringify([spawnMock.mock.calls.map((call) => call[1]), sent])).not.toContain("walrus");
+    const everything = JSON.stringify([spawnMock.mock.calls.map((call) => call[1]), sent]);
+    expect(everything).not.toMatch(/walrus|2027-01-04T1[0-3]/);
+    expect(everything).not.toContain(open.id);
+  });
+
+  it("marks the session it starts with the private board its prompt names, and no session otherwise", async () => {
+    const secret = privateTodo("walrus surgery");
+    grantEmployee(db, "household", "household-worker");
+    const given: Array<(sessionId: string) => void> = [];
+    spawnMock.mockImplementation(async (_context: unknown, input: { onCreated(sessionId: string): void }) => { given.push(input.onCreated); return { ok: false, error: "not now" }; });
+    hookConfig = [spawnHook("insider", "calendar.block_changed", "household-worker"), spawnHook("outsider", "calendar.block_changed", "other-worker")];
+    write(OPERATOR, "block", "blk_1", block({ todoId: secret.id }), block({ todoId: secret.id, pinned: true }));
+    await flush();
+    const marks = (sessionId: string) => db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(sessionId);
+    given.forEach((onCreated, index) => onCreated(`given-${index}`));
+    expect([marks("given-0"), marks("given-1")]).toEqual([["household"], []]);
   });
 
   it("leaves a deadline on a Todo the hook may not read out of the at-risk list, and fires nothing when that is all there was", async () => {
@@ -240,14 +260,12 @@ describe("a calendar event and private boards (FR-073)", () => {
     expect(sent.at(-1)).toBe("1 deadline changed in the at-risk list");
   });
 
-  it("tells a hook the title of busy time on the operator's own calendar and no one else's", async () => {
+  it("tells a hook the title of busy time on the operator's own calendar", async () => {
     hookConfig = [spawnHook("busy", "calendar.busy_changed")];
     const busy = (id: string) => ({ id, title: "Dentist", start: "2027-01-04T10:00:00.000Z", end: "2027-01-04T11:00:00.000Z", allDay: false });
     write(OPERATOR, "busy", "bz_1", null, busy("bz_1"));
-    write({ actor: "@operator", source: "api", owner: "user:ada" }, "busy", "bz_2", null, busy("bz_2"));
     await flush();
     expect(payloadOf(0).changes[0].title).toBe("Dentist");
-    expect(payloadOf(1).changes[0].title).toBeNull();
   });
 });
 

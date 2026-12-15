@@ -3,7 +3,7 @@ import { getUserById } from "../accounts/users.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { writeWorkItemStartAt, startsAfterDue } from "../work-items/start-date.js";
-import { actorSession } from "../work-items/origin.js";
+import { actorSession, onBehalfOf } from "../work-items/origin.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
 import { commitChangeSet, type ChangeSource } from "./changes.js";
@@ -79,6 +79,8 @@ export interface ScheduleWriteContext {
   actor: string;
   /** The session that made it, when one did. */
   sessionId?: string;
+  /** Whose Google account it came from, when it did. */
+  onBehalfOf?: string;
   /** A person's estimate is confirmed by giving it; a tool call's is a suggestion unless it says otherwise. */
   person: boolean;
   /** The zone a `fixedStart` without an offset is read in, given the calendar the Todo is on. */
@@ -267,7 +269,7 @@ function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
     workItemId: item.id,
     kind: "metadata_edited",
     actor: ctx.actor,
-    detail: { updatedFields, ...actorSession(ctx.sessionId), ...(patch.reason ? { reason: patch.reason } : {}) },
+    detail: { updatedFields, ...actorSession(ctx.sessionId), ...onBehalfOf(ctx.onBehalfOf), ...(patch.reason ? { reason: patch.reason } : {}) },
     versionEffect: "state",
   });
   return { item: getWorkItem(item.id)!, updatedFields };

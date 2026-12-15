@@ -1,4 +1,6 @@
+import { boardMemberIdOf } from "../calendar/privacy/readable.js";
 import { getSession } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import type { WorkItemComment } from "../work-items/comments.js";
 import type { WorkItem, WorkItemEvent } from "../work-items/store.js";
 import { memberIdOf } from "../work-items/member-identity.js";
@@ -44,7 +46,8 @@ export function actorOf(event: WorkItemEvent, comment?: WorkItemComment): HookAc
   const raw = comment ? comment.author : event.actor;
   const base = { raw, ...(sessionId ? { sessionId } : {}) };
   // A board member is neither the operator nor an employee, whatever kind the row was stored as.
-  const member = memberIdOf(raw);
+  // What came from their Google account is theirs too, unless a session here brought it in.
+  const member = memberIdOf(raw) ?? (sessionId ? undefined : boardMemberIdOf(initDb(), stringDetail(event, "onBehalfOf")));
   if (member) return { ...base, kind: "member", member };
   if (isOperator(event, comment)) {
     // A close an employee carried out on the operator's word in their chat is the operator's, made by that employee.

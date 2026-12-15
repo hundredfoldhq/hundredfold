@@ -1,8 +1,9 @@
+import type { HookActor } from "../../board-hooks/types.js";
 import { badRequest, json } from "../../gateway/route-helpers.js";
 import { initDb } from "../../shared/db.js";
 import { readsExternalEvents } from "../privacy/readable.js";
 import {
-  CalendarError, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  CalendarError, causeOf, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
 import { readEvent, setIgnored, type StoredEvent } from "./events-store.js";
 import { createLinkedTodo, unlinkEvent } from "./links.js";
@@ -18,6 +19,8 @@ interface EventCall {
   owner: string;
   event: StoredEvent;
   body: Record<string, unknown>;
+  /** Who is doing it, for what the calendar then does by itself. */
+  cause: HookActor;
 }
 
 /** `read` is how the body is taken: `ignored` must be sent, a board for a Todo need not be. */
@@ -34,13 +37,13 @@ async function eventCall(r: CalendarRequest, read = readOptionalBody): Promise<E
   }
   const event = readEvent(db, owner, r.params.calendarId!, r.params.eventId!);
   if (!event) throw new CalendarError(404, "calendar_not_found", "No such event");
-  return { r, owner, event, body };
+  return { r, owner, event, body, cause: causeOf(caller, owner) };
 }
 
 async function eventToTodo(r: CalendarRequest): Promise<void> {
   const call = await eventCall(r);
   if (!call) return;
-  const { owner, event, body } = call;
+  const { owner, event, body, cause } = call;
   if (event.allDay) {
     throw new CalendarError(409, "calendar_event_all_day", "An all-day event has no time of day for a Todo to take");
   }
@@ -54,9 +57,9 @@ async function eventToTodo(r: CalendarRequest): Promise<void> {
   try {
     const todoId = await sync.exclusive(owner, async () => {
       const detail = await r.deps.google().calendar(owner).eventDetail(event.calendarId, event.eventId);
-      return createLinkedTodo({ db, owner, event, detail, board: (board as string | undefined) ?? null, context: sync.contextFor(owner) });
+      return createLinkedTodo({ db, owner, event, detail, board: (board as string | undefined) ?? null, context: sync.contextFor(owner), by: cause });
     });
-    r.deps.repair().request(owner);
+    r.deps.repair().request(owner, cause);
     json(r.res, { todoId }, 201);
   } catch (err) {
     answerGoogleError(r.res, err);
@@ -66,21 +69,21 @@ async function eventToTodo(r: CalendarRequest): Promise<void> {
 async function unlinkTodo(r: CalendarRequest): Promise<void> {
   const call = await eventCall(r);
   if (!call) return;
-  const { owner, event } = call;
+  const { owner, event, cause } = call;
   if (!unlinkEvent(initDb(), owner, event.calendarId, event.eventId)) {
     throw new CalendarError(404, "calendar_not_found", "That event has no Todo");
   }
-  r.deps.repair().request(owner);
+  r.deps.repair().request(owner, cause);
   json(r.res, { todoId: event.linkedTodoId, unlinked: true });
 }
 
 async function ignoreEvent(r: CalendarRequest): Promise<void> {
   const call = await eventCall(r, readCalendarBody);
   if (!call) return;
-  const { owner, event, body } = call;
+  const { owner, event, body, cause } = call;
   if (typeof body.ignored !== "boolean") return badRequest(r.res, "ignored must be a boolean");
   setIgnored(initDb(), owner, event.calendarId, event.eventId, body.ignored);
-  r.deps.googleSync().announce(owner);
+  r.deps.googleSync().announce(owner, cause);
   json(r.res, { ignored: body.ignored });
 }
 
