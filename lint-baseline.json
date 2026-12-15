@@ -589,9 +589,6 @@
     "packages/web/src/hooks/use-gateway.tsx": [
       "max-lines-per-function"
     ],
-    "packages/web/src/hooks/use-keyboard-shortcuts.ts": [
-      "complexity"
-    ],
     "packages/web/src/hooks/use-live-session.ts": [
       "complexity",
       "max-depth",
