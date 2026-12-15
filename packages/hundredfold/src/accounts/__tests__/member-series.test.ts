@@ -58,6 +58,32 @@ describe("a member's repeating Todos", () => {
   });
 });
 
+describe("a member's list of what others changed", () => {
+  interface Listed { entity: string; todoId?: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }
+  const changesOf = async (member: Member) => (await h.as(member, "GET", "/api/calendar/changes?source=tool"));
+
+  it("says who skipped one without a session's id, and shows a series only while they are on its board", async () => {
+    const { commitChangeSet } = await import("../../calendar/changes.js");
+    const { readSeries, skipByHand, writeSeries } = await import("../../calendar/series.js");
+    const kay = await h.join("kay@example.test", "collaborator", "ops", "Kay");
+    await h.as(kay, "PATCH", "/api/calendar/settings", { enabled: true });
+    const { id, occurrences: [first] } = (await h.as(kay, "POST", "/api/calendar/series", series("ops"))).body.series;
+    const session = "aaaaaaaa-0000-4000-8000-000000000000";
+    const author = { actor: `session:${session}`, source: "tool" as const };
+    expect(skipByHand(h.db, author, first.todoId).ok).toBe(true);
+    commitChangeSet(h.db, `user:${kay.userId}`, author, (set) => writeSeries(h.db, set, { ...readSeries(h.db, id)!, template: { title: "walrus feed" } }));
+    const shown = await changesOf(kay);
+    expect(shown.text).not.toContain(session);
+    expect((shown.body.changes as Listed[]).map(({ entity, todoId, after }) => [entity, todoId, after!.by ?? (after!.template as { title: string }).title])).toEqual([
+      ["series", undefined, "walrus feed"], ["series", first.todoId, "agent"],
+    ]);
+    expect((await h.operator("DELETE", `/api/boards/ops/members/${kay.userId}`)).status).toBe(200);
+    const after = await changesOf(kay);
+    expect([after.status, after.text.includes("walrus")]).toEqual([200, false]);
+    expect((after.body.changes as Listed[]).filter(({ before }) => before !== null)).toEqual([]);
+  });
+});
+
 describe("a member who loses their role on the board", () => {
   const sweepAt = async (when: number) =>
     (await import("../../calendar/series.js")).sweepSeries(h.db, { calendar: { enabled: true, timeZone: "Europe/London" } }, when);

@@ -6,6 +6,7 @@ import { parseChange, type CalendarChange, type ChangeSource } from "./changes.j
 import { hearRunSession } from "./privacy/calendar-replies.js";
 import { personSlots, type Visibility } from "./privacy/readable.js";
 import { readRun } from "./runs/store.js";
+import { ownerStanding } from "./series-access.js";
 import { isUndoable, todoOfChange } from "./undo-change.js";
 
 /**
@@ -18,12 +19,17 @@ const SCAN_LIMIT = 1000;
 
 const RUN_ACTOR = "run:";
 
+/** Whether this reader reads a board: a person by their standing on it, anyone else by the private-board rules. */
+const readsBoard = (db: DatabaseType, visibility: Visibility, owner: string, board: unknown): boolean =>
+  typeof board === "string" && visibility.canReadBoard(board)
+  && (visibility.reader.kind !== "person" || ownerStanding(db, owner, board) !== "none");
+
 /** Whether this reader may be told of the change at all. A repeating Todo's carries its title, on its board. */
-export function mayReadChange(visibility: Visibility, change: CalendarChange): boolean {
+export function mayReadChange(db: DatabaseType, visibility: Visibility, change: CalendarChange): boolean {
   const todoId = todoOfChange(change);
   if (todoId !== undefined) return visibility.canReadTodo(todoId);
   if (change.entity !== "series") return true;
-  return [change.before, change.after].every((image) => !image || (typeof image.board === "string" && visibility.canReadBoard(image.board)));
+  return [change.before, change.after].every((image) => !image || readsBoard(db, visibility, change.owner, image.board));
 }
 
 /** A block's image carries the reason written on the block, which may be an earlier run's words. */
@@ -54,7 +60,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
     `${CHANGE_SELECT} WHERE owner = ? AND at > ? AND actor NOT IN (SELECT value FROM json_each(?)) AND (? IS NULL OR source = ?)
       ORDER BY at DESC, rowid DESC LIMIT ${SCAN_LIMIT}`,
   ).all(query.owner, query.since ?? "", own, query.source, query.source).map(parseChange);
-  return rows.filter((change) => mayReadChange(visibility, change)).slice(0, query.limit).map((change) => {
+  return rows.filter((change) => mayReadChange(db, visibility, change)).slice(0, query.limit).map((change) => {
     const { id, at, actor, source, entity, entityId } = change;
     const todoId = todoOfChange(change);
     return {

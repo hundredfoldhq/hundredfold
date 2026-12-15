@@ -109,12 +109,16 @@ interface RecentChange {
   after: Record<string, unknown> | null;
 }
 
-/** The recent changes as a member reads them: who made each, and any calendar it moved a Todo between. */
+/** The recent changes as a member reads them: whoever each one names, as the rest of the member API names them. */
 function memberRecentChanges(ctx: MemberRouteContext, body: Buffer | string): string {
   const reply = JSON.parse(String(body)) as { changes: RecentChange[] };
   const viewer = viewerOf(ctx);
-  const image = (value: RecentChange["before"]) =>
-    (typeof value?.owner === "string" ? { ...value, owner: memberHuman(value.owner, viewer) } : value);
+  const image = (value: RecentChange["before"]) => value && {
+    ...value,
+    ...(typeof value.owner === "string" ? { owner: memberHuman(value.owner, viewer) } : {}),
+    // Who skipped an occurrence of a repeating Todo.
+    ...(typeof value.by === "string" ? { by: changeAuthor(value.by, viewer) } : {}),
+  };
   const changes = reply.changes.map((row) => ({ ...row, actor: changeAuthor(row.actor, viewer), before: image(row.before), after: image(row.after) }));
   return JSON.stringify({ ...reply, changes });
 }

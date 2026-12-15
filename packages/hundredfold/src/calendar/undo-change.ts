@@ -29,20 +29,31 @@ interface Undo {
   actor: string;
 }
 
-/** The Todo a change is about; undefined for one about the calendar itself. */
-export function todoOfChange(change: CalendarChange): string | undefined {
-  if (change.entity === "todo_schedule") return change.entityId;
-  const image = change.after ?? change.before;
-  return change.entity === "block" ? String(image?.todoId) : undefined;
+/**
+ * The Todo a change is about; undefined for one about the calendar itself, or about a repeating Todo rather than one
+ * of the Todos it made or skipped.
+ */
+export function todoOfChange({ entity, entityId, before, after }: CalendarChange): string | undefined {
+  if (entity === "todo_schedule") return entityId;
+  const image = after ?? before;
+  if (entity === "block") return String(image?.todoId);
+  const todoId = entity === "series" ? image?.todoId ?? image?.skipped : undefined;
+  return todoId === undefined ? undefined : String(todoId);
 }
 
 const UNDONE = "Undone";
 const BY_HAND: ReadonlySet<string> = new Set(["web", "tool", "api"]);
 
-/** Why a change cannot be taken back now. */
-const refusal = (change: CalendarChange): CalendarError => (BY_HAND.has(change.source)
-  ? new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back")
-  : new CalendarError(409, "calendar_change_not_undoable", "Only a person's or an employee's change is taken back on its own: undo a scheduler run whole"));
+/** Why a change cannot be taken back now, or at all. */
+function refusal({ source, entity }: CalendarChange): CalendarError {
+  if (!BY_HAND.has(source)) {
+    return new CalendarError(409, "calendar_change_not_undoable", "Only a person's or an employee's change is taken back on its own: undo a scheduler run whole");
+  }
+  if (entity === "series" || entity === "config") {
+    return new CalendarError(409, "calendar_change_not_undoable", "That is not taken back from here: change the repeating Todo or the calendar's file itself");
+  }
+  return new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back");
+}
 
 /** Whether what is stored is still what the image says; a block's reason is only a note on it. */
 const isStill = (stored: object | undefined, image: Image | null): boolean =>
