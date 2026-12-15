@@ -304,6 +304,32 @@
   --accent: oklch(64% 0.195 253.83);
   --accent-foreground: var(--eclipse);
 }
+
+/* Chart colours (Settings > Token analytics). One categorical slot per entity, in the order the data-viz
+   palette was validated in (scripts/validate_palette.js against the --surface of each theme: white, and
+   #18181b in dark). Light and dark are their own steps of the same hues, not a flip. The four token kinds
+   are slots 1 to 4 and stack in that order; a chart's two series are slots 6 and 7. Marks wear these;
+   text never does. A theme block each, because globals.css holds no light-dark() (hero-theme.test.ts). */
+[data-theme="light"] {
+  --viz-input: #257de0;
+  --viz-output: #f47230;
+  --viz-cache-read: #00b894;
+  --viz-cache-write: #f2a600;
+  --viz-sessions: #ee7fac;
+  --viz-active: #257de0;
+  --viz-to-agents: #008a17;
+  --viz-from-agents: #6a4ce2;
+}
+[data-theme="dark"] {
+  --viz-input: #338ced;
+  --viz-output: #e76624;
+  --viz-cache-read: #00a888;
+  --viz-cache-write: #d28e05;
+  --viz-sessions: #e24d8b;
+  --viz-active: #338ced;
+  --viz-to-agents: #0aac23;
+  --viz-from-agents: #9887ef;
+}
 /* A picked accent swatch is written inline on <html> under the product's names
    (hooks/use-root-css-variables.ts); HeroUI's controls read its own name for
    the text on it. */

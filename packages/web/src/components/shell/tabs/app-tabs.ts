@@ -24,7 +24,7 @@ export interface AppPage {
 
 /** The Settings sections, in the order the section list shows them (data-model "Settings sections"). */
 export const SETTINGS_SECTIONS = [
-  'appearance', 'branding', 'pairing', 'people', 'shortcuts', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'plugins', 'reset',
+  'appearance', 'branding', 'pairing', 'people', 'shortcuts', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'usage', 'plugins', 'reset',
 ] as const
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]

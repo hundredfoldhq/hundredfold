@@ -17,6 +17,7 @@ function Probe() {
   return (
     <div>
       <div data-testid="route">{location.pathname}</div>
+      <div data-testid="route-search">{location.search}</div>
       <div data-testid="request" data-mode={request?.mode ?? ""} data-query={request?.query ?? ""} data-scope={request?.scope ?? ""} data-open={String(isOpen)} />
       <button onClick={() => openSearch({ mode: "commands", query: "new" })}>commands with text</button>
       <button onClick={() => openSearch({ mode: "commands", query: ">new" })}>commands with prefix</button>
@@ -32,9 +33,9 @@ function PageOwner({ run }: { run: () => void }) {
   return null
 }
 
-function renderShell(extra?: React.ReactNode, openTodosTab: (() => void) | null = null) {
+function renderShell(extra?: React.ReactNode, openTodosTab: (() => void) | null = null, at = "/chat") {
   return render(
-    <MemoryRouter initialEntries={["/chat"]}>
+    <MemoryRouter initialEntries={[at]}>
       <TodosTabOpenContext.Provider value={openTodosTab}>
         <SearchOverlayProvider>
           <CommandDispatcher />
@@ -144,6 +145,34 @@ describe("the commands any page can run", () => {
     renderShell()
     act(() => { runCommand("open-todos") })
     expect(screen.getByTestId("route").textContent).not.toBe("/chat")
+  })
+
+  it.each([
+    ["open-token-analytics", "/settings/usage", ""],
+    ["token-analytics-7d", "/settings/usage", "?range=7d"],
+    ["token-analytics-30d", "/settings/usage", ""],
+    ["token-analytics-90d", "/settings/usage", "?range=90d"],
+  ] as const)("opens Token analytics with %s, the default range left out of the address", (id, path, search) => {
+    renderShell()
+    act(() => { runCommand(id) })
+    expect(screen.getByTestId("route").textContent).toBe(path)
+    expect(screen.getByTestId("route-search").textContent).toBe(search)
+  })
+
+  it("on the Token analytics screen, a range command changes only the range", () => {
+    renderShell(null, null, "/settings/usage?range=90d&bucket=week&engine=claude&hide=cacheRead")
+    act(() => { runCommand("token-analytics-7d") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?range=7d&bucket=week&engine=claude&hide=cacheRead")
+    act(() => { runCommand("token-analytics-30d") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&hide=cacheRead")
+    act(() => { runCommand("open-token-analytics") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&hide=cacheRead")
+  })
+
+  it("a range command replaces a custom range", () => {
+    renderShell(null, null, "/settings/usage?from=2026-10-01&to=2026-10-31")
+    act(() => { runCommand("token-analytics-90d") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?range=90d")
   })
 
   it("reloads the window, in the desktop app only", () => {
