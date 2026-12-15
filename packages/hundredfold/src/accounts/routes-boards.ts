@@ -1,4 +1,4 @@
-import { isLastOwner, isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
+import { isBoardCreator, isLastOwner, isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
 import { privateBoards, slotIsMember } from "../calendar/privacy/readable.js";
 import { json, notFound } from "../gateway/route-helpers.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
@@ -15,7 +15,8 @@ import { runOperatorRoutes, type OperatorRoute } from "./routes-table.js";
 
 /**
  * Who is changing a board's sharing: the operator, or a board owner. The two use the same handlers; an owner is
- * held to a few more rules (never above their own role, never another owner, never an instance owner).
+ * held to a few more rules (never above their own role, never another owner, never an instance owner). The one
+ * exception is removal by the board's creator, who may take anyone off it (C33).
  */
 export type BoardShareActor = { kind: "operator" } | { kind: "member"; userId: string };
 
@@ -144,7 +145,8 @@ export function removeMember(ctx: AccountRouteContext, department: string, userI
   const current = getGrant(db, userId, department);
   const target = current ? getUserById(db, userId) : undefined;
   if (!current || !target) return notFound(ctx.res);
-  if (!ownerMayTouch(ctx, actor, { userId, instanceRole: target.instanceRole, boardRole: current.role })) return;
+  const byCreator = actor.kind === "member" && isBoardCreator(db, actor.userId, department);
+  if (!byCreator && !ownerMayTouch(ctx, actor, { userId, instanceRole: target.instanceRole, boardRole: current.role })) return;
   if (refuseLastOwner(ctx, userId, department)) return;
   removeGrant(db, userId, department);
   json(ctx.res, { status: "ok" });
