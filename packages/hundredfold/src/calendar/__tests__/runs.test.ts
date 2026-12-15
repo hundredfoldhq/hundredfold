@@ -505,10 +505,10 @@ describe("private boards (FR-073)", () => {
     expect(marks(run.sessionId)).toEqual(["home"]);
   });
 
-  it("withholds a run's words from a viewer who is not on a board the run was shown", async () => {
+  it("keeps a run's transcript and words from whoever is not on a board it was shown", async () => {
     const open = await placedTodo("open work");
     await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
-    makePrivate(h.db, "home");
+    makePrivate(h.db, "home", { personalOwner: "@operator" });
     const [a] = await blocksOf(open);
     const run = await fireRun(h);
     await contextOf(run.sessionId);
@@ -518,6 +518,12 @@ describe("private boards (FR-073)", () => {
 
     const outsider = h.registry.createSession({ engine: "codex", source: "web", sourceRef: "web:outsider", employee: "route-worker" } as never);
     const headers = await asSession(outsider.id);
+    // The session holds no Todo: the mark alone tells B1's readable check that its transcript carries private work.
+    const { Visibility } = await import("../privacy/readable.js");
+    const readsTranscript = (reader: ConstructorParameters<typeof Visibility>[1]) =>
+      new Visibility(h.db, reader).canReadContent({ sessions: [{ id: run.sessionId }] });
+    expect(readsTranscript({ kind: "person", slots: ["@operator"] })).toBe(true);
+    expect(readsTranscript({ kind: "session", sessionId: outsider.id, employee: "route-worker" })).toBe(false);
     const list = await expectStatus(call("GET", "/api/calendar/runs?owner=@operator", undefined, headers), 200);
     const one = await expectStatus(call("GET", `/api/calendar/runs/${run.runId}`, undefined, headers), 200);
     for (const view of [list.runs[0], one]) {
