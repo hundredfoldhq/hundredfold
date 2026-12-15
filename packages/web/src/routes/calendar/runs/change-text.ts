@@ -1,5 +1,6 @@
 import type { BlockWire, BusyWire, ChangeImageWire, OverrideWire, RecentChangeWire, ScheduleWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import type { Viewer } from "@/routes/todos/util"
 import { overrideText } from "../editors/override"
 import { clock, clockRange, DAY_MIN, dayMonth, weekdayShort, zoned } from "../time"
 import { countOf } from "./run-text"
@@ -125,11 +126,12 @@ function fieldsText(images: Images, zone: string): string {
 
 /* ── A row ──────────────────────────────────────────────────────────────────── */
 
-/** A repeating Todo made, edited or deleted, or one of its Todos skipped, which is then the Todo the change names. */
+/** A repeating Todo made, edited or deleted, or one of its Todos skipped or closed with it, which is then the Todo the change names. */
 function seriesWords({ before, after, title }: Images & Pick<RecentChangeWire, "title">): ChangeWords {
-  const { template, skipped, ended } = (after ?? before ?? {}) as { template?: { title: string }; skipped?: string; ended?: boolean }
+  const { template, skipped, closedWithSeries, ended } = (after ?? before ?? {}) as { template?: { title: string }; skipped?: string; closedWithSeries?: string; ended?: boolean }
   const said = template?.title ?? title ?? "A repeating Todo"
   if (skipped) return { title: said, to: "Skipped" }
+  if (closedWithSeries) return { title: said, to: "Closed with its repeating Todo" }
   if (ended) return { title: said, to: "Deleted" }
   return { title: said, to: before ? "Changed" : "Added" }
 }
@@ -162,15 +164,17 @@ function isOtherKind({ entity, before }: RecentChangeWire): boolean {
 }
 
 /** Undoing one could make or remove real Todos, so it is put right by hand. */
-function seriesWayBack({ after }: RecentChangeWire): string {
+function seriesWayBack({ after }: RecentChangeWire, viewer: Viewer): string {
   if (after?.skipped) return "A skip can't be undone here. To bring it back, reopen the Todo."
+  // A member may open a skipped Todo again, and not one closed with its repeating one.
+  if (after?.closedWithSeries) return `Can't be undone here. Make the repeating Todo again${viewer === "operator" ? ", or reopen just this Todo" : ""}.`
   if (after?.ended) return "A deleted repeating Todo can't be brought back. Make it again."
   return "Can't be undone here. Edit the repeating Todo instead."
 }
 
 /** Why a person's or an employee's change has no Undo. */
-export function whyNotUndoable(change: RecentChangeWire): string {
-  if (change.entity === "series") return seriesWayBack(change)
+export function whyNotUndoable(change: RecentChangeWire, viewer: Viewer): string {
+  if (change.entity === "series") return seriesWayBack(change, viewer)
   if (isOtherKind(change)) return "This kind of change can't be undone here."
   return change.entity === "block"
     ? "Can't be undone: it has changed since or was undone already, or its Todo is closed or on another calendar."

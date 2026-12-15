@@ -505,6 +505,21 @@ describe("a change to a repeating Todo", () => {
     expect(await why(({ after }) => after!.ended)).toEqual(refusal("make it again instead"));
   });
 
+  it("tells a Todo closed with its repeating one from a skip, on the Todo's record and in the list", async () => {
+    const made = await make(series({ board: "platform", template: { title: "open" } }), agent);
+    const todoId = made.occurrences[0].todoId as string;
+    expect(await expectStatus(call("DELETE", `/api/calendar/series/${made.id}?closeOpen=true`, undefined, agent), 200)).toMatchObject({ closed: 1 });
+    const detail = db.prepare("SELECT detail FROM work_item_events WHERE work_item_id = ? AND to_status = 'cancelled'").pluck().get(todoId) as string;
+    expect(JSON.parse(detail)).toMatchObject({ closedWithSeries: true });
+    expect(JSON.parse(detail)).not.toHaveProperty("skipped");
+    const closed = (await changes()).find((change) => change.todoId === todoId && change.entity === "series")!;
+    expect(closed).toMatchObject({ title: "open", undoable: false, after: { closedWithSeries: todoId, outcome: "skipped_by_person" } });
+    expect(closed.after).not.toHaveProperty("skipped");
+    const refused = await undo(closed.id);
+    expect([refused.status, refused.body.code]).toEqual([409, "calendar_change_not_undoable"]);
+    expect(refused.body.error).toContain("make the repeating Todo again instead");
+  });
+
   describe("the way back from a skip: its owner opens the Todo again (plan call C40)", () => {
     const occurrences = (seriesId: string) =>
       db.prepare("SELECT o.period_start, w.status, o.outcome FROM calendar_occurrences o JOIN work_items w ON w.id = o.todo_id WHERE o.series_id = ? ORDER BY 1").raw().all(seriesId);

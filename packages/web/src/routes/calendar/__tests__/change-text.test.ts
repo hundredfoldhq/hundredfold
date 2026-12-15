@@ -28,6 +28,7 @@ describe("a change in words", () => {
     ["a repeating Todo", { entity: "series", before: null, after: { template: { title: "Water the plants" } } }, { title: "Water the plants", to: "Added" }],
     ["a deleted repeating Todo", { entity: "series", before: { template: { title: "Water the plants" }, ended: false }, after: { template: { title: "Water the plants" }, ended: true } }, { title: "Water the plants", to: "Deleted" }],
     ["a skip", { entity: "series", todoId: "OPS-7", title: "Water the plants", before: null, after: { skipped: "OPS-7", outcome: "skipped", by: "agent" } }, { title: "Water the plants", to: "Skipped" }],
+    ["a Todo closed with its repeating one", { entity: "series", todoId: "OPS-7", title: "Water the plants", before: null, after: { closedWithSeries: "OPS-7", outcome: "skipped_by_person", by: "agent" } }, { title: "Water the plants", to: "Closed with its repeating Todo" }],
   ])("says %s", (_name, patch, said) => expect(words(patch)).toEqual(said))
 })
 
@@ -39,15 +40,18 @@ it("takes one automatic pass as one row, and each person's change as its own", (
 })
 
 it("says why a change has no Undo without claiming an edit that may not have happened", () => {
-  const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }))
+  const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }), "operator")
   expect(why({})).toContain("undone already, or its Todo is closed")
   expect(why({ entity: "busy" })).toBe("Can't be undone: it has changed since or was undone already.")
   for (const patch of [{ entity: "config" }, { entity: "todo_schedule", before: { seriesId: null } }] as const) expect(why(patch)).toContain("This kind of change")
 })
 
 it("says how to put a repeating Todo's change right by hand, for a skip, a deletion and an edit", () => {
-  const why = (after: Record<string, unknown>) => whyNotUndoable(recentChange({ undoable: false, entity: "series", after }))
+  const why = (after: Record<string, unknown>, viewer: "operator" | "member" = "operator") => whyNotUndoable(recentChange({ undoable: false, entity: "series", after }), viewer)
   expect(why({ skipped: "OPS-7", outcome: "skipped" })).toContain("reopen the Todo")
   expect(why({ template: { title: "x" }, ended: true })).toContain("Make it again")
   expect(why({ template: { title: "x" }, ended: false })).toContain("Edit the repeating Todo")
+  expect(why({ closedWithSeries: "OPS-7" })).toBe("Can't be undone here. Make the repeating Todo again, or reopen just this Todo.")
+  // Opening that one again is the operator's alone.
+  expect(why({ closedWithSeries: "OPS-7" }, "member")).toBe("Can't be undone here. Make the repeating Todo again.")
 })

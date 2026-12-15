@@ -29,15 +29,15 @@ interface Undo {
   actor: string;
 }
 
-/**
- * The Todo a change is about; undefined for one about the calendar itself, or about a repeating Todo rather than one
- * of the Todos it made or skipped.
- */
+/** The Todo a repeating one's change names: one it made, skipped, or closed as it was deleted. */
+const occurrenceIn = (image: Image | null): unknown => image?.todoId ?? image?.skipped ?? image?.closedWithSeries;
+
+/** The Todo a change is about; undefined for one about the calendar itself, or about a repeating Todo rather than one of its Todos. */
 export function todoOfChange({ entity, entityId, before, after }: CalendarChange): string | undefined {
   if (entity === "todo_schedule") return entityId;
   const image = after ?? before;
   if (entity === "block") return String(image?.todoId);
-  const todoId = entity === "series" ? image?.todoId ?? image?.skipped : undefined;
+  const todoId = entity === "series" ? occurrenceIn(image) : undefined;
   return todoId === undefined ? undefined : String(todoId);
 }
 
@@ -47,6 +47,7 @@ const BY_HAND: ReadonlySet<string> = new Set(["web", "tool", "api"]);
 /** What to do instead about a repeating Todo's change, which is never taken back from the list (plan call C40). */
 function seriesWayBack(after: CalendarChange["after"]): string {
   if (after?.skipped !== undefined) return "A skip is not undone from here: open the skipped Todo again instead, and the repeating Todo leaves it open";
+  if (after?.closedWithSeries !== undefined) return "A Todo closed with its repeating Todo is not brought back from here: make the repeating Todo again instead";
   if (after?.ended === true) return "Deleting a repeating Todo is not undone from here: make it again instead";
   return "A change to a repeating Todo is not undone from here: edit the repeating Todo instead";
 }

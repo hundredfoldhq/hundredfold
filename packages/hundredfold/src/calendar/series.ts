@@ -331,11 +331,20 @@ function reopenRows(db: DatabaseType, now: number, seriesId: string | undefined)
   ).run({ at: new Date(now).toISOString(), ...(seriesId ? { seriesId } : {}) }).changes;
 }
 
+/**
+ * Why the calendar closed an occurrence: it was skipped, or its series was deleted and its open Todos closed along. It is
+ * on the Todo's status change (`true`) and on the calendar's record (the Todo's id), and decides who may open it again
+ * (call C40).
+ */
+export type ClosingMark = "skipped" | "closedWithSeries";
+
+interface Closing { mark: ClosingMark; outcome: OccurrenceOutcome; actor: string; reason?: string }
+
 /** Close an open occurrence's Todo as cancelled, and record why. False when its Todo cannot be cancelled. */
-function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurrence, how: { outcome: OccurrenceOutcome; actor: string; reason?: string }): boolean {
-  const { outcome, actor, reason } = how;
+function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurrence, how: Closing): boolean {
+  const { mark, outcome, actor, reason } = how;
   try {
-    transition(occurrence.todoId, "cancelled", actor, { detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", skipped: true } });
+    transition(occurrence.todoId, "cancelled", actor, { detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", [mark]: true } });
   } catch (error) {
     if (!(error instanceof TransitionError)) throw error;
     if (error.code !== "not-found") {
@@ -344,7 +353,7 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
     }
   }
   closeRow(db, occurrence.todoId, outcome, set.at);
-  set.record("series", occurrence.seriesId, null, { skipped: occurrence.todoId, outcome, by: actor }, reason ?? `Skipped ${occurrence.periodStart}`);
+  set.record("series", occurrence.seriesId, null, { [mark]: occurrence.todoId, outcome, by: actor }, reason ?? `Skipped ${occurrence.periodStart}`);
   return true;
 }
 
@@ -359,7 +368,7 @@ export function skipSuperseded(ctx: SweepContext, series: Series): number {
   const due = over.filter(({ todoId }) => liveWorkOn(ctx.db, todoId) === undefined && !hasOpenBelow(ctx.db, todoId));
   if (due.length === 0) return 0;
   return commitChangeSet(ctx.db, series.owner, SERIES_AUTHOR, (set) =>
-    due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { outcome: "skipped", actor: SERIES_ACTOR })).length);
+    due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { mark: "skipped", outcome: "skipped", actor: SERIES_ACTOR })).length);
 }
 
 export type SkipRefusal = "not_an_occurrence" | "not_open" | "open_sub_todos";
@@ -377,7 +386,7 @@ export function skipByHand(db: DatabaseType, author: ChangeAuthor, todoId: strin
   if (hasOpenBelow(db, todoId)) return { ok: false, refusal: "open_sub_todos" };
   const outcome: OccurrenceOutcome = occurrence.kind === "must_do" ? "skipped_by_person" : "skipped";
   const done = commitChangeSet(db, series.owner, author, (set) =>
-    cancelOccurrence(db, set, occurrence, { outcome, actor: author.actor, reason: author.reason ?? undefined }) ? changeVersion(db, "series", series.id) : undefined);
+    cancelOccurrence(db, set, occurrence, { mark: "skipped", outcome, actor: author.actor, reason: author.reason ?? undefined }) ? changeVersion(db, "series", series.id) : undefined);
   if (done === undefined) return { ok: false, refusal: "not_open" };
   return { ok: true, occurrence: occurrenceOfTodo(db, todoId)!, version: done };
 }
@@ -390,7 +399,7 @@ export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series
   return commitChangeSet(db, series.owner, author, (set) => {
     reconcileOccurrences(db, Date.now(), series.id);
     const open = openOccurrences(db, series.id);
-    const closed = open.filter((occurrence) => mayClose?.(occurrence.todoId) === true && cancelOccurrence(db, set, occurrence, { outcome: "skipped_by_person", actor: author.actor, reason: author.reason ?? "The repeating Todo was deleted" })).length;
+    const closed = open.filter((occurrence) => mayClose?.(occurrence.todoId) === true && cancelOccurrence(db, set, occurrence, { mark: "closedWithSeries", outcome: "skipped_by_person", actor: author.actor, reason: author.reason ?? "The repeating Todo was deleted" })).length;
     const version = writeSeries(db, set, { ...series, endedAt: set.at });
     return { closed, left: open.length - closed, version };
   });
