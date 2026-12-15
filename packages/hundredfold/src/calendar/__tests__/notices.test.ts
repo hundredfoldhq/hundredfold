@@ -1,0 +1,289 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useTempHome } from "../../board-hooks/__tests__/db-fixtures.js";
+import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
+
+/** Block-start notifications and the daily plan (FR-037): off by default, owner-only, once each, at the owner's local time. */
+
+const home = useTempHome("hundredfold-calendar-notices-");
+
+type Db = ReturnType<typeof import("../../shared/db.js").initDb>;
+let db: Db;
+let notices: typeof import("../notices.js");
+let owners: typeof import("../store.js");
+let store: typeof import("../../work-items/store.js");
+
+beforeAll(async () => {
+  db = (await import("../../shared/db.js")).initDb();
+  notices = await import("../notices.js");
+  owners = await import("../store.js");
+  store = await import("../../work-items/store.js");
+});
+
+const MONDAY = "2027-01-04";
+const at = (clock: string, date = MONDAY) => Date.parse(`${date}T${clock}:00.000Z`);
+
+let clock = at("09:00");
+let calendarOn = true;
+const timers: Array<{ run: () => void; ms: number; live: boolean }> = [];
+const told: Array<{ owner: string; kind: string; title: string; body: string; key: string }> = [];
+const operatorLines: string[] = [];
+
+const make = () => new notices.CalendarNotices({
+  config: () => ({ calendar: { enabled: calendarOn } }),
+  emit: ({ owner, notice }) => void told.push({ owner, ...notice }),
+  notify: (message: string) => void operatorLines.push(message),
+  now: () => clock,
+  setTimer: (run, ms) => { const timer = { run, ms, live: true }; timers.push(timer); return timer; },
+  clearTimer: (timer) => { (timer as { live: boolean }).live = false; },
+});
+const armed = () => timers.filter((timer) => timer.live);
+
+/** The calendar of `owner`, turned on with its two seeded schedules in `timeZone`, and its notify settings. */
+function calendarOf(owner: string, timeZone: string, notify: string) {
+  owners.updateOwnerSettings(db, owner, { enabled: true, timeZone }, { calendar: { enabled: true } });
+  const file = owner === "@operator" ? "operator" : `user-${owner.slice("user:".length)}`;
+  fs.mkdirSync(path.join(home, "calendar"), { recursive: true });
+  fs.writeFileSync(path.join(home, "calendar", `${file}.md`), `---\n${notify}\n---\n`);
+}
+const ON = "notify:\n  blockStart: true\n  leadMin: 5\n  dailyPlan: false";
+const PLAN = "notify:\n  blockStart: false\n  leadMin: 5\n  dailyPlan: true";
+
+let blockSeq = 0;
+function place(owner: string, todoId: string, start: string, end: string) {
+  const id = `blk_${++blockSeq}`;
+  db.prepare(
+    `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, reason, version, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'placer', 0, 0, '', 1, ?, ?)`,
+  ).run(id, todoId, owner, start, end, start, start);
+  return id;
+}
+const todo = (title: string, department?: string) => store.createWorkItem({ title, ...(department ? { department } : {}) });
+
+beforeEach(() => {
+  clock = at("09:00");
+  calendarOn = true;
+  timers.length = 0;
+  told.length = 0;
+  operatorLines.length = 0;
+  clearPrivacy(db);
+  db.exec("DELETE FROM calendar_work_blocks; DELETE FROM calendar_notices; DELETE FROM calendar_owners; DELETE FROM calendar_schedules; DELETE FROM calendar_day_overrides");
+  fs.rmSync(path.join(home, "calendar"), { recursive: true, force: true });
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("notifications that are off", () => {
+  it("are off by default: a calendar that asked for none arms no timer and sends nothing", () => {
+    calendarOf("@operator", "UTC", "runs:\n  hourly: true");
+    place("@operator", todo("Write the report").id, "2027-01-04T09:10:00.000Z", "2027-01-04T10:00:00.000Z");
+    const notice = make();
+    notice.plan();
+    notice.tick();
+    expect(timers).toEqual([]);
+    expect(told).toEqual([]);
+    expect(operatorLines).toEqual([]);
+  });
+
+  it("stay off with the calendar off, whatever the owners asked for: no timer work and no message", () => {
+    calendarOf("@operator", "UTC", `${ON.replace("dailyPlan: false", "dailyPlan: true")}`);
+    place("@operator", todo("Write the report").id, "2027-01-04T09:10:00.000Z", "2027-01-04T10:00:00.000Z");
+    calendarOn = false;
+    const notice = make();
+    notice.start();
+    notice.tick();
+    notice.stop();
+    expect(timers).toEqual([]);
+    expect(told).toEqual([]);
+    expect(operatorLines).toEqual([]);
+  });
+
+  it("go quiet when the calendar is turned off after a timer was set", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Write the report").id, "2027-01-04T09:30:00.000Z", "2027-01-04T10:00:00.000Z");
+    const notice = make();
+    notice.plan();
+    expect(armed()).toHaveLength(1);
+    calendarOn = false;
+    clock = at("09:25");
+    notice.tick();
+    expect(told).toEqual([]);
+    expect(armed()).toEqual([]);
+  });
+});
+
+describe("a block start", () => {
+  it("is told at the lead time, to the owner, in the app and through the operator's connector, and once", () => {
+    calendarOf("@operator", "UTC", ON);
+    const report = todo("Write the report");
+    place("@operator", report.id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    const notice = make();
+    notice.plan();
+    expect(armed().map((timer) => timer.ms)).toEqual([55 * 60_000]);
+    clock = at("09:55");
+    notice.tick();
+    expect(told).toEqual([expect.objectContaining({ owner: "@operator", kind: "block_start", title: "Starting at 10:00: Write the report", body: `${report.id} · until 11:00` })]);
+    expect(operatorLines).toEqual([`Starting at 10:00: Write the report\n${report.id} · until 11:00`]);
+    notice.tick();
+    expect(told).toHaveLength(1);
+    expect(armed()).toEqual([]);
+  });
+
+  it("is told once across a restart, and once for a block placed again at the time it was told for", () => {
+    calendarOf("@operator", "UTC", ON);
+    const id = todo("Write the report").id;
+    const first = place("@operator", id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    clock = at("09:55");
+    make().tick();
+    expect(told).toHaveLength(1);
+    // The gateway restarts: a new planner reads what was told from the database.
+    const restarted = make();
+    restarted.start();
+    restarted.tick();
+    // The placer deletes the block and puts it back at the same time, under a new id.
+    db.prepare("DELETE FROM calendar_work_blocks WHERE id = ?").run(first);
+    clock = at("09:57");
+    place("@operator", id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    restarted.tick();
+    expect(told).toHaveLength(1);
+    expect(armed().filter((timer) => timer.live)).toEqual([]);
+  });
+
+  it("is told for its new start when it is moved just before, and not again if it comes back to the one already told", () => {
+    calendarOf("@operator", "UTC", ON);
+    const id = todo("Write the report").id;
+    const blockId = place("@operator", id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Starting at 10:00: Write the report"]);
+    clock = at("09:57");
+    db.prepare(`UPDATE calendar_work_blocks SET "start" = '2027-01-04T10:30:00.000Z', "end" = '2027-01-04T11:30:00.000Z' WHERE id = ?`).run(blockId);
+    notice.plan();
+    expect(armed().map((timer) => timer.ms)).toEqual([28 * 60_000]);
+    clock = at("10:25");
+    notice.tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Starting at 10:00: Write the report", "Starting at 10:30: Write the report"]);
+    db.prepare(`UPDATE calendar_work_blocks SET "start" = '2027-01-04T10:00:00.000Z', "end" = '2027-01-04T11:00:00.000Z' WHERE id = ?`).run(blockId);
+    clock = at("09:58");
+    notice.tick();
+    expect(told).toHaveLength(2);
+  });
+
+  it("is told at once, if still ahead, when the block was placed inside the lead time", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Quick one").id, "2027-01-04T09:03:00.000Z", "2027-01-04T09:30:00.000Z");
+    const notice = make();
+    notice.plan();
+    expect(armed().map((timer) => timer.ms)).toEqual([0]);
+    notice.tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Starting at 09:03: Quick one"]);
+  });
+
+  it("is never told for a block that has started, is done, or is of a Todo that has closed", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Started").id, "2027-01-04T08:30:00.000Z", "2027-01-04T09:30:00.000Z");
+    const finished = place("@operator", todo("Part done").id, "2027-01-04T09:10:00.000Z", "2027-01-04T09:40:00.000Z");
+    db.prepare("UPDATE calendar_work_blocks SET done_min = 10 WHERE id = ?").run(finished);
+    const closed = todo("Closed");
+    place("@operator", closed.id, "2027-01-04T09:20:00.000Z", "2027-01-04T09:40:00.000Z");
+    db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(closed.id);
+    const notice = make();
+    notice.plan();
+    notice.tick();
+    expect(told).toEqual([]);
+  });
+
+  it("goes to a member's own sockets and never through the operator's connector", () => {
+    calendarOf("user:ada", "UTC", ON);
+    db.prepare("INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at) VALUES ('ada', 'ada@example.com', 'Ada', 'member', 'active', ?, '@operator', ?)").run("2027-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z");
+    place("user:ada", todo("Ada's report").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    expect(told.map((entry) => [entry.owner, entry.title])).toEqual([["user:ada", "Starting at 10:00: Ada's report"]]);
+    expect(operatorLines).toEqual([]);
+  });
+
+  it("names a Todo its owner may not read as busy time", () => {
+    calendarOf("@operator", "UTC", ON);
+    makePrivate(db, "diary", { personalOwner: "user:ada" });
+    const secret = todo("walrus diary", "diary");
+    place("@operator", secret.id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    clock = at("09:55");
+    make().tick();
+    expect(told).toEqual([expect.objectContaining({ title: "Starting at 10:00: Busy", body: "until 11:00" })]);
+    expect(JSON.stringify([told, operatorLines])).not.toMatch(/walrus|diary/);
+  });
+
+  it("is told at the clock of the owner's zone", () => {
+    calendarOf("@operator", "Asia/Tokyo", ON);
+    place("@operator", todo("Late shift").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    clock = at("09:55");
+    make().tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Starting at 19:00: Late shift"]);
+  });
+});
+
+describe("the daily plan", () => {
+  it("goes out when the owner's working day starts there, not when it starts elsewhere", () => {
+    // Work hours start at 09:00 wherever the owner is: 09:00 in Tokyo is midnight UTC, 09:00 in New York is 14:00 UTC.
+    calendarOf("@operator", "Asia/Tokyo", PLAN);
+    clock = at("00:00") - 60_000;
+    const tokyo = make();
+    tokyo.plan();
+    expect(armed().map((timer) => timer.ms)).toEqual([60_000]);
+    tokyo.stop();
+    timers.length = 0;
+    owners.updateOwnerSettings(db, "@operator", { timeZone: "America/New_York" }, { calendar: { enabled: true } });
+    clock = at("09:00");
+    const newYork = make();
+    newYork.plan();
+    expect(armed().map((timer) => timer.ms)).toEqual([5 * 3_600_000]);
+  });
+
+  it("lists the owner's local day, not the UTC one, and says so when nothing is planned", () => {
+    calendarOf("@operator", "Asia/Tokyo", PLAN);
+    // 20:00 UTC on Sunday is 05:00 Monday in Tokyo; 16:00 UTC on Monday is 01:00 Tuesday there.
+    place("@operator", todo("Early start").id, "2027-01-03T20:00:00.000Z", "2027-01-03T21:00:00.000Z");
+    place("@operator", todo("Midday").id, "2027-01-04T03:00:00.000Z", "2027-01-04T04:00:00.000Z");
+    place("@operator", todo("After midnight").id, "2027-01-04T16:00:00.000Z", "2027-01-04T17:00:00.000Z");
+    clock = at("00:00");
+    make().tick();
+    expect(told).toEqual([expect.objectContaining({ kind: "daily_plan", title: "Today's plan: 2 blocks", body: "05:00–06:00 Early start\n12:00–13:00 Midday" })]);
+    expect(operatorLines).toHaveLength(1);
+    db.exec("DELETE FROM calendar_work_blocks; DELETE FROM calendar_notices");
+    told.length = 0;
+    make().tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Today's plan: nothing planned"]);
+  });
+
+  it("goes out once a day, late by up to an hour after a restart and not after that, and not on a day with no hours", () => {
+    calendarOf("@operator", "UTC", PLAN);
+    clock = at("09:20");
+    make().tick();
+    make().tick();
+    expect(told).toHaveLength(1);
+    told.length = 0;
+    db.exec("DELETE FROM calendar_notices");
+    clock = at("10:01");
+    make().tick();
+    expect(told).toEqual([]);
+    // Saturday has no hours in the work schedule; an override that closes a day takes its plan with it.
+    clock = Date.parse("2027-01-09T09:00:00.000Z");
+    make().tick();
+    expect(told).toEqual([]);
+    db.prepare("INSERT INTO calendar_day_overrides (owner, date, kind, ranges, reason, created_by, created_at) VALUES ('@operator', '2027-01-05', 'off', '[]', NULL, '@operator', '2027-01-01T00:00:00.000Z')").run();
+    clock = at("09:00", "2027-01-05");
+    make().tick();
+    expect(told).toEqual([]);
+  });
+
+  it("goes to a member only in the app", () => {
+    calendarOf("user:ada", "UTC", PLAN);
+    db.prepare("INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at) VALUES ('ada', 'ada@example.com', 'Ada', 'member', 'active', ?, '@operator', ?)").run("2027-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z");
+    make().tick();
+    expect(told.map((entry) => entry.owner)).toEqual(["user:ada"]);
+    expect(operatorLines).toEqual([]);
+  });
+});

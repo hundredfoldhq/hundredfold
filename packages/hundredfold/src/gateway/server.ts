@@ -77,6 +77,8 @@ import { startCalendarRealtime } from "./calendar-realtime.js";
 import { hidesSessionSocket } from "./private-session-gate.js";
 import { calendarCronHandler } from "../calendar/runs/job.js";
 import { calendarRunsOf, followGoogle, turnCalendarJobOn } from "./calendar-runs.js";
+import { installCalendarHooks } from "../calendar/hooks/dispatcher.js";
+import { CalendarNotices } from "../calendar/notices.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
@@ -1057,7 +1059,10 @@ export async function startGateway(
   const stopWorkItemReconciler = startWorkItemReconciler();
   const stopTodoSweeps = startTodoSweeps(apiContext);
   // Calendars stay placed with no session: on every change, and on a sweep for what only time changes.
-  const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig() }));
+  const calendarNotices = new CalendarNotices({
+    config: () => apiContext.getConfig(), emit: (payload) => apiContext.emit("company:changed", payload), notify: notifyOperatorChannel,
+  });
+  const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig(), onSweep: () => calendarNotices.plan() }));
   calendarRepair.start();
   const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));
   calendarRuns.start();
@@ -1066,6 +1071,8 @@ export async function startGateway(
   if (currentConfig.calendar?.enabled === true) turnCalendarJobOn(false);
   const googleSync = calendarServices(apiContext).googleSync();
   followGoogle(calendarRuns, googleSync);
+  calendarNotices.start();
+  const stopCalendarHooks = installCalendarHooks(apiContext, googleSync);
   const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync);
   googleSync.start();
 
@@ -1394,7 +1401,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

@@ -27,6 +27,8 @@ export interface CalendarRepairOptions {
   debounceMs?: number;
   maxWaitMs?: number;
   notify?: Notify;
+  /** Runs with each sweep of the calendars that are on, for what only time changes (the next notification to tell). */
+  onSweep?: () => void;
 }
 
 /** Calendars a change to a Todo can reach: where its blocks and state are, and where it now is. */
@@ -143,6 +145,11 @@ export class CalendarRepair {
     }
     const owners = db.prepare("SELECT owner FROM calendar_owners ORDER BY owner").pluck().all() as string[];
     for (const owner of owners) this.runQuietly(owner);
+    try {
+      this.options.onSweep?.();
+    } catch (error) {
+      logger.warn(`[calendar] the sweep's follow-up failed: ${message(error)}`);
+    }
   }
 
   private sweepQuietly(): void {

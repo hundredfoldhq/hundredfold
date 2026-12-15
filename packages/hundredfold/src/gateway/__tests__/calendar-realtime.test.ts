@@ -123,3 +123,33 @@ describe("the calendar's company:changed", () => {
     expect(sentTo(`user:${mia.userId}`)).toEqual({ operator: false, member: true, nobody: false, unread: false });
   });
 });
+
+describe("a calendar notice (FR-037)", () => {
+  const notice = { kind: "block_start", title: "Starting at 10:00: Write the report", body: "until 11:00", key: "LON-1|2027-01-04T10:00:00.000Z", at: "2027-01-04T10:00:00.000Z" };
+
+  it("reaches the member sockets of the calendar's owner with its text, and no other member's", () => {
+    const [own, other] = [new FakeSocket(), new FakeSocket()];
+    h.rt.memberSockets.add(own, mia.sessionId);
+    h.rt.memberSockets.add(other, sam.sessionId);
+    h.rt.memberSockets.publish("company:changed", { entity: "calendar", owner: `user:${mia.userId}`, kind: "notice", notice: { ...notice, extra: "left out" } });
+    expect(own.frames).toEqual([{ event: "company:changed", payload: { entity: "calendar", owner: `user:${mia.userId}`, kind: "notice", notice }, ts: expect.any(Number) }]);
+    expect(other.frames).toEqual([]);
+    h.rt.memberSockets.remove(own);
+    h.rt.memberSockets.remove(other);
+  });
+
+  it("is dropped by a member's socket when it is not a whole notice", () => {
+    const own = new FakeSocket();
+    h.rt.memberSockets.add(own, mia.sessionId);
+    h.rt.memberSockets.publish("company:changed", { entity: "calendar", owner: `user:${mia.userId}`, kind: "notice", notice: { title: "half" } });
+    h.rt.memberSockets.publish("company:changed", { entity: "calendar", owner: `user:${mia.userId}`, kind: "notice" });
+    expect(own.frames).toEqual([]);
+    h.rt.memberSockets.remove(own);
+  });
+
+  it("reaches an operator socket only for the calendar its person holds", () => {
+    const frame = { entity: "calendar", owner: "@operator", kind: "notice", notice };
+    const hears = (...slots: string[]) => feed.operatorMessages(() => h.db, "company:changed", frame)(() => ({ kind: "person", slots })) !== null;
+    expect([hears("@operator"), hears(`user:${mia.userId}`)]).toEqual([true, false]);
+  });
+});
