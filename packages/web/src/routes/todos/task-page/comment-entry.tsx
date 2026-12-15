@@ -68,7 +68,7 @@ export function CommentEntry(props: CommentEntryProps) {
           className={`min-w-0 rounded-[14px] rounded-tl-[4px] px-3.5 pb-2.5 pt-2 transition-shadow duration-500 ${operator ? OPERATOR_TINT : BUBBLE_TINT} ${flash ? "shadow-[0_0_0_2px_var(--accent)]" : ""}`}
         >
           <CommentHeader comment={comment} byName={byName} />
-          <div className="min-w-0 pt-0.5 text-[14.5px] leading-[1.5]">
+          <div className="min-w-0 pt-1 text-[14.5px] leading-[1.5]">
             {repliedTo && <RepliedTo commentId={comment.id} repliedTo={repliedTo} byName={byName} />}
             {edit.editing ? <EditBox {...props} edit={edit} /> : <Text {...props} expanded={expanded} onToggle={() => setExpanded((open) => !open)} />}
           </div>
