@@ -15,6 +15,9 @@ import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentNameIn } from "@/lib/department-name"
 import { operatorSafeTodoError, priorityLabel } from "@/lib/todos"
 import { createDetail } from "./new-todo-preview"
+import { DatePickerContent } from "./pickers/date-picker-content"
+import { formatDateValue, instantOf, wireDate, type TodoDateValue } from "@/lib/todo-dates"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import { PropertyChip, useIsCreateMobile } from "./new-todo-chips"
 import { AssignOnCreateError, assignOnCreate } from "./new-todo-assign"
 import { useOperatorSelf } from "@/hooks/use-operator-self"
@@ -24,7 +27,6 @@ import { TodoDialog } from "./todo-dialog"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
-  DuePickerContent,
   LabelsPickerContent,
   PriorityPickerContent,
 } from "./pickers/picker-contents"
@@ -69,7 +71,8 @@ export function NewTodoDialog({
   const [person, setPerson] = useState<string | null>(null)
   const operatorSelf = useOperatorSelf(person === OPERATOR_ASSIGNEE)
   const [priority, setPriority] = useState(0)
-  const [dueAt, setDueAt] = useState<string | null>(null)
+  const [due, setDue] = useState<TodoDateValue | null>(null)
+  const zone = useTimeZone()
   const [labelIds, setLabelIds] = useState<string[]>([])
   // The sprint choice: undefined is untouched (the active sprint, pre-selected), null is "No sprint", a string is a sprint id.
   const [sprintChoice, setSprintChoice] = useState<string | null | undefined>(undefined)
@@ -100,12 +103,13 @@ export function NewTodoDialog({
     assignee,
     humanAssignee: person,
     priority,
-    dueAt,
+    dueAt: due ? instantOf(due, zone) : null,
+    dueDateOnly: due?.time === null,
     labels: selectedLabels,
-  }), [title, department, assignee, person, priority, dueAt, selectedLabels])
+  }), [title, department, assignee, person, priority, due, zone, selectedLabels])
   const dirty = Boolean(
     title.trim() || body.trim() || parentId.trim() !== seededParent || assignee || person
-    || priority || dueAt || labelIds.length || department !== seededDepartment || sprintChoice !== undefined,
+    || priority || due || labelIds.length || department !== seededDepartment || sprintChoice !== undefined,
   )
 
   const reset = useCallback(() => {
@@ -116,7 +120,7 @@ export function NewTodoDialog({
     setAssignee(null)
     setPerson(null)
     setPriority(0)
-    setDueAt(null)
+    setDue(null)
     setLabelIds([])
     setSprintChoice(undefined)
     setPicker(null)
@@ -147,7 +151,7 @@ export function NewTodoDialog({
         ...(parentId.trim() ? { parentId: parentId.trim() } : {}),
         ...(department ? { department } : {}),
         ...(priority ? { priority } : {}),
-        ...(dueAt ? { dueAt } : {}),
+        ...(due ? { dueAt: wireDate(due) } : {}),
         ...(labelIds.length ? { labels: labelIds } : {}),
         // What the chip shows is what is sent, so a cleared sprint (null) is told apart from one left alone.
         // With no active sprint and nothing chosen there is nothing to say, and the gateway applies its default.
@@ -173,7 +177,7 @@ export function NewTodoDialog({
       setBusy(false)
       setError(operatorSafeTodoError(caught, "Failed to create"))
     }
-  }, [assignee, person, body, busy, department, dueAt, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, sprintChoice, sprintId])
+  }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, sprintChoice, sprintId])
 
   const closePicker = () => setPicker(null)
   const togglePicker = (next: CreatePicker) => setPicker((current) => current === next ? null : next)
@@ -198,7 +202,7 @@ export function NewTodoDialog({
       case "priority":
         return <PriorityPickerContent {...common} commit={setPriority} />
       case "due":
-        return <DuePickerContent {...common} commit={setDueAt} />
+        return <DatePickerContent {...common} commit={setDue} />
       case "labels":
         return <LabelsPickerContent {...common} commit={setLabelIds} />
       case "sprint":
@@ -304,7 +308,7 @@ export function NewTodoDialog({
           </PropertyChip>
           <PropertyChip
             icon={<CalendarDays size={13} aria-hidden />}
-            label={dueAt ? new Date(dueAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "Due"}
+            label={due ? formatDateValue(due) : "Due"}
             testId="todo-new-due-chip"
             active={picker === "due"}
             onClick={() => togglePicker("due")}

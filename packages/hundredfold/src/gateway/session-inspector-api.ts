@@ -10,6 +10,7 @@ import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { isTerminalSession } from "../terminals/session.js";
 import { departmentSkillAllowList, scopeDepartmentOfItem, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { toWorkItemLinkRole } from "../work-items/link-role.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { isDetachedFromTodo } from "../work-items/todo-detachments.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
@@ -67,6 +68,8 @@ export interface SessionInspectorOptions {
   claudeProfile: (session: Session) => string | null;
   /** The employee the session runs as. */
   employee: (name: string) => Employee | undefined;
+  /** What the private boards let this request see. */
+  visibility: () => Visibility;
 }
 
 const todoOf = (item: WorkItem): InspectorTodo => ({ id: item.id, title: item.title, status: item.status });
@@ -202,7 +205,8 @@ export function sessionInspector(session: Session, options: SessionInspectorOpti
   const config = options.getConfig();
   const scoped = resolveScopedCaller(options.resolveCaller());
   // A scoped caller sees only its department's Todos: the gate's redactor would hide an id but keep its title.
-  const visible = (item: WorkItem) => !scoped || scopeDepartmentOfItem(item, getWorkItem) === scoped.department;
+  const privacy = options.visibility();
+  const visible = (item: WorkItem) => privacy.canReadTodo(item.id) && (!scoped || scopeDepartmentOfItem(item, getWorkItem) === scoped.department);
   const employee = session.employee ? options.employee(session.employee) : undefined;
   const terminal = isTerminalSession(session);
   return {

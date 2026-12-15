@@ -2,6 +2,8 @@ import { memo, useCallback, useMemo } from "react"
 import { ChevronRight, CornerDownRight, Flag } from "@/components/ui/icon"
 import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
+import { formatTodoDate, isOverdue } from "@/lib/todo-dates"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
 import { escalationStopLabel, stopReasonOf } from "../util"
@@ -59,12 +61,6 @@ export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWi
  *  the stop lead, and that arrives on the compact wire with the first paint. */
 export function cardLayoutKey(item: WorkItemCompactWire, _enrichment: CardEnrichment | undefined): string {
   return stopLeadKey(item)
-}
-
-function formatDue(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
 /** Priority bars (polish law 14: bars ride 0.5px high). 3=High strong bars,
@@ -152,7 +148,8 @@ export const BoardCard = memo(function BoardCard({
   const spendUsd = tree?.spendUsd ?? 0
   const member = useMember() !== null
   const showCost = !member && tree?.spendUsd !== null
-  const overdue = !!item.dueAt && Date.parse(item.dueAt) < Date.now()
+  const zone = useTimeZone()
+  const overdue = !!item.dueAt && isOverdue(item.dueAt, item.dueDateOnly === true, zone, Date.now())
   // Shown only while it holds the Todo: a first start from the backlog, before the date.
   const startsLater = item.status === "backlog" && !!item.startAt && Date.parse(item.startAt) > Date.now()
   const addSubTask = useCallback((title: string) => onAddSubTask?.(item.id, title), [item.id, onAddSubTask])
@@ -305,12 +302,12 @@ export const BoardCard = memo(function BoardCard({
         </span>}
         {startsLater && (
           <span data-testid="card-starts" className="ml-auto text-[var(--text-tertiary)]" title="Not started before this date">
-            Starts {formatDue(item.startAt!)}
+            Starts {formatTodoDate(item.startAt!, item.startDateOnly === true, zone)}
           </span>
         )}
         {item.dueAt && (
           <span className={`${startsLater ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
-            {startsLater ? "· due " : ""}{formatDue(item.dueAt)}
+            {startsLater ? "· due " : ""}{formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}
           </span>
         )}
       </div>}

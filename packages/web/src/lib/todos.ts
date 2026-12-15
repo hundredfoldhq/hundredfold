@@ -12,6 +12,7 @@ import type {
 } from "./api"
 import { ApiError } from "./api"
 import { isParked } from "./parked"
+import { isOverdue, todoDateOf, wallClockIn, type DatedTodo } from "./todo-dates"
 export { isPositiveTodoVersion } from "./api"
 
 /** Human label for a raw status (sheet, people queue, sub-lines). */
@@ -257,22 +258,24 @@ export function dateBounds(date: DateFilter | undefined, now: number): { since?:
 // due param and must not grow one (stage-A review F1 disposition), so it
 // filters the loaded columns.
 
-/** Client-side due-window predicate. Windows run forward from the start of
- *  today (a due date is a promise about the future); Overdue is strictly the
- *  past. An item without a due date never matches a due filter. */
-export function matchesDueFilter(dueAt: string | null | undefined, due: DueFilter | undefined, now: number): boolean {
+/** The end of a due window, as the day after its last: tomorrow, a week on, or a month on. */
+function dueWindowEnd(today: string, due: "today" | "week" | "month"): string {
+  const end = new Date(`${today}T00:00:00.000Z`)
+  if (due === "month") end.setUTCMonth(end.getUTCMonth() + 1)
+  else end.setUTCDate(end.getUTCDate() + (due === "today" ? 1 : 7))
+  return end.toISOString().slice(0, 10)
+}
+
+/** Client-side due-window predicate. Windows run forward from today in the user's zone (a due date is a promise
+ *  about the future); Overdue is strictly the past. An item without a due date never matches a due filter. */
+export function matchesDueFilter(item: DatedTodo, due: DueFilter | undefined, now: number, zone: string): boolean {
   if (!due) return true
-  if (!dueAt) return false
-  const t = Date.parse(dueAt)
-  if (Number.isNaN(t)) return false
-  if (due === "overdue") return t < now
-  const start = new Date(now)
-  start.setHours(0, 0, 0, 0)
-  const end = new Date(start)
-  if (due === "today") end.setDate(end.getDate() + 1)
-  else if (due === "week") end.setDate(end.getDate() + 7)
-  else end.setMonth(end.getMonth() + 1)
-  return t >= start.getTime() && t < end.getTime()
+  if (!item.dueAt) return false
+  if (due === "overdue") return isOverdue(item.dueAt, item.dueDateOnly === true, zone, now)
+  const value = todoDateOf(item, "dueAt", zone)
+  if (!value) return false
+  const today = wallClockIn(now, zone).day
+  return value.day >= today && value.day < dueWindowEnd(today, due)
 }
 
 /** URL ⇄ filter mapping, so a filtered view is shareable and survives refresh. */

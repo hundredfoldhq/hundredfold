@@ -1,3 +1,4 @@
+import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
 import { logger } from "../shared/logger.js";
 import { initDb } from "../shared/db.js";
 import { detach } from "../sessions/detachments.js";
@@ -61,6 +62,8 @@ export interface SpawnSessionInput {
   /** The engine and model this session falls back to at a usage limit (`{ engine, model }`); default: the parent's when it passes its fallback on, else the config's chain. */
   fallbackTarget?: unknown;
   parentSessionId?: string;
+  /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
+  requester?: Requester;
   promptExcerpt?: string;
   userId?: string;
   /** Uploaded file ids, as the web route receives them. */
@@ -349,7 +352,7 @@ function createSpawnedSession(
     portalName: config.portal?.portalName,
     transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(undefined, selection))),
   });
-  // The detachment lands with the row, before the first turn can be enqueued.
+  // The detachment and the requester land with the row, before the first turn can be enqueued.
   const session = input.detachedFromParent && input.parentSessionId
     ? initDb().transaction(() => {
       const created = create();
@@ -357,6 +360,7 @@ function createSpawnedSession(
       return created;
     })()
     : create();
+  recordRequester(initDb(), session.id, input.requester);
   chargeAccountStart(selection);
   return session;
 }

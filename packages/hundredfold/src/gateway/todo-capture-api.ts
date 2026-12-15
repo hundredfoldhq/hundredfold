@@ -6,10 +6,12 @@ import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
 import { logger } from "../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
-import { requestUserId } from "../accounts/request-account.js";
+import { requestAccountId, requestUserId } from "../accounts/request-account.js";
+import { recordRequester, startedRequester } from "../calendar/privacy/requesters.js";
+import { initDb } from "../shared/db.js";
 import { readJsonBody } from "./http-helpers.js";
 import { resolveCallerIdentity } from "./session-comm-guards.js";
-import { UNIDENTIFIED_TOOL_CALL_ERROR, verifySessionCapability } from "../mcp/identity.js";
+import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER, UNIDENTIFIED_TOOL_CALL_ERROR, verifySessionCapability } from "../mcp/identity.js";
 import { isTodoId } from "../work-items/id.js";
 import { orgRegistry } from "./org-registry.js";
 import { json, matchRoute, serverError, type ParsedRoute } from "./route-helpers.js";
@@ -18,6 +20,7 @@ import { resolveMessageAudiences } from "./speech-context.js";
 import { preflightSystemEmployee } from "./system-employee-spawn.js";
 import { TODO_SHAPER_NAME } from "./system-employees.js";
 import { refreshTodoCapture } from "./todo-capture-facts.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { type TodoCaptureState } from "./todo-capture-stage.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import type { Employee, Engine } from "../shared/types.js";
@@ -111,6 +114,12 @@ function readyShaper(
   return { shaper, engine: preflight.engine };
 }
 
+/** A capture is a person's sentence in the app, so its Shaper acts for them; a tool call names no person here. */
+function actForCapturer(req: HttpRequest, context: ApiContext, sessionId: string): void {
+  if (req.headers[CALLER_SESSION_HEADER] !== undefined || req.headers[TOOL_CALL_HEADER] !== undefined) return;
+  recordRequester(initDb(), sessionId, startedRequester(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
+}
+
 async function startCapture(req: HttpRequest, res: ServerResponse, context: ApiContext): Promise<void> {
   const capture = await readCapture(req, res);
   if (!capture) return;
@@ -146,6 +155,7 @@ async function startCapture(req: HttpRequest, res: ServerResponse, context: ApiC
     portalName: config.portal?.portalName,
   });
   chargeAccountStart(pin);
+  actForCapturer(req, context, session.id);
   insertMessage(session.id, "user", visible);
   updateSession(session.id, { status: "running", lastActivity: new Date().toISOString() });
   session.status = "running";
@@ -197,11 +207,22 @@ function recordCaptureLanding(req: HttpRequest, res: ServerResponse, todoId: str
   return json(res, { workItemId: item.id, workItemTitle: item.title, sessionId: identity.callerId }), true;
 }
 
+/** A capture's state without the Todos the reader may not see: where it landed and what else it made. */
+function visibleState(state: TodoCaptureState, visibility: Visibility): TodoCaptureState {
+  const hidden = state.workItemId !== null && !visibility.canReadTodo(state.workItemId);
+  return {
+    ...state,
+    ...(hidden ? { workItemId: null, workItemTitle: null, routedTo: null, error: state.error ? "the capture failed" : null } : {}),
+    extraWorkItemIds: state.extraWorkItemIds.filter((id) => visibility.canReadTodo(id)),
+  };
+}
+
 export async function handleTodoCaptureApi(
   req: HttpRequest,
   res: ServerResponse,
   route: ParsedRoute,
   context: ApiContext,
+  visibility: () => Visibility,
 ): Promise<boolean> {
   if (route.method === "POST" && route.pathname === "/api/todo-captures") {
     await startCapture(req, res, context);
@@ -216,7 +237,7 @@ export async function handleTodoCaptureApi(
     if (!getSession(params.id)) {
       return json(res, { error: `capture ${params.id} not found` }, 404), true;
     }
-    return json(res, refreshTodoCapture(context, params.id)), true;
+    return json(res, visibleState(refreshTodoCapture(context, params.id), visibility())), true;
   }
 
   return false;

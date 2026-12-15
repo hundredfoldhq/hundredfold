@@ -129,6 +129,8 @@ export interface CreateWorkItemInput {
   /** `dueAt` or `startAt` names a whole day, not a time (calendar/precision.ts). */
   dueDateOnly?: boolean;
   startDateOnly?: boolean;
+  /** The zone of whoever is writing the dates, which the order rule reads a time's day in (start-date.ts). UTC when absent. */
+  dateZone?: () => string;
   priority?: number;
   source?: WorkItemSource;
   /**
@@ -177,6 +179,8 @@ export interface ListWorkItemsFilter {
   descendantOf?: string;
   /** Only Todos whose root sits in this department: a Todo's scope is its root's (FR-002). */
   rootDepartment?: string;
+  /** Boards to leave out, by their root's department: the private boards this reader may not see. */
+  excludeBoards?: readonly string[];
   /** Only tree roots (parentless items). */
   rootsOnly?: boolean;
   /** Board scopes — `kept`: pinned. `home`: pinned OR operator-created. */
@@ -359,7 +363,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   const now = new Date().toISOString();
   // Before the allocator: a refused create must not burn a Todo number.
   const startAt = startAtInstant(input.startAt);
-  assertTodoDateOrder(startAt, input.dueAt);
+  assertTodoDateOrder({ startAt, dueAt: input.dueAt, startDateOnly: input.startDateOnly, dueDateOnly: input.dueDateOnly }, input.dateZone?.());
   // The burn commits before the create. An idempotent hit or a lost race discards the
   // claim and leaves a permanent gap in the company Todo sequence, which is valid by design.
   // A configless disposable/test home retains the historical JIN default. Once a
@@ -597,6 +601,10 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     conditions.push('work_items.root_id IN (SELECT scope_root.id FROM work_items scope_root WHERE scope_root.department = ?)');
     values.push(filter.rootDepartment);
   }
+  if (filter.excludeBoards && filter.excludeBoards.length > 0) {
+    conditions.push('work_items.root_id NOT IN (SELECT hidden_root.id FROM work_items hidden_root WHERE hidden_root.department IN (SELECT value FROM json_each(?)))');
+    values.push(JSON.stringify(filter.excludeBoards));
+  }
   if (filter.rootsOnly) conditions.push('parent_id IS NULL');
   if (filter.kept) conditions.push(KEPT_EXISTS_SQL);
   if (filter.home) conditions.push(HOME_SCOPE_SQL);
@@ -796,6 +804,8 @@ export interface ConditionalWorkItemUpdateOptions {
   expectedVersion: number;
   idempotencyKey?: string;
   actor?: string | null; origin?: WriteOrigin;
+  /** As `CreateWorkItemInput.dateZone`. */
+  dateZone?: () => string;
 }
 
 export interface ConditionalWorkItemUpdateResult {
@@ -870,7 +880,7 @@ export function updateWorkItemConditional(
         .filter((key) => owned[key] !== undefined)
         .map((key) => ({ column: UPDATE_FIELD_COLUMNS[key], name: key, value: owned[key] }));
       guardWorkItemUpdate(db, current, owned, opts.actor, appendWorkItemEvent);
-      const startDateEdited = applyStartAtEdit(db, current, input);
+      const startDateEdited = applyStartAtEdit(db, current, input, opts.dateZone);
       applyDateOnly(db, id, input);
       if (typeof input.department === 'string') ensureDepartmentRegistered(input.department);
       const now = new Date().toISOString();

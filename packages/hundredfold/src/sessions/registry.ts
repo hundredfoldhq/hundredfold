@@ -1876,7 +1876,8 @@ export interface SearchSessionsFilter {
   scopeDepartment?: string;
 }
 
-export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20): Session[] {
+/** `offset` pages through matches, and then orders ties by id so no row is seen twice. */
+export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20, offset?: number): Session[] {
   const conditions: string[] = [];
   const values: unknown[] = [];
   if (filter.text) {
@@ -1926,8 +1927,8 @@ export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20)
   const cap = Math.max(1, Math.min(Math.floor(limit) || 20, 50));
   const db = initDb();
   const rows = db
-    .prepare(`SELECT * FROM sessions WHERE ${conditions.join(' AND ')} ORDER BY last_activity DESC LIMIT ?`)
-    .all(...values, cap) as Record<string, unknown>[];
+    .prepare(`SELECT * FROM sessions WHERE ${conditions.join(' AND ')} ORDER BY last_activity DESC${offset === undefined ? '' : ', id'} LIMIT ? OFFSET ?`)
+    .all(...values, cap, offset ?? 0) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 

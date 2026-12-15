@@ -1,8 +1,11 @@
+import { privateBoardsCarried } from "../calendar/privacy/detect.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { loadJobs } from "../cron/jobs.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { listSkills } from "../gateway/skills-api.js";
 import { listNotes } from "../notes/store.js";
 import { searchSessionsFiltered, type SearchSessionsFilter } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig, NoteSummary, Session } from "../shared/types.js";
 import { facetReasons, snippetAround, withoutMarks } from "./match-reason.js";
 import type { GlobalSearchResult, ParsedQuery, SearchKind, SearchMatchField, SearchMatchReason } from "./types.js";
@@ -204,12 +207,30 @@ function sessionCandidate(session: Session): Candidate {
   };
 }
 
+const SESSION_PAGE = 50;
+
+/**
+ * The newest `count` matches the searcher may see. A session's title can be its Todo's, so one carrying a private board
+ * they may not see is left out, and reading goes on past a page of those.
+ */
+function matchingSessions(filter: SearchSessionsFilter, count: number, visibility: Visibility): Session[] {
+  if (!visibility.active) return searchSessionsFiltered(filter, count);
+  const hidden = new Set(visibility.hiddenBoards());
+  const shown: Session[] = [];
+  for (let offset = 0; shown.length < count; offset += SESSION_PAGE) {
+    const page = searchSessionsFiltered(filter, SESSION_PAGE, offset);
+    shown.push(...page.filter((session) => privateBoardsCarried(initDb(), { sessions: [session] }).every((board) => !hidden.has(board))));
+    if (page.length < SESSION_PAGE) break;
+  }
+  return shown.slice(0, count);
+}
+
 /**
  * Sessions are filtered in SQL rather than in process — there are far too many
  * to enumerate — so an assignee facet becomes the employee filter and the free
  * text becomes the text filter.
  */
-export function searchSessions(parsed: ParsedQuery, limit: number): { results: GlobalSearchResult[]; total: number } {
+export function searchSessions(parsed: ParsedQuery, limit: number, visibility: Visibility): { results: GlobalSearchResult[]; total: number } {
   const filter: SearchSessionsFilter = {};
   if (parsed.freeText) filter.text = parsed.freeText;
   const assignee = parsed.facets.find((facet) => facet.kind === "assignee");
@@ -218,7 +239,7 @@ export function searchSessions(parsed: ParsedQuery, limit: number): { results: G
 
   // One row past the cap is how truncation is known without a second query, so
   // `total` is a floor for this kind rather than an exact count.
-  const rows = searchSessionsFiltered(filter, limit + 1);
+  const rows = matchingSessions(filter, limit + 1, visibility);
   const words = textWords(parsed.freeText);
   const results = rows.slice(0, limit).map((session) => {
     const candidate = sessionCandidate(session);

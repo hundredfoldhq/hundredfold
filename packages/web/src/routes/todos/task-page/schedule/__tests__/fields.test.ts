@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest"
+import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
+import { formatMinutes, parseMinutes } from "../duration"
+import { scheduleFields } from "../fields"
+
+const view = (over: Partial<TodoScheduleWire> = {}): TodoScheduleWire => ({
+  todoId: "TSK-1", owner: "@operator", estimateMin: null, estimateKind: null, progressMin: 0, remainingMin: null,
+  autoSchedule: false, minChunkMin: null, noChunks: false, dailyCapMin: null, scheduleId: null, deadlineKind: "soft",
+  fixedStart: null, fixedDurationMin: null, version: 3, ...over,
+})
+
+const field = (over: Partial<TodoScheduleWire>, key: string, hasDueDate = true) =>
+  scheduleFields(view(over), [{ id: "work", name: "Work hours" }], hasDueDate).find((entry) => entry.key === key)!
+
+describe("durations", () => {
+  it("writes minutes the way the rail shows them", () => {
+    expect([formatMinutes(45), formatMinutes(120), formatMinutes(250)]).toEqual(["45m", "2h", "4h 10m"])
+  })
+
+  it("reads what people type, and refuses what it cannot", () => {
+    for (const [text, minutes] of [["90", 90], ["45m", 45], ["1h", 60], ["1h 30m", 90], ["1h30", 90], ["1.5h", 90], ["1:15", 75]] as const) {
+      expect(parseMinutes(text)).toBe(minutes)
+    }
+    for (const text of ["", "soon", "1:75", "-5", "1.5"]) expect(parseMinutes(text)).toBeNull()
+  })
+})
+
+describe("scheduling fields", () => {
+  it("marks an estimate nobody confirmed, and offers to confirm it", () => {
+    for (const [estimateKind, mark] of [["suggested", "Suggested"], ["default", "Default"]] as const) {
+      const estimate = field({ estimateMin: 45, estimateKind }, "estimate")
+      expect([estimate.value, estimate.mark]).toEqual(["~45m", mark])
+      expect(estimate.choices[0]).toMatchObject({ key: "confirm", patch: { estimateKind: "confirmed" } })
+    }
+    const confirmed = field({ estimateMin: 45, estimateKind: "confirmed" }, "estimate")
+    expect([confirmed.value, confirmed.mark]).toEqual(["45m", undefined])
+    expect(confirmed.choices.map((choice) => choice.key)).not.toContain("confirm")
+  })
+
+  it("confirms an estimate that is picked or typed, even one equal to the guess", () => {
+    const estimate = field({ estimateMin: 30, estimateKind: "default" }, "estimate")
+    expect(estimate.choices.find((choice) => choice.key === "30")!.patch).toEqual({ estimateMin: 30, estimateKind: "confirmed" })
+    expect(estimate.custom!.patch(50)).toEqual({ estimateMin: 50, estimateKind: "confirmed" })
+  })
+
+  it("says how chunking, the cap, progress and the schedule stand", () => {
+    expect(field({}, "chunk").value).toBe("Default")
+    expect(field({ noChunks: true, minChunkMin: 30 }, "chunk").value).toBe("Don't split")
+    // Choosing a size turns splitting back on.
+    expect(field({ noChunks: true }, "chunk").choices.find((choice) => choice.key === "60")!.patch).toEqual({ minChunkMin: 60, noChunks: false })
+    expect(field({ dailyCapMin: 120 }, "cap").value).toBe("2h a day")
+    expect(field({ estimateMin: 360, progressMin: 250 }, "progress").value).toBe("4h 10m of 6h")
+    expect(field({ progressMin: 20 }, "progress").value).toBe("20m done")
+    expect(field({ scheduleId: "work" }, "schedule").value).toBe("Work hours")
+    expect(field({ scheduleId: null }, "schedule").value).toBe("Default")
+  })
+
+  it("offers the deadline's kind only when there is a due date", () => {
+    expect(field({ deadlineKind: "hard" }, "deadline").value).toBe("Hard")
+    expect(field({}, "deadline", false)).toBeUndefined()
+  })
+
+  it("never calls a set schedule it cannot name the default, and offers no choice where none can be read", () => {
+    const named = (scheduleId: string | null, readable?: []) => scheduleFields(view({ scheduleId }), readable, true).find((f) => f.key === "schedule")!
+    expect(named("s-1")).toMatchObject({ value: "Named schedule", readOnly: true })
+    expect(named(null)).toMatchObject({ value: "Default", readOnly: true })
+    expect(named("s-gone", [])).toMatchObject({ value: "Named schedule", readOnly: false })
+  })
+})
