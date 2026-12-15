@@ -128,8 +128,8 @@ describe('COMMAND_CATALOG', () => {
     for (const id of ['todo-assign', 'todo-move', 'todo-new', 'cron-run']) {
       expect(byId(id).keybindings, id).toBeUndefined()
     }
-    expect(byId('todo-assign').title).toBe('Todo: Assign…')
-    expect(byId('cron-run').title).toBe('Cron: Run Now…')
+    expect(byId('todo-assign')).toMatchObject({ title: 'Assign…', category: 'Todo' })
+    expect(byId('cron-run')).toMatchObject({ title: 'Run Now…', category: 'Cron' })
   })
 
   it('names every key the desktop app adds, each as a desktop-only command whose keys win in the terminal', () => {

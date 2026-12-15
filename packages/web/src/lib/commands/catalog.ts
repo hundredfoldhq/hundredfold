@@ -2,7 +2,7 @@ import { isNativeShell } from '@/lib/app-shell'
 import type { CommandHost, CommandId, CommandMeta, Keybinding, KeyStroke, Modifier } from './types'
 
 /** The order categories are presented in, shared by the `?` overlay, Settings and the palette. */
-export const COMMAND_CATEGORY_ORDER: readonly string[] = ['Navigation', 'Actions', 'Todos', 'Cron', 'Help']
+export const COMMAND_CATEGORY_ORDER: readonly string[] = ['Navigation', 'Actions', 'Todo', 'Cron', 'Help']
 
 const key = (name: string, ...modifiers: Modifier[]): KeyStroke => (modifiers.length > 0 ? { key: name, modifiers } : { key: name })
 const one = (name: string, ...modifiers: Modifier[]): Keybinding => ({ sequence: [key(name, ...modifiers)] })
@@ -58,10 +58,10 @@ export const COMMAND_CATALOG: readonly CommandMeta[] = [
   })),
   { id: 'switch-gateway', title: 'Switch Gateway', category: 'Navigation', host: 'desktop' },
   { id: 'reload-window', title: 'Reload Window', category: 'Actions', host: 'desktop', keybindings: [{ sequence: [key('r', 'meta')], host: 'desktop' }] },
-  { id: 'todo-assign', title: 'Todo: Assign…', category: 'Todos' },
-  { id: 'todo-move', title: 'Todo: Move…', category: 'Todos' },
-  { id: 'todo-new', title: 'Todo: New…', category: 'Todos' },
-  { id: 'cron-run', title: 'Cron: Run Now…', category: 'Cron' },
+  { id: 'todo-assign', title: 'Assign…', category: 'Todo' },
+  { id: 'todo-move', title: 'Move…', category: 'Todo' },
+  { id: 'todo-new', title: 'New…', category: 'Todo' },
+  { id: 'cron-run', title: 'Run Now…', category: 'Cron' },
 ]
 
 /** The host this page runs in. */
