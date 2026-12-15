@@ -1,0 +1,25 @@
+import { createHash } from "node:crypto";
+import type { Database as DatabaseType } from "better-sqlite3";
+import { buildSnapshot } from "../snapshot.js";
+import type { CalendarConfigSource } from "../store.js";
+import { readConfigText } from "./config.js";
+
+/**
+ * What a run would plan from, as one hash (FR-053, SC-004): the calendar's inputs, the blocks repair has left, and the
+ * config file. Time passing is not in it: it changes the hash only when repair changes a block because of it.
+ */
+
+export interface Plannable {
+  fingerprint: string;
+  /** Whether there is any work at all a run could give time to (FR-020). */
+  hasWork: boolean;
+}
+
+export function fingerprintOf(db: DatabaseType, owner: string, config: CalendarConfigSource): Plannable {
+  const { snapshot } = buildSnapshot(db, owner, config);
+  const inputs = JSON.stringify({ snapshot, file: readConfigText(owner) ?? null });
+  return {
+    fingerprint: createHash("sha256").update(inputs).digest("hex").slice(0, 32),
+    hasWork: snapshot.todos.some((todo) => todo.autoSchedule && !todo.closed && !todo.fixed),
+  };
+}

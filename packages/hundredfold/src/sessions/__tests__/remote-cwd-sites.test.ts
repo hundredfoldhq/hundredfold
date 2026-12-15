@@ -22,6 +22,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   "gateway/org-department-check.ts": { count: 1, why: "validates a scoped employee's work area when the roster loads; builds no target" },
   "sessions/context/department-scope.ts": { count: 2, why: "names the work area in a scoped session's prompt; builds no target" },
   "board-walk/route-turn.ts": { count: 1, why: "strips the remote fields so the walk turn runs locally; builds no target" },
+  "calendar/runs/confine.ts": { count: 1, why: "strips the remote fields so a scheduler run's turn runs locally; builds no target" },
   "cli/remote.ts": { count: 1, why: "a RemoteEmployee display row named `employee`, whose remoteCwd came from employeeRemoteTarget" },
 };
 
