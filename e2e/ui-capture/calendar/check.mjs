@@ -76,6 +76,9 @@ async function atRest(page) {
 
 const valueFor = (value, context) => (typeof value === 'function' ? value(context) : value)
 
+/** What is checked of a scene that does not say otherwise. */
+const CHECKED = { root: 'body', touch: TOUCH_PX, ellipsis: [], allowTargets: [], floats: [] }
+
 /** Opens the scene, photographs it and adds what it breaks to its entry. */
 async function look(page, scene, entry, file) {
   const phone = entry.viewport === 'phone'
@@ -84,7 +87,7 @@ async function look(page, scene, entry, file) {
   await scene.open(page, { world, phone })
   await atRest(page)
   await page.screenshot({ path: `${file}.png` })
-  const { root = 'body', touch = TOUCH_PX, ellipsis = [], allowTargets = [], floats = [] } = scene
+  const { root, touch, ellipsis, allowTargets, floats } = { ...CHECKED, ...scene }
   const found = await inspect(page, { root, touch: phone ? touch : null, ellipsis, allowTargets, floats })
   for (const [rule, items] of Object.entries(found).filter(([, listed]) => listed.length)) (FAILING.includes(rule) ? entry.broken : entry.toJudge)[rule] = items
   const leaked = await leaks(page)
