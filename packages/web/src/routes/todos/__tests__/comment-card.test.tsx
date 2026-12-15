@@ -5,7 +5,7 @@ import type { WorkItemAttachmentWire, WorkItemCommentWire, WorkItemDetailWire } 
 import { comment, workItemNode } from "./fixtures/task-wire"
 
 /* The thread card: a header band per comment, each entry's files directly under its own text,
- * and replies as flat rows behind the card's footer. */
+ * and the replies stepped in under the comment they answer, behind a toggle. */
 
 const listWorkItemAttachments = vi.fn()
 const editWorkItemComment = vi.fn()
@@ -82,7 +82,7 @@ describe("the header band", () => {
 })
 
 describe("replies", () => {
-  it("are folded behind a footer that says how many and who was last", () => {
+  it("are folded behind a toggle that says how many and who was last", () => {
     renderCards()
     expect(toggle().textContent).toContain("2 replies · last by")
     expect(toggle().textContent).toContain("alex")
@@ -97,7 +97,20 @@ describe("replies", () => {
     expect(reply.hasAttribute("data-flash")).toBe(true)
   })
 
-  it("open as rows inside the same card, and fold again", () => {
+  // A reply that shares the root's left edge, or has a full-width line or band, reads as another item in the card.
+  it("step in under their comment, with no divider and no band of their own", () => {
+    renderCards([...THREAD, comment("r3", "Thanks", "2026-07-22T11:00:00.000Z", { authorKind: "operator", author: "operator", parentCommentId: "op" })])
+    fireEvent.click(toggle())
+    const list = screen.getByTestId("comment-replies-op")
+    expect(list.className).toMatch(/(^| )pl-\d/)
+    expect(toggle().parentElement?.className).toMatch(/(^| )pl-\d/)
+    expect(list.className).not.toMatch(/divide-|border-/)
+    for (const id of ["r1", "r2", "r3"]) expect(screen.getByTestId(`comment-header-${id}`).className).not.toMatch(/bg-|border-/)
+    // The operator's tint moves to the role chip.
+    expect(within(screen.getByTestId("comment-header-r3")).getByText("Operator").className).toContain("var(--accent)")
+  })
+
+  it("open inside the same card, and fold again", () => {
     renderCards()
     fireEvent.click(toggle())
     const card = screen.getByTestId("comment-card-op")
@@ -117,7 +130,7 @@ describe("replies", () => {
     expect(toggle().getAttribute("aria-expanded")).toBe("true")
   })
 
-  it("have no footer on a comment nobody answered", () => {
+  it("have no toggle on a comment nobody answered", () => {
     renderCards()
     expect(screen.queryByTestId("comment-replies-toggle-emp")).toBeNull()
   })

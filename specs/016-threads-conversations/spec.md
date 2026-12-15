@@ -57,14 +57,15 @@ Each top-level comment is one card.
 
 Threads run newest first, as main already orders them. A thread sits at the time of its top-level comment, and the replies inside it also run newest first. On desktop the composer sits above the list. On a phone the comment bar is fixed at the bottom, and the list keeps that much room below its last card, so the last card's controls can always be tapped.
 
-- **Header band:** the author's avatar and name, a role chip ("Operator", or "Employee" plus the author's session as a link), and the relative time on the right. An operator comment gets an accent-tinted header band. That tint is the only difference; it has no stripe.
+- **Header band:** the author's avatar and name, a role chip ("Operator", or "Employee" plus the author's session as a link), and the relative time on the right. An operator comment gets an accent-tinted header band. That tint is the only difference; it has no stripe. Only a top-level comment has a band (see Replies).
 - **Below the header, in this order:**
   1. the body;
   2. **that comment's attachments, directly under its body**;
   3. the actions (Reply, Edit, Delete).
   
   Attachments must never be separated from their message by replies.
-- **Replies footer.** A row at the bottom of the same card: overlapping avatars, "N replies · last by X <time>", and a chevron. X is the author of the newest reply, whatever order the replies are listed in. Expanding it lists the replies inside the same card as flat rows, under a hairline divider. Replies get no indent rail and no nested card. Each reply row shows its author, time, body, its own attachments right under its body, and its own actions.
+- **Replies.** They are stepped in under the comment they answer, so they read as replies and not as further items in the card. The step clears the top-level comment's avatar on desktop and is smaller on a phone, and a reply's text hangs under its author's name. Nothing at the replies' level runs the card's full width: no divider, no header band, no nested card, no rail or stripe. The operator's accent tint goes on the role chip of their reply.
+- **Replies toggle.** At the same step, under the comment's actions: overlapping avatars, "N replies · last by X <time>", and a chevron. X is the author of the newest reply, whatever order the replies are listed in. Expanding it lists the replies inside the same card. Each reply shows its author, time, body, its own attachments right under its body, and its own actions.
 
 ## 3. Todo activity
 

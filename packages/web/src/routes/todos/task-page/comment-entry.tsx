@@ -56,7 +56,7 @@ export function CommentEntry(props: CommentEntryProps) {
   const tombstoned = comment.deletedAt !== null
   return (
     <section
-      className={`min-w-0 pb-1.5 transition-colors duration-500 ${flash ? "bg-[var(--fill-tertiary)]" : ""}`}
+      className={`min-w-0 pb-1.5 transition-colors duration-500 ${reply ? "rounded-[var(--radius-md)]" : ""} ${flash ? "bg-[var(--fill-tertiary)]" : ""}`}
       data-testid={`activity-comment-${comment.id}`}
       data-flash={flash ? "" : undefined}
     >
