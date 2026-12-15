@@ -1,8 +1,9 @@
 import type { ServerResponse } from "node:http";
 import { getRun } from "../board-hooks/run-store.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
-import { canReadSession } from "../calendar/privacy/session-access.js";
+import { hiddenSessionIds, sessionReader } from "../calendar/privacy/session-access.js";
 import { getSession } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
 import { READ_RULES } from "./private-read-rules.js";
 import { tapSuccess } from "./response-tap.js";
@@ -17,31 +18,35 @@ const ID_KEYS = ["id", "todoId", "workItemId", "sessionId", "childSessionId", "t
 const PRUNED = Object.entries(READ_RULES).filter(([route, rule]) => rule === "pruned" && !route.endsWith("*")).map(([route]) => route);
 const NO_RUN = "no-such-run";
 
-function hidden(visibility: Visibility, id: unknown): boolean {
-  if (typeof id !== "string") return false;
-  if (isTodoId(id)) return !visibility.canReadTodo(id);
-  const session = getSession(id);
-  return !!session && !canReadSession(visibility, session);
+type IsHidden = (id: unknown) => boolean;
+
+/** Whether an id names a Todo or session the caller may not read, for all the rows of one reply. */
+function hiddenIds(visibility: Visibility): IsHidden {
+  const reads = sessionReader(visibility);
+  return (id) => {
+    if (typeof id !== "string") return false;
+    return isTodoId(id) ? !visibility.canReadTodo(id) : !reads(getSession(id) ?? { id });
+  };
 }
 
-const namesHidden = (visibility: Visibility, row: object): boolean =>
-  ID_KEYS.some((key) => hidden(visibility, (row as Record<string, unknown>)[key]));
+const namesHidden = (hidden: IsHidden, row: object): boolean =>
+  ID_KEYS.some((key) => hidden((row as Record<string, unknown>)[key]));
 
-function prune(visibility: Visibility, value: unknown): unknown {
-  if (Array.isArray(value)) return value.flatMap((item) => (isHiddenRow(visibility, item) ? [] : [prune(visibility, item)]));
+function prune(hidden: IsHidden, value: unknown): unknown {
+  if (Array.isArray(value)) return value.flatMap((item) => (isHiddenRow(hidden, item) ? [] : [prune(hidden, item)]));
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(Object.entries(value).map(([key, child]) =>
-    [key, isHiddenRow(visibility, child) ? null : prune(visibility, child)]));
+    [key, isHiddenRow(hidden, child) ? null : prune(hidden, child)]));
 }
 
-const isHiddenRow = (visibility: Visibility, value: unknown): boolean =>
-  !!value && typeof value === "object" && !Array.isArray(value) && namesHidden(visibility, value);
+const isHiddenRow = (hidden: IsHidden, value: unknown): boolean =>
+  !!value && typeof value === "object" && !Array.isArray(value) && namesHidden(hidden, value);
 
 /** One run is not a row that can be left out: a hidden one is shown to the route as an id that names none. */
-function hideRun(route: ParsedRoute, visibility: Visibility): void {
+function hideRun(route: ParsedRoute, hidden: IsHidden): void {
   const id = matchRoute("/api/hooks/runs/:id", route.pathname)?.id;
   const run = id ? getRun(id) : undefined;
-  if (run && namesHidden(visibility, { todoId: run.todoId, sessionId: run.sessionId })) {
+  if (run && namesHidden(hidden, { todoId: run.todoId, sessionId: run.sessionId })) {
     route.url.pathname = `/api/hooks/runs/${NO_RUN}`;
   }
 }
@@ -52,7 +57,7 @@ export const isPrunedRoute = (pathname: string): boolean => PRUNED.some((pattern
 export function filterPrivateReplies(res: ServerResponse, route: ParsedRoute, visibility: () => Visibility): void {
   if (route.method !== "GET" || !isPrunedRoute(route.pathname)) return;
   const seen = visibility();
-  if (!seen.active) return;
-  hideRun(route, seen);
-  tapSuccess(res, (body, isJson) => (body !== undefined && isJson ? JSON.stringify(prune(seen, JSON.parse(String(body)))) : body));
+  if (!seen.active && hiddenSessionIds(initDb(), seen).length === 0) return;
+  hideRun(route, hiddenIds(seen));
+  tapSuccess(res, (body, isJson) => (body !== undefined && isJson ? JSON.stringify(prune(hiddenIds(seen), JSON.parse(String(body)))) : body));
 }
