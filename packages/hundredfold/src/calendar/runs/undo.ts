@@ -3,7 +3,7 @@ import { actorSession } from "../../work-items/origin.js";
 import { appendWorkItemEvent, getWorkItem } from "../../work-items/store.js";
 import { commitChangeSet, type ChangeAuthor, type ChangeSet } from "../changes.js";
 import { deleteBlock, insertBlock, listBlocks, readBlock, updateBlock, type WorkBlock } from "../placement-store.js";
-import { clearSpan, movable, PASSED, TAKEN, unsettled, type Placing } from "../put-back.js";
+import { makeRoom, mayGo, PASSED, standing, unsettled, type Placing } from "../put-back.js";
 import type { BlockSource } from "../placer/types.js";
 import { readScheduleFields, writeScheduleFields, type EstimateKind } from "../todo-schedule.js";
 import { withItsRun, type AppliedChange, type CalendarRun, type EstimateImage } from "./store.js";
@@ -21,7 +21,9 @@ export interface Undone { restored: Restored[]; notRestored: NotRestored[] }
 interface Undo {
   db: DatabaseType;
   set: ChangeSet;
-  now: number;
+  placing: Placing;
+  /** The log's last row of the run itself. */
+  since: number;
   /** Changes whose block could not stay where it was, with why. */
   refused: ReadonlyMap<AppliedChange, string>;
   /** Each block put back, with its change. */
@@ -36,9 +38,6 @@ const CHANGED = "It changed since the run";
 const sameBlock = (block: WorkBlock | undefined, image: BlockImage): block is WorkBlock =>
   !!block && block.start === image.start && block.end === image.end && block.pinned === image.pinned && block.doneMin === 0;
 
-const clear = ({ db, set, now }: Undo, image: BlockImage, keep: ReadonlySet<string>): boolean =>
-  clearSpan(db, set, image, { now, keep, why: "Made room to undo a run" });
-
 function unplace({ db, set }: Undo, change: AppliedChange): string | null {
   const block = readBlock(db, change.blockId!);
   if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
@@ -46,16 +45,18 @@ function unplace({ db, set }: Undo, change: AppliedChange): string | null {
   return null;
 }
 
-/** Whether `image`'s place is free again, or why not. */
-function refusedAt(undo: Undo, image: BlockImage, keep: ReadonlySet<string>): string | null {
-  if (Date.parse(image.end) <= undo.now) return PASSED;
-  return clear(undo, image, keep) ? null : TAKEN;
+/** Make `image`'s place free again, or say why it can't be. Only a block the run took away has others standing in for it. */
+function refusedAt(undo: Undo, change: AppliedChange, image: BlockImage, keep: ReadonlySet<string>): string | undefined {
+  const { db, set, placing, since } = undo;
+  if (Date.parse(image.end) <= placing.now) return PASSED;
+  const room = { ...placing, keep, why: "Made room to undo a run" };
+  return makeRoom(db, set, { ...image, todoId: change.todoId, doneMin: 0 }, change.op === "move" ? undefined : since, room);
 }
 
 function moveBack(undo: Undo, change: AppliedChange, before: BlockImage, keep: ReadonlySet<string>): string | null {
   const block = readBlock(undo.db, change.blockId!);
   if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
-  const why = refusedAt(undo, before, keep);
+  const why = refusedAt(undo, change, before, keep);
   if (why) return why;
   updateBlock(undo.db, undo.set, block, { ...block, ...before, source: before.source as BlockSource }, UNDONE);
   undo.back.set(block.id, change);
@@ -63,7 +64,7 @@ function moveBack(undo: Undo, change: AppliedChange, before: BlockImage, keep: R
 }
 
 function addBack(undo: Undo, change: AppliedChange, before: BlockImage, keep: ReadonlySet<string>): string | null {
-  const why = refusedAt(undo, before, keep);
+  const why = refusedAt(undo, change, before, keep);
   if (why) return why;
   const added = insertBlock(undo.db, undo.set, {
     ...before, source: before.source as BlockSource, todoId: change.todoId, doneMin: 0,
@@ -94,17 +95,20 @@ function restoreEstimate({ db, set, preview }: Undo, change: AppliedChange): str
   return null;
 }
 
+const todosOf = (run: CalendarRun): Set<string> => new Set(run.changes.map((change) => change.todoId));
+
+/** By the log's own order: times alone cannot tell a repair just before the run's set from one just after. */
+const lastRowOf = (db: DatabaseType, run: CalendarRun): number =>
+  (db.prepare("SELECT MAX(rowid) FROM calendar_changes WHERE owner = ? AND actor = ?").pluck().get(run.owner, `run:${run.id}`) as number | null) ?? 0;
+
 /** Blocks repair added after the run for work the run left unplaced: they go, and repair places afresh. */
-function clearAftermath({ db, set, now }: Undo, run: CalendarRun): void {
-  const todos = new Set(run.changes.map((change) => change.todoId));
-  // By the log's own order, after the run's set: times alone cannot tell a repair just before it from one just after.
+function clearAftermath({ db, set, placing, since }: Undo, run: CalendarRun): void {
+  const todos = todosOf(run);
   const added = new Set(db.prepare(
-    `SELECT entity_id FROM calendar_changes
-      WHERE owner = ? AND entity = 'block' AND actor = 'placer' AND before IS NULL
-        AND rowid > (SELECT MAX(rowid) FROM calendar_changes WHERE owner = ? AND actor = ?)`,
-  ).pluck().all(run.owner, run.owner, `run:${run.id}`) as string[]);
+    "SELECT entity_id FROM calendar_changes WHERE owner = ? AND entity = 'block' AND actor = 'placer' AND before IS NULL AND rowid > ?",
+  ).pluck().all(run.owner, since) as string[]);
   for (const block of listBlocks(db, run.owner)) {
-    if (todos.has(block.todoId) && added.has(block.id) && movable(block, now)) deleteBlock(db, set, block, UNDONE);
+    if (todos.has(block.todoId) && added.has(block.id) && mayGo(db, block, placing.now)) deleteBlock(db, set, block, UNDONE);
   }
 }
 
@@ -118,12 +122,13 @@ function takeBack(undo: Undo, run: CalendarRun): Undone {
     if (reason) done.notRestored.push({ ...entry, reason });
     else done.restored.push(entry);
   };
-  // What the run added goes first, so what it moved or removed finds its place free.
+  // What the run added goes first, so what it moved or removed finds its place free, and an estimate before the blocks
+  // it is the measure of.
   for (const change of run.changes.filter((item) => item.op === "place")) note(change, unplace(undo, change));
+  for (const change of run.changes.filter((item) => item.op === "estimate")) note(change, restoreEstimate(undo, change));
   for (const change of run.changes.filter((item) => item.op === "move" || item.op === "remove")) {
     note(change, undo.refused.get(change) ?? putBack(undo, change, own));
   }
-  for (const change of run.changes.filter((item) => item.op === "estimate")) note(change, restoreEstimate(undo, change));
   return done;
 }
 
@@ -146,8 +151,22 @@ function tried<T>(db: DatabaseType, work: () => T): T {
 }
 
 /** An undo that writes to no record, and tells nobody. */
-const trial = (db: DatabaseType, run: CalendarRun, { now }: Placing, refused: ReadonlyMap<AppliedChange, string>): Undo =>
-  ({ db, set: { owner: run.owner, actor: run.owner, at: new Date(now).toISOString(), record: () => 0 }, now, refused, back: new Map(), preview: true });
+const trial = (db: DatabaseType, run: CalendarRun, placing: Placing, refused: ReadonlyMap<AppliedChange, string>): Undo => ({
+  db, set: { owner: run.owner, actor: run.owner, at: new Date(placing.now).toISOString(), record: () => 0 },
+  placing, since: lastRowOf(db, run), refused, back: new Map(), preview: true,
+});
+
+/** The changes whose block repair would not leave where it was, or for which it would drop one put back before. */
+function lostChanges(undo: Undo, owner: string, others: readonly WorkBlock[]): Array<readonly [AppliedChange, string]> {
+  const { db, back, placing } = undo;
+  const now = [...back.keys(), ...others.map(({ id }) => id)].flatMap((id) => readBlock(db, id) ?? []);
+  const why = unsettled(db, owner, now, placing);
+  const displaced = new Map(others.flatMap(({ id, todoId }) => (why.has(id) && !back.has(id) ? [[todoId, why.get(id)!] as const] : [])));
+  return [...back].flatMap(([id, change]) => {
+    const reason = why.get(id) ?? displaced.get(change.todoId);
+    return reason ? [[change, reason] as const] : [];
+  });
+}
 
 /**
  * The changes whose block would not be left where it was. One's fate turns on the others, so all are put back together
@@ -155,12 +174,12 @@ const trial = (db: DatabaseType, run: CalendarRun, { now }: Placing, refused: Re
  */
 function refusedBlocks(db: DatabaseType, run: CalendarRun, placing: Placing): Map<AppliedChange, string> {
   const refused = new Map<AppliedChange, string>();
+  const others = standing(db, run.owner, todosOf(run), placing);
   for (;;) {
     const lost = tried(db, () => {
       const undo = trial(db, run, placing, refused);
       takeBack(undo, run);
-      const why = unsettled(db, run.owner, [...undo.back.keys()].map((id) => readBlock(db, id)!), placing);
-      return [...why].map(([id, reason]) => [undo.back.get(id)!, reason] as const);
+      return lostChanges(undo, run.owner, others);
     });
     if (lost.length === 0) return refused;
     for (const [change, reason] of lost) refused.set(change, reason);
@@ -169,7 +188,8 @@ function refusedBlocks(db: DatabaseType, run: CalendarRun, placing: Placing): Ma
 
 export function undoRun(db: DatabaseType, run: CalendarRun, author: ChangeAuthor, placing: Placing): Undone {
   const refused = refusedBlocks(db, run, placing);
-  return commitChangeSet(db, run.owner, author, (set) => takeBack({ db, set, now: placing.now, refused, back: new Map() }, run));
+  const since = lastRowOf(db, run);
+  return commitChangeSet(db, run.owner, author, (set) => takeBack({ db, set, placing, since, refused, back: new Map() }, run));
 }
 
 /** What `undoRun` would do now, found by doing it and rolling back: no row stays written, and nobody is told. */

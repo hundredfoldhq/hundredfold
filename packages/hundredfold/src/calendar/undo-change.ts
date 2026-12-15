@@ -1,6 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
-import { isPlaced } from "./apply.js";
 import { changeAfter, changeBefore, laterFor } from "./change-log.js";
 import { commitChangeSet, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { eventMayReturn, eventState, restoreEvent } from "./google/event-changes.js";
@@ -10,7 +9,7 @@ import {
   type BusyBlock, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
 import { addProgress } from "./progress.js";
-import { clearSpan, clearStandIns, PASSED, TAKEN, unsettled, type Placing } from "./put-back.js";
+import { makeRoom, PASSED, standing, unsettled, type Placing } from "./put-back.js";
 import { CalendarError } from "./request.js";
 import { withItsRun } from "./runs/store.js";
 import { writeSchedule, type SchedulePatch, type ScheduleWrite, type ScheduleWriteContext } from "./schedule-patch.js";
@@ -134,18 +133,19 @@ const MAY_RETURN: Partial<Record<CalendarChange["entity"], (db: DatabaseType, ch
 
 const noRoom = (why: string): CalendarError => new CalendarError(409, "calendar_block_no_room", why);
 
+const ROW_SQL = "SELECT rowid FROM calendar_changes WHERE id = ?";
+
 /** Put a removed block back where it was, or throw why it can't be there. */
 function returnBlock({ db, set, change, placing }: Undo, before: Omit<WorkBlock, "id" | "owner" | "version">): void {
-  const { now } = placing;
   const over = Date.parse(before.end);
   // One already over when it was removed is a record of what was, and nothing was placed in its stead.
   if (over <= Date.parse(change.at)) return void insertBlock(db, set, before, change.entityId);
-  if (over <= now) throw noRoom(PASSED);
-  clearStandIns(db, set, change, before, now);
-  // On a calendar that is off, nothing would place again what made room.
-  if (isPlaced(db, set.owner, placing.config) && !clearSpan(db, set, before, { now })) throw noRoom(TAKEN);
+  if (over <= placing.now) throw noRoom(PASSED);
+  const others = standing(db, set.owner, new Set([before.todoId]), placing);
+  const full = makeRoom(db, set, before, db.prepare(ROW_SQL).pluck().get(change.id) as number, placing);
+  if (full) throw noRoom(full);
   const block = insertBlock(db, set, before, change.entityId);
-  const why = unsettled(db, set.owner, [block], placing).get(block.id);
+  const [why] = unsettled(db, set.owner, [block, ...others], placing).values();
   if (why) throw noRoom(why);
 }
 
