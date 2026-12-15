@@ -230,8 +230,13 @@ default, replacing state files read by hand.
 - **The session's Todo moves to another board.** The session's write store follows it, and the
   next turn says so.
 - **The Todo is deleted.** The session falls to its next rule.
-- **A session carries marks of two private boards.** It must name a store, and may name only
-  one that all readers of the other may read too; otherwise its write is refused.
+- **A session carries marks of two private boards.** Its write goes to the one whose every reader
+  may read the other too. With no such store it has no write store: writes are refused, and recall
+  covers what FR-008 gives it.
+- **A non-member's session is marked by a reply it received.** It may not read the store (FR-005b);
+  everything it is told says "a private store".
+- **Someone turns memory on before adopting their bank.** Adoption can come later: entries
+  written meanwhile are indexed again beside the adopted ones.
 - **A board is made private, or stops being private.** Its store follows on the next request.
 - **A department is archived.** Its store is readable on the page and takes no new writes.
 - **A user's account is disabled or deleted.** Nobody reads or deposits into their store.
@@ -258,25 +263,35 @@ default, replacing state files read by hand.
 **Which store a session uses**
 
 - **FR-004**: The gateway MUST resolve a session's write store by the first rule that applies:
-  1. *private mark*: the session is marked: the private store it is marked with;
+  1. *private mark*: the session is marked: the private store it is marked with, whether or not
+     it may read that store;
   2. *department scope*: it is a scoped session: its department's;
   3. *Todo*: it was dispatched or delegated to execute a Todo: the store of that Todo's board;
   4. *employee*: it has an employee: their department's;
   5. *default*: company.
 - **FR-005**: The Todo of rule 3 MUST be the one the session started on. Todos linked later, by
-  any route, do not count. A Todo on the company board gives the company store.
+  any route, do not count. A Todo on the company board gives the company store. The plan states
+  the answer for every way a Todo is linked (§3.1).
+- **FR-005a**: Where rule 3 or 4 gives a private store the session may not read, the rule does not
+  apply and the next one is tried. Where rules 2 to 4 give a private store the session may read,
+  it is the write store, its unmarked writes are deposits (FR-014), and it is not recalled until
+  the session names it.
+- **FR-005b**: A mark MUST only ever restrict. Whether a session may read a private store is always
+  and only spec 013's membership answer. A marked session that is not a member writes to that
+  store by deposit, never recalls from it, and is never told its name.
 - **FR-006**: Every result of a write that is not a deposit MUST name the store it used.
 - **FR-007**: A session MAY name a store. An unmarked session may name its own write store, the
-  company store, and, to read, a private store it is a member of. Naming anything else MUST be
-  refused, with the same answer whether that store exists or not.
+  company store, a private store it is a member of, and `personal` to deposit (FR-012). Naming
+  anything else MUST be refused, with the same answer whether that store exists or not.
 
 **Recall and the private mark**
 
-- **FR-008**: Recall that names no store MUST cover the session's own store and the company's,
-  and nothing else.
-- **FR-009**: A private store MUST be read only when the request names it or when the session
-  already carries its mark. That read MUST mark the session, using spec 013's mark (FR-078);
-  no second mark may exist.
+- **FR-008**: Recall that names no store MUST cover the company store, the store rules 2 to 5 give
+  the session when it is not private, and, for a marked session, the private stores it is marked
+  with and may read. Nothing else.
+- **FR-009**: A private store MUST be read only by a member, and only when the request names it or
+  the session already carries its mark. That read MUST mark the session, using spec 013's mark
+  (FR-078); no second mark may exist.
 - **FR-010**: Results from a private store MUST be labelled private and carry spec 013's notice
   (FR-077).
 - **FR-011**: A reply, message, spawn or delegation from a marked session MUST mark the session
@@ -285,7 +300,8 @@ default, replacing state files read by hand.
 **Deposits**
 
 - **FR-012**: A session acting for a user MUST be able to write into that user's personal store
-  without being able to read it and without being marked.
+  without being able to read it and without being marked. A session that acts for a user on one
+  board only may deposit too. The first deposit creates the personal board if there is none yet.
 - **FR-013**: A deposit MUST reveal nothing about the store. Its result is an id and "stored".
   It MUST be stored as given, without extraction, comparison or merging. It MUST NOT change or
   remove any entry. Its result and its path MUST be the same whatever the store holds.
@@ -297,7 +313,9 @@ default, replacing state files read by hand.
 - **FR-015**: A marked session MUST be refused every write that spec 013 FR-078 refuses, and
   every memory write outside its private store.
 - **FR-016**: Every refused memory request, and every write refused because of the mark, MUST be
-  recorded with who, when, what kind of request, and which rule. It MUST NOT record the text.
+  recorded with who, when, what kind of request, and which rule. It MUST NOT record the text. A
+  request by id for an entry in a store the caller may not use is answered as not found and
+  recorded as refused.
 - **FR-017**: The gateway MUST hold the only credential to the backend. It MUST NOT appear in a
   session's environment, instructions, tool results, logs, or the configuration API's answers.
 - **FR-018**: The gateway MUST refuse to use a backend that answers requests without a
@@ -330,6 +348,8 @@ default, replacing state files read by hand.
   Pinned entries never are. Archived entries are not recalled.
 - **FR-027**: Restore MUST bring an entry back with its id, history and store.
 - **FR-028**: An entry MUST keep its id for life: through edits, moves, archive and restore.
+- **FR-028a**: Where an entry was before it moved MUST be shown only to those who may read that
+  store.
 - **FR-029**: Every change to an entry MUST be in its history, with who made it and the text
   before and after.
 - **FR-030**: An existing bank MUST be adoptable from an export file, keeping each entry's id,
@@ -348,7 +368,8 @@ default, replacing state files read by hand.
 
 - **FR-034**: A session's note tools MUST refuse writes to another department's folder and to
   another employee's file, for open departments as already for scoped ones. Reading is
-  unchanged.
+  unchanged. A session with no employee keeps what it may write today. This applies only where
+  memory is on.
 - **FR-035**: In the last phase, pinned entries MUST be put in the instructions of sessions by
   scope, within a fixed size, with a note when some were left out.
 
@@ -356,7 +377,7 @@ default, replacing state files read by hand.
 
 - **FR-036**: A connector message MUST be routable to a named employee by starting it with
   `@<employee>`, or by replying to that employee's message. Nothing else about the message
-  decides where it goes.
+  decides where it goes. It is a setting of each connector, off by default.
 
 **Memory page**
 
@@ -378,7 +399,8 @@ default, replacing state files read by hand.
 **Migration**
 
 - **FR-043**: The operator MUST be able to move many entries between stores by id or filter,
-  with a dry run. A moved entry MUST record the store it came from. Archived entries MUST be
+  with a dry run. A moved entry MUST keep the store it was first written to, and its history
+  every store since. Archived entries MUST be
   included, and restoring one MUST use its new store.
 - **FR-044**: Suggested moves MUST come from a file or the API, and from the gateway's own
   checks for personal-looking entries in shared stores and duplicate deposits.
@@ -388,7 +410,8 @@ default, replacing state files read by hand.
 **Switch**
 
 - **FR-046**: Memory MUST be off by default. While off, nothing about the gateway changes: no
-  tool, no instructions section, no nav item.
+  tool, no instructions section, no nav item, no new refusal. Connector routing (FR-036) has its
+  own setting, also off by default.
 
 ### Key Entities
 
@@ -406,7 +429,9 @@ default, replacing state files read by hand.
 - **SC-002**: Every engine's first prompt contains a Memory section equal to the session's
   resolved scope.
 - **SC-003**: With a private store present, the bytes of a non-member's Memory section, scope
-  answer, tool results and refusals are the same as with that store absent.
+  answer, deposit results, refusals and word-search recall are the same as with that store absent.
+  (Semantic recall reads one shared approximate index, so another store's size can change which of
+  the session's *own* permitted entries come back. It shows nothing of the other store.)
 - **SC-004**: The result of a deposit into a store holding the same fact differs from one into
   an empty store only in the id, and the store's other rows are byte-identical before and after.
 - **SC-005**: A session that read a personal store is refused each of: company write, other
@@ -425,10 +450,11 @@ default, replacing state files read by hand.
 - Phases 1 and 2 need nothing from spec 013. Phase 3 needs its private boards, requesters,
   marks, mark gate and notice on `main`.
 - Gateway sign-in is on wherever memory is on.
-- Guardrails hold against agents that follow the tools and the API. A session with a shell on
-  the gateway's host runs as the gateway's OS user, so it can read the gateway's files if it
-  sets out to. This is the existing trust boundary (spec 005, "Scope of the boundary") and the
-  documentation says so (FR-023).
+- Guardrails hold against agents that follow the tools and the API, and against careless scripts.
+  They do not hold against a session that sets out to get round them. Every session's shell, on
+  a remote host too, holds the gateway's bearer token, which elsewhere in the API counts as the
+  operator; and on the gateway's host a shell can read the gateway's files. This is the existing
+  trust boundary (spec 005, "Scope of the boundary") and the documentation says so (FR-023).
 - The backend server is the operator's to run.
 
 ## Out of scope

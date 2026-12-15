@@ -16,6 +16,7 @@ mem0 was read at `50d6f4435` (2026-12-08): `server/main.py`, `mem0/memory/main.p
 | Search | `POST /search` with `filters`, `top_k`, `threshold` | one request per store, results merged |
 | Delete | `DELETE /memories/{id}` | used |
 | Missing id | 404 with "not found" for update and delete | deleting twice is success |
+| What stays after a change | update and delete write the old text to mem0's history table, and update logs the new text at info level (`mem0/memory/main.py:2052-2142`) | mem0 keeps text we have removed. Stated in plan §6 and the docs |
 
 ## R2. Keeping ids across moves
 

@@ -16,12 +16,14 @@ run with auth on and its own database. Never an existing bank.
 6. **Backend down (SC-006).** Stop mem0, write ten facts, recall one (degraded), start mem0, and
    within two minutes recall all ten semantically.
 7. **Adoption.** Adopt a 2,000-line export with 100 archived, twice. Counts match; the second run
-   adopts none.
+   adopts none. Do it on an instance that has already written to company, and find both sets.
 8. **Page (phase 2).** Search, filter, edit, archive, restore at 1440×900 and 390×844 in both themes.
 9. **Private (phase 3, SC-003 to SC-005).** Grant an employee on a personal store. From their
    session: recall without naming it, recall naming it, then try every write in SC-005. Reply to a
    coordinator and read its next prompt. Deposit a fact the store holds and diff the table.
    Compare a non-member's section, scope and refusals with and without the private store, byte for
-   byte.
+   byte. Then the reply case: a session that acts for nobody delegates to the granted employee, who
+   reads the store and replies. The parent is marked, recalls nothing from it, is told only "a
+   private store", and its write is a deposit.
 10. **Connector (phase 3).** With the connector test double: `@<employee> …`, a reply to its
     answer, and an unknown name.

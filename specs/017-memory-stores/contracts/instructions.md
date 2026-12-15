@@ -23,6 +23,12 @@ The reason by rule:
 | `default` | because this session has no Todo and no department |
 | `mark` | because this session has received private content |
 
+A store the session may not read is called "a private store", and its line is then: "Your writes go to
+a private store you cannot read; you are told only that they were stored. You recall from Company."
+Where the session's own store is private and it is not marked yet, the second line reads: "Writes
+there are stored without showing you what it holds. To read it, name it; that marks this session
+private for good."
+
 Where the write store is company, the sentence about store "company" is left out and recall is
 "from Company". Where the engine has no hundredfold tools attached, the first line names the HTTP
 API instead of the tool.
@@ -57,7 +63,11 @@ with a fixed label so a transcript sync removes it (as `withoutPauseNotice` does
 
 A board is named only when the session may read it; otherwise "a private board".
 
-- A slash command's turn carries no notice and does not use one up.
+- A slash command's turn carries no notice and does not use one up. Neither does a message steered
+  into a running turn.
+- A usage-limit retry and a fallback hop carry the notice their turn carried, or one that became due
+  while they waited, once. A hop that resumes a substitute's own conversation gets the notice when
+  that conversation was last told something else, so `told` is kept per engine conversation.
 - `told` is updated when the turn that carried the notice settles without a failure, so a turn the
   engine never saw does not lose it.
 - A fresh engine conversation gets the section and no notice.

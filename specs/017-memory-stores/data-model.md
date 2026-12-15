@@ -20,7 +20,9 @@ A store's privacy is never stored here: it is the board's, read from spec 013's 
 | `namespace` | TEXT UNIQUE NOT NULL | the backend's separation key. Default `hundredfold:<id>`; an adopted bank's own for the store it was adopted into |
 | `created_at` | TEXT NOT NULL | |
 
-Written on first use. No row means never used.
+Written on first use. No row means never used. Adopting a bank into a store that is already in use
+changes its `namespace` to the bank's and queues every entry the store has for indexing there, then
+the removal of the old copies. A store is adopted into one namespace only.
 
 ## `memory_entries`
 
@@ -41,7 +43,7 @@ Written on first use. No row means never used.
 | `recall_count` | INTEGER NOT NULL | |
 | `pinned_at`, `pinned_by` | TEXT | both or neither |
 | `archived_at`, `archived_reason` | TEXT | `faded`, `person`, `session`, `import` |
-| `moved_from` | TEXT | the store it was first written to, set by its first move |
+| `moved_from` | TEXT | the store it was first written to, set by its first move. Shown only to that store's readers |
 | `index_ref` | TEXT | the backend's id; null while not indexed |
 | `index_state` | TEXT NOT NULL | `pending`, `indexed`, `none` (archived) |
 
@@ -55,7 +57,13 @@ A row with `pinned_at` has no `archived_at`.
 matched) sets `base = 1`, `at = now`, `recall_count + 1`. An edit or restore sets `base = 1`,
 `at = now`. The daily sweep archives unpinned entries under 0.05 with reason `faded`.
 
-**Recall order**: backend score × (0.7 + 0.3 × strength).
+Adoption sets `strength_base` to the given strength (1 when absent) and `strength_at` to the time of
+adoption, so nothing fades on arrival for being old. `lastRecalledAt` is kept as history only.
+
+**Recall order**: first what the index found, by its score × (0.7 + 0.3 × strength). Then, when that
+is fewer than asked or the backend is down, what the word search adds: entries with any query term,
+by how many different terms they have, then newest. Entries still waiting to be indexed are always
+word-searched. No score is returned.
 
 ## `memory_index_jobs`
 
@@ -75,6 +83,19 @@ A job is written in the same transaction as the row it follows. A `put` reads th
 runs, so several edits collapse into one. A move is a `put` in the new namespace, then a `delete`
 of the old ref once the new one is recorded. Archive is a `delete`; restore is a `put`.
 
+**Order.** At most one job of an entry runs at a time, oldest first; a job that is backing off holds
+back the later ones of the same entry, and only those. Four entries may be in progress at once.
+
+- Archive and move clear `index_ref` in the transaction that queues the `delete`, which carries the
+  ref itself. So a later `put` always adds, and never replaces a copy about to be deleted.
+- A `put` notes the row's `version`, store and archived state before it calls, and checks them in the
+  transaction that records the result. If they differ, the new ref is queued for `delete` when the
+  entry is archived or moved, and otherwise recorded with `index_state` left `pending` and another
+  `put` queued.
+- An archive while a first `put` is in flight has no ref to delete: the check above cleans it up.
+- A crash after the backend stored a `put` and before it was recorded leaves a copy that carries our
+  entry id. It is ignored, and deleted when a search meets it (contracts/backend.md).
+
 ## `memory_activity`
 
 Append-only. It is the Activity tab and each entry's history.
@@ -91,10 +112,13 @@ Append-only. It is the Activity tab and each entry's history.
 | `rule` | TEXT | for a refusal, its code; for a write, the rule that chose the store |
 | `detail` | TEXT (JSON) | `before` and `after` text for an edit; the request kind and route for a refusal. **Never refused text** |
 
-Who sees a row: readers of `store`, and for a move readers of both sides see both names. A
-`target` the viewer may not read is shown as "a store you cannot see", and a row whose `store` the
-viewer may not read is not listed. A row about an entry in a private store is seen by that store's
-readers only.
+Who sees a row: readers of `store`. A row whose `store` the viewer may not read is not listed. A
+`target` is named only when it is a store the viewer may read. Otherwise it reads "another store",
+the same for a private store, a store of a board they are not on, and a name that is no store. A
+move is listed once for each side, to each side's readers.
+
+A refused session that is marked and not a member has no store it may be shown; its refusals are
+listed under the store rules 2 to 5 give it.
 
 ## `session_memory_scope`
 
@@ -103,10 +127,9 @@ readers only.
 | `session_id` | TEXT PK | |
 | `todo_id` | TEXT | rule 3's Todo, or null for a session that started on none |
 | `pinned_at` | TEXT NOT NULL | set at the first turn, never changed |
-| `told` | TEXT | hash of the scope the session was last told, for the change notice |
+| `told` | TEXT (JSON) | engine conversation id → hash of the scope it was last told, for the change notice |
 
-A session from before the feature gets its row on its next turn, from its earliest
-`session_linked` event with role `execute` and a `via`, if that came before its first turn.
+A session from before the feature gets its row on its next turn. Which links count is in plan §3.1.
 
 ## `memory_suggestions` (phase 4)
 
@@ -122,7 +145,8 @@ A session from before the feature gets its row on its next turn, from its earlie
 | `decided_by`, `decided_at` | TEXT | |
 
 One open suggestion per entry and kind. A rejected one is not raised again unless the entry's text
-changes. It is stale when the entry is archived or moved by someone else.
+changes. It is stale when the entry is archived or moved by someone else. A suggestion whose
+`target` the viewer may not read is not listed to them.
 
 ## Configuration
 
@@ -139,3 +163,5 @@ memory:
 child process, as the voice keys are (`G/shared/child-env.ts`). `enabled` with gateway sign-in off,
 or with no `url` or `apiKey`, is a config problem and memory stays off. A change needs no restart,
 but a running session keeps the tool list it started with.
+
+Connector routing is each connector's own setting, `addressEmployees: true`, default false.

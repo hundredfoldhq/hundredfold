@@ -34,7 +34,14 @@ field ships.
 | 409 | `store_closed` | the department is archived |
 | 413 | `too_long` | text over 4,000 characters |
 
-Every `403` but `identify_session` from an unknown caller is recorded in Activity. A `404` is not.
+Every `403` is recorded in Activity, except `identify_session`, which is logged: nobody is known to
+have asked. A `404` is recorded when the entry exists in a store the caller may not use; the caller
+is told nothing different.
+
+A store the caller may not read is never named in an answer. Where a session's own write store is one
+(it was marked by a reply and is not a member), its name is "a private store" and its id is null,
+here and in the refusal text. With no write store, the refusal reads "This session carries private
+content of more than one board, so it has nowhere to write."
 
 ## The entry
 
@@ -49,7 +56,7 @@ Every `403` but `identify_session` from an unknown caller is recorded in Activit
   "indexed": true }
 ```
 
-`sessionId` and `todoId` are null when the viewer may not read them.
+`sessionId`, `todoId` and `movedFrom` are null when the viewer may not read what they name.
 
 ## Sessions
 
@@ -67,7 +74,10 @@ Every `403` but `identify_session` from an unknown caller is recorded in Activit
 `{id, name}`), `deposit` (`{ "store": "personal", "for": "<person's name>" }` when it acts for
 someone) and `marked`.
 
-With marks of several private boards and no single store that fits, `writeStore` is null.
+`recall` follows FR-008. With marks of several private boards and no single store that fits,
+`writeStore` is null. For a marked session that is not a member `writeStore` is
+`{ "id": null, "name": "a private store" }`, `because` is "this session has received private
+content", and `private` does not list it.
 
 ### `POST /recall` (S, phase 1)
 
@@ -75,7 +85,7 @@ Request: `{ "query": "…", "store"?: "…", "kind"?: "fact"|"log", "limit"?: 8 
 
 ```json
 { "entries": [ { "id": "…", "store": "board:support", "text": "…", "kind": "fact",
-                 "writer": "support-agent", "createdAt": "…", "strength": 0.82, "score": 0.71 } ],
+                 "writer": "support-agent", "createdAt": "…", "strength": 0.82 } ],
   "stores": ["board:support", "company"], "degraded": false }
 ```
 
@@ -89,8 +99,10 @@ Request: `{ "text": "…", "kind"?: "fact", "store"?: "…" }`. A person must na
 
 Answer `201`: `{ "id": "mem_…", "stored": true, "store": "board:support", "storeName": "Support", "rule": "todo" }`
 
-A **deposit** (phase 3; an unmarked session naming `personal` or any private store it may write)
-answers `201` with exactly `{ "id": "mem_…", "stored": true }`.
+A **deposit** (phase 3) answers `201` with exactly `{ "id": "mem_…", "stored": true }`. It is every
+write into a private store by a session that is not both marked with that store and a member of it:
+one naming `personal`, one naming a private store it may read, one whose own store is private
+(FR-005a), and one marked without being a member (FR-005b).
 
 ## Entries
 
@@ -132,16 +144,19 @@ with the visibility rules of data-model.md.
 ### `POST /adopt` (O, phase 1)
 
 Used by `hundredfold memory adopt <file.jsonl> --namespace <key> [--store company] [--dry-run]`,
-which sends the file in batches of 500.
+which sends the file in batches of 500. The command signs in as `hundredfold pair` does, with a
+pairing challenge that proves it controls the instance home, and ends that sign-in when it is done.
+Memory must be on. It may have been used already (data-model.md, `memory_stores`).
 
 Request: `{ "store": "company", "namespace": "…", "dryRun": true, "entries": [ {
   "id": "…", "text": "…", "kind"?: "fact", "writer"?: "…", "sessionId"?: "…", "createdAt"?: "…",
   "strength"?: 0.4, "recallCount"?: 2, "lastRecalledAt"?: "…", "archived"?: true, "archivedAt"?: "…" } ] }`
 
-Answer: `{ adopted, skipped, rejected: [ { line, reason } ] }`. An id already present is skipped, so
+Answer: `{ adopted, skipped, fading, rejected: [ { line, reason } ] }`. `fading` counts live entries
+already under the archive floor, which the next sweep would archive; the dry run is where to see it. An id already present is skipped, so
 a run can be repeated. Live entries are trusted to be in the backend under their id; archived ones
 are not looked for. Batches after the first must name the same namespace for the store
-(`409 namespace_in_use`).
+(`409 namespace_in_use`, also when another store has that namespace).
 
 ### `POST /moves` (O, phase 4)
 
