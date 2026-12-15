@@ -436,7 +436,7 @@ them the start and due dates but not the other schedule fields. To have their pe
 
 **Who can open a run.** Each scheduler run is a session, and its transcript holds everything listed under "What a run is
 shown" below. A run on a member's calendar can be read only by that member. A run on the operator's calendar can be read
-by the operator and by employees' sessions. If it read a Todo on a private board, only sessions on that board can read it.
+by the operator and by employees' sessions. If it read a Todo on a private board, employees' sessions that are not on that board cannot read it.
 
 **Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles. Keep private
 appointments in Google, or give the block a neutral title such as "Appointment".
