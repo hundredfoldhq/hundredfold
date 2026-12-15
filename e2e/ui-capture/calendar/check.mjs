@@ -84,8 +84,8 @@ async function look(page, scene, entry, file) {
   await scene.open(page, { world, phone })
   await atRest(page)
   await page.screenshot({ path: `${file}.png` })
-  const { root = 'body', touch = TOUCH_PX, ellipsis = [], allowTargets = [] } = scene
-  const found = await inspect(page, { root, touch: phone ? touch : null, ellipsis, allowTargets })
+  const { root = 'body', touch = TOUCH_PX, ellipsis = [], allowTargets = [], floats = [] } = scene
+  const found = await inspect(page, { root, touch: phone ? touch : null, ellipsis, allowTargets, floats })
   for (const [rule, items] of Object.entries(found).filter(([, listed]) => listed.length)) (FAILING.includes(rule) ? entry.broken : entry.toJudge)[rule] = items
   const leaked = await leaks(page)
   if (leaked.length) entry.broken.leaks = leaked

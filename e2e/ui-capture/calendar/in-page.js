@@ -84,6 +84,9 @@ function isForReadersOnly(el) {
 }
 
 const isSeen = (el) => el.closest('[aria-hidden=true],[inert]') === null && !isForReadersOnly(el) && visibleRect(el) !== null
+const opacityOf = (el) => chainOf(el).reduce((all, e) => all * parseFloat(getComputedStyle(e).opacity), 1)
+/** Words a sighted reader sees, though a screen reader may be given others in their place. */
+const isRead = (el) => el.closest('[inert]') === null && !isForReadersOnly(el) && opacityOf(el) > 0 && visibleRect(el) !== null
 const wordsOf = (el) => (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)
 
 function nameOf(el) {
@@ -98,16 +101,15 @@ function textElements(scope) {
   const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
   const holders = new Set()
   for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.nodeValue.trim() && node.parentElement) holders.add(node.parentElement)
-  return [...holders].filter((el) => isSeen(el) && !el.closest(':disabled,[aria-disabled=true],[data-disabled]'))
+  return [...holders].filter((el) => isRead(el) && !el.closest(':disabled,[aria-disabled=true],[data-disabled]'))
 }
 
 function checkContrast(el, found) {
   const background = backgroundOf(el)
   if (!background) return void found.unchecked.push(wordsOf(el))
   const { color, fontSize, fontWeight } = getComputedStyle(el)
-  const opacity = chainOf(el).reduce((all, e) => all * parseFloat(getComputedStyle(e).opacity), 1)
   const colour = parseColour(color)
-  const ratio = ratioOf(over({ ...colour, a: colour.a * opacity }, background), background)
+  const ratio = ratioOf(over({ ...colour, a: colour.a * opacityOf(el) }, background), background)
   const size = parseFloat(fontSize)
   const isLarge = size >= 24 || (size >= 18.66 && parseInt(fontWeight, 10) >= 700)
   if (ratio < (isLarge ? LARGE_RATIO : RATIO)) found.contrast.push(`${ratio.toFixed(2)} at ${size}px: ${nameOf(el)}`)
@@ -193,18 +195,19 @@ function checkPage(found) {
 const CONTROLS = 'button,a[href],input,select,textarea,[role=button],[role=switch],[role=tab],[role=menuitem]'
 
 /**
- * @param {{ root: string, touch: number | null, ellipsis: string[], allowTargets: string[] }} options `root` narrows the
- *  check to one element; `ellipsis` are the selectors whose text the mock-ups cut short.
+ * @param {{ root: string, touch: number | null, ellipsis: string[], allowTargets: string[], floats: string[] }} options `root` narrows the
+ *  check to one element; `ellipsis` are the selectors whose text the mock-ups cut short; `floats` those with a label that
+ *  is drawn outside them.
  */
 // oxlint-disable-next-line no-unused-vars -- rules.mjs calls it, in the page
-function inspect({ root, touch, ellipsis, allowTargets }) {
+function inspect({ root, touch, ellipsis, allowTargets, floats }) {
   const scope = document.querySelector(root)
   if (!scope) throw new Error(`nothing on the page matches ${root}`)
   const found = { contrast: [], clipped: [], ellipsis: [], overflow: [], covered: [], targets: [], unchecked: [] }
   for (const el of textElements(scope)) checkContrast(el, found)
   for (const el of [...scope.querySelectorAll('*')].filter(isSeen)) {
     checkClipped(el, found, ellipsis)
-    checkOverflow(el, found)
+    if (!floats.some((selector) => el.matches(selector))) checkOverflow(el, found)
   }
   for (const el of [...scope.querySelectorAll(CONTROLS)].filter((one) => isSeen(one) && !one.closest(':disabled'))) {
     checkCovered(el, found)

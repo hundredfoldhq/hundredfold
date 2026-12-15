@@ -89,6 +89,8 @@ const VIEWS = [
   scene('phone-risk', 'Phone: At risk', { at: ['phone'], open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),
   scene('phone-unscheduled', 'Phone: Unscheduled', { at: ['phone'], open: async (page) => { await calendar(page); await toList(page, 'Unscheduled') } }),
   scene('phone-repeating', 'Phone: Repeating', { at: ['phone'], open: async (page) => { await calendar(page); await toList(page, 'Repeating') } }),
+  scene('rail', 'The rail: search at its head, and Calendar', { at: ['desktop'], url: '/', root: 'nav[aria-label=Primary]', floats: ['nav[aria-label=Primary] *'], open: async (page) => { await sidebar(page); await page.getByRole('button', { name: 'Search or run a command' }).hover(); await page.waitForTimeout(400) } }),
+  scene('search', 'Finding the calendar by search', { at: ['desktop'], url: '/', root: DIALOG, open: async (page) => { await page.getByRole('button', { name: 'Search or run a command' }).click(); await inDialog(page).waitFor(); await page.keyboard.type('calendar'); await inDialog(page).getByText('Calendar', { exact: true }).first().waitFor(); await page.waitForTimeout(600) } }),
   scene('sidebar', 'The sidebar beside the chat', { at: ['desktop'], url: '/', open: sidebar, root: 'aside[aria-label=Calendar]' }),
   scene('sidebar-lists', 'The sidebar: its lists', { at: ['desktop'], url: '/', root: 'aside[aria-label=Calendar]', open: async (page) => { await sidebar(page); await page.getByRole('complementary', { name: 'Calendar' }).locator('section').filter({ hasText: 'At risk' }).first().evaluate((el) => el.scrollIntoView({ block: 'start' })) } }),
 ]
@@ -378,6 +380,11 @@ const todoPage = (name, title, id, rest) => ({
   name, title, url: ({ world }) => `/todos/${id(world)}`, root: '[data-testid=rail-schedule]', allowTargets: PAGE_ROWS,
   open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(900); await page.getByTestId('rail-schedule').first().evaluate((el) => el.scrollIntoView({ block: 'start' })) }, ...rest,
 })
+const dispatchRow = (testId) => async (page, context) => {
+  await showRail(page, context)
+  await page.waitForTimeout(900)
+  await page.getByTestId(testId).first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
+}
 const pickEstimate = async (page) => { await page.getByTestId('rail-schedule-estimate').first().click(); await page.getByTestId('schedule-picker-estimate').waitFor() }
 
 const TODO = [
@@ -386,6 +393,10 @@ const TODO = [
   todoPage('todo-rail-estimate', 'Choosing an estimate', (world) => world.ids.review, { root: '[data-testid=schedule-picker-estimate]', open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(600); await pickEstimate(page) } }),
   todoPage('todo-rail-collaborator', 'The same for a collaborator', (world) => world.shared.brochure, { who: 'mia' }),
   todoPage('todo-reopen', 'A skipped Todo its member may open again', (world) => world.shared.skipped, { who: 'mia', root: 'div:has(> [data-testid=task-reopen])', touch: 36, open: async (page) => { await page.getByTestId('task-reopen').waitFor(); await page.waitForTimeout(900) } }),
+  todoPage('todo-dispatch', 'Dispatch, now or later, under the schedule fields', (world) => world.ids.tidy, { root: 'div:has(> [data-testid=rail-dispatch])', open: dispatchRow('rail-dispatchLater') }),
+  todoPage('todo-dispatch-later', 'Choosing when to dispatch', (world) => world.ids.tidy, { root: '[data-testid=dispatch-picker]', open: async (page, context) => { await dispatchRow('rail-dispatchLater')(page, context); await page.getByTestId('rail-dispatchLater').click(); await page.getByTestId('dispatch-picker').waitFor(); await page.waitForTimeout(500) } }),
+  todoPage('todo-dispatch-set', 'A dispatch set for later', (world) => world.ids.survey, { root: '[data-testid=rail-scheduled-dispatch]', open: dispatchRow('rail-scheduled-dispatch') }),
+  todoPage('todo-dispatch-personal', 'A Todo on the personal board, which is never dispatched', (world) => world.ids.errand, { open: async (page, context) => { await showRail(page, context); await page.waitForTimeout(900); if (await page.locator('[data-testid=rail-dispatch], [data-testid=rail-dispatchLater]').locator('visible=true').count()) throw new Error('a personal Todo offers Dispatch') } }),
   todoPage('todo-rail-viewer', 'The same for a viewer', (world) => world.shared.brochure, { who: 'vic' }),
 ]
 
@@ -393,9 +404,20 @@ const TODO = [
 const BOARD_TOUCH = 36
 const board = (name, title, open, rest) => ({ name, title, url: ({ world }) => `/todos/b/${world.boards.hiring}`, root: DIALOG, touch: BOARD_TOUCH, open, ...rest })
 const privateSwitch = (page) => page.getByRole('switch', { name: 'Private board' }).locator('visible=true').first()
+const armedCard = async (page) => { const chip = page.getByTestId('card-dispatches').locator('visible=true').first(); await chip.waitFor(); await chip.evaluate((el) => el.scrollIntoView({ block: 'center' })); await settle(page); return chip }
+const studioBoard = { url: ({ world }) => `/todos/b/${world.boards.studio}` }
 const PRIVATE = [
+  board('board-dispatch', 'A card that dispatches later', armedCard, { ...studioBoard, root: ':has(> [data-testid=card-dispatches])' }),
+  board('board-dispatch-menu', 'Its menu', async (page) => { await (await armedCard(page)).click({ button: 'right' }); await page.getByTestId('board-card-dispatch').waitFor() }, { ...studioBoard, at: ['desktop'], root: MENU }),
+  board('private-move', 'Moving a Todo off a private board', async (page, context) => {
+    await page.getByText('Compare the candidate notes').locator('visible=true').first().click()
+    if (context.phone) await page.getByRole('button', { name: 'All properties' }).click()
+    await page.getByTestId('rail-department').first().click()
+    await page.getByTestId(`department-option-${context.world.boards.studio}`).click()
+    await page.getByTestId('private-move-dialog').waitFor()
+  }, { root: '[data-testid=private-move-dialog]', touch: 44 }),
   board('private-board', 'A private board', async (page) => { await page.getByText('Compare the candidate notes').locator('visible=true').first().waitFor() }, { root: 'header' }),
-  board('private-off', 'Making a board not private', async (page) => { await page.getByText('Compare the candidate notes').locator('visible=true').first().waitFor(); await privateSwitch(page).focus(); await page.keyboard.press('Space'); await page.getByTestId('board-public-dialog').waitFor() }),
+  board('private-off', 'Making a board not private', async (page) => { await page.getByText('Compare the candidate notes').locator('visible=true').first().waitFor(); await privateSwitch(page).focus(); await page.keyboard.press('Space'); await page.getByTestId('board-public-dialog').waitFor() }, { touch: 44 }),
   board('private-switcher', 'Private boards in the board menu', async (page) => { await page.getByTestId('board-switcher').locator('visible=true').first().click(); await page.getByRole('menu').waitFor() }, { at: ['desktop'], root: MENU }),
   board('private-new', 'A new board', async (page) => { await page.getByTestId('board-switcher').locator('visible=true').first().click(); await page.getByTestId('board-new').click(); await inDialog(page).waitFor() }, { at: ['desktop'] }),
 ]

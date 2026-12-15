@@ -37,9 +37,9 @@ function useSetPrivate(slug: string, onDone: () => void) {
   })
 }
 
-function todosOf(count: number): string {
-  if (count === 0) return "Its Todos"
-  return count === 1 ? "Its 1 Todo" : `Its ${count} Todos`
+function todosAndComments(count: number): string {
+  if (count === 1) return "Its 1 Todo and its comments"
+  return `Its ${count === 0 ? "" : `${count} `}Todos and their comments`
 }
 
 export function BoardPrivacySwitch({ department }: { department: DepartmentRowWire }) {
@@ -67,7 +67,7 @@ export function BoardPrivacySwitch({ department }: { department: DepartmentRowWi
       </span>
       <Dialog open={asking} onOpenChange={(next) => { if (!next) setAsking(false) }}>
         <DialogContent
-          className="max-w-[400px] border-0"
+          className="border-0"
           overlayClassName="bg-[var(--scrim)]"
           showCloseButton={false}
           role="alertdialog"
@@ -76,14 +76,14 @@ export function BoardPrivacySwitch({ department }: { department: DepartmentRowWi
         >
           <DialogTitle>Make {departmentTitleOf(department, department.slug)} visible to everyone?</DialogTitle>
           <DialogDescription>
-            {todosOf(department.todoCount)} and their comments will show to everyone who can read boards. Agents working on
+            {todosAndComments(department.todoCount)} will show to everyone who can read boards. Agents working on
             it will no longer be told it is private.
           </DialogDescription>
           <div className="mt-4 flex justify-end gap-2">
-            <Button variant="secondary" size="sm" autoFocus onClick={() => setAsking(false)} data-testid="board-public-cancel">
+            <Button variant="secondary" size="sm" className="max-[700px]:min-h-11" autoFocus onClick={() => setAsking(false)} data-testid="board-public-cancel">
               Keep private
             </Button>
-            <Button variant="destructive-soft" size="sm" disabled={change.isPending} onClick={() => change.mutate({ isPrivate: false })} data-testid="board-public-confirm">
+            <Button variant="destructive-soft" size="sm" className="max-[700px]:min-h-11" disabled={change.isPending} onClick={() => change.mutate({ isPrivate: false })} data-testid="board-public-confirm">
               Make not private
             </Button>
           </div>

@@ -96,10 +96,16 @@ describe("the private switch", () => {
     fireEvent.click(toggle()!)
     const dialog = await screen.findByTestId("board-public-dialog")
     expect(dialog.textContent).toContain("Make Kitchen visible to everyone?")
-    expect(dialog.textContent).toContain("Its 6 Todos")
+    expect(dialog.textContent).toContain("Its 6 Todos and their comments")
     expect(api.setPrivate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTestId("board-public-confirm"))
     await waitFor(() => expect(api.setPrivate).toHaveBeenCalledWith("kitchen", false, true))
+  })
+
+  it.each([[1, "Its 1 Todo and its comments will show"], [0, "Its Todos and their comments will show"]])("says what will show of a board with %i Todos", async (todoCount, words) => {
+    wrap(<BoardPrivacySwitch department={row("kitchen", { private: true, owned: true, todoCount })} />)
+    fireEvent.click(toggle()!)
+    expect((await screen.findByTestId("board-public-dialog")).textContent).toContain(words)
   })
 
   it("is not offered on a personal board, or on a private board that is someone else's", () => {

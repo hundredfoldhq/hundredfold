@@ -98,6 +98,8 @@ async function operatorTodos(call) {
   await make('book', 'Book the venue', { priority: 2, schedule: planned(45) })
   // With the two above, more deadlines on one day than its strip shows.
   for (const title of ['Reply to the venue', 'Order the name badges', 'Send the agenda round', 'Confirm the catering']) await todo(call, title, { dueAt: workday(2) })
+  await make('survey', 'Send the survey', { department: 'studio', priority: 1, schedule: planned(30) })
+  await call('POST', `/api/work-items/${ids.survey}/dispatch`, { at: `${workday(2)}T09:00:00Z` })
   ids.child = await todo(call, 'Collect the changelog entries', { parentId: ids.release, schedule: planned(60) })
   return ids
 }
@@ -360,6 +362,7 @@ async function seedWorld() {
   await operatorTime(call)
   const ids = await operatorTodos(call)
   const boards = await privateBoards(call)
+  ids.errand = await todo(call, 'Collect the parcel', { department: boards.personal })
   const { department: board } = (await call('GET', `/api/work-items/${ids.release}`)).workItem
   const made = await series(call, board ?? boards.personal)
   await letStacksBuild(call, made)
@@ -374,7 +377,7 @@ async function seedWorld() {
   await hookRuns(call)
   const cookies = Object.fromEntries(Object.entries(people).map(([key, { cookie, id }]) => [key, { cookie, id }]))
   breakConfig(`user-${people.priya.id}`)
-  const world = { ids, boards, series: made, blocks, runs, people: cookies, shared, account }
+  const world = { ids, boards: { ...boards, studio: 'studio' }, series: made, blocks, runs, people: cookies, shared, account }
   fs.writeFileSync(path.join(home, WORLD_FILE), JSON.stringify(world, null, 2))
   console.log('calendar seeded')
 }
