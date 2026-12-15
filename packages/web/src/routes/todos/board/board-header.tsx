@@ -119,7 +119,7 @@ function BoardShare({ department }: { department: DepartmentRowWire }) {
   if (isUnshareable(department, !!member)) return null
   if (member) {
     return abilities?.canShare
-      ? <ShareBoardButton department={department.slug} mode="member" ownRole={abilities.role ?? undefined} selfUserId={member.user.id} onLeft={() => navigate("/", { replace: true })} />
+      ? <ShareBoardButton department={department.slug} mode="member" ownRole={abilities.role ?? undefined} selfUserId={member.user.id} isCreator={department.created === true} onLeft={() => navigate("/", { replace: true })} />
       : null
   }
   return auth?.authState?.accountsEnabled === true ? <ShareBoardButton department={department.slug} mode="operator" /> : null
