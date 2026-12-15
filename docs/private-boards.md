@@ -6,9 +6,10 @@ alone. This page says what the gateway enforces about a private board, and what 
 ## Who is on a private board
 
 - A user with a role on it. On a personal board, its owner and nobody else.
-- An employee of its department, or one the board is granted to. A personal board has no
-  department employees: only the ones its owner grants.
-  Granting one also opens your [calendar](calendar.md#agents-and-your-calendar) to it, with the titles of your Google events.
+- An employee of its department, or one its owner added. A personal board has no department
+  employees: only the ones its owner added. Adding one to your personal board also [opens your
+  calendar](calendar.md#add-an-employee-to-your-personal-board) to it, with the titles of your
+  Google events.
 - A session, through its employee, or through the person it acts for. A session a person starts
   acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
   the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
@@ -17,19 +18,13 @@ alone. This page says what the gateway enforces about a private board, and what 
 - The Todo Dispatcher the gateway starts for a Todo reads and acts on that one Todo, and nothing
   else on the board.
 
-The app has no button for granting an employee yet. The operator does it on the gateway's host, with `PUT` to grant and
-`DELETE` to take it back. `personal` is the operator's own personal board:
-
-```sh
-TOKEN=$(jq -r .token <HUNDREDFOLD_HOME>/gateway.json)
-curl -s -X PUT -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/boards/personal/employees/<employee>
-```
-
-A member's route is `/api/member/boards/<board>/employees/<employee>`, called from their own signed-in browser session.
-
 A remote MCP call acts for the account behind its verified email. An allow-listed email with **no
 account acts as the operator**, so `gateway.remoteMcp.allowedEmails` is a trust list: add only
 people who may read everything the operator reads. See [Remote MCP](remote-mcp.md).
+
+To add or remove an employee, open the board and press **Employees on this board**, or **Share board**
+where the board can also be shared with people. Only the board's owner can. A board member can choose
+only employees that have worked on a board they are on.
 
 ## A board a member made private
 
@@ -77,8 +72,9 @@ session, with a reason, and records each refusal in the session:
   on the private board (the company board and open boards always have);
 - spawning, delegating or messaging anyone who is not on it. It may still reply to the session that
   asked, and start work for the same person;
-- putting a title, reason or name on a calendar, which others read as busy time, unless it is on a
-  Todo of a board it may write to;
+- putting a title, reason or name on a calendar, unless it is about a Todo of a board it may write to,
+  or the calendar is a member's and that member's personal board is the only private board it has
+  read. Busy time without a title is allowed;
 - sending through a connector, writing a scheduled prompt, and any other write not listed here as
   allowed.
 
