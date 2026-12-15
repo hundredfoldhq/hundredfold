@@ -3,7 +3,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import type { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
-import { getWorkItem } from "../work-items/store.js";
+import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { onCalendarChanges } from "./changes.js";
@@ -95,6 +95,12 @@ const opaque = (candidate: Candidate): string => createHmac("sha256", SECRET).up
 /** A day's clock ranges in `zone`, in minutes since the epoch. */
 const spansOn = (date: string, ranges: ReadonlyArray<readonly [string, string]>, zone: string): Span[] =>
   ranges.map(([from, to]) => ({ start: zoneOf(zone).at(date, clockMin(from)), end: zoneOf(zone).at(date, clockMin(to)) }));
+
+/** A Todo there is still something to tell of: a closed one's block stays until the calendar is next repaired. */
+function openTodo(todoId: string): WorkItem | undefined {
+  const item = getWorkItem(todoId);
+  return item && item.status !== "done" && item.status !== "cancelled" ? item : undefined;
+}
 
 const clockIn = (instant: number, zone: string): string => {
   const wall = wallTime(instant, zone);
@@ -220,8 +226,8 @@ export class CalendarNotices {
   }
 
   private blockNotice(db: DatabaseType, owner: string, zone: string, row: { todoId: string; start: string; end: string }): ReturnType<Candidate["build"]> {
-    const item = getWorkItem(row.todoId);
-    if (!item || item.status === "done" || item.status === "cancelled") return undefined;
+    const item = openTodo(row.todoId);
+    if (!item) return undefined;
     // The notice is the owner's own, and names what the owner may read: other people's private Todos are busy time.
     const mayRead = new Visibility(db, { kind: "person", slots: slotsOf(db, owner) }).canReadTodo(row.todoId);
     const start = Date.parse(row.start);
@@ -260,14 +266,14 @@ export class CalendarNotices {
 
   private planNotice(db: DatabaseType, owner: string, zone: string, date: string, at: number): ReturnType<Candidate["build"]> {
     const day = { start: zonedInstant(date, "00:00", zone), end: zonedInstant(addDays(date, 1), "00:00", zone) };
-    const rows = db.prepare(
+    const rows = (db.prepare(
       `SELECT todo_id AS todoId, "start" AS start, "end" AS "end" FROM calendar_work_blocks
         WHERE owner = ? AND "start" >= ? AND "start" < ? ORDER BY "start"`,
-    ).all(owner, new Date(day.start).toISOString(), new Date(day.end).toISOString()) as Array<{ todoId: string; start: string; end: string }>;
+    ).all(owner, new Date(day.start).toISOString(), new Date(day.end).toISOString()) as Array<{ todoId: string; start: string; end: string }>)
+      .flatMap((row) => { const item = openTodo(row.todoId); return item ? [{ ...row, title: item.title }] : []; });
     const visibility = new Visibility(db, { kind: "person", slots: slotsOf(db, owner) });
     const lines = rows.slice(0, PLAN_LINES).map((row) => {
-      const item = getWorkItem(row.todoId);
-      const title = item && visibility.canReadTodo(row.todoId) ? item.title : "Busy";
+      const title = visibility.canReadTodo(row.todoId) ? row.title : "Busy";
       return `${clockIn(Date.parse(row.start), zone)}–${clockIn(Date.parse(row.end), zone)} ${title}`;
     });
     if (rows.length > PLAN_LINES) lines.push(`and ${rows.length - PLAN_LINES} more`);
