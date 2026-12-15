@@ -29,6 +29,16 @@ describe('Notices', () => {
     expect(screen.getByRole('status').textContent).toContain('Reload the page.')
   })
 
+  it('keeps one that asks for longer until then, and the lines of its description', () => {
+    vi.useFakeTimers()
+    render(<Notices />)
+    act(() => raiseNotice({ title: 'Today', description: '09:00 One\n10:00 Two', dismissAfterMs: 20_000 }))
+    act(() => { vi.advanceTimersByTime(19_000) })
+    expect(screen.getByText(/09:00 One/).className).toContain('whitespace-pre-line')
+    act(() => { vi.advanceTimersByTime(1_500) })
+    expect(screen.queryByText('Today')).toBeNull()
+  })
+
   it('shows app and plugin notices in the one stack', () => {
     render(<Notices />)
 

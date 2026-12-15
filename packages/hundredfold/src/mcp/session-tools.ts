@@ -1,6 +1,7 @@
 import { assertBoundCaller, gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { SESSION_FALLBACK_MODES } from "../shared/session-fallback-config.js";
 import { agentReadableContent } from "../shared/full-message.js";
+import { isScheduledSendCall, pendingScheduledSends, scheduledSend } from "./scheduled-send.js";
 
 /**
  * GRS-017a — the SESSIONS tool group of the `hundredfold` MCP server: agents spawn,
@@ -281,7 +282,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
   const spawnSession: HundredfoldMcpTool = {
     name: "spawn_session",
     description:
-      "Spawn quick untracked session. For tracked company work use delegate_task. END YOUR TURN; never poll. Reuse employees for parallel sessions.",
+      "Spawn quick untracked session. For tracked company work use delegate_task. END YOUR TURN; never poll.",
     inputSchema: {
       type: "object",
       properties: {
@@ -333,7 +334,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
 
   const sendToSession: HundredfoldMcpTool = {
     name: "send_to_session",
-    description: "Message another session.",
+    description: "Message another session. at (ISO) sends later; scheduledId edits that send, at:null cancels.",
     inputSchema: {
       type: "object",
       properties: {
@@ -342,17 +343,20 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         supersedes: { type: "string" },
         interrupt: { type: "boolean" },
         idempotencyKey: { type: "string" },
+        at: { type: ["string", "null"] },
+        scheduledId: { type: "string" },
       },
-      required: ["sessionId", "message"],
+      required: ["sessionId"],
     },
     handler: async (args, ctx) => {
       const callerId = requireCallerIdentity(ctx);
       const sessionId = requireString(args, "sessionId");
-      const message = requireString(args, "message");
       if (callerId === sessionId) {
         // Same refusal the gateway gives; checked here to save the round trip.
         throw new HundredfoldMcpToolError("cannot message your own session — write your conclusion in your reply instead.");
       }
+      if (isScheduledSendCall(args)) return scheduledSend(ctx, args, sessionId);
+      const message = requireString(args, "message");
       const supersedes = optionalString(args, "supersedes");
       const interrupt = args.interrupt === true;
       const idempotencyKey = optionalString(args, "idempotencyKey");
@@ -415,11 +419,13 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         timestamp: m.timestamp,
         ...(m.queued === true ? { queued: true } : {}),
       }));
+      const scheduled = await pendingScheduledSends(ctx, sessionId);
       return {
         ...summarize(s),
         model: s.model ?? null,
         lastError: s.lastError ?? null,
         messages,
+        ...(scheduled.length > 0 ? { scheduled } : {}),
         hint: statusHint(s),
       };
     },

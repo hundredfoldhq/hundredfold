@@ -82,10 +82,17 @@ session, with a reason, and records each refusal in the session:
 - sending through a connector, writing a scheduled prompt, and any other write not listed here as
   allowed.
 
+**Work scheduled for later follows the same rules**, when it is scheduled or changed and again when
+its time comes. Scheduling a message or a dispatch gets a session nothing it could not do at once.
+A message waiting in a session is shown only to people who may read the session that wrote it, and
+nobody can schedule one to a member's scheduler run. A scheduled dispatch that would be refused by
+then starts nothing, and the Todo's activity says why.
+
 **The remote MCP connector is the one exception, for writing.** It is a single session for each
 person, used by all their conversations, so a mark for life would stop it writing for good. It may
 not write as above for 60 minutes after it last read a private board's content, each new read
-restarting that hour, and the refusal says when writing opens again. Who may read what it received
+restarting that hour, and the refusal says when writing opens again. In that hour it cannot schedule
+a message either, to anyone, since the message would go out after the hour had passed. Who may read what it received
 does not change.
 
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name

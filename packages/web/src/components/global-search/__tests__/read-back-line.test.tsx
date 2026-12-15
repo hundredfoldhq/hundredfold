@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { GlobalSearchWire } from "@/lib/search-api"
 import { ReadBackLine } from "../read-back-line"
 import { facet } from "./fixtures"
@@ -12,6 +12,8 @@ function renderLine(parsed: GlobalSearchWire["parsed"]) {
 }
 
 describe("ReadBackLine", () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it("renders a guessed facet as a chip the operator can drop", () => {
     const guessed = facet({ span: { start: 14, end: 21, text: "blocked" } })
     const { onRemoveFacet } = renderLine({ facets: [guessed], freeText: "opens search", literal: false })
@@ -69,6 +71,7 @@ describe("ReadBackLine", () => {
   })
 
   it("offers the literal override as an affordance, not only as a shortcut", () => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel")
     const { onToggleLiteral } = renderLine({ facets: [], freeText: "opens", literal: false })
 
     const toggle = screen.getByTestId("search-literal-toggle")

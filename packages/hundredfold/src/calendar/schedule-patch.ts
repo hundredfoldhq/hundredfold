@@ -3,6 +3,7 @@ import { getUserById } from "../accounts/users.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { writeWorkItemStartAt, startsAfterDue } from "../work-items/start-date.js";
+import { actorSession, onBehalfOf } from "../work-items/origin.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
 import { commitChangeSet, type ChangeSource } from "./changes.js";
@@ -76,6 +77,10 @@ export function parseSchedulePatch(body: Record<string, unknown>): { ok: true; p
 export interface ScheduleWriteContext {
   expectedVersion: number;
   actor: string;
+  /** The session that made it, when one did. */
+  sessionId?: string;
+  /** Whose Google account it came from, when it did. */
+  onBehalfOf?: string;
   /** A person's estimate is confirmed by giving it; a tool call's is a suggestion unless it says otherwise. */
   person: boolean;
   /** The zone a `fixedStart` without an offset is read in, given the calendar the Todo is on. */
@@ -84,6 +89,8 @@ export interface ScheduleWriteContext {
   mayChooseOwner(owner: string): boolean;
   /** The caller's own person slot; a session has none. */
   self: string | undefined;
+  /** The Todo was just made from an external event, and this is its time: recorded as it being made, not as an edit. */
+  fromEvent?: boolean;
   /** `sync` when the write follows Google, which may move a time nobody here may (FR-064). */
   source?: ChangeSource;
   /** Read again inside the transaction, for a caller whose authority can be withdrawn. */
@@ -243,9 +250,10 @@ function writeMovedDates({ db, item, dates }: Draft): void {
 function recordScheduleChange({ db, item, patch, current, next, ctx }: Draft, fields: ReadonlyArray<keyof ScheduleFields>): void {
   const owner = scheduleOwnerOf(next, item);
   const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
-  const author = { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason: patch.reason };
+  const author = { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason: patch.reason, sessionId: ctx.sessionId };
   const pick = (values: ScheduleFields) => Object.fromEntries(fields.map((key) => [key, values[key]]));
-  commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, pick(current), pick(next)));
+  const [before, after] = ctx.fromEvent ? [null, { ...pick(next), fromEvent: true }] : [pick(current), pick(next)];
+  commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, before, after));
 }
 
 /** Store what differs, and record it on the Todo, which advances its version. */
@@ -260,11 +268,13 @@ function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
   writeMovedDates(draft);
   if (fields.length > 0) recordScheduleChange(draft, fields);
+  // The Todo's history says where its time came from; the calendar's record gives only a reason somebody gave.
+  const reason = patch.reason ?? (ctx.fromEvent ? "Turned into a Todo from Google Calendar" : undefined);
   appendWorkItemEvent({
     workItemId: item.id,
     kind: "metadata_edited",
     actor: ctx.actor,
-    detail: { updatedFields, ...(patch.reason ? { reason: patch.reason } : {}) },
+    detail: { updatedFields, ...actorSession(ctx.sessionId), ...onBehalfOf(ctx.onBehalfOf), ...(reason ? { reason } : {}) },
     versionEffect: "state",
   });
   return { item: getWorkItem(item.id)!, updatedFields };

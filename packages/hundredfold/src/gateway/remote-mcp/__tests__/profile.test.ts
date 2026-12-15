@@ -57,6 +57,8 @@ function sampleArgs(tool: HundredfoldMcpTool): Record<string, unknown> {
   if (tool.name === "update_note") args.body = "x";
   if (tool.name === "edit_work_item") args.title = "x";
   if (tool.name === "delegate_task") args.employee = "x";
+  // `message` is not required (a scheduled send is edited or cancelled by id), but a plain send needs it.
+  if (tool.name === "send_to_session") args.message = "x";
   return args;
 }
 
@@ -167,7 +169,7 @@ describe("remote MCP tool profile", () => {
       { op: "busy", args: { id: "b", remove: true } }, { op: "time_off" }, { op: "override", args: { day: "2027-01-05", kind: "off" } },
       { op: "override", args: { day: "2027-01-05", kind: "reset" } }, { op: "work_block" }, { op: "work_block", args: { id: "w" } },
       { op: "work_block", args: { id: "w", remove: true } }, { op: "link_event", args: event }, { op: "link_event", args: { ...event, unlink: true } },
-      { op: "link_event", args: { ...event, ignore: true } }, { op: "run" }, { op: "replan_from_now" },
+      { op: "link_event", args: { ...event, ignore: true } }, { op: "skip", todoId: "TST-2" }, { op: "run" }, { op: "replan_from_now" },
     ];
     expect(new Set(ops.map(({ op }) => op))).toEqual(new Set((calendar.inputSchema.properties.op as { enum: string[] }).enum));
     const called = new Set<string>();
@@ -178,10 +180,11 @@ describe("remote MCP tool profile", () => {
     const ctx: HundredfoldMcpContext = { gatewayUrl: "http://127.0.0.1:1", token: "t", callerSessionId: "s-1", sessionCapability: "cap", fetchFn };
     // What an op makes of an empty answer is not the point here: only where it asked.
     for (const args of ops) await calendar.handler(args, ctx).catch(() => {});
-    expect(called.size).toBe(17);
+    expect(called.size).toBe(18);
     for (const route of called) expect([route, remoteMcpRouteAllowed(...route.split(" ") as [string, string])]).toEqual([route, true]);
     for (const [method, path] of [["PATCH", "/api/calendar/settings"], ["PUT", "/api/calendar/config"], ["POST", "/api/calendar/google/sync"],
-      ["PUT", "/api/calendar/schedules/x"], ["POST", "/api/calendar/run-turn/submit"], ["GET", "/api/calendar/runs"]] as const) {
+      ["PUT", "/api/calendar/schedules/x"], ["POST", "/api/calendar/run-turn/submit"], ["GET", "/api/calendar/runs"],
+      ["GET", "/api/calendar/series"], ["POST", "/api/calendar/series"], ["DELETE", "/api/calendar/series/x"]] as const) {
       expect(remoteMcpRouteAllowed(method, path), `${method} ${path}`).toBe(false);
     }
   });
@@ -212,6 +215,14 @@ describe("remote MCP tool profile", () => {
     expect(silent).toEqual([]);
   });
 
+  it("admits the routes the send-later fields of send_to_session and read_session call", () => {
+    expect(remoteMcpRouteAllowed("POST", "/api/sessions/s-1/scheduled-messages")).toBe(true);
+    expect(remoteMcpRouteAllowed("GET", "/api/sessions/s-1/scheduled-messages")).toBe(true);
+    expect(remoteMcpRouteAllowed("PATCH", "/api/scheduled-messages/smsg_1")).toBe(true);
+    expect(remoteMcpRouteAllowed("DELETE", "/api/scheduled-messages/smsg_1")).toBe(true);
+    expect(remoteMcpRouteAllowed("POST", "/api/scheduled-messages/smsg_1/send")).toBe(true);
+  });
+
   // edit_work_item { sprint } moves through its own route, after any content
   // edit; the sweep above stops at the content edit, so the move is pinned here.
   it("admits the sprint move edit_work_item makes", () => {
@@ -230,6 +241,8 @@ describe("remote MCP tool profile", () => {
       ["POST", "/api/sessions/abc/stop"], ["POST", "/api/work-items/TST-1/attachments"], ["POST", "/api/sessions"],
       ["POST", "/api/work-items/TST-1/approval/decide"], ["GET", "/api/experiments"], ["POST", "/api/experiments"],
       ["POST", "/api/labels"], ["POST", "/api/cron"], ["PUT", "/api/config"],
+      // Dispatching a Todo, now or at a time, and cancelling a scheduled dispatch: the connector has neither.
+      ["POST", "/api/work-items/TST-1/dispatch"], ["DELETE", "/api/work-items/TST-1/dispatch-schedule"],
     ] as const) {
       expect(remoteMcpRouteAllowed(method, path), `${method} ${path}`).toBe(false);
     }

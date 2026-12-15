@@ -67,6 +67,12 @@ export function socketReader(db: () => DatabaseType, trusted: boolean, accountUs
   return () => ({ kind: "person", slots: personSlots(db(), accountUserId) });
 }
 
+/** Whether a socket's reader is sent what is addressed to this calendar's owner. */
+export function isReadBy(reader: (() => Reader) | undefined, owner: string): boolean {
+  const who = reader?.();
+  return who?.kind === "person" && who.slots.includes(owner);
+}
+
 /**
  * The text each operator socket is sent for one broadcast, or null for a socket that gets nothing of it. A frame that
  * cannot be checked (the database cannot be read) goes to no one.

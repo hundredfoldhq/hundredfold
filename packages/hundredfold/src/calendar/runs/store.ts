@@ -163,3 +163,12 @@ export const requestedOwners = (db: DatabaseType): string[] =>
 
 export const enabledOwners = (db: DatabaseType): string[] =>
   db.prepare("SELECT owner FROM calendar_owners WHERE enabled = 1 ORDER BY owner").pluck().all() as string[];
+
+/**
+ * A block as it goes back on a calendar. A run's words go back only with the run, which says who may read them (FR-078):
+ * when that is not known, the block says `instead`.
+ */
+export function withItsRun<T extends { reason: string; runId?: string | null }>(db: DatabaseType, block: T, instead: string): T & { runId: string | null } {
+  if (block.runId === null || (block.runId && readRun(db, block.runId))) return { ...block, runId: block.runId };
+  return { ...block, reason: instead, runId: null };
+}

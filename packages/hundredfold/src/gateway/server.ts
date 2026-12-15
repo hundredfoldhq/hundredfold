@@ -30,6 +30,7 @@ import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunnin
 import { initDb } from "../shared/db.js";
 import { SessionManager, type RouteOptions } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
+import { operatorHears } from "../shared/operator-notification-target.js";
 import { reviewHeldInterimRepliesOnTodoStatusChange, reviewHeldInterimReply } from "../sessions/held-replies.js";
 import { InteractiveClaudeEngine } from "../engines/claude-interactive.js";
 import { enforcePtyIdleCap, ptyIdleCapForHost, PtyLifecycleManager, type PtyLifecycleOpts } from "../engines/pty-lifecycle.js";
@@ -77,6 +78,9 @@ import { startCalendarRealtime } from "./calendar-realtime.js";
 import { hidesSessionSocket } from "./private-session-gate.js";
 import { calendarCronHandler } from "../calendar/runs/job.js";
 import { calendarRunsOf, followGoogle, turnCalendarJobOn } from "./calendar-runs.js";
+import { installCalendarHooks } from "../calendar/hooks/dispatcher.js";
+import { CalendarNotices } from "../calendar/notices.js";
+import { memberIdOf } from "../work-items/member-identity.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
@@ -84,13 +88,14 @@ import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestAccountId } from "../accounts/request-account.js";
-import { operatorMessages, socketReader } from "../calendar/privacy/feed.js";
+import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
 import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
 import { startSessionSchedulers } from "./session-schedulers.js";
+import { startScheduledMessageTicker } from "../sessions/scheduled-message-ticker.js";
 import { startTodoDoneArchive, todoArchiveEnv } from "./todo-done-archive.js";
 import { armHundredfoldAttachGate } from "../mcp/attachment.js";
 import { createUnclaimedStopSync } from "./external-turns.js";
@@ -115,6 +120,7 @@ import { SlackConnector } from "../connectors/slack/index.js";
 import { DiscordConnector, type DiscordConnectorConfig } from "../connectors/discord/index.js";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
 import { TelegramConnector } from "../connectors/telegram/index.js";
+import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
 import { loadJobs } from "../cron/jobs.js";
 import { removeRetiredExperimentCheckInJobs } from "../cron/retired-jobs.js";
 import { startScheduler, stopScheduler } from "../cron/scheduler.js";
@@ -1029,7 +1035,9 @@ export async function startGateway(
       // replaces any stale verdict with a denying probe-in-flight state before
       // its first await, so the reload window fails closed, never stale-open.
       // Employees threaded so a hundredfoldMcp pilot arms the gate too (finding 1).
-      void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: attachProbeGatewayUrl(), log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {});
+      void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: attachProbeGatewayUrl(), log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {})
+        // The instance's time zone says when a whole day begins. Only now: a dispatch fired while the probe is in flight is refused, and not tried again.
+        .finally(notifyDispatchScheduleChanged);
       // Accepted callback queue intents survive a temporarily unavailable
       // engine. Re-evaluate them whenever configuration/model availability is
       // refreshed so recovery does not require another restart or callback.
@@ -1057,7 +1065,13 @@ export async function startGateway(
   const stopWorkItemReconciler = startWorkItemReconciler();
   const stopTodoSweeps = startTodoSweeps(apiContext);
   // Calendars stay placed with no session: on every change, and on a sweep for what only time changes.
-  const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig() }));
+  const calendarNotices = (apiContext.calendarNotices = new CalendarNotices({
+    config: () => apiContext.getConfig(), emit: (payload) => apiContext.emit("company:changed", payload), notify: notifyOperatorChannel,
+    hasChannel: () => operatorHears(apiContext.getConfig(), "calendar"),
+    reaches: (owner) => accounts.memberSockets.reaches(memberIdOf(owner) ?? "") || [...wsClients].some((client) => client.readyState === 1 && isReadBy(socketReaders.get(client), owner)),
+  }));
+  accounts.memberSockets.onJoined(() => calendarNotices.plan());
+  const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig(), onSweep: () => calendarNotices.plan() }));
   calendarRepair.start();
   const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));
   calendarRuns.start();
@@ -1066,6 +1080,8 @@ export async function startGateway(
   if (currentConfig.calendar?.enabled === true) turnCalendarJobOn(false);
   const googleSync = calendarServices(apiContext).googleSync();
   followGoogle(calendarRuns, googleSync);
+  calendarNotices.start();
+  const stopCalendarHooks = installCalendarHooks(apiContext, googleSync);
   const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync, calendarRuns);
   googleSync.start();
 
@@ -1134,6 +1150,7 @@ export async function startGateway(
   wss.on("connection", (ws, req) => {
     socketReaders.set(ws, readerOfUpgrade(req));
     wsClients.add(ws);
+    calendarNotices.plan();
     trackHeartbeat(ws);
     logger.info(`WebSocket client connected (${wsClients.size} total)`);
 
@@ -1373,6 +1390,13 @@ export async function startGateway(
     isPaused: (sessionKey) => sessionManager.getQueue().isPaused(sessionKey),
   });
 
+  // Send-later messages: whatever fell due while the gateway was down fires now, late; a row a stopped gateway
+  // left mid-send is failed, never sent again. After the recovery above, since the sends go through this server.
+  const stopScheduledMessages = startScheduledMessageTicker({
+    emit: (sessionId) => apiContext.emit("scheduled-messages:updated", { sessionId }),
+    onTargetUnarchived: (sessionId) => apiContext.emit("session:updated", { sessionId }),
+  });
+
   // Prevent macOS from sleeping while the gateway is running
   let caffeinate: ChildProcess | null = null;
   if (process.platform === "darwin") {
@@ -1394,7 +1418,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

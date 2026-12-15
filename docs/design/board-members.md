@@ -175,7 +175,7 @@ are closed (4401) and the cookie stops being honoured from the next request.
 | See the board: Todos (whole trees), comments, attachments, labels, sprint names, activity, people and employees on the board | yes | yes | yes | yes |
 | Comment, reply, attach; edit or delete own comments | | yes | yes | yes |
 | Create root Todos on the board | | yes | yes | yes |
-| In a **member-only tree**: create sub-tasks, edit title, body, priority, labels; mark done or reopen to backlog | | yes | yes | yes |
+| In a **member-only tree**: create sub-tasks, edit title, body, priority, labels; mark done or reopen to backlog (a cancelled Todo only when it was skipped on their own calendar) | | yes | yes | yes |
 | Invite to, change roles on, and remove people from this board | | | yes | yes |
 | Anything in a tree that is not member-only, assignment, dispatch, delete, anything that starts or wakes an agent | | | | yes |
 | Session transcripts, chat, org, settings, other boards | | | | yes |
@@ -204,9 +204,11 @@ closing a child can wake its parent's owner. A per-Todo rule leaks: a member's s
 parent the operator later assigned could be rewritten, or closed to restart the parent's agent.
 The whole-tree rule leaves no agent anywhere in a tree members can write.
 
-**Member status changes.** The member status route allows exactly two edges in a member-only
-tree: `backlog → done` (refused while the Todo has open children; members get no cascade) and
-`done → backlog`, which passes `human: true` (the reopen edge requires it) and never
+**Member status changes.** The member status route allows three edges in a member-only
+tree: `backlog → done` (refused while the Todo has open children; members get no cascade),
+`done → backlog`, and `cancelled → backlog` only for a Todo skipped on the member's own calendar
+(a repeating Todo of theirs made it and a skip cancelled it; `memberCanReopen` on the Todo's
+detail says so). Both reopenings pass `human: true` (the reopen edge requires it) and never
 `cascade`, `manual` or `bounce`. `transition()` writes no child-settle row when the actor is
 `user:`, so a member's close never queues a parent wake, whatever the tree.
 
@@ -591,7 +593,7 @@ Settled while building the web against this contract; the gateway answers exactl
 - `GET /api/member/boards/:department/moved` → the board list wrapper `{ workItems, total, nextOffset: null, totals, limit, offset }`
   with compact rows, each carrying `movedToAnotherBoard: true` and `memberCanComment`; `404` for a board the member does not hold.
 - `GET /api/member/people` → `{ people: [{ id, displayName, initials }], employees: [{ name,
-  displayName, emoji }] }`; `?board=<department>` narrows `people` to that board's (`404` for a board the member does not hold).
+  displayName, emoji, system, department }] }` (`system: true` only on the gateway's own employees, `department` only when it is one of the member's boards); `?board=<department>` narrows `people` to that board's (`404` for a board the member does not hold).
 - Invite and reset-link POSTs → `{ link, expiresAt }` (`link` is `null` when the gateway cannot
   determine the request's origin; the UI then says so instead of offering a copy box); an invite
   to an existing active account → `{ granted: true }`.

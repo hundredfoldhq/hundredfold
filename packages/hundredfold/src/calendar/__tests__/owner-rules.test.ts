@@ -108,6 +108,24 @@ describe("the calendar a session may name", () => {
     expect(await answered(await session(), bob)).toEqual(FORBIDDEN);
   });
 
+  // What the app says a grant gives (web, `grantText`): the board's Todos to read and change, whichever board it is.
+  it("leaves an employee granted on a board its Todos to read and change, and on a personal one never to be given", async () => {
+    const todos = { bobs: await createTodo({ title: "Book the dentist", department: "bobs" }), project: await createTodo({ title: "Draft the plan", department: "project" }) };
+    makePrivate(db, "bobs", { personalOwner: bob, changedBy: bob });
+    makePrivate(db, "project", { changedBy: bob });
+    const { dispatchRefusal } = await import("../privacy/dispatch-refusal.js");
+    const { getWorkItem } = await import("../../work-items/store.js");
+    for (const [board, todoId] of Object.entries(todos)) {
+      const worker = await session();
+      expect((await call("GET", `/api/work-items/${todoId}`, undefined, worker)).status).toBe(404);
+      grantEmployee(db, board, "route-worker");
+      const { workItem } = await expectStatus(call("GET", `/api/work-items/${todoId}`, undefined, worker), 200);
+      const changed = await expectStatus(call("PATCH", `/api/work-items/${todoId}`, { title: `${workItem.title} soon`, expectedVersion: workItem.version }, worker), 200);
+      expect(changed.workItem?.title ?? changed.title).toBe(`${workItem.title} soon`);
+      expect(dispatchRefusal(db, getWorkItem(todoId)!, "route-worker")?.code).toBe(board === "bobs" ? "personal_board" : undefined);
+    }
+  });
+
   it("is nobody's for a session acting for a disabled account", async () => {
     const acting = await session({ employee: null, actsFor: eve });
     expect(await answered(acting, eve)).toBe(eve);

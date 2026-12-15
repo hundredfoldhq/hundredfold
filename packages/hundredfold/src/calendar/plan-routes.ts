@@ -14,7 +14,7 @@ import { deleteBusy, listBusy, readBlock, readBusy, updateBlock } from "./placem
 import { readDateOnly } from "./precision.js";
 import { deferReply } from "./privacy/calendar-replies.js";
 import {
-  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, causeOf, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -53,7 +53,7 @@ async function replanFromNow(r: CalendarRequest): Promise<void> {
   const author = authorOf(write.caller, owner, readReason(body.reason));
   const released = commitChangeSet(db, owner, author, (set) => releaseUnfinished(db, set, Date.now()));
   const applied = r.deps.repair().run(owner);
-  r.deps.runs().request(owner, "manual");
+  r.deps.runs().request(owner, "manual", causeOf(write.caller, owner));
   json(r.res, { owner, released, added: applied?.added ?? 0, moved: applied?.moved ?? 0, removed: applied?.removed ?? 0 });
 }
 
@@ -91,7 +91,7 @@ function fixesBody(r: CalendarRequest, db: DatabaseType, { item, owner }: NamedT
   const input = { snapshot, now: new Date().toISOString(), todoId: item.id, busyTitles: listBusy(db, owner) };
   const fixes = placed ? quickFixes({ ...input, mayUnpin: (todoId) => visibility.canReadTodo(todoId) }) : [];
   const shortfallMin = db.prepare("SELECT shortfall_min FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(item.id) as number | undefined;
-  return { todoId: item.id, deadlineState: view.deadlineState, riskReason: view.riskReason, shortfallMin: shortfallMin ?? 0, fixes, version: view.version };
+  return { todoId: item.id, owner, deadlineState: view.deadlineState, riskReason: view.riskReason, shortfallMin: shortfallMin ?? 0, fixes, version: view.version };
 }
 
 function listFixes(r: CalendarRequest): void {

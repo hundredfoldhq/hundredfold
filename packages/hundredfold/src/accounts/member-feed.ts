@@ -38,11 +38,27 @@ export interface TodoChange {
   after: string | null;
 }
 
-/** A calendar change as a member's socket is told of it, rebuilt from the event; undefined for any other event. */
-export function readCalendarChange(event: string, payload: unknown): { entity: "calendar"; owner: string; kind: string } | undefined {
+/** What a notification names, rebuilt field by field: nothing else a payload carries reaches a socket. */
+export interface CalendarNoticeFrame { kind: string; title: string; body: string; key: string; at: string }
+
+function noticeOf(value: unknown): CalendarNoticeFrame | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { kind, title, body, key, at } = value as Record<string, unknown>;
+  const strings = [kind, title, body, key, at];
+  return strings.every((entry) => typeof entry === "string") ? { kind, title, body, key, at } as CalendarNoticeFrame : undefined;
+}
+
+/**
+ * A calendar change as a member's socket is told of it, rebuilt from the event; undefined for any other event. A
+ * notification (`kind: "notice"`) carries its text, which only the owner's own sockets are sent.
+ */
+export function readCalendarChange(event: string, payload: unknown): { entity: "calendar"; owner: string; kind: string; notice?: CalendarNoticeFrame } | undefined {
   if (event !== "company:changed" || !payload || typeof payload !== "object") return undefined;
-  const { entity, owner, kind } = payload as Record<string, unknown>;
-  return entity === "calendar" && typeof owner === "string" && typeof kind === "string" ? { entity, owner, kind } : undefined;
+  const { entity, owner, kind, notice } = payload as Record<string, unknown>;
+  if (entity !== "calendar" || typeof owner !== "string" || typeof kind !== "string") return undefined;
+  if (kind !== "notice") return { entity, owner, kind };
+  const text = noticeOf(notice);
+  return text ? { entity, owner, kind, notice: text } : undefined;
 }
 
 /** The Todo change an event carries, or undefined for any event a member never hears. */

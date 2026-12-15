@@ -54,7 +54,7 @@ async function review(): Promise<string> {
   return id;
 }
 const ran = () => runs.listRuns({ limit: 50 }).runs.map((run) => run.hook).sort();
-const spawned = () => spawnMock.mock.calls.map((call) => call[1] as { employee?: unknown; prompt: string });
+const spawned = () => spawnMock.mock.calls.map((call) => call[1] as { employee?: unknown; prompt: string; onCreated(sessionId: string): void });
 
 describe("board hooks and private boards", () => {
   it("run as configured on a board that is not private", async () => {
@@ -76,5 +76,17 @@ describe("board hooks and private boards", () => {
     expect([ran(), sent]).toEqual([["member"], []]);
     expect(spawned()).toHaveLength(1);
     expect(spawned()[0].prompt).toMatch(/^PRIVATE BOARD "household"/);
+  });
+
+  it("mark the session with the private board as it is created, and no session on an open one", async () => {
+    const marks = (sessionId: string) => db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(sessionId);
+    config = { hooks: [spawn("member", "insider")] };
+    await review();
+    spawned()[0].onCreated("on-open-board");
+    makePrivate(db, "household");
+    grantEmployee(db, "household", "insider");
+    await review();
+    spawned()[1].onCreated("on-private-board");
+    expect([marks("on-open-board"), marks("on-private-board")]).toEqual([[], ["household"]]);
   });
 });

@@ -25,3 +25,6 @@ export function markSession(db: DatabaseType, sessionId: string, department: str
 export function clearPrivacy(db: DatabaseType): void {
   for (const table of ["board_privacy", "board_employee_grants", "session_requesters", "session_private_marks"]) db.exec(`DELETE FROM ${table}`);
 }
+
+/** The same path segment with its first letter percent-encoded, which a route decodes to the same id. */
+export const encodedId = (id: string): string => `%${id.charCodeAt(0).toString(16)}${id.slice(1)}`;

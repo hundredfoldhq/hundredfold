@@ -21,9 +21,11 @@ export const isPrivateTodo = (db: DatabaseType, visibility: Visibility, todoId: 
 type CalendarView = ReturnType<typeof calendarView>;
 
 /**
- * A run's reasons are its own words, which can name anything its session was shown, so they are kept from whoever may
- * not read that session, as the run's record is (calendar/runs/routes.ts). A session given them is marked with what
- * that one carries (FR-078), and `heard` collects the run's session for the reply's notice (FR-077).
+ * A run's reasons are its own words, which can name anything its session was shown. They go to whoever may open the
+ * calendar and is on every private board that session carries, as the run's record does (calendar/runs/routes.ts). That
+ * is more readers than its transcript has: a run on a member's calendar is read whole by that member alone (call C38).
+ * A session given them is marked with what that one carries (FR-078), and `heard` collects the run's session for the
+ * reply's notice (FR-077).
  */
 export function hearRunSession(
   db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined, heard: Set<string>,
@@ -46,7 +48,7 @@ export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): { [PRIV
 /** On whatever a run's words were kept from, so that a reader can be told so and not that there were none. */
 export interface Withheld { reasonWithheld?: true }
 
-/** A block's stored reason as this reader may have it: a run's words only for who may read its session. */
+/** A block's stored reason as this reader may have it: a run's words only as `hearRunSession` gives them. */
 export function blockReason(
   db: DatabaseType, visibility: Visibility, blockId: string, reason: string, heard: Set<string>,
 ): { reason: string } & Withheld {

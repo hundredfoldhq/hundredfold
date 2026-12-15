@@ -57,6 +57,30 @@ describe("dispatch_work_item", () => {
     expect(result).toMatchObject({ workItemId: "JIN-9", sessionId: "s-1" });
   });
 
+  it("passes `at` to the route and says how to move or cancel what it scheduled", async () => {
+    const { calls, ctx } = stub(() => ({ status: 200, body: { scheduled: true, workItemId: "JIN-9", at: "2030-01-02T09:00:00.000Z" } }));
+
+    const result = await tool("dispatch_work_item").handler({ id: "JIN-9", at: "2030-01-02T09:00:00Z" }, ctx) as Record<string, unknown>;
+
+    expect(calls[0].body).toEqual({ at: "2030-01-02T09:00:00Z" });
+    expect(result).toMatchObject({ scheduled: true, workItemId: "JIN-9", at: "2030-01-02T09:00:00.000Z" });
+    expect(result.hint).toEqual(expect.stringContaining("Scheduled. edit_work_item startAt moves it; startAt null cancels."));
+  });
+
+  it("keeps the running-Dispatcher hint for a start that was not scheduled, and refuses an empty or non-string `at`", async () => {
+    const { calls, ctx } = stub(() => ({ status: 201, body: { workItemId: "JIN-9", sessionId: "s-1", status: "running", reused: false } }));
+    expect(((await tool("dispatch_work_item").handler({ id: "JIN-9" }, ctx)) as Record<string, unknown>).hint).toEqual(expect.stringContaining("The Dispatcher is running"));
+    await expect(tool("dispatch_work_item").handler({ id: "JIN-9", at: "" }, ctx)).rejects.toThrow(/at is required/);
+    await expect(tool("dispatch_work_item").handler({ id: "JIN-9", at: 5 }, ctx)).rejects.toThrow(/at is required/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("propagates the route's refusal of a bad time verbatim", async () => {
+    const reason = "at must be an ISO 8601 timestamp with a time zone offset";
+    const { ctx } = stub(() => ({ status: 400, body: { error: reason } }));
+    await expect(tool("dispatch_work_item").handler({ id: "JIN-9", at: "tomorrow" }, ctx)).rejects.toThrow(reason);
+  });
+
   // The honesty contract's server half. A Todo a todo-status trigger already
   // claimed refuses this with a reason the Shaper is meant to report and stop
   // on, so the reason has to survive the tool boundary word for word — a

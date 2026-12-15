@@ -540,7 +540,9 @@ non-member.
   the estimate minus the progress, and never less than zero.
 - **FR-015**: The start date MUST also mean "not before" for placement: the scheduler places
   no work on a Todo before its start date. Its existing meaning, holding back dispatch, is
-  unchanged.
+  unchanged, except that a whole-day start begins at 00:00 of that day in the time zone of the
+  calendar the Todo is on, whether calendars are switched on or off, and a dispatch scheduled
+  for that day fires then (plan call C43).
 - **FR-016**: A deadline MUST be either hard or soft, soft by default.
 
 **Scheduling rules** (the deterministic rules every run obeys, whatever the session decides)
@@ -754,7 +756,10 @@ non-member.
 - **FR-072**: Every calendar change MUST record who made it (a user, an employee or
   session, the placer, or a scheduler run) and an optional reason. Changes made by anyone
   other than the calendar's owner MUST appear in the owner's "recent changes" list with
-  undo.
+  undo, except that changes to a repeating Todo and skips of its Todos are listed without
+  undo and say how to put them right by hand. After a skip that is to open the skipped
+  Todo again, which the calendar's owner MUST be able to do (plan call C40). A Todo made
+  from an external event is also listed without undo (plan call C46).
 - **FR-073**: A Todo on a private board MUST be readable only by the board's members: users
   with a role on it, employees that belong to or are granted on it, and the scheduler acting
   for a member, and sessions acting for a member (a session's requester is a member). Everyone

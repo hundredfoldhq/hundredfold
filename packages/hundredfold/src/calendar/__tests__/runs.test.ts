@@ -369,23 +369,23 @@ describe("what holds one", () => {
   });
 
   it("is a model whose price is not known, named to the owner and, once a day, to the operator", async () => {
-    settings.model = "fable";
+    settings.model = "claude-mystery";
     await placedTodo("x");
     expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "unpriced_model" });
     expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "unpriced_model" });
     expect(h.spawned).toEqual([]);
     expect(h.told).toHaveLength(1);
-    expect(h.told[0]).toContain("The price of the model fable is not known");
+    expect(h.told[0]).toContain("The price of the model claude-mystery is not known");
     const read = (url: string) => expectStatus(call("GET", url), 200);
     // The file is not at fault, so it has no problem and can still be changed.
-    expect(await read("/api/calendar/settings")).toMatchObject({ configProblems: [], runsHeld: expect.stringContaining("fable") });
+    expect(await read("/api/calendar/settings")).toMatchObject({ configProblems: [], runsHeld: expect.stringContaining("claude-mystery") });
     const file = await read("/api/calendar/config");
     expect(file).toMatchObject({ problems: [], runsHeld: expect.stringContaining("monthly limit can't be applied") });
     await expectStatus(call("PUT", "/api/calendar/config", { text: "---\nhorizonDays: 7\n---\n", expectedVersion: file.version }), 200);
   });
 
   it("is not an unpriced model the operator allows, and the daily limit still applies to it", async () => {
-    settings.model = "fable";
+    settings.model = "claude-mystery";
     settings.calendar = { ...settings.calendar, maxRunsPerUserPerDay: 1, runs: { allowUnpricedModels: true } };
     await placedTodo("x");
     const run = await fireRun(h);
@@ -404,10 +404,10 @@ describe("what holds one", () => {
     [{ engine: "opencode", model: "some-provider/new-model" }, null],
     [{ engine: "claude", model: "claude-unheard-of" }, "claude-unheard-of"],
     // With no model of its own, a turn is on the engine's.
-    [{ engine: "claude", model: undefined }, "fable"],
+    [{ engine: "claude", model: undefined }, "claude-mystery"],
   ])("counts the cost of %j, or names what it cannot", async (runner, named) => {
     const { unpricedProblem } = await import("../runs/gates.js");
-    settings.model = "fable";
+    settings.model = "claude-mystery";
     const problem = unpricedProblem(runConfig(), { employee: undefined, effort: undefined, ...runner });
     if (named) expect(problem).toContain(`the model ${named} is not known`);
     else expect(problem).toBeNull();
@@ -644,6 +644,8 @@ describe("private boards (FR-073)", () => {
     return { open, blockId: a!.id as string, runId: run.runId as string, words };
   }
 
+  type Worded = Awaited<ReturnType<typeof wordedRun>>;
+
   const reader = async (name: string) => {
     const session = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${name}`, employee: "route-worker" } as never);
     return { id: session.id, headers: await asSession(session.id) };
@@ -689,6 +691,95 @@ describe("private boards (FR-073)", () => {
     h.db.prepare("DELETE FROM board_employee_grants").run();
     const outsider = await reader("outsider");
     expect(JSON.stringify((await calendarAs(outsider.headers)).blocks)).not.toContain(words);
+  });
+
+  const undoOne = async (id: unknown) => expectStatus(call("POST", `/api/calendar/changes/${id}/undo`, {}, sized), 200);
+  const lastChange = (blockId: string, where = "1 = 1") =>
+    h.db.prepare(`SELECT id FROM calendar_changes WHERE entity_id = ? AND ${where} ORDER BY rowid DESC`).pluck().get(blockId);
+  const blockAs = async (who: Record<string, string>, blockId: string) =>
+    (await calendarAs(who)).blocks.find((block: { id: string }) => block.id === blockId);
+
+  it.each([
+    ["moved", { start: at(MONDAY, "16:00"), end: at(MONDAY, "17:00") }], ["pinned", { pinned: true }],
+  ])("keeps a run's words to their readers when a block a person %s is put back", async (_how, patch) => {
+    const { blockId, runId, words } = await wordedRun();
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${blockId}`, patch, sized), 200);
+    await undoOne(lastChange(blockId));
+    expect(h.db.prepare("SELECT run_id, reason FROM calendar_work_blocks WHERE id = ?").get(blockId)).toEqual({ run_id: runId, reason: words });
+    h.db.prepare("DELETE FROM board_employee_grants").run();
+    expect(await blockAs((await reader("outsider")).headers, blockId)).toMatchObject({ reason: "", reasonWithheld: true });
+  });
+
+  it.each([
+    ["the run is gone", (_blockId: string, runId: string) => void h.db.prepare("DELETE FROM calendar_runs WHERE id = ?").run(runId)],
+    ["the change does not say whose they are", (blockId: string) =>
+      void h.db.prepare("UPDATE calendar_changes SET before = json_remove(before, '$.runId') WHERE entity_id = ? AND after IS NULL").run(blockId)],
+  ])("puts a block back without a run's words when %s", async (_why, lose) => {
+    const { blockId, runId, words } = await wordedRun();
+    await expectStatus(call("DELETE", `/api/calendar/blocks/${blockId}`, {}, sized), 200);
+    lose(blockId, runId);
+    await undoOne(lastChange(blockId, "after IS NULL"));
+    expect(h.db.prepare("SELECT run_id, reason FROM calendar_work_blocks WHERE id = ?").get(blockId)).toEqual({ run_id: null, reason: "Undone" });
+    expect(JSON.stringify((await calendarAs((await reader("anyone")).headers)).blocks)).not.toContain(words);
+  });
+
+  it("does so when undoing a later run would put an earlier one's words back and that one is gone", async () => {
+    const { open, blockId, runId } = await wordedRun();
+    await change();
+    const second = await fireRun(h);
+    await submitAs(second.sessionId, report([move(open, blockId, "16:00", "17:00")]));
+    h.db.prepare("DELETE FROM calendar_runs WHERE id = ?").run(runId);
+    await expectStatus(call("POST", `/api/calendar/runs/${second.runId}/undo`, {}, sized), 200);
+    expect(h.db.prepare("SELECT run_id, reason FROM calendar_work_blocks WHERE id = ?").get(blockId)).toEqual({ run_id: null, reason: "Run undone" });
+  });
+
+  it.each([
+    ["a person removed its block", async ({ blockId }: Worded) => {
+      await expectStatus(call("DELETE", `/api/calendar/blocks/${blockId}`, {}, sized), 200);
+    }],
+    ["undoing the run took away a block it had added", async ({ open, blockId, runId }: Worded) => {
+      // The run's change becomes one that placed the block.
+      const [change] = JSON.parse(h.db.prepare("SELECT changes FROM calendar_runs WHERE id = ?").pluck().get(runId) as string);
+      h.db.prepare("UPDATE calendar_runs SET changes = ? WHERE id = ?").run(JSON.stringify([{ ...change, op: "place", before: null }]), runId);
+      await expectStatus(call("POST", `/api/calendar/runs/${runId}/undo`, {}, sized), 200);
+      expect((await blocksOf(open)).map((block) => block.id)).not.toContain(blockId);
+    }],
+  ])("keeps a run's words to their readers when %s and that is undone", async (_how, remove) => {
+    const run = await wordedRun();
+    const { blockId, runId, words } = run;
+    const removal = () => lastChange(blockId, "after IS NULL");
+    const told = (who: Record<string, string>) => blockAs(who, blockId);
+    /** What an employee off the private board is told: never the words, whether the block is there or not. */
+    const offTheBoard = async (name: string, there: boolean) => {
+      h.db.prepare("DELETE FROM board_employee_grants").run();
+      const outsider = await reader(`${name} outsider`);
+      const block = await told(outsider.headers);
+      if (there) expect(block).toMatchObject({ reason: "", reasonWithheld: true });
+      else expect(block).toBeUndefined();
+      const listed = await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, outsider.headers), 200);
+      expect(JSON.stringify([await calendarAs(outsider.headers), listed])).not.toContain(words);
+      expect(listed.changes.flatMap((change: { before: object; after: object }) => [change.before, change.after]).some((image: object | null) => image && "runId" in image)).toBe(false);
+      expect(marks(outsider.id)).toEqual([]);
+    };
+    await offTheBoard("before", true);
+    await remove(run);
+    await offTheBoard("removed", false);
+    // What was placed for the Todo since would leave the block nothing to do.
+    h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(run.open);
+    const check = async (name: string) => {
+      expect(h.db.prepare("SELECT run_id FROM calendar_work_blocks WHERE id = ?").pluck().get(blockId)).toBe(runId);
+      grantEmployee(h.db, "home", "route-worker");
+      const insider = await reader(`${name} insider`);
+      expect((await told(insider.headers)).reason).toBe(words);
+      expect(marks(insider.id)).toEqual(["home"]);
+      await offTheBoard(name, true);
+    };
+    await undoOne(removal());
+    await check("once");
+    // Taken away again by undoing that, and brought back a second time.
+    await undoOne(lastChange(blockId, "before IS NULL"));
+    await undoOne(removal());
+    await check("twice");
   });
 
   it("keeps a run's reason out of the history of a Todo outside the boards it was shown", async () => {

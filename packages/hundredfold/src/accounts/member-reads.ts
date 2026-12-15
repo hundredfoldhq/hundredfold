@@ -9,9 +9,10 @@ import { getAttachment } from "../work-items/attachments.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, listComments } from "../work-items/comments.js";
 import { memberIdentity, memberIdOf } from "../work-items/member-identity.js";
 import { WORK_ITEM_STATUS_VALUES, ensureDepartmentRegistered, getWorkItem, getWorkItemTree, queryWorkItems, type WorkItem, type WorkItemPage, type WorkItemTotals } from "../work-items/store.js";
+import { isOwnSkipped } from "../calendar/series-reopen.js";
 import { personSlots, privateBoards, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
-import { creatorAccess, grantedBoard, grantedTodo } from "./member-access.js";
+import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import {
   memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, viewerOf,
@@ -106,10 +107,15 @@ export function movedTodos(ctx: MemberRouteContext): void {
   json(ctx.res, memberPagePayload(page, viewerOf(ctx)));
 }
 
+/** Whether the status route would let this member open a skipped Todo again, so the page offers it there and nowhere else. */
+const reopensSkipped = (ctx: MemberRouteContext, item: WorkItem): boolean =>
+  isOwnSkipped(initDb(), ctx.principal.userId, item) && mayWriteTodo(initDb(), ctx.principal.userId, item.id);
+
 export function showTodo(ctx: MemberRouteContext): void {
   const granted = grantedTodo(ctx, ctx.params.id);
   if (!granted) return;
-  json(ctx.res, memberDetailPayload(viewerOf(ctx), granted.item));
+  const payload = memberDetailPayload(viewerOf(ctx), granted.item);
+  json(ctx.res, reopensSkipped(ctx, granted.item) ? { ...payload, workItem: { ...payload.workItem as object, memberCanReopen: true } } : payload);
 }
 
 export function showTree(ctx: MemberRouteContext): void {
@@ -178,8 +184,14 @@ export function listMemberPeople(ctx: MemberRouteContext): void {
   json(ctx.res, { people, employees });
 }
 
+/**
+ * An employee as a member sees one. `system` marks the gateway's own and `department` one that works on a board of the
+ * member's, named only then: neither is offered where they need no adding to a board.
+ */
+interface MemberEmployee { name: string; displayName: string; emoji?: string; system?: true; department?: string }
+
 /** The employees on the member's boards, and on the open trees they created that have left them. */
-function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[]): Array<{ name: string; displayName: string; emoji?: string }> {
+function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[]): MemberEmployee[] {
   if (boards.length === 0) return [];
   const marks = boards.map(() => "?").join(", ");
   const rootMarks = movedRoots.map(() => "?").join(", ");
@@ -190,11 +202,15 @@ function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots:
      UNION SELECT author FROM work_item_comments WHERE author_kind = 'employee' AND work_item_id IN tree`,
   ).pluck().all(...boards, ...movedRoots) as string[];
   const roster = orgRegistry(ctx.deps.getConfig() as Parameters<typeof orgRegistry>[0]);
-  const out: Array<{ name: string; displayName: string; emoji?: string }> = [];
+  const out: MemberEmployee[] = [];
   for (const name of [...new Set(names)].sort()) {
     const employee = roster.get(name);
     if (!employee) continue;
-    out.push({ name: employee.name, displayName: employee.displayName ?? employee.name, ...(employee.emoji ? { emoji: employee.emoji } : {}) });
+    out.push({
+      name: employee.name, displayName: employee.displayName ?? employee.name,
+      ...(employee.emoji ? { emoji: employee.emoji } : {}), ...(employee.system ? { system: true as const } : {}),
+      ...(boards.includes(employee.department) ? { department: employee.department } : {}),
+    });
   }
   return out;
 }

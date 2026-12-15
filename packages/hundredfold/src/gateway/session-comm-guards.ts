@@ -100,6 +100,9 @@ export const LATERAL_HOP_TTL_MS = 30 * 60_000;
 /** Lazy-prune cadence: every N guard operations, sweep expired state. */
 export const PRUNE_EVERY_OPS = 256;
 
+/** The refusal for a session that addresses its own session; the scheduling route gives it too. */
+export const SELF_MESSAGE_REFUSAL = "cannot message your own session — write your conclusion in your reply instead.";
+
 export type SendVerdict =
   | { ok: true; hops: number; budget: SendBudget }
   | { ok: false; status: 400; error: string };
@@ -419,7 +422,7 @@ export function prepareLateralSend(opts: {
     return {
       ok: false,
       status: 400,
-      error: "cannot message your own session — write your conclusion in your reply instead.",
+      error: SELF_MESSAGE_REFUSAL,
     };
   }
   const routeOpts: SendRouteOpts = {

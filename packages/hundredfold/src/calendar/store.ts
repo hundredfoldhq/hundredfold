@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { CalendarConfig } from "../shared/calendar-config.js";
+import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
 import { canonicalTimeZone, hostTimeZone, parseWeekly, type Weekly } from "./time.js";
 
 /** Reads and writes of `calendar_owners` and `calendar_schedules`: a person's calendar settings. */
@@ -47,6 +48,7 @@ function ensureOwner(db: DatabaseType, owner: string, at: string): void {
 export function setOwnerTimeZone(db: DatabaseType, owner: string, timeZone: string | null, at = new Date().toISOString()): void {
   ensureOwner(db, owner, at);
   db.prepare("UPDATE calendar_owners SET time_zone = ?, updated_at = ? WHERE owner = ?").run(timeZone, at, owner);
+  notifyDispatchScheduleChanged();
 }
 
 export function listSchedules(db: DatabaseType, owner: string): CalendarSchedule[] {

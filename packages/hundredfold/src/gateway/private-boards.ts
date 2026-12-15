@@ -134,7 +134,11 @@ export function setEmployeeOn(host: BoardHost, actor: BoardActor, department: st
   const refused = grantRefusal(db, actor, department);
   if (refused) return refused;
   if (granted) {
-    if (!orgRegistry(host.getConfig()).has(employee)) return { status: 404, body: { error: `There is no employee "${employee}"` } };
+    const known = orgRegistry(host.getConfig()).get(employee);
+    if (!known) return { status: 404, body: { error: `There is no employee "${employee}"` } };
+    if (known.system) {
+      return { status: 409, body: { error: `"${employee}" is one of the gateway's own employees and cannot be added to a board`, code: "system_employee" } };
+    }
     grantEmployeeOn(db, actor, department, employee);
   } else {
     // An employee who has since left can still be taken off.

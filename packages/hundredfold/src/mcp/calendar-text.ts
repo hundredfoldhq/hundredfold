@@ -73,7 +73,7 @@ function blockText(block: Row): string {
   )}`;
 }
 
-const busyText = (busy: Row): string => `${oneLine(busy.title)} ${tags(`busy ${busy.id}`, !!busy.repeat && "repeats")}`;
+const busyText = (busy: Row): string => `${oneLine(busy.title, "Busy")} ${tags(`busy ${busy.id}`, !!busy.repeat && "repeats")}`;
 
 function eventText(event: Row): string {
   return `${oneLine(event.title, "Busy")} ${tags(

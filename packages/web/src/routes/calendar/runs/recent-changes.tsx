@@ -53,11 +53,12 @@ function What({ change, timeZone }: { change: RecentChangeWire; timeZone: string
  * put right (a schedule still in use) leaves the button there to press again.
  */
 function Undo({ change }: { change: RecentChangeWire }) {
+  const viewer = useViewer()
   const write = useCalendarWrite(change.todoId)
   const [undone, setUndone] = useState(false)
   if (undone) return <p role="status" className="pt-1 font-semibold">Undone.</p>
   const refused = write.error && <p role="alert" className="pt-1">Not undone. {sentence(write.error)}</p>
-  if (!change.undoable && !write.pending) return refused || <p className="pt-1 text-[var(--text-secondary)]">{whyNotUndoable(change)}</p>
+  if (!change.undoable && !write.pending) return refused || <p className="pt-1 text-[var(--text-secondary)]">{whyNotUndoable(change, viewer)}</p>
   return (
     <>
       {refused}

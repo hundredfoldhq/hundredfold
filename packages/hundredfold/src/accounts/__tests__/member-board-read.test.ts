@@ -50,6 +50,16 @@ describe("boards and people", () => {
     expect(JSON.stringify(reply.body)).not.toContain("Dee Designer");
     store.updateWorkItem(rootId, { assignee: null });
   });
+
+  it("says which of those employees are the gateway's own, so a member is not offered one for a board", async () => {
+    const id = store.createWorkItem({ title: "Shaped", department: "ops", createdBy: "todo-shaper" }).id;
+    const { employees } = (await h.as(collab, "GET", "/api/member/people")).body;
+    expect(employees.find((one: any) => one.name === "todo-shaper")).toMatchObject({ system: true });
+    expect(employees.filter((one: any) => one.name !== "todo-shaper").some((one: any) => "system" in one)).toBe(false);
+    // Whose department is none of the member's boards is not named.
+    expect(employees.find((one: any) => one.name === "todo-shaper")).not.toHaveProperty("department");
+    (await import("../../shared/db.js")).initDb().prepare("DELETE FROM work_items WHERE id = ?").run(id);
+  });
 });
 
 describe("reads are scoped to the member's boards, and an unheld board is a 404, never a 403", () => {
@@ -113,6 +123,25 @@ describe("reads are scoped to the member's boards, and an unheld board is a 404,
     expect(memberRow).not.toHaveProperty("sessionRef");
     expect(memberRow).toMatchObject({ sourceRef: null, kept: false, attentionLane: null });
     expect(JSON.stringify(member)).not.toContain("11111111-aaaa-4bbb-8ccc-222222222222");
+  });
+
+  it("an armed dispatch is the operator's: a member's row, detail and timeline carry no trace of who armed it", async () => {
+    const armer = "33333333-aaaa-4bbb-8ccc-444444444444";
+    const item = store.createWorkItem({ title: "Armed for later", department: "ops", startAt: "2027-01-05T09:00:00.000Z" });
+    const { initDb } = await import("../../shared/db.js");
+    const { armDispatchSchedule } = await import("../../work-items/dispatch-schedule.js");
+    armDispatchSchedule(initDb(), item.id, `session:${armer}`, null);
+    store.appendWorkItemEvent({ workItemId: item.id, kind: "dispatch_scheduled", actor: `session:${armer}`, detail: { at: item.startAt, by: `session:${armer}` } });
+
+    expect((await h.operator("GET", `/api/work-items/${item.id}`)).body.scheduledDispatch).toEqual({ at: "2027-01-05T09:00:00.000Z", by: `session:${armer}` });
+    const list = (await h.as(collab, "GET", "/api/member/boards/ops/todos?rootsOnly=true")).body;
+    const row = list.workItems.find((entry: any) => entry.id === item.id);
+    expect(row).toBeDefined();
+    expect(row).not.toHaveProperty("scheduledDispatch");
+    const detail = (await h.as(collab, "GET", `/api/member/todos/${item.id}`)).body;
+    expect(detail).not.toHaveProperty("scheduledDispatch");
+    expect(detail.events.map((event: any) => event.kind)).not.toContain("dispatch_scheduled");
+    expect(JSON.stringify([row, detail])).not.toContain(armer);
   });
 
   it("the detail is the operator's detail shape, with comments and events, minus every session field", async () => {

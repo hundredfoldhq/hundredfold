@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { NavRibbon } from "../pill-nav"
+import { SearchOverlayProvider, useSearchOverlay } from "../search-overlay-context"
 import { NAV_ITEMS } from "@/lib/nav"
 
 const prefetchRoute = vi.fn()
@@ -61,6 +62,29 @@ describe("NavRibbon", () => {
     expect(active.getAttribute("aria-current")).toBe("page")
     // A non-active item carries no aria-current.
     expect(screen.getByLabelText("Cron").getAttribute("aria-current")).toBeNull()
+  })
+
+  it("opens the palette on quick open from a visible 'Search or run a command' button, with its key hint", () => {
+    function Probe() {
+      const { request } = useSearchOverlay()
+      return <div data-testid="request">{request ? `${request.id}:${request.mode}` : "none"}</div>
+    }
+    render(
+      <MemoryRouter initialEntries={["/org"]}>
+        <SearchOverlayProvider>
+          <NavRibbon />
+          <Probe />
+        </SearchOverlayProvider>
+      </MemoryRouter>,
+    )
+    const nav = screen.getByRole("navigation", { name: "Primary" })
+    const button = within(nav).getByRole("button", { name: "Search or run a command" })
+    // A browser's key for it is Mod+K, shown beside the label.
+    expect(button.textContent).toMatch(/Search or run a command\s*(Ctrl\+K|⌘K)/)
+    expect(screen.getByTestId("request").textContent).toBe("none")
+
+    fireEvent.click(button)
+    expect(screen.getByTestId("request").textContent).toBe("1:quick")
   })
 
   it("leaves the workspace and theme controls to the status bar", () => {

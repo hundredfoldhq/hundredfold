@@ -6,8 +6,11 @@ import { memberIdOf } from "../work-items/member-identity.js";
 import { createWorkItem, getWorkItem } from "../work-items/store.js";
 import { writeTodoPerson } from "../work-items/todo-people.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
+import { actorSession } from "../work-items/origin.js";
 import { isPlaced } from "./apply.js";
+import { noteSeriesCause } from "./causes.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { actorOfChange, SERIES_ACTOR } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
 import { newId } from "./placement-store.js";
 import { ownerSettings } from "./runs/config.js";
@@ -79,8 +82,7 @@ export const MAX_STACK_LIMIT = 100;
 /** The longest a series' start may lie in the past, so a rule is never walked from the far past. */
 export const MAX_START_AGE_DAYS = 366;
 
-/** Who the calendar acts as when it makes and closes occurrences. */
-export const SERIES_ACTOR = "calendar";
+export { SERIES_ACTOR };
 export const SERIES_AUTHOR: ChangeAuthor = { actor: SERIES_ACTOR, source: "api" };
 
 const SELECT = `SELECT id, owner, board, template, rule, fixed_time AS fixedTime, kind, stack_limit AS stackLimit,
@@ -127,6 +129,7 @@ export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series): n
   ).run(series.id, series.owner, series.board, JSON.stringify(series.template), JSON.stringify(series.rule), series.fixedTime,
     series.kind, series.stackLimit, series.leadMin, series.startsOn, series.endsOn, series.owedFrom, Number(series.paused), series.endedAt,
     series.createdBy, series.createdAt, set.at);
+  noteSeriesCause(db, series.id, series.owner, actorOfChange(set.actor, { sessionId: set.sessionId, owner: series.owner }));
   return set.record("series", series.id, before ? image(before) : null, image({ ...series, updatedAt: set.at }));
 }
 
@@ -162,9 +165,10 @@ const countOpen = (db: DatabaseType, seriesId: string): number =>
 
 /* ── Periods ────────────────────────────────────────────────────────────────── */
 
-/** The instant a period ends: its next period's first moment, read in the owner's zone, never as 24 hours on. */
-function periodEnd(series: Series, zone: string, date: string): number {
-  return startOfDay(nextPeriodStart(series.rule, series.startsOn, date) ?? addDays(date, 1), zone);
+/** When a period ends: the day before the next one starts, and that one's first moment in the owner's zone, never 24 hours on. */
+function periodEnd(series: Series, zone: string, date: string): Pick<Owed, "lastDay" | "end"> {
+  const next = nextPeriodStart(series.rule, series.startsOn, date) ?? addDays(date, 1);
+  return { lastDay: addDays(next, -1), end: startOfDay(next, zone) };
 }
 
 /** A series that was over, given a later end date or none: it starts again as a resumed one does. */
@@ -190,7 +194,9 @@ export function owedFromAfter(db: DatabaseType, before: Series, next: Series, to
 
 interface Owed {
   date: string;
-  /** The period's end, which is the occurrence's deadline. */
+  /** The period's last day: the Todo's deadline, as the whole day it is. */
+  lastDay: string;
+  /** The instant that day ends, and the period with it. */
   end: number;
 }
 
@@ -205,9 +211,9 @@ function owedPeriods(db: DatabaseType, series: Series, zone: string, now: number
   const owed: Owed[] = [];
   for (const date of periodStarts(series.rule, series.startsOn, series.owedFrom, lead, series.endsOn)) {
     if (known.has(date)) continue;
-    const end = periodEnd(series, zone, date);
-    if (series.kind === "skippable" && end <= now) continue;
-    owed.push({ date, end });
+    const period = periodEnd(series, zone, date);
+    if (series.kind === "skippable" && period.end <= now) continue;
+    owed.push({ date, ...period });
   }
   return owed;
 }
@@ -219,6 +225,9 @@ export interface SweepContext {
   config: CalendarConfigSource;
   now: number;
 }
+
+/** A whole day as a Todo's dates keep it (precision.ts). */
+const wholeDay = (date: string): string => `${date}T00:00:00.000Z`;
 
 const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
 
@@ -259,9 +268,10 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
       ...(template.assignee ? { assignee: template.assignee } : {}),
       createdBy: member ? series.owner : "operator",
       ...(member ? { createdOnBoard: series.board } : {}),
-      dueAt: new Date(owed.end).toISOString(),
+      dueAt: wholeDay(owed.lastDay),
+      dueDateOnly: true,
       // Placed within its period, never before it. A fixed time is at its own time, whatever the period.
-      ...(series.fixedTime === null ? { startAt: new Date(startOfDay(owed.date, zone)).toISOString() } : {}),
+      ...(series.fixedTime === null ? { startAt: wholeDay(owed.date), startDateOnly: true } : {}),
       ...(template.priority !== undefined ? { priority: template.priority } : {}),
       // A connector's Todo is read by no standing of its own: the owner is on it through its person and board.
       source: "connector",
@@ -335,11 +345,22 @@ function reopenRows(db: DatabaseType, now: number, seriesId: string | undefined)
   ).run({ at: new Date(now).toISOString(), ...(seriesId ? { seriesId } : {}) }).changes;
 }
 
+/**
+ * Why the calendar closed an occurrence: it was skipped, or its series was deleted and its open Todos closed along. It is
+ * on the Todo's status change (`true`) and on the calendar's record (the Todo's id), and decides who may open it again
+ * (call C40).
+ */
+export type ClosingMark = "skipped" | "closedWithSeries";
+
+interface Closing { mark: ClosingMark; outcome: OccurrenceOutcome; actor: string; reason?: string }
+
 /** Close an open occurrence's Todo as cancelled, and record why. False when its Todo cannot be cancelled. */
-function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurrence, how: { outcome: OccurrenceOutcome; actor: string; reason?: string }): boolean {
-  const { outcome, actor, reason } = how;
+function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurrence, how: Closing): boolean {
+  const { mark, outcome, actor, reason } = how;
   try {
-    transition(occurrence.todoId, "cancelled", actor, { detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", skipped: true } });
+    transition(occurrence.todoId, "cancelled", actor, {
+      detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", [mark]: true, ...actorSession(set.sessionId) },
+    });
   } catch (error) {
     if (!(error instanceof TransitionError)) throw error;
     if (error.code !== "not-found") {
@@ -348,10 +369,10 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
     }
   }
   closeRow(db, occurrence.todoId, outcome, set.at);
-  // With the board the Todo is on, which says who may be told of the skip.
+  // With the board the Todo is on, which says who may be told of it.
   const item = getWorkItem(occurrence.todoId);
   const board = (item && boardOfTodo(item)) ?? readSeries(db, occurrence.seriesId)?.board;
-  set.record("series", occurrence.seriesId, null, { board, skipped: occurrence.todoId, outcome }, reason ?? `Skipped ${occurrence.periodStart}`);
+  set.record("series", occurrence.seriesId, null, { board, [mark]: occurrence.todoId, outcome }, reason ?? `Skipped ${occurrence.periodStart}`);
   return true;
 }
 
@@ -366,7 +387,7 @@ export function skipSuperseded(ctx: SweepContext, series: Series): number {
   const due = over.filter(({ todoId }) => liveWorkOn(ctx.db, todoId) === undefined && !hasOpenBelow(ctx.db, todoId));
   if (due.length === 0) return 0;
   return commitChangeSet(ctx.db, series.owner, SERIES_AUTHOR, (set) =>
-    due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { outcome: "skipped", actor: SERIES_ACTOR })).length);
+    due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { mark: "skipped", outcome: "skipped", actor: SERIES_ACTOR })).length);
 }
 
 export type SkipRefusal = "not_an_occurrence" | "not_open" | "open_sub_todos";
@@ -384,7 +405,7 @@ export function skipByHand(db: DatabaseType, author: ChangeAuthor, todoId: strin
   if (hasOpenBelow(db, todoId)) return { ok: false, refusal: "open_sub_todos" };
   const outcome: OccurrenceOutcome = occurrence.kind === "must_do" ? "skipped_by_person" : "skipped";
   const done = commitChangeSet(db, series.owner, author, (set) =>
-    cancelOccurrence(db, set, occurrence, { outcome, actor: author.actor, reason: author.reason ?? undefined }) ? changeVersion(db, "series", series.id) : undefined);
+    cancelOccurrence(db, set, occurrence, { mark: "skipped", outcome, actor: author.actor, reason: author.reason ?? undefined }) ? changeVersion(db, "series", series.id) : undefined);
   if (done === undefined) return { ok: false, refusal: "not_open" };
   return { ok: true, occurrence: occurrenceOfTodo(db, todoId)!, version: done };
 }
@@ -397,7 +418,7 @@ export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series
   return commitChangeSet(db, series.owner, author, (set) => {
     reconcileOccurrences(db, Date.now(), series.id);
     const open = openOccurrences(db, series.id);
-    const closed = open.filter((occurrence) => mayClose?.(occurrence.todoId) === true && cancelOccurrence(db, set, occurrence, { outcome: "skipped_by_person", actor: author.actor, reason: author.reason ?? "The repeating Todo was deleted" })).length;
+    const closed = open.filter((occurrence) => mayClose?.(occurrence.todoId) === true && cancelOccurrence(db, set, occurrence, { mark: "closedWithSeries", outcome: "skipped_by_person", actor: author.actor, reason: author.reason ?? "The repeating Todo was deleted" })).length;
     const version = writeSeries(db, set, { ...series, endedAt: set.at });
     return { closed, left: open.length - closed, version };
   });

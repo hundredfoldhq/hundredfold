@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
 import type { WorkItem } from "../work-items/store.js";
 
 /**
@@ -52,6 +53,7 @@ export function withDateOnly<T extends DatedTodo>(db: DatabaseType, item: T): T 
 }
 
 export function writeDateOnly(db: DatabaseType, todoId: string, field: DateField, dateOnly: boolean): void {
+  if (field === "start") notifyDispatchScheduleChanged();
   if (!dateOnly) {
     db.prepare("DELETE FROM todo_time_precision WHERE todo_id = ? AND field = ?").run(todoId, field);
     return;

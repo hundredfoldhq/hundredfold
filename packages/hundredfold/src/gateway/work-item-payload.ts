@@ -15,6 +15,7 @@ import { isRecoverySweptStatus, isReviewAddresseeReason } from "../work-items/re
 import { addresseeOfParent, reviewAddressee, type ReviewAddressee } from "../work-items/review-addressee.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { dateOnlyFields, readDateOnly, readDateOnlyOf, withDateOnly, type DateOnlyFields, type DateOnlyFlags } from "../calendar/precision.js";
+import { scheduledDispatchesOf, scheduledDispatchOf, type ScheduledDispatchView } from "../work-items/dispatch-schedule.js";
 import { initDb } from "../shared/db.js";
 import { deadlineLane, deadlineLanesOf } from "../calendar/attention.js";
 
@@ -111,6 +112,16 @@ function waitingOnField(waitingOn: string[] | undefined): { waitingOn?: string[]
   return waitingOn ? { waitingOn } : {};
 }
 
+/** The armed dispatch on a Todo: from the page's batch when there is one, else asked of this Todo alone. */
+function scheduledOf(item: WorkItem, extras: { scheduled?: Map<string, ScheduledDispatchView> } | undefined): ScheduledDispatchView | undefined {
+  return extras?.scheduled ? extras.scheduled.get(item.id) : scheduledDispatchOf(initDb(), item.id);
+}
+
+/** The wire field, present only while a dispatch is armed on the Todo (its start date is when, `by` is who armed it). */
+function scheduledDispatchField(scheduled: ScheduledDispatchView | undefined): { scheduledDispatch?: ScheduledDispatchView } {
+  return scheduled ? { scheduledDispatch: scheduled } : {};
+}
+
 /** A review waits on the employee it is addressed to, else on whatever the
  *  sweep found. A row that names an addressee is current only while one holds:
  *  once the review goes back to the operator it reads as the operator's. */
@@ -131,6 +142,8 @@ export function compactWorkItem(
     waitingOn?: Map<string, string[]>;
     /** Which of each Todo's dates name a whole day (`readDateOnlyOf`). */
     dateOnly: Map<string, DateOnlyFlags>;
+    /** The armed dispatches on the page (`scheduledDispatchesOf`); a Todo absent from it is not armed. */
+    scheduled?: Map<string, ScheduledDispatchView>;
   },
 ): Record<string, unknown> {
   const waitingOn = waitingOnOf(item, extras);
@@ -162,6 +175,7 @@ export function compactWorkItem(
     reviewAddressee: reviewAddressee(item),
     ...stopCause(item),
     ...waitingOnField(waitingOn),
+    ...scheduledDispatchField(scheduledOf(item, extras)),
     updatedAt: item.updatedAt,
   };
 }
@@ -180,6 +194,7 @@ export function workItemPagePayload(page: ReturnType<typeof queryWorkItems>, can
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
     dateOnly: readDateOnlyOf(initDb(), ids),
     deadlineLanes: deadlineLanesOf(ids),
+    scheduled: scheduledDispatchesOf(initDb(), ids),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
@@ -274,6 +289,8 @@ export function fullWorkItemPayload(item: WorkItem, canSee?: CanSee): Record<str
     // Additive: the open blockers, then the open sub-tasks, a dependency wait waits on (at most five);
     // absent for every other Todo.
     ...waitingOnField(visibleWaits(waitingOn, canSee)),
+    // Additive: the dispatch armed on this Todo (`{at, by}`), absent while none is.
+    ...scheduledDispatchField(scheduledDispatchOf(initDb(), item.id)),
     // Additive: the reason a blocked Todo states, from the blocker comment its move rested on
     // (or the note an earlier move carried); null while it is not blocked.
     blockReason: blockReasonOf(item, events),

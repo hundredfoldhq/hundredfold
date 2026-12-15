@@ -22,7 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 const { ApiError } = await import("@/lib/api")
 const { ParentRailRow } = await import("../task-page/parent-rail-row")
 const { whisperOf } = await import("../task-page/whisper")
-const { buildHistory } = await import("../task-page/activity-feed")
+const { buildActivity } = await import("../task-page/activity-feed")
 
 function node(id: string, title: string, children: WorkItemTreeNodeWire[] = [], parentId: string | null = null): WorkItemTreeNodeWire {
   return { id, title, parentId, rootId: "AAA-1", status: "backlog", children } as unknown as WorkItemTreeNodeWire
@@ -227,11 +227,9 @@ describe("history lines for a move", () => {
 
   it("keeps a move in the history as a line of its own", () => {
     const quiet = (id: string, detail: Record<string, unknown> | null = null): WorkItemEventWire => ({ ...event({}), id, detail, createdAt: `2026-11-16T10:00:0${id}.000Z` })
-    const entries = buildHistory(
-      [quiet("1", { updatedFields: ["a"] }), quiet("2", { reparented: { from: null, to: "AAA-1" } }), quiet("3", { updatedFields: ["b"] }), quiet("4", { updatedFields: ["c"] })],
-      [],
-    )
-    expect(entries.some((entry) => entry.kind === "event" && entry.event.id === "2")).toBe(true)
+    const events = [quiet("1", { updatedFields: ["a"] }), quiet("2", { reparented: { from: null, to: "AAA-1" } }), quiet("3", { updatedFields: ["b"] }), quiet("4", { updatedFields: ["c"] })]
+    const entries = buildActivity({ events, runs: [] })
+    expect(entries.some((entry) => entry.kind === "field" && entry.event.id === "2")).toBe(true)
   })
 
   it("keeps the older note readings", () => {

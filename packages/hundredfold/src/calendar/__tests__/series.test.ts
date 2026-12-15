@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { config, context, home } from "../../gateway/__tests__/todo-route-harness.js";
 import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
 import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, readCalendar, sent, settle, startCalendar, stopCalendar } from "./placement-harness.js";
@@ -63,9 +63,59 @@ describe("making occurrences", () => {
     const [first] = rows(created.id);
     expect(first).toMatchObject({ period: MONDAY, dueAt: at("2027-01-05", "00:00"), outcome: null, closedAt: null });
     const todo = store.getWorkItem(first!.todoId)!;
-    expect(todo).toMatchObject({ title: "Weekly review", department: "platform", dueAt: at("2027-01-05", "00:00"), startAt: at(MONDAY, "00:00") });
+    expect(todo).toMatchObject({ title: "Weekly review", department: "platform", dueAt: at(MONDAY, "00:00"), startAt: at(MONDAY, "00:00") });
+    const { workItem } = await expectStatus(call("GET", `/api/work-items/${first!.todoId}`), 200);
+    expect(workItem).toMatchObject({ dueDateOnly: true, startDateOnly: true });
     const schedule = await expectStatus(call("GET", `/api/work-items/${todo.id}/schedule`), 200);
     expect(schedule).toMatchObject({ seriesId: created.id, autoSchedule: true, estimateMin: 60, estimateKind: "confirmed", fixedStart: null, owner: "@operator" });
+  });
+
+  it("is due on its period's last day, as a whole day, wherever its owner is", async () => {
+    const weekly = { freq: "weekly", interval: 1, days: ["mon"] };
+    for (const [timeZone, ends] of [["Asia/Tokyo", "15:00"], ["Europe/London", "00:00"], ["America/Los_Angeles", "08:00"]] as const) {
+      await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone }), 200);
+      vi.setSystemTime(new Date(at(MONDAY, "20:00")));
+      const today = timeZone === "Asia/Tokyo" ? "2027-01-05" : MONDAY;
+      for (const [rule, lastDay] of [[{ freq: "daily", interval: 1 }, today], [weekly, "2027-01-10"]] as const) {
+        const created = await make({ rule, leadMin: 0, ...(rule === weekly ? {} : { startsOn: today }) });
+        const row = rows(created.id).at(-1)!;
+        // The period's end stays an instant: when it is skipped, stacks and is overdue hang on that.
+        const after = new Date(Date.parse(`${lastDay}T00:00:00.000Z`) + 24 * 60 * 60_000).toISOString().slice(0, 10);
+        expect(row.dueAt).toBe(timeZone === "Asia/Tokyo" ? at(lastDay, ends) : at(after, ends));
+        const { workItem } = await expectStatus(call("GET", `/api/work-items/${row.todoId}`), 200);
+        expect(workItem).toMatchObject({ dueAt: at(lastDay, "00:00"), dueDateOnly: true, startAt: at(row.period, "00:00"), startDateOnly: true });
+        const { deadlines } = await expectStatus(call("GET", "/api/calendar?from=2027-01-04&to=2027-01-11"), 200);
+        expect(deadlines.find((one: { todoId: string }) => one.todoId === row.todoId)).toMatchObject({ dateOnly: true, dueAt: at(lastDay, "00:00") });
+      }
+    }
+    await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone: null }), 200);
+  });
+
+  it.each([
+    ["Pacific/Auckland", "2027-01-11T11:00:00.000Z"], ["UTC", "2027-01-12T00:00:00.000Z"], ["America/New_York", "2027-01-12T05:00:00.000Z"],
+  ])("may be started, and is placed, from the moment its day begins for an owner in %s, and not before", async (zone, begins) => {
+    db.prepare("UPDATE calendar_owners SET time_zone = ?").run(zone);
+    const { startDateHold } = await import("../../work-items/start-date.js");
+    const { todoStart } = await import("../start-instant.js");
+    const created = await make({ leadMin: 14 * 24 * 60, startsOn: "2027-01-12" });
+    const { todoId } = rows(created.id).find((row) => row.period === "2027-01-12")!;
+    const item = store.getWorkItem(todoId)!;
+    // Stored as the day, the same in every zone; when that begins is the owner's.
+    expect(item.startAt).toBe("2027-01-12T00:00:00.000Z");
+    expect(todoStart(db, item)).toEqual({ at: begins, dateOnly: true });
+    const held = (when: number) => startDateHold(store.getWorkItem(todoId)!, when) !== undefined;
+    expect([held(Date.parse(begins) - 1), held(Date.parse(begins))]).toEqual([true, false]);
+    // Every hour may be worked, so nothing but the start keeps it from going earlier.
+    const kept = db.prepare("SELECT id, weekly FROM calendar_schedules").all() as Array<{ id: string; weekly: string }>;
+    const allWeek = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, [["00:00", "24:00"]]]));
+    db.prepare("UPDATE calendar_schedules SET weekly = ?").run(JSON.stringify(allWeek));
+    try {
+      await settle();
+      const [block] = await blocksOf(todoId);
+      expect(block!.start).toBe(begins);
+    } finally {
+      for (const row of kept) db.prepare("UPDATE calendar_schedules SET weekly = @weekly WHERE id = @id").run(row);
+    }
   });
 
   it("is placed by the placer, within its period and not before it (placement is not this module's)", async () => {
@@ -445,6 +495,70 @@ describe("an occurrence opened again", () => {
   });
 });
 
+describe("a dispatch scheduled on an occurrence that is closed", () => {
+  const EVENING = at(MONDAY, "20:00");
+  const status = (id: string, to: string) => expectStatus(call("PUT", `/api/work-items/${id}/status`, { status: to, note: "test" }), 200);
+  const arm = (id: string) => expectStatus(call("POST", `/api/work-items/${id}/dispatch`, { at: EVENING }), 200);
+  /** What is started when the evening comes. */
+  const startedAt = async (when: string): Promise<string[]> => {
+    const { fireDueDispatchSchedules } = await import("../../gateway/dispatch-schedule-fire.js");
+    const start = vi.fn((item: { id: string }) => ({ ok: true, status: 201, body: { workItemId: item.id, sessionId: "s-1", status: "running", reused: false } }));
+    vi.setSystemTime(new Date(when));
+    fireDueDispatchSchedules(context, { start: start as never });
+    return start.mock.calls.map(([item]) => item.id);
+  };
+
+  it.each([
+    ["skipped", (id: string) => expectStatus(call("POST", `/api/calendar/occurrences/${id}/skip`, {}), 200)],
+    ["done", (id: string) => status(id, "done")],
+    ["cancelled", (id: string) => status(id, "cancelled")],
+    ["closed with its series", (_id: string, seriesId: string) => expectStatus(call("DELETE", `/api/calendar/series/${seriesId}?closeOpen=true`), 200)],
+  ])("is dropped when it is %s, so opening it again does not bring it back", async (_how, close) => {
+    const created = await make({ leadMin: 0 });
+    const { todoId } = rows(created.id)[0]!;
+    await arm(todoId);
+    await close(todoId, created.id);
+    expect(store.listWorkItemEvents(todoId).filter((event) => event.kind === "dispatch_schedule_cancelled").map((event) => event.detail)).toEqual([
+      { at: EVENING, by: "operator", reason: "the occurrence was closed" },
+    ]);
+    await status(todoId, "backlog");
+    expect((await expectStatus(call("GET", `/api/work-items/${todoId}`), 200)).scheduledDispatch).toBeUndefined();
+    expect(await startedAt(EVENING)).toEqual([]);
+    expect(statusOf(todoId)).toBe("backlog");
+  });
+
+  it.each([
+    ["Pacific/Auckland", "2027-01-11T11:00:00.000Z"], ["America/New_York", "2027-01-12T05:00:00.000Z"],
+  ])("fires on one armed for its whole day as that day begins in %s, and tells readers the day", async (zone, begins) => {
+    db.prepare("UPDATE calendar_owners SET time_zone = ?").run(zone);
+    const created = await make({ leadMin: 14 * 24 * 60, startsOn: "2027-01-12" });
+    const { todoId } = rows(created.id).find((row) => row.period === "2027-01-12")!;
+    await expectStatus(call("POST", `/api/work-items/${todoId}/dispatch`, { at: "2027-01-12" }), 200);
+    // The board's list and the Todo are told one day, the same for a reader in any zone.
+    const day = { startAt: at("2027-01-12", "00:00"), startDateOnly: true, dueAt: at("2027-01-12", "00:00"), dueDateOnly: true };
+    const listed = (await expectStatus(call("GET", "/api/work-items?department=platform&sprint=all&limit=100"), 200)).workItems.find((item: { id: string }) => item.id === todoId);
+    expect(listed).toMatchObject({ ...day, scheduledDispatch: { at: "2027-01-12" } });
+    const one = await expectStatus(call("GET", `/api/work-items/${todoId}`), 200);
+    expect([one.workItem, one.scheduledDispatch]).toMatchObject([day, { at: "2027-01-12" }]);
+    expect(await startedAt(new Date(Date.parse(begins) - 60_000).toISOString())).toEqual([]);
+    expect(await startedAt(begins)).toEqual([todoId]);
+  });
+
+  it("can be scheduled afresh once it is open again, and stays on a Todo that does not repeat", async () => {
+    const { todoId } = rows((await make({ leadMin: 0 })).id)[0]!;
+    const plain = await createTodo({ title: "once", department: "platform" });
+    for (const id of [todoId, plain]) {
+      await arm(id);
+      await status(id, "done");
+      await status(id, "backlog");
+    }
+    expect(await startedAt(EVENING)).toEqual([plain]);
+    vi.setSystemTime(new Date(at(MONDAY, "19:00")));
+    await arm(todoId);
+    expect(await startedAt(EVENING)).toEqual([todoId]);
+  });
+});
+
 describe("the status follower", () => {
   it("makes room in a full stack as soon as an occurrence is closed, with no sweep", async () => {
     const created = await make({ leadMin: 0, stackLimit: 1 });
@@ -481,3 +595,74 @@ describe("while the calendar is off", () => {
 });
 
 void path;
+
+describe("what its owner is told of one (FR-037)", () => {
+  const notices = async () => {
+    const { CalendarNotices } = await import("../notices.js");
+    fs.mkdirSync(path.join(home, "calendar"), { recursive: true });
+    fs.writeFileSync(path.join(home, "calendar", "operator.md"), "---\nnotify:\n  blockStart: true\n  leadMin: 5\n  dailyPlan: true\n---\n");
+    db.prepare("DELETE FROM calendar_notices").run();
+    const told: string[] = [];
+    const notice = new CalendarNotices({
+      config: () => context.getConfig(), home, emit: ({ notice: { title, body } }) => void told.push(`${title} ${body}`),
+      setTimer: () => 1, clearTimer: () => undefined,
+    });
+    return { told, at: (clock: string) => { vi.setSystemTime(new Date(at(MONDAY, clock))); notice.tick(); } };
+  };
+  afterEach(() => fs.rmSync(path.join(home, "calendar"), { recursive: true, force: true }));
+  const daily = { kind: "skippable", leadMin: 0, template: { title: "Tidy", estimateMin: 30 } };
+
+  it("is its start and its place in the day's plan while it is open", async () => {
+    await make({ ...daily, fixedTime: "09:30" });
+    await settle();
+    const owner = await notices();
+    owner.at("09:00");
+    owner.at("09:25");
+    expect(owner.told).toEqual(["Today's plan: 1 block 09:30–10:00 Tidy", expect.stringMatching(/^Starting at 09:30: Tidy /)]);
+  });
+
+  it.each([
+    ["after its block went", true],
+    ["before that, its notice having fallen due while it was closed", false],
+  ])("is all of that again once it is opened again, %s", async (_when, repaired) => {
+    const { transition } = await import("../../work-items/transitions.js");
+    const { id } = await make({ ...daily, fixedTime: "09:30" });
+    await settle();
+    const { todoId } = rows(id)[0]!;
+    const owner = await notices();
+    const blocks = () => db.prepare("SELECT count(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(todoId);
+    await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}), 200);
+    if (repaired) await settle();
+    expect(blocks()).toBe(repaired ? 0 : 1);
+    if (!repaired) owner.at("09:26");
+    db.prepare("DELETE FROM calendar_notices WHERE kind = 'daily_plan'").run();
+    owner.told.length = 0;
+    transition(todoId, "backlog", "operator", { human: true });
+    await settle();
+    expect(blocks()).toBe(1);
+    owner.at(repaired ? "09:00" : "09:27");
+    owner.at("09:28");
+    expect(owner.told.sort()).toEqual([expect.stringMatching(/^Starting at 09:30: Tidy /), "Today's plan: 1 block 09:30–10:00 Tidy"]);
+  });
+
+  it.each([
+    ["skipped by hand", async (_id: string, todoId: string) => void await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}), 200)],
+    ["closed with its series", async (id: string) => void await expectStatus(call("DELETE", `/api/calendar/series/${id}?closeOpen=true`), 200)],
+    ["skipped by the calendar", async (_id: string, todoId: string) => {
+      db.prepare("UPDATE calendar_occurrences SET due_at = ? WHERE todo_id = ?").run(at(MONDAY, "07:00"), todoId);
+      expect(sweep(at(MONDAY, "08:00")).skipped).toBe(1);
+    }],
+    ["done", async (_id: string, todoId: string) => void done(todoId)],
+  ])("is nothing once it is %s, even before its block is gone", async (_how, close) => {
+    const { id } = await make({ ...daily, fixedTime: "09:30" });
+    await settle();
+    const { todoId } = rows(id)[0]!;
+    await close(id, todoId);
+    const blocks = () => db.prepare("SELECT count(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(todoId);
+    expect(blocks()).toBe(1);
+    const owner = await notices();
+    owner.at("09:00");
+    owner.at("09:25");
+    expect(owner.told).toEqual(["Today's plan: nothing planned "]);
+  });
+});

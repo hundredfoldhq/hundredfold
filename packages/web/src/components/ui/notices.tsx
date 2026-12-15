@@ -60,7 +60,7 @@ function useNoticeStack() {
 
   useEffect(() => {
     const pending = timers.current
-    const show = (notice: Omit<Notice, 'id'>) => {
+    const show = ({ dismissAfterMs, ...notice }: Omit<Notice, 'id'> & { dismissAfterMs?: number }) => {
       const id = (nextId.current += 1)
       setNotices((current) => capSource([...current, { ...notice, id }], notice.source))
       // Per notice rather than one clock for the stack: a notice that arrives
@@ -68,7 +68,7 @@ function useNoticeStack() {
       const timer = setTimeout(() => {
         pending.delete(timer)
         setNotices((current) => current.filter((notice) => notice.id !== id))
-      }, DISMISS_AFTER_MS)
+      }, dismissAfterMs ?? DISMISS_AFTER_MS)
       pending.add(timer)
     }
     const unregisterApp = registerNoticeSink((notice) => show({ ...notice, source: 'app' }))
@@ -138,7 +138,7 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
           {notice.title}
         </p>
         {notice.description && (
-          <p className="break-words text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+          <p className="whitespace-pre-line break-words text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             {notice.description}
           </p>
         )}

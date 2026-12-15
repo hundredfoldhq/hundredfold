@@ -51,7 +51,7 @@ function apply(context: SyncContext, row: SyncRow, incoming: EventShape, take: {
     if (block && take.time) moveBlock(context, block, incoming);
     return;
   }
-  if (take.title) applyTodoTitle(row.ref, incoming.title);
+  if (take.title) applyTodoTitle(context, row.ref, incoming.title);
   if (take.time) applyTodoTime(context, row.ref, onGrid(incoming.start, incoming.end), MOVED);
 }
 
@@ -86,7 +86,7 @@ function noteConflicts(context: SyncContext, { row, incoming, want, ours, theirs
     if (!ours[field] || !theirs[field] || !FOLLOWS[row.kind as OwnKind][field]) continue;
     const google = valueOf(incoming, field);
     const hundredfold = valueOf(want.shape, field);
-    recordConflict(want.todoId, { field, kept: oursLater ? "hundredfold" : "google", google, hundredfold });
+    recordConflict(context, want.todoId, { field, kept: oursLater ? "hundredfold" : "google", google, hundredfold });
     if (oursLater) keepGoogleSide(context, row, field, google as object, hundredfold as object);
   }
 }

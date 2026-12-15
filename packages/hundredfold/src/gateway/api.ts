@@ -369,9 +369,13 @@ import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refus
 import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
+import { handleScheduledMessagesApi } from "./scheduled-messages-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
 import { isDetachedCaller, refuseDetachedCaller } from "./detached-caller.js";
+import { authorizeDispatch } from "./dispatch-standing.js";
+import { cancelScheduledDispatch, itemForPress, judgeDispatchAt, readDispatchBody, scheduleDispatch, settleArmedPress } from "./dispatch-schedule-routes.js";
+import { scheduledDispatchOf } from "../work-items/dispatch-schedule.js";
 import { sessionTagRefusal } from "./todo-session-tags.js";
 import { hasTodoDetachmentRow, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
@@ -412,6 +416,7 @@ import { liveWorkOn } from "../calendar/series-live-work.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
+import type { CalendarNotices } from "../calendar/notices.js";
 import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
@@ -483,6 +488,8 @@ export interface ApiContext {
   calendarRuns?: CalendarRuns;
   /** Keeps each calendar placed; made at boot, or by the first calendar request. */
   calendarRepair?: CalendarRepair;
+  /** Tells each owner of their blocks and their day; made at boot. */
+  calendarNotices?: CalendarNotices;
   /** Google Calendar connections; made on first use, so one holds every connection being made. */
   googleAuth?: GoogleAuth;
   /** The two-way sync of those connections; made at boot, or by the first calendar request. */
@@ -662,7 +669,7 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
 function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller {
   const { actor } = resolveTodoEditAuthority(caller);
   if (caller.kind === "session") {
-    return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor };
+    return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor, sessionId: caller.callerId };
   }
   const account = requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
   return { kind: "person", slot: account ? memberIdentity(account) : OPERATOR_ASSIGNEE, operator: true, actor };
@@ -991,6 +998,7 @@ function commitTodoMetadataPatch(
       expectedVersion: opts.expectedVersion,
       ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       actor: opts.actor,
+      ...(opts.caller.kind === "session" ? { sessionId: opts.caller.callerId } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
     });
@@ -1595,6 +1603,12 @@ export async function handleApiRequest(
       emit: context.emit,
       present: (session) => serializeSession(session, context),
     })) return;
+    if (await handleScheduledMessagesApi(req, res, { method, pathname, url }, {
+      resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
+      visibility: () => requestVisibility(req, context),
+      operatorUserId: () => requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+      emit: context.emit,
+    })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
     if (await handleSessionInspectorApi(req, res, { method, pathname, url }, {
       getConfig: context.getConfig,
@@ -1668,6 +1682,7 @@ export async function handleApiRequest(
       rejectIdentityGrant: (r, response, action) => rejectScopedIdentityGrant(r as HttpRequest, response, action, context),
       getConfig: context.getConfig,
       forgetCalendar: (owner) => forgetCalendarOf(context, owner),
+      resumeCalendar: (owner) => context.calendarNotices?.resume(owner),
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.
@@ -2028,7 +2043,7 @@ export async function handleApiRequest(
     })) return;
 
     // GET /api/cost/report — GRS-020c cost-only read surface. Deterministic
-    // aggregate over existing sessions.total_cost/total_turns; no budgets,
+    // aggregate over existing sessions.total_cost/total_turns/unpriced_turns; no budgets,
     // thresholds, work-item joins, or mutation.
     if (method === "GET" && pathname === "/api/cost/report") {
       const groupBy = readCleanSearchParam(url, "groupBy") || "employee";
@@ -2048,7 +2063,7 @@ export async function handleApiRequest(
       const report = getCostReport({ groupBy, since, until, employee, limit });
       return json(res, {
         ...report,
-        hint: "Costs are engine-reported per session; missing/zero rows mean the engine reported none.",
+        hint: "Costs are engine-reported per session. unpricedTurns had no known cost and are missing from cost, so above zero the real spend may be higher.",
       });
     }
 
@@ -2992,7 +3007,9 @@ export async function handleApiRequest(
         confirmed: body.confirm === true,
       });
       if (!committed.ok) return json(res, committed.body, committed.status);
-      return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), committed.item), replayed: committed.replayed }, committed.activityReceiptId));
+      // The armed dispatch as the edit left it (a changed start date moves or disarms it), so the answer carries what a read would.
+      const armed = scheduledDispatchOf(initDb(), committed.item.id);
+      return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), committed.item), replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
     }
 
     // POST|PUT /api/work-items/:id/status — GRS-021c guarded status update.
@@ -3268,7 +3285,8 @@ export async function handleApiRequest(
       emitProjection: (id, action) => emitTodoProjectionEvent(context, id, action),
     })) return;
 
-    // POST /api/work-items/:id/dispatch — start the built-in Todo Dispatcher.
+    // POST /api/work-items/:id/dispatch — start the built-in Todo Dispatcher, now, or at `at` (an ISO time: the Todo's start
+    // date plus an arm that the firing ticker acts on, see dispatch-schedule-fire.ts).
     // The dispatcher is itself the durable thread for this Todo, so a live one
     // is the idempotency receipt: repeat clicks return it instead of spawning.
     params = matchRoute("/api/work-items/:id/dispatch", pathname);
@@ -3276,36 +3294,62 @@ export async function handleApiRequest(
       const caller = resolveWorkItemCaller(req, res, context);
       if (!caller) return;
       if (!requireTodoRouteId(res, params.id)) return;
+      const dispatchBody = await readDispatchBody(req, res);
+      if (!dispatchBody.ok) return;
       const item = getWorkItem(params.id);
       if (!item) return json(res, { error: `Todo ${params.id} not found` }, 404);
       // Starting a Dispatcher on the Todo is acting on it: a detached session may not (T5).
       if (refuseDetachedCaller(res, caller, item.id)) return;
       const sticky = stickyDispatchRefusal(item);
       if (sticky) return json(res, { error: sticky, code: TODO_NOT_DISPATCHABLE, workItemId: item.id }, 409);
-      if (caller.kind === "session") {
-        const authorized = authorizeWorkItemOwnerManagerOrRoot(caller, item, "dispatch");
-        if (!authorized.ok) return json(res, { error: authorized.error }, authorized.status);
-        // With no employee assignee to bind it to, the Dispatcher chooses who
-        // takes the Todo, handing on the presser's standing over its open
-        // sub-tasks. Refuse now, not after the Dispatcher has run; the
-        // Dispatcher's delegation checks again, since the Todo can move first.
-        if (!item.assignee || item.assignee === OPERATOR_ASSIGNEE) {
-          const overSubTasks = authorizeAssignOverSubTasks(caller, item, "dispatch");
-          if (!overSubTasks.ok) return json(res, { error: overSubTasks.error }, overSubTasks.status);
-        }
+      // A session needs standing over the Todo, and over its open sub-tasks when it is unassigned.
+      const standing = authorizeDispatch(caller, item);
+      if (!standing.ok) return json(res, { error: standing.error }, standing.status);
+      const requesterUserId = caller.kind === "session"
+        ? getSession(caller.callerId)?.userId ?? undefined
+        : requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader);
+
+      const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id));
+      if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
+      if (verdict.kind === "later") {
+        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId);
+        emitTodoProjectionEvent(context, item.id, "dispatch-scheduled");
+        return json(res, scheduled);
       }
 
-      const started = startTodoDispatcher(item, context, {
+      // Pressing Dispatch on an armed Todo starts it now and takes the schedule with it.
+      const press = itemForPress(item);
+      const started = startTodoDispatcher(press.item, context, {
         actor: workItemActor(caller),
         // The Dispatcher hands the Todo on with the presser's standing.
         ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
         // The Dispatcher is a root: it carries whoever pressed the button, the account or the pressing session's own.
-        userId: caller.kind === "session"
-          ? getSession(caller.callerId)?.userId ?? undefined
-          : requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+        userId: requesterUserId,
         emitProjectionEvent: (id, action) => emitTodoProjectionEvent(context, id, action),
       });
+      if (started.ok && press.armed) {
+        settleArmedPress(item, press.armed, press.dateAhead, workItemActor(caller));
+        emitTodoProjectionEvent(context, item.id, "dispatch-schedule-cancelled");
+      }
       return json(res, started.body, started.status);
+    }
+
+    // DELETE /api/work-items/:id/dispatch-schedule — disarm a scheduled dispatch, keeping the start date. Idempotent.
+    params = matchRoute("/api/work-items/:id/dispatch-schedule", pathname);
+    if (method === "DELETE" && params) {
+      const caller = resolveWorkItemCaller(req, res, context);
+      if (!caller) return;
+      if (!requireTodoRouteId(res, params.id)) return;
+      const item = getWorkItem(params.id);
+      if (!item) return json(res, { error: `Todo ${params.id} not found` }, 404);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
+      // Cancelling a dispatch is the same standing as arming one.
+      const standing = authorizeDispatch(caller, item);
+      if (!standing.ok) return json(res, { error: standing.error }, standing.status);
+      const armedBefore = scheduledDispatchOf(initDb(), item.id);
+      const cancelled = cancelScheduledDispatch(item, workItemActor(caller));
+      if (armedBefore) emitTodoProjectionEvent(context, item.id, "dispatch-schedule-cancelled");
+      return json(res, cancelled);
     }
 
     // GET /api/work-items/:id/tree — subtree with status totals + derived spend.

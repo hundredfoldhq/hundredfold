@@ -361,8 +361,6 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   sessionId?: string;
   /** Session source ("cron", "web", "slack", …) — used by the interactive engine for lifecycle policy. */
   source?: string;
-  /** Report what a turn that failed or was stopped had spent by then, for an engine that otherwise prices only answered turns (claude). */
-  costWhenStopped?: boolean;
   /** Interactive engines only: called when a turn that already settled as
    *  failed (API-error StopFailure) later produces a real Stop — the CLI
    *  retried past the grace window and finished. The gateway should persist
@@ -374,9 +372,12 @@ export interface EngineRunOpts extends SessionRemoteTarget {
 export interface EngineResult {
   sessionId: string;
   result: string;
+  /** What the turn cost. Absent means unknown, not free. */
   cost?: number;
   durationMs?: number;
   numTurns?: number;
+  /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
+  unpricedTurns?: number;
   /** The engine states the conversation is intact whatever `error` says, so a failure is never read as a stale resume id (`isDeadSessionError`). */
   conversationIntact?: boolean;
   /** Most recent turn's INPUT context size (input + cache-read + cache-creation

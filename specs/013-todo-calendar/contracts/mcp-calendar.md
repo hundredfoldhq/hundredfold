@@ -22,7 +22,7 @@ Schema (all fields optional except `op`):
 | `reason` | string | recorded with the change |
 
 Tool description (measured): "Read or change a user's calendar. op read takes from/to; other
-ops take args, described in the calendar skill; errors name the fields an op needs."
+ops take args (see calendar skill); busy needs no title; errors name missing fields."
 
 `args` per op, documented in the shipped skill `calendar` (`T/skills/calendar/SKILL.md`) and
 validated by the gateway, whose error names the missing or wrong field:
@@ -30,14 +30,15 @@ validated by the gateway, whose error names the missing or wrong field:
 | op | args |
 |---|---|
 | `set_todo` | `estimateMin, confirm, progressMin, autoSchedule, minChunkMin, noChunks, dailyCapMin, schedule, deadlineKind, fixedStart, fixedDurationMin` |
-| `busy` (busy blocks, not Todo work) | `id?` (omit to add), `title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin, remove` |
+| `busy` (busy blocks, not Todo work) | `id?` (omit to add), `title?` (none reads as "Busy"), `start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin, remove` |
 | `override` | `day, kind` (`start_later`, `stop_early`, `block`, `off`, `reset`), `ranges` (`["13:00-15:00"]`): the hours taken out of the day, for every kind. The tool sends the API the hours that stay open |
 | `work_block` (a Todo's placed block) | `id?` (omit to add for `todoId`), `start, end, pinned, doneMin, remove` |
 | `link_event` | `calendarId, eventId, board?, unlink?, ignore?` |
 | `run`, `replan_from_now`, `skip`, `time_off`, `read` | none beyond the top-level fields |
 
 A field may be given beside `op` or inside `args`; the one beside `op` wins. `set_todo` acts on the
-calendar the Todo is on, and refuses an `owner` that is not it. The remote MCP connector serves the
+calendar the Todo is on, and refuses an `owner` that is not it. `skip` acts on the calendar its repeating
+Todo is on; what may not be skipped is the gateway's to refuse, and its reason is the answer (call C39). The remote MCP connector serves the
 tool too, as the account behind its email (call C32); a department-scoped session is not offered it,
 because the gateway refuses it the calendar's routes.
 

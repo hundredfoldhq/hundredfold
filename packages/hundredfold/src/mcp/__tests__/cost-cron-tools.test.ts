@@ -217,9 +217,9 @@ beforeAll(async () => {
   integrationCallerId = registry.createSession({ engine: "codex", source: "web", sourceRef: "cost-cron-caller", employee: "cost-cron-caller" }).id;
   const db = (await import("../../shared/db.js")).initDb();
   db.prepare(
-    `INSERT INTO sessions (id, engine, employee, source, source_ref, status, title, total_cost, total_turns, created_at, last_activity)
-     VALUES (?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)`,
-  ).run("cost-a", "codex", "alpha-dev", "web", "web:cost-a", "Alpha", 1.25, 3, "2026-07-01T10:00:00.000Z", "2026-07-01T10:00:00.000Z");
+    `INSERT INTO sessions (id, engine, employee, source, source_ref, status, title, total_cost, total_turns, unpriced_turns, created_at, last_activity)
+     VALUES (?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?)`,
+  ).run("cost-a", "codex", "alpha-dev", "web", "web:cost-a", "Alpha", 1.25, 3, 1, "2026-07-01T10:00:00.000Z", "2026-07-01T10:00:00.000Z");
   db.prepare(
     `INSERT INTO sessions (id, engine, employee, source, source_ref, status, title, total_cost, total_turns, created_at, last_activity)
      VALUES (?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)`,
@@ -236,14 +236,14 @@ describe("cost + cron tools — integration through real gateway routes", () => 
 
   it("reports deterministic employee cost from existing session accounting", async () => {
     const report = (await costTool().handler({ groupBy: "employee", since: "2026-07-01T00:00:00.000Z", until: "2026-07-03T00:00:00.000Z" }, ctx())) as {
-      rows: Array<{ key: string; cost: number; turns: number; sessions: number }>;
-      total: { cost: number; turns: number; sessions: number };
+      rows: Array<{ key: string; cost: number; turns: number; unpricedTurns: number; sessions: number }>;
+      total: { cost: number; turns: number; unpricedTurns: number; sessions: number };
     };
     expect(report.rows).toEqual([
-      { key: "beta-dev", cost: 2.5, turns: 4, sessions: 1 },
-      { key: "alpha-dev", cost: 1.25, turns: 3, sessions: 1 },
+      { key: "beta-dev", cost: 2.5, turns: 4, unpricedTurns: 0, sessions: 1 },
+      { key: "alpha-dev", cost: 1.25, turns: 3, unpricedTurns: 1, sessions: 1 },
     ]);
-    expect(report.total).toEqual({ cost: 3.75, turns: 7, sessions: 2 });
+    expect(report.total).toEqual({ cost: 3.75, turns: 7, unpricedTurns: 1, sessions: 2 });
   });
 
   it("lists cron jobs and reads last-10 run history without prompt bodies", async () => {

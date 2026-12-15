@@ -94,7 +94,7 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 |---|---|---|
 | id | text PK | |
 | owner | text | |
-| title | text | |
+| title | text null | null = none given: it reads as "Busy" (call C44) |
 | start, end | text | instants; all-day blocks cover whole days in the owner's zone |
 | all_day | int 0/1 | an all-day busy block is time off |
 | repeat | json null | `{ "freq": "daily"\|"weekly"\|"monthly", "interval": n, "days": [...], "until": date? }` |
@@ -160,7 +160,7 @@ succeeds (the "told once" marker is released on failure).
 |---|---|---|
 | series_id, period_start | text | PK |
 | todo_id | text | the occurrence Todo |
-| due_at | text | end of its period |
+| due_at | text | the instant its period ends, which skips, stacks and overdue counts go by; its Todo's due date is the period's last day as a whole day (`todo_time_precision`), the same moment to the placer |
 | kind | text | the series' kind when it was made; changing the series does not change it (FR-047) |
 | outcome | text null | `done` \| `skipped` \| `skipped_by_person` |
 | closed_at | text null | |
@@ -205,7 +205,7 @@ that is more, because a stopped turn is counted after its run has closed.
 | at | text | |
 | actor | text | `user:<id>`, `@operator`, `employee:<slug>`, `session:<id>`, `placer`, `run:<id>`, `google` |
 | source | text | `web` \| `tool` \| `api` \| `sync` \| `placer` \| `run` |
-| entity, entity_id | text | `block`, `busy`, `override`, `todo_schedule`, `schedule`, `series`, `config` (a config file write: the id is the owner, `after` its version) |
+| entity, entity_id | text | `block`, `busy`, `override`, `todo_schedule`, `schedule`, `series`, `config` (a config file write: the id is the owner, `after` its version), `event` (an external event ignored or unlinked: `calendarId, eventId` with `ignored` or `todoId`, never its title) |
 | before, after | json null | |
 | reason | text null | |
 | undone_by | text null | the change that undid it |
@@ -304,13 +304,31 @@ Department scope limits a scoped employee's session whatever its requester.
 | last_at | text | The last read of that board; a connector anchor's write window runs from it (C34) |
 
 Written when the gateway returns private-board content to an identified session: a Todo,
-comment, attachment, calendar title or brief. Never removed during the session's life.
+comment, attachment, calendar title or brief, or the words on a member's calendar (call C44). Never removed during the session's life.
 
 ## Hooks
 
 ### `calendar_hook_runs`
 The sibling of `board_hook_runs` for calendar events with no Todo: `id, hook_id, event,
-owner, payload_digest, action, status, started_at, ended_at, error`.
+owner, payload_digest, action, status, chain, started_at, ended_at, error`. `id` is also the
+fire id a hook's session carries in its `sourceRef`; `chain` (JSON, the hooks upstream of the
+run, oldest first) is what the loop guard reads back from that session, so a hook that
+writes to the calendar cannot fire itself again. The digest is of what the hook was sent;
+the payload is not kept, so the log holds no title.
+
+### `calendar_notices`
+What block-start notifications and daily plans have been told, so a restart or a block
+placed again at the same time does not tell twice: `owner, kind` (`block_start`,
+`daily_plan`), `key` (`<todoId>|<start>` or the local date), `sent_at`; primary key
+`(owner, kind, key)`. Rows older than three days are pruned. One that reached nobody has no row.
+
+### `calendar_causes`
+Who is behind what the placer and a scheduler run do, which hooks judge their writes by: `scope` (`repair` or `owed`,
+the calendar still owes one for them; `run:<id>`, that run was started for them; `series:<id>`, who last set that
+repeating Todo), `owner`, `cause` (JSON, a hook's actor:
+ids only), `noted_at`; primary key `(scope, owner, cause)`. A repair's are deleted once it has gone through. A run's move
+from `owed` to the run as it starts, go back if it fails, is refused or is cut off, and are pruned after a day. A
+series has one, which also holds the hooks above it (`chain`), since it outlives their run log.
 
 ## Configuration
 

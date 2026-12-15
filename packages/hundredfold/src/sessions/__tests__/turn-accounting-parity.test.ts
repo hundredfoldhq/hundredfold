@@ -118,6 +118,21 @@ describe("both runners account for every terminal class identically", () => {
     expect(web.totals).toEqual(connector.totals);
   });
 
+  it("a turn cut off by a usage limit keeps what it had already spent, beside the fallback's own cost", async () => {
+    const config = testConfig({ sessions: { rateLimitStrategy: "fallback" } } as Partial<HundredfoldConfig>);
+    applyLegacyFallbackMigration(config, () => {});
+    const limited = [{ ...rateLimitedResult(-60), cost: 0.5, numTurns: 4 }];
+    const recovered = [engineResult({ result: "fallback answer", sessionId: "native-fb", cost: 0.25, numTurns: 1 })];
+
+    const connector = await runConnectorTurn(config, limited, recovered);
+    const web = await runWebTurn(config, limited, recovered);
+
+    expect(connector.totals).toEqual({ cost: 0.75, turns: 5 });
+    expect(web.totals).toEqual(connector.totals);
+    const ledger = dbModule.initDb().prepare("SELECT engine, cost FROM engine_spend WHERE session_id = ? ORDER BY id").all(web.id);
+    expect(ledger).toEqual([{ engine: "claude", cost: 0.5 }, { engine: "codex", cost: 0.25 }]);
+  });
+
   it("a rate-limit retry records the resumed turn on both paths", async () => {
     // resetsAt 60s in the past keeps the deadline (resetsAt + 30min) live while
     // the first retry fires after the 10s floor.
