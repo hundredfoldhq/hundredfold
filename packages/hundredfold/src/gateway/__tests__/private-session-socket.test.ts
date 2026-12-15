@@ -24,6 +24,7 @@ let port: number;
 let cleanup: (() => Promise<void>) | undefined;
 let marked: string;
 let plain: string;
+let markMore: (session: string, board: string) => void;
 
 beforeAll(async () => {
   port = await freePort();
@@ -43,6 +44,9 @@ beforeAll(async () => {
   // Another person's own board: the operator is not on it.
   makePrivate(db, "home", { personalOwner: "user:someone", changedBy: "user:someone" });
   markSession(db, marked!, "home");
+  // And one the operator is on.
+  makePrivate(db, "study");
+  markMore = (session, board) => markSession(db, session, board);
 }, 60_000);
 
 afterAll(async () => {
@@ -62,5 +66,19 @@ function opens(url: string): Promise<boolean> {
 describe("the terminal socket", () => {
   it("opens for a session that holds nothing private, and not for one that does", async () => {
     expect([await opens(`/ws/pty/${plain}`), await opens(`/ws/pty/${marked}`)]).toEqual([true, false]);
+  });
+
+  it("stays open while its viewer is on every board the session carries, and closes with the reason when they are not", async () => {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/pty/${plain}`, { origin: `http://127.0.0.1:${port}` });
+    const heard: string[] = [];
+    socket.on("message", (data) => heard.push(String(data)));
+    const closed = new Promise<number>((resolve) => socket.on("close", resolve));
+    await new Promise((resolve) => socket.on("open", resolve));
+    markMore(plain, "study");
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+    markMore(plain, "home");
+    expect(await closed).toBe(4401);
+    expect(JSON.parse(heard.at(-1)!)).toEqual({ type: "error", message: "You no longer have access to this chat.", recoverable: false });
   });
 });

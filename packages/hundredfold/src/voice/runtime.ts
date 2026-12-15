@@ -14,14 +14,13 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { MemberPrincipal } from "../accounts/runtime.js";
-import { Visibility, type Reader } from "../calendar/privacy/readable.js";
-import { canReadSession } from "../calendar/privacy/session-access.js";
+import type { Reader } from "../calendar/privacy/readable.js";
+import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
 import type { ApiContext } from "../gateway/api.js";
 import { cleanUpDeletedSession } from "../gateway/session-cleanup.js";
 import { isEmptySpokenStart } from "../sessions/awaiting-first-message.js";
 import { deleteSession, getSession, externalRepliesSince, latestAssistantMessageId, mergeMessageMeta } from "../sessions/registry.js";
 import { voiceKeyEnvironment } from "../shared/child-env.js";
-import { initDb } from "../shared/db.js";
 import { resolveEnvVar } from "../shared/env-ref.js";
 import { logger } from "../shared/logger.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -128,10 +127,7 @@ function hubDeps(options: VoiceRuntimeOptions): VoiceHubDeps {
     config: memoisedConfig(options.getConfig),
     providers: options.providers ?? ((config) => createVoiceProviders(config)),
     getSession: (sessionId) => getSession(sessionId),
-    mayHear: (sessionId, reader) => {
-      const session = getSession(sessionId);
-      return !session || canReadSession(new Visibility(initDb(), reader), session); // one that is gone ends the call itself
-    },
+    mayHear: (sessionId, reader) => sessionOpenTo(sessionId, () => reader),
     getEngine: (name) => options.getContext().sessionManager.getEngine(name),
     turnRunning: (sessionId, engine) => {
       const session = getSession(sessionId);
