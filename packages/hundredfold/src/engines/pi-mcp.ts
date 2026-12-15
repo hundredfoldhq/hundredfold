@@ -130,18 +130,19 @@ export function remotePiExtensionSource(entryDir: string): string {
 
 function piExtensionSource(serverModuleUrl: string, piMcpModuleUrl: string): string {
   return `import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { buildTools, knowledgeWordingFromConfig, notesEnabledFromConfig } from ${JSON.stringify(serverModuleUrl)};
+import { buildTools, calendarEnabledFromConfig, knowledgeWordingFromConfig, notesEnabledFromConfig, runWithPrivateNotice } from ${JSON.stringify(serverModuleUrl)};
 import { projectPiTool } from ${JSON.stringify(piMcpModuleUrl)};
 
 export default function hundredfoldMcpExtension(pi: ExtensionAPI): void {
   for (const tool of buildTools({
     notesEnabled: notesEnabledFromConfig(),
+    calendarEnabled: calendarEnabledFromConfig(),
     knowledge: knowledgeWordingFromConfig(),
   })) {
     pi.registerTool({
       ...projectPiTool(tool),
       async execute(_toolCallId: string, params: Record<string, unknown> | undefined) {
-        const result = await tool.handler(params ?? {}, {
+        const result = await runWithPrivateNotice(tool, params ?? {}, {
           gatewayUrl: process.env.HUNDREDFOLD_GATEWAY_URL ?? "http://127.0.0.1:7777",
           token: process.env.HUNDREDFOLD_GATEWAY_TOKEN,
           callerSessionId: process.env.HUNDREDFOLD_SESSION_ID,

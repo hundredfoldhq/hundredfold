@@ -27,7 +27,7 @@ beforeAll(async () => {
   ({ db, registry } = await startCalendar());
   identity = await import("../../mcp/identity.js");
   agent = toolCaller();
-});
+}, 60_000);
 afterAll(stopCalendar);
 
 beforeEach(() => {

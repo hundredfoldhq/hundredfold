@@ -25,6 +25,15 @@ export interface CarriedContent {
   relations?: Iterable<{ other: { id: string } }>;
   /** Subtrees: every row in them. */
   trees?: Iterable<TreeRow>;
+  /** Calendars whose external events are named: a title is private content of its owner's personal board. */
+  eventsOf?: Iterable<string>;
+}
+
+/** The calendar a reply names the external events of; none when it carries their times only. */
+export function eventsNamedIn(body: unknown): string[] {
+  const { owner, external } = (body ?? {}) as { owner?: unknown; external?: unknown };
+  const named = typeof owner === "string" && Array.isArray(external) && external.some((event) => event?.title !== undefined);
+  return named ? [owner] : [];
 }
 
 function addTree(ids: Set<string>, row: TreeRow): void {
@@ -50,7 +59,9 @@ export function privateBoardsCarried(db: DatabaseType, content: CarriedContent):
   const sessions = [...content.sessions ?? []];
   const todoIds = [...carriedTodoIds({ ...content, sessions })];
   const sessionIds = sessions.flatMap((session) => (session.id ? [session.id] : []));
-  return [...new Set([...boardsOfTodos(db, todoIds), ...markedBoards(db, sessionIds)])].sort();
+  const personal = [...content.eventsOf ?? []].flatMap((owner) =>
+    db.prepare("SELECT department FROM board_privacy WHERE private = 1 AND personal_owner = ?").pluck().all(owner) as string[]);
+  return [...new Set([...boardsOfTodos(db, todoIds), ...markedBoards(db, sessionIds), ...personal])].sort();
 }
 
 const SESSIONS_LINKED_SQL = `

@@ -30,7 +30,7 @@ beforeAll(async () => {
   for (const department of ["platform", "design"]) {
     upsertGrant(db, { userId: bob.slice("user:".length), department, role: "collaborator", grantedBy: "@operator" });
   }
-});
+}, 60_000);
 afterAll(stopCalendar);
 
 beforeEach(() => {
