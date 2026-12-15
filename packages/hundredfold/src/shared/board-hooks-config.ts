@@ -5,7 +5,8 @@
  */
 import { logger } from "./logger.js";
 
-export const BOARD_HOOK_EVENTS = [
+/** Events about a Todo: they carry the Todo, and are logged in `board_hook_runs`. */
+export const TODO_HOOK_EVENTS = [
   "todo.created",
   "todo.status_changed",
   "todo.assigned",
@@ -14,8 +15,24 @@ export const BOARD_HOOK_EVENTS = [
   "todo.commented",
   "todo.session_detached",
   "todo.session_reattached",
+  "todo.scheduling_changed",
 ] as const;
+
+/** Events about a calendar: they carry the calendar's owner, and are logged in `calendar_hook_runs` (no Todo to name). */
+export const CALENDAR_HOOK_EVENTS = [
+  "calendar.time_off_changed",
+  "calendar.busy_changed",
+  "calendar.block_changed",
+  "calendar.synced",
+  "calendar.at_risk_changed",
+] as const;
+
+export const BOARD_HOOK_EVENTS = [...TODO_HOOK_EVENTS, ...CALENDAR_HOOK_EVENTS] as const;
 export type BoardHookEvent = (typeof BOARD_HOOK_EVENTS)[number];
+export type TodoHookEvent = (typeof TODO_HOOK_EVENTS)[number];
+export type CalendarHookEvent = (typeof CALENDAR_HOOK_EVENTS)[number];
+
+export const isCalendarHookEvent = (name: string): name is CalendarHookEvent => (CALENDAR_HOOK_EVENTS as readonly string[]).includes(name);
 
 /** A Todo status, as `match.from` / `match.to` name it. */
 const HOOK_STATUSES: ReadonlySet<string> = new Set(["backlog", "executing", "in_review", "blocked", "done", "cancelled"]);
@@ -88,6 +105,14 @@ function eventProblems(event: unknown): string[] {
   if (!isStringOrList(event)) return ["event must be an event name or a list of them"];
   const unknown = asList(event).filter((name) => !(BOARD_HOOK_EVENTS as readonly string[]).includes(name as string));
   return unknown.length === 0 ? [] : [`unknown event ${unknown.map((name) => JSON.stringify(name)).join(", ")} (known: ${BOARD_HOOK_EVENTS.join(", ")})`];
+}
+
+/** A calendar event has no Todo, so of the match fields only `actor` can fit it. */
+function calendarMatchProblems(match: Mapping, event: unknown): string[] {
+  if (!isStringOrList(event) || !asList(event).every((name) => isCalendarHookEvent(name as string))) return [];
+  return Object.keys(match)
+    .filter((key) => (MATCH_FIELDS as readonly string[]).includes(key) && key !== "actor")
+    .map((key) => `match.${key} describes a Todo, and a calendar event has none (only match.actor applies)`);
 }
 
 function matchProblems(match: unknown): string[] {
@@ -165,6 +190,7 @@ function nameProblems(name: unknown): string[] {
 export function hookProblems(hook: unknown): string[] {
   if (!isMapping(hook)) return ["must be a mapping"];
   const problems = [...nameProblems(hook.name), ...eventProblems(hook.event), ...matchProblems(hook.match), ...actionProblems(hook.action)];
+  if (isMapping(hook.match)) problems.push(...calendarMatchProblems(hook.match, hook.event));
   for (const key of ["enabled", "allowReentry"]) {
     if (hook[key] !== undefined && typeof hook[key] !== "boolean") problems.push(`${key} must be true or false`);
   }

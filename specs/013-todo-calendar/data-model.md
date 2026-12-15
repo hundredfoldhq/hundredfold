@@ -306,7 +306,17 @@ comment, attachment, calendar title or brief. Never removed during the session's
 
 ### `calendar_hook_runs`
 The sibling of `board_hook_runs` for calendar events with no Todo: `id, hook_id, event,
-owner, payload_digest, action, status, started_at, ended_at, error`.
+owner, payload_digest, action, status, chain, started_at, ended_at, error`. `id` is also the
+fire id a hook's session carries in its `sourceRef`; `chain` (JSON, the hooks upstream of the
+run, oldest first) is what the loop guard reads back from that session, so a hook that
+writes to the calendar cannot fire itself again. The digest is of what the hook was sent;
+the payload is not kept, so the log holds no title.
+
+### `calendar_notices`
+What block-start notifications and daily plans have been told, so a restart or a block
+placed again at the same time does not tell twice: `owner, kind` (`block_start`,
+`daily_plan`), `key` (`<todoId>|<start>` or the local date), `sent_at`; primary key
+`(owner, kind, key)`. Rows older than three days are pruned.
 
 ## Configuration
 

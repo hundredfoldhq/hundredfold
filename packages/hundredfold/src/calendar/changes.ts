@@ -67,6 +67,39 @@ function announce(set: CommittedSet): void {
   }
 }
 
+/** A Todo whose place in the at-risk list (`at_risk`, `will_miss`) changed when its calendar was last placed. */
+export interface DeadlineMove {
+  todoId: string;
+  from: "at_risk" | "will_miss" | null;
+  to: "at_risk" | "will_miss" | null;
+}
+
+type DeadlineListener = (owner: string, moves: DeadlineMove[]) => void;
+
+const deadlineListeners = new Set<DeadlineListener>();
+
+/** Hear when the at-risk list of a calendar changed. Returns the way to stop. */
+export function onDeadlineChanges(listener: DeadlineListener): () => void {
+  deadlineListeners.add(listener);
+  return () => void deadlineListeners.delete(listener);
+}
+
+/** Tell the listeners of the Todos that entered or left the at-risk list; once the write is committed, as change sets are. */
+export function announceDeadlineChanges(db: DatabaseType, owner: string, moves: DeadlineMove[]): void {
+  if (moves.length === 0) return;
+  const tell = () => {
+    for (const listener of deadlineListeners) {
+      try {
+        listener(owner, moves);
+      } catch (error) {
+        logger.warn(`[calendar] a deadline listener failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  };
+  if (db.inTransaction) queueMicrotask(tell);
+  else tell();
+}
+
 export function changeVersion(db: DatabaseType, entity: ChangeEntity, entityId: string): number {
   return db.prepare("SELECT COUNT(*) FROM calendar_changes WHERE entity = ? AND entity_id = ?").pluck().get(entity, entityId) as number;
 }

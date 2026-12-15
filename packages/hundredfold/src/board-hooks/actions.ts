@@ -27,7 +27,7 @@ export async function runSpawnAction(context: ApiContext, spawn: BoardHookSpawn,
 }
 
 /** Post the rendered, redacted text through the configured connector. */
-export async function runNotifyAction(context: ApiContext, notify: BoardHookNotify, payload: HookPayload): Promise<ActionOutcome> {
+export async function runNotifyAction(context: ApiContext, notify: BoardHookNotify, payload: object): Promise<ActionOutcome> {
   const connector = context.connectors.get(notify.connector);
   if (!connector) return { status: "error", error: `no connector "${notify.connector}" is configured` };
   const target = { channel: String(notify.channel), ...(notify.thread != null ? { thread: String(notify.thread) } : {}) };
