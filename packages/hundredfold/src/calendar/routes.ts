@@ -26,6 +26,7 @@ import { CalendarError, ownerFor, readCalendarBody, type CalendarRequest, type C
 import { seedConfigFile } from "./runs/config.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
+import type { LiveWork } from "./series-live-work.js";
 import { SERIES_ROUTES } from "./series-routes.js";
 import type { CalendarRuns } from "./runs/service.js";
 import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
@@ -53,6 +54,8 @@ export interface CalendarApiDeps {
   refuseDetached(todoId: string): boolean;
   /** Whether the caller may close a Todo they read. */
   mayClose(todoId: string): boolean;
+  /** The live work that stops an agent session skipping an occurrence (call C39); nothing stops a person. */
+  liveWork(todoId: string): LiveWork | undefined;
   /** Why content may not move from one board to another for this caller (FR-073), or undefined. */
   boardMove(move: BoardMove, confirmed: boolean): BoardMoveRefusal | undefined;
   /** Tell the gateway's listeners a Todo's scheduling fields changed. */

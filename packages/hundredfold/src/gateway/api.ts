@@ -408,6 +408,7 @@ import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
 import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
+import { liveWorkOn } from "../calendar/series-live-work.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
@@ -691,6 +692,7 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     },
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     mayClose: (todoId) => !!caller && !isDetachedCaller(caller, todoId),
+    liveWork: (todoId) => (caller?.kind === "session" ? liveWorkOn(initDb(), todoId, caller.callerId) : undefined),
     boardMove: (move, confirmed) => caller && todoBoardMoveRefusal(req, context, caller, move, confirmed),
     announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
     runs: () => calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")),

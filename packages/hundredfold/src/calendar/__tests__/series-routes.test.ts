@@ -20,6 +20,7 @@ type Harness = Awaited<ReturnType<typeof startCalendar>>;
 let db: Harness["db"];
 let registry: Harness["registry"];
 let identity: typeof import("../../mcp/identity.js");
+let store: typeof import("../../work-items/store.js");
 
 const callerOf = (employee: string): { headers: Record<string, string>; id: string } => {
   const session = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee } as never);
@@ -36,6 +37,7 @@ const callerOf = (employee: string): { headers: Record<string, string>; id: stri
 beforeAll(async () => {
   ({ db, registry } = await startCalendar());
   identity = await import("../../mcp/identity.js");
+  store = await import("../../work-items/store.js");
   await createTodo({ title: "seed", department: "platform" });
   await createTodo({ title: "seed", department: "home" });
 });
@@ -281,5 +283,78 @@ describe("an archived board", () => {
     } finally {
       db.prepare("DELETE FROM department_archives WHERE slug = 'platform'").run();
     }
+  });
+});
+
+describe("an agent session and live work (call C39)", () => {
+  const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
+  const made = async () => (await expectStatus(call("POST", "/api/calendar/series", body(daily)), 201)).series as { id: string; occurrences: Array<{ todoId: string }> };
+  const setStatus = (todoId: string, status: string) => db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run(status, todoId);
+  const statusOf = (todoId: string) => db.prepare("SELECT status FROM work_items WHERE id = ?").pluck().get(todoId);
+  const skip = (todoId: string, headers?: Record<string, string>) =>
+    call("POST", `/api/calendar/occurrences/${todoId}/skip`, { owner: "@operator" }, headers);
+  const link = (sessionId: string, todoId: string, opts: { selfStarted?: boolean; via?: "dispatch" }) =>
+    store.linkSession(todoId, sessionId, "test", "execute", opts);
+
+  it.each([
+    ["in_review", "calendar_occurrence_in_review"],
+    ["executing", "calendar_occurrence_executing"],
+  ])("refuses it an occurrence that is %s and leaves that open, which a person may still skip", async (status, code) => {
+    const todoId = (await made()).occurrences[0]!.todoId;
+    setStatus(todoId, status);
+    const refused = await skip(todoId, callerOf("route-worker").headers);
+    expect([refused.status, refused.body.code]).toEqual([409, code]);
+    expect(statusOf(todoId)).toBe(status);
+    await expectStatus(skip(todoId), 200);
+  });
+
+  it("lets it skip the executing one the gateway gave it, not one it started itself, and never its own in review", async () => {
+    const todoId = (await made()).occurrences[0]!.todoId;
+    const [own, selfMade] = [callerOf("route-worker"), callerOf("route-worker")];
+    link(own.id, todoId, { via: "dispatch" });
+    link(selfMade.id, todoId, { selfStarted: true });
+    setStatus(todoId, "in_review");
+    expect((await skip(todoId, own.headers)).body.code).toBe("calendar_occurrence_in_review");
+    setStatus(todoId, "executing");
+    expect((await skip(todoId, selfMade.headers)).body.code).toBe("calendar_occurrence_executing");
+    await expectStatus(skip(todoId, own.headers), 200);
+  });
+
+  it.each(["executing", "in_review"])("refuses it the parent of a sub-Todo that is %s, at any depth", async (status) => {
+    const todoId = (await made()).occurrences[0]!.todoId;
+    const child = await createTodo({ title: "part", parentId: todoId });
+    const grandchild = await createTodo({ title: "part of it", parentId: child });
+    setStatus(grandchild, status);
+    const refused = await skip(todoId, callerOf("route-worker").headers);
+    expect([refused.status, refused.body.code]).toEqual([409, "calendar_occurrence_sub_todos"]);
+    expect([todoId, child, grandchild].map(statusOf)).toEqual(["backlog", "backlog", status]);
+  });
+
+  it("tells a person that open sub-Todos are in the way, not that it is already closed", async () => {
+    const todoId = (await made()).occurrences[0]!.todoId;
+    await createTodo({ title: "part", parentId: todoId });
+    const refused = await skip(todoId);
+    expect([refused.status, refused.body.code]).toEqual([409, "calendar_occurrence_sub_todos"]);
+  });
+
+  it("leaves live work open when it deletes a series with its open ones, and counts it; a person's delete closes it", async () => {
+    const days = async () => {
+      vi.setSystemTime(new Date(at(MONDAY, "08:00")));
+      const id = (await made()).id;
+      vi.setSystemTime(new Date(at("2027-01-07", "08:10")));
+      (await import("../series.js")).sweepSeries(db, { calendar: { enabled: true, timeZone: "Europe/London" } }, Date.now());
+      const todos = db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? ORDER BY period_start").pluck().all(id) as string[];
+      setStatus(todos[0]!, "in_review");
+      setStatus(todos[1]!, "executing");
+      return { id, todos };
+    };
+    const first = await days();
+    const child = await createTodo({ title: "part", parentId: first.todos[2] });
+    setStatus(child, "executing");
+    const headers = callerOf("route-worker").headers;
+    expect(await expectStatus(call("DELETE", `/api/calendar/series/${first.id}?closeOpen=true`, undefined, headers), 200)).toMatchObject({ closed: 1, left: 3 });
+    expect(first.todos.map(statusOf)).toEqual(["in_review", "executing", "backlog", "cancelled"]);
+    const second = await days();
+    expect(await expectStatus(call("DELETE", `/api/calendar/series/${second.id}?closeOpen=true`), 200)).toMatchObject({ closed: 4, left: 0 });
   });
 });

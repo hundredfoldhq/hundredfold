@@ -53,6 +53,7 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     visibility: () => ownerVisibility(ctx.deps.accounts.getDb(), identity),
     refuseDetached: () => false,
     mayClose: (todoId) => writable(ctx, todoId),
+    liveWork: () => undefined,
     boardMove: (move, confirmed) => {
       const db = ctx.deps.accounts.getDb();
       return boardMoveRefusal(db, move, {

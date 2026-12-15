@@ -11,6 +11,7 @@ import { isPlaced } from "./apply.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { newId } from "./placement-store.js";
 import { ownerSettings } from "./runs/config.js";
+import { hasOpenBelow, liveWorkOn } from "./series-live-work.js";
 import { seriesProblem } from "./series-access.js";
 import { nextPeriodStart, periodStarts, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
@@ -350,17 +351,19 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
 
 /**
  * Skippable: an open occurrence whose period is over, its successor being due, is closed as skipped (FR-045, research R10).
- * One somebody opened again is theirs to close. Must-do: nothing is closed. Which it is was settled when it was made. A paused series closes nothing either, its open occurrences staying as they are (FR-048).
+ * One somebody opened again is theirs to close. Must-do: nothing is closed. Which it is was settled when it was made.
+ * One being worked on or in review, or with open sub-Todos, stays open and overdue until that is over (call C39). A paused series closes nothing either, its open occurrences staying as they are (FR-048).
  */
 export function skipSuperseded(ctx: SweepContext, series: Series): number {
   if (series.paused || series.endedAt !== null) return 0;
-  const due = openOccurrences(ctx.db, series.id).filter((occurrence) => occurrence.kind === "skippable" && occurrence.reopenedAt === null && Date.parse(occurrence.dueAt) <= ctx.now);
+  const over = openOccurrences(ctx.db, series.id).filter((occurrence) => occurrence.kind === "skippable" && occurrence.reopenedAt === null && Date.parse(occurrence.dueAt) <= ctx.now);
+  const due = over.filter(({ todoId }) => liveWorkOn(ctx.db, todoId) === undefined && !hasOpenBelow(ctx.db, todoId));
   if (due.length === 0) return 0;
   return commitChangeSet(ctx.db, series.owner, SERIES_AUTHOR, (set) =>
     due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { outcome: "skipped", actor: SERIES_ACTOR })).length);
 }
 
-export type SkipRefusal = "not_an_occurrence" | "not_open";
+export type SkipRefusal = "not_an_occurrence" | "not_open" | "open_sub_todos";
 
 /**
  * Skip an occurrence by hand (FR-046). A must-do occurrence skipped by hand is recorded as skipped by that person; a
@@ -372,6 +375,7 @@ export function skipByHand(db: DatabaseType, author: ChangeAuthor, todoId: strin
   if (!occurrence || !series) return { ok: false, refusal: "not_an_occurrence" };
   reconcileOccurrences(db, Date.now(), series.id);
   if (occurrenceOfTodo(db, todoId)?.closedAt) return { ok: false, refusal: "not_open" };
+  if (hasOpenBelow(db, todoId)) return { ok: false, refusal: "open_sub_todos" };
   const outcome: OccurrenceOutcome = occurrence.kind === "must_do" ? "skipped_by_person" : "skipped";
   const done = commitChangeSet(db, series.owner, author, (set) =>
     cancelOccurrence(db, set, occurrence, { outcome, actor: author.actor, reason: author.reason ?? undefined }) ? changeVersion(db, "series", series.id) : undefined);

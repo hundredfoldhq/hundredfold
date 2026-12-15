@@ -10,6 +10,7 @@ import { getWorkItem } from "../work-items/store.js";
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
 import { ownerSettings } from "./runs/config.js";
+import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
 import { ownerStanding } from "./series-access.js";
 import { isSeriesRule, runningPeriodStart, type SeriesRule } from "./series-rule.js";
 import {
@@ -295,9 +296,9 @@ async function removeSeries(r: CalendarRequest): Promise<void> {
   const query = r.route.url.searchParams.get("closeOpen");
   const closeOpen = write.body.closeOpen !== undefined ? readBool(write.body.closeOpen, "closeOpen") : query === "true";
   const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
-  // One that has gone to a board the caller may not read or write is left open, as skipping it would be refused.
+  // Whatever skipping on its own would refuse this caller is left open: a board they may not read or write, live work.
   const visibility = r.deps.visibility();
-  const mayClose = closeOpen ? (todoId: string) => visibility.canReadTodo(todoId) && r.deps.mayClose(todoId) : undefined;
+  const mayClose = closeOpen ? (todoId: string) => visibility.canReadTodo(todoId) && r.deps.mayClose(todoId) && r.deps.liveWork(todoId) === undefined : undefined;
   json(r.res, { deleted: true, ...endSeries(write.db, authorOf(write.caller, series.owner, reason), series, mayClose) });
 }
 
@@ -332,9 +333,12 @@ async function skipOccurrence(r: CalendarRequest): Promise<void> {
   if (!write) return;
   const { item, series } = namedOccurrence(r, write.db);
   if (!ownerFor(r, write.caller, series.owner) || r.deps.refuseDetached(item.id)) return;
+  const live = r.deps.liveWork(item.id);
+  if (live) throw new CalendarError(409, LIVE_WORK_REFUSALS[live].code, LIVE_WORK_REFUSALS[live].message);
   const skipped = skipByHand(write.db, authorOf(write.caller, series.owner, readReason(write.body.reason)), item.id);
   if (!skipped.ok) {
     if (skipped.refusal === "not_open") throw new CalendarError(409, "calendar_occurrence_closed", "That occurrence is already closed");
+    if (skipped.refusal === "open_sub_todos") throw new CalendarError(409, "calendar_occurrence_sub_todos", "That occurrence has open sub-Todos: close them first");
     throw missing("repeating Todo occurrence");
   }
   r.deps.announce(getWorkItem(item.id)!);

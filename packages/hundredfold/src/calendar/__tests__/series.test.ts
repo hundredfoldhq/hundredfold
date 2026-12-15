@@ -210,6 +210,31 @@ describe("skippable series (FR-045, FR-046, research R10)", () => {
     expect(view.occurrences.map((occurrence: { periodStart: string; outcome: string | null }) => [occurrence.periodStart, occurrence.outcome])).toEqual([["2027-01-04", "skipped"], ["2027-01-05", null]]);
   });
 
+  it.each(["in_review", "executing"])("leaves one that is %s open and overdue when its successor is due, until that work is over (call C39)", async (status) => {
+    const created = await make({ kind: "skippable", leadMin: 0 });
+    const monday = rows(created.id)[0]!.todoId;
+    const setStatus = (to: string) => db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run(to, monday);
+    setStatus(status);
+    sweep(at("2027-01-05", "09:10"));
+    expect(statusOf(monday)).toBe(status);
+    expect(rows(created.id).map((row) => [row.period, row.outcome])).toEqual([["2027-01-04", null], ["2027-01-05", null]]);
+    expect((await expectStatus(call("GET", "/api/calendar/series"), 200)).series[0]).toMatchObject({ openCount: 2, overdueCount: 1 });
+    setStatus("backlog");
+    sweep(at("2027-01-05", "09:15"));
+    expect(rows(created.id)[0]).toMatchObject({ outcome: "skipped" });
+  });
+
+  it("leaves one open while a sub-Todo of it is", async () => {
+    const created = await make({ kind: "skippable", leadMin: 0 });
+    const monday = rows(created.id)[0]!.todoId;
+    const child = await createTodo({ title: "part", parentId: monday });
+    sweep(at("2027-01-05", "09:10"));
+    expect([statusOf(monday), statusOf(child)]).toEqual(["backlog", "backlog"]);
+    done(child);
+    sweep(at("2027-01-05", "09:15"));
+    expect(statusOf(monday)).toBe("cancelled");
+  });
+
   it("never counts a skipped occurrence as done, and leaves a done one done", async () => {
     const created = await make({ kind: "skippable", leadMin: 0 });
     done(rows(created.id)[0]!.todoId);
