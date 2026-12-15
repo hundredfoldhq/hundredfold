@@ -828,11 +828,13 @@ export function useLiveSession(
 
   // Re-read the record and merge only the target, so the selector and the fallback chain follow without a reload.
   // The merge leaves status alone, so a turn that started meanwhile (a switch's resume follows its update at once)
-  // is no reason to drop it.
+  // is no reason to drop it. Only the newest read lands: an older one answering late would put back what has changed since.
+  const targetReadRef = useRef(0)
   const rereadTarget = useCallback((sid: string) => {
+    const read = ++targetReadRef.current
     api.getSession(sid, { messages: false })
       .then((s) => {
-        if (sessionIdRef.current !== sid) return
+        if (sessionIdRef.current !== sid || targetReadRef.current !== read) return
         const next = s as Record<string, unknown>
         setCurrentSession((prev) => {
           if (!prev) return prev

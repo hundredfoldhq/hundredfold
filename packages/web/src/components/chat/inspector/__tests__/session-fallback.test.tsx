@@ -42,11 +42,11 @@ const view = (over: Partial<SessionFallbackView> = {}): SessionFallbackView => (
 
 const onEditChain = vi.fn()
 const EMPLOYEE = { name: 'reviewer', displayName: 'Reviewer' }
-function renderBlock(fallback: SessionFallbackView | null, employee: typeof EMPLOYEE | null = EMPLOYEE) {
+function renderBlock(fallback: SessionFallbackView | null, employee: typeof EMPLOYEE | null = EMPLOYEE, undeclaredProfile = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><dl><SessionFallback sessionId="s1" view={fallback} employee={employee} onEditChain={onEditChain} /></dl></MemoryRouter>
+      <MemoryRouter><dl><SessionFallback sessionId="s1" view={fallback} employee={employee} undeclaredProfile={undeclaredProfile} onEditChain={onEditChain} /></dl></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -80,6 +80,16 @@ describe('the chain', () => {
     expect(rows()[0].textContent).toContain('At its limit')
     expect(rows()[1].textContent).toContain('This engine is not installed')
     expect(rows()[3].textContent).toContain('Next')
+  })
+
+  it.each([
+    ['a rejected key', 'auth', 'Its provider rejected the key'],
+    ['a model the account lacks', 'model-access', 'This model is not enabled for the account'],
+  ] as const)('does not call %s a limit that resets', (_what, failureClass, says) => {
+    const out = { ...FIRST, health: { state: 'exhausted' as const, failureClass, until: new Date(Date.now() + 3_600_000).toISOString() } }
+    renderBlock(view({ chain: chain({ links: [OWN, out, SECOND], next: SECOND.key }) }))
+    expect(rows()[1].textContent).toContain(says)
+    expect(rows()[1].textContent).not.toMatch(/limit|resets/)
   })
 
   it('is said to be out of play in auto-resume, with no next target', () => {
@@ -119,6 +129,25 @@ describe('the way to the editor', () => {
   it('sends a chat on an undeclared profile to its employee, whose own chain would apply', () => {
     renderBlock(view({ target: null, chain: chain({ source: 'none', origin: { source: 'none' }, links: [OWN], next: null }) }))
     expect(screen.getByRole('link', { name: "Set up Reviewer's chain" }).getAttribute('href')).toBe('/org?employee=reviewer&edit=fallback')
+  })
+})
+
+describe('a chat on an undeclared profile with no employee', () => {
+  const undeclared = { source: 'none' as const }
+
+  it('is told to declare the account, and is not sent to the Claude default it never reads', () => {
+    renderBlock(view({ target: null, chain: chain({ source: 'none', origin: undeclared, links: [OWN], next: null }) }), null)
+    expect(source()).toContain('not a declared account')
+    expect(source()).not.toContain('default')
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('can still drop its own fallback model, which stands in place of nothing', () => {
+    renderBlock(view({ targetSource: 'session', chain: chain({ source: 'session', origin: undeclared, links: [OWN, LAST], next: LAST.key }) }), null, true)
+    expect(rows()[0].textContent).toContain('Claude · Unknown profile')
+    expect(source()).toBe('Override for this chat only.')
+    expect(screen.getByRole('button', { name: 'Remove override' })).toBeTruthy()
+    expect(screen.queryByRole('link')).toBeNull()
   })
 })
 

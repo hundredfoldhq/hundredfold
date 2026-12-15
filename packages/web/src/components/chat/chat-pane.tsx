@@ -50,7 +50,7 @@ import { useOnboardingSeed } from '@/components/chat/use-onboarding-seed'
 
 const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ default: m.CliTerminal })))
 import type { CliTerminalHandle } from '@/components/cli-terminal'
-import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
+import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, UNKNOWN_SESSION_PROFILE, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '@/components/chat/new-session-selector'
 import { ParentDetachedNotice, TodoDetachedNotice, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { Slot } from '@/contrib/slot'
@@ -611,6 +611,7 @@ export function ChatPane({
       sessionId={sessionId}
       view={parseFallbackView(currentSession?.fallback)}
       employee={sessionEmployeeName ? { name: sessionEmployeeName, displayName: employeeDisplayNames[sessionEmployeeName] ?? sessionEmployeeName } : null}
+      undeclaredProfile={sessionProfileValue(currentSession?.claudeProfile as Session['claudeProfile']) === UNKNOWN_SESSION_PROFILE}
       onEditChain={() => setInspectorTransient(false)}
     />
   ) : (

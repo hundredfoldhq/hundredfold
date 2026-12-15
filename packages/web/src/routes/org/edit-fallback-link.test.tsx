@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { LEGACY_PORTAL_NAME } from "@/lib/brand"
 import OrgPage from "@/routes/org/page"
 
 /* `/org?employee=<name>&edit=fallback`: the chat inspector's "Edit chain" opens the employee's editor at its chain. */
@@ -31,7 +32,7 @@ const scrolled = vi.fn()
 beforeEach(() => {
   scrolled.mockReset(); Element.prototype.scrollIntoView = scrolled
   apiMocks.getOrg.mockResolvedValue({ employees: [EMP], departments: ["eng"], departmentScopes: {} })
-  apiMocks.getEmployee.mockResolvedValue(EMP)
+  apiMocks.getEmployee.mockReset().mockResolvedValue(EMP)
   apiMocks.getSessionsForGroup.mockResolvedValue([])
   apiMocks.getEngineLimits.mockResolvedValue({})
 })
@@ -44,6 +45,23 @@ describe("a link to an employee's fallback chain", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(await screen.findByRole("button", { name: "Edit employee" })).toBeTruthy()
     expect(screen.queryByText("Reports to")).toBeNull()
+  })
+
+  it("opens the editor of an executive too, who has a file like any other employee", async () => {
+    const chief = { ...EMP, name: "chief", displayName: "Chief", rank: "executive" }
+    apiMocks.getOrg.mockResolvedValue({ employees: [chief], departments: ["eng"], departmentScopes: {} })
+    apiMocks.getEmployee.mockResolvedValue(chief)
+    renderOrg("/org?employee=chief&edit=fallback")
+    expect(await screen.findByText("Edit employee")).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Fallback chain" })))
+  })
+
+  it("leaves the gateway's own node, which has no file, as a panel with nothing to edit", async () => {
+    renderOrg(`/org?employee=${LEGACY_PORTAL_NAME.toLowerCase()}&edit=fallback`)
+    expect(await screen.findByText("COO and AI gateway daemon")).toBeTruthy()
+    expect(screen.queryByText("Edit employee")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Edit employee" })).toBeNull()
+    expect(apiMocks.getEmployee).not.toHaveBeenCalled()
   })
 
   it("is not what a plain link to the employee does", async () => {

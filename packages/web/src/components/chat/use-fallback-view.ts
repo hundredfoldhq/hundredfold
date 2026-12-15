@@ -43,7 +43,9 @@ function useFallbackView(sessionId: string, view: SessionFallbackView | null | u
     if (inFlight.current === 0) setLocal(next)
   }
   useEffect(() => { gen.current++; inFlight.current = 0; confirmed.current = view; setLocal(view); setError(null) }, [sessionId])
-  useEffect(() => { accept(view); if (inFlight.current === 0) setError(null) }, [viewKey])
+  // The error stays: the change it reports on is itself what moves the server's view (a cascade that saved here and
+  // failed on a child), so clearing it here would take the message away as it appears. The next change clears it.
+  useEffect(() => { accept(view) }, [viewKey])
   return { local, setLocal, error, setError, gen, seq, inFlight, confirmed }
 }
 

@@ -49,21 +49,22 @@ const SESSION_TONE: Record<string, string> = {
 
 export function EmployeeDetail({
   name,
-  prefetched,
+  unwritten,
   onUpdated,
   editFallback = false,
   onEditFallbackTaken,
 }: {
   name: string;
-  prefetched?: Employee;
+  /** The COO node the org page adds to the map: no YAML behind it, so nothing to load and nothing to edit. */
+  unwritten?: Employee;
   onUpdated?: (emp: Employee) => void;
   /** Asks for the editor, at the fallback chain; `onEditFallbackTaken` is called once it has been answered. */
   editFallback?: boolean;
   onEditFallbackTaken?: () => void;
 }) {
-  const [employee, setEmployee] = useState<Employee | null>(prefetched ?? null);
+  const [employee, setEmployee] = useState<Employee | null>(unwritten ?? null);
   const [sessions, setSessions] = useState<SessionData[]>([]);
-  const [loading, setLoading] = useState(!prefetched);
+  const [loading, setLoading] = useState(!unwritten);
   const [error, setError] = useState<string | null>(null);
   const [personaExpanded, setPersonaExpanded] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
@@ -74,8 +75,8 @@ export function EmployeeDetail({
     setPersonaExpanded(false);
     setEditing(null);
 
-    if (prefetched) {
-      setEmployee(prefetched);
+    if (unwritten) {
+      setEmployee(unwritten);
       setLoading(true);
       setError(null);
       api.getSessionsForGroup(name, 0, 10)
@@ -95,16 +96,15 @@ export function EmployeeDetail({
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [name, prefetched]);
+  }, [name, unwritten]);
 
   // Only once the employee is in: the load above closes whatever editor was open for the last one.
   const ready = !loading && employee?.name === name;
   useEffect(() => {
     if (!editFallback || !ready) return;
-    // The COO node has no YAML to edit (below), so its panel is all there is to show.
-    if (employee?.rank !== "executive") setEditing("fallback");
+    if (!unwritten) setEditing("fallback");
     onEditFallbackTaken?.();
-  }, [editFallback, ready, employee?.rank, onEditFallbackTaken]);
+  }, [editFallback, ready, unwritten, onEditFallbackTaken]);
 
   if (loading) {
     return (
@@ -182,8 +182,7 @@ export function EmployeeDetail({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-[var(--space-2)]">
             <CloseTodosBadge closeTodos={employee.closeTodos} />
             <RankBadge rank={rank} />
-            {/* The COO node is injected client-side (no YAML) — not editable. */}
-            {rank !== "executive" && (
+            {!unwritten && (
               <Button type="button" variant="outline" size="xs" onClick={() => setEditing("all")} aria-label="Edit employee">
                 Edit
               </Button>

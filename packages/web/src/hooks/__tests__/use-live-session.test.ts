@@ -2181,6 +2181,21 @@ describe("a switch made outside this view", () => {
     expect(result.current.session?.status).toBe("idle")
   })
 
+  it("drops a read that a newer one has overtaken, so a late answer never puts the old view back", async () => {
+    getSession.mockResolvedValue(record({ fallback: { mode: "fallback" } }))
+    const { subscribe, emit } = makeBus()
+    const { result } = renderHook(() => useLiveSession("s1", { subscribe }))
+    await act(async () => { await Promise.resolve() })
+
+    let answerLate: (r: unknown) => void = () => {}
+    getSession.mockReturnValueOnce(new Promise((resolve) => { answerLate = resolve }))
+    act(() => { emit("config:reloaded", {}) })
+    getSession.mockResolvedValue(record({ fallback: { mode: "auto-resume" } }))
+    await act(async () => { emit("session:updated", { sessionId: "s1" }); await Promise.resolve() })
+    await act(async () => { answerLate(record({ fallback: { mode: "fallback" } })) })
+    expect(result.current.session?.fallback).toEqual({ mode: "auto-resume" })
+  })
+
   it("ignores another session's update", async () => {
     getSession.mockResolvedValue(record({}))
     const { subscribe, emit } = makeBus()

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import type { FallbackChainOrigin } from '@hundredfold/fallback-chain-wire'
 import { Button, buttonVariants } from '@/components/ui/button'
 import type { DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ArrowRightLeftIcon, Pencil } from '@/components/ui/icon'
@@ -34,15 +35,17 @@ interface SessionFallbackProps {
   view: SessionFallbackView | null
   /** The session's employee, whose chain it may be. */
   employee: { name: string; displayName: string } | null
+  /** The chat runs on a Claude profile that is not a declared account. */
+  undeclaredProfile?: boolean
   /** The editor is opening: an inspector over the chat gets out of its way. */
   onEditChain: () => void
 }
 
-export function SessionFallback({ sessionId, view, employee, onEditChain }: SessionFallbackProps) {
+export function SessionFallback({ sessionId, view, employee, undeclaredProfile = false, onEditChain }: SessionFallbackProps) {
   const menu = useFallbackMenu({ sessionId, view })
   const { local } = menu
   if (!local) return null
-  const editor = chainEditorLink(local.chain?.origin, employee)
+  const origin = local.chain?.origin
   return (
     <div className="flex flex-col gap-0.5 py-1" data-testid="session-fallback">
       <dt className={INSPECTOR_LABEL}>Fallback</dt>
@@ -50,8 +53,8 @@ export function SessionFallback({ sessionId, view, employee, onEditChain }: Sess
         <span className="-mx-1.5 flex min-w-0">
           <FallbackMenu menu={menu} local={local} trigger={(Trigger) => <ModeButton local={local} trigger={Trigger} />} />
         </span>
-        {local.chain && <Chain view={local} chain={local.chain} />}
-        {editor && <ChainSource view={local} editor={editor} onEditChain={onEditChain} onRemoveOverride={() => menu.applyTarget(null)} />}
+        {local.chain && <Chain view={local} chain={local.chain} undeclaredProfile={undeclaredProfile} />}
+        {origin && <ChainSource view={local} origin={origin} employee={employee} onEditChain={onEditChain} onRemoveOverride={() => menu.applyTarget(null)} />}
       </dd>
     </div>
   )
@@ -77,10 +80,10 @@ function ModeButton({ local, trigger: Trigger }: { local: SessionFallbackView; t
 }
 
 /** The chain, one target a line, or that there is none. Auto-resume never walks it, so it is then shown as not in play. */
-function Chain({ view, chain }: { view: SessionFallbackView; chain: NonNullable<SessionFallbackView['chain']> }) {
+function Chain({ view, chain, undeclaredProfile }: { view: SessionFallbackView; chain: NonNullable<SessionFallbackView['chain']>; undeclaredProfile: boolean }) {
   const { data: registry } = useModelRegistry()
   const accounts = useOpencodeAccounts(opencodeAvailable(registry))
-  const rows = chainRows(chain, { registry, accounts })
+  const rows = chainRows(chain, { registry, accounts, undeclaredProfile })
   if (rows.length < 2) {
     return <p data-testid="inspector-no-fallback" className="m-0 text-[var(--text-tertiary)]">No fallback chain: this chat waits for its own limit to reset.</p>
   }
@@ -115,30 +118,38 @@ function ChainRowItem({ row }: { row: ChainRow }) {
   )
 }
 
-function sourceText(name: string, { overridden, empty }: { overridden: boolean; empty: boolean }): string {
-  if (overridden) return `Override for this chat only, in place of ${name}.`
-  return empty ? `One set on ${name} would apply here.` : `From ${name}.`
+/** `editor` is null where no chain can be written yet: a Claude profile that is not a declared account, with no employee. */
+function sourceText(editor: ChainEditorLink | null, { overridden, unwritten, empty }: { overridden: boolean; unwritten: boolean; empty: boolean }): string {
+  if (overridden) return unwritten || !editor ? 'Override for this chat only.' : `Override for this chat only, in place of ${editor.name}.`
+  if (!editor) return "This chat's Claude profile is not a declared account. Declare it under engines.claude.accounts in config.yaml before it can have a chain."
+  return empty ? `One set on ${editor.name} would apply here.` : `From ${editor.name}.`
 }
 
 /** Whose chain it is and the editor that writes it; over a chat's own fallback model, that it is one and the way back. */
-function ChainSource({ view, editor, onEditChain, onRemoveOverride }: {
+function ChainSource({ view, origin, employee, onEditChain, onRemoveOverride }: {
   view: SessionFallbackView
-  editor: ChainEditorLink
+  origin: FallbackChainOrigin
+  employee: SessionFallbackProps['employee']
   onEditChain: () => void
   onRemoveOverride: () => void
 }) {
   const overridden = view.chain?.source === 'session'
-  const empty = !overridden && (view.chain?.links.length ?? 0) < 2
+  const editor = chainEditorLink(origin, employee)
+  // No chain is written anywhere for this chat, whatever model it was given for itself.
+  const unwritten = origin.id === undefined
+  const empty = unwritten || (!overridden && (view.chain?.links.length ?? 0) < 2)
   return (
     <div className="flex flex-col gap-1.5">
       <p data-testid="inspector-chain-source" className="m-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
-        {sourceText(editor.name, { overridden, empty })}
+        {sourceText(editor, { overridden, unwritten, empty })}
       </p>
       <div className="flex flex-wrap gap-1.5">
-        <Link to={editor.to} onClick={onEditChain} aria-label={`${empty ? 'Set up' : 'Edit'} ${editor.name}`} className={buttonVariants({ variant: 'secondary', size: 'xs', className: ACTION })}>
-          <Pencil aria-hidden />
-          {empty ? 'Set up a chain' : 'Edit chain'}
-        </Link>
+        {editor && (
+          <Link to={editor.to} onClick={onEditChain} aria-label={`${empty ? 'Set up' : 'Edit'} ${editor.name}`} className={buttonVariants({ variant: 'secondary', size: 'xs', className: ACTION })}>
+            <Pencil aria-hidden />
+            {empty ? 'Set up a chain' : 'Edit chain'}
+          </Link>
+        )}
         {overridden && <Button variant="ghost" size="xs" className={ACTION} onClick={onRemoveOverride}>Remove override</Button>}
       </div>
     </div>
