@@ -249,6 +249,7 @@ describe("blocks", () => {
     expect((await make({ start: at(MONDAY, "10:02") })).status).toBe(400);
     expect((await make({ end: at(MONDAY, "09:00") })).status).toBe(400);
     expect((await make({ todoId: "JIN-999999" })).status).toBe(404);
+    expect((await make({ todoId: "not a Todo id" })).status).toBe(404);
     db.prepare("INSERT INTO todo_people (todo_id, person, set_by, set_at) VALUES (?, 'user:other', 'test', ?)").run(id, at(MONDAY, "08:00"));
     expect((await make({})).body.code).toBe("calendar_todo_elsewhere");
     db.prepare("DELETE FROM todo_people WHERE todo_id = ?").run(id);

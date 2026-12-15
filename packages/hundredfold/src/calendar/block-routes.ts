@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { json } from "../gateway/route-helpers.js";
 import { initDb } from "../shared/db.js";
+import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import type { CalendarCaller } from "./caller.js";
 import { commitChangeSet } from "./changes.js";
@@ -57,7 +58,8 @@ function readAt(write: Write, value: unknown, field: string, owner: string): str
 
 /** The open Todo a new block is for, which must be on this calendar. */
 function todoForBlock({ db, r, body }: Write, owner: string): WorkItem {
-  const item = getWorkItem(readText(body.todoId, "todoId", 64));
+  const id = readText(body.todoId, "todoId", 64);
+  const item = isTodoId(id) ? getWorkItem(id) : undefined;
   // A Todo the caller may not read is answered as one that does not exist (FR-073).
   if (!item || !r.deps.visibility().canReadTodo(item.id)) throw missing("Todo");
   if (scheduleOwnerOf(readScheduleFields(db, item.id), item) !== owner) {
