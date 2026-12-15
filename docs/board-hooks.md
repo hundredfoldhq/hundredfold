@@ -215,6 +215,20 @@ carry no session either, even when a hook session's work caused them. `notify`
 cannot write to the board. Nothing caps how many hooks fire at once: a cascade that
 closes many Todos fires a hook for each.
 
+## Private boards
+
+A hook gives a Todo to whatever it runs, so on a private board it may only give it to someone on
+that board:
+
+- A `spawn` whose employee is a member of the board runs. Its prompt starts with the private-board
+  notice.
+- A `command` or `notify` action never runs: it would carry the Todo outside the board. A `spawn`
+  with no employee, or one who is not on the board, does not run either.
+- On a personal board no hook does anything.
+
+What is held back leaves no run row, since the log would name the Todo. A hook that seems not to
+fire on a private board is this rule, not a fault.
+
 ## Actions
 
 - **spawn**: `spawnSession` in-process with the rendered prompt, the configured

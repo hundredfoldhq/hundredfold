@@ -80,6 +80,16 @@ describe("a session carrying private content", () => {
     }
   });
 
+  // A scheduler run is linked to no Todo: its marks are the only record of what its transcript holds.
+  it("is decided by its marks alone", async () => {
+    const run = registry.createSession({ engine: "codex", source: "cron", sourceRef: "cron:run", employee: "insider" } as never).id;
+    markSession(db, run, "home");
+    expect(registry.getSession(run)!.workItemId ?? null).toBeNull();
+    const read = async (who: string) => (await call("GET", `/api/sessions/${run}/messages`, undefined, asSession(who))).status;
+    expect([await read(outsider), await read(insider)]).toEqual([404, 200]);
+    expect(JSON.stringify((await call("GET", "/api/sessions?limit=0", undefined, asSession(outsider))).body)).not.toContain(run);
+  });
+
   // Only a person may copy, rename or archive, and the operator is not on a board a member made private.
   it("is not copied, renamed or archived back to an operator who is not on the board", async () => {
     const { createUser } = await import("../../accounts/users.js");

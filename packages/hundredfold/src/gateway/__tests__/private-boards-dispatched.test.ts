@@ -5,9 +5,9 @@ import { call, context, home, startRouteHarness, stopRouteHarness } from "./todo
 import { clearPrivacy, grantEmployee, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
 
 /**
- * Plan call C31: a session the gateway started for a Todo, and the session that one delegates it to, read and act on
- * that one Todo of a private board, and nothing else on the board. `route-worker` and the Dispatcher are not on it;
- * `insider` is granted on it.
+ * Plan call C31: a session the gateway started for a Todo reads and acts on that one Todo of a private board, and
+ * nothing else on the board. The Dispatcher hands it only to an employee on the board. `route-worker` and the
+ * Dispatcher are not on it; `insider` is granted on it.
  */
 
 fs.writeFileSync(path.join(home, "org", "insider.yaml"),
@@ -85,11 +85,12 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     await expectOneTodo(await start(todos.own), todos);
   });
 
-  it("cannot hand it to an employee who is not on the board, having received it (FR-078)", async () => {
+  it("cannot hand it to an employee who is not on the board", async () => {
     const todos = family();
     const dispatcher = (await call("POST", `/api/work-items/${todos.own}/dispatch`, {})).body.sessionId as string;
     const reply = await call("POST", "/api/delegations", { workItemId: todos.own, employee: "route-worker", task: "do it" }, as(dispatcher));
-    expect([reply.status, reply.body.code]).toEqual([403, "private_mark"]);
+    expect([reply.status, reply.body.code]).toEqual([409, "private_board_member"]);
+    expect(registry.listSessionsByWorkItem(todos.own).map((s) => s.employee)).toEqual(["todo-dispatcher"]);
   });
 
   it("hands it to an employee on the board", async () => {
@@ -101,15 +102,14 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     expect(await status(reply.body.sessionId, `/api/work-items/${own}`)).toBe(200);
   });
 
-  it("hands it to a session already on the Todo, which reads it too", async () => {
+  it("grants a non-member nothing by a brief landed in its session, even from the Dispatcher", async () => {
     const todos = family();
     const dispatcher = (await call("POST", `/api/work-items/${todos.own}/dispatch`, {})).body.sessionId as string;
     const live = session("route-worker");
     store.linkSession(todos.own, live, null);
-    expect(await status(live, `/api/work-items/${todos.own}`)).toBe(404);
     const { recordLandedBrief } = await import("../../work-items/employee-session-delegation.js");
     recordLandedBrief({ briefKey: `delegation:${live}`, workItemId: todos.own, employee: "route-worker", sessionId: live, delegatorSessionId: dispatcher });
-    await expectOneTodo(live, todos);
+    expect(await status(live, `/api/work-items/${todos.own}`)).toBe(404);
   });
 
   it("grants nothing to a session that links itself, even one the Dispatcher spawned", async () => {
@@ -126,19 +126,6 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     // And were such a link there all the same, it is not a delegation.
     store.linkSession(own, spawned, `session:${spawned}`);
     expect(await status(spawned, `/api/work-items/${own}`)).toBe(404);
-  });
-
-  it("grants nothing to a new delegate of a member who is no Dispatcher", async () => {
-    grantEmployee(db, "household", "insider");
-    const { own } = family();
-    expect((await call("POST", `/api/work-items/${own}/assign`, { assignee: "insider" })).status).toBe(200);
-    const member = session("insider");
-    const reply = await call("POST", "/api/delegations", { workItemId: own, employee: "route-worker", task: "do it" }, as(member));
-    expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
-    const delegate = reply.body.sessionId as string;
-    const { delegatorsOf } = await import("../../work-items/employee-session-delegation.js");
-    expect(delegatorsOf(own, delegate)).toEqual([member]);
-    expect(await status(delegate, `/api/work-items/${own}`)).toBe(404);
   });
 
   it("grants nothing for a brief such a member lands in a session already on the Todo", async () => {

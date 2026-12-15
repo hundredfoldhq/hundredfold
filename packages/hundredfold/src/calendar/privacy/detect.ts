@@ -1,4 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { markedBoards, sessionsMarked } from "./marks.js";
+import { boardsOfTodos } from "./todo-boards.js";
 
 /**
  * The one private-content detector. Given what a response carries, it names the private boards in it. Reading rules,
@@ -43,40 +45,23 @@ function carriedTodoIds(content: CarriedContent): Set<string> {
   return ids;
 }
 
-const BOARDS_OF_TODOS_SQL = `
-SELECT DISTINCT root.department FROM work_items item
-  JOIN work_items root ON root.id = item.root_id
-  JOIN board_privacy privacy ON privacy.department = root.department AND privacy.private = 1
- WHERE item.id IN (SELECT value FROM json_each(?))`;
-
-const BOARDS_MARKED_SQL = `
-SELECT DISTINCT mark.department FROM session_private_marks mark
-  JOIN board_privacy privacy ON privacy.department = mark.department AND privacy.private = 1
- WHERE mark.session_id IN (SELECT value FROM json_each(?))`;
-
 /** The private boards this content carries, sorted. */
 export function privateBoardsCarried(db: DatabaseType, content: CarriedContent): string[] {
   const sessions = [...content.sessions ?? []];
   const todoIds = [...carriedTodoIds({ ...content, sessions })];
   const sessionIds = sessions.flatMap((session) => (session.id ? [session.id] : []));
-  const boards = new Set<string>();
-  const add = (sql: string, ids: string[]) => {
-    if (ids.length > 0) for (const board of db.prepare(sql).pluck().all(JSON.stringify(ids)) as string[]) boards.add(board);
-  };
-  add(BOARDS_OF_TODOS_SQL, todoIds);
-  add(BOARDS_MARKED_SQL, sessionIds);
-  return [...boards].sort();
+  return [...new Set([...boardsOfTodos(db, todoIds), ...markedBoards(db, sessionIds)])].sort();
 }
 
-const SESSIONS_CARRYING_SQL = `
-SELECT session_id FROM session_private_marks WHERE department IN (SELECT value FROM json_each(?1))
-UNION
+const SESSIONS_LINKED_SQL = `
 SELECT session.id FROM sessions session
   JOIN work_items item ON item.id = session.work_item_id
   JOIN work_items root ON root.id = item.root_id
- WHERE root.department IN (SELECT value FROM json_each(?1))`;
+ WHERE root.department IN (SELECT value FROM json_each(?))`;
 
 /** The detector asked the other way round: every session carrying something of one of these private boards. */
 export function sessionsCarrying(db: DatabaseType, boards: readonly string[]): string[] {
-  return boards.length > 0 ? db.prepare(SESSIONS_CARRYING_SQL).pluck().all(JSON.stringify(boards)) as string[] : [];
+  if (boards.length === 0) return [];
+  const linked = db.prepare(SESSIONS_LINKED_SQL).pluck().all(JSON.stringify(boards)) as string[];
+  return [...new Set([...sessionsMarked(db, boards), ...linked])];
 }

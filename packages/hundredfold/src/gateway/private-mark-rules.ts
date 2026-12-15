@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { getSession } from "../sessions/registry.js";
 import { boardOfTodo } from "../work-items/board-of.js";
@@ -77,12 +78,19 @@ function delegatedTodo(write: MarkedWrite, todoId: string, employee: string | nu
   return write.marked.mayWrite(boardOf(todoId)) ? undefined : OTHER_BOARD;
 }
 
+/** A private Todo going to someone off its board is refused by the route itself, with the code that says so (FR-070). */
+const barredByItsBoard = (db: DatabaseType, todoId: string, employee: string | null): boolean => {
+  const item = getWorkItem(todoId);
+  return !!item && dispatchRefusal(db, item, employee) !== undefined;
+};
+
 /** A new session for a member, on a Todo the content may go to. */
 const delegation: WriteRule = async (write) => {
   const body = await write.body();
   const employee = text(body.employee) ?? null;
-  if (!write.marked.mayHandTo(employee)) return NON_MEMBER;
   const todoId = text(body.workItemId);
+  if (todoId && barredByItsBoard(write.db, todoId, employee)) return undefined;
+  if (!write.marked.mayHandTo(employee)) return NON_MEMBER;
   if (todoId) return delegatedTodo(write, todoId, employee);
   return write.marked.mayWrite(write.mintBoard(employee))
     ? undefined
@@ -166,6 +174,7 @@ export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
   "/api/sprints*": refuse("write sprints"),
   "/api/work-items/:id/sprint": refuse("write sprints"),
   "/api/work-items/:id/archive": pathTodo,
+  "/api/boards*": refuse("change a board"),
   "/api/departments/:slug": refuse("change a board"),
   "/api/departments/:slug/archive": refuse("change a board"),
   "/api/departments/:slug/unarchive": refuse("change a board"),

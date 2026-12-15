@@ -14,6 +14,7 @@ import { TodoPrefixContext } from "@/components/chat/todo-prefix-context"
 import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
+import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
 import { PluginHostBridge } from "@/plugins/sdk/plugin-host-bridge"
 import { DiskPluginsBridge } from "@/plugins/disk-plugins-bridge"
 
@@ -45,6 +46,7 @@ function OperatorProviders({ children }: { children: ReactNode }) {
             time a frame can route into it. */}
         <Notices />
         <CascadeCloseHost />
+        <PrivateBoardMoveHost />
         <PluginHostBridge />
         {/* After the host bridge: a plugin's module body may read
             host state the moment it evaluates. */}
