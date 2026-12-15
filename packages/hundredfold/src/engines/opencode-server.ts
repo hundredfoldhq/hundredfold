@@ -1005,8 +1005,8 @@ export class OpencodeServerPool {
     const exited = new Promise<never>((_, reject) => {
       const gone = () => reject(new Error("the server process exited"));
       if (server.exited) gone();
-      server.proc.once("exit", gone);
-      server.proc.once("error", gone);
+      server.proc.on("exit", gone);
+      server.proc.on("error", gone);
     });
     exited.catch(() => undefined);
     while (Date.now() < deadline) {
