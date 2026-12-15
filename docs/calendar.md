@@ -58,8 +58,8 @@ estimate it gets 30 minutes, marked **Default**, and is listed as needing one.
 
 A Todo goes on the calendar of the person it is assigned to. With no person, it goes on the operator's.
 
-Turning **Auto-schedule** off stops the planning. The blocks already placed stay where they are until you move or delete them,
-or the Todo is closed.
+Turning **Auto-schedule** off stops the planning. The blocks already placed stay, but one that a meeting, busy time or time
+off lands on is removed and not placed again. Pin a block to keep it.
 
 | Field | What it does |
 |---|---|
