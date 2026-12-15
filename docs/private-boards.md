@@ -69,7 +69,8 @@ session, with a reason, and records each refusal in the session:
 
 - writing shared notes, uploading shared files, writing skills, labels or sprints;
 - creating or changing a Todo, comment, relation or attachment on a board with a reader who is not
-  on the private board (the company board and open boards always have);
+  on the private board (the company board and open boards always have). It may still change how a Todo
+  there is scheduled, such as its estimate, if it gives no reason;
 - spawning, delegating or messaging anyone who is not on it. It may still reply to the session that
   asked, and start work for the same person;
 - putting a title, reason or name on a calendar, unless it is about a Todo of a board it may write to,

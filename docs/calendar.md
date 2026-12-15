@@ -302,7 +302,8 @@ changes are not in it.
 
 **Undo** puts back one change that an employee or another person made to a block, busy time, time off, a day's hours, a
 schedule, a Todo's scheduling, or whether a Google event is ignored or linked to its Todo. A deleted block goes back to
-its old time. If that time is taken, or the same thing has changed since, nothing is touched and you are told why.
+its old time, and work that can move makes way for it. If it can't go back there, for example because the time has passed
+or is busy now, or if the same thing has changed since, nothing is touched and you are told why.
 
 The rest has no Undo there. Put it right like this:
 
@@ -328,7 +329,7 @@ read everything the run was shown, and the app says so.
 
 The last applied run can be undone in one step, with **Undo** on the **Scheduler** line or from the run itself. You first
 see what goes back and what stays. Blocks and estimates go back to how they were before the run; anything changed since
-then is left as it is, and listed. A run cannot be undone while another is going, and earlier runs cannot be undone.
+then is left as it is, and listed. So is a block that can't go back to its old time. A run cannot be undone while another is going, and earlier runs cannot be undone.
 
 ## Agents and your calendar
 
@@ -377,11 +378,11 @@ what it may write, so that nothing private reaches people who may not see it:
 
 | What it writes to | What it can still do |
 |---|---|
-| The operator's calendar | Move and place blocks, add busy time and time off, change a day's hours and skip a repeating Todo, but without a title or a reason. Its busy time shows as **Busy** |
+| The operator's calendar | Move and place blocks, add busy time and time off, change a day's hours, skip a repeating Todo, ignore or unlink an event, re-plan and start a run, but without a title or a reason. Its busy time shows as **Busy** |
 | A member's calendar | The same, with titles and reasons, if that member's calendar and personal board are the only private things it has read |
-| A Todo on a board that others can read | Nothing, not even its estimate or deadline |
+| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Not its due or start date, and nothing else about it |
 
-So ask for changes to Todos before the agent reads the calendar, or start a new chat for them. A remote connector is free
+So ask for new Todos, comments and new due dates before the agent reads the calendar, or start a new chat for them. A remote connector is free
 again [an hour after its last private read](private-boards.md#what-the-gateway-enforces).
 
 ### Hooks
