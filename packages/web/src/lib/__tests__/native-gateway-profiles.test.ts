@@ -140,6 +140,25 @@ describe("native gateway profiles", () => {
     expect(alpha.id).not.toBe(beta.id)
   })
 
+  it("delivers a binary frame in the form the page asked for through the profile transport's socket", async () => {
+    const { bridge, streams } = bridgeFixture()
+    const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+    await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+    const socket = profiles.transport.openSocket("/ws/pty/session-1")
+    socket.binaryType = "arraybuffer"
+    const received: unknown[] = []
+    socket.onmessage = (event) => received.push(event.data)
+    await vi.waitFor(() => expect(streams.size).toBe(1))
+    const stream = [...streams.values()][0]!
+
+    stream({ event: "message", streamId: "stream-1", bytesBase64: btoa("prompt$ ") })
+
+    expect(socket.binaryType).toBe("arraybuffer")
+    expect(received).toHaveLength(1)
+    expect(received[0]).toBeInstanceOf(ArrayBuffer)
+    expect(new TextDecoder().decode(received[0] as ArrayBuffer)).toBe("prompt$ ")
+  })
+
   it("quarantines a REST response and WebSocket frame delivered after switching back", async () => {
     const { bridge, requests, streams } = bridgeFixture()
     const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
