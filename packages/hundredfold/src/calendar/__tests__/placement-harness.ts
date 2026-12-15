@@ -40,9 +40,6 @@ export async function startCalendar(): Promise<Harness & { db: DatabaseType; rep
   });
   context.calendarRepair = repair;
   await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
-  // Turning the calendar on schedules its hourly job, and no test here has what running one takes: unstopped, it
-  // crashes the run whenever the clock a test sets is on the hour.
-  (await import("../../cron/scheduler.js")).stopScheduler();
   return { ...harness, db, repair, context };
 }
 
