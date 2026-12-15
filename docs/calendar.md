@@ -37,7 +37,8 @@ A new calendar has two schedules, which say when work may be placed:
 | **Work hours** (the default) | Monday to Friday, 09:00 to 17:30 |
 | **Any time** | every day, 07:00 to 22:00 |
 
-The app cannot change these hours yet. To work different hours on one day, see [Change one day](#change-one-day).
+Change them, add another schedule or choose the default in **Settings → Calendar**; a board member does it in **Calendar
+settings** in their account menu. To work different hours on one day only, see [Change one day](#change-one-day).
 
 ## Plan your week
 
@@ -229,6 +230,17 @@ it is, and listed. A run cannot be undone while another is going.
 Each calendar has a file of settings and rules in the instance home. It is created when the calendar is turned on, and an
 upgrade never overwrites it.
 
+Change it in the app: the operator in **Settings → Calendar**, a board member in **Calendar settings** in their account
+menu. The page shows the file twice, and both save to the same place:
+
+- **The form** changes one setting at a time. Comments, rules and the other settings stay; spacing you laid out by hand
+  may be tidied.
+- **Config file** is the whole text, and the place for your rules.
+
+If the file was changed somewhere else meanwhile, nothing is saved: the page shows what changed and lets you choose.
+
+The file can also be edited on the gateway's host:
+
 | Calendar | File |
 |---|---|
 | The operator's | `calendar/operator.md` |
@@ -241,7 +253,7 @@ TOKEN=$(jq -r .token <HUNDREDFOLD_HOME>/gateway.json)
 curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/people | jq -r '.people[] | "\(.id)  \(.displayName)"'
 ```
 
-Edit it on the host. No restart is needed: placement picks it up within five minutes, and the next run reads it.
+No restart is needed: placement picks it up within five minutes, and the next run reads it.
 
 The top, between the `---` lines, holds settings. A setting you leave out keeps its default.
 
@@ -284,21 +296,16 @@ example comment.
 ### If the file has a mistake
 
 An unknown setting, a value out of range, or an engine, model or employee the operator has not
-[allowed](#costs-and-limits) holds that calendar's runs until it is fixed. Placement keeps the last good value. To check
-the operator's file:
+[allowed](#costs-and-limits) holds that calendar's runs until it is fixed. Placement keeps the last good value.
 
-```sh
-curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/calendar/settings
-```
-
-`configProblems` names each mistake. It is empty when the file is fine.
-
-This cannot check anyone else's file. They check their own: signed in to Hundredfold, they open `/api/calendar/settings`
-on the instance's address in their browser.
+The settings page says so and shows each mistake beside its line. The form is read-only until the file is fixed. The page
+does not save a file with a mistake, so one only gets there by an edit on the host, or when the operator stops allowing
+something a file names. Everyone sees their own file's mistakes only.
 
 ## Costs and limits
 
-Only runs use an AI model. The operator limits them in `config.yaml`:
+Only runs use an AI model. The operator limits them in `config.yaml`, or the first three under **Run limits** in
+**Settings → Calendar**, where everyone sees what they have used:
 
 ```yaml
 calendar:
@@ -457,9 +464,8 @@ off, change a single day, re-plan and use the quick fixes their board role allow
 monthly limits.
 
 They can also [connect their own Google account](#board-members-connect-their-own-account). They cannot open anyone else's
-calendar, or edit their calendar file in the app. The Todo page shows them the start and due dates but not the other
-schedule fields. To have their personal Todos planned, set `autoScheduleNewPersonalTodos: true` in their
-[calendar file](#your-calendar-file).
+calendar. The Todo page shows them the start and due dates but not the other schedule fields. To have their personal Todos
+planned, they turn on **Schedule new personal Todos** in **Calendar settings**.
 
 ## Privacy
 
