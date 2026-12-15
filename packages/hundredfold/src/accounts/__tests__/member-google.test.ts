@@ -704,4 +704,22 @@ describe("a member's account being deleted", () => {
     expect(fs.existsSync(tokenFilePath(h.home, ownerOf(vic)))).toBe(true);
     expect(h.db.prepare("SELECT count(*) FROM calendar_external_events WHERE owner = ?").pluck().get(ownerOf(vic))).toBeGreaterThan(0);
   });
+
+  it("deletes their scheduler settings file and no one else's, and is no error for someone who has none", async () => {
+    const { configFile, writeConfigText } = await import("../../calendar/runs/config.js");
+    const gone = await h.join("file-gone@example.test", "collaborator", "ops", "File Gone");
+    const none = await h.join("file-none@example.test", "collaborator", "ops", "File None");
+    for (const owner of [ownerOf(gone), ownerOf(vic), "@operator"]) writeConfigText(owner, "Mornings are for writing.\n");
+    const folder = path.dirname(configFile(ownerOf(gone)));
+    const files = () => fs.readdirSync(folder).sort();
+    const before = files();
+    expect(before).toEqual(["operator.md", `user-${gone.userId}.md`, `user-${vic.userId}.md`].sort());
+    const { logger } = await import("../../shared/logger.js");
+    const warned = vi.spyOn(logger, "warn");
+
+    for (const member of [none, gone]) expect((await h.operator("DELETE", `/api/people/${member.userId}`)).status).toBe(200);
+    expect(files()).toEqual(before.filter((name) => name !== `user-${gone.userId}.md`));
+    expect(warned.mock.calls.flat().filter((line) => String(line).includes("[calendar]"))).toEqual([]);
+    warned.mockRestore();
+  });
 });

@@ -413,6 +413,7 @@ import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
+import { deleteConfigFile } from "../calendar/runs/config.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
 import { forgetOwner } from "../calendar/google/disconnect.js";
@@ -684,8 +685,8 @@ export function calendarServices(context: ApiContext) {
 }
 
 /**
- * A deleted account's calendar is turned off, its run stopped and its Google data forgotten. The account is already
- * gone: a failure here is logged, not answered, and one step failing does not keep the next from being done.
+ * A deleted account's calendar is turned off, its run stopped, and its Google data and scheduler settings file deleted.
+ * The account is already gone: a failure here is logged, not answered, and one step failing does not keep the next from being done.
  */
 function forgetCalendarOf(context: ApiContext, owner: string): void {
   const quietly = async (what: string, act: () => void | Promise<void>) => {
@@ -703,6 +704,7 @@ function forgetCalendarOf(context: ApiContext, owner: string): void {
     calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")).forget(owner));
   void quietly("forget the Google connection", () =>
     forgetOwner({ db, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, auth: calendarServices(context).google(), owner }));
+  void quietly("delete the scheduler settings file", () => deleteConfigFile(owner));
 }
 
 function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext): CalendarApiDeps {

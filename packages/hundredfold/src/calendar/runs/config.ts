@@ -175,6 +175,11 @@ export function seedConfigFile(owner: string, home?: string): boolean {
   }
 }
 
+/** The owner's account is gone, and their file with it. One who never had a file is no error. */
+export function deleteConfigFile(owner: string, home?: string): void {
+  fs.rmSync(configFile(owner, home), { force: true });
+}
+
 /* ── The last good values ───────────────────────────────────────────────────── */
 
 const lastGoodFile = (owner: string, home: string): string =>
