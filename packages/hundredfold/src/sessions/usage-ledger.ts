@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import type { TurnTokenUsage } from '../shared/types.js';
 
 /**
  * What every turn used: its tokens, cost and engine time, kept for as long as the database is.
@@ -55,4 +57,59 @@ export function migrateUsageLedger(database: Database.Database): void {
     FROM engine_spend e LEFT JOIN sessions s ON s.id = e.session_id
     ORDER BY e.id
   `);
+}
+
+/** What a turn used, as `recordTurnAccounting` has it. */
+export interface TurnUsageRecord {
+  /** Turns it adds to the session's `total_turns`; the sum over the ledger is that count. */
+  turns: number;
+  /** What `engine.run()` took. Absent for work recorded between turns. */
+  durationMs?: number;
+  /** The turn's cost; absent is unknown. Goes on the first row when no entry carries its own. */
+  cost?: number;
+  usage?: TurnTokenUsage[];
+}
+
+/**
+ * Write a turn's rows: one per entry of `usage`, or one with NULL tokens when the engine reported none. `engine` and
+ * `model` are what ran, and default to the session's. The session's other attributes are copied from its row now.
+ * A session deleted meanwhile has no row to copy from, and nothing is written, as with its cost.
+ */
+export function recordTurnUsage(
+  database: Database.Database,
+  sessionId: string,
+  atMs: number,
+  ran: { engine?: string; model?: string },
+  turn: TurnUsageRecord,
+): void {
+  const entries: Array<TurnTokenUsage | undefined> = turn.usage?.length ? turn.usage : [undefined];
+  const turnId = randomUUID();
+  const insert = database.prepare(
+    `INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms,
+                             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost)
+     SELECT ?, s.id, COALESCE(?, s.engine), COALESCE(?, s.model), NULLIF(s.employee, ''), ${usageSourceSql('s')}, ?, ?, ?, ?, ?, ?, ?, ?
+     FROM sessions s WHERE s.id = ?`,
+  );
+  const withOwnCost = entries.some((entry) => entry?.cost !== undefined);
+  entries.forEach((entry, index) => {
+    const first = index === 0;
+    insert.run(
+      turnId, ran.engine ?? null, entry?.model ?? ran.model ?? null, atMs,
+      first ? turn.turns : 0, first ? (turn.durationMs ?? null) : null,
+      ...tokenColumns(entry), costOf(entry, first, withOwnCost, turn.cost) ?? null, sessionId,
+    );
+  });
+}
+
+/** An entry's four token columns; all NULL for a turn that reported none, which is not zero. */
+function tokenColumns(entry: TurnTokenUsage | undefined): Array<number | null> {
+  if (!entry) return [null, null, null, null];
+  return [entry.inputTokens, entry.outputTokens, entry.cacheReadTokens ?? 0, entry.cacheWriteTokens ?? 0];
+}
+
+/** The cost a row carries: its entry's own, else (when no entry of the turn has one) the turn's on the first row. */
+function costOf(entry: TurnTokenUsage | undefined, first: boolean, withOwnCost: boolean, turnCost: number | undefined): number | undefined {
+  if (!entry) return turnCost;
+  if (withOwnCost) return entry.cost;
+  return first ? turnCost : undefined;
 }

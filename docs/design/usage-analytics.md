@@ -30,8 +30,26 @@ copied in from `engine_spend`. Sessions and messages have their full history.
   meanwhile, so are its tokens.
 - An entry's `cost` goes on its own row. When no entry has one, the turn's cost goes on the first row.
 - A turn with no usage is still one row, with NULL tokens, so the screen can say how many turns are missing.
-- `duration_ms` is the time the engine's `run()` took. Waiting in a queue or for a usage limit to lift is not in it.
+- `turns` is what the record adds to `sessions.total_turns`: one for most engines, and for Claude and opencode the
+  model requests the turn made. It sits on the first row only, so the ledger's sum is the sessions' count.
+- `duration_ms` is the time the engine's `run()` took, measured by the gateway where it calls the engine
+  (`EngineResult.runMs`; an engine's own `durationMs` is not used). Waiting in a queue or for a usage limit to lift is
+  not in it, and a turn that ran on a fallback engine has its time on that engine's row. Work recorded between turns
+  (what a Claude session spends while no turn runs) has no duration.
 - `at_ms` is when the turn was recorded, which is when it ended.
+- A turn that failed, or was interrupted, after spending tokens is recorded with them. A turn a usage limit cut off is
+  recorded where it stopped, as its own rows, and the engine that answers it afterwards adds its own.
+
+### What each engine reports
+
+| Engine | Entries | Notes |
+|---|---|---|
+| Claude | One per model, from the transcripts | Sub-agents and compactions included. A request counted while still being answered adds only the output tokens it has gained since (`CostMark.counted` already holds what each was counted with, so the mark is unchanged). A request counted as unknown never adds tokens. |
+| Codex | One, the model the turn ran | The growth of the thread's counters over the turn, less its cached tokens, which Codex counts inside its input. Both `codex.ts` and `codex-interactive.ts`. |
+| opencode | One, the model the turn ran | The steps' `tokens`, or the 2.x recorded messages' when they replace the stream's cost. `reasoning` is added to the output. A compaction is its summary message's. |
+| Muse Code | One | `cachedTokens` (also sent as `cacheReadTokens`) is inside `inputTokens` and is taken out of it. `cacheWriteTokens` is outside it. |
+| Mock | One, fixed | `MOCK_USAGE`, so e2e has data. |
+| Grok, Hermes, Antigravity | None | They report only a context size. |
 
 ## What each figure means
 

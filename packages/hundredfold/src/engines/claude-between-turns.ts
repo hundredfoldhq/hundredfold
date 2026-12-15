@@ -3,7 +3,7 @@ import type { StoredCostMark } from "../shared/cost-mark.js";
 import type { EngineResult, RemoteTarget } from "../shared/types.js";
 
 /** A cost as an engine reports it, with the mark that says what it covers. */
-export type MarkedCost = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark"> & { model?: string };
+export type MarkedCost = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark" | "usage"> & { model?: string };
 
 /** Where the gateway keeps what its sessions spent. */
 export interface SpendLedger {

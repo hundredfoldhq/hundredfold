@@ -16,6 +16,7 @@ import type { TurnInput, TurnPlan, TurnSurface } from "./types.js";
 import { withBoardReminder } from "./board-reminder.js";
 import { rememberCompactionReminder } from "./compaction-reminder.js";
 import { withPauseNotice } from "../pause-notice.js";
+import { runTimed } from "../run-timed.js";
 
 /** One engine invocation plus the context that was built for it. */
 export interface EngineAttempt {
@@ -59,7 +60,7 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
   const sessionId = input.session.id;
   const prepared = plan.prepareContext(args.model);
 
-  const result = await plan.engine.run({
+  const result = await runTimed(plan.engine, {
     prompt: promptForEngine(sessionId, plan),
     resumeSessionId: plan.resumeSessionId,
     systemPrompt: prepared.systemPrompt,
