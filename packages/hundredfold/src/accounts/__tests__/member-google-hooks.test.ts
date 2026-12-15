@@ -206,6 +206,22 @@ it("an instance owner's own calendar is the operator's: making, skipping, openin
   }
 });
 
+it("scheduling a dispatch on a Todo of theirs, which is the operator's to do and heard as the operator's", async () => {
+  const made = (await h.operator("POST", "/api/work-items", { title: "Paint the fence", department: "ops", humanAssignee: owner() })).body.workItem;
+  const start = `${new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z`;
+  await settle();
+  forget();
+  expect((await h.operator("POST", `/api/work-items/${made.id}/dispatch`, { at: start })).status).toBe(200);
+  await settle();
+  expect(fired()).toEqual(["todo.scheduling_changed"]);
+  forget();
+  const expectedVersion = store.getWorkItem(made.id)!.version;
+  expect((await h.as(mia, "PATCH", `/api/member/todos/${made.id}/schedule`, { startDateOnly: true, expectedVersion })).status).toBe(403);
+  expect((await h.as(mia, "POST", `/api/work-items/${made.id}/dispatch`, { at: start })).status).toBeGreaterThanOrEqual(400);
+  await settle();
+  expect(fired()).toEqual([]);
+});
+
 it("deleting their account, after which nothing is kept of who their calendar was waiting for", async () => {
   const kept = () => h.db.prepare("SELECT scope FROM calendar_causes WHERE owner = ? AND scope NOT LIKE 'run:%' ORDER BY scope").pluck().all(owner());
   expect((await h.as(mia, "PATCH", `${EVENT}/review`, { ignored: true })).status).toBe(200);

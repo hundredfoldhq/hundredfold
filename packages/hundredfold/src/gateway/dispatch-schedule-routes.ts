@@ -7,14 +7,13 @@ import {
   armDispatchSchedule,
   armedDispatchOf,
   disarmDispatchSchedule,
-  DISPATCH_CANCELLED,
   dispatchViewOf,
   notifyDispatchScheduleChanged,
   scheduledDispatchOf,
   type ScheduledDispatchView,
 } from "../work-items/dispatch-schedule.js";
 import { startAtInstant, startsAfterDue, TodoDateOrderError, writeWorkItemStartAt } from "../work-items/start-date.js";
-import { appendWorkItemEvent, type WorkItem } from "../work-items/store.js";
+import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest } from "./route-helpers.js";
 import type { Database as DatabaseType } from "better-sqlite3";
@@ -108,10 +107,12 @@ export function judgeDispatchAt(item: WorkItem, at: string, zone: () => string, 
   return { kind: "later", ...start };
 }
 
-/** Write the start date, and whether it is a whole day. */
-function writeStart(db: DatabaseType, id: string, startAt: string | null, dateOnly = false): void {
+/** Write the start date, and whether it is a whole day. Returns whether either changed. */
+function writeStart(db: DatabaseType, id: string, startAt: string | null, dateOnly = false): boolean {
+  const moved = (getWorkItem(id)?.startAt ?? null) !== startAt || readDateOnly(db, id).start !== dateOnly;
   writeWorkItemStartAt(db, id, startAt);
   writeDateOnly(db, id, "start", dateOnly);
+  return moved;
 }
 
 /** Arm the dispatch for a start date: the date and the arm in one transaction, with the event. A repeat reschedules. */
@@ -120,13 +121,14 @@ export function scheduleDispatch(item: WorkItem, start: DispatchStart, armedBy: 
   const { named: at } = start;
   db.transaction(() => {
     const previous = scheduledDispatchOf(db, item.id);
-    writeStart(db, item.id, start.startAt, start.dateOnly);
+    const startMoved = writeStart(db, item.id, start.startAt, start.dateOnly);
     armDispatchSchedule(db, item.id, armedBy, userId ?? null);
     appendWorkItemEvent({
       workItemId: item.id,
       kind: "dispatch_scheduled",
       actor: armedBy,
       detail: { at, by: armedBy, ...(previous ? { previousAt: previous.at } : {}) },
+      startMoved,
       versionEffect: "state",
     });
   }).immediate();
@@ -144,7 +146,7 @@ export function cancelScheduledDispatch(item: WorkItem, actor: string): { schedu
       workItemId: item.id,
       kind: "dispatch_schedule_cancelled",
       actor,
-      detail: { at: armed.at, by: armed.by, reason: DISPATCH_CANCELLED },
+      detail: { at: armed.at, by: armed.by, reason: "cancelled" },
       versionEffect: "state",
     });
   }).immediate();
@@ -165,12 +167,13 @@ export function settleArmedPress(item: WorkItem, armed: ScheduledDispatchView, d
   const db = initDb();
   db.transaction(() => {
     if (!disarmDispatchSchedule(db, item.id)) return;
-    if (dateAhead) writeStart(db, item.id, null);
+    const startMoved = dateAhead && writeStart(db, item.id, null);
     appendWorkItemEvent({
       workItemId: item.id,
       kind: "dispatch_schedule_cancelled",
       actor,
-      detail: { at: armed.at, by: armed.by, reason: "dispatched now", ...(dateAhead ? { startCleared: true } : {}) },
+      detail: { at: armed.at, by: armed.by, reason: "dispatched now" },
+      startMoved,
       versionEffect: "companion",
     });
   }).immediate();

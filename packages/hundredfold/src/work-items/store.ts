@@ -273,6 +273,8 @@ export interface WorkItemEvent {
   /** Parsed JSON payload (critique text, session id, policy note, …). */
   detail: Record<string, unknown> | null;
   createdAt: string;
+  /** As `AppendWorkItemEventInput.startMoved`: only on the event as it is written, never on one read back. */
+  startMoved?: boolean;
 }
 
 export interface AppendWorkItemEventInput {
@@ -282,6 +284,9 @@ export interface AppendWorkItemEventInput {
   toStatus?: WorkItemStatus | null;
   actor?: string | null;
   detail?: Record<string, unknown> | null;
+  /** The write behind a scheduled dispatch's event moved the Todo's start date too. Told to whoever follows the trail
+   * (the board hooks) and not stored, so the history reads as it did. */
+  startMoved?: boolean;
   /** `state` advances the Todo revision for a standalone operator-visible note
    * or verification result. `companion` records the audit for a row mutation
    * that already advanced it. `audit` is telemetry/visibility only. */
@@ -304,6 +309,7 @@ export function appendWorkItemEvent(input: AppendWorkItemEventInput): WorkItemEv
     actor: input.actor ?? null,
     detail: input.detail ?? null,
     createdAt: now,
+    ...(input.startMoved ? { startMoved: true } : {}),
   };
   const versionEffect = input.versionEffect
     ?? (input.kind === 'note' || input.kind === 'verify_result' ? 'state' : 'companion');

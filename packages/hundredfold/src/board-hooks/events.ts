@@ -1,6 +1,5 @@
 import { SCHEDULE_COLUMNS } from "../calendar/todo-schedule.js";
 import type { TodoHookEvent } from "../shared/board-hooks-config.js";
-import { DISPATCH_CANCELLED } from "../work-items/dispatch-schedule.js";
 import type { WorkItemEvent } from "../work-items/store.js";
 
 /** What an edit names when it changes a Todo's scheduling: the calendar's fields, the dates, and whether a date is a whole day. */
@@ -13,16 +12,6 @@ function isSchedulingEdit(event: WorkItemEvent): boolean {
 
 function detailOf(event: WorkItemEvent): Record<string, unknown> {
   return event.detail ?? {};
-}
-
-/**
- * A scheduled dispatch set, moved or cancelled, or started early by a press that cleared its date. Clearing or moving the
- * start date itself is the edit above, which says so once; the dispatch starting at its time changes no scheduling.
- */
-function isDispatchChange(event: WorkItemEvent): boolean {
-  const { at, previousAt, reason, startCleared } = detailOf(event);
-  if (event.kind === "dispatch_scheduled") return at !== previousAt;
-  return event.kind === "dispatch_schedule_cancelled" && (reason === DISPATCH_CANCELLED || startCleared === true);
 }
 
 function isAssignment(event: WorkItemEvent): boolean {
@@ -47,7 +36,8 @@ export function boardEventNames(event: WorkItemEvent): TodoHookEvent[] {
   const names: TodoHookEvent[] = [];
   const first = boardEventName(event);
   if (first) names.push(first);
-  if (isSchedulingEdit(event) || isDispatchChange(event)) names.push("todo.scheduling_changed");
+  // Scheduling a dispatch writes the start date as an edit of it does, under an event of its own.
+  if (isSchedulingEdit(event) || event.startMoved) names.push("todo.scheduling_changed");
   return names;
 }
 

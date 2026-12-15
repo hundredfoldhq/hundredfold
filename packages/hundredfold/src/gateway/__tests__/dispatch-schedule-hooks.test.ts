@@ -3,7 +3,7 @@ import { call, config, context, startRouteHarness, stopRouteHarness, type Regist
 
 /**
  * A scheduled dispatch is a start date, so setting, moving and cancelling one reach the `todo.scheduling_changed` hooks,
- * once for each change and with whoever made it. The dispatch starting is `todo.dispatched`, not a scheduling change.
+ * once for each change of that date and with whoever made it. The dispatch starting is `todo.dispatched`, not a scheduling change.
  */
 
 let registry: Registry;
@@ -47,22 +47,35 @@ beforeEach(() => { heard.length = 0; });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("a scheduled dispatch and the scheduling hooks", () => {
-  it("is heard once when it is set, moved and cancelled, whichever way that is done", async () => {
+  it("is heard once whenever the start date, or whether it is a whole day, changes, and not otherwise", async () => {
     const id = todo();
     const day = ahead(72).slice(0, 10);
+    const cancel = () => call("DELETE", `/api/work-items/${id}/dispatch-schedule`);
     expect({
       set: await hears(() => arm(id, ahead(2))),
-      rescheduled: await hears(() => arm(id, day)),
-      again: await hears(() => arm(id, day)),
-      moved: await hears(() => edit(id, { startAt: ahead(3) })),
-      cancelled: await hears(() => call("DELETE", `/api/work-items/${id}/dispatch-schedule`)),
-      nothingToCancel: await hears(() => call("DELETE", `/api/work-items/${id}/dispatch-schedule`)),
-      setAgain: await hears(() => arm(id, ahead(4))),
-      cleared: await hears(() => edit(id, { startAt: null })),
+      moved: await hears(() => arm(id, `${day}T00:00:00Z`)),
+      madeWholeDay: await hears(() => arm(id, day)),
+      sameAgain: await hears(() => arm(id, day)),
+      cancelledKeepingTheDate: await hears(cancel),
+      setOnTheDateItHas: await hears(() => arm(id, day)),
+      movedByAnEdit: await hears(() => edit(id, { startAt: ahead(3) })),
+      cancelledWithTheDate: await hears(() => edit(id, { startAt: null })),
     }).toEqual({
-      set: ["operator"], rescheduled: ["operator"], again: [], moved: ["operator"], cancelled: ["operator"], nothingToCancel: [],
-      setAgain: ["operator"], cleared: ["operator"],
+      set: ["operator"], moved: ["operator"], madeWholeDay: ["operator"], sameAgain: [], cancelledKeepingTheDate: [], setOnTheDateItHas: [],
+      movedByAnEdit: ["operator"], cancelledWithTheDate: ["operator"],
     });
+  });
+
+  it("leaves the history as it was: the event says when and by whom, and nothing of the hooks", async () => {
+    const id = todo();
+    const at = ahead(2);
+    await hears(() => arm(id, at));
+    await hears(() => call("POST", `/api/work-items/${id}/dispatch`, {}));
+    const events = workItems.listWorkItemEvents(id).filter((event) => event.kind.startsWith("dispatch_schedule"));
+    expect(events.map(({ kind, detail }) => [kind, detail])).toEqual([
+      ["dispatch_scheduled", { at, by: "operator" }], ["dispatch_schedule_cancelled", { at, by: "operator", reason: "dispatched now" }],
+    ]);
+    expect(events.every((event) => !("startMoved" in event))).toBe(true);
   });
 
   it("is heard when a press starts it early and clears the date, and not when its time comes", async () => {
