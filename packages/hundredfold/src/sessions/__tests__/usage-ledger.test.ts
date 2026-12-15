@@ -47,5 +47,6 @@ describe("usageSourceSql", () => {
 
     expect([chat, spawned, onTodo, session("delegation"), session("cron"), session("telegram")].map(sourceOf))
       .toEqual(["web", "agent", "todo", "agent", "cron", "connector"]);
+    expect([session("calendar"), session("hook")].map(sourceOf)).toEqual(["cron", "cron"]);
   });
 });

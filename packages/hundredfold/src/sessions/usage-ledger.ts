@@ -34,10 +34,13 @@ CREATE TABLE IF NOT EXISTS turn_usage (
 CREATE INDEX IF NOT EXISTS idx_turn_usage_at ON turn_usage (at_ms)
 `;
 
-/** A `sessions` row's `UsageSource`. The order matters: a Todo's session has the source `web` and a parent too. */
+/**
+ * A `sessions` row's `UsageSource`. The order matters: a Todo's session has the source `web` and a parent too.
+ * Calendar runs and board hooks start by themselves, as a cron job does. Whatever is left is a connector's name.
+ */
 export function usageSourceSql(alias: string): string {
   return `CASE
-    WHEN ${alias}.source = 'cron' THEN 'cron'
+    WHEN ${alias}.source IN ('cron', 'calendar', 'hook') THEN 'cron'
     WHEN ${alias}.source NOT IN ('web', 'delegation', 'talk', 'terminal') THEN 'connector'
     WHEN ${alias}.work_item_id IS NOT NULL THEN 'todo'
     WHEN ${alias}.source = 'delegation' OR ${alias}.parent_session_id IS NOT NULL THEN 'agent'

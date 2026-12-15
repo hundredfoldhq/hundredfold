@@ -97,6 +97,8 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
   filter takes at most 50 values. A parameter nobody knows is ignored.
 - **`__none__`** selects no employee, no department, or, for `model`, turns whose model was never named. A department
   is none when there is no employee or the current org puts the employee in none, which covers one who has left.
+- **Sources** are one per session, first match wins: `cron` (whatever starts by itself: cron jobs, calendar runs, board
+  hooks), `connector`, `todo`, `agent` (started by another session), `web`.
 - **Options** are sorted, `__none__` last. They are what the ledger has in the range, plus what sessions that started in
   it say, so a range before the ledger began still offers its engines and employees. A session that names no model
   adds none: `__none__` among the models comes from turns only.

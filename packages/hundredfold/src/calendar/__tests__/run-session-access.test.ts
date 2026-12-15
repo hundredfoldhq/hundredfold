@@ -141,7 +141,7 @@ const PROBES: Readonly<Record<string, (id: string) => string[]>> = {
   "/api/hooks/runs/": () => ["/api/hooks/runs"],
   "/api/hooks/runs/:id": () => ["/api/hooks/runs/x"],
 };
-const OTHERS = ["/api/search/global?q=Calendar", "/api/search/global?q=Scheduler&scope=session", "/api/cost/report", "/api/cost/report?groupBy=day", "/api/status", "/api/logs?n=1000"];
+const OTHERS = ["/api/search/global?q=Calendar", "/api/search/global?q=Scheduler&scope=session", "/api/cost/report", "/api/cost/report?groupBy=day", `/api/usage/analytics?from=${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}&to=${new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)}&tz=UTC`, "/api/status", "/api/logs?n=1000"];
 
 const listsOf = (id: string): string[] => [...Object.values(PROBES).flatMap((probe) => probe(id)), ...OTHERS];
 

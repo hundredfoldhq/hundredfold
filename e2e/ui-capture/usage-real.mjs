@@ -89,7 +89,7 @@ const shownOn = (page) => page.evaluate(() => {
   const value = (tile) => tile.querySelector('dd')?.firstChild?.textContent ?? ''
   const out = { tiles: [value(total), ...[...total.querySelectorAll('span[title]')].map((row) => row.lastElementChild.textContent), ...['tile-cost', 'tile-sessions', 'tile-active', 'tile-to-agents', 'tile-from-agents'].map((id) => value(text(id)))] }
   for (const id of ['chart-tokens', 'chart-engines', 'chart-models', 'chart-sessions', 'chart-active', 'chart-messages']) {
-    const card = text(id)
+    const card = /** @type {HTMLElement} */ (text(id))
     out[id] = card.dataset.status === 'ready' ? [...card.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent)) : card.dataset.status
   }
   return out

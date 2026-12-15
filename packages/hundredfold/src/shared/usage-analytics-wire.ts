@@ -9,7 +9,7 @@
 export const USAGE_BUCKETS = ["day", "week", "month"] as const;
 export type UsageBucketSize = (typeof USAGE_BUCKETS)[number];
 
-/** Where a session came from, first match wins in this order (see `usageSourceSql`). */
+/** Where a session came from, first match wins in this order (see `usageSourceSql`). `cron` is all that starts by itself: cron jobs, calendar runs and board hooks. */
 export const USAGE_SOURCES = ["cron", "connector", "todo", "agent", "web"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 

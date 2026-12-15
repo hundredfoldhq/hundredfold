@@ -6,7 +6,7 @@ import { useModelRegistry } from "@/hooks/use-model-registry"
 import { engineDisplayName } from "@/lib/engine-names"
 
 const SOURCE_NAMES: Record<UsageSource, string> = {
-  cron: "Cron",
+  cron: "Cron and automations",
   connector: "Connector",
   todo: "Todo",
   agent: "Agent",
