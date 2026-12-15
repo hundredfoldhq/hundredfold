@@ -430,6 +430,20 @@ describe("an external event linked to a Todo's fixed time", () => {
     expect(conflicts([linked!])).toEqual([]);
     expect(conflicts([{ ...linked!, ignored: false }])).toContain("linked");
   });
+
+  it("has its time counted once in the day's load: as the Todo's, and not as a meeting too", async () => {
+    const { buildSnapshot } = await import("../snapshot.js");
+    const { place } = await import("../placer/place.js");
+    const fixed = await createTodo({ title: "meeting" });
+    await schedule(fixed, { fixedStart: at(MONDAY, "10:00"), fixedDurationMin: 60 });
+    await settle();
+    const loadWith = (events: Array<ReturnType<typeof event>>) =>
+      place(buildSnapshot(db, "@operator", context.getConfig(), events).snapshot, at(MONDAY, "08:00"), "repair").days.find((day) => day.date === MONDAY)!;
+    const alone = loadWith([]);
+    expect(alone.plannedMin).toBe(60);
+    expect(loadWith([event("linked", fixed)])).toEqual(alone);
+    expect(loadWith([event("unlinked", null)]).freeMin).toBeLessThan(alone.freeMin);
+  });
 });
 
 describe("changes that never pause", () => {

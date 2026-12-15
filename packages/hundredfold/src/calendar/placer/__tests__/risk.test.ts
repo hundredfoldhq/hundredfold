@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import type { PlacerTodo } from "../types.js"
+import type { PlacerDate, PlacerTodo } from "../types.js"
 import { at, block, busy, hard, meeting, run, snapshot, soft, stateOf, timesOf, todo } from "./fixtures.js"
 
 /** One pinned block ending at `end`, so the margin is measured against a known time. */
@@ -46,9 +46,14 @@ describe("deadline states (FR-032)", () => {
     expect(stateOf(run({ ...input, blocks: [early] }).result, "a")).toBe("on_track")
   })
 
-  describe("a repeating Todo's occurrence (plan call C42)", () => {
+  const date = (day: number): string => `2027-01-${String(day).padStart(2, "0")}`
+  // Its period ends as the next one starts: as that instant, and as the whole day before it, which is what it is made with.
+  describe.each<[string, (to: number) => PlacerDate]>([
+    ["due at its period's end", (to) => ({ at: at(to, "00:00") })],
+    ["due on its period's last day", (to) => ({ date: date(to - 1) })],
+  ])("a repeating Todo's occurrence (plan call C42), %s", (_name, end) => {
     const occurrence = (from: number, to: number, parts: Partial<PlacerTodo> = {}): Partial<PlacerTodo> =>
-      ({ start: { at: at(from, "00:00") }, deadline: soft(at(to, "00:00")), periodStart: `2027-01-${String(from).padStart(2, "0")}`, ...parts })
+      ({ start: { at: at(from, "00:00") }, deadline: { due: end(to), kind: "soft" }, periodStart: date(from), ...parts })
     const states = (parts: Partial<PlacerTodo>, now?: string) => {
       const { result } = run(snapshot({ todos: [todo("a", parts)] }), "repair", now)
       return [stateOf(result, "a"), result.atRisk.filter((item) => item.kind === "deadline").length]
@@ -56,7 +61,7 @@ describe("deadline states (FR-032)", () => {
 
     it("does not warn for a daily one that fits in its day, soft or hard, where the same Todo made by hand warns", () => {
       expect(states(occurrence(5, 6))).toEqual(["on_track", 0])
-      expect(states(occurrence(5, 6, { deadline: hard(at(6, "00:00")) }))).toEqual(["on_track", 0])
+      expect(states(occurrence(5, 6, { deadline: { due: end(6), kind: "hard" } }))).toEqual(["on_track", 0])
       expect(states(occurrence(5, 6, { periodStart: undefined }))).toEqual(["at_risk", 1])
     })
 

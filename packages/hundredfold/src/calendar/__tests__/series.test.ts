@@ -236,6 +236,33 @@ describe("must-do stacking (FR-043, FR-044)", () => {
   });
 });
 
+describe("the moment a period ends, whatever day its Todo is due on", () => {
+  // Midnight of Tuesday the 5th in each, which the Todo's whole day (Monday the 4th, the same day everywhere) is not.
+  it.each([["Europe/London", "2027-01-05T00:00:00.000Z"], ["America/Los_Angeles", "2027-01-05T08:00:00.000Z"], ["Pacific/Auckland", "2027-01-04T11:00:00.000Z"]])(
+    "is when one is overdue, skipped and missed, and what its warning counts to, in %s", async (timeZone, end) => {
+      const before = new Date(Date.parse(end) - 60_000).toISOString();
+      await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone }), 200);
+      vi.setSystemTime(new Date(Date.parse(end) - 18 * 3_600_000));
+      const [mustDo, skippable] = [await make({ leadMin: 0 }), await make({ leadMin: 0, kind: "skippable" })];
+      const [late, over] = [rows(mustDo.id)[0]!, rows(skippable.id)[0]!];
+      expect([late.period, late.dueAt, over.dueAt]).toEqual([MONDAY, end, end]);
+
+      const { buildSnapshot } = await import("../snapshot.js");
+      const { place } = await import("../placer/place.js");
+      const stateAt = (now: string) => place(buildSnapshot(db, "@operator", context.getConfig(), []).snapshot, now, "repair").deadlines.find((status) => status.todoId === late.todoId);
+      const overdueOf = async (id: string) => (await expectStatus(call("GET", "/api/calendar/series"), 200)).series.find((one: { id: string }) => one.id === id).overdueCount;
+
+      sweep(before);
+      expect(stateAt(before)).toMatchObject({ dueAt: end });
+      expect(stateAt(before)!.state).not.toBe("missed");
+      expect([await overdueOf(mustDo.id), statusOf(over.todoId)]).toEqual([0, "backlog"]);
+
+      sweep(end);
+      expect(stateAt(end)).toMatchObject({ dueAt: end, state: "missed" });
+      expect([await overdueOf(mustDo.id), statusOf(over.todoId)]).toEqual([1, "cancelled"]);
+    });
+});
+
 describe("skippable series (FR-045, FR-046, research R10)", () => {
   it("closes an open occurrence as skipped when its successor is due, and shows it still", async () => {
     const created = await make({ kind: "skippable", leadMin: 0 });
