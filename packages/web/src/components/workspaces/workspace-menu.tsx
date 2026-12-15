@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { Check, ChevronRight, ChevronDown, Layers3, LoaderCircle, Plus, X } from "@/components/ui/icon"
 import type { WorkspaceInfo } from "@/lib/api"
 import { useStartWorkspace, useWorkspaces } from "@/hooks/use-workspaces"
@@ -181,10 +181,12 @@ export function WorkspaceLauncher({
     onOpenChange?.(next)
   }
   // The sidebar's title is the switcher the Switch Gateway command opens, focused for the keyboard like a click's.
+  const latestChangeOpen = useRef(changeOpen)
+  latestChangeOpen.current = changeOpen
   useEffect(() => {
     if (trigger !== "title") return
-    return onGatewaySwitcherRequest(() => changeOpen(true))
-  })
+    return onGatewaySwitcherRequest(() => latestChangeOpen.current(true))
+  }, [trigger])
   const currentName = workspaces.find((workspace) => workspace.current)?.displayName
 
   // A workspace stays in the always-visible group while it is starting or is

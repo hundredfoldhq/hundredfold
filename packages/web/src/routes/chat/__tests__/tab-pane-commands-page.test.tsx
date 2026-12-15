@@ -4,12 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { catalogFor, runCommand, type CommandId } from '@/lib/commands'
 import { listAvailableCommands } from '@/lib/commands/registry'
 import { resetCommandPressMemory } from '@/lib/commands/dispatcher'
-import { onGatewaySwitcherRequest } from '@/components/workspaces/gateway-switcher-request'
 import type { HundredfoldNativeBridge } from '@/platform/native-bridge'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
 import { closedTabs } from '../layout/closed-tabs'
-import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds, sidebarSwitcher } from './multi-pane-page-harness'
 
 /**
  * The tab and pane commands the chat page registers (close all, close others, split right, focus pane left and
@@ -55,6 +54,14 @@ async function panesShown(count: number) {
 }
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 80)))
 
+const composerIn = (key: string) => document.querySelector<HTMLElement>(`[data-chat-grid-pane="${key}"] [data-chat-textarea]`)
+const focusedIn = (key: string) => composerIn(key) !== null && document.activeElement === composerIn(key)
+
+/** What a palette does after a command ran: it hands focus back to the composer it took it from, which pulls the layout's focus back to that pane. */
+function paletteReturnsFocusTo(composer: HTMLElement, afterMs = 40) {
+  setTimeout(() => composer.focus(), afterMs)
+}
+
 function setViewport(width: number, height: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
   Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: height })
@@ -74,6 +81,7 @@ describe('the tab and pane commands of the chat page', () => {
       return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height, toJSON: () => ({}) } as DOMRect
     })
     resetCommandPressMemory()
+    sidebarSwitcher.on = false
     closedTabs.clear()
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()
@@ -224,6 +232,24 @@ describe('the tab and pane commands of the chat page', () => {
       await waitFor(() => expect(document.querySelector('[data-chat-pane-session="new"]')).not.toBeNull())
     })
 
+    it('puts the keyboard in the new pane\'s composer, from the palette as from the key', async () => {
+      seedLayout([{ tabs: ['a'] }])
+      renderRoute('/?session=a')
+      await panesShown(1)
+      const old = composerIn('a')!
+      act(() => old.focus())
+
+      run('split-right')
+      paletteReturnsFocusTo(old)
+
+      await waitFor(() => expect(tabsStored()).toHaveLength(2))
+      const created = tabsStored()[1][0]
+      await waitFor(() => expect(focusedIn(created)).toBe(true))
+      await settle()
+      expect(focusedIn(created)).toBe(true)
+      expect(stored().focusedGroupId).toBe(groupsStored()[1].id)
+    })
+
     it('is Mod+\\', async () => {
       seedLayout([{ tabs: ['a'] }])
       renderRoute('/?session=a')
@@ -298,6 +324,33 @@ describe('the tab and pane commands of the chat page', () => {
       await waitFor(() => expect(focused()).toBe('g2'))
     })
 
+    it('take the keyboard to the new pane\'s composer too, even when a palette hands focus back to the old one afterwards', async () => {
+      seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }, { tabs: ['c'] }], { focused: 0 })
+      renderRoute('/?session=a')
+      await panesShown(3)
+      const old = composerIn('a')!
+      act(() => old.focus())
+
+      run('focus-pane-right')
+      paletteReturnsFocusTo(old)
+      await waitFor(() => expect(focusedIn('b')).toBe(true))
+      await settle()
+      expect(focusedIn('b')).toBe(true)
+      expect(focused()).toBe('g2')
+      expect(route()).toBe('/?session=b')
+
+      // And a second move from there goes on to the third pane, not back to the first.
+      run('focus-pane-right')
+      paletteReturnsFocusTo(composerIn('b')!)
+      await waitFor(() => expect(focusedIn('c')).toBe(true))
+      await settle()
+      expect(focused()).toBe('g3')
+      expect(route()).toBe('/?session=c')
+
+      run('focus-pane-left')
+      await waitFor(() => expect(focusedIn('b')).toBe(true))
+    })
+
     it('are Mod+K Mod+Left and Mod+K Mod+Right', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], { focused: 0 })
       renderRoute('/?session=a')
@@ -348,23 +401,42 @@ describe('the tab and pane commands of the chat page', () => {
       expect(run('switch-gateway')).toBe(false)
     })
 
-    it('asks the sidebar\'s switcher to open, and shows the chat list first when it is folded', async () => {
+    const column = () => document.querySelector('[data-chat-list-column]')?.getAttribute('data-chat-list-column')
+
+    it('opens the sidebar\'s own switcher menu, focused for the keyboard, which Escape closes', async () => {
       asDesktopApp()
+      sidebarSwitcher.on = true
       seedLayout([{ tabs: ['a'] }])
-      const asked = vi.fn()
-      const stop = onGatewaySwitcherRequest(asked)
       renderRoute('/?session=a')
       await waitFor(() => expect(available()).toContain('switch-gateway'))
+      // The composer takes focus a frame after a chat opens, which would close a menu opened before it.
+      await settle()
+      expect(screen.queryByRole('menu')).toBeNull()
 
       run('switch-gateway')
-      expect(asked).toHaveBeenCalledTimes(1)
 
+      const menu = await screen.findByRole('menu')
+      expect(await screen.findByText('Team gateway')).toBeTruthy()
+      await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true))
+      fireEvent.keyDown(menu, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    })
+
+    it('shows the folded chat list first, and opens the switcher once it is there', async () => {
+      asDesktopApp()
+      sidebarSwitcher.on = true
+      seedLayout([{ tabs: ['a'] }])
+      renderRoute('/?session=a')
+      await waitFor(() => expect(available()).toContain('switch-gateway'))
       run('toggle-sidebar')
-      await waitFor(() => expect(document.querySelector('[data-chat-list-column]')?.getAttribute('data-chat-list-column')).toBe('closed'))
+      await waitFor(() => expect(column()).toBe('closed'))
+
+      // jsdom has no inert column or width easing, so this holds the end state; the timing against a folded list is checked live.
       run('switch-gateway')
-      await waitFor(() => expect(document.querySelector('[data-chat-list-column]')?.getAttribute('data-chat-list-column')).toBe('open'))
-      await waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
-      stop()
+
+      await waitFor(() => expect(column()).toBe('open'))
+      expect(await screen.findByRole('menu', {}, { timeout: 2000 })).toBeTruthy()
+      expect(screen.getByText('Team gateway')).toBeTruthy()
     })
 
     it('is not offered on a phone', async () => {

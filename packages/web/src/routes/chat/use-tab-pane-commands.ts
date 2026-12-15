@@ -18,11 +18,48 @@ export interface TabPaneCommandActions {
   focusChat: (sessionId: string) => void
 }
 
-/** The pane the keyboard follows focus into, once the layout has moved it there: its composer, ready to type in. */
-function focusActivePane(): void {
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus()
-  }))
+/** How long the keyboard keeps looking for the pane it follows, and how long it holds it once there. */
+const FOCUS_SEARCH_MS = 800
+const FOCUS_HOLD_MS = 250
+
+/** Whether the focus is somewhere a pane move may take it from: nowhere, a composer (the old pane's, or the one the palette gave focus back to), or a dialog on its way out. */
+function focusIsStealable(active: Element | null): boolean {
+  return !active || active === document.body || active.matches('[data-chat-textarea]') || active.closest('[role="dialog"]') !== null
+}
+
+let followRun = 0
+
+/**
+ * Follows a pane move with the keyboard: the composer of the pane `key`, ready to type in. The pane is active, and its
+ * composer on screen, some frames after the layout moves (the route commits as a transition), and a palette gives focus
+ * back to the composer it took it from after its command ran, which pulls the layout's focus back to that pane. So it
+ * looks for the composer until it is there, and holds it for a moment against such a late return, putting the layout's
+ * focus (`refocus`) back with it. A newer move ends the one still holding.
+ */
+function focusPaneComposer(key: string, refocus: () => void): void {
+  const pane = `[data-testid="chat-grid"] [data-chat-grid-pane="${CSS.escape(key)}"]`
+  const run = ++followRun
+  const started = performance.now()
+  let stableSince: number | null = null
+  // One look: false once it is over (the composer is held, or was never found).
+  const look = (now: number): boolean => {
+    const composer = document.querySelector<HTMLElement>(`${pane} [data-chat-textarea]`)
+    const active = document.querySelector(pane)?.getAttribute('data-grid-active') === 'true'
+    if (composer && active && document.activeElement === composer) {
+      stableSince ??= now
+      return now - stableSince < FOCUS_HOLD_MS
+    }
+    stableSince = null
+    if (!composer) return now - started < FOCUS_SEARCH_MS
+    // The layout's focus may have been pulled back with the keyboard's, so it goes back first.
+    if (!active || focusIsStealable(document.activeElement)) refocus()
+    if (focusIsStealable(document.activeElement)) composer.focus()
+    return true
+  }
+  const step = () => {
+    if (run === followRun && look(performance.now()) && performance.now() - started < FOCUS_SEARCH_MS + FOCUS_HOLD_MS) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
 }
 
 /** What a split of the pane `key` has to fit, as the pane is drawn. Outside a measured grid nothing is known to fit, as the layout menu says of every option. */
@@ -49,17 +86,20 @@ export function useTabPaneCommands({ split, mobile, closeAll, canCloseAll, close
     if (after === layout) return
     split.splitRight(group.id, columns, room)
     // The new pane takes focus, and the route follows it, as a layout menu snap does.
-    const front = focusedGroup(after)?.activeTab
-    if (front) selectTab(after, front, split.show, focusChat)
-    focusActivePane()
+    const target = focusedGroup(after)
+    if (!target) return
+    const follow = () => selectTab(after, target.activeTab, split.show, focusChat)
+    follow()
+    focusPaneComposer(paneKeyOf(target, after.focusHistory), follow)
   }
 
   const focusBeside = (direction: 1 | -1) => {
     const group = focusedGroup(layout)
     const key = group ? neighbourPaneKey(paneKeyOf(group, layout.focusHistory), direction) : null
     if (!key) return
-    focusPaneByKey(split, key, focusChat)
-    focusActivePane()
+    const follow = () => focusPaneByKey(split, key, focusChat)
+    follow()
+    focusPaneComposer(key, follow)
   }
 
   useRegisterCommands({

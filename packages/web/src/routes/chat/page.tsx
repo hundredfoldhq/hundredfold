@@ -62,6 +62,9 @@ import { invalidateLiveSessionSnapshot } from '@/hooks/use-live-session'
 import { runCommand, useRegisterCommands } from '@/lib/commands'
 import { useTabPaneCommands } from './use-tab-pane-commands'
 import { requestGatewaySwitcher } from '@/components/workspaces/gateway-switcher-request'
+
+/** The chat list eases its width open over 200ms (sidebar-column.tsx), and its switcher is out of reach until it has. */
+const LIST_UNFOLD_MS = 250
 import { closeShortcutOverlay, isShortcutOverlayOpen } from '@/lib/shortcut-overlay-store'
 import { useDuplicateSession, useSessions } from '@/hooks/use-sessions'
 import type { Message } from '@/lib/conversations'
@@ -858,6 +861,14 @@ function ChatPage() {
   // The commands this page owns. lib/commands/catalog.ts says what each one is and which keys run it, and the
   // app shell's dispatcher (components/command-dispatcher.tsx) reads those keys; this is the behaviour behind each.
   // The registry calls the latest handlers, so they close over fresh state on every render.
+  // Switch Gateway on a folded list: the switcher is asked once the list has unfolded (its width eases open), not while it is still folded away.
+  const switcherAfterUnfold = useRef(false)
+  useEffect(() => {
+    if (!listOpen || !switcherAfterUnfold.current) return
+    switcherAfterUnfold.current = false
+    const timer = setTimeout(requestGatewaySwitcher, LIST_UNFOLD_MS)
+    return () => clearTimeout(timer)
+  }, [listOpen])
   const deleteSession = { run: () => { if (focusedSessionId && window.confirm('Delete this session?')) handleDeleteSession(focusedSessionId) }, enabled: !!focusedSessionId }
   useRegisterCommands({
     'new-chat': { run: handleNewChat },
@@ -882,7 +893,7 @@ function ChatPage() {
     // The switcher at the top of the chat list (desktop app): the list is shown first when it is folded, then the switcher's own menu opens.
     'switch-gateway': { run: () => {
       if (listOpen) requestGatewaySwitcher()
-      else { setListOpenFromDrag(true); requestAnimationFrame(requestGatewaySwitcher) }
+      else { switcherAfterUnfold.current = true; setListOpenFromDrag(true) }
     }, enabled: chatsSection && !viewport.mobile },
     'tab-1': { run: () => activateTab(0) },
     'tab-2': { run: () => activateTab(1) },
