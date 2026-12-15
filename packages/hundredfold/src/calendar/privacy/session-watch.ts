@@ -9,15 +9,22 @@ import { canReadSession } from "./session-access.js";
  * session can be given private content while it is open, and its viewer can lose the board, so each asks again here.
  */
 
-/** Whether the reader may open the session as things stand. One that cannot be checked is closed; one that is gone is for its connection to end. */
-export function sessionOpenTo(sessionId: string, reader: () => Reader): boolean {
+/** A session that cannot be checked is closed. */
+function orClosed(sessionId: string, check: () => boolean): boolean {
   try {
-    const session = getSession(sessionId);
-    return !session || canReadSession(new Visibility(initDb(), reader), session);
+    return check();
   } catch (error) {
     logger.warn(`Could not check who may read session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`);
     return false;
   }
+}
+
+/** Whether the reader may open the session as things stand. One that is gone is for its connection to end. */
+export function sessionOpenTo(sessionId: string, reader: () => Reader): boolean {
+  return orClosed(sessionId, () => {
+    const session = getSession(sessionId);
+    return !session || canReadSession(new Visibility(initDb(), reader), session);
+  });
 }
 
 export interface SessionWatch {
@@ -57,12 +64,12 @@ function writesSoFar(): string {
 export function watchSession(sessionId: string, reader: () => Reader, onClosed: () => void): SessionWatch {
   let checkedAt: string | undefined;
   let closed = false;
-  const stillOpen = (): boolean => {
+  const stillOpen = (): boolean => orClosed(sessionId, () => {
     const now = writesSoFar();
     if (now === checkedAt) return true;
     checkedAt = now;
     return sessionOpenTo(sessionId, reader);
-  };
+  });
   const watch: SessionWatch = {
     open() {
       if (closed || stillOpen()) return !closed;

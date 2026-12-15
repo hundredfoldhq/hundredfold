@@ -24,11 +24,13 @@ const viewer = (userId?: string) => (): Reader => ({ kind: "person", slots: pers
 const OPERATOR = viewer();
 
 let session: string;
+const terminals: FakeWebSocket[] = [];
 const halsBoard = (): void => makePrivate(db, "home", { changedBy: `user:${hal}` });
 
 /** A terminal open on the session, its saved screen sent. */
 async function opened(reader?: () => Reader, engine = new FakeEngine()) {
   const ws = new FakeWebSocket();
+  terminals.push(ws);
   attachPtyWebSocket(ws as never, session, engine, { reader });
   await settle();
   return { ws, engine, sent: ws.sent.length };
@@ -41,7 +43,11 @@ beforeEach(() => {
   upsertGrant(db, { userId: boss, department: "home", role: "viewer", grantedBy: "@operator" });
   session = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}` } as never).id;
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  // One left open keeps the sweep going on the clock it started on.
+  for (const ws of terminals.splice(0)) ws.close();
+  vi.useRealTimers();
+});
 
 describe("a terminal whose session is given private content while it is open", () => {
   beforeEach(halsBoard);
@@ -123,14 +129,30 @@ describe("a terminal whose session is given private content while it is open", (
     expect(t.engine.rawWrites).toEqual(["y"]);
   });
 
-  it("closes to somebody nobody named, and when the check cannot be made", async () => {
-    const unnamed = await opened();
-    const failing = await opened(() => { throw new Error("unreadable"); });
+  it("closes to somebody nobody named, though the operator is on the board", async () => {
+    makePrivate(db, "home");
+    const [unnamed, operator] = [await opened(), await opened(OPERATOR)];
     markSession(db, session, "home");
-    for (const t of [unnamed, failing]) {
-      t.engine.onData!(Buffer.from("the biopsy results"));
-      expect(controls(t.ws).at(-1)).toEqual(LOST);
+    for (const t of [unnamed, operator]) t.engine.onData!(Buffer.from("hello"));
+    expect(controls(unnamed.ws).at(-1)).toEqual(LOST);
+    expect(operator.ws.closed).toBe(false);
+  });
+
+  it("closes when who is looking cannot be read", async () => {
+    const t = await opened(() => { throw new Error("unreadable"); });
+    expect(controls(t.ws)).toEqual([LOST]);
+  });
+
+  it("closes, and so does every other, when the database cannot be read", async () => {
+    vi.useFakeTimers();
+    const all = [await opened(OPERATOR), await opened(viewer(boss))];
+    const broken = vi.spyOn(db, "pragma").mockImplementation(() => { throw new Error("disk I/O error"); });
+    try {
+      vi.advanceTimersByTime(SESSION_WATCH_SWEEP_MS);
+    } finally {
+      broken.mockRestore();
     }
+    for (const t of all) expect(controls(t.ws).at(-1)).toEqual(LOST);
   });
 });
 
