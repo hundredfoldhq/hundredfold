@@ -69,22 +69,26 @@ describe("the notice on what sessions hold", () => {
   it("opens every read of a private-board session", async () => {
     const reads = {
       read_session: await tool("read_session", { sessionId: held }),
-      search_messages: await tool("search_messages", { query: "zebra-secret" }),
-      search_sessions: await tool("search_sessions", { text: "private work" }),
-      list_sessions: await tool("list_sessions", { scope: "employee", employee: "insider" }),
+      search_messages: await tool("search_messages", { query: "zebra-secret", sessionId: held }),
     };
     for (const [name, text] of Object.entries(reads)) expect([name, opensWithNotice(text)], text.slice(0, 300)).toEqual([name, true]);
   });
 
   it("opens the routes behind them, a list saying it in a header", async () => {
-    for (const url of [`/api/sessions/${held}`, `/api/sessions/${held}/messages`, `/api/sessions/${held}/context?message=${anchor}`, "/api/search/messages?q=zebra-secret"]) {
+    for (const url of [`/api/sessions/${held}`, `/api/sessions/${held}/messages`, `/api/sessions/${held}/context?message=${anchor}`, `/api/search/messages?q=zebra-secret&sessionId=${held}`]) {
       const { body } = await call("GET", url, undefined, as());
       expect([url, Object.keys(body)[0]]).toEqual([url, "privateNotice"]);
     }
-    const list = await call("GET", "/api/sessions?q=private%20work", undefined, as());
+    const list = await call("GET", `/api/sessions?idPrefix=${held.slice(0, 8)}`, undefined, as());
     expect(Array.isArray(list.body)).toBe(true);
     const header = Object.entries(list.headers).find(([key]) => key.endsWith("-private-notice"))?.[1];
     expect(decodeURIComponent(header ?? "")).toMatch(/^PRIVATE BOARD "household"/);
+  });
+
+  it("has nothing to open in a search or list that names none, which leaves the session out", async () => {
+    for (const text of [await tool("search_sessions", { text: "private work" }), await tool("list_sessions", { scope: "employee", employee: "insider" })]) {
+      expect(text).not.toContain(held);
+    }
   });
 
   it("is absent from a session that holds nothing private, and from the app's own reads", async () => {

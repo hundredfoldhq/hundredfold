@@ -2,7 +2,10 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
 import type { calendarView } from "../range.js";
+import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
+import { recordMarks } from "./marks.js";
+import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
 
 /**
@@ -17,9 +20,44 @@ export const isPrivateTodo = (db: DatabaseType, visibility: Visibility, todoId: 
 
 type CalendarView = ReturnType<typeof calendarView>;
 
-function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number]) {
+/**
+ * A run's reasons are its own words, which can name anything its session was shown, so they are kept from whoever may
+ * not read that session, as the run's record is (calendar/runs/routes.ts). A session given them is marked with what
+ * that one carries (FR-078), and `heard` collects the run's session for the reply's notice (FR-077).
+ */
+export function hearRunSession(
+  db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined, heard: Set<string>,
+): boolean {
+  const boards = privateBoardsCarried(db, { sessions: sessionId ? [{ id: sessionId }] : [] });
+  if (!boards.every((board) => visibility.canReadBoard(board))) return false;
+  if (sessionId && visibility.reader.kind === "session") {
+    recordMarks(db, visibility.reader.sessionId, boards);
+    heard.add(sessionId);
+  }
+  return true;
+}
+
+/** What a reply that hands a session a run's words opens with, when those carry private content. */
+export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): { [PRIVATE_NOTICE_KEY]?: string } {
+  const notice = privateNotice(db, { sessions: [...heard].map((id) => ({ id })) });
+  return notice ? { [PRIVATE_NOTICE_KEY]: notice } : {};
+}
+
+/** A block's stored reason as this reader may have it: a run's words only for who may read its session. */
+export function blockReason(
+  db: DatabaseType, visibility: Visibility, blockId: string, reason: string, heard: Set<string>,
+): string {
+  if (!visibility.active || !reason) return reason;
+  const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(blockId) as string | null | undefined;
+  return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? "" : reason;
+}
+
+const RUN_ACTOR = "run:";
+const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
+
+function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number], heard: Set<string>) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
-  if (visibility.canReadTodo(block.todoId)) return marked;
+  if (visibility.canReadTodo(block.todoId)) return { ...marked, reason: blockReason(db, visibility, block.id, block.reason, heard) };
   const { todoId: _todoId, title: _title, ...busy } = marked;
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
@@ -78,13 +116,20 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
   const view = { ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external) };
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
+  const heard = new Set<string>();
+  const blocks = view.blocks.map((block) => blockReply(db, visibility, block, heard));
+  const changedSinceSeen = view.changedSinceSeen.filter(readable).map((entry) => {
+    const runId = entry.reason && entry.actor.startsWith(RUN_ACTOR) ? entry.actor.slice(RUN_ACTOR.length) : undefined;
+    return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? { ...entry, reason: null } : entry;
+  });
   return {
+    ...runNotice(db, heard),
     ...view,
-    blocks: view.blocks.map((block) => blockReply(db, visibility, block)),
+    blocks,
     deadlines: view.deadlines.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
     atRisk: atRiskReply(db, visibility, view.atRisk),
-    changedSinceSeen: view.changedSinceSeen.filter(readable),
+    changedSinceSeen,
   };
 }
 

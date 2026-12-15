@@ -1,3 +1,4 @@
+import { canReadSession, hiddenSessionIds } from "../../calendar/privacy/session-access.js";
 import {
   getSession,
   listChildSessions,
@@ -8,6 +9,7 @@ import {
   searchSessions,
   searchSessionsFiltered,
 } from "../../sessions/registry.js";
+import { initDb } from "../../shared/db.js";
 import type { Session } from "../../shared/types.js";
 import { departmentScopeOf } from "../department-registry.js";
 import { listDepartmentRows } from "../departments-api.js";
@@ -39,19 +41,22 @@ function refuseSessionOutside(g: GateRequest, id: string): boolean {
   return true;
 }
 
+/** The sessions a private board leaves out of this caller's lists, given the ones the request names. */
+const hidden = (g: GateRequest, named: string[]): string[] => hiddenSessionIds(initDb(), g.deps.visibility(), named);
+
 /** The `?pinned`, `?q`, `?group` and `?limit=0` forms, read for D alone; undefined for the default listing. */
-function selectedList(params: URLSearchParams, department: string): Session[] | undefined {
+function selectedList(params: URLSearchParams, department: string, excludeIds: string[]): Session[] | undefined {
   const query = params.get("q")?.trim();
   const group = params.get("group");
-  if (params.get("pinned") === "1") return listPinnedSessions().filter(bound(department));
-  if (query) return searchSessions(query, 100, department);
+  if (params.get("pinned") === "1") return listPinnedSessions(excludeIds).filter(bound(department));
+  if (query) return searchSessions(query, 100, department, excludeIds);
   if (group) {
     // A bound session always has its employee, so D's group pages are its members' own sessions.
     const limit = Math.max(1, parseInt(params.get("limit") || "50", 10) || 50);
     const offset = Math.max(0, parseInt(params.get("offset") || "0", 10) || 0);
-    return listSessions({ scopeDepartment: department }).filter((session) => session.employee === group).slice(offset, offset + limit);
+    return listSessions({ scopeDepartment: department, excludeIds }).filter((session) => session.employee === group).slice(offset, offset + limit);
   }
-  return params.get("limit") === "0" ? listSessions({ scopeDepartment: department }) : undefined;
+  return params.get("limit") === "0" ? listSessions({ scopeDepartment: department, excludeIds }) : undefined;
 }
 
 /** The default listing's counts: D's sessions per member, archived ones excluded as the list excludes them. */
@@ -64,10 +69,12 @@ function groupCounts(sessions: readonly Session[]): Record<string, number> {
 function serveSessionList(g: GateRequest): boolean {
   const department = g.caller.department;
   const byIdPrefix = readIdPrefixQuery(g.route.url.searchParams);
+  const named = byIdPrefix ? listSessionsByIdPrefix(byIdPrefix.prefix, byIdPrefix.limit).map((session) => session.id) : [];
+  const excludeIds = hidden(g, named);
   const selected = byIdPrefix
-    ? listSessionsByIdPrefix(byIdPrefix.prefix, byIdPrefix.limit).filter(bound(department))
-    : selectedList(g.route.url.searchParams, department);
-  const all = selected ? [] : listSessions({ scopeDepartment: department });
+    ? listSessionsByIdPrefix(byIdPrefix.prefix, byIdPrefix.limit, excludeIds).filter(bound(department))
+    : selectedList(g.route.url.searchParams, department, excludeIds);
+  const all = selected ? [] : listSessions({ scopeDepartment: department, excludeIds });
   const perMember = new Map<string, number>();
   const recent = all.filter((session) => {
     const key = session.employee ?? "__direct__";
@@ -83,7 +90,8 @@ function serveSessionSearch(g: GateRequest): boolean {
   // An unusable or empty filter: the route answers it in its own words.
   if (!filter.ok || Object.keys(filter.value).length === 0) return false;
   const limit = Math.max(1, Math.min(parseInt(g.route.url.searchParams.get("limit") || "20", 10) || 20, 50));
-  const sessions = searchSessionsFiltered({ ...filter.value, scopeDepartment: g.caller.department }, limit);
+  const excludeIds = hidden(g, filter.value.parentSessionId ? [filter.value.parentSessionId] : []);
+  const sessions = searchSessionsFiltered({ ...filter.value, scopeDepartment: g.caller.department, excludeIds }, limit);
   json(g.res, { sessions: sessions.map(g.deps.compactSessionSummary) });
   return true;
 }
@@ -94,14 +102,17 @@ function serveMessageSearch(g: GateRequest): boolean {
   const filter = messageSearchFilter(g.route.url);
   if (!filter.ok) return badRequest(g.res, filter.error), true;
   const limit = Math.max(1, Math.min(parseInt(g.route.url.searchParams.get("limit") || "20", 10) || 20, 200));
-  json(g.res, { query: q, results: searchMessages(q, limit, { ...filter.value, scopeDepartment: g.caller.department }) });
+  const excludeIds = hidden(g, filter.value.sessionId ? [filter.value.sessionId] : []);
+  json(g.res, { query: q, results: searchMessages(q, limit, { ...filter.value, scopeDepartment: g.caller.department, excludeIds }) });
   return true;
 }
 
 function serveChildren(g: GateRequest): boolean {
   if (!getSession(g.rule.params.id)) return false;
   if (refuseSessionOutside(g, g.rule.params.id)) return true;
-  json(g.res, g.deps.serializeSessions(listChildSessions(g.rule.params.id).filter(bound(g.caller.department))));
+  const visibility = g.deps.visibility();
+  const children = listChildSessions(g.rule.params.id).filter(bound(g.caller.department));
+  json(g.res, g.deps.serializeSessions(children.filter((child) => canReadSession(visibility, child))));
   return true;
 }
 

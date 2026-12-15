@@ -58,7 +58,7 @@ function putBack(undo: Undo, change: AppliedChange, keep: ReadonlySet<string>): 
   }
   if (!clear(undo, before, keep)) return TAKEN;
   insertBlock(undo.db, undo.set, {
-    ...before, source: before.source as BlockSource, todoId: change.todoId, doneMin: 0, runId: null,
+    ...before, source: before.source as BlockSource, todoId: change.todoId, doneMin: 0,
   });
   return null;
 }

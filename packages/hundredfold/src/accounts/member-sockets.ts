@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForUser } from "./board-members.js";
-import { memberFrameFor, readTodoChange, type TodoChange } from "./member-feed.js";
+import { memberFrameFor, readCalendarChange, readTodoChange, type TodoChange } from "./member-feed.js";
 import { Viewer } from "./member-serialise.js";
 import { getUserSession } from "./user-sessions.js";
 import { getUserById } from "./users.js";
@@ -72,6 +72,12 @@ interface Offer {
   viewers: Map<string, Viewer>;
 }
 
+/** A calendar change goes to the sockets of the person whose calendar it is. */
+function calendarFrameFor(deps: RegistryDeps, userId: string, change: NonNullable<ReturnType<typeof readCalendarChange>>): string | undefined {
+  if (!personSlots(deps.getDb(), userId).includes(change.owner)) return undefined;
+  return JSON.stringify({ event: "company:changed", payload: change, ts: (deps.now ?? Date.now)() });
+}
+
 /** The frame a member's socket is sent for a broadcast event, serialised, or undefined when it hears nothing of it. */
 function frameFor(deps: RegistryDeps, userId: string, offer: Offer): string | undefined {
   let boards = offer.boardsOf.get(userId);
@@ -89,10 +95,20 @@ function frameFor(deps: RegistryDeps, userId: string, offer: Offer): string | un
   return frame ? JSON.stringify({ ...frame, ts: (deps.now ?? Date.now)() }) : undefined;
 }
 
+/** What each member is sent of one broadcast, or undefined when no member hears of it. */
+function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId: string) => string | undefined) | undefined {
+  const calendar = readCalendarChange(event, payload);
+  if (calendar) return (userId) => calendarFrameFor(deps, userId, calendar);
+  const change = readTodoChange(event, payload);
+  if (!change) return undefined;
+  const offer: Offer = { change, boardsOf: new Map(), viewers: new Map() };
+  return (userId) => frameFor(deps, userId, offer);
+}
+
 /**
  * Member `/ws` sockets, each tied to its user session. They are not in the general broadcast's client set:
  * the broadcast hands every event to `publish`, which sends a socket only the re-serialised Todo frames
- * for its member's boards (`member-feed.ts`). A socket dies with its session.
+ * for its member's boards and calendar (`member-feed.ts`). A socket dies with its session.
  */
 export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegistry {
   const sockets = new Map<MemberSocketLike, string>();
@@ -104,12 +120,12 @@ export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegi
     try { socket.close(MEMBER_SOCKET_CLOSE_UNAUTHORIZED, "unauthorized"); } catch { /* already closing */ }
   };
   /** Re-check one socket's session, then send it what it may hear of this event; a socket that cannot be checked or filtered is closed. */
-  const deliver = (socket: MemberSocketLike, sessionId: string, offer: Offer): void => {
+  const deliver = (socket: MemberSocketLike, sessionId: string, frameOf: (userId: string) => string | undefined): void => {
     const userId = validUser(deps, sessionId);
     if (userId === undefined) return closeSocket(socket);
     if (socket.readyState !== 1) return;
     try {
-      const frame = frameFor(deps, userId, offer);
+      const frame = frameOf(userId);
       if (frame) socket.send(frame);
     } catch {
       closeSocket(socket);
@@ -132,10 +148,9 @@ export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegi
     },
     publish(event, payload) {
       if (sockets.size === 0) return;
-      const change = readTodoChange(event, payload);
-      if (!change) return;
-      const offer: Offer = { change, boardsOf: new Map(), viewers: new Map() };
-      for (const [socket, sessionId] of [...sockets]) deliver(socket, sessionId, offer);
+      const frameOf = framesOf(deps, event, payload);
+      if (!frameOf) return;
+      for (const [socket, sessionId] of [...sockets]) deliver(socket, sessionId, frameOf);
     },
     closeAll() {
       const all = [...sockets.keys(), ...guarded.keys()];

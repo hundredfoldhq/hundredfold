@@ -1,5 +1,6 @@
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
+import { markDelivery } from "../calendar/privacy/marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
 import { pendingCompletionBatch } from "./completion-batching.js";
@@ -371,6 +372,8 @@ export interface MessageSearchResult {
 /** Deterministic AND-composed narrowing for searchMessages (GRS-020a). All
  *  values become bound SQL parameters — never spliced into the statement. */
 export interface MessageSearchFilter {
+  /** Sessions to leave out: those a private board hides from the caller. */
+  excludeIds?: readonly string[];
   sessionId?: string;
   /** Exclude one session's messages (GRS-020a-fix finding 1: the MCP tool
    *  passes the caller's own session here by default, so "search for X" never
@@ -406,6 +409,12 @@ function sanitizeFtsQuery(query: string): string {
     .map((tok) => `"${tok}"`)
     .join(' ');
 }
+
+const notAmong = (column: string): string => `${column} NOT IN (SELECT value FROM json_each(?))`;
+
+/** The clause and parameter that leave these sessions out of a query; nothing when there are none. */
+const leftOut = (ids: readonly string[] | undefined, column = 'id'): { sql: string; params: string[] } =>
+  ids?.length ? { sql: ` AND ${notAmong(column)}`, params: [JSON.stringify(ids)] } : { sql: '', params: [] };
 
 /**
  * Full-text search over user/assistant message bodies and over the bodies of
@@ -457,6 +466,7 @@ export function searchMessages(query: string, limit = 50, filter?: MessageSearch
     values.push(filter.engine.toLowerCase());
   }
   if (filter?.scopeDepartment) { conditions.push('s.scope_department = ?'); values.push(filter.scopeDepartment); }
+  if (filter?.excludeIds?.length) { conditions.push(notAmong('m.session_id')); values.push(JSON.stringify(filter.excludeIds)); }
   const extra = conditions.length ? ` AND ${conditions.join(' AND ')}` : '';
   // Relayed messages and child replies are found by the body they carry, not their banner. They are
   // notification rows, so a user/assistant role filter leaves them out.
@@ -652,11 +662,12 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
 
 /** The sessions whose id starts with `prefix` (hex, at least four characters), newest activity first.
  *  A `~` session tag carries eight characters of an id; the caller refuses a prefix that names several. */
-export function listSessionsByIdPrefix(prefix: string, limit = 2): Session[] {
+export function listSessionsByIdPrefix(prefix: string, limit = 2, excludeIds?: readonly string[]): Session[] {
   if (!/^[0-9a-f]{4,}$/i.test(prefix)) return [];
+  const left = leftOut(excludeIds);
   const rows = initDb()
-    .prepare('SELECT * FROM sessions WHERE id LIKE ? ORDER BY last_activity DESC LIMIT ?')
-    .all(`${prefix.toLowerCase()}%`, limit) as Record<string, unknown>[];
+    .prepare(`SELECT * FROM sessions WHERE id LIKE ?${left.sql} ORDER BY last_activity DESC LIMIT ?`)
+    .all(`${prefix.toLowerCase()}%`, ...left.params, limit) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -1525,6 +1536,8 @@ export function clearEngineSessionRefs(sessionId: string, engine?: string): Sess
 }
 
 export interface ListSessionsFilter {
+  /** Sessions to leave out: those a private board hides from the caller. */
+  excludeIds?: readonly string[];
   status?: Session['status'];
   source?: string;
   engine?: string;
@@ -1546,7 +1559,8 @@ export function listSessions(filter?: ListSessionsFilter): Session[] {
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const rows = db.prepare(`SELECT * FROM sessions ${where} ORDER BY last_activity DESC`).all(...values) as Record<string, unknown>[];
+  const left = leftOut(filter?.excludeIds);
+  const rows = db.prepare(`SELECT * FROM sessions ${where}${left.sql} ORDER BY last_activity DESC`).all(...values, ...left.params) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -1613,16 +1627,17 @@ export function unpinChat(key: string): void {
   initDb().prepare('DELETE FROM chat_pins WHERE pin_key = ?').run(key);
 }
 
-export function listPinnedSessions(): Session[] {
+export function listPinnedSessions(excludeIds?: readonly string[]): Session[] {
+  const left = leftOut(excludeIds, 'sessions.id');
   const rows = initDb()
     .prepare(`
       SELECT sessions.*
       FROM sessions
       INNER JOIN chat_pins ON chat_pins.pin_key = sessions.id
-      WHERE sessions.archived_at IS NULL AND sessions.workflow_kind IS NULL
+      WHERE sessions.archived_at IS NULL AND sessions.workflow_kind IS NULL${left.sql}
       ORDER BY sessions.last_activity DESC
     `)
-    .all() as Record<string, unknown>[];
+    .all(...left.params) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -1807,18 +1822,19 @@ function groupFilter(group: string, portalSlug?: string | null): { clause: strin
 }
 
 /** Most-recent `perGroup` sessions for each group — the bounded default payload. */
-export function listRecentPerGroup(perGroup: number, portalSlug?: string | null): Session[] {
+export function listRecentPerGroup(perGroup: number, portalSlug?: string | null, excludeIds?: readonly string[]): Session[] {
   const db = initDb();
   const { sql: keySql, params } = groupKeySql(portalSlug);
+  const left = leftOut(excludeIds);
   const rows = db
     .prepare(
       `SELECT * FROM (
          SELECT *, ROW_NUMBER() OVER (PARTITION BY ${keySql} ORDER BY last_activity DESC) AS __rn
          FROM sessions
-         WHERE archived_at IS NULL
+         WHERE archived_at IS NULL${left.sql}
        ) WHERE __rn <= ? ORDER BY last_activity DESC`,
     )
-    .all(...params, perGroup) as Record<string, unknown>[];
+    .all(...params, ...left.params, perGroup) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -1828,35 +1844,40 @@ export function listSessionsForGroup(
   limit: number,
   offset: number,
   portalSlug?: string | null,
+  excludeIds?: readonly string[],
 ): Session[] {
   const db = initDb();
   const { clause, params } = groupFilter(group, portalSlug);
+  const left = leftOut(excludeIds);
   const rows = db
     .prepare(
-      `SELECT * FROM sessions WHERE archived_at IS NULL AND (${clause}) ORDER BY last_activity DESC LIMIT ? OFFSET ?`,
+      `SELECT * FROM sessions WHERE archived_at IS NULL AND (${clause})${left.sql} ORDER BY last_activity DESC LIMIT ? OFFSET ?`,
     )
-    .all(...params, limit, offset) as Record<string, unknown>[];
+    .all(...params, ...left.params, limit, offset) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
 /** Search across ALL sessions by identity, title, or settled message text. */
-export function searchSessions(query: string, limit = 100, scopeDepartment?: string): Session[] {
+export function searchSessions(query: string, limit = 100, scopeDepartment?: string, excludeIds?: readonly string[]): Session[] {
   const db = initDb();
+  const left = leftOut(excludeIds);
   const like = `%${query.replace(/[%_]/g, (m) => `\\${m}`)}%`;
   const rows = db
     .prepare(
       `SELECT * FROM sessions
        WHERE (title LIKE ? ESCAPE '\\' OR employee LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id AND messages.role != 'thinking' AND messages.content LIKE ? ESCAPE '\\'))
-         AND (? IS NULL OR scope_department = ?)
+         AND (? IS NULL OR scope_department = ?)${left.sql}
        ORDER BY last_activity DESC LIMIT ?`,
     )
-    .all(like, like, like, like, scopeDepartment ?? null, scopeDepartment ?? null, limit) as Record<string, unknown>[];
+    .all(like, like, like, like, scopeDepartment ?? null, scopeDepartment ?? null, ...left.params, limit) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
 /** Deterministic AND-composed session search (GRS-020a). At least one filter is
  *  required — an empty filter would be an unbounded alias of listSessions. */
 export interface SearchSessionsFilter {
+  /** Sessions to leave out: those a private board hides from the caller. */
+  excludeIds?: readonly string[];
   /** Escaped-LIKE substring over title + prompt_excerpt + id (%/_ are literal). */
   text?: string;
   /** Case-insensitive equality. */
@@ -1924,6 +1945,7 @@ export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20,
   if (conditions.length === 0) {
     throw new Error('searchSessionsFiltered requires at least one filter');
   }
+  if (filter.excludeIds?.length) { conditions.push(notAmong('id')); values.push(JSON.stringify(filter.excludeIds)); }
   const cap = Math.max(1, Math.min(Math.floor(limit) || 20, 50));
   const db = initDb();
   const rows = db
@@ -1956,12 +1978,13 @@ export function listSessionsByWorkItem(workItemId: string): Session[] {
 }
 
 /** Total session count per group, so the UI can show accurate "+N more". */
-export function getSessionGroupCounts(portalSlug?: string | null): Record<string, number> {
+export function getSessionGroupCounts(portalSlug?: string | null, excludeIds?: readonly string[]): Record<string, number> {
   const db = initDb();
   const { sql: keySql, params } = groupKeySql(portalSlug);
+  const left = leftOut(excludeIds);
   const rows = db
-    .prepare(`SELECT ${keySql} AS grp, COUNT(*) AS n FROM sessions WHERE archived_at IS NULL GROUP BY grp`)
-    .all(...params) as Array<{ grp: string; n: number }>;
+    .prepare(`SELECT ${keySql} AS grp, COUNT(*) AS n FROM sessions WHERE archived_at IS NULL${left.sql} GROUP BY grp`)
+    .all(...params, ...left.params) as Array<{ grp: string; n: number }>;
   const out: Record<string, number> = {};
   for (const r of rows) out[r.grp] = r.n;
   return out;
@@ -3067,7 +3090,8 @@ export function claimSessionDelivery(
     && identity.deliveryKind !== TODO_SESSION_TAG_DELIVERY_KIND
     && isDetachedFromTodoOrAncestorRow(database, identity.targetSessionId, identity.sourceId);
   const nowMs = Date.now();
-  const result = database.prepare(`
+  // A claim and the mark it carries are one write: a delivery that could not be marked is not claimed.
+  const claim = database.transaction(() => { const inserted = database.prepare(`
     INSERT INTO callback_deliveries (
       id,
       target_session_id,
@@ -3103,6 +3127,10 @@ export function claimSessionDelivery(
     refused ? TODO_DETACHED_DELIVERY_REASON : null,
     refused ? nowMs : null,
   );
+    if (inserted.changes === 1 && !refused) markDelivery(database, identity);
+    return inserted;
+  });
+  const result = claim();
   const delivery = result.changes === 1
     ? getSessionDelivery(id)
     : sessionDeliveryFromRow(database.prepare(`

@@ -12,6 +12,8 @@ import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../cal
 
 fs.writeFileSync(path.join(home, "org", "insider.yaml"),
   "name: insider\ndisplayName: Insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
+fs.writeFileSync(path.join(home, "org", "resident.yaml"),
+  "name: resident\ndisplayName: Resident\ndepartment: household\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
 
 let registry: Awaited<ReturnType<typeof startRouteHarness>>["registry"];
 let store: Awaited<ReturnType<typeof startRouteHarness>>["workItems"];
@@ -247,7 +249,8 @@ describe("the private-board notice", () => {
   it("opens the brief for a new Todo when the delegator holds private content", async () => {
     const delegator = session("insider");
     markSession(db, delegator, "household");
-    const reply = await call("POST", "/api/delegations", { employee: "route-worker", task: "tidy the list", title: "tidy" }, as(delegator));
+    // A marked session hands new work only to someone on the board (FR-078), whose Todo is then minted on it.
+    const reply = await call("POST", "/api/delegations", { employee: "resident", task: "tidy the list", title: "tidy" }, as(delegator));
     expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
     expect(firstUserMessage(registry, reply.body.sessionId)).toMatch(/^PRIVATE BOARD "household"/);
   });

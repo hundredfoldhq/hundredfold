@@ -73,6 +73,8 @@ import { enforceOwnerOnlyDirectory, pathIsOwnerOnly } from "../shared/owner-only
 import { calendarServices, emitTodoProjectionEvent, interruptSessionTurn, isSameOriginBrowserRequest, resumePendingWebQueueItems, sessionsHoldingEngineCapacity, type ApiContext } from "./api.js";
 import { startTodoSweeps } from "./todo-sweeps.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
+import { startCalendarRealtime } from "./calendar-realtime.js";
+import { hidesSessionSocket } from "./private-session-gate.js";
 import { calendarCronHandler } from "../calendar/runs/job.js";
 import { calendarRunsOf, followGoogle, turnCalendarJobOn } from "./calendar-runs.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
@@ -1064,6 +1066,7 @@ export async function startGateway(
   if (currentConfig.calendar?.enabled === true) turnCalendarJobOn(false);
   const googleSync = calendarServices(apiContext).googleSync();
   followGoogle(calendarRuns, googleSync);
+  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync);
   googleSync.start();
 
   removeRetiredExperimentCheckInJobs();
@@ -1190,6 +1193,8 @@ export async function startGateway(
       pluginEvents.handleUpgrade(req, socket, head, pluginEventsId);
       return;
     }
+    // FR-078: neither socket below streams a session to someone who may not read it.
+    if (hidesSessionSocket(reqUrl, readerOfUpgrade(req))) { socket.destroy(); return; }
     // A spoken conversation with one session (voice mode); not reached when voice is off.
     if (voice?.handleUpgrade(req, socket, head)) return;
     // Dedicated per-session PTY channel for the live xterm CLI view.
@@ -1389,7 +1394,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

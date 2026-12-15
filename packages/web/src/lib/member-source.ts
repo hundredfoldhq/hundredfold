@@ -55,6 +55,10 @@ const ATTACHMENTS = re(`/${ID}/attachments`)
 const ATTACHMENT = re(`/${ID}/attachments/${ID}`)
 const LABELS = re(`/${ID}/labels`)
 const PERSON = re(`/${ID}/person`)
+const SCHEDULE = re(`/${ID}/schedule`)
+const DEADLINE_FIXES = re(`/${ID}/deadline-fixes`)
+// The calendar's own routes, which the gateway answers a member for their own calendar. Google's are the operator's.
+const CALENDAR = /^\/api\/calendar(?!\/google)(?:\/[^?]*)?(?:\?.*)?$/
 const SESSIONS = re(`/${ID}/sessions`)
 // A member Todo attachment's own route, the address `memberAttachmentPath` hands to an `<img>`, a link or the in-app viewer.
 const MEMBER_ATTACHMENT = new RegExp(`^/api/member/todos/${ID}/attachments/${ID}(?:\\?.*)?$`)
@@ -108,12 +112,21 @@ async function orgStub(): Promise<Response> {
   })
 }
 
+const NO_FEATURES = { notesEnabled: false, calendarEnabled: false, staleChat: { enabled: false } }
+
+/** The gateway says whether the calendar is on; anything it will not say is off. */
+async function featuresStub(): Promise<Response> {
+  const res = await gatewayTransport().request("/api/features", { method: "GET" })
+  // A 401 is the session ending, which the source reports.
+  return res.ok || res.status === 401 ? res : json(NO_FEATURES)
+}
+
 /** Reads that the shared surfaces make for things a member has no business with. Each answers what
  *  "nothing here" looks like for that surface, so the surface renders instead of erroring. The
  *  department and org lookups are built from the member's own boards and people. */
 const STUBS: Record<string, Stub> = {
   "/api/onboarding": () => json(ONBOARDED),
-  "/api/features": () => json({ notesEnabled: false, calendarEnabled: false, staleChat: { enabled: false } }),
+  "/api/features": featuresStub,
   "/api/labels": () => json({ labels: [] }),
   "/api/sprints": () => json({ sprints: [] }),
   "/api/departments": departmentsStub,
@@ -264,6 +277,9 @@ const RULES: Rule[] = [
     handle: (m, path, init) => forward(mine(m[1], `/attachments${method(init) === "GET" ? withQuery(path) : ""}`), init),
   },
   { pattern: PERSON, verbs: ["PUT"], handle: (m, _p, init) => forward(mine(m[1], "/person"), init) },
+  { pattern: SCHEDULE, verbs: ["GET", "PATCH"], handle: (m, _p, init) => forward(mine(m[1], "/schedule"), init) },
+  { pattern: DEADLINE_FIXES, verbs: ["GET", "POST"], handle: (m, _p, init) => forward(mine(m[1], "/deadline-fixes"), init) },
+  { pattern: CALENDAR, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (_m, path, init) => forward(path, init) },
   {
     pattern: LABELS,
     verbs: ["PUT"],

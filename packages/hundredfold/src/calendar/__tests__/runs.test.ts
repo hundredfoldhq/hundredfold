@@ -5,9 +5,9 @@ import {
   asSession, contextOf, emptyRuns, fireRun, home, proposedChanges, readRuns, settings, sized, startRuns, stopRuns, submitAs, type RunsHarness,
 } from "./runs-harness.js";
 import {
-  at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle, spans,
+  at, blocksOf, call, readCalendar, createTodo, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle, spans,
 } from "./placement-harness.js";
-import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 
@@ -529,7 +529,132 @@ describe("private boards (FR-073)", () => {
     for (const view of [list.runs[0], one]) {
       expect(view.summary).toBeNull();
       expect(view.changes.map((item: { todoId: string; why: string }) => [item.todoId, item.why])).toEqual([[open, ""]]);
+      // The blocks' images carry the same words.
+      expect(view.changes.map((item: { before: { reason: string }; after: { reason: string } }) => [item.before.reason, item.after.reason])).toEqual([["", ""]]);
     }
+    // And so does the block as a write on it answers.
+    const written = await expectStatus(call("PATCH", `/api/calendar/blocks/${a!.id}`, { pinned: false }, { ...headers, ...sized }), 200);
+    expect(written.block.reason).toBe("");
+    // The same words are on the block the run moved, and in the calendar's list of what changed.
+    const words = (await readRuns())[0]!.changes[0]!.why;
+    expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).toContain(words);
+    const theirs = await expectStatus(call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-17`, undefined, headers), 200);
+    expect(JSON.stringify(theirs)).toContain(open);
+    expect(JSON.stringify(theirs)).not.toContain(words);
+  });
+
+  /**
+   * A run, shown a private board `route-worker` is granted, moves an open block and says why. The private Todo then
+   * leaves the calendar, so nothing but the run's words carries it.
+   */
+  async function wordedRun() {
+    const open = await placedTodo("open work");
+    const secret = await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
+    makePrivate(h.db, "home", { personalOwner: "@operator" });
+    grantEmployee(h.db, "home", "route-worker");
+    const [a] = await blocksOf(open);
+    const run = await fireRun(h);
+    await contextOf(run.sessionId);
+    const words = "After the zebrafish plan";
+    await submitAs(run.sessionId, report([{ ...move(open, a!.id, "14:00", "15:00"), why: words }]));
+    h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(secret);
+    h.db.prepare("DELETE FROM calendar_changes WHERE entity_id <> ?").run(a!.id);
+    h.db.prepare("UPDATE work_items SET status = 'cancelled' WHERE id = ?").run(secret);
+    expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).not.toContain(secret);
+    return { open, blockId: a!.id as string, runId: run.runId as string, words };
+  }
+
+  const reader = async (name: string) => {
+    const session = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${name}`, employee: "route-worker" } as never);
+    return { id: session.id, headers: await asSession(session.id) };
+  };
+  const calendarAs = (headers: Record<string, string>) =>
+    expectStatus(call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-17`, undefined, headers), 200);
+
+  it("marks a session, and tells it, whichever way it is given a run's words", async () => {
+    const { blockId, runId, words } = await wordedRun();
+    const ways: Array<[string, (headers: Record<string, string>) => Promise<unknown>]> = [
+      ["the calendar", calendarAs],
+      ["a write of the block", (headers) => expectStatus(call("PATCH", `/api/calendar/blocks/${blockId}`, { pinned: false }, { ...headers, ...sized }), 200)],
+      ["the list of runs", (headers) => expectStatus(call("GET", "/api/calendar/runs?owner=@operator", undefined, headers), 200)],
+      ["one run", (headers) => expectStatus(call("GET", `/api/calendar/runs/${runId}`, undefined, headers), 200)],
+    ];
+    for (const [way, ask] of ways) {
+      const who = await reader(way);
+      const reply = await ask(who.headers) as { privateNotice?: string };
+      expect(JSON.stringify(reply), way).toContain(words);
+      expect(marks(who.id), way).toEqual(["home"]);
+      expect(reply.privateNotice, way).toContain('"home"');
+    }
+  });
+
+  it("marks a session given a run's words by the list of what changed alone", async () => {
+    const { blockId, words } = await wordedRun();
+    h.db.prepare("UPDATE calendar_work_blocks SET run_id = NULL, reason = '' WHERE id = ?").run(blockId);
+    const who = await reader("changes");
+    const reply = await calendarAs(who.headers);
+    expect(JSON.stringify(reply.changedSinceSeen)).toContain(words);
+    expect(marks(who.id)).toEqual(["home"]);
+  });
+
+  it.each(["move", "remove"])("keeps a run's words to their readers when undoing a later run's %s puts them back", async (op) => {
+    const { open, blockId, words } = await wordedRun();
+    await change();
+    const second = await fireRun(h);
+    // The later run is shown nothing private, so its own id on the block would let anyone read.
+    const later = op === "move" ? move(open, blockId, "16:00", "17:00") : { op, todoId: open, blockId, why: "Not today" };
+    await submitAs(second.sessionId, report([later]));
+    await expectStatus(call("POST", `/api/calendar/runs/${second.runId}/undo`, {}, sized), 200);
+    expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).toContain(words);
+    h.db.prepare("DELETE FROM board_employee_grants").run();
+    const outsider = await reader("outsider");
+    expect(JSON.stringify((await calendarAs(outsider.headers)).blocks)).not.toContain(words);
+  });
+
+  it("keeps a run's reason out of the history of a Todo outside the boards it was shown", async () => {
+    const [plain, open] = [await placedTodo("plain guess", {}), await placedTodo("open guess", {})];
+    const historyOf = async (id: string) => JSON.stringify(await expectStatus(call("GET", `/api/work-items/${id}`), 200));
+    const estimate = async (todoId: string, why: string) => {
+      const run = await fireRun(h);
+      await contextOf(run.sessionId);
+      await submitAs(run.sessionId, report([{ op: "estimate", todoId, estimateMin: 90, why }]));
+    };
+    // Shown nothing private, a run says why in the history as it wrote it.
+    await estimate(plain, "Looks bigger");
+    expect(await historyOf(plain)).toContain("Looks bigger");
+    await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
+    makePrivate(h.db, "home", { personalOwner: "@operator" });
+    await estimate(open, "Smaller than the zebrafish plan");
+    const history = await historyOf(open);
+    expect(history).toContain("Estimate changed by the scheduler");
+    expect(history).not.toContain("zebrafish");
+    // The run's record, which only a reader of what it was shown gets, keeps the reason.
+    expect((await readRuns())[0]!.changes[0]!.why).toBe("Smaller than the zebrafish plan");
+  });
+
+  it("gives a member's run the titles their own boards give them, and no other", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const member = createUser(h.db, { email: "rae@example.test", displayName: "Rae", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    upsertGrant(h.db, { userId: member.id, department: "platform", role: "collaborator", grantedBy: "@operator" });
+    const owner = `user:${member.id}`;
+    const mine = async (title: string) => {
+      const id = await placedTodo(title, { estimateMin: 60 }, { department: "platform" });
+      const item = (await expectStatus(call("GET", `/api/work-items/${id}`), 200)).workItem;
+      await expectStatus(call("PATCH", `/api/work-items/${id}`, { humanAssignee: owner, expectedVersion: item.version }), 200);
+      await settle();
+      return id;
+    };
+    const { updateOwnerSettings } = await import("../store.js");
+    updateOwnerSettings(h.db, owner, { enabled: true }, h.context.getConfig());
+    const held = await mine("granted pelican");
+    const gone = await mine("zebrafish elsewhere");
+    // It leaves for a board that is not private and that they hold no role on.
+    h.db.prepare("UPDATE work_items SET department = 'design' WHERE id = ?").run(gone);
+    const run = await fireRun(h, owner);
+    const told = await contextOf(run.sessionId);
+    expect(told.todos.map((entry: { todoId: string }) => entry.todoId)).toEqual([held]);
+    expect(JSON.stringify(told)).not.toContain("zebrafish");
   });
 
   it("leaves private work out of a run's record", async () => {

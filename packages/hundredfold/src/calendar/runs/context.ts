@@ -1,10 +1,11 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { memberIdOf } from "../../work-items/member-identity.js";
+import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { expandBusy, place } from "../placer/place.js";
 import type { PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
 import { listBusy } from "../placement-store.js";
 import { privateBoardsCarried } from "../privacy/detect.js";
-import { personSlots, Visibility } from "../privacy/readable.js";
+import { recordMarks } from "../privacy/marks.js";
+import type { Visibility } from "../privacy/readable.js";
 import { buildSnapshot } from "../snapshot.js";
 import type { CalendarConfigSource } from "../store.js";
 import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
@@ -16,13 +17,7 @@ import { ownerSettings } from "./config.js";
  */
 
 export function runReader(db: DatabaseType, owner: string): Visibility {
-  return new Visibility(db, () => ({ kind: "person", slots: personSlots(db, memberIdOf(owner)) }));
-}
-
-/** The session has read these boards: what it may then write or say is held to them (FR-078). */
-function markSession(db: DatabaseType, sessionId: string, todoIds: readonly string[]): void {
-  const mark = db.prepare("INSERT OR IGNORE INTO session_private_marks (session_id, department, first_at) VALUES (?, ?, ?)");
-  for (const board of privateBoardsCarried(db, { todos: todoIds })) mark.run(sessionId, board, new Date().toISOString());
+  return ownerVisibility(db, owner);
 }
 
 function titlesOf(db: DatabaseType, ids: readonly string[]): Map<string, string> {
@@ -99,7 +94,8 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   const readable = new Set(readableIds);
   const titles = titlesOf(db, readableIds);
   const at = new Date(now).toISOString();
-  markSession(db, sessionId, readableIds);
+  // The session has read these boards: what it may then write or say is held to them (FR-078).
+  recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds }));
   const settings = ownerSettings(owner);
   return {
     runId,

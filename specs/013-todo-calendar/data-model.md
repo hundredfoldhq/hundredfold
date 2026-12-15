@@ -297,6 +297,7 @@ Department scope limits a scoped employee's session whatever its requester.
 |---|---|---|
 | session_id, department | text | PK |
 | first_at | text | |
+| last_at | text | The last read of that board; a connector anchor's write window runs from it (C34) |
 
 Written when the gateway returns private-board content to an identified session: a Todo,
 comment, attachment, calendar title or brief. Never removed during the session's life.

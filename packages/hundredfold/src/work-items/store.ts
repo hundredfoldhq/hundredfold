@@ -28,6 +28,7 @@ import { dependencyWaitSql } from './dependency-wait.js';
 import { DETACHED_SPEND_ROWS_SQL } from './todo-detachments-schema.js';
 import { applyDateOnly, dateOnlyChanges } from '../calendar/precision.js';
 import { deadlineAttentionSql } from '../calendar/attention.js';
+import { keepLinkMark } from "../calendar/privacy/marks.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 
 /**
@@ -1032,6 +1033,7 @@ export function linkSession(
     const meta = opts.selfStarted
       ? `json_set(COALESCE(transport_meta, '{}'), '$.${SELF_STARTED_META_KEY}', ?)`
       : `json_remove(transport_meta, '$.${SELF_STARTED_META_KEY}')`;
+    keepLinkMark(db, sessionId);
     db.prepare(`UPDATE sessions SET work_item_id = ?, work_item_role = ?, transport_meta = ${meta} WHERE id = ?`)
       .run(todoId, role, ...(opts.selfStarted ? [todoId] : []), sessionId);
     db.prepare('UPDATE work_items SET updated_at = ?, version = version + 1 WHERE id = ?').run(now, todoId);
@@ -1075,7 +1077,10 @@ export function releaseSelfStartedLinks(
   const release = db.prepare(
     `UPDATE sessions SET work_item_id = NULL, work_item_role = NULL, transport_meta = json_remove(transport_meta, '$.${SELF_STARTED_META_KEY}') WHERE id = ?`,
   );
-  for (const row of rows) release.run(row.id);
+  for (const row of rows) {
+    keepLinkMark(db, row.id);
+    release.run(row.id);
+  }
   return rows.map((row) => row.id);
 }
 

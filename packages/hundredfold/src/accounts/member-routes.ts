@@ -11,6 +11,7 @@ import { addTodoComment, deleteTodoComment, editTodoComment, uploadAttachment } 
 import { createTodo, patchTodo, setStatus } from "./member-writes.js";
 import { setPerson } from "./member-person.js";
 import { patchSchedule, patchTimeZone, showSchedule, showTimeZone } from "./member-calendar.js";
+import { deadlineFixes } from "./member-calendar-routes.js";
 import { shareRoutes } from "./member-share.js";
 import { privateBoardRoutes } from "./member-private-boards.js";
 import { currentPasswordRight } from "./routes-account.js";
@@ -91,6 +92,8 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/todos/:id/schedule", run: showSchedule },
   { method: "PATCH", pattern: "/api/member/todos/:id/schedule", run: patchSchedule },
   { method: "GET", pattern: "/api/member/todos/:id/tree", run: showTree },
+  { method: "GET", pattern: "/api/member/todos/:id/deadline-fixes", run: deadlineFixes },
+  { method: "POST", pattern: "/api/member/todos/:id/deadline-fixes", run: deadlineFixes },
   { method: "POST", pattern: "/api/member/todos/:id/status", run: setStatus },
   { method: "GET", pattern: "/api/member/todos/:id/comments", run: listTodoComments },
   { method: "POST", pattern: "/api/member/todos/:id/comments", run: addTodoComment },

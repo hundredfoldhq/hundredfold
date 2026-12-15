@@ -1,0 +1,217 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
+import { getSession } from "../sessions/registry.js";
+import { noticeTargetSessionId } from "../sessions/turn-requester.js";
+import { boardOfTodo } from "../work-items/board-of.js";
+import { liveEmployeeSession } from "../work-items/employee-sessions.js";
+import { isTodoId } from "../work-items/id.js";
+import { getWorkItem } from "../work-items/store.js";
+import type { ScopedRouteKind } from "./department-scope/rules.js";
+
+/**
+ * What each write is to a session carrying private content (FR-078): a rule answers what the session may not do, or
+ * nothing when the write may go ahead. Writes are classified by the department-scope table's kinds, and the routes
+ * that table refuses by their own entry below, so a new route cannot be added without one. Anything else is refused.
+ */
+
+export interface MarkedWrite {
+  db: DatabaseType;
+  marked: MarkedSession;
+  method: string;
+  pathname: string;
+  query: URLSearchParams;
+  /** The `:id` in the path, when the route has one. */
+  id: string | undefined;
+  /** The JSON body; empty for a body that is none. */
+  body(): Promise<Record<string, unknown>>;
+  /** The department a scoped caller is held to, which is where the gate after this one files a Todo it creates. */
+  scopeBoard: string | undefined;
+  /** The board a Todo delegated to `employee` without one would be created on. */
+  mintBoard(employee: string | null): string | null | undefined;
+  defaultBoard(): string | null | undefined;
+}
+
+export type WriteRule = (write: MarkedWrite) => string | undefined | Promise<string | undefined>;
+
+const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+
+const boardOf = (todoId: unknown): string | null | undefined => {
+  const item = typeof todoId === "string" && isTodoId(todoId.trim()) ? getWorkItem(todoId.trim()) : undefined;
+  return item ? boardOfTodo(item) : undefined;
+};
+
+const OTHER_BOARD = "write to a board whose readers are not all members of the private board";
+const NON_MEMBER = "hand work or messages to someone who is not a member of the private board";
+
+const pass: WriteRule = () => undefined;
+const refuse = (what: string): WriteRule => () => what;
+
+/** A write about the Todo in the path. A Todo that does not exist is left for the route to answer. */
+const pathTodo: WriteRule = ({ marked, id }) => {
+  if (!id || !getWorkItem(id)) return undefined;
+  return marked.mayWrite(boardOf(id)) ? undefined : OTHER_BOARD;
+};
+
+/** The same, and every other Todo, board or assignee the body names. */
+const todoWrite: WriteRule = async (write) => {
+  const own = await pathTodo(write);
+  if (own) return own;
+  const body = await write.body();
+  const others = [body.parentId, body.dstId, body.workItemId].filter((id) => boardOf(id) !== undefined).map(boardOf);
+  if (typeof body.department === "string") others.push(body.department.trim());
+  if (others.some((board) => !write.marked.mayWrite(board))) return OTHER_BOARD;
+  const assignee = text(body.assignee);
+  return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
+};
+
+const todoCreate: WriteRule = async (write) => {
+  const body = await write.body();
+  // Where the route will put it: under a parent Todo, that one's board (the company board included); else a scoped
+  // caller's own department, else the one named.
+  const under = boardOf(body.parentId);
+  const board = under !== undefined ? under : write.scopeBoard ?? text(body.department) ?? write.defaultBoard();
+  if (!write.marked.mayWrite(board)) return OTHER_BOARD;
+  const assignee = text(body.assignee);
+  return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
+};
+
+/** Handing an existing Todo on: it, and any live session the delegation would reuse, must be the content's to go to. */
+function delegatedTodo(write: MarkedWrite, todoId: string, employee: string | null): string | undefined {
+  if (!getWorkItem(todoId)) return undefined;
+  const live = employee ? liveEmployeeSession(todoId, employee) : undefined;
+  if (live && !write.marked.isMember({ kind: "session", sessionId: live.id, employee })) return NON_MEMBER;
+  return write.marked.mayWrite(boardOf(todoId)) ? undefined : OTHER_BOARD;
+}
+
+/** A private Todo going to someone off its board is refused by the route itself, with the code that says so (FR-070). */
+const barredByItsBoard = (db: DatabaseType, todoId: string, employee: string | null): boolean => {
+  const item = getWorkItem(todoId);
+  return !!item && dispatchRefusal(db, item, employee) !== undefined;
+};
+
+/** A new session for a member, on a Todo the content may go to. */
+const delegation: WriteRule = async (write) => {
+  const body = await write.body();
+  const employee = text(body.employee) ?? null;
+  const todoId = text(body.workItemId);
+  if (todoId && barredByItsBoard(write.db, todoId, employee)) return undefined;
+  if (!write.marked.mayHandTo(employee)) return NON_MEMBER;
+  if (todoId) return delegatedTodo(write, todoId, employee);
+  return write.marked.mayWrite(write.mintBoard(employee))
+    ? undefined
+    : `${OTHER_BOARD}; create the Todo on the private board first and delegate it by workItemId`;
+};
+
+const spawn: WriteRule = async (write) => {
+  const body = await write.body();
+  if (!write.marked.mayHandTo(text(body.employee) ?? null)) return NON_MEMBER;
+  return boardOf(body.workItemId) !== undefined && !write.marked.mayWrite(boardOf(body.workItemId)) ? OTHER_BOARD : undefined;
+};
+
+/** Itself, a reply (to its parent, or to whoever sent what it is answering), or a session of a member. */
+const message: WriteRule = ({ marked, id }) => {
+  const target = id ? getSession(id) : undefined;
+  if (!target || target.id === marked.sessionId) return undefined;
+  const self = getSession(marked.sessionId);
+  if (self && (target.id === self.parentSessionId || target.id === noticeTargetSessionId(self))) return undefined;
+  return marked.isMember({ kind: "session", sessionId: target.id, employee: target.employee ?? null }) ? undefined : NON_MEMBER;
+};
+
+const EVENT_TODO = /^\/api\/calendar\/events\/[^/]+\/[^/]+\/todo$/;
+const BLOCK_TODO_SQL = "SELECT todo_id FROM calendar_work_blocks WHERE id = ?";
+
+/** An event made a Todo takes the event's words to the board named; left unnamed, that is its owner's own. */
+function eventTodo(write: MarkedWrite, board: string | undefined): string | undefined {
+  return board === undefined || write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
+}
+
+/** The calendar is read by people off the board: free text on it must be on a Todo the content may go to. */
+const calendar: WriteRule = async (write) => {
+  if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
+  const body = await write.body();
+  if (write.method === "POST" && EVENT_TODO.test(write.pathname)) return eventTodo(write, text(body.board));
+  const written = [body.title, body.reason, body.name, write.query.get("reason")].some((value) => text(value));
+  if (!written) return undefined;
+  const block = write.pathname.match(/^\/api\/calendar\/blocks(?:\/([^/]+))?$/);
+  // A block named in the path is on the Todo stored for it, whatever the body says.
+  const todoId = block?.[1] ? write.db.prepare(BLOCK_TODO_SQL).pluck().get(block[1]) : block && text(body.todoId);
+  return write.marked.mayWrite(boardOf(todoId))
+    ? undefined
+    : "put a title, reason or name on a calendar, which people off the private board read; send the change without it";
+};
+
+export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {
+  "todo": todoWrite,
+  "todo-relation": todoWrite,
+  "todo-reparent": todoWrite,
+  "todo-assign": todoWrite,
+  "todo-dispatch": pathTodo,
+  "dispatch-config": pathTodo,
+  "todo-attach": pathTodo,
+  "todo-create": todoCreate,
+  "delegation": delegation,
+  "spawn": spawn,
+  "session-message": message,
+  "own-session": message,
+  // Stop, compact, detach and reattach carry no content.
+  "session": pass,
+  "knowledge": refuse("write to shared notes"),
+  // Heartbeats and compactions act on the caller's own session.
+  "pass": pass,
+  // Read kinds; no write has one.
+  "todo-list": pass, "todo-trees": pass, "todo-read": pass, "todo-sessions": pass, "sessions-list": pass,
+  "session-search": pass, "message-search": pass, "session-children": pass, "org": pass, "org-employee": pass,
+  "departments": pass,
+};
+
+/** Every route the department-scope table refuses, by its entry there. */
+export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
+  "/api/config": refuse("change company configuration"),
+  "/api/onboarding": refuse("change company configuration"),
+  "/api/instances*": refuse("change company configuration"),
+  "/api/engines*": refuse("change company configuration"),
+  "/api/engine-limits*": refuse("change company limits"),
+  "/api/fallback-chains*": refuse("change company configuration"),
+  "/api/fallback-preview": refuse("change company configuration"),
+  "/api/auto-dispatch*": refuse("write to company dispatch"),
+  "/api/board-walk*": refuse("write to company dispatch"),
+  "/api/hooks*": refuse("change board hooks"),
+  "/api/cron*": refuse("write a scheduled prompt"),
+  "/api/calendar*": calendar,
+  "/api/work-items/:id/deadline-fixes": pathTodo,
+  "/api/cost/report": refuse("write cost reports"),
+  "/api/connectors*": refuse("send through a connector"),
+  "/api/remote-mcp": refuse("use the remote connector"),
+  "/api/files*": refuse("upload shared files"),
+  "/api/search/global": refuse("write to search"),
+  "/api/search*": refuse("write to search"),
+  "/api/skills*": refuse("write shared skills"),
+  "/api/sprints*": refuse("write sprints"),
+  "/api/work-items/:id/sprint": refuse("write sprints"),
+  "/api/work-items/:id/archive": pathTodo,
+  "/api/boards*": refuse("change a board"),
+  "/api/departments/:slug": refuse("change a board"),
+  "/api/departments/:slug/archive": refuse("change a board"),
+  "/api/departments/:slug/unarchive": refuse("change a board"),
+  "/api/org*": refuse("change the organisation"),
+  "/api/plugins*": refuse("write to a plugin"),
+  "/api/tts": refuse("send text to a speech provider"),
+  "/api/voice*": ({ pathname }) => (pathname === "/api/voice/end" || pathname === "/api/voice/transcribe" ? undefined : "change voice settings"),
+  "/api/terminals*": refuse("open a terminal"),
+  "/api/todo-captures*": refuse("write to the capture inbox"),
+  "/api/pins*": refuse("change pins"),
+  "/api/auth*": refuse("change authentication"),
+  "/api/logs": refuse("write logs"),
+  "/api/system/restart": refuse("restart the gateway"),
+  "/api/callback-deliveries*": refuse("requeue callbacks"),
+  "/api/sessions/bulk-delete": refuse("delete sessions"),
+  "/api/work-items/archive-done-sessions": refuse("archive sessions"),
+  "/api/sessions/:id/queue*": refuse("change a session's queue"),
+  "/api/sessions/:id/files/:mode": refuse("write file links"),
+  "/api/sessions/:id/duplicate": refuse("copy a session"),
+  "/api/sessions/:id/archive": refuse("archive sessions"),
+  "/api/sessions/:id/unarchive": refuse("unarchive sessions"),
+  "/api/sessions/:id/reset": refuse("reset sessions"),
+  "/api/labels*": refuse("change labels"),
+};

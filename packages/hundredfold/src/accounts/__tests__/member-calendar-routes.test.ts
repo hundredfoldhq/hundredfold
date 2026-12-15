@@ -1,0 +1,132 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BoardHarness, Member } from "./board-harness.js";
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-calendar-routes-"));
+
+/** T040a: a board member's calendar, through the member gate, filtered as for any caller who is not the operator. */
+
+let h: BoardHarness;
+let mia: Member;
+let vic: Member;
+let store: typeof import("../../work-items/store.js");
+let calendar: typeof import("../../calendar/changes.js");
+
+const start = "2027-01-06T10:00:00.000Z";
+const end = "2027-01-06T11:00:00.000Z";
+const range = "from=2027-01-04&to=2027-01-10";
+
+beforeAll(async () => {
+  h = await (await import("./board-harness.js")).startBoardHarness({ calendar: { enabled: true, timeZone: "Europe/London" } });
+  store = await import("../../work-items/store.js");
+  calendar = await import("../../calendar/changes.js");
+  mia = await h.join("mia@example.test", "collaborator", "ops", "Mia");
+  vic = await h.join("vic@example.test", "viewer", "ops", "Vic");
+}, 60_000);
+afterAll(async () => { await h.close(); });
+
+/** A Todo of `member`'s on the ops board, with time estimated, placed by them by hand. */
+async function placed(member: Member, title: string, department = "ops"): Promise<{ todoId: string; blockId: string }> {
+  const todo = store.createWorkItem({ title, department });
+  const given = await h.operator("PATCH", `/api/work-items/${todo.id}`, { humanAssignee: `user:${member.userId}`, expectedVersion: todo.version });
+  expect(given.status, given.text).toBe(200);
+  const block = await h.as(member, "POST", "/api/calendar/blocks", { todoId: todo.id, start, end });
+  expect(block.status, block.text).toBe(201);
+  return { todoId: todo.id, blockId: block.body.block.id };
+}
+
+const read = (member: Member) => h.as(member, "GET", `/api/calendar?${range}`);
+
+describe("a member's calendar", () => {
+  it("tells the member the calendar is on", async () => {
+    expect((await h.as(mia, "GET", "/api/features")).body).toEqual({ notesEnabled: false, calendarEnabled: true, staleChat: { enabled: false } });
+  });
+
+  it("is their own by default, holds their blocks, and is nobody else's to name", async () => {
+    const { todoId } = await placed(mia, "roof");
+    expect((await h.as(mia, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    const reply = await read(mia);
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.owner).toBe(`user:${mia.userId}`);
+    expect(reply.body.blocks).toContainEqual(expect.objectContaining({ todoId, title: "roof" }));
+    expect((await h.as(mia, "GET", `/api/calendar?owner=@operator&${range}`)).status).toBe(403);
+    expect((await h.as(vic, "GET", `/api/calendar?owner=user:${mia.userId}&${range}`)).status).toBe(403);
+  });
+
+  it("reads and writes their own config file, lists their own runs, and never another's", async () => {
+    const own = await h.as(mia, "GET", "/api/calendar/config");
+    expect([own.status, own.body.owner]).toEqual([200, `user:${mia.userId}`]);
+    const saved = await h.as(mia, "PUT", "/api/calendar/config", { text: own.body.text, expectedVersion: own.body.version });
+    expect(saved.status, saved.text).toBe(200);
+    expect((await h.as(mia, "GET", "/api/calendar/runs")).body).toEqual({ runs: [] });
+    for (const url of ["/api/calendar/config?owner=@operator", "/api/calendar/runs?owner=@operator", `/api/calendar/config?owner=user:${vic.userId}`]) {
+      expect((await h.as(mia, "GET", url)).status, url).toBe(403);
+    }
+  });
+
+  it("is not given a run's own tools, nor a calendar route nobody listed", async () => {
+    for (const url of ["/api/calendar/run-turn/context", "/api/calendar/run-turn/submit", "/api/calendar/unlisted"]) {
+      const reply = await h.as(mia, "POST", url, {});
+      expect([url, reply.status >= 400 && reply.status < 500]).toEqual([url, true]);
+      expect(reply.body?.code, url).not.toBe("calendar_run_forbidden");
+    }
+  });
+
+  it("reads a Todo the member can no longer read as busy time, and answers it as unknown", async () => {
+    const { todoId, blockId } = await placed(mia, "zebrafish deed");
+    h.db.prepare("UPDATE work_items SET department = 'design' WHERE id = ?").run(todoId);
+    const reply = await read(mia);
+    expect(reply.text).not.toContain("zebrafish");
+    expect(reply.text).not.toContain(`"${todoId}"`);
+    expect(reply.body.blocks.map((block: { id: string }) => block.id)).toContain(blockId);
+    expect((await h.as(mia, "POST", "/api/calendar/blocks", { todoId, start, end })).status).toBe(404);
+    expect((await h.as(mia, "DELETE", `/api/calendar/blocks/${blockId}`)).status).toBe(404);
+    expect((await h.as(mia, "GET", `/api/member/todos/${todoId}/deadline-fixes`)).status).toBe(404);
+  });
+
+  it("names a change's author without a session id", async () => {
+    const { todoId, blockId } = await placed(mia, "gutter");
+    const session = "aaaaaaaa-0000-4000-8000-000000000000";
+    calendar.commitChangeSet(h.db, `user:${mia.userId}`, { actor: `session:${session}`, source: "tool" }, (set) => {
+      set.record("block", blockId, { todoId, start, end }, { todoId, start: end, end: "2027-01-06T12:00:00.000Z" });
+    });
+    const reply = await read(mia);
+    expect(reply.body.changedSinceSeen.length).toBeGreaterThan(0);
+    expect(reply.text).not.toContain(session);
+  });
+
+  it("lets a collaborator record done time, and a viewer only move their blocks", async () => {
+    const [mine, theirs] = [await placed(mia, "paint"), await placed(vic, "sand")];
+    expect((await h.as(mia, "PATCH", `/api/calendar/blocks/${mine.blockId}`, { doneMin: 30 })).status).toBe(200);
+    expect((await h.as(vic, "PATCH", `/api/calendar/blocks/${theirs.blockId}`, { doneMin: 30 })).status).toBe(403);
+    expect((await h.as(vic, "PATCH", `/api/calendar/blocks/${theirs.blockId}`, { pinned: true })).status).toBe(200);
+  });
+
+  it("offers a member the deadline fixes, and takes from them only what their role changes", async () => {
+    const { todoId } = await placed(vic, "tiles");
+    expect((await h.as(vic, "GET", `/api/member/todos/${todoId}/deadline-fixes`)).status).toBe(200);
+    for (const body of [{ kind: "raise_priority", priority: 3 }, { kind: "shorten_estimate", estimateMin: 30 }]) {
+      expect((await h.as(vic, "POST", `/api/member/todos/${todoId}/deadline-fixes`, body)).status, body.kind).toBe(403);
+    }
+    // A collaborator may change the scheduling fields, but not the Todo of an operator's tree.
+    const other = await placed(mia, "grout");
+    expect((await h.as(mia, "POST", `/api/member/todos/${other.todoId}/deadline-fixes`, { kind: "raise_priority", priority: 3 })).status).toBe(403);
+    expect((await h.as(mia, "POST", `/api/member/todos/${other.todoId}/deadline-fixes`, { kind: "shorten_estimate", estimateMin: 30 })).status).toBe(200);
+  });
+
+  it("opens nothing else", async () => {
+    for (const url of ["/api/work-items", "/api/sessions", "/api/calendar/google/status", "/api/status"]) {
+      expect((await h.as(mia, "GET", url)).status, url).toBe(403);
+    }
+    expect((await h.as(mia, "POST", "/api/features")).status).toBe(403);
+    // Connecting Google and acting on its events are not a member's yet.
+    for (const [method, url] of [
+      ["POST", "/api/calendar/google/start"], ["POST", "/api/calendar/google/finish"], ["PATCH", "/api/calendar/google"],
+      ["POST", "/api/calendar/google/sync"], ["POST", "/api/calendar/google/disconnect"],
+      ["POST", "/api/calendar/events/primary/evt/todo"], ["DELETE", "/api/calendar/events/primary/evt/todo"],
+      ["PATCH", "/api/calendar/events/primary/evt"],
+    ] as const) expect((await h.as(mia, method, url, {})).status, `${method} ${url}`).toBe(403);
+  });
+});
