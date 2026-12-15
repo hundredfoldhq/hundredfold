@@ -15,16 +15,26 @@
   --window-top-row-height: 42px;
   --window-controls-inset-right: 0px;
   --window-controls-inset-left: 0px;
+  --window-controls-notch: 0px;
 }
 
 /*
  * macOS: the native buttons end 64px from the window's left edge (the close button's left edge at 10px, then the
- * three buttons' 54px; window_chrome.rs TRAFFIC_LIGHT_X and TRAFFIC_LIGHTS_WIDTH), a little past the 56px icon rail.
- * The rail takes that inset's width (pill-nav.tsx) so the first pane starts clear of them, a gutter as wide as the one
- * between panes after the last button. Native fullscreen hides the buttons and the inset with them.
+ * three buttons' 54px; window_chrome.rs TRAFFIC_LIGHT_X), a little past the 56px icon rail, so they overhang the first
+ * pane's corner. The page keeps clear of them to a gutter as wide as the one between panes after the last button
+ * (--window-controls-inset-left, 72px). Native fullscreen hides the buttons and the inset with them.
+ *
+ * On wide windows the pane gets a cutout there, notched out of its top left corner (MacosButtonsCutout,
+ * window-controls.tsx), and the rail stays 56px. --window-controls-notch is how far the cutout reaches into the pane:
+ * the top row of the pane's content steps over by that much.
  */
 html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
   --window-controls-inset-left: calc(64px + 8px);
+}
+@media (min-width: 64rem) {
+  html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
+    --window-controls-notch: calc(var(--window-controls-inset-left) - 3.5rem);
+  }
 }
 
 /* Windows and Linux: three 44px caption buttons. */
@@ -75,6 +85,27 @@ html[data-window-chrome="custom-controls"] {
   }
   html[data-window-chrome="custom-controls"] [data-pane-top-right] [data-window-top-row] {
     padding-right: var(--window-controls-cutout-width);
+  }
+}
+
+/*
+ * The first pane's top row steps over the macOS buttons' cutout where the pane is the first thing beside the rail: the
+ * list is folded, so a pane's bar sits in the corner (the open list's headers do the same themselves). A transparent
+ * border, not a margin, so the bar's own fill still runs under the cutout's rounded inner corner and the bar reads as
+ * one piece with it. The bar's divider (globals.css, [data-pane-bar]) is an inset shadow, which stops at the border,
+ * so here it is drawn as a 1px line over the whole box and runs on under the corner as well.
+ */
+@media (min-width: 64rem) {
+  html[data-window-chrome="macos-overlay"]:has([data-chat-list-column="closed"]) [data-pane-top-left] [data-window-top-row] {
+    border-left: var(--window-controls-notch) solid transparent;
+  }
+  html[data-window-chrome="macos-overlay"]:has([data-chat-list-column="closed"]) [data-pane-top-left] [data-pane-bar][data-window-top-row] {
+    box-shadow: none;
+    background-image: linear-gradient(var(--separator), var(--separator));
+    background-origin: border-box;
+    background-position: left bottom;
+    background-repeat: no-repeat;
+    background-size: 100% 1px;
   }
 }
 

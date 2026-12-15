@@ -254,7 +254,7 @@ export function ConsolesSidebar({ onOpenBeside, onDelete, chatId, phone = false 
   const { sections, hosts, emptyText } = useConsoleList(useDeferredValue(query))
   return (
     <aside aria-label="Consoles" data-consoles-sidebar className={cn("flex h-full min-w-0 flex-col", phone && "bg-[var(--sidebar-bg)]")}>
-      <div {...dragRegionProps()} data-window-top-row="" className={cn("flex flex-wrap items-center gap-2 px-4 pb-2", phone ? "pt-[max(var(--safe-top),8px)]" : "pt-3")}>
+      <div {...dragRegionProps()} data-window-top-row="" className={cn("flex flex-wrap items-center gap-2 px-4 pb-2 pl-[calc(1rem+var(--window-controls-notch))]", phone ? "pt-[max(var(--safe-top),8px)]" : "pt-3")}>
         <h2 {...dragRegionProps()} className={cn("flex-1 font-[var(--weight-semibold)] text-[var(--text-primary)]", phone ? "text-[length:var(--text-title2)]" : "text-[length:var(--text-headline)]")}>Consoles</h2>
         <NewConsoleMenu hosts={hosts} onOpen={open} onOpenBeside={onOpenBeside} chatId={parentChatId} className={phone ? "h-11 px-3" : undefined} />
       </div>

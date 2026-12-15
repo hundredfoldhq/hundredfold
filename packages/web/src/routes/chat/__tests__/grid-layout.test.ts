@@ -1,27 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { startWindowChrome } from '@/components/shell/window-chrome/window-chrome-state'
-import { fakeWindow, installBridge, removeBridge } from '@/components/shell/window-chrome/__tests__/bridge'
+import { describe, expect, it } from 'vitest'
 import { focusWorkingSetSession, createWorkingSet } from '../working-set'
 import {
   capForViewport,
-  columnsThatFit,
   layoutFor,
   overflowForViewport,
 } from '../grid-layout'
-
-describe('chat grid layout beside the macOS window buttons', () => {
-  afterEach(() => removeBridge())
-
-  it('counts the 16px the rail widens by, so a boundary window does not promise a column that will not fit', () => {
-    // Two columns need 1080px with the plain 56px rail; 1085px is inside that, and 16px short once the rail is 72px.
-    expect(columnsThatFit(1085)).toBe(2)
-    installBridge('macos', fakeWindow().controls)
-    const stop = startWindowChrome()
-    expect(columnsThatFit(1085)).toBe(1)
-    expect(columnsThatFit(1096)).toBe(2)
-    stop()
-  })
-})
 
 describe('chat grid layout', () => {
   it('lays one pane out without grid chrome and four panes as a 2x2 desktop grid', () => {

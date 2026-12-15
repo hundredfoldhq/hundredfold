@@ -5,8 +5,8 @@
 //!
 //! - macOS keeps the native window buttons ("traffic lights") and lets the page draw under them:
 //!   an overlay title bar with the title hidden, the buttons placed so they sit on the middle of
-//!   the page's top row. The page keeps clear of them: the icon rail widens past their right edge,
-//!   and a window too narrow for the rail gives them a row of their own.
+//!   the page's top row. The page keeps clear of them: the first pane is notched out where they overhang
+//!   it, and a window too narrow for the rail gives them a row of their own.
 //! - Windows and Linux draw no frame at all. The page draws minimise, maximise and close at the
 //!   top right and moves the window by its empty top-row space. Resizing from the edges stays
 //!   with the toolkit: tao answers a press on the outer few pixels of an undecorated GTK window
@@ -22,9 +22,9 @@ pub const TOP_ROW_HEIGHT: f64 = 42.0;
 pub const TOP_ROW_MIDDLE: f64 = 25.0;
 
 /// Where the macOS window buttons go: the close button's left edge (the three buttons then end 54px
-/// further right, a little past the page's 56px icon rail, which widens to keep the first pane clear of
-/// them: `--window-controls-inset-left` in `window-chrome.css`), and the vertical middle of the buttons
-/// measured from the top of the window (tao's `traffic_light_position` takes that as its y).
+/// further right, a little past the page's 56px icon rail, into the first pane's corner, which the page
+/// notches out for them: `--window-controls-notch` in `window-chrome.css`), and the vertical middle of the
+/// buttons measured from the top of the window (tao's `traffic_light_position` takes that as its y).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const TRAFFIC_LIGHT_X: f64 = 10.0;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
