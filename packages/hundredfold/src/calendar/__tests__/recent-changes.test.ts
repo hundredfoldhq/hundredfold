@@ -482,6 +482,16 @@ describe("a change to a repeating Todo", () => {
     expect((await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, reader), 200)).privateNotice).toContain('"home"');
   });
 
+  it("does not name the private board a skipped Todo was on to a reader of the open one it is on now", async () => {
+    const who = await insider();
+    const todoId = (await make(series(), who)).occurrences[0].todoId as string;
+    await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}, who), 200);
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(todoId);
+    const reply = await expectStatus(call("GET", "/api/calendar/changes?owner=@operator&source=tool", undefined, agent), 200);
+    expect(reply.changes).toEqual([expect.objectContaining({ todoId, after: expect.objectContaining({ skipped: todoId }) })]);
+    expect(JSON.stringify(reply)).not.toContain('"home"');
+  });
+
   it("lists a Todo it made once, as that Todo's, and not again as the series'", async () => {
     const made = await make(series({ board: "platform", template: { title: "open" } }), agent);
     const todoId = made.occurrences[0].todoId as string;

@@ -128,25 +128,34 @@ function eventTodo(write: MarkedWrite, board: string | undefined): string | unde
 
 const SERIES_PATH = /^\/api\/calendar\/series(?:\/([^/]+))?$/;
 const SKIP_PATH = /^\/api\/calendar\/occurrences\/([^/]+)\/skip$/;
-const SERIES_BOARD_SQL = "SELECT board FROM calendar_series WHERE id = ?";
+const SERIES_SQL = "SELECT board, template FROM calendar_series WHERE id = ?";
 const SERIES_WORDS = "put a repeating Todo's words on a board whose readers are not all members of the private board; make it on that board, or send the change without them";
 
-/** Every Todo a series makes is handed to its template's assignee, who must be a member as for one made by hand. */
-function seriesAssignee(write: MarkedWrite, template: unknown): string | undefined {
-  const assignee = text((template as { assignee?: unknown } | null | undefined)?.assignee);
+type AssigneeOf = { assignee?: unknown } | null | undefined;
+
+/**
+ * Every Todo a series makes is handed to its template's assignee, who must be a member as for one made by hand. A change
+ * that names none keeps the one the series has.
+ */
+function seriesAssignee(write: MarkedWrite, template: unknown, stored: AssigneeOf): string | undefined {
+  const named = (template as AssigneeOf)?.assignee;
+  const assignee = text(named === undefined ? stored?.assignee : named);
   return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
 }
+
+/** Whether a series write carries words, or moves the ones it has to another board. */
+const seriesWords = (write: MarkedWrite, body: Record<string, unknown>): boolean =>
+  write.method === "POST" || body.template !== undefined || body.board !== undefined || !!text(body.reason) || !!text(write.query.get("reason"));
 
 /**
  * A repeating Todo's title and notes become the title of every Todo it makes, on its board. A write that carries them, or
  * moves them to another board, must name a board the content may go to. Pausing, ending or deleting carries none.
  */
 function seriesWrite(write: MarkedWrite, body: Record<string, unknown>, id: string | undefined): string | undefined {
-  const stored = id ? write.db.prepare(SERIES_BOARD_SQL).pluck().get(id) as string | undefined : undefined;
-  const board = text(body.board) ?? stored;
-  const words = write.method === "POST" || body.template !== undefined || body.board !== undefined || text(body.reason) || text(write.query.get("reason"));
-  if (!words) return undefined;
-  return board !== undefined && write.marked.mayWrite(board) ? seriesAssignee(write, body.template) : SERIES_WORDS;
+  if (!seriesWords(write, body)) return undefined;
+  const stored = id ? write.db.prepare(SERIES_SQL).get(id) as { board: string; template: string } | undefined : undefined;
+  const board = text(body.board) ?? stored?.board;
+  return board !== undefined && write.marked.mayWrite(board) ? seriesAssignee(write, body.template, stored && JSON.parse(stored.template)) : SERIES_WORDS;
 }
 
 const SKIP_REASON = "put a reason on a calendar, which people off the private board read; send the change without it";

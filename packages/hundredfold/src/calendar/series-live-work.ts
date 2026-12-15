@@ -1,7 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getSession } from "../sessions/registry.js";
+import { handOffActorsTo } from "../work-items/event-log.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
-import { SELF_STARTED_META_KEY, type WorkItemStatus } from "../work-items/store.js";
+import type { WorkItemStatus } from "../work-items/store.js";
 import { startedForTodo } from "./privacy/started-for.js";
 
 /**
@@ -25,14 +26,15 @@ export function hasOpenBelow(db: DatabaseType, todoId: string): boolean {
 }
 
 /**
- * Whether the gateway gave this session the Todo to work: by dispatching or delegating it. As in call C31, a link the
- * session made for itself by starting the Todo grants nothing.
+ * Whether the gateway gave this session the Todo to work: by dispatching or delegating it, as its own record of the link
+ * says. As in call C31, what a session can do for itself grants nothing: starting the Todo, landing on it, or handing it
+ * to itself. Nor does a session woken by a comment count, as nobody gave it the work.
  */
 function worksOn(sessionId: string, todoId: string): boolean {
   if (startedForTodo(sessionId, todoId)) return true;
   const session = getSession(sessionId);
-  const selfStarted = (session?.transportMeta as Record<string, unknown> | null | undefined)?.[SELF_STARTED_META_KEY] === todoId;
-  return session?.workItemId === todoId && isExecutionAttempt(session) && !selfStarted;
+  return session?.workItemId === todoId && isExecutionAttempt(session)
+    && handOffActorsTo(todoId, sessionId, ["dispatch", "delegation"]).some((actor) => actor !== `session:${sessionId}`);
 }
 
 /** The live work that skipping this Todo would cancel, or undefined. A session's own executing Todo is not in its way. */

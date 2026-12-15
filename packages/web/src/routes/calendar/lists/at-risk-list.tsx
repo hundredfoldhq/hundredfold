@@ -79,17 +79,14 @@ function RiskDetail({ item, calendarZone, onClose }: { item: AtRiskWire; calenda
 }
 
 /** A must-do repeating Todo whose stack is full (FR-044): opening it is where the limit, a pause and an end are. */
-function StackRow({ series, owner, sheet }: { series: SeriesWire; owner: string | undefined; sheet: boolean }) {
-  const [editing, setEditing] = useState(false)
-  const { zone, now } = useToday()
+function StackRow({ series, onOpen }: { series: SeriesWire; onOpen: () => void }) {
   const risk = series.atRisk!
   return (
     <li>
-      <button type="button" className={ROW} onClick={() => setEditing(true)} aria-label={`${seriesTitle(series)}, repeating: stack full. Edit`}>
+      <button type="button" className={ROW} onClick={onOpen} aria-label={`${seriesTitle(series)}, repeating: stack full. Edit`}>
         <span className="block truncate text-[12.5px] font-semibold text-[var(--text-primary)]">{seriesTitle(series)}</span>
         <RiskLine state="Stack full" detail={`${risk.open} open, ${risk.waiting} waiting`} />
       </button>
-      {editing && <SeriesEditor series={series} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={() => setEditing(false)} />}
     </li>
   )
 }
@@ -102,17 +99,24 @@ export function AtRiskList({ items, series, owner, calendarZone, sheet }: {
   sheet: boolean
 }) {
   const rows = byTodo(items)
-  if (rows.length + series.length === 0) return null
+  const { zone, now } = useToday()
+  // Held here, not by its row: the row goes as soon as a refetch finds room in the stack, and what is typed must not.
+  const [editing, setEditing] = useState<SeriesWire | null>(null)
   return (
-    <Section icon={TriangleAlert} title="At risk" count={rows.length + series.length}>
-      {series.map((one) => <StackRow key={one.id} series={one} owner={owner} sheet={sheet} />)}
-      {rows.map((item) => (
-        <li key={item.todoId}>
-          <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} calendarZone={calendarZone} />}>
-            {(close) => <RiskDetail item={item} calendarZone={calendarZone} onClose={close} />}
-          </Anchored>
-        </li>
-      ))}
-    </Section>
+    <>
+      {rows.length + series.length > 0 && (
+        <Section icon={TriangleAlert} title="At risk" count={rows.length + series.length}>
+          {series.map((one) => <StackRow key={one.id} series={one} onOpen={() => setEditing(one)} />)}
+          {rows.map((item) => (
+            <li key={item.todoId}>
+              <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} calendarZone={calendarZone} />}>
+                {(close) => <RiskDetail item={item} calendarZone={calendarZone} onClose={close} />}
+              </Anchored>
+            </li>
+          ))}
+        </Section>
+      )}
+      {editing && <SeriesEditor series={editing} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
+    </>
   )
 }

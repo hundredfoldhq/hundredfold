@@ -78,6 +78,14 @@ export function runningPeriodStart(rule: SeriesRule, startsOn: string, date: str
   return periodStarts(rule, startsOn, addDays(date, -longestPeriodDays(rule)), date).at(-1) ?? date;
 }
 
+/** Whether some period of the rule lasts a single day, as each of a daily one's does, or a weekday's before the next. */
+export function hasOneDayPeriod(rule: SeriesRule, startsOn: string): boolean {
+  if (rule.freq === "monthly") return false;
+  // Every gap a daily or weekly rule has is within one turn of it and the week after.
+  const starts = periodStarts(rule, startsOn, startsOn, addDays(startsOn, 7 * rule.interval + 7));
+  return starts.some((date, index) => index > 0 && addDays(starts[index - 1]!, 1) === date);
+}
+
 /** Whether two rules have the same periods: days in any order, and a day left out read from the first date. */
 export function samePeriods(a: { rule: SeriesRule; startsOn: string }, b: { rule: SeriesRule; startsOn: string }): boolean {
   return periodsKey(a) === periodsKey(b);

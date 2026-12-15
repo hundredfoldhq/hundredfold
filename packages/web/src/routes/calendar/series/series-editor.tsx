@@ -87,8 +87,38 @@ function useSeriesSave(series: SeriesWire | undefined, owner: string | undefined
     setInvalid(null)
     write.run(() => (series ? confirmingPrivateMove((confirm) => (confirm ? patchSeries(series.id, input, true) : patchSeries(series.id, input))) : createSeries(owner, input)), onClose)
   }
-  const remove = (closeOpen: boolean) => write.run(() => deleteSeries(series!.id, closeOpen), onClose)
-  return { save, remove, pending: write.pending, error: invalid ?? write.error }
+  // Asked to close its open Todos too, and some could not be: that is said before the editor goes.
+  const [left, setLeft] = useState(0)
+  const remove = (closeOpen: boolean) => {
+    let kept = 0
+    write.run(async () => {
+      const reply = await deleteSeries(series!.id, closeOpen)
+      if (closeOpen) kept = reply.left
+    }, () => (kept > 0 ? setLeft(kept) : onClose()))
+  }
+  return { save, remove, left, pending: write.pending, error: invalid ?? write.error }
+}
+
+/** After "Delete and close them", when some of its Todos are still open. */
+function LeftOpen({ left, sheet, onClose }: { left: number; sheet: boolean; onClose: () => void }) {
+  return (
+    <CalendarDialog title="Repeating Todo deleted" sheet={sheet} onClose={onClose}>
+      <p role="status" className="text-[13px] text-[var(--text-primary)]">
+        {left === 1 ? "1 of its Todos is still open. It has open sub-Todos, or is on a board you can't change." : `${left} of its Todos are still open. They have open sub-Todos, or are on a board you can't change.`}
+      </p>
+      <div className="flex justify-end"><Button type="button" onClick={onClose}>Done</Button></div>
+    </CalendarDialog>
+  )
+}
+
+/** The employee an agent had its Todos go to, and the way to stop that. */
+function Assignee({ name, form, change }: { name: string; form: SeriesForm; change: Change }) {
+  return (
+    <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--text-primary)]">
+      <span className="min-w-0 truncate">{form.unassign ? "Its Todos go to nobody" : `Its Todos go to ${name}`}</span>
+      <Button type="button" size="sm" variant="secondary" onClick={() => change({ unassign: !form.unassign })}>{form.unassign ? "Undo" : "Hand them to nobody"}</Button>
+    </div>
+  )
 }
 
 /** Delete: its open occurrences stay unless it is asked to close them with it. */
@@ -107,12 +137,27 @@ function DeleteSeries({ series, pending, remove }: { series: SeriesWire; pending
   )
 }
 
-/** What saving a change does, and for one on a board its owner lost what they can do with it. */
-function ChangeNote({ lost }: { lost: boolean }) {
+/** What saving a change does, what a full stack loses by one, and what its owner can do with one on a board they lost. */
+function ChangeNote({ lost, waiting }: { lost: boolean; waiting: number }) {
   return (
     <>
       <p className="text-[11.5px] text-[var(--text-secondary)]">A change applies to the Todos it makes from now on, not to ones already made.</p>
+      {waiting > 0 && <p className="text-[11.5px] text-[var(--text-primary)]">{waiting === 1 ? "1 period is" : `${waiting} periods are`} waiting for room in its stack. Pausing it, or changing when it repeats, its first day or what becomes of a missed one, gives {waiting === 1 ? "it" : "them"} up.</p>}
       {lost && <p className="text-[11.5px] text-[var(--text-primary)]">You can no longer read its board, so its title is not shown. Give it a title and a board of yours, or delete it.</p>}
+    </>
+  )
+}
+
+/** What only a series that is already there has: whom it hands its Todos to, whether it is paused, and what a change does. */
+function Standing({ series, form, change }: { series: SeriesWire; form: SeriesForm; change: Change }) {
+  return (
+    <>
+      {series.template.assignee && <Assignee name={series.template.assignee} form={form} change={change} />}
+      <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
+        <span>Paused</span>
+        <ToggleSwitch checked={form.paused} onChange={(paused) => change({ paused })} ariaLabel="Paused" />
+      </div>
+      <ChangeNote lost={series.private} waiting={series.atRisk?.waiting ?? 0} />
     </>
   )
 }
@@ -129,7 +174,8 @@ export function SeriesEditor({ series, day, owner, sheet, onClose }: {
   const [form, setForm] = useState(() => seriesForm(series, day, ""))
   const board = form.board || boards[0]?.value || ""
   const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
-  const { save, remove, pending, error } = useSeriesSave(series, owner, onClose)
+  const { save, remove, left, pending, error } = useSeriesSave(series, owner, onClose)
+  if (left > 0) return <LeftOpen left={left} sheet={sheet} onClose={onClose} />
   return (
     <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save({ ...form, board }) }}>
@@ -139,13 +185,7 @@ export function SeriesEditor({ series, day, owner, sheet, onClose }: {
         <Rule form={form} change={change} />
         <Timing form={form} change={change} />
         {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
-        {series && (
-          <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
-            <span>Paused</span>
-            <ToggleSwitch checked={form.paused} onChange={(paused) => change({ paused })} ariaLabel="Paused" />
-          </div>
-        )}
-        {series && <ChangeNote lost={series.private} />}
+        {series && <Standing series={series} form={form} change={change} />}
         <EditorError>{error}</EditorError>
         <div className="flex items-start justify-between gap-2">
           {series ? <DeleteSeries series={series} pending={pending} remove={remove} /> : <span />}

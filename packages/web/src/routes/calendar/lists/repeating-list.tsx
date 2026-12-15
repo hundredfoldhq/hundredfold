@@ -36,12 +36,13 @@ export function RepeatingList({ owner, sheet }: { owner: string | undefined; she
   const { data } = useSeries(owner)
   const { zone, now } = useToday()
   const [editing, setEditing] = useState<SeriesWire | null>(null)
-  if (!data || data.length === 0) return null
   return (
     <>
-      <Section icon={Repeat} title="Repeating" count={data.length}>
-        {data.map((series) => <SeriesRow key={series.id} series={series} onOpen={() => setEditing(series)} />)}
-      </Section>
+      {data && data.length > 0 && (
+        <Section icon={Repeat} title="Repeating" count={data.length}>
+          {data.map((series) => <SeriesRow key={series.id} series={series} onOpen={() => setEditing(series)} />)}
+        </Section>
+      )}
       {editing && <SeriesEditor series={editing} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
     </>
   )

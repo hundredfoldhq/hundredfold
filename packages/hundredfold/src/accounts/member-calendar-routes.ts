@@ -80,10 +80,6 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
   };
 }
 
-/** Who a calendar change is recorded as, in the words the Todo routes use for the same people. */
-const changeAuthor = (actor: string, viewer: Viewer): string =>
-  memberWho(actor === "@operator" ? "operator" : actor.replace(/^employee:/, ""), viewer);
-
 /** Whether the member may change this Todo, asked without answering the request. */
 function writable(ctx: MemberRouteContext, todoId: string): boolean {
   try {
@@ -94,6 +90,10 @@ function writable(ctx: MemberRouteContext, todoId: string): boolean {
     throw err;
   }
 }
+
+/** Who a calendar change is recorded as, in the words the Todo routes use for the same people. */
+const changeAuthor = (actor: string, viewer: Viewer): string =>
+  memberWho(actor === "@operator" ? "operator" : actor.replace(/^employee:/, ""), viewer);
 
 /** A change's author, named as the rest of the member API names one. */
 function memberChanges(ctx: MemberRouteContext, body: Buffer | string): string {
@@ -209,6 +209,10 @@ async function maySeries(ctx: MemberRouteContext): Promise<boolean> {
   return boards !== null && boards.every((board) => permitted(ctx, () => assertCollaborator(db, ctx.principal.userId, board)));
 }
 
+/** The role checks a member's calendar writes take; false once one has answered the request. */
+const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
+  (await mayRecordProgress(ctx)) && mayUndo(ctx) && (await maySeries(ctx));
+
 /** The one switch a member's pages ask about; notes and chat are not theirs. */
 function features(ctx: MemberRouteContext): void {
   json(ctx.res, { notesEnabled: false, calendarEnabled: ctx.deps.getConfig().calendar?.enabled === true, staleChat: { enabled: false } });
@@ -221,7 +225,7 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
   }
   // With the calendar off the routes answer for themselves, before anything here reads or refuses.
   const enabled = ctx.deps.getConfig().calendar?.enabled === true;
-  if (enabled && (!(await mayRecordProgress(ctx)) || !(await maySeries(ctx)) || !mayUndo(ctx))) return true;
+  if (enabled && !(await mayWrite(ctx))) return true;
   const named = ctx.route.pathname === "/api/calendar/changes" ? memberRecentChanges : memberChanges;
   if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? named(ctx, body) : body));
   return handleCalendarApi(ctx.req, ctx.res, ctx.route, memberDeps(ctx));

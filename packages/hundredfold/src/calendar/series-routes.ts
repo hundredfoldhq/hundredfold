@@ -12,7 +12,7 @@ import { onlyFields, readDay, readInteger, readReason, readText, type Body } fro
 import { ownerSettings } from "./runs/config.js";
 import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
 import { ownerStanding } from "./series-access.js";
-import { isSeriesRule, runningPeriodStart, type SeriesRule } from "./series-rule.js";
+import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
   readSeries, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
@@ -69,7 +69,8 @@ const TEMPLATE_READERS: Readonly<Record<string, (value: unknown, ctx: TemplateCo
   body: (value) => readOptional(value, (body) => readText(body, "template.body", 50_000)),
   priority: (value) => readInteger(value, "template.priority", 0, 3),
   assignee: (value, ctx) => {
-    if (!ctx.operator) throw invalid("template.assignee is the operator's to set");
+    // A member may take one off their own series, and not put one on.
+    if (!ctx.operator && value !== null) throw invalid("template.assignee is the operator's to set");
     return readOptional(value, (assignee) => readText(assignee, "template.assignee", 100));
   },
   estimateMin: (value) => readOptional(value, (min) => readInteger(min, "template.estimateMin", 1, 1440)),
@@ -218,18 +219,17 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
  * not held up by an estimate that has since grown. */
 function changesFit(was: Series, next: Series): boolean {
   return next.fixedTime !== was.fixedTime
-    || next.rule.freq !== was.rule.freq
-    || next.rule.interval !== was.rule.interval
+    || !samePeriods(was, next)
     || (next.template.estimateMin || 0) !== (was.template.estimateMin || 0);
 }
 
 /** A Todo that starts at a fixed time of a day-long period must end within it, or it is late from the day it is made. */
 function checkFixedTimeFits(series: Series): void {
-  if (series.fixedTime === null || series.rule.freq !== "daily" || series.rule.interval !== 1) return;
+  if (series.fixedTime === null || !hasOneDayPeriod(series.rule, series.startsOn)) return;
   const [hour, minute] = series.fixedTime.split(":").map(Number);
   const estimate = series.template.estimateMin || ownerSettings(series.owner).defaultEstimateMin;
   if (hour! * 60 + minute! + Math.ceil(estimate / GRID_MIN) * GRID_MIN > 24 * 60) {
-    throw invalid("fixedTime and the estimate must end within the day for a series that repeats every day");
+    throw invalid("fixedTime and the estimate must end within the day for a series that repeats on one day and the next");
   }
 }
 

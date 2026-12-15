@@ -19,6 +19,8 @@ export interface SeriesForm {
   endsOn: string
   stackLimit: string
   paused: boolean
+  /** Stop handing its Todos to the employee they go to. */
+  unassign: boolean
 }
 
 export function seriesForm(series: SeriesWire | undefined, today: string, board: string): SeriesForm {
@@ -26,7 +28,7 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     return {
       title: "", board, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
       // Left blank, both are the owner's configured defaults.
-      estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false,
+      estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false, unassign: false,
     }
   }
   return {
@@ -44,6 +46,7 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     endsOn: series.endsOn ?? "",
     stackLimit: String(series.stackLimit),
     paused: series.paused,
+    unassign: false,
   }
 }
 
@@ -92,7 +95,8 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
   const stack = whole(form.stackLimit)
   return {
     board: form.board,
-    template: { title: form.title.trim(), estimateMin: estimate },
+    // Only ever taken off here, so it is sent only as nobody; a save that leaves it alone keeps whoever it goes to.
+    template: { title: form.title.trim(), estimateMin: estimate, ...(form.unassign ? { assignee: null } : {}) },
     rule,
     fixedTime: form.fixedTime || null,
     kind: form.kind,

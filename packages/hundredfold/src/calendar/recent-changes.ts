@@ -36,11 +36,16 @@ export function mayReadChange(db: DatabaseType, visibility: Visibility, change: 
 /** The series' own row for a Todo it made: the Todo's row, of the same change set, says so already. */
 const isRepeated = ({ entity, after }: CalendarChange): boolean => entity === "series" && after?.occurrence !== undefined;
 
-/** A block's image carries the reason written on the block, which may be an earlier run's words. */
-function unworded(image: CalendarChange["before"]): CalendarChange["before"] {
+/**
+ * What a change was before or after, as it is listed. A block's carries the reason written on the block, which may be an
+ * earlier run's words. A skip's carries the board its Todo was on then, which may be one its reader is not on.
+ */
+function listed(image: CalendarChange["before"], todoId: string | undefined): CalendarChange["before"] {
   if (!image) return null;
   const { reason: _reason, ...rest } = image;
-  return rest;
+  if (todoId === undefined) return rest;
+  const { board: _board, ...about } = rest;
+  return about;
 }
 
 function reasonFor(db: DatabaseType, visibility: Visibility, change: CalendarChange, heard: Set<string>): string | null {
@@ -68,7 +73,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
     const { id, at, actor, source, entity, entityId } = change;
     const todoId = todoOfChange(change);
     return {
-      id, at, actor, source, entity, entityId, before: unworded(change.before), after: unworded(change.after),
+      id, at, actor, source, entity, entityId, before: listed(change.before, todoId), after: listed(change.after, todoId),
       reason: reasonFor(db, visibility, change, heard), undoable: isUndoable(db, change),
       // Named apart from the actor, which a member reads as a plain word.
       ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
