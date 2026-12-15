@@ -119,7 +119,7 @@ function SelectContent({ className, children, side, align = "start" }: { classNa
   return (
     <Popover
       data-slot="select-content"
-      // Unset, the list opens below the trigger and flips above it when there is no room.
+      // Unset, the list opens below the trigger and flips above it when there is no room. `align` only applies with a `side`.
       placement={side ? placementOf(side, align) : undefined}
       // Marks the list as a surface that is leaving, so focus is returned once it has gone (see `returnFocusTo`).
       {...{ [MENU_SURFACE_ATTR]: "" }}

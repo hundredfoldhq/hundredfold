@@ -839,6 +839,9 @@ export function ChatInput({
               Send; absent (no box, no gap) unless voice is on. */}
           {voiceSlot}
 
+          {/* Delivery for the next message: only meaningful while a turn runs (queue waits for it, send-now cuts it off).
+              Remembered across sessions. Sits just left of Send. */}
+          {loading && <DeliverySelect value={sendDelivery} onChange={setSendDelivery} crowded={!!voiceSlot || !!terminalActionsSlot} />}
           {/* One persistent circular button whose icon states what pressing it does:
                 • idle      — empty field, nothing running (muted, inert)
                 • send      — a draft, nothing running (solid accent arrow)
@@ -849,9 +852,6 @@ export function ChatInput({
                 • stop      — no draft, a turn running (solid red square)
               The mode comes from sendButtonMode(), fed by the same sendDelivery
               sendText() reads. Glyphs crossfade keyed on the mode. */}
-          {/* Delivery for the next message: only meaningful while a turn runs (queue waits for it, send-now cuts it off).
-              Remembered across sessions. Sits just left of Send. */}
-          {loading && <DeliverySelect value={sendDelivery} onChange={setSendDelivery} />}
           {(() => {
             const mode = sendButtonMode({ running: loading, canInterrupt: !!onInterrupt, hasContent, delivery: sendDelivery })
             // Disabled only when there's genuinely nothing to do: an empty idle
