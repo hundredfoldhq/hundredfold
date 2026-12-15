@@ -12,7 +12,6 @@ import { engineDisplayName } from '@/lib/engine-names'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import type { ViewMode } from '@/lib/view-mode'
-import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
 import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
 import { WindowDragSpace, loneLabelGrowClass } from '@/components/shell/window-chrome/drag-space'
 
@@ -225,7 +224,6 @@ export function ChatPaneTitleBar({ active, title, employee, session, backTo, onC
         </button>
       ) : null}
       {tabs ?? <LonePaneLabel active={active} employee={employee} title={visibleTitle} />}
-      <SessionTodoLinks sessionId={session.id} />
       <PaneTitleActions title={visibleTitle} session={session} onClose={tabs === null ? onClose : undefined} sessionActions={sessionActions} onRenamed={setRenamedTitle} viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} active={active} hasStrip={tabs !== null} />
     </div>
   )
