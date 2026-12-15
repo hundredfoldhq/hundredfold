@@ -99,6 +99,18 @@ describe("what a session is handed is recorded against it", () => {
     expect(marksOf(target)).toEqual(["home"]);
   });
 
+  it("content it could not be recorded against is not handed out", async () => {
+    const session = newSession("insider");
+    db.exec("CREATE TRIGGER no_marks BEFORE INSERT ON session_private_marks BEGIN SELECT RAISE(ABORT, 'no marks'); END");
+    try {
+      const reply = await call("GET", `/api/work-items/${todoId}`, undefined, asSession(session));
+      expect(JSON.stringify(reply.body)).not.toContain("roof");
+      expect(reply.body.error).toBe("The private-board record could not be written");
+    } finally {
+      db.exec("DROP TRIGGER no_marks");
+    }
+  });
+
   it("nothing while no board is private", async () => {
     clearPrivacy(db);
     const session = newSession("route-worker");

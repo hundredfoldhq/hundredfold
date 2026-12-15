@@ -29,6 +29,8 @@ function ruleFor(method: string, pathname: string): WriteRule {
   return (refused && WRITES_BY_REFUSED_ROUTE[refused]) || (() => "make that write");
 }
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 const pathId = (pathname: string): string | undefined => {
   const head = pathname.split("/").slice(0, 4).join("/");
   return matchRoute("/api/work-items/:id", head)?.id ?? matchRoute("/api/sessions/:id", head)?.id;
@@ -45,7 +47,7 @@ function refusal(res: ServerResponse, marked: MarkedSession, route: ParsedRoute,
 export async function handleMarkedWrite(
   req: HttpRequest, res: ServerResponse, route: ParsedRoute, caller: CallerIdentity, deps: MarkGateDeps,
 ): Promise<boolean> {
-  if (caller.kind !== "session" || route.method === "GET") return false;
+  if (caller.kind !== "session" || SAFE_METHODS.has(route.method)) return false;
   const db = initDb();
   const marks = boardsOfSession(db, caller.callerId);
   if (marks.length === 0) return false;

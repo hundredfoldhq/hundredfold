@@ -117,6 +117,13 @@ describe("a session carrying private content", () => {
     expect(await refused(to(outsider))).toBe(true);
   });
 
+  it("is not refused a request that writes nothing", async () => {
+    for (const method of ["HEAD", "OPTIONS"]) {
+      const reply = await call(method, `/api/work-items/${openTodo}`, undefined, asSession(marked));
+      expect(reply.body?.code, method).not.toBe("private_mark");
+    }
+  });
+
   it("records each refusal where the session and the operator can read it", async () => {
     await send(REFUSED[0]);
     const notices = registry.getMessages(marked).filter((message) => message.role === "notification");

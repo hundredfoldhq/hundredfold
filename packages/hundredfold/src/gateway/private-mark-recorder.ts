@@ -109,7 +109,6 @@ export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: 
     } catch (error) {
       // Unrecorded content must not be handed out.
       logger.warn(`[private-boards] could not record what session ${sessionId} received: ${error instanceof Error ? error.message : error}`);
-      res.statusCode = 500;
       return JSON.stringify({ error: "The private-board record could not be written" });
     }
     return body;
