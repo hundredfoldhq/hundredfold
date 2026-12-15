@@ -46,7 +46,7 @@ beforeEach(async () => {
   await freshGoogle();
   clearPrivacy(h.db);
   for (const table of ["calendar_busy_blocks", "calendar_day_overrides", "calendar_schedules", "calendar_changes"]) h.db.exec(`DELETE FROM ${table} WHERE owner <> '@operator'`);
-  h.db.exec("DELETE FROM calendar_busy_blocks");
+  h.db.exec("DELETE FROM calendar_busy_blocks; DELETE FROM calendar_work_blocks");
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   // Nobody's is called `personal` here: which board is whose is the table's to say.
   makePrivate(h.db, "den", { personalOwner: "@operator" });
@@ -185,7 +185,10 @@ describe("a member's calendar", () => {
     const agent = await session({ actsFor: bob, mark: "attic" });
     const { busy: { id } } = await expectStatus(call("POST", "/api/calendar/busy", { ...SPAN, title: "Standup" }), 201);
     await expectStatus(call("PUT", `/api/calendar/overrides/${TUESDAY}`, { kind: "off" }), 200);
+    const todoId = await createTodo({ title: "Release", department: "platform" });
+    const { block } = await expectStatus(call("POST", "/api/calendar/blocks", { todoId, ...SPAN }), 201);
     const attempts: Array<[string, string, Record<string, unknown>]> = [
+      ["PATCH", `/api/calendar/blocks/${block.id}`, { owner: bob, pinned: false, reason: "surgery" }],
       // The block's own calendar counts, not the one named beside it.
       ["DELETE", `/api/calendar/busy/${id}`, { owner: bob, reason: "surgery" }],
       ["PATCH", `/api/calendar/busy/${id}`, { owner: bob, title: "Surgery" }],
@@ -212,6 +215,19 @@ describe("a member's calendar", () => {
     makePrivate(h.db, "study", { personalOwner: boss });
     const agent = await session({ employee: null, actsFor: boss, mark: "study" });
     expect(await busy(agent, boss, { title: "Merger" })).toContain("send the change without it");
+  });
+
+  it("is not one whose account was turned off either, as hooks are still told of it", async () => {
+    makePrivate(h.db, "study", { personalOwner: boss });
+    grantEmployee(h.db, "study", "route-worker");
+    const agent = await session({ mark: "study" });
+    h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(boss.slice("user:".length));
+    try {
+      expect(await refusal(send(agent, "POST", "/api/calendar/busy", { owner: boss, ...SPAN, title: "Merger" }))).toBeDefined();
+      expect(titles(boss)).toEqual([]);
+    } finally {
+      h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(boss.slice("user:".length));
+    }
   });
 
   it("keeps a block's reason where its own readers are, though its Todo is on an open board", async () => {
@@ -253,6 +269,105 @@ describe("reading the words on a member's calendar", () => {
     const worker = await session();
     expect(await read(worker, "@operator")).toContain("Standup");
     expect(marks(worker)).toEqual([]);
+  });
+
+  const sql = (text: string, ...args: unknown[]) => h.db.prepare(text).run(...args);
+  const change = (actor: string, reason: string | null, parts: { entity?: string; before?: object | null; after?: object | null } = {}) => {
+    const { entity = "busy", before = null, after = { title: null } } = parts;
+    sql(`INSERT INTO calendar_changes (id, owner, at, actor, source, entity, entity_id, before, after, reason) VALUES (?, ?, ?, ?, 'tool', ?, 'x', ?, ?, ?)`,
+      `chg_${Math.random()}`, bob, new Date().toISOString(), actor, entity, JSON.stringify(before), JSON.stringify(after), reason);
+  };
+  /** A block of a Todo on an open board, so the Todo marks nobody. */
+  const blockOf = async (reason: string): Promise<string> => {
+    const todoId = await createTodo({ title: "Release", department: "platform" });
+    await expectStatus(call("PATCH", `/api/work-items/${todoId}/schedule`, { owner: bob, expectedVersion: 1 }), 200);
+    sql(`INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, run_id, reason, version, created_at, updated_at)
+      VALUES ('blk_words', ?, ?, ?, ?, 'placer', 0, 0, NULL, ?, 1, '', '')`, todoId, bob, SPAN.start, SPAN.end, reason);
+    return todoId;
+  };
+  const schedule = (name: string) => sql("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES ('sch_words', ?, ?, NULL, '{}', '', '')", bob, name);
+  const PLACED = "Earliest free time in Work hours, due Fri 8 Jan";
+  const moved = { todoId: "", ...SPAN };
+
+  it("marks one told a title by the answer to its own write", async () => {
+    grantEmployee(h.db, "attic", "route-worker");
+    const agent = await session();
+    const id = /busy_\w+/.exec(await busy(agent, bob))![0];
+    expect(marks(agent)).toEqual([]);
+    // Bob names it, and the agent moves it.
+    sql("UPDATE calendar_busy_blocks SET title = 'Biopsy results' WHERE id = ?", id);
+    const told = await agent.calendar({ op: "busy", args: { id, start: at(TUESDAY, "11:00"), end: at(TUESDAY, "12:00") } });
+    expect(told).toContain("Biopsy results");
+    expect(told).toContain('PRIVATE BOARD "attic"');
+    expect(marks(agent)).toEqual(["attic"]);
+    expect(await refusal(send(agent, "POST", "/api/work-items", { title: "Biopsy results", department: "platform" }))).toBeDefined();
+  });
+
+  it("marks one told a reason that way, or a schedule's name by a block's", async () => {
+    grantEmployee(h.db, "attic", "route-worker");
+    const agent = await session();
+    const id = /busy_\w+/.exec(await busy(agent, bob))![0];
+    sql("UPDATE calendar_busy_blocks SET reason = 'after the biopsy' WHERE id = ?", id);
+    await expectStatus(send(agent, "PATCH", `/api/calendar/busy/${id}`, { bufferAfterMin: 10 }), 200);
+    expect(marks(agent)).toEqual(["attic"]);
+
+    await blockOf("Earliest free time in Chemo weeks");
+    const plain = await session();
+    await expectStatus(send(plain, "PATCH", "/api/calendar/blocks/blk_words", { pinned: true }), 200);
+    expect(marks(plain)).toEqual([]);
+    schedule("Chemo weeks");
+    const other = await session();
+    await expectStatus(send(other, "PATCH", "/api/calendar/blocks/blk_words", { pinned: false }), 200);
+    expect(marks(other)).toEqual(["attic"]);
+  });
+
+  it("marks one offered to free busy time by its title", async () => {
+    const { updateOwnerSettings } = await import("../../store.js");
+    updateOwnerSettings(h.db, bob, { enabled: true }, h.services().config);
+    try {
+      const todoId = await createTodo({ title: "Report", department: "platform", dueAt: at(TUESDAY, "12:00") });
+      await expectStatus(call("PATCH", `/api/work-items/${todoId}/schedule`, { owner: bob, estimateMin: 60, autoSchedule: true, expectedVersion: 1 }), 200);
+      sql(`INSERT INTO calendar_busy_blocks (id, owner, title, "start", "end", all_day, created_by, created_at, updated_at)
+        VALUES ('busy_all', ?, NULL, ?, ?, 0, 'x', '', '')`, bob, at(MONDAY, "08:00"), at(TUESDAY, "12:00"));
+      const url = `/api/work-items/${todoId}/deadline-fixes`;
+      const offered = (await expectStatus(call("GET", url, undefined, (await session({ employee: null, actsFor: bob })).headers), 200)).fixes;
+      expect(offered).toContainEqual(expect.objectContaining({ kind: "free_block", busyId: "busy_all" }));
+      expect(await marksAfter(url)).toEqual([]);
+      sql("UPDATE calendar_busy_blocks SET title = 'Surgery' WHERE id = 'busy_all'");
+      expect(await marksAfter(url)).toEqual(["attic"]);
+    } finally {
+      sql("DELETE FROM calendar_owners WHERE owner = ?", bob);
+    }
+  });
+
+  it.each<[string, () => unknown, number]>([
+    ["why a day is closed", () => sql("INSERT INTO calendar_day_overrides (owner, date, kind, ranges, reason, created_by, created_at) VALUES (?, ?, 'off', '[]', 'surgery', 'x', '')", bob, TUESDAY), 0],
+    ["a schedule's name", () => schedule("Chemo weeks"), 0],
+    ["why somebody moved a block", () => blockOf(PLACED).then((todoId) => change("employee:route-worker", "before surgery", { entity: "block", after: { ...moved, todoId } })), 0],
+    ["a schedule the placer names, though it is called something else since", () => {
+      change("employee:route-worker", null, { entity: "schedule", before: { name: "Chemo weeks" }, after: { name: "Work hours" } });
+      return blockOf("Re-planned; earliest free time in Chemo weeks");
+    }, 0],
+    ["a name a schedule had", () => change("employee:route-worker", null, { entity: "schedule", before: { name: "Chemo weeks" }, after: { name: "Work hours" } }), 1],
+    ["why somebody changed something", () => change("employee:route-worker", "surgery"), 1],
+    ["a title busy time had", () => change("employee:route-worker", null, { before: { title: "Surgery" }, after: null }), 1],
+  ])("marks one told %s", async (_what, arrange, view) => {
+    await arrange();
+    expect(await marksAfter(views()[view]!)).toEqual(["attic"]);
+  });
+
+  it("marks none for what the calendar says of itself: where the placer put a block, or that it was moved by hand", async () => {
+    schedule("Work hours");
+    const todoId = await blockOf(PLACED);
+    change("placer", PLACED, { entity: "block", after: { ...moved, todoId } });
+    for (const url of views()) expect(await marksAfter(url), url).toEqual([]);
+    for (const reason of ["Placed by hand", "Moved by hand", "Undone", "Re-planned from now", "Skipped 2027-01-04"]) change("employee:route-worker", reason, { entity: "block", after: { ...moved, todoId } });
+    for (const url of views()) expect(await marksAfter(url), url).toEqual([]);
+    // The same row naming a schedule somebody named does.
+    change("employee:route-worker", null, { entity: "schedule", before: { name: "Chemo weeks" }, after: null });
+    h.db.exec("UPDATE calendar_changes SET at = '2020' WHERE entity = 'schedule'");
+    change("placer", "Overlapped time off; earliest free time in Chemo weeks", { entity: "block", after: { ...moved, todoId } });
+    expect(await marksAfter(`${views()[1]!}&limit=1`)).toEqual(["attic"]);
   });
 
   it("marks the scheduler's run, and so whoever it tells", async () => {

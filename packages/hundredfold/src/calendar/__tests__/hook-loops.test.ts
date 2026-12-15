@@ -96,7 +96,10 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     hookConfig = [hook("todo.scheduling_changed")];
     await schedule(id, { estimateMin: 45 });
     await settle();
+    h.db.exec("DELETE FROM calendar_causes");
     await scheduleAs(id, { estimateMin: 50 }, await asHookSession());
+    // What the placer then does for it is that session's too.
+    expect(h.db.prepare("SELECT json_extract(cause, '$.sessionId') FROM calendar_causes WHERE scope = 'repair'").pluck().all()).toEqual([expect.any(String), expect.any(String)]);
     await editAs(id, { dueAt: at(MONDAY, "18:00") }, await asHookSession());
     await settle();
     expect(statuses("board_hook_runs")).toEqual(["ok", "suppressed", "suppressed"]);

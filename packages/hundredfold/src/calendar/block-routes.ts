@@ -52,7 +52,7 @@ function blockView({ db, r }: Write, block: WorkBlock, heard: Set<string>) {
 function written(write: Write, block: WorkBlock) {
   const heard = new Set<string>();
   const view = blockView(write, block, heard);
-  return { ...runNotice(write.db, heard), block: view, version: block.version };
+  return { ...runNotice(write.db, heard), owner: block.owner, block: view, version: block.version };
 }
 
 /** A block's times, checked: on the 5-minute grid, in order and no longer than a day. */

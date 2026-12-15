@@ -44,7 +44,7 @@ function noticeFor(data: unknown, pathIds: PathIds, withSessions: boolean): stri
   const carried: Carried = { todos: new Set(pathIds.todo ? [pathIds.todo] : []), sessions: new Set(pathIds.session ? [pathIds.session] : []) };
   collect(data, carried, "");
   return privateNotice(initDb(), {
-    todos: carried.todos, eventsOf: calendarsNamedIn(data), boards: seriesBoardsIn(data), sessions: withSessions ? sessionsNamed(carried.sessions) : [],
+    todos: carried.todos, eventsOf: calendarsNamedIn(initDb(), data), boards: seriesBoardsIn(data), sessions: withSessions ? sessionsNamed(carried.sessions) : [],
   });
 }
 

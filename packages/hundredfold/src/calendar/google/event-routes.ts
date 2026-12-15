@@ -6,7 +6,7 @@ import type { ChangeAuthor } from "../changes.js";
 import { readReason } from "../input.js";
 import { readsExternalEvents } from "../privacy/readable.js";
 import {
-  authorOf, CalendarError, causeOf, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, causeOf, invalid, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
 import { scheduleWriteFor } from "../schedule-access.js";
 import { ignoreByHand, unlinkByHand } from "./event-changes.js";
@@ -51,6 +51,14 @@ async function eventCall(r: CalendarRequest, read = readOptionalBody): Promise<E
   return { r, owner, event, body, caller, author: authorOf(caller, owner, reason), cause: causeOf(caller, owner) };
 }
 
+/** The board named for an event's Todo, if any; one the caller or the calendar's owner may not use is refused. */
+function boardNamed(r: CalendarRequest, owner: string, board: unknown): string | null {
+  if (board === undefined || board === null) return null;
+  const access = { db: initDb(), canReadBoard: (slug: string) => r.deps.visibility().canReadBoard(slug) };
+  if (typeof board === "string" && isUsableBoard(access, owner, board)) return board;
+  throw invalid("board is not a board you can use");
+}
+
 async function eventToTodo(r: CalendarRequest): Promise<void> {
   const call = await eventCall(r);
   if (!call) return;
@@ -59,19 +67,15 @@ async function eventToTodo(r: CalendarRequest): Promise<void> {
     throw new CalendarError(409, "calendar_event_all_day", "An all-day event has no time of day for a Todo to take");
   }
   const db = initDb();
-  const { board } = body;
-  if (board !== undefined && board !== null) {
-    const access = { db, canReadBoard: (slug: string) => r.deps.visibility().canReadBoard(slug) };
-    if (typeof board !== "string" || !isUsableBoard(access, owner, board)) return badRequest(r.res, "board is not a board you can use");
-  }
+  boardNamed(r, owner, body.board);
   const sync = r.deps.googleSync();
   try {
     const todoId = await sync.exclusive(owner, async () => {
       const detail = await r.deps.google().calendar(owner).eventDetail(event.calendarId, event.eventId);
-      // Asked again now Google has answered: an employee may have been taken off the board meanwhile.
+      // Both asked again now Google has answered: an employee may have been taken off either board meanwhile.
       requireReader(r, owner);
       return createLinkedTodo({
-        db, owner, event, detail, board: (board as string | undefined) ?? null, context: sync.contextFor(owner), by: cause,
+        db, owner, event, detail, board: boardNamed(r, owner, body.board), context: sync.contextFor(owner), by: cause,
         write: { as: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version), reason: author.reason ?? undefined },
       });
     });

@@ -111,6 +111,21 @@ describe("an employee taken off the board while Google is answering", () => {
     expect(await scheduleOf(await makeTodo({}))).toMatchObject({ fixedStart: at(MONDAY, "11:00") });
   });
 
+  it("makes none on a board they were taken off meanwhile, though they may still read the event", async () => {
+    (await import("../../../work-items/store.js")).ensureDepartmentRegistered("home");
+    makePrivate(h.db, "home");
+    grantEmployee(h.db, "home", "route-worker");
+    const before = h.db.prepare("SELECT COUNT(*) FROM work_items").pluck().get();
+    const held = holdFirst((sent) => sent.method === "GET" && sent.url.pathname.endsWith("/events/m1"));
+    const asked = send("POST", `${EVENT}/todo`, { board: "home" }, agent);
+    await held.reached;
+    h.db.prepare("DELETE FROM board_employee_grants WHERE department = 'home'").run();
+    held.release();
+    expect([(await asked).status, h.db.prepare("SELECT COUNT(*) FROM work_items").pluck().get()]).toEqual([400, before]);
+    grantEmployee(h.db, "home", "route-worker");
+    expect((await todoOf((await expectStatus(send("POST", `${EVENT}/todo`, { board: "home" }, agent), 201)).todoId)).department).toBe("home");
+  });
+
   it("does the same on a member's calendar, which is then closed to them altogether", async () => {
     const { createUser } = await import("../../../accounts/users.js");
     const { updateOwnerSettings } = await import("../../store.js");

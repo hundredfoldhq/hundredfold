@@ -113,6 +113,6 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     proposal: proposalOf(place(snapshot, at, "replan"), readable),
   };
   // The session has read these boards: what it may then write or say is held to them (FR-078).
-  recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds, eventsOf: calendarsNamedIn(context) }));
+  recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds, eventsOf: calendarsNamedIn(db, context) }));
   return context;
 }

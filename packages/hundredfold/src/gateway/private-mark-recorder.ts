@@ -70,7 +70,7 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   const marked = privateBoardsCarried(db, { sessions: rows.map(({ id }) => ({ id })) });
   return [
     ...privateBoardsCarried(db, { todos }),
-    ...[...marked, ...privateBoardsCarried(db, { eventsOf: calendarsNamedIn(body), boards: seriesBoardsIn(body) })].filter((board) => seen.canReadBoard(board)),
+    ...[...marked, ...privateBoardsCarried(db, { eventsOf: calendarsNamedIn(db, body), boards: seriesBoardsIn(body) })].filter((board) => seen.canReadBoard(board)),
   ];
 }
 
