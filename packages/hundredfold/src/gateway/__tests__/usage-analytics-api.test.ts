@@ -89,7 +89,7 @@ describe("what it answers", () => {
     for (const account of body.accounts) expect(keys(account)).toEqual(["engine", "host", "key", "name"]);
     expect(keys(body.options)).toEqual([...USAGE_FILTERS].sort());
     // The gateway's own Claude login has no name and no host; another machine's login is named by its host.
-    expect(body.accounts).toEqual([{ key: "claude", engine: "claude", name: null, host: null }, { key: "codex@dev@box", engine: "codex", name: null, host: "box" }]);
+    expect(body.accounts).toEqual([{ key: "claude", engine: "claude", name: null, host: null }, { key: "codex@dev@box", engine: "codex", name: null, host: "dev@box" }]);
     expect(body.byAccount.map((g: { engine: string; key: string; turns: number }) => [g.engine, g.key, g.turns])).toEqual([["claude", "claude", 1], ["codex", "codex@dev@box", 1]]);
     expect(body.options).toEqual({ engine: ["claude", "codex"], account: ["claude", "codex@dev@box"], model: ["sonnet", "__none__"], employee: ["alice", "__none__"], department: ["__none__", "ops"].sort((a, b) => (a === "__none__" ? 1 : b === "__none__" ? -1 : a.localeCompare(b))), source: ["cron", "web"] });
     expect(body.byModel.map((g: { key: string }) => g.key)).toEqual(["sonnet", "__none__"]);

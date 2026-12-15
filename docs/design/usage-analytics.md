@@ -136,7 +136,10 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
 - **Sessions and messages by account** count a session that has a ledger row on it at or after the first instant of the
   range. A session's own row is not asked: it says where it runs now.
 - **Accounts.** `byAccount` has one entry per engine and login, with its models. `accounts` names each key from the
-  current config and roster, as Limits does; one that is gone is named by its key's suffix.
+  current config and roster, as Limits does. `host` is the ssh destination of a login on another machine, whatever its
+  engine; `name` is what config calls the account, else an opencode login's provider, else a Claude login's profile
+  directory name, else null. No two accounts of an engine have the same name and host; where two would, the key's suffix
+  is the name. A login that is gone is read from its key alone.
 - **Series.** `byEngine`, `byModel` and `byAccount` carry `perBucket` for their first `USAGE_MAX_SERIES` entries.
 - **Totals reconcile by construction.** The ledger is read once, per bucket for each engine, account and model that has
   turns. `totals`, `buckets`, `byEngine`, `byModel` and `byAccount` are all summed from those rows.

@@ -81,9 +81,13 @@ export interface UsageAccountGroup extends UsageGroup {
 export interface UsageAccount {
   key: string;
   engine: string;
-  /** What Limits calls it: the name config gives it, or an opencode account's provider. Null for the one login the gateway itself has for the engine. */
+  /**
+   * What tells it from the other logins of its machine, never the destination again: the name config gives it, else an
+   * opencode login's provider, else a Claude login's profile directory name, else null. Where two logins of an engine
+   * would share a name and a host, the suffix of the key is the name of those.
+   */
   name: string | null;
-  /** The machine it is signed in on. Null for the gateway's own. */
+  /** The ssh destination of a login on another machine, `user@host`, or `host` when no user is set, whatever the engine. Null for the gateway's own machine. */
   host: string | null;
 }
 

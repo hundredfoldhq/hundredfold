@@ -1,3 +1,4 @@
+import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestHome } from "./helpers/turn-parity-harness.js";
 import { seedMessage, seedSession, seedTurn } from "./helpers/usage-analytics-seed.js";
@@ -186,28 +187,66 @@ describe("byAccount, accounts and perBucket", () => {
     const byKey = Object.fromEntries(answer.accounts.map((a) => [a.key, a]));
     expect(byKey["claude"]).toEqual({ key: "claude", engine: "claude", name: null, host: null });
     expect(byKey["claude:work"]).toEqual({ key: "claude:work", engine: "claude", name: "Work", host: null });
-    expect(byKey["claude@dev@box:0a1b2c3d"]).toEqual({ key: "claude@dev@box:0a1b2c3d", engine: "claude", name: "Box login", host: "box" });
+    expect(byKey["claude@dev@box:0a1b2c3d"]).toEqual({ key: "claude@dev@box:0a1b2c3d", engine: "claude", name: "Box login", host: "dev@box" });
     // Removed from config: its history stays, named by its key's suffix.
     expect(byKey["claude:friend"]).toEqual({ key: "claude:friend", engine: "claude", name: "friend", host: null });
     expect(byKey["codex"]).toEqual({ key: "codex", engine: "codex", name: null, host: null });
-    expect(byKey["codex@dev@box"]).toEqual({ key: "codex@dev@box", engine: "codex", name: null, host: "box" });
+    expect(byKey["codex@dev@box"]).toEqual({ key: "codex@dev@box", engine: "codex", name: null, host: "dev@box" });
     expect(byKey["opencode/anthropic"]).toEqual({ key: "opencode/anthropic", engine: "opencode", name: "anthropic", host: null });
-    expect(byKey["opencode/zen@dev@box"]).toEqual({ key: "opencode/zen@dev@box", engine: "opencode", name: "zen", host: "box" });
+    expect(byKey["opencode/zen@dev@box"]).toEqual({ key: "opencode/zen@dev@box", engine: "opencode", name: "zen", host: "dev@box" });
     expect(answer.accounts.some((a) => a.key === USAGE_NONE)).toBe(false);
     // Without a roster every account is read from its key.
     const bare = Object.fromEntries((await run({ claudeAccounts: [] })).accounts.map((a) => [a.key, a]));
     expect(bare["claude:work"]).toMatchObject({ name: "work" });
-    expect(bare["claude@dev@box:0a1b2c3d"]).toEqual({ key: "claude@dev@box:0a1b2c3d", engine: "claude", name: "dev@box (0a1b2c3d)", host: "box" });
+    expect(bare["claude@dev@box:0a1b2c3d"]).toEqual({ key: "claude@dev@box:0a1b2c3d", engine: "claude", name: null, host: "dev@box" });
   });
 
-  it("names a removed remote Claude login by its destination, and tells two on one machine apart", () => {
-    const named = (key: string) => describeUsageAccounts([{ engine: "claude", key }], [])[0];
-    expect(named("claude@ann@box")).toEqual({ key: "claude@ann@box", engine: "claude", name: "ann@box", host: "box" });
-    expect(named("claude@bob@box")).toEqual({ key: "claude@bob@box", engine: "claude", name: "bob@box", host: "box" });
-    expect(named("claude@ann@box:0a1b2c3d")).toMatchObject({ name: "ann@box (0a1b2c3d)", host: "box" });
-    // An IPv6 host has colons of its own: only a trailing profile key is one.
-    expect(named("claude@ann@fe80::12")).toMatchObject({ name: "ann@fe80::12", host: "fe80::12" });
-    expect(named("claude@ann@fe80::12:0a1b2c3d")).toMatchObject({ name: "ann@fe80::12 (0a1b2c3d)", host: "fe80::12" });
+  describe("telling logins apart", () => {
+    const named = (keys: string[], roster: ClaudeAccountInfo[] = []) =>
+      describeUsageAccounts(keys.map((key) => ({ engine: key.startsWith("opencode") ? "opencode" : key.split(/[@:/]/)[0]!, key })), roster).map(({ key, name, host }) => [key, name, host]);
+
+    it("answers the destination as host, and leaves the name to config, a provider or a profile directory", () => {
+      expect(named(["claude@ann@box", "claude@bob@box", "claude@box", "claude@ann@fe80::12"])).toEqual([
+        ["claude@ann@box", null, "ann@box"], ["claude@bob@box", null, "bob@box"], ["claude@box", null, "box"], ["claude@ann@fe80::12", null, "ann@fe80::12"],
+      ]);
+    });
+
+    it("tells two users of one machine apart, whatever the engine", () => {
+      expect(named(["codex@ann@box", "codex@bob@box", "opencode/zen@ann@box", "opencode/zen@bob@box", "opencode/zen"])).toEqual([
+        ["codex@ann@box", null, "ann@box"], ["codex@bob@box", null, "bob@box"],
+        ["opencode/zen@ann@box", "zen", "ann@box"], ["opencode/zen@bob@box", "zen", "bob@box"], ["opencode/zen", "zen", null],
+      ]);
+    });
+
+    it("names the roster's remote logins by config, else by the directory they run in, never by the destination again", () => {
+      const remote = (key: string, label: string, configDir?: string): ClaudeAccountInfo =>
+        ({ key, label, location: { kind: "remote", host: "box" }, profile: null, remote: { destination: "ann@box", ...(configDir ? { configDir } : {}) }, employees: [] });
+      expect(named(["claude@ann@box", "claude@ann@box:0a1b2c3d", "claude@ann@box:1a1b2c3d"], [
+        remote("claude@ann@box", "ann@box"),
+        remote("claude@ann@box:0a1b2c3d", "ann@box (.claude-x)", "/home/ann/.claude-x"),
+        remote("claude@ann@box:1a1b2c3d", "Build box", "/home/ann/.claude-y"),
+      ])).toEqual([["claude@ann@box", null, "ann@box"], ["claude@ann@box:0a1b2c3d", ".claude-x", "ann@box"], ["claude@ann@box:1a1b2c3d", "Build box", "ann@box"]]);
+    });
+
+    it("names a removed login by its key's suffix when it would share its name and machine with another", () => {
+      // The roster knows two directories with one last segment; a removed login of the same machine has no name to give.
+      const local = (key: string, dir: string): ClaudeAccountInfo => ({ key, label: path.basename(dir), location: { kind: "local" }, profile: { dir, key: key.slice(7) }, employees: [] });
+      expect(named(["claude:aaaa1111", "claude:bbbb2222", "claude:cccc3333"], [local("claude:aaaa1111", "/a/.claude-x"), local("claude:bbbb2222", "/b/.claude-x")])).toEqual([
+        ["claude:aaaa1111", "aaaa1111", null], ["claude:bbbb2222", "bbbb2222", null], ["claude:cccc3333", "cccc3333", null],
+      ]);
+      expect(named(["claude@ann@box", "claude@ann@box:0a1b2c3d", "claude@ann@fe80::12", "claude@ann@fe80::12:0a1b2c3d"])).toEqual([
+        ["claude@ann@box", null, "ann@box"], ["claude@ann@box:0a1b2c3d", "0a1b2c3d", "ann@box"],
+        ["claude@ann@fe80::12", null, "ann@fe80::12"], ["claude@ann@fe80::12:0a1b2c3d", "0a1b2c3d", "ann@fe80::12"],
+      ]);
+    });
+
+    it("never gives two accounts of an engine one name and machine", () => {
+      const all = describeUsageAccounts(
+        ["claude:aaaa1111", "claude:bbbb2222", "claude@ann@box", "claude@ann@box:0a1b2c3d", "claude@bob@box", "codex@ann@box", "codex@bob@box", "codex"].map((key) => ({ engine: key.split(/[@:]/)[0]!, key })),
+        [{ key: "claude:aaaa1111", label: "bbbb2222", location: { kind: "local" }, profile: null, employees: [] }],
+      );
+      expect(new Set(all.map((a) => JSON.stringify([a.engine, a.name, a.host]))).size).toBe(all.length);
+    });
   });
 
   it("offers every account the range holds, with the unknown one last", async () => {
