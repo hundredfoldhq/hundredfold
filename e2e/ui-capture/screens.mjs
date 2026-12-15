@@ -13,6 +13,7 @@ import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
 import { TODOS_SCREENS } from './screens-todos.mjs'
+import { USAGE_SCREENS } from './screens-usage.mjs'
 
 export const SCREENS = [
   {
@@ -313,6 +314,7 @@ export const SCREENS = [
   ...ADMIN_SCREENS,
   ...SHELL_SCREENS,
   ...TODOS_SCREENS,
+  ...USAGE_SCREENS,
 ]
 
 /** @type {Array<'light' | 'dark'>} */

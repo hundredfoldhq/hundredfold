@@ -17,6 +17,7 @@ function Probe() {
   return (
     <div>
       <div data-testid="route">{location.pathname}</div>
+      <div data-testid="route-search">{location.search}</div>
       <div data-testid="request" data-mode={request?.mode ?? ""} data-query={request?.query ?? ""} data-scope={request?.scope ?? ""} data-open={String(isOpen)} />
       <button onClick={() => openSearch({ mode: "commands", query: "new" })}>commands with text</button>
       <button onClick={() => openSearch({ mode: "commands", query: ">new" })}>commands with prefix</button>
@@ -144,6 +145,18 @@ describe("the commands any page can run", () => {
     renderShell()
     act(() => { runCommand("open-todos") })
     expect(screen.getByTestId("route").textContent).not.toBe("/chat")
+  })
+
+  it.each([
+    ["open-token-analytics", "/settings/usage", ""],
+    ["token-analytics-7d", "/settings/usage", "?range=7d"],
+    ["token-analytics-30d", "/settings/usage", ""],
+    ["token-analytics-90d", "/settings/usage", "?range=90d"],
+  ] as const)("opens Token analytics with %s, the default range left out of the address", (id, path, search) => {
+    renderShell()
+    act(() => { runCommand(id) })
+    expect(screen.getByTestId("route").textContent).toBe(path)
+    expect(screen.getByTestId("route-search").textContent).toBe(search)
   })
 
   it("reloads the window, in the desktop app only", () => {

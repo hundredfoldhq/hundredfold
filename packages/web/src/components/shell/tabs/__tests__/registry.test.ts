@@ -49,6 +49,7 @@ describe('paths and tabs', () => {
     ['/settings', 'app:settings', undefined],
     ['/settings/engines', 'app:settings', { section: 'engines' }],
     ['/settings/plugins', 'app:settings', { section: 'plugins' }],
+    ['/settings/usage', 'app:settings', { section: 'usage' }],
     ['/org', 'app:org', undefined],
     ['/cron', 'app:cron', undefined],
     ['/cron/nightly', 'app:cron', { jobId: 'nightly' }],
@@ -69,6 +70,15 @@ describe('paths and tabs', () => {
     expect(tab?.tabId).toBe(tabId)
     expect(tab?.state && Object.keys(tab.state as object).length ? tab.state : undefined).toEqual(state)
     expect(tabPath(tabId, tab?.state)).toBe(path)
+  })
+
+  it('keeps Token analytics\' filters as the Settings tab\'s, so switching tabs away and back returns them', () => {
+    const search = '?range=7d&bucket=week&engine=claude&engine=codex&hide=cacheRead'
+    const tab = at(`/settings/usage${search}`)
+    expect(tab).toEqual({ tabId: 'app:settings', state: { section: 'usage', search } })
+    expect(tabPath('app:settings', tab?.state)).toBe(`/settings/usage${search}`)
+    // The section list's own links carry no query, so another section does not inherit the filters.
+    expect(at('/settings/engines')?.state).toEqual({ section: 'engines' })
   })
 
   it('keeps an app page\'s query as tab state, so a filtered list comes back as it was', () => {

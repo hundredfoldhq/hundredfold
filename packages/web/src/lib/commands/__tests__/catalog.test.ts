@@ -183,3 +183,17 @@ describe('COMMAND_CATALOG', () => {
 function formatKeybindingForTest(binding: Keybinding): string {
   return formatKeybinding(binding, 'linux')
 }
+
+describe('the Token analytics commands', () => {
+  it('are in the palette under Navigation, with no key, on both hosts', () => {
+    expect(['open-token-analytics', 'token-analytics-7d', 'token-analytics-30d', 'token-analytics-90d'].map(id => {
+      const meta = byId(id)
+      return [meta.title, meta.category, meta.palette, meta.host, meta.keybindings]
+    })).toEqual([
+      ['Token Analytics', 'Navigation', undefined, undefined, undefined],
+      ['Token Analytics: Last 7 Days', 'Navigation', undefined, undefined, undefined],
+      ['Token Analytics: Last 30 Days', 'Navigation', undefined, undefined, undefined],
+      ['Token Analytics: Last 90 Days', 'Navigation', undefined, undefined, undefined],
+    ])
+  })
+})

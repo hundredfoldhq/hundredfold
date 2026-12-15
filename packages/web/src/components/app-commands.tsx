@@ -48,6 +48,11 @@ function RoutedCommands() {
     'open-settings': { run: () => openSearchResult("/settings", { openTodosTab, navigate }) },
     // In the chat page the Todos tab opens in place; elsewhere it is the page.
     'open-todos': { run: () => openSearchResult("/todos", { openTodosTab, navigate }) },
+    // The screen is a Settings section; the range is its address's, and the default (30 days) is left out of it.
+    'open-token-analytics': { run: () => navigate("/settings/usage") },
+    'token-analytics-7d': { run: () => navigate("/settings/usage?range=7d") },
+    'token-analytics-30d': { run: () => navigate("/settings/usage") },
+    'token-analytics-90d': { run: () => navigate("/settings/usage?range=90d") },
   })
   return null
 }

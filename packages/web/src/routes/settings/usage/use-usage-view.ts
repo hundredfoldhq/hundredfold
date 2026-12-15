@@ -1,0 +1,38 @@
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { useSearchParams } from "react-router-dom"
+import { applyUsageView, browserTimeZone, localToday, parseUsageView, usageRequest, type UsageView } from "./usage-view"
+
+/** Today's local day, moved on when the page comes back to the foreground after midnight. */
+function useLocalToday(): string {
+  const [today, setToday] = useState(() => localToday())
+  useEffect(() => {
+    const refresh = () => setToday(localToday())
+    document.addEventListener("visibilitychange", refresh)
+    window.addEventListener("focus", refresh)
+    return () => {
+      document.removeEventListener("visibilitychange", refresh)
+      window.removeEventListener("focus", refresh)
+    }
+  }, [])
+  return today
+}
+
+/**
+ * The screen's filters, held in the address and nowhere else. A change replaces the entry rather than pushing one
+ * (the address stays shareable and Back goes where it went before the screen), and is made from the address as it
+ * is now, so two changes in one tick both land.
+ */
+export function useUsageView() {
+  const [params, setParams] = useSearchParams()
+  const today = useLocalToday()
+  const timeZone = useMemo(browserTimeZone, [])
+  const view = useMemo(() => parseUsageView(params), [params])
+  const update = useCallback(
+    (change: (current: UsageView) => UsageView) => {
+      setParams((current) => applyUsageView(current, change(parseUsageView(current))), { replace: true })
+    },
+    [setParams],
+  )
+  const request = useMemo(() => usageRequest(view, today, timeZone), [view, today, timeZone])
+  return { view, update, request, today, timeZone }
+}
