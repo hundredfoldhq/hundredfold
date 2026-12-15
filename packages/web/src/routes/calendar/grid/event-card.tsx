@@ -26,6 +26,7 @@ export const EventCard = forwardRef<HTMLButtonElement, EventCardProps>(function 
         "focus-outline flex w-full min-w-0 flex-col items-stretch justify-start overflow-hidden rounded-[var(--radius-sm)] border px-2 text-left outline-none",
         compact ? "py-0 leading-4" : "py-0.5",
         TONE_CLASS[text.tone],
+        text.guess && "border-dashed",
         selected && "border-[var(--accent)] shadow-overlay",
         className,
       )}
@@ -33,7 +34,7 @@ export const EventCard = forwardRef<HTMLButtonElement, EventCardProps>(function 
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <Icon size={12} aria-hidden className="flex-none text-[var(--text-secondary)]" />
-        <span className={cn("truncate text-[12px] font-semibold text-[var(--text-primary)]", text.struck && "text-[var(--text-secondary)] line-through")}>{text.title}</span>
+        <span className={cn("truncate text-[12px] font-semibold text-[var(--text-primary)]", text.struck && "text-[var(--text-secondary)] line-through", text.guess && "italic")}>{text.title}</span>
       </span>
       {!compact && text.sub && <span className="truncate text-[11px] tabular-nums text-[var(--text-secondary)]">{text.sub}</span>}
       {!compact && time && <span className="truncate text-[11px] tabular-nums text-[var(--text-secondary)]">{time}</span>}
