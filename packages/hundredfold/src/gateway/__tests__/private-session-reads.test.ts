@@ -80,12 +80,17 @@ describe("a session carrying private content", () => {
     }
   });
 
-  it("is not copied, renamed or archived back to a non-member", async () => {
-    for (const [method, suffix, body] of [["POST", "/duplicate", {}], ["PATCH", "", { title: "x" }], ["POST", "/archive", {}]] as const) {
-      const refused = await call(method, `/api/sessions/${marked}${suffix}`, body, asSession(outsider));
-      expect(JSON.stringify(refused.body), suffix).not.toContain("zebrafish");
-      expect(refused.status, suffix).toBeGreaterThanOrEqual(400);
+  // Only a person may copy, rename or archive, and the operator is not on a board a member made private.
+  it("is not copied, renamed or archived back to an operator who is not on the board", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const member = createUser(db, { email: "mia@example.test", displayName: "mia", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    upsertGrant(db, { userId: member.id, department: "home", role: "owner", grantedBy: "@operator" });
+    makePrivate(db, "home", { changedBy: `user:${member.id}` });
+    for (const [method, suffix, body] of [["POST", "/duplicate", {}], ["PATCH", "", { title: "renamed" }], ["POST", "/archive", {}]] as const) {
+      expect((await call(method, `/api/sessions/${marked}${suffix}`, body)).status, `${method} ${suffix}`).toBe(404);
     }
+    expect(registry.getSession(marked)).toMatchObject({ title: "marked chat" });
   });
 });
 
