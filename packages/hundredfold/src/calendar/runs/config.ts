@@ -175,11 +175,6 @@ export function seedConfigFile(owner: string, home?: string): boolean {
   }
 }
 
-/** The owner's account is gone, and their file with it. One who never had a file is no error. */
-export function deleteConfigFile(owner: string, home?: string): void {
-  fs.rmSync(configFile(owner, home), { force: true });
-}
-
 /* ── The last good values ───────────────────────────────────────────────────── */
 
 const lastGoodFile = (owner: string, home: string): string =>
@@ -210,6 +205,21 @@ function remember(file: string, good: Partial<RunSettings>): void {
   } catch {
     // Only a restart would miss them, and it then has the defaults.
   }
+}
+
+/** A file, and what a write of it that never finished left beside it. None of them being there is no error. */
+function removeWritten(file: string): void {
+  const folder = path.dirname(file);
+  const unfinished = fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => name.startsWith(`${path.basename(file)}.tmp-`)) : [];
+  for (const each of [file, ...unfinished.map((name) => path.join(folder, name))]) fs.rmSync(each, { force: true });
+}
+
+/** The owner's account is gone, and with it their config file and the last good values read from it. */
+export function forgetConfig(owner: string, home: string = HUNDREDFOLD_HOME): void {
+  const lastGood = lastGoodFile(owner, home);
+  removeWritten(configFile(owner, home));
+  remembered.delete(lastGood);
+  removeWritten(lastGood);
 }
 
 /** A file with no problems is the whole truth; one with problems is read over what was good before. */
