@@ -126,19 +126,57 @@ function eventTodo(write: MarkedWrite, board: string | undefined): string | unde
   return board === undefined || write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
 }
 
-/** The calendar is read by people off the board: free text on it must be on a Todo the content may go to. */
-const calendar: WriteRule = async (write) => {
-  if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
-  const body = await write.body();
-  if (write.method === "POST" && EVENT_TODO.test(write.pathname)) return eventTodo(write, text(body.board));
+const SERIES_PATH = /^\/api\/calendar\/series(?:\/([^/]+))?$/;
+const SKIP_PATH = /^\/api\/calendar\/occurrences\/([^/]+)\/skip$/;
+const SERIES_BOARD_SQL = "SELECT board FROM calendar_series WHERE id = ?";
+const SERIES_WORDS = "put a repeating Todo's words on a board whose readers are not all members of the private board; make it on that board, or send the change without them";
+
+/** Every Todo a series makes is handed to its template's assignee, who must be a member as for one made by hand. */
+function seriesAssignee(write: MarkedWrite, template: unknown): string | undefined {
+  const assignee = text((template as { assignee?: unknown } | null | undefined)?.assignee);
+  return assignee && !assignee.startsWith("@") && !write.marked.mayHandTo(assignee) ? NON_MEMBER : undefined;
+}
+
+/**
+ * A repeating Todo's title and notes become the title of every Todo it makes, on its board. A write that carries them, or
+ * moves them to another board, must name a board the content may go to. Pausing, ending or deleting carries none.
+ */
+function seriesWrite(write: MarkedWrite, body: Record<string, unknown>, id: string | undefined): string | undefined {
+  const stored = id ? write.db.prepare(SERIES_BOARD_SQL).pluck().get(id) as string | undefined : undefined;
+  const board = text(body.board) ?? stored;
+  const words = write.method === "POST" || body.template !== undefined || body.board !== undefined || text(body.reason) || text(write.query.get("reason"));
+  if (!words) return undefined;
+  return board !== undefined && write.marked.mayWrite(board) ? seriesAssignee(write, body.template) : SERIES_WORDS;
+}
+
+const SKIP_REASON = "put a reason on a calendar, which people off the private board read; send the change without it";
+
+function skipWrite(write: MarkedWrite, body: Record<string, unknown>, todoId: string | undefined): string | undefined {
+  const reasoned = text(body.reason) || text(write.query.get("reason"));
+  return !reasoned || write.marked.mayWrite(boardOf(todoId)) ? undefined : SKIP_REASON;
+}
+
+/** A block named in the path is on the Todo stored for it, whatever the body says. */
+function blockWrite(write: MarkedWrite, body: Record<string, unknown>): string | undefined {
   const written = [body.title, body.reason, body.name, write.query.get("reason")].some((value) => text(value));
   if (!written) return undefined;
   const block = write.pathname.match(/^\/api\/calendar\/blocks(?:\/([^/]+))?$/);
-  // A block named in the path is on the Todo stored for it, whatever the body says.
   const todoId = block?.[1] ? write.db.prepare(BLOCK_TODO_SQL).pluck().get(block[1]) : block && text(body.todoId);
   return write.marked.mayWrite(boardOf(todoId))
     ? undefined
     : "put a title, reason or name on a calendar, which people off the private board read; send the change without it";
+}
+
+/** The calendar is read by people off the board: free text on it must be on a Todo the content may go to. */
+const calendar: WriteRule = async (write) => {
+  if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
+  const body = await write.body();
+  const series = write.pathname.match(SERIES_PATH);
+  if (series) return seriesWrite(write, body, series[1]);
+  const skipped = write.pathname.match(SKIP_PATH);
+  if (skipped) return skipWrite(write, body, skipped[1]);
+  if (write.method === "POST" && EVENT_TODO.test(write.pathname)) return eventTodo(write, text(body.board));
+  return blockWrite(write, body);
 };
 
 export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {

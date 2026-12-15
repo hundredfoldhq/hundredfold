@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
 import { Button } from "@/components/ui/button"
-import { ArrowRight, Check, Clock, ExternalLink, Pin, PinOff, RefreshCw } from "@/components/ui/icon"
+import { ArrowRight, Ban, Check, Clock, ExternalLink, Pin, PinOff, RefreshCw } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { DEADLINE_STATE, when } from "../labels"
@@ -12,6 +12,7 @@ import { ActionList, type BlockAction } from "./action-list"
 import { BlockFacts, useBlockSchedule } from "./block-facts"
 import { MoveFields } from "./move-fields"
 import { QuickFixes } from "./quick-fixes"
+import { useOccurrences } from "../use-series"
 import { PART_MIN, useBlockActions, type BlockActions } from "./use-block-actions"
 
 export interface BlockDetailProps {
@@ -51,7 +52,7 @@ function SheetHeader({ block, data }: Pick<BlockDetailProps, "block" | "data">) 
 }
 
 /** Done, part done, pin and re-plan, as this block allows them (FR-008). */
-function actionsFor(block: BlockWire, actions: BlockActions): BlockAction[] {
+function actionsFor(block: BlockWire, actions: BlockActions, skippable: boolean): BlockAction[] {
   const open = !isDone(block)
   const list: Array<BlockAction | false> = [
     open && { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(actions.length)}`, run: actions.markDone },
@@ -63,6 +64,7 @@ function actionsFor(block: BlockWire, actions: BlockActions): BlockAction[] {
       hint: block.pinned ? "The scheduler may move it again" : "It stays here on every re-plan",
       run: () => actions.setPinned(!block.pinned),
     },
+    skippable && { icon: Ban, label: "Skip this one", hint: "Closes it as skipped; the repeat carries on", run: actions.skip },
     { icon: RefreshCw, label: "Re-plan from now", hint: "Unfinished blocks before now are placed again", run: actions.replan },
   ]
   return list.filter((action) => action !== false)
@@ -96,13 +98,16 @@ function Move({ block, actions, sheet, onClose }: { block: BlockWire; actions: B
   )
 }
 
-function Actions({ block, sheet = false, onClose, actions }: BlockDetailProps & { actions: BlockActions }) {
+function Actions({ block, sheet = false, onClose, actions, owner }: BlockDetailProps & { actions: BlockActions }) {
   const navigate = useNavigate()
+  // An occurrence that is still open can be skipped by hand.
+  const found = useOccurrences(owner).get(block.todoId ?? "")
+  const skippable = found !== undefined && found.occurrence.closedAt === null
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(block.todoId!)}`) }
   return (
     <div className="flex flex-col gap-2">
       {isDone(block) && <p className="text-[12px] text-[var(--text-secondary)]">Done: {formatMinutes(actions.length)} counted</p>}
-      <ActionList actions={actionsFor(block, actions)} sheet={sheet} disabled={actions.pending} />
+      <ActionList actions={actionsFor(block, actions, skippable)} sheet={sheet} disabled={actions.pending} />
       <Move block={block} actions={actions} sheet={sheet} onClose={onClose} />
       <Button variant="secondary" onClick={openTodo} className="w-full max-[700px]:!h-11">
         <ExternalLink aria-hidden />
