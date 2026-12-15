@@ -1,9 +1,12 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { startInstant } from "../calendar/start-instant.js";
+import { CALENDAR_OF_TODO_SQL } from "../calendar/todo-schedule.js";
 
 /** A scheduled dispatch: a Todo's start date plus an "arm" bit saying "start the Todo Dispatcher when it arrives".
  *
- *  The time is the Todo's `startAt` (`work_item_start_dates`) and nothing else, so moving the start date moves the
- *  dispatch and there is one source of truth. This table holds only the arm: who armed it and for which account.
+ *  The time is when the Todo's start date (`work_item_start_dates`) begins and nothing else, so moving the start date
+ *  moves the dispatch and there is one source of truth. A whole day begins at its midnight on the Todo's calendar
+ *  (`calendar/start-instant.ts`), which no stored instant says, so what is due is judged here and not in SQL. This table holds only the arm: who armed it and for which account.
  *  Like the start date it is an additive side table, never a `work_items` column (the exact-shape verifier refuses
  *  drift in an existing table, and an older build simply ignores the table). A row means "armed"; deleting it is both
  *  how a dispatch is cancelled and how the firing ticker claims it, so a dispatch fires at most once.
@@ -41,16 +44,28 @@ interface JoinedRow {
   armed_by: string;
   user_id: string | null;
   start_at: string;
+  date_only: number;
+  calendar: string;
 }
 
-const JOINED_SQL = `
-  SELECT ds.work_item_id, ds.armed_by, ds.user_id, sd.start_at
+/** The armed dispatches, each with its start date as stored, whether that is a whole day, and whose calendar the Todo is on. */
+const joinedSql = (): string => `
+  SELECT ds.work_item_id, ds.armed_by, ds.user_id, sd.start_at, ${CALENDAR_OF_TODO_SQL} AS calendar,
+         EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = ds.work_item_id AND p.field = 'start') AS date_only
     FROM work_item_dispatch_schedules ds
-    JOIN work_item_start_dates sd ON sd.work_item_id = ds.work_item_id`;
+    JOIN work_item_start_dates sd ON sd.work_item_id = ds.work_item_id
+    JOIN work_items ON work_items.id = ds.work_item_id
+    LEFT JOIN todo_schedule ts ON ts.todo_id = ds.work_item_id`;
 
-function dueOf(row: JoinedRow): DueDispatchSchedule {
-  return { workItemId: row.work_item_id, armedBy: row.armed_by, userId: row.user_id, at: row.start_at };
+function scheduleOf(db: DatabaseType, row: JoinedRow): DueDispatchSchedule {
+  const at = startInstant(db, { startAt: row.start_at, dateOnly: row.date_only === 1, owner: row.calendar });
+  return { workItemId: row.work_item_id, armedBy: row.armed_by, userId: row.user_id, at };
 }
+
+const viewOf = ({ at, armedBy }: DueDispatchSchedule): ScheduledDispatchView => ({ at, by: armedBy });
+
+const armedDispatches = (db: DatabaseType): DueDispatchSchedule[] =>
+  (db.prepare(joinedSql()).all() as JoinedRow[]).map((row) => scheduleOf(db, row));
 
 /** Arm the dispatch (or re-arm it under a new owner). The start date is written by the caller, in the same transaction. */
 export function armDispatchSchedule(db: DatabaseType, workItemId: string, armedBy: string, userId: string | null, now = new Date()): void {
@@ -67,8 +82,8 @@ export function disarmDispatchSchedule(db: DatabaseType, workItemId: string): bo
 
 /** The armed dispatch on one Todo, or undefined. */
 export function scheduledDispatchOf(db: DatabaseType, workItemId: string): ScheduledDispatchView | undefined {
-  const row = db.prepare(`${JOINED_SQL} WHERE ds.work_item_id = ?`).get(workItemId) as JoinedRow | undefined;
-  return row ? { at: row.start_at, by: row.armed_by } : undefined;
+  const row = db.prepare(`${joinedSql()} WHERE ds.work_item_id = ?`).get(workItemId) as JoinedRow | undefined;
+  return row && viewOf(scheduleOf(db, row));
 }
 
 /** The armed dispatches among `ids`, in one query for a page of Todos. */
@@ -76,23 +91,26 @@ export function scheduledDispatchesOf(db: DatabaseType, ids: readonly string[]):
   const found = new Map<string, ScheduledDispatchView>();
   for (let offset = 0; offset < ids.length; offset += 400) {
     const slice = ids.slice(offset, offset + 400);
-    const rows = db.prepare(`${JOINED_SQL} WHERE ds.work_item_id IN (${slice.map(() => "?").join(",")})`).all(...slice) as JoinedRow[];
-    for (const row of rows) found.set(row.work_item_id, { at: row.start_at, by: row.armed_by });
+    const rows = db.prepare(`${joinedSql()} WHERE ds.work_item_id IN (${slice.map(() => "?").join(",")})`).all(...slice) as JoinedRow[];
+    for (const row of rows) found.set(row.work_item_id, viewOf(scheduleOf(db, row)));
   }
   return found;
 }
 
-/** Armed dispatches whose start date is at or before `now`, earliest first. */
+const byTime = (one: DueDispatchSchedule, other: DueDispatchSchedule): number =>
+  one.at.localeCompare(other.at) || one.workItemId.localeCompare(other.workItemId);
+
+const isDue = (row: DueDispatchSchedule, now: Date): boolean => Date.parse(row.at) <= now.getTime();
+
+/** Armed dispatches whose start date has begun by `now`, earliest first. */
 export function listDueDispatchSchedules(db: DatabaseType, now: Date): DueDispatchSchedule[] {
-  const rows = db.prepare(`${JOINED_SQL} WHERE sd.start_at <= ? ORDER BY sd.start_at, ds.work_item_id`).all(now.toISOString()) as JoinedRow[];
-  return rows.map(dueOf);
+  return armedDispatches(db).filter((row) => isDue(row, now)).sort(byTime);
 }
 
-/** The earliest start date among armed dispatches, as epoch ms; undefined when nothing is armed. */
+/** When the earliest armed dispatch is due, as epoch ms; undefined when nothing is armed. */
 export function nextDispatchScheduleAt(db: DatabaseType): number | undefined {
-  const at = db.prepare(`SELECT MIN(sd.start_at) FROM work_item_dispatch_schedules ds JOIN work_item_start_dates sd ON sd.work_item_id = ds.work_item_id`).pluck().get() as string | null;
-  const ms = at ? Date.parse(at) : Number.NaN;
-  return Number.isFinite(ms) ? ms : undefined;
+  const times = armedDispatches(db).map((row) => Date.parse(row.at)).filter(Number.isFinite);
+  return times.length > 0 ? Math.min(...times) : undefined;
 }
 
 /** Claim a dispatch to fire it: delete its arm, in one transaction that first re-reads the start date, so it fires at most
@@ -100,10 +118,11 @@ export function nextDispatchScheduleAt(db: DatabaseType): number | undefined {
  *  cancelled) after the caller listed it. Returns the row as it was claimed, or undefined when somebody else holds it. */
 export function claimDispatchSchedule(db: DatabaseType, workItemId: string, now: Date): DueDispatchSchedule | undefined {
   return db.transaction((): DueDispatchSchedule | undefined => {
-    const row = db.prepare(`${JOINED_SQL} WHERE ds.work_item_id = ? AND sd.start_at <= ?`).get(workItemId, now.toISOString()) as JoinedRow | undefined;
-    if (!row) return undefined;
+    const found = db.prepare(`${joinedSql()} WHERE ds.work_item_id = ?`).get(workItemId) as JoinedRow | undefined;
+    const row = found && scheduleOf(db, found);
+    if (!row || !isDue(row, now)) return undefined;
     const removed = db.prepare("DELETE FROM work_item_dispatch_schedules WHERE work_item_id = ?").run(workItemId);
-    return removed.changes === 1 ? dueOf(row) : undefined;
+    return removed.changes === 1 ? row : undefined;
   }).immediate();
 }
 

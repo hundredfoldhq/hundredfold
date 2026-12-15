@@ -1,7 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readDateOnly } from "../calendar/precision.js";
+import { todoStart } from "../calendar/start-instant.js";
 import { localDate } from "../calendar/time.js";
+import { initDb } from "../shared/db.js";
 import { disarmDispatchSchedule, notifyDispatchScheduleChanged } from "./dispatch-schedule.js";
+import type { WorkItem } from "./store.js";
 
 /** A Todo's start date: the moment before which nothing starts it.
  *
@@ -142,13 +145,16 @@ export function applyStartAtEdit(
 }
 
 /** Why a Todo may not be started yet, or undefined once its start date has
- *  passed (or it has none). Only a first start is held: a Todo out of
+ *  begun (or it has none): a whole day begins at its midnight on the Todo's
+ *  calendar (`todoStart`). Only a first start is held: a Todo out of
  *  `backlog` is already under way (a delegation or a wake may have begun it
  *  before the date was set), and refusing its restart after a rate limit would
  *  strand it `executing` with nothing running once the resume sweep gives up. */
-export function startDateHold(item: { id: string; status: string; startAt: string | null }, now: number): string | undefined {
+export function startDateHold(item: Pick<WorkItem, "id" | "startAt"> & { status: string; humanAssignee?: string | null }, now: number): string | undefined {
   if (!item.startAt || item.status !== "backlog") return undefined;
-  const at = Date.parse(item.startAt);
+  const start = todoStart(initDb(), item);
+  const at = start ? Date.parse(start.at) : Number.NaN;
   if (!Number.isFinite(at) || at <= now) return undefined;
-  return `Todo ${item.id} has a start date of ${item.startAt} and is not started before it; clear or move the start date to start it sooner`;
+  const named = start?.dateOnly ? item.startAt.slice(0, 10) : item.startAt;
+  return `Todo ${item.id} has a start date of ${named} and is not started before it; clear or move the start date to start it sooner`;
 }

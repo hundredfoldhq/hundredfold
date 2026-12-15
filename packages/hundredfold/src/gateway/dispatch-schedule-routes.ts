@@ -1,3 +1,7 @@
+import { dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { readDateOnly, writeDateOnly } from "../calendar/precision.js";
+import { wholeDayStart } from "../calendar/start-instant.js";
+import { isDate } from "../calendar/time.js";
 import { initDb } from "../shared/db.js";
 import {
   armDispatchSchedule,
@@ -6,10 +10,11 @@ import {
   scheduledDispatchOf,
   type ScheduledDispatchView,
 } from "../work-items/dispatch-schedule.js";
-import { assertTodoDateOrder, startAtInstant, TodoDateOrderError, writeWorkItemStartAt } from "../work-items/start-date.js";
+import { startAtInstant, startsAfterDue, TodoDateOrderError, writeWorkItemStartAt } from "../work-items/start-date.js";
 import { appendWorkItemEvent, type WorkItem } from "../work-items/store.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest } from "./route-helpers.js";
+import type { Database as DatabaseType } from "better-sqlite3";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 /**
@@ -23,6 +28,9 @@ export const DISPATCH_NOW_SLACK_MS = 5_000;
 export const DISPATCH_AT_MAX_DAYS = 366;
 
 const DISPATCH_BODY_MAX_BYTES = 4096;
+
+/** A day with no time; 30 February is one that no calendar has. */
+const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** An ISO date-time names an instant only with an offset; without one it would be read in the gateway host's zone. */
 const HAS_TIME_WITHOUT_OFFSET = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
@@ -46,43 +54,68 @@ export async function readDispatchBody(req: IncomingMessage, res: ServerResponse
   return { ok: true, at };
 }
 
+/** A start date for a dispatch to be armed on: what is stored, and the instant it begins. */
+export interface DispatchStart {
+  startAt: string;
+  dateOnly: boolean;
+  at: string;
+}
+
 export type DispatchAtVerdict =
   | { kind: "now" }
-  | { kind: "later"; at: string }
-  | { kind: "refused"; status: 400 | 409; error: string };
+  | ({ kind: "later" } & DispatchStart)
+  | { kind: "refused"; status: 400 | 409; error: string; code?: string };
 
-function refused(status: 400 | 409, error: string): DispatchAtVerdict {
-  return { kind: "refused", status, error };
+function refused(status: 400 | 409, error: string, code?: string): DispatchAtVerdict {
+  return { kind: "refused", status, error, ...(code ? { code } : {}) };
 }
 
-/** What a request's `at` means for this Todo: start now, schedule for an instant, or refuse. */
-export function judgeDispatchAt(item: WorkItem, at: string, now = Date.now()): DispatchAtVerdict {
-  let instant: string;
+/** `at` as the start date it would leave: a bare date is the whole day, which begins at its midnight on the Todo's calendar. */
+function readDispatchStart(item: WorkItem, raw: string): DispatchStart | undefined {
+  const at = raw.trim();
+  if (HAS_TIME_WITHOUT_OFFSET.test(at) || (BARE_DATE.test(at) && !isDate(at))) return undefined;
   try {
-    if (HAS_TIME_WITHOUT_OFFSET.test(at.trim())) throw new Error("no offset");
-    instant = startAtInstant(at.trim());
+    const startAt = startAtInstant(at);
+    return isDate(at) ? { startAt, dateOnly: true, at: wholeDayStart(initDb(), item, startAt) } : { startAt, dateOnly: false, at: startAt };
   } catch {
+    return undefined;
+  }
+}
+
+/** What a request's `at` means for this Todo: start now, schedule for an instant, or refuse. `zone` is the writer's, which
+ *  a time is read as a day in where the due date is a whole day. */
+export function judgeDispatchAt(item: WorkItem, at: string, zone: () => string, now = Date.now()): DispatchAtVerdict {
+  const start = readDispatchStart(item, at);
+  if (!start) {
     return refused(400, "at must be an ISO 8601 timestamp with a time zone offset, such as 2026-03-02T09:00:00Z or 2026-03-02T09:00:00+01:00");
   }
-  const ahead = Date.parse(instant) - now;
+  const ahead = Date.parse(start.at) - now;
   if (ahead <= DISPATCH_NOW_SLACK_MS) return { kind: "now" };
   if (ahead > DISPATCH_AT_MAX_DAYS * 86_400_000) return refused(400, `at is more than ${DISPATCH_AT_MAX_DAYS} days ahead; schedule a nearer time`);
-  try {
-    assertTodoDateOrder({ startAt: instant, dueAt: item.dueAt });
-  } catch (error) {
-    if (error instanceof TodoDateOrderError) return refused(400, error.message);
-    throw error;
+  const { startAt, dateOnly: startDateOnly } = start;
+  if (startsAfterDue({ startAt, startDateOnly, dueAt: item.dueAt, dueDateOnly: readDateOnly(initDb(), item.id).due }, zone())) {
+    return refused(400, new TodoDateOrderError(startAt, item.dueAt!).message);
   }
   if (item.status !== "backlog") return refused(409, `Todo ${item.id} is ${item.status}, not backlog: only a backlog Todo can have its dispatch scheduled`);
-  return { kind: "later", at: instant };
+  // Refused now as a press would be (FR-070). It is asked again when the time comes: the board may have changed by then.
+  const barred = dispatcherRefusal(initDb(), item);
+  if (barred) return refused(409, barred.message, barred.code);
+  return { kind: "later", ...start };
 }
 
-/** Arm the dispatch for `at`: the start date and the arm in one transaction, with the event. A repeat reschedules. */
-export function scheduleDispatch(item: WorkItem, at: string, armedBy: string, userId: string | undefined): { scheduled: true; workItemId: string; at: string } {
+/** Write the start date, and whether it is a whole day. */
+function writeStart(db: DatabaseType, id: string, startAt: string | null, dateOnly = false): void {
+  writeWorkItemStartAt(db, id, startAt);
+  writeDateOnly(db, id, "start", dateOnly);
+}
+
+/** Arm the dispatch for a start date: the date and the arm in one transaction, with the event. A repeat reschedules. */
+export function scheduleDispatch(item: WorkItem, start: DispatchStart, armedBy: string, userId: string | undefined): { scheduled: true; workItemId: string; at: string } {
   const db = initDb();
+  const { at } = start;
   db.transaction(() => {
     const previous = scheduledDispatchOf(db, item.id);
-    writeWorkItemStartAt(db, item.id, at);
+    writeStart(db, item.id, start.startAt, start.dateOnly);
     armDispatchSchedule(db, item.id, armedBy, userId ?? null);
     appendWorkItemEvent({
       workItemId: item.id,
@@ -127,7 +160,7 @@ export function settleArmedPress(item: WorkItem, armed: ScheduledDispatchView, d
   const db = initDb();
   db.transaction(() => {
     if (!disarmDispatchSchedule(db, item.id)) return;
-    if (dateAhead) writeWorkItemStartAt(db, item.id, null);
+    if (dateAhead) writeStart(db, item.id, null);
     appendWorkItemEvent({
       workItemId: item.id,
       kind: "dispatch_schedule_cancelled",
