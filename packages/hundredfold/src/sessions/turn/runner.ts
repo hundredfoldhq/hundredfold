@@ -437,8 +437,8 @@ async function settleLimitedTurn(
 ): Promise<Session | undefined> {
   // A limit is answered to a login the provider knows; only a dead key is not.
   noteLoginVerdict(run.input, rateLimit.refused === "auth" ? "refused" : "accepted");
-  const { cost, unpricedTurns } = attempt.result;
-  if (cost || unpricedTurns) recordTurnAccounting(run.input.session.id, accountingOf(attempt.result, model));
+  const { cost, unpricedTurns, usage } = attempt.result;
+  if (cost || unpricedTurns || usage?.length) recordTurnAccounting(run.input.session.id, accountingOf(attempt.result, model));
   if (run.plan.compaction) {
     await settleRateLimitedCompaction(run, rateLimit.resetsAt);
     return undefined;
