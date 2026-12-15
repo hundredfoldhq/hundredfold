@@ -508,6 +508,30 @@ describe("what its owner is told of one (FR-037)", () => {
   });
 
   it.each([
+    ["after its block went", true],
+    ["before that, its notice having fallen due while it was closed", false],
+  ])("is all of that again once it is opened again, %s", async (_when, repaired) => {
+    const { transition } = await import("../../work-items/transitions.js");
+    const { id } = await make({ ...daily, fixedTime: "09:30" });
+    await settle();
+    const { todoId } = rows(id)[0]!;
+    const owner = await notices();
+    const blocks = () => db.prepare("SELECT count(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(todoId);
+    await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}), 200);
+    if (repaired) await settle();
+    expect(blocks()).toBe(repaired ? 0 : 1);
+    if (!repaired) owner.at("09:26");
+    db.prepare("DELETE FROM calendar_notices WHERE kind = 'daily_plan'").run();
+    owner.told.length = 0;
+    transition(todoId, "backlog", "operator", { human: true });
+    await settle();
+    expect(blocks()).toBe(1);
+    owner.at(repaired ? "09:00" : "09:27");
+    owner.at("09:28");
+    expect(owner.told.sort()).toEqual([expect.stringMatching(/^Starting at 09:30: Tidy /), "Today's plan: 1 block 09:30–10:00 Tidy"]);
+  });
+
+  it.each([
     ["skipped by hand", async (_id: string, todoId: string) => void await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, {}), 200)],
     ["closed with its series", async (id: string) => void await expectStatus(call("DELETE", `/api/calendar/series/${id}?closeOpen=true`), 200)],
     ["skipped by the calendar", async (_id: string, todoId: string) => {

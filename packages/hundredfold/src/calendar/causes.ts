@@ -46,6 +46,11 @@ export class CauseLedger {
   }
 }
 
+/** Their account is gone: nothing is owed them, and what they set to repeat makes nothing more. */
+export function forgetCauses(db: DatabaseType, owner: string): void {
+  db.prepare("DELETE FROM calendar_causes WHERE owner = ? AND (scope = 'owed' OR scope LIKE 'series:%')").run(owner);
+}
+
 /** A run starts for everyone the calendar owed one to. */
 export function startRunCauses(db: DatabaseType, runId: string, owner: string): void {
   db.prepare("DELETE FROM calendar_causes WHERE scope LIKE 'run:%' AND noted_at < ?").run(new Date(Date.now() - RUN_KEPT_MS).toISOString());

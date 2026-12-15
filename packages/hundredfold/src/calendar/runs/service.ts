@@ -12,7 +12,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { isPlaced } from "../apply.js";
-import { CauseLedger, returnRunCauses, startRunCauses } from "../causes.js";
+import { CauseLedger, forgetCauses, returnRunCauses, startRunCauses } from "../causes.js";
 import { ownerIsActive } from "../owner-active.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
 import { causeOfEvent, causeOfSet } from "../hooks/actor.js";
@@ -308,7 +308,7 @@ export class CalendarRuns {
     setRunRequested(db, owner, null);
     const run = runningRun(db, owner);
     if (run) this.close(run.id, { status: "interrupted" });
-    this.causes.clear(owner);
+    forgetCauses(db, owner);
     if (run?.sessionId) this.options.stopSession(run.sessionId, GONE);
   }
 

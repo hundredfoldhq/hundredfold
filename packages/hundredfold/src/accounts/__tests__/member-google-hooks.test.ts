@@ -13,7 +13,7 @@ vi.mock("../../sessions/operator-notification.js", async (original) => ({ ...(aw
 
 const WORK = "work@group.example.com";
 const EVENT = `/api/calendar/events/${encodeURIComponent(WORK)}`;
-const EVENTS = ["calendar.synced", "calendar.busy_changed", "calendar.block_changed", "calendar.at_risk_changed", "calendar.time_off_changed", "todo.created", "todo.scheduling_changed", "todo.commented"];
+const EVENTS = ["calendar.synced", "calendar.busy_changed", "calendar.block_changed", "calendar.at_risk_changed", "calendar.time_off_changed", "todo.created", "todo.scheduling_changed", "todo.commented", "todo.status_changed"];
 
 let h: BoardHarness;
 let mia: Member;
@@ -154,11 +154,28 @@ it("unlinking the Todo made of an event", async () => {
   expect(fired()).toEqual([]);
 });
 
+it("skipping one of their repeating Todos and opening it again, and what its calendar then does", async () => {
+  const body = { board: "ops", template: { title: "Water the plants", estimateMin: 15 }, rule: { freq: "daily", interval: 1 }, kind: "must_do", leadMin: 0 };
+  const made = await h.as(mia, "POST", "/api/calendar/series", body);
+  expect(made.status, made.text).toBe(201);
+  const { todoId } = made.body.series.occurrences[0];
+  expect((await h.as(mia, "POST", `/api/calendar/occurrences/${todoId}/skip`, {})).status).toBe(200);
+  h.context.calendarRepair.flush(owner());
+  expect(waitingFor()).toEqual([]);
+  expect((await h.as(mia, "POST", `/api/member/todos/${todoId}/status`, { status: "backlog" })).status).toBe(200);
+  await settle();
+  expect(store.getWorkItem(todoId)!.status).toBe("backlog");
+  expect(waitingFor()).toEqual(["member"]);
+  h.context.calendarRepair.flush(owner());
+  await settle();
+  expect(fired()).toEqual([]);
+});
+
 it("deleting their account, after which nothing is kept of who their calendar was waiting for", async () => {
   const kept = () => h.db.prepare("SELECT scope FROM calendar_causes WHERE owner = ? AND scope NOT LIKE 'run:%' ORDER BY scope").pluck().all(owner());
   expect((await h.as(mia, "PATCH", `${EVENT}/review`, { ignored: true })).status).toBe(200);
   h.context.calendarRuns.request(owner(), "sync", { raw: owner(), kind: "member", member: mia.userId });
-  expect(kept()).toEqual(["owed", "repair"]);
+  expect(kept()).toEqual(["owed", "repair", expect.stringMatching(/^series:/)]);
   // A write of theirs that is still arriving when the account goes is refused, and leaves nothing either.
   const path = `${EVENT}/review?late`;
   const arriving = h.bodyReadStarted(path);

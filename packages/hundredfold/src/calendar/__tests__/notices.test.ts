@@ -30,6 +30,8 @@ let calendarOn = true;
 const timers: Array<{ run: () => void; ms: number; live: boolean }> = [];
 const told: Array<{ owner: string; kind: string; title: string; body: string; key: string }> = [];
 const operatorLines: string[] = [];
+/** What the log may call each message. */
+const logged: string[] = [];
 /** Whether the operator's connector takes a message, and who has the app open. */
 let connected = true;
 let open: (owner: string) => boolean = () => true;
@@ -40,8 +42,9 @@ let slow: Array<(sent: boolean) => void> | undefined;
 const make = () => new notices.CalendarNotices({
   config: () => ({ calendar: { enabled: calendarOn } }),
   emit: ({ owner, notice }) => void told.push({ owner, ...notice }),
-  notify: (message, onResult) => {
+  notify: (message, onResult, _event, about) => {
     operatorLines.push(message);
+    logged.push(about ?? "");
     if (slow) slow.push(onResult!);
     else onResult?.(connected);
   },
@@ -84,6 +87,7 @@ beforeEach(() => {
   timers.length = 0;
   told.length = 0;
   operatorLines.length = 0;
+  logged.length = 0;
   clearPrivacy(db);
   db.exec("DELETE FROM calendar_work_blocks; DELETE FROM calendar_notices; DELETE FROM calendar_owners; DELETE FROM calendar_schedules; DELETE FROM calendar_day_overrides");
   fs.rmSync(path.join(home, "calendar"), { recursive: true, force: true });
@@ -475,6 +479,18 @@ describe("told means it got there", () => {
     // Seen, so a new process does not show it again.
     make().tick();
     expect(told).toHaveLength(1);
+  });
+
+  it("is named to the log by its id or its date, never by a title", async () => {
+    calendarOf("@operator", "UTC", BOTH);
+    const item = todo("walrus surgery");
+    place("@operator", item.id, "2027-01-04T09:05:00.000Z", "2027-01-04T10:00:00.000Z");
+    const warn = vi.spyOn((await import("../../shared/logger.js")).logger, "warn");
+    connected = false;
+    make().tick();
+    expect(logged).toEqual([`block start of ${item.id}`, "daily plan of 2027-01-04"]);
+    expect(operatorLines.join()).toContain("walrus");
+    expect(warn.mock.calls.join()).not.toContain("walrus");
   });
 
   it("one still on its way to the connector is not sent a second time", () => {

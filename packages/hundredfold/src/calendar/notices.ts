@@ -78,6 +78,8 @@ interface Candidate {
   /** What it is for: a Todo and its start, or a date. Kept here and in `calendar_notices`, never sent. */
   key: string;
   dueAt: number;
+  /** What a log may call it: ids and dates, never a title. */
+  about: string;
   build: () => Omit<Notice, "key"> | undefined;
 }
 
@@ -221,7 +223,9 @@ export class CalendarNotices {
       if (seen.has(key) || this.told(db, owner, "block_start", key)) return [];
       seen.add(key);
       const dueAt = Date.parse(row.start) - leadMin * MINUTE_MS;
-      return [{ owner, kind: "block_start" as const, key, dueAt, build: () => this.blockNotice(db, owner, zone, row) }];
+      // One that has closed is not told, nor counted as told: it may be opened again before its block starts.
+      if (dueAt <= now && !openTodo(row.todoId)) return [];
+      return [{ owner, kind: "block_start" as const, key, dueAt, about: `block start of ${row.todoId}`, build: () => this.blockNotice(db, owner, zone, row) }];
     });
   }
 
@@ -260,7 +264,7 @@ export class CalendarNotices {
     return Array.from({ length: PLAN_DAYS }, (_, index) => addDays(today, index)).flatMap((date) => {
       const start = this.workdayStart(db, owner, date, zone);
       if (start === undefined || now >= start + PLAN_GRACE_MS || this.told(db, owner, "daily_plan", date)) return [];
-      return [{ owner, kind: "daily_plan" as const, key: date, dueAt: start, build: () => this.planNotice(db, owner, zone, date, start) }];
+      return [{ owner, kind: "daily_plan" as const, key: date, dueAt: start, about: `daily plan of ${date}`, build: () => this.planNotice(db, owner, zone, date, start) }];
     });
   }
 
@@ -367,7 +371,7 @@ export class CalendarNotices {
     if (!this.connects(owner)) return;
     this.options.notify!(`${notice.title}\n${notice.body}`, (sent) => {
       if (!sent) this.notTaken(db, candidate, { ...this.retryAfter(before?.failures ?? 0), shown });
-    }, "calendar");
+    }, "calendar", candidate.about);
   }
 
   /** The connector did not take it: it is tried again by itself, and still to be told after a restart if nobody has seen it. */
