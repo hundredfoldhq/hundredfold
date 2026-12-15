@@ -11,7 +11,7 @@ This file records the design decisions. Each part's acceptance criteria live wit
 ## Rules for every part
 
 - **No coloured stripe down the side of anything.** That rules out `border-left` accents, inset box-shadow bars and 2–4px rails. Use background, a full border, header bands and type instead. The one exception is Markdown blockquote styling inside a message body, which stays as it is.
-- **No box inside a box.** A thread, a comment or an exchange is one surface. Rows within it are separated by a hairline divider, not nested cards.
+- **No box inside a box.** A thread, a comment or an exchange is one surface. Rows within it are separated by a hairline divider, not nested cards. Todo comments are the exception: they are bubbles with no surface around them (section 2).
 - Icons come from the web app's icon set (`components/ui/icons`), never Unicode glyphs. Use no gradient text and no glows.
 - Light and dark mode, desktop and phone (375px). Nothing clips, overlaps or scrolls sideways. Text and controls meet WCAG AA contrast.
 - Reuse the existing session link (`SessionLink`, which opens the chat in the app tabs), the employee chip and avatar, `formatMessage`, and the attachment cards. Don't fork them.
@@ -53,19 +53,20 @@ Several callbacks arriving close together are drawn as separate cards. Remove th
 
 ## 2. Todo comments
 
-Each top-level comment is one card.
+Every comment is a speech bubble, the top-level ones included, and a reply is a bubble under the one it answers, stepped in slightly, to any depth. There is no card or border around a thread, no bubble inside another bubble, no divider line, and no bar or rail on the left.
 
-Threads run newest first, as main already orders them. A thread sits at the time of its top-level comment, and the replies inside it also run newest first. On desktop the composer sits above the list. On a phone the comment bar is fixed at the bottom, and the list keeps that much room below its last card, so the last card's controls can always be tapped.
+Threads run newest first, as main already orders them. A thread sits at the time of its top-level comment. Among siblings, at every level, the newest comes first, and a reply's own replies sit directly under it, before its next sibling. On desktop the composer sits above the list. On a phone the comment bar is fixed at the bottom, and the list keeps that much room below its last bubble, so the last bubble's controls can always be tapped.
 
-- **Header band:** the author's avatar and name, a role chip ("Operator", or "Employee" plus the author's session as a link), and the relative time on the right. An operator comment gets an accent-tinted header band. That tint is the only difference; it has no stripe. Only a top-level comment has a band (see Replies).
-- **Below the header, in this order:**
-  1. the body;
-  2. **that comment's attachments, directly under its body**;
-  3. the actions (Reply, Edit, Delete).
-  
-  Attachments must never be separated from their message by replies.
-- **Replies.** They are stepped in under the comment they answer, so they read as replies and not as further items in the card. The step clears the top-level comment's avatar on desktop and is smaller on a phone, and a reply's text hangs under its author's name. Nothing at the replies' level runs the card's full width: no divider, no header band, no nested card, no rail or stripe. The operator's accent tint goes on the role chip of their reply.
-- **Replies toggle.** At the same step, under the comment's actions: overlapping avatars, "N replies · last by X <time>", and a chevron. X is the author of the newest reply, whatever order the replies are listed in. Expanding it lists the replies inside the same card. Each reply shows its author, time, body, its own attachments right under its body, and its own actions.
+- **The bubble.** A 14px radius with a 4px top-left corner. The author's avatar hangs to its left, outside it. Inside, in this order:
+  1. the author's name, a role chip ("Operator", or "Employee" plus the author's session as a link), and the relative time on the right;
+  2. the body;
+  3. **that comment's attachments, inside the bubble, directly under its body.**
+
+  The actions (Reply, Edit, Delete) sit directly under the bubble, not inside it. Attachments are never separated from their message by replies.
+- **Tint.** The operator's bubble has the accent tint (`OPERATOR_TINT` in `comment-header.tsx`). Everyone else's is `--fill-tertiary`. Inside a bubble the role chip has the plain `--bg` background, and a file chip is `--bg` with a hairline, so it stands out from the bubble's own fill.
+- **The step.** Each level moves in 16px on desktop and 12px at 700px wide and below, measured from one bubble's edge to the next. When another step would leave a bubble narrower than about 220px, the step stops growing: from that level down, every reply stands at the same indent. Where the step has stopped, the position no longer says whom a reply answers, so each of those replies shows a "replying to X" line. Above that point the position says it, and the line is not shown. The depth itself has no limit, in the data or in the tree.
+- **Where the depth comes from.** The gateway flattens a reply to its thread root in `parentCommentId` and keeps the comment it really answered in `repliedToId` (`work-items/comment-meta.ts`); nothing changes there. The web client builds the tree from `repliedToId`, falling back to `parentCommentId` when `repliedToId` is missing (an older reply) or names a comment that is not loaded. A reply whose root is not loaded either stands as a top-level comment at its own time. A cycle or a self-reference neither hangs nor drops a comment: the earliest comment in a cycle is lifted out of it. A deleted comment keeps its place, so its replies stay under it.
+- **The fold.** Replies start folded, behind one toggle per top-level comment, at the step of a first reply, under the comment's actions: overlapping avatars, "N replies · last by X <time>", and a chevron. N counts every level, and X is the author of the newest reply at any level, whatever order the replies are listed in. Opening it shows all levels, each bubble with its author, time, body, its own attachments and its own actions. A link to a reply at any depth opens its thread's fold, scrolls to the reply and lights its bubble; sending a reply opens the fold of the thread it lands in.
 
 ## 3. Todo activity
 
