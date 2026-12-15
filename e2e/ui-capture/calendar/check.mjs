@@ -59,60 +59,70 @@ async function openScene(scene, theme, viewport) {
   return context
 }
 
+/** Measured at rest: a sheet on its way in is still see-through. */
+async function atRest(page) {
+  await page.evaluate(() => document.fonts.ready)
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-slot=dialog-content], [role=dialog]')].every((box) => {
+    for (let el = box; el; el = el.parentElement) if (getComputedStyle(el).opacity !== '1') return false
+    return true
+  }), undefined, { timeout: 5000 }).catch(() => {})
+  await page.waitForTimeout(250)
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations().filter((one) => one.effect?.getTiming().iterations !== Infinity).map((one) => one.finished.catch(() => {}))),
+    new Promise((resolve) => { setTimeout(resolve, 3000) }),
+  ]))
+  await page.waitForTimeout(100)
+}
+
+const valueFor = (value, context) => (typeof value === 'function' ? value(context) : value)
+
+/** Opens the scene, photographs it and adds what it breaks to its entry. */
+async function look(page, scene, entry, file) {
+  const phone = entry.viewport === 'phone'
+  if (scene.setup) await scene.setup(page, { world, phone })
+  await page.goto(baseUrl + valueFor(scene.url, { world, phone }), { waitUntil: 'networkidle' })
+  await scene.open(page, { world, phone })
+  await atRest(page)
+  await page.screenshot({ path: `${file}.png` })
+  const { root = 'body', touch = TOUCH_PX, ellipsis = [], allowTargets = [] } = scene
+  const found = await inspect(page, { root, touch: phone ? touch : null, ellipsis, allowTargets })
+  for (const [rule, items] of Object.entries(found).filter(([, listed]) => listed.length)) (FAILING.includes(rule) ? entry.broken : entry.toJudge)[rule] = items
+  const leaked = await leaks(page)
+  if (leaked.length) entry.broken.leaks = leaked
+}
+
+function say(entry, label) {
+  const broken = Object.entries(entry.broken)
+  console.log(`${broken.length ? 'FAIL' : 'ok  '} ${label}`)
+  for (const [rule, items] of broken) for (const item of items) console.log(`       ${rule}: ${item}`)
+}
+
 async function checkScene(scene, theme, viewport) {
   const label = `${scene.name}-${theme}-${viewport}`
-  const phone = viewport === 'phone'
   const context = await openScene(scene, theme, viewport)
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
   const errors = []
   page.on('pageerror', (error) => errors.push(String(error).split('\n')[0]))
   const entry = { scene: scene.name, title: scene.title, theme, viewport, broken: {}, toJudge: {} }
+  const file = path.join(outDir, label)
   try {
-    if (scene.setup) await scene.setup(page, { world, phone })
-    const url = typeof scene.url === 'function' ? scene.url({ world, phone }) : scene.url
-    await page.goto(baseUrl + url, { waitUntil: 'networkidle' })
-    await scene.open(page, { world, phone })
-    await page.evaluate(() => document.fonts.ready)
-    // Measured at rest: a sheet on its way in is still see-through.
-    await page.waitForFunction(() => [...document.querySelectorAll('[data-slot=dialog-content], [role=dialog]')].every((box) => {
-      for (let el = box; el; el = el.parentElement) if (getComputedStyle(el).opacity !== '1') return false
-      return true
-    }), undefined, { timeout: 5000 }).catch(() => {})
-    await page.waitForTimeout(250)
-    await page.evaluate(() => Promise.race([
-      Promise.all(document.getAnimations().filter((one) => one.effect?.getTiming().iterations !== Infinity).map((one) => one.finished.catch(() => {}))),
-      new Promise((resolve) => { setTimeout(resolve, 3000) }),
-    ]))
-    await page.waitForTimeout(100)
-    await page.screenshot({ path: path.join(outDir, `${label}.png`) })
-    const found = await page.evaluate(inspect, {
-      root: (typeof scene.root === 'function' ? scene.root({ phone }) : scene.root) ?? 'body',
-      touch: phone ? scene.touch ?? TOUCH_PX : null, ellipsis: scene.ellipsis ?? [], allowTargets: scene.allowTargets ?? [],
-    })
-    for (const [rule, items] of Object.entries(found)) if (items.length) (FAILING.includes(rule) ? entry.broken : entry.toJudge)[rule] = items
-    const leaked = await leaks(page)
-    if (leaked.length) entry.broken.leaks = leaked
+    await look(page, scene, entry, file)
   } catch (error) {
     entry.broken.unreachable = [error.message.split('\n').slice(0, 3).join(' ')]
-    await page.screenshot({ path: path.join(outDir, `${label}.failed.png`) }).catch(() => {})
+    await page.screenshot({ path: `${file}.failed.png` }).catch(() => {})
   } finally {
     if (errors.length) entry.broken.pageErrors = errors
-    if (scene.after) await scene.after({ world }).catch((error) => { entry.broken.after = [error.message] })
     await context.close()
   }
   report.push(entry)
-  const broken = Object.entries(entry.broken)
-  console.log(`${broken.length ? 'FAIL' : 'ok  '} ${label}`)
-  for (const [rule, items] of broken) for (const item of items) console.log(`       ${rule}: ${item}`)
+  say(entry, label)
 }
 
+const viewportsOf = (scene) => viewports.filter((name) => !scene.at || scene.at.includes(name))
+const pictures = scenes.flatMap((scene) => viewportsOf(scene).flatMap((viewport) => themes.map((theme) => [scene, theme, viewport])))
 try {
-  for (const scene of scenes) {
-    for (const viewport of viewports.filter((name) => !scene.at || scene.at.includes(name))) {
-      for (const theme of themes) await checkScene(scene, theme, viewport)
-    }
-  }
+  for (const picture of pictures) await checkScene(...picture)
 } finally {
   await browser.close()
 }

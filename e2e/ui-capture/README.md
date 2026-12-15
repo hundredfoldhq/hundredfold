@@ -107,7 +107,7 @@ scripts/check-calendar-ui.sh shots/calendar 'tab-*' settings-file
   Nothing leaves the machine.
 - `calendar/scenes.mjs` lists the scenes: whose browser, which address, and the presses that lead there. A state that
   would take hours to come about, and a refusal, are answered by the scene instead.
-- `calendar/rules.mjs` is what each is held to: WCAG AA contrast as the mock-ups' `build/contrast.mjs` works it out,
+- `calendar/rules.mjs` (with `in-page.js`, the part run in the page) is what each is held to: WCAG AA contrast as the mock-ups' `build/contrast.mjs` works it out,
   text cut off without an ellipsis, anything that scrolls sideways or spills out of its box, a control under another
   one, and on a phone a control smaller than 44px (40px in Settings, which draws its rows so). Text that is cut short with
   an ellipsis is listed in `report.json` to be compared with the mock-up, and fails nothing.

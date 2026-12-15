@@ -19,19 +19,19 @@ function makeAccount(mode, who) {
   const THEIRS = { organizer: { email: 'host@example.com' }, attendees: [{ email: 'host@example.com' }, { email: PRIMARY, self: true, responseStatus: 'accepted' }] }
   const account = { mode, primary: PRIMARY, seq: 0, wrong: false, made: 0, calendars: new Map() }
   const calendar = (id, summary, accessRole, primary = false) => account.calendars.set(id, { id, summary, accessRole, primary, events: new Map() })
-  const event = (calendarId, id, summary, start, end, more) => account.calendars.get(calendarId).events.set(id, {
+  const event = (calendarId, id, summary, [start, end], more) => account.calendars.get(calendarId).events.set(id, {
     id, status: 'confirmed', seq: ++account.seq, updated: new Date().toISOString(), body: { summary, start, end, ...more },
   })
   calendar(PRIMARY, 'Sample calendar', 'owner', true)
   calendar('team@group.example.com', 'Team events and company-wide holidays', 'reader')
-  event(PRIMARY, 'standup', 'Stand-up', at(0, '09:00'), at(0, '09:15'), THEIRS)
-  event(PRIMARY, 'standup2', 'Stand-up', at(1, '09:00'), at(1, '09:15'), THEIRS)
-  event(PRIMARY, 'partner', 'Partner call', at(0, '13:00'), at(0, '14:00'), THEIRS)
-  event(PRIMARY, 'outline', 'Draft the keynote outline', at(1, '13:30'), at(1, '14:30'), OWN)
-  event(PRIMARY, 'planning', 'Quarterly planning with every department lead in one room', at(2, '10:00'), at(2, '12:00'), THEIRS)
-  event(PRIMARY, 'free', 'Optional lunch talk', at(2, '12:30'), at(2, '13:15'), { ...THEIRS, transparency: 'transparent' })
-  event(PRIMARY, 'offsite', 'Team offsite', whole(2), whole(4), THEIRS)
-  event('team@group.example.com', 'fair', 'Open day', at(1, '15:00'), at(1, '16:00'), { organizer: { email: 'events@example.com' } })
+  event(PRIMARY, 'standup', 'Stand-up', [at(0, '09:00'), at(0, '09:15')], THEIRS)
+  event(PRIMARY, 'standup2', 'Stand-up', [at(1, '09:00'), at(1, '09:15')], THEIRS)
+  event(PRIMARY, 'partner', 'Partner call', [at(0, '13:00'), at(0, '14:00')], THEIRS)
+  event(PRIMARY, 'outline', 'Draft the keynote outline', [at(1, '13:30'), at(1, '14:30')], OWN)
+  event(PRIMARY, 'planning', 'Quarterly planning with every department lead in one room', [at(2, '10:00'), at(2, '12:00')], THEIRS)
+  event(PRIMARY, 'free', 'Optional lunch talk', [at(2, '12:30'), at(2, '13:15')], { ...THEIRS, transparency: 'transparent' })
+  event(PRIMARY, 'offsite', 'Team offsite', [whole(2), whole(4)], THEIRS)
+  event('team@group.example.com', 'fair', 'Open day', [at(1, '15:00'), at(1, '16:00')], { organizer: { email: 'events@example.com' } })
   return account
 }
 

@@ -61,6 +61,7 @@ function show(status: GoogleStatusWire) {
 }
 
 beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   vi.clearAllMocks()
   principal = {
     kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" },
