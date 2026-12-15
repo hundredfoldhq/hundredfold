@@ -46,6 +46,11 @@ copied in from `engine_spend`. Sessions and messages have their full history.
   not in it, and a turn that ran on a fallback engine has its time on that engine's row. Work recorded between turns
   (what a Claude session spends while no turn runs) has no duration.
 - `at_ms` is when the turn was recorded, which is when it ended.
+- What a usage limit cuts off is recorded wherever in the turn it happens: the first attempt, a fallback that is limited
+  too, a retry that finds the limit still up.
+- Codex reports its thread's running counters, so a turn is their growth. It counts on from the thread's last turn, from
+  the thread's rollout when the gateway has restarted since, and from zero for a new thread. When a resumed thread's past
+  cannot be read, the turn has no token count and no cost.
 - A receipt whose cost is refused (its requests were counted meanwhile by another record, which holds their tokens and
   cost) still counts its turn and its engine time, in a row with NULL tokens and cost. Such a turn shows among those
   with no token count although its tokens are in the other record.
@@ -72,9 +77,12 @@ copied in from `engine_spend`. Sessions and messages have their full history.
 |---|---|---|
 | Tokens, cost, turns | `turn_usage` | By when the turn ended |
 | Active time | `turn_usage.duration_ms` | By when the turn ended |
-| Sessions | `sessions` | Once, on the day it started |
+| Sessions | `sessions` | Once, on the day it started. Terminals and remote connectors' anchors are rows there and are left out: no engine runs in them. |
 | Messages to agents | `messages`, role `user` | Everything sent to a session, people and agents alike. System notifications and block cards (rows with `blocks`) are not counted. |
 | Messages from agents | `messages`, role `assistant` | The turn's reply. Progress text (`seq` set), partial rows, tool calls and block cards are not counted. |
+
+Duplicating a chat copies its messages with their dates. A message older than its session is such a copy, and is counted
+only in the chat it was sent in.
 
 Deleting a session removes its messages and its session count, and leaves its tokens.
 
@@ -109,6 +117,8 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
 - **Engine and model filters on sessions and messages** match a session set to that engine or model, or one the ledger
   shows ran on it. A session often names no model of its own. The ledger is read from the range's start in pages of a
   couple of thousand turns in time order, so the work is the turns since the range began, not the days.
+- **Every message probes its session**, which the request collects first, so that copies and filtered sessions are left out
+  in one pass over the index.
 - **Departments** are resolved to employees through the current org when the query runs.
 - **Bounded cost.** Every query is limited to the date range by an index, and reads no message content. The gateway's
   database calls block it, so a request never holds the gateway for long at a stretch: the range is cut into slices of

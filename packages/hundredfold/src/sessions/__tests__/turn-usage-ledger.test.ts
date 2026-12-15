@@ -103,6 +103,31 @@ describe("the usage ledger over whole turns", () => {
     expect(rows.slice(1)).toMatchObject([{ engine: "codex", input_tokens: null }]);
   });
 
+  it("keeps what a fallback spent before it was limited too, and what a retry spent before the limit came back", async () => {
+    const spent = (model: string, inputTokens: number): EngineResult => ({ ...rateLimitedResult(-60), cost: 0.5, numTurns: 1, usage: [{ model, inputTokens, outputTokens: 1, cost: 0.5 }] });
+    const id = await runTurn(
+      fallbackConfig(),
+      [rateLimitedResult(-60), spent("claude-opus-5-5", 8_888), engineResult({ result: "resumed answer", sessionId: "native-again", cost: 0.25, numTurns: 1, usage: [{ model: "claude-opus-5-5", inputTokens: 4, outputTokens: 1, cost: 0.25 }] })],
+      [spent("gpt-5.5", 7_777)],
+    );
+    expect(ledger(id)).toMatchObject([
+      { engine: "codex", model: "gpt-5.5", turns: 0, input_tokens: 7_777, cost: 0.5 },
+      { engine: "claude", model: "claude-opus-5-5", turns: 0, input_tokens: 8_888, cost: 0.5 },
+      { engine: "claude", model: "claude-opus-5-5", turns: 1, input_tokens: 4, cost: 0.25 },
+    ]);
+    expect(registry.getSession(id)!.totalCost).toBeCloseTo(1.25, 9);
+  }, 90_000);
+
+  it("holds an unknown price as no cost, not as a free turn", async () => {
+    const id = await runTurn(testConfig(), [engineResult({ result: "done", sessionId: "n3", cost: 0, unpricedTurns: 1, numTurns: 1, usage: [{ model: "unlisted", inputTokens: 5, outputTokens: 1 }] })]);
+    expect(ledger(id)).toMatchObject([{ model: "unlisted", turns: 1, input_tokens: 5, cost: null }]);
+  });
+
+  it("holds no model rather than an empty name, which no total would count", async () => {
+    const id = await runTurn(testConfig(), [engineResult({ result: "done", sessionId: "n4", usage: [{ model: "", inputTokens: 5, outputTokens: 1 }] })]);
+    expect(ledger(id)).toMatchObject([{ model: null, input_tokens: 5 }]);
+  });
+
   it("leaves the time a turn waited for a usage limit to lift out of its engine time", async () => {
     // The reset passed a minute ago and the first retry waits out the retry floor.
     const limitedThenOk = [rateLimitedResult(-60), engineResult({ result: "resumed answer", sessionId: "native-retry", usage: [{ inputTokens: 4, outputTokens: 1 }] })];

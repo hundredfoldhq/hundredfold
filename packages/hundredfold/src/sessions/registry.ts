@@ -2396,8 +2396,8 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
 
   // Copy session + messages in a single transaction for consistency
   const messages = db.prepare(
-    'SELECT role, content, timestamp, media, blocks, meta FROM messages WHERE session_id = ? ORDER BY timestamp ASC',
-  ).all(sourceId) as Array<{ role: string; content: string; timestamp: number; media: string | null; blocks: string | null; meta: string | null }>;
+    'SELECT role, content, timestamp, media, blocks, meta, seq, tool_call FROM messages WHERE session_id = ? ORDER BY timestamp ASC',
+  ).all(sourceId) as Array<{ role: string; content: string; timestamp: number; media: string | null; blocks: string | null; meta: string | null; seq: number | null; tool_call: string | null }>;
 
   const txn = db.transaction(() => {
     db.prepare(`
@@ -2431,11 +2431,12 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
       scopedDepartmentOf(source.employee),
     );
 
+    // `seq` and `tool_call` are what tell progress text and tool calls from a reply.
     const insertMsg = db.prepare(
-      'INSERT INTO messages (id, session_id, role, content, timestamp, media, blocks, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO messages (id, session_id, role, content, timestamp, media, blocks, meta, seq, tool_call) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     );
     for (const msg of messages) {
-      insertMsg.run(uuidv4(), newId, msg.role, msg.content, msg.timestamp, msg.media ?? null, msg.blocks ?? null, msg.meta ?? null);
+      insertMsg.run(uuidv4(), newId, msg.role, msg.content, msg.timestamp, msg.media ?? null, msg.blocks ?? null, msg.meta ?? null, msg.seq ?? null, msg.tool_call ?? null);
     }
   });
   txn();

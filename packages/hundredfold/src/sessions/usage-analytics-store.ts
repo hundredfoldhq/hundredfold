@@ -13,7 +13,7 @@ import {
 } from "../shared/usage-analytics-wire.js";
 import { filterSql, type FilterColumns, type Sql } from "./usage-analytics-filters.js";
 import { createPause, runOneAtATime, type PaceOptions, type Pause } from "./usage-analytics-pace.js";
-import { usageSourceSql } from "./usage-ledger.js";
+import { agentSessionSql, usageSourceSql } from "./usage-ledger.js";
 import type { UsageBucketPlan } from "./usage-analytics-buckets.js";
 
 /**
@@ -175,14 +175,14 @@ function slicesOf(plan: UsageBucketPlan[]): Slice[] {
 }
 
 /**
- * Temp tables on the connection: the slices, and the session ids the filters let through (the ones that match, and
- * for an engine or model filter the ones the ledger shows ran on it). One request at a time uses them, emptied when
+ * Temp tables on the connection: the slices, and the sessions the filters let through (the ones that match, with when
+ * each was created, and for an engine or model filter the ones the ledger shows ran on it). One request at a time uses them, emptied when
  * it is done (`usage-analytics-pace.ts`).
  */
 function prepareScratch(database: Database.Database): void {
   database.exec(`
     CREATE TEMP TABLE IF NOT EXISTS ${SLICES} (idx INTEGER PRIMARY KEY, bucket INTEGER NOT NULL, lo INTEGER NOT NULL, hi INTEGER NOT NULL, iso_lo TEXT NOT NULL, iso_hi TEXT NOT NULL);
-    CREATE TEMP TABLE IF NOT EXISTS ${MATCHING} (id TEXT PRIMARY KEY) WITHOUT ROWID;
+    CREATE TEMP TABLE IF NOT EXISTS ${MATCHING} (id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TEMP TABLE IF NOT EXISTS ${RAN_ENGINE} (id TEXT PRIMARY KEY) WITHOUT ROWID;
     CREATE TEMP TABLE IF NOT EXISTS ${RAN_MODEL} (id TEXT PRIMARY KEY) WITHOUT ROWID;`);
   clearScratch(database);
@@ -239,11 +239,17 @@ async function fillRanOn(database: Database.Database, target: { table: string; c
   }
 }
 
+/** What the session reads filter by: agents' sessions, and every filter given. */
+function sessionFilterOf(query: UsageAnalyticsQuery): Sql {
+  const filter = filterSql(query, SESSION_COLUMNS, RAN_ON);
+  return { where: [agentSessionSql("s"), ...filter.where], params: filter.params };
+}
+
 /** The sessions that satisfy every filter, found a few thousand rows at a time. */
 async function fillMatching(database: Database.Database, filter: Sql, pause: Pause): Promise<void> {
   const span = database.prepare("SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM sessions").get() as { lo: number | null; hi: number | null };
   if (span.lo === null || span.hi === null) return;
-  const insert = database.prepare(`INSERT INTO ${MATCHING} SELECT s.id FROM sessions s WHERE s.rowid >= ? AND s.rowid < ? AND ${filter.where.join(" AND ")}`);
+  const insert = database.prepare(`INSERT INTO ${MATCHING} SELECT s.id, COALESCE(unixepoch(s.created_at) * 1000, 0) FROM sessions s WHERE s.rowid >= ? AND s.rowid < ? AND ${filter.where.join(" AND ")}`);
   for (let from = span.lo; from <= span.hi; from += SESSION_ROWS) {
     insert.run(from, from + SESSION_ROWS, ...filter.params);
     await pause();
@@ -279,14 +285,16 @@ function sessionsStatement(filter: Sql): string {
 
 /**
  * Messages in one slice, by role. The `seq`, `tool_call`, `blocks` and role terms repeat the index's own predicate,
- * which is what lets SQLite use it. With filters, the `+` keeps SQLite from walking the session set instead, a range
- * seek per session per slice, and has it probe the set once per counted message.
+ * which is what lets SQLite use it. Each message probes the session set once: its session must be in it, and no younger
+ * than the message. One that is older than its session was copied there with the chat it was sent in (`duplicateSession`),
+ * and is counted there. The `+` keeps that bound from being taken for one on the index.
  */
-function messagesStatement(filtered: boolean): string {
+function messagesStatement(): string {
   return `SELECT COALESCE(SUM(m.role = 'user'), 0) AS toAgents, COALESCE(SUM(m.role = 'assistant'), 0) AS fromAgents
     FROM messages m
     WHERE m.timestamp >= ? AND m.timestamp < ?
-      AND m.seq IS NULL AND m.tool_call IS NULL AND m.blocks IS NULL AND m.role IN ('user', 'assistant')${filtered ? ` AND +m.session_id IN (SELECT id FROM ${MATCHING})` : ""}`;
+      AND m.seq IS NULL AND m.tool_call IS NULL AND m.blocks IS NULL AND m.role IN ('user', 'assistant')
+      AND +m.timestamp >= (SELECT created_ms FROM ${MATCHING} WHERE id = m.session_id)`;
 }
 
 interface MessageCounts {
@@ -300,11 +308,11 @@ interface MessageCounts {
  */
 export function usageAnalyticsStatements(query: UsageAnalyticsQuery): { ledger: Statement; sessions: Statement; messages: Statement; ranOnPage: Statement; ranOnRead: Statement } {
   const first = query.buckets[0]!;
-  const sessionFilter = filterSql(query, SESSION_COLUMNS, RAN_ON);
+  const sessionFilter = sessionFilterOf(query);
   return {
     ledger: { sql: ledgerStatement(query), params: [0, CHUNK, "claude", null, ...filterSql(query, LEDGER_COLUMNS).params] },
     sessions: { sql: sessionsStatement(sessionFilter), params: [0, CHUNK, ...sessionFilter.params] },
-    messages: { sql: messagesStatement(sessionFilter.where.length > 0), params: [first.lo, first.hi] },
+    messages: { sql: messagesStatement(), params: [first.lo, first.hi] },
     ranOnPage: ranOnStatements(RAN_ENGINE, "engine", false).end,
     ranOnRead: ranOnStatements(RAN_ENGINE, "engine", false).insert,
   };
@@ -374,7 +382,7 @@ type Seen = Record<"engine" | "model" | "employee" | "source", Set<string>>;
 async function sessionsStartedSeen(database: Database.Database, slices: number, into: Seen, pause: Pause): Promise<void> {
   const started = database.prepare(
     `SELECT DISTINCT s.engine AS engine, s.model AS model, s.employee AS employee, ${usageSourceSql("s")} AS source
-     FROM ${SLICES} b CROSS JOIN sessions s WHERE b.idx >= ? AND b.idx < ? AND s.created_at >= b.iso_lo AND s.created_at < b.iso_hi`,
+     FROM ${SLICES} b CROSS JOIN sessions s WHERE b.idx >= ? AND b.idx < ? AND s.created_at >= b.iso_lo AND s.created_at < b.iso_hi AND ${agentSessionSql("s")}`,
   );
   for (let from = 0; from < slices; from += CHUNK) {
     for (const session of started.all(from, from + CHUNK) as Array<{ engine: string; model: string | null; employee: string | null; source: string }>) {
@@ -430,15 +438,14 @@ interface Spends {
 
 const entryOf = (spends: Map<string, Spend>, key: string): Spend => spends.get(key) ?? spends.set(key, emptySpend()).get(key)!;
 
-/** Fills the scratch tables the filters need: the slices, and the session ids that match or ran on an engine or model. */
+/** Fills the scratch tables: the slices, and the sessions that match or ran on an engine or model. */
 async function fillScratch(database: Database.Database, query: UsageAnalyticsQuery, slices: Slice[], pause: Pause): Promise<void> {
   fillSlices(database, slices);
   const sinceMs = query.buckets[0]!.lo;
   const { engine, model } = query.filters;
   if (engine?.length) await fillRanOn(database, { table: RAN_ENGINE, column: "engine", values: engine }, sinceMs, pause);
   if (model?.length) await fillRanOn(database, { table: RAN_MODEL, column: "model", values: model }, sinceMs, pause);
-  const sessionFilter = filterSql(query, SESSION_COLUMNS, RAN_ON);
-  if (sessionFilter.where.length > 0) await fillMatching(database, sessionFilter, pause);
+  await fillMatching(database, sessionFilterOf(query), pause);
 }
 
 /** What every read of the figures shares. */
@@ -482,8 +489,8 @@ async function readSessionFigures(reading: Reading, filter: Sql, figures: Spends
 }
 
 /** Messages per bucket, a slice at a time. */
-async function readMessageFigures(reading: Reading, filtered: boolean, figures: Spends): Promise<void> {
-  const count = reading.database.prepare(messagesStatement(filtered));
+async function readMessageFigures(reading: Reading, figures: Spends): Promise<void> {
+  const count = reading.database.prepare(messagesStatement());
   for (const slice of reading.slices) {
     const counted = count.get(slice.lo, slice.hi) as MessageCounts;
     figures.messages[slice.bucket]!.toAgents += counted.toAgents;
@@ -494,14 +501,13 @@ async function readMessageFigures(reading: Reading, filtered: boolean, figures: 
 
 /** The ledger, session and message figures: each statement reads a few slices, and the request gives way between them. */
 async function readFigures(reading: Reading, seen: Awaited<ReturnType<typeof ledgerSeen>>): Promise<Spends> {
-  const sessionFilter = filterSql(reading.query, SESSION_COLUMNS, RAN_ON);
   const figures: Spends = {
     perBucket: reading.query.buckets.map(() => emptySpend()), total: emptySpend(), engines: new Map(), models: new Map(), sessions: new Map(),
     messages: reading.query.buckets.map(() => ({ toAgents: 0, fromAgents: 0 })),
   };
   await readLedgerFigures(reading, seen, figures);
-  await readSessionFigures(reading, sessionFilter, figures);
-  await readMessageFigures(reading, sessionFilter.where.length > 0, figures);
+  await readSessionFigures(reading, sessionFilterOf(reading.query), figures);
+  await readMessageFigures(reading, figures);
   return figures;
 }
 

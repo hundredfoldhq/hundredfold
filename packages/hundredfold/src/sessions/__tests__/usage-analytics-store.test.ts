@@ -264,6 +264,34 @@ describe("messages", () => {
     seedMessage(db, { sessionId: s, role: "system", at: base + 9 });
     expect((await run()).totals.messages).toEqual({ toAgents: 2, fromAgents: 1 });
   });
+
+  it("counts a message copied with its chat once, where it was sent, and the copy's own messages as its own", async () => {
+    const original = seedSession(db, { employee: "alice", createdAt: "2025-03-10T08:00:00Z" });
+    const copy = seedSession(db, { employee: "bob", createdAt: "2025-03-12T08:00:00.500Z" });
+    for (const sessionId of [original, copy]) {
+      seedMessage(db, { sessionId, role: "user", at: at("2025-03-10T09:00:00Z") });
+      seedMessage(db, { sessionId, role: "assistant", at: at("2025-03-10T09:01:00Z") });
+    }
+    seedMessage(db, { sessionId: copy, role: "user", at: at("2025-03-12T08:00:00.500Z") });
+    const answer = await run();
+    expect(answer.buckets.map((b) => [b.messages.toAgents, b.messages.fromAgents])).toEqual([[1, 1], [0, 0], [1, 0]]);
+    expect((await run({ filters: { employee: ["bob"] } })).totals.messages).toEqual({ toAgents: 1, fromAgents: 0 });
+  });
+});
+
+describe("rows of the sessions table that no engine runs in", () => {
+  beforeEach(wipe);
+
+  it("leaves terminals and a remote connector's anchor out of the sessions and the options", async () => {
+    const createdAt = "2025-03-10T08:00:00Z";
+    const chat = seedSession(db, { engine: "claude", model: "opus", createdAt });
+    seedSession(db, { engine: "terminal", source: "terminal", parentSessionId: chat, createdAt });
+    seedSession(db, { engine: "codex", source: "remote-mcp", createdAt });
+    const answer = await run();
+    expect(answer.totals.sessions).toBe(1);
+    expect(answer.options).toMatchObject({ engine: ["claude"], source: ["web"] });
+    expect((await run({ filters: { source: ["agent", "connector"] } })).totals.sessions).toBe(0);
+  });
 });
 
 describe("the seed the filters are judged against", () => {

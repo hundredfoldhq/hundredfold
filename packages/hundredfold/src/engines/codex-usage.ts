@@ -80,6 +80,16 @@ export function codexTurnSpend(
   return { ...(cost === undefined ? {} : { cost }), ...(usage ? { usage } : {}) };
 }
 
+/** The thread's counters as its rollout last had them: what a resumed turn counts on from when this process has not seen
+ *  the thread. Undefined when the rollout is missing or holds none. */
+export function lastCodexTranscriptTotalUsage(threadId: string, root = CODEX_SESSIONS_DIR): CodexTokenUsage | undefined {
+  let last: CodexTokenUsage | undefined;
+  forEachCodexTokenCount(threadId, root, (payload) => {
+    last = extractCodexTokenUsage(payload.info?.total_token_usage) ?? last;
+  });
+  return last;
+}
+
 export function lastCodexTranscriptContextTokens(sessionId: string, root = CODEX_SESSIONS_DIR): number | undefined {
   let last: number | undefined;
   forEachCodexTokenCount(sessionId, root, (payload) => {

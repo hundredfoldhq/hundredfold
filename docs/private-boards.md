@@ -57,6 +57,10 @@ feeds, live updates or the logs of runs, and every route about one of its Todos 
 Todo that does not exist. On a [calendar](calendar.md#privacy) its time shows as busy. Agent
 sessions on the board leave private boards out of their lists and searches unless they ask for one.
 
+**Usage and cost totals include private work.** Token analytics and the cost report show the operator
+counts, times and costs by employee, model and day for every session, those on private boards
+included. They never name a Todo, a session or a board, or show any text.
+
 **Sessions.** A session linked to a private Todo, or one that has received private content, is
 read only by members (and by itself): its transcript, files, queue, waits and the sockets that
 stream it, and it is left out of session lists and searches for everyone else.

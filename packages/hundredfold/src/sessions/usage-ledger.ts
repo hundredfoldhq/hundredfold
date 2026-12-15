@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { TurnTokenUsage } from '../shared/types.js';
+import { TERMINAL_SESSION_ENGINE, TERMINAL_SESSION_SOURCE } from '../terminals/session.js';
+import { REMOTE_MCP_SESSION_SOURCE } from './remote-mcp-session.js';
 
 /**
  * What every turn used: its tokens, cost and engine time, kept for as long as the database is.
@@ -48,6 +50,12 @@ export function usageSourceSql(alias: string): string {
   END`;
 }
 
+/** Whether a `sessions` row is an agent's. A terminal and a remote connector's anchor are rows there too, and no engine
+ *  ever runs in either. */
+export function agentSessionSql(alias: string): string {
+  return `(COALESCE(${alias}.source, '') NOT IN ('${TERMINAL_SESSION_SOURCE}', '${REMOTE_MCP_SESSION_SOURCE}') AND COALESCE(${alias}.engine, '') <> '${TERMINAL_SESSION_ENGINE}')`;
+}
+
 /** Creates the ledger. The first time, it starts with the costs `engine_spend` still holds, whose tokens nobody kept. */
 export function migrateUsageLedger(database: Database.Database): void {
   const exists = database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'turn_usage'").get();
@@ -55,7 +63,7 @@ export function migrateUsageLedger(database: Database.Database): void {
   if (exists) return;
   database.exec(`
     INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, cost)
-    SELECT 'spend:' || e.id, e.session_id, e.engine, e.model, NULLIF(s.employee, ''),
+    SELECT 'spend:' || e.id, e.session_id, e.engine, NULLIF(e.model, ''), NULLIF(s.employee, ''),
            CASE WHEN s.id IS NULL THEN 'web' ELSE ${usageSourceSql('s')} END, e.at_ms, 1, e.cost
     FROM engine_spend e LEFT JOIN sessions s ON s.id = e.session_id
     ORDER BY e.id
@@ -92,7 +100,7 @@ export function recordTurnUsage(
   const insert = database.prepare(
     `INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms,
                              input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost)
-     SELECT ?, s.id, COALESCE(?, s.engine), COALESCE(?, s.model), NULLIF(s.employee, ''), ${usageSourceSql('s')}, ?, ?, ?, ?, ?, ?, ?, ?
+     SELECT ?, s.id, COALESCE(?, s.engine), NULLIF(COALESCE(?, s.model), ''), NULLIF(s.employee, ''), ${usageSourceSql('s')}, ?, ?, ?, ?, ?, ?, ?, ?
      FROM sessions s WHERE s.id = ?`,
   );
   const withOwnCost = entries.some((entry) => entry?.cost !== undefined);
@@ -112,9 +120,10 @@ function tokenColumns(entry: TurnTokenUsage | undefined): Array<number | null> {
   return [entry.inputTokens, entry.outputTokens, entry.cacheReadTokens ?? 0, entry.cacheWriteTokens ?? 0];
 }
 
-/** The cost a row carries: its entry's own, else (when no entry of the turn has one) the turn's on the first row. */
+/** The cost a row carries: its entry's own, else (when no entry of the turn has one) the turn's on the first row. A turn's
+ *  cost of 0 beside tokens nobody priced is an unknown price, not a free turn. */
 function costOf(entry: TurnTokenUsage | undefined, first: boolean, withOwnCost: boolean, turnCost: number | undefined): number | undefined {
   if (!entry) return turnCost;
   if (withOwnCost) return entry.cost;
-  return first ? turnCost : undefined;
+  return first && turnCost !== 0 ? turnCost : undefined;
 }

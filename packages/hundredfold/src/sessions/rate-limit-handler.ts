@@ -50,6 +50,7 @@ import { handBackDue, ownTargetClearedCheck, withOwnClearWake } from "./rate-lim
 import { EARLY_RESET_POLL_MS, earlyResetWatch, type EarlyReset } from "./rate-limit-early-reset.js";
 import { stampSessionPause } from "./pause-notice.js";
 import { timedEngine } from "./run-timed.js";
+import { recordCutOffSpend } from "./turn/accounting.js";
 import { HostRetryStreak, HOST_RETRY_WINDOW_MS, hostNotReadyFromThrown, isHostNotReadyError } from "./rate-limit-host-retry.js";
 
 const WAIT_CANCEL_POLL_MS = 5000;
@@ -361,6 +362,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       const retryRateLimit = !retryInterrupted ? detectRateLimit(retryResult) : { limited: false as const };
 
       if (retryRateLimit.limited) {
+        recordCutOffSpend(session.id, retryResult, { engine: session.engine, model: retryModel });
         recordAccountRateLimit(account, session.engine, engineLabel, retryRateLimit.resetsAt, {
           healthKey: limitedKey, model: retryModel, error: retryResult.error, config: opts.config, host: remote?.remoteHost,
         });

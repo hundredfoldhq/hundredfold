@@ -10,12 +10,11 @@ import {
   deletePartialMessages,
   getPartialMessages,
   getSession,
-  recordTurnAccounting,
   settlePartialMessages,
   updateSession,
   type UpdateSessionFields,
 } from "../registry.js";
-import { accountingOf } from "./accounting.js";
+import { recordCutOffSpend } from "./accounting.js";
 import { createPartialStreamWriter } from "../partial-stream.js";
 import { runEngineAttempt, resolveModelFallback, type EngineAttempt } from "./engine-run.js";
 import { compactColdSessionFirst, settlePreemptedBeforeEngine } from "./auto-compact.js";
@@ -439,8 +438,7 @@ async function settleLimitedTurn(
 ): Promise<Session | undefined> {
   // A limit is answered to a login the provider knows; only a dead key is not.
   noteLoginVerdict(run.input, rateLimit.refused === "auth" ? "refused" : "accepted");
-  const { cost, unpricedTurns, usage } = attempt.result;
-  if (cost || unpricedTurns || usage?.length) recordTurnAccounting(run.input.session.id, accountingOf(attempt.result, model));
+  recordCutOffSpend(run.input.session.id, attempt.result, { model });
   if (run.plan.compaction) {
     await settleRateLimitedCompaction(run, rateLimit.resetsAt);
     return undefined;
