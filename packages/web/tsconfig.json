@@ -1,6 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    // TypeScript 6+ defaults rootDir to this file's own directory, but the paths
+    // below pull source in from ../hundredfold/src/shared, which is then outside
+    // it (TS6059). This project is noEmit, so widening it moves no output.
+    "rootDir": "..",
     "lib": ["dom", "dom.iterable", "esnext"],
     "jsx": "react-jsx",
     "allowJs": true,

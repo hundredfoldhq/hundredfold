@@ -27,6 +27,7 @@ const store = vi.hoisted(() => {
 })
 
 vi.mock('@/hooks/use-sessions', () => ({
+  useRenamedTitles: () => ({}),
   useSessions: () => ({ data: useSyncExternalStore(store.subscribe, store.get), isLoading: false }),
   useSessionSearch: () => ({ data: undefined }),
   usePinnedSessions: () => ({ data: [] }),

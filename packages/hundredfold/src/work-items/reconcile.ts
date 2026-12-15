@@ -16,6 +16,7 @@ import { collectAttemptEvidence, type SessionStatus, type WorkItemAttemptEvidenc
 import { closeOrphanedWorkItemRuns, closeRunsForSettledSessions } from './runs.js';
 import { releaseExpiredParks } from './park-expiry.js';
 import { releaseFinishedDependencies } from './dependency-release.js';
+import { noteRestartBlock } from './restart-block-note.js';
 import { logger } from '../shared/logger.js';
 
 export type { WorkItemAttemptEvidence } from './attempt-evidence.js';
@@ -44,6 +45,7 @@ export type { WorkItemAttemptEvidence } from './attempt-evidence.js';
  *     while it waits on QA or the operator — only by its producer's explicit
  *     move. The settle just clears a transient `blocked` back to `executing`.
  *   - Newest attempt with an explicit `failed`/`interrupted` receipt → `blocked`.
+ *     One a gateway restart interrupted also gets a comment saying so.
  *   - The assignee's own declared move to `executing`, from a session that is
  *     not an execution attempt for this Todo (one that could not be linked as its
  *     executor), is not undone by receipts that predate it — see
@@ -179,6 +181,7 @@ export function reconcileWorkItem(id: string): ReconcileResult | undefined {
     if (updated) {
       current = updated;
       changed = true;
+      if (updated.status === 'blocked') noteRestartBlock(id);
     } else {
       const latest = getWorkItem(id);
       return latest ? { item: latest, changed: false } : undefined;

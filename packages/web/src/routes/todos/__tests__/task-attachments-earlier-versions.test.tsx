@@ -53,11 +53,12 @@ describe("AttachmentsSection earlier versions", () => {
     expect(onRemove).toHaveBeenCalledWith(older)
   })
 
-  it("lists no earlier-versions section when nothing was superseded, and ignores comment rows", () => {
+  it("lists no earlier-versions section when nothing was superseded, and lists comment rows apart from the Todo's own", () => {
     const onItem = row("wia_000000000003")
     const onComment = row("wia_000000000004", { commentId: "wic_0a1b2c3d4e5f" })
     render(<AttachmentsSection attachments={[onItem, onComment]} onUpload={vi.fn()} onRemove={vi.fn()} />)
     expect(screen.queryByTestId("attachment-earlier-versions")).toBeNull()
-    expect(screen.getAllByRole("link")).toHaveLength(1)
+    expect(within(screen.getByTestId("attachment-strip")).getAllByRole("link")).toHaveLength(1)
+    expect(within(screen.getByTestId("attachment-comment-files")).getAllByRole("link")).toHaveLength(1)
   })
 })

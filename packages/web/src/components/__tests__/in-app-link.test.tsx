@@ -26,7 +26,10 @@ const where = () => screen.getByTestId('where').textContent
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
 })
+
+const setNative = () => { (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {} }
 
 describe('a link in rendered text', () => {
   it('opens a gateway file in the app on a plain click, keeping its href for a modified click', () => {
@@ -118,5 +121,36 @@ describe('markdown (a Todo body, a comment)', () => {
     expect(other.getAttribute('target')).toBeNull()
 
     expect(screen.getByRole('link', { name: 'web' }).getAttribute('target')).toBe('_blank')
+  })
+})
+
+describe('in the native app shell', () => {
+  // The shell opens a navigation to another origin in the system browser. A `_blank` link on macOS opened nothing
+  // from a real click (see `externalLinkTarget`), so the shell's external links name no target.
+  it('names no target on an external link, so a plain click navigates away and the shell hands it to the system browser', () => {
+    setNative()
+    setup(<InAppLink href="https://github.com/hundredfoldhq/hundredfold/pull/664">pr</InAppLink>)
+    const link = screen.getByRole('link', { name: 'pr' })
+    expect(link.getAttribute('target')).toBeNull()
+    expect(link.getAttribute('href')).toBe('https://github.com/hundredfoldhq/hundredfold/pull/664')
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(where()).toBe('/todos/TSK-1')
+  })
+
+  it('does the same for an external link in markdown, and leaves an app page and a gateway file as they are', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    setNative()
+    setup(<MarkdownView isDark={false} content={'[shot](/api/files/abc) [other](/todos/TSK-3) [web](https://example.com)'} />)
+    expect(screen.getByRole('link', { name: 'web' }).getAttribute('target')).toBeNull()
+
+    const other = screen.getByRole('link', { name: 'other' })
+    expect(other.getAttribute('target')).toBeNull()
+    expect(fireEvent.click(other)).toBe(false)
+    expect(where()).toBe('/todos/TSK-3')
+
+    const shot = screen.getByRole('link', { name: 'shot' })
+    expect(shot.getAttribute('target')).toBe('_blank')
+    expect(fireEvent.click(shot)).toBe(false)
+    expect(where()).toBe('/view?src=%2Fapi%2Ffiles%2Fabc&name=shot')
   })
 })

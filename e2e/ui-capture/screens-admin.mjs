@@ -54,6 +54,31 @@ export const ADMIN_SCREENS = [
     serviceWorkers: 'block',
   },
   {
+    // A Todo's sub-board as a full page of a board member's app, which has no tabs to hold it (/todos/<id>/board).
+    name: 'member-sub-board',
+    title: 'Member, a Todo\'s sub-board page',
+    url: (f) => `/todos/${f.todos[0]}/board`,
+    ready: 'Cut the release candidate',
+    setup: async (page) => {
+      await asMember(page)
+      // A member reads a Todo, its tree and its board's list from their own routes; the sandbox answers each from the
+      // operator's, with the fixture Todos on the member's Design board, so the page has them to draw.
+      const asOperator = (from, to, place) => async (route) => {
+        const response = await route.fetch({ url: route.request().url().replace(from, to) })
+        await route.fulfill(place ? { response, json: place(await response.json()) } : { response })
+      }
+      const onDesign = (todo) => (todo ? { ...todo, department: 'design' } : todo)
+      await page.route('**/api/member/todos/*', asOperator('/api/member/todos/', '/api/work-items/', (body) => ({ ...body, workItem: onDesign(body.workItem) })))
+      await page.route('**/api/member/todos/*/tree*', asOperator('/api/member/todos/', '/api/work-items/', (body) => ({
+        ...body,
+        tree: { ...body.tree, root: onDesign(body.tree.root) },
+      })))
+      await page.route('**/api/member/boards/*/todos*', asOperator(/\/api\/member\/boards\/[^/]+\/todos/, '/api/work-items'))
+    },
+    // The service worker would answer the routed requests itself (capture.mjs).
+    serviceWorkers: 'block',
+  },
+  {
     name: 'invite',
     title: 'Invite link',
     url: () => '/invite#token=sample-invite',

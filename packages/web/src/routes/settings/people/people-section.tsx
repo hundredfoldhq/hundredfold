@@ -20,6 +20,7 @@ import { RolesPanel } from "./person-roles"
 import { sessionsKey, usePeople, usePendingInvites, useRefreshPeople } from "./use-people"
 
 import { DIVIDER, ERROR, NOTE, SUBHEAD } from "./styles"
+import { useDepartmentName } from "@/hooks/use-department-name"
 
 export function PeopleSection() {
   const people = usePeople()
@@ -190,12 +191,13 @@ function PersonSummary({ person }: { person: PersonWire }) {
 }
 
 function BoardChips({ person }: { person: PersonWire }) {
+  const departmentName = useDepartmentName()
   return (
     <ul aria-label={`Boards for ${person.displayName}`} className="mt-2 flex flex-wrap gap-2">
       {person.boards.length === 0
         ? <li className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">No boards</li>
         : person.boards.map((grant) => (
-          <li key={grant.department}><Badge variant="secondary">{grant.department} · {BOARD_ROLE_LABEL[grant.role]}</Badge></li>
+          <li key={grant.department}><Badge variant="secondary">{departmentName(grant.department)} · {BOARD_ROLE_LABEL[grant.role]}</Badge></li>
         ))}
     </ul>
   )

@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
+import { titleOf } from "@/test/board-card"
 
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
@@ -222,7 +223,7 @@ describe("the Todos board on a phone", () => {
 
     strip.scrollLeft = 679
     fireEvent.scroll(strip)
-    fireEvent.click(card)
+    fireEvent.click(titleOf(card))
     await screen.findByTestId("detail-back")
     fireEvent.click(screen.getByTestId("detail-back"))
 

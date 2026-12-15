@@ -150,7 +150,7 @@ describe("clearing the assignee without opening a picker", () => {
     )
   })
 
-  it("the chip's clear control commits it too, and both vanish once nobody is assigned", async () => {
+  it("the rail's clear control commits it, with no chip row to repeat it, and vanishes once nobody is assigned", async () => {
     const item = full("TSK-12", { assignee: "mason" })
     const cleared = { ...item, assignee: null, version: 4 }
     // First load is assigned; every refetch after the gateway accepts the clear
@@ -160,8 +160,9 @@ describe("clearing the assignee without opening a picker", () => {
     updateWorkItem.mockResolvedValue({ workItem: cleared, replayed: false })
     renderTask()
 
-    const clear = await screen.findByTestId("chip-assignee-clear")
+    const clear = await screen.findByTestId("rail-assignee-clear")
     expect(clear.getAttribute("aria-label")).toBe("Remove agent")
+    expect(screen.queryByTestId("chip-assignee-clear")).toBeNull()
     fireEvent.click(clear)
     await waitFor(() =>
       expect(updateWorkItem).toHaveBeenCalledWith("TSK-12", expect.objectContaining({
@@ -169,8 +170,7 @@ describe("clearing the assignee without opening a picker", () => {
         expectedVersion: 3,
       })),
     )
-    await waitFor(() => expect(screen.queryByTestId("chip-assignee-clear")).toBeNull())
-    expect(screen.queryByTestId("rail-assignee-clear")).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId("rail-assignee-clear")).toBeNull())
   })
 
   it("offers nothing to clear when nobody is assigned", async () => {
@@ -236,13 +236,11 @@ describe("the operator as the person, with no accounts", () => {
     expect(assignWorkItem).not.toHaveBeenCalled()
   })
 
-  it("reads a Todo assigned to the operator as the operator in both person surfaces and an empty agent", async () => {
+  it("reads a Todo assigned to the operator as the operator in the person row and an empty agent", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { assignee: "@operator", humanAssignee: "@operator" })))
     renderTask()
-    expect((await screen.findByTestId("chip-person")).textContent).toContain("You (operator)")
     expect((await screen.findByTestId("rail-person")).textContent).toContain("You (operator)")
-    expect((await screen.findByTestId("chip-assignee")).textContent).toContain("No agent")
-    expect(screen.queryByTestId("chip-assignee-clear")).toBeNull()
+    expect((await screen.findByTestId("rail-assignee")).textContent).toContain("No agent")
     expect(screen.queryByTestId("rail-assignee-clear")).toBeNull()
   })
 
@@ -274,7 +272,6 @@ describe("the operator as the person, with no accounts", () => {
   it("keeps 'Needs you' in the agent slot when the operator holds the agent slot beside no person row", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { assignee: "@operator" })))
     renderTask()
-    expect((await screen.findByTestId("chip-assignee")).textContent).toContain("Needs you")
     expect((await screen.findByTestId("rail-assignee")).textContent).toContain("Needs you")
   })
 })

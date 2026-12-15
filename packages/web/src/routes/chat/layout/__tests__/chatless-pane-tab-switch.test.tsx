@@ -23,6 +23,7 @@ import type { SplitLayoutControls } from '../use-split-working-set'
 
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [{ name: 'op', displayName: 'Operator' }] } }) }))
 vi.mock('@/hooks/use-sessions', () => ({
+  useRenamedTitles: () => ({}),
   useUpdateSession: () => ({ mutateAsync: vi.fn().mockResolvedValue(undefined) }), useSessions: () => ({ data: [{ id: 'a', title: 'Alpha' }, { id: 'b', title: 'Bravo' }] }) }))
 vi.mock('@/lib/todo-preview', () => ({ useTodoPreview: () => ({ data: undefined }) }))
 vi.mock('@/routes/todos/task-page/task-page', () => ({

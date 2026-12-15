@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TodoBoardTabContext } from "@/components/chat/file-open-context"
 
 /* The sub-board's own export decides where it opens, and it is never a pop-up: a `todo-board:` tab where the chat layout
- * takes one, else the chat route asked for that tab with its one-shot address. Every caller (a board card, the Todo page)
+ * takes one, else the chat route asked for that tab with its one-shot address; a board member, with no chat route, gets the sub-board's own page. Every caller (a board card, the Todo page)
  * gets the tab without changing. */
 
 let member: object | null = null
@@ -23,6 +23,7 @@ function mount(element: React.ReactNode) {
     [
       { path: "/", element: <Where /> },
       { path: "/todos/:todoId", element: <>{element}<Where /></> },
+      { path: "/todos/:todoId/board", element: <Where /> },
     ],
     { initialEntries: ["/todos/TSK-7", "/todos/TSK-7?view=board"], initialIndex: 1 },
   )
@@ -83,15 +84,19 @@ describe("LazySubBoardDialog", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it("only closes for a board member, whose app has no chat route to send them to", async () => {
+  it("takes a board member to the sub-board's own page, in place of the page's board entry", async () => {
     member = { user: { id: "u1" } }
     const onClose = vi.fn()
     const router = mount(<LazySubBoardDialog rootId="TSK-7" onClose={onClose} />)
     expect(screen.queryByTestId("sub-board-loading")).toBeNull()
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
-    expect(router.state.location.pathname).toBe("/todos/TSK-7")
-    expect(screen.queryByTestId("sub-board-loading")).toBeNull()
+    await waitFor(() => expect(router.state.location.pathname).toBe("/todos/TSK-7/board"))
+    expect(router.state.location.search).toBe("")
     expect(screen.queryByRole("dialog")).toBeNull()
+    // Replaced, not stacked on: Back is the Todo page, which does not send them on again.
+    await router.navigate(-1)
+    await waitFor(() => expect(router.state.location.pathname).toBe("/todos/TSK-7"))
+    expect(router.state.location.search).toBe("")
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("keeps its preload exports, which fetch the tab's chunk", async () => {

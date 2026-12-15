@@ -12,12 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * the warm PTY, and a turn being typed into the terminal is never torn down.
  */
 
-interface FakePty { env: Record<string, string>; settingsExisted: boolean; writes: string[] }
+interface FakePty { env: Record<string, string>; args: string[]; settingsExisted: boolean; writes: string[] }
 const ptys: FakePty[] = [];
 vi.mock("node-pty", () => ({
   spawn: vi.fn((_bin: string, args: string[], options: { env: Record<string, string> }) => {
     const i = args.indexOf("--settings");
-    const record: FakePty = { env: options.env, settingsExisted: i >= 0 && fs.existsSync(args[i + 1]!), writes: [] };
+    const record: FakePty = { env: options.env, args, settingsExisted: i >= 0 && fs.existsSync(args[i + 1]!), writes: [] };
     ptys.push(record);
     return {
       pid: 9300 + ptys.length, _exitCode: null, onData() {}, onExit() {}, kill() {},
@@ -52,8 +52,8 @@ let engine: InteractiveClaudeEngine;
 let hookCb: ((payload: Record<string, unknown>) => void) | undefined;
 
 /** One completed turn, leaving its PTY warm. */
-async function turn(prompt: string, claudeProfile: ClaudeProfile | undefined): Promise<void> {
-  const run = engine.run({ sessionId: SID, prompt, cwd: tmp, model: "opus", claudeProfile } as never);
+async function turn(prompt: string, claudeProfile: ClaudeProfile | undefined, extra: Record<string, unknown> = {}): Promise<void> {
+  const run = engine.run({ sessionId: SID, prompt, cwd: tmp, model: "opus", claudeProfile, ...extra } as never);
   await flush();
   hookCb!({ hook_event_name: "SessionStart", session_id: "thread-1" });
   hookCb!({ hook_event_name: "UserPromptSubmit" });
@@ -111,6 +111,28 @@ describe("a turn on another Claude profile than the warm PTY's", () => {
     await turn("two", undefined);
     expect(ptys).toHaveLength(1);
     expect(ptys[0]!.writes.join("")).toContain("two");
+  });
+});
+
+describe("a turn whose company toolset the warm PTY was started without", () => {
+  const server = { command: "node", args: ["server.js"] };
+  const without = { resolvedMcp: { mcpServers: { other: server } } };
+  const withTools = { resolvedMcp: { mcpServers: { other: server, hundredfold: server } } };
+
+  it("cold-respawns so the process gets it", async () => {
+    await turn("one", null, without);
+    void engine.run({ sessionId: SID, prompt: "two", cwd: tmp, model: "opus", ...withTools } as never);
+    await flush();
+    expect(ptys).toHaveLength(2);
+    expect(ptys[1]!.args).toContain("--mcp-config");
+    expect(ptys[0]!.writes.join("")).not.toContain("two");
+  });
+
+  it("keeps a warm PTY that has the toolset, even when a later turn resolves without it", async () => {
+    await turn("one", null, withTools);
+    await turn("two", null, withTools);
+    await turn("three", null, without);
+    expect(ptys).toHaveLength(1);
   });
 });
 

@@ -42,9 +42,12 @@ const member: PersonWire = {
 const memberInvite: PendingInviteWire = { id: "utk_a", email: "new@example.com", department: "design", role: "viewer", instanceRole: null, createdBy: "operator", createdAt: "2026-11-05T10:00:00Z", expiresAt: "2026-11-12T10:00:00Z" }
 const ownerInvite: PendingInviteWire = { id: "utk_b", email: "coop@example.com", department: null, role: null, instanceRole: "owner", createdBy: "operator", createdAt: "2026-11-01T10:00:00Z", expiresAt: "2026-11-07T10:00:00Z" }
 
+/* "design" has a display name and "ops" has none, so every board name shows one of each: the display name, and the slug in words. */
 function renderEntry() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(["departments"], [{ slug: "design", displayName: "Design Studio" }, { slug: "ops", displayName: null }])
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <PeopleEntry />
     </QueryClientProvider>,
   )
@@ -89,8 +92,8 @@ describe("People list", () => {
     expect(screen.getByTestId("person-role-usr_mem").textContent).toBe("Member")
     expect(screen.getByTestId("person-role-usr_owner").textContent).toBe("Instance owner")
     expect(screen.getByTestId("person-status-usr_mem").textContent).toBe("Active")
-    expect(within(sam).getByText("design · Collaborator")).toBeTruthy()
-    expect(within(sam).getByText("ops · Viewer")).toBeTruthy()
+    expect(within(sam).getByText("Design Studio · Collaborator")).toBeTruthy()
+    expect(within(sam).getByText("Ops · Viewer")).toBeTruthy()
     expect(within(sam).getByText(/no password set yet/i)).toBeTruthy()
   })
 
@@ -270,13 +273,13 @@ describe("Changing roles", () => {
   it("changes each board grant between viewer, collaborator and owner", async () => {
     api.setBoardRole.mockResolvedValue(undefined)
     await openRoles()
-    const design = screen.getByLabelText("Role for Sam Member on design") as HTMLSelectElement
+    const design = screen.getByLabelText("Role for Sam Member on Design Studio") as HTMLSelectElement
     expect(design.value).toBe("collaborator")
-    expect((screen.getByLabelText("Role for Sam Member on ops") as HTMLSelectElement).value).toBe("viewer")
+    expect((screen.getByLabelText("Role for Sam Member on Ops") as HTMLSelectElement).value).toBe("viewer")
     expect(Array.from(design.options).map((o) => o.value)).toEqual(["viewer", "collaborator", "owner"])
     fireEvent.change(design, { target: { value: "owner" } })
     await waitFor(() => expect(api.setBoardRole).toHaveBeenCalledWith("design", "usr_mem", "owner"))
-    fireEvent.change(screen.getByLabelText("Role for Sam Member on ops"), { target: { value: "collaborator" } })
+    fireEvent.change(screen.getByLabelText("Role for Sam Member on Ops"), { target: { value: "collaborator" } })
     await waitFor(() => expect(api.setBoardRole).toHaveBeenCalledWith("ops", "usr_mem", "collaborator"))
     expect(api.updatePerson).not.toHaveBeenCalled()
   })
@@ -285,10 +288,10 @@ describe("Changing roles", () => {
     const { AccountsError } = await import("@/lib/accounts-api")
     api.setBoardRole.mockRejectedValue(new AccountsError(404, "Not found"))
     await openRoles()
-    fireEvent.change(screen.getByLabelText("Role for Sam Member on design"), { target: { value: "viewer" } })
+    fireEvent.change(screen.getByLabelText("Role for Sam Member on Design Studio"), { target: { value: "viewer" } })
     const row = screen.getByTestId("board-role-usr_mem-design")
     expect((await within(row).findByRole("alert")).textContent).toBeTruthy()
-    expect((screen.getByLabelText("Role for Sam Member on design") as HTMLSelectElement).value).toBe("collaborator")
+    expect((screen.getByLabelText("Role for Sam Member on Design Studio") as HTMLSelectElement).value).toBe("collaborator")
   })
 
   it("says so for a person on no boards", async () => {
@@ -356,8 +359,15 @@ describe("Pending invites", () => {
     expect(rows[1].dataset.ownerInvite).toBeUndefined()
     expect(within(rows[0]).getByText("Co-operator invite")).toBeTruthy()
     expect(within(rows[0]).getByText(/Instance · Owner/)).toBeTruthy()
-    expect(within(rows[1]).getByText(/design · Viewer/)).toBeTruthy()
+    expect(within(rows[1]).getByText(/Design Studio · Viewer/)).toBeTruthy()
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Revoke invite for coop@example.com" }))
     await waitFor(() => expect(api.revokeInvite).toHaveBeenCalledWith("utk_b"))
+  })
+
+  it("names a board invite's department by the slug in words when it has no display name", async () => {
+    api.listPendingInvites.mockResolvedValue([{ ...memberInvite, id: "utk_c", department: "ops" }])
+    renderEntry()
+    const row = await screen.findByTestId("pending-invite-utk_c")
+    expect(within(row).getByText(/^Ops · Viewer/)).toBeTruthy()
   })
 })

@@ -11,6 +11,7 @@ import { priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { DepartmentPrefix, RailPriorityBars } from "../task-page/rail-rows"
 import { departmentTitleOf } from "@/lib/department-name"
+import { useDepartmentName } from "@/hooks/use-department-name"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { MemberName } from "../attribution"
 import type { CreatorKeeps, MemberCreator } from "@/hooks/use-member-creator-keeps"
@@ -96,6 +97,7 @@ export function AssigneePickerContent({
   const inherited = useContext(MemberCreatorContext)
   const memberCreator = given ?? inherited ?? undefined
   const [query, setQuery] = useState("")
+  const departmentName = useDepartmentName()
   // The agent slot holds employees only: the operator is a person, chosen in the person picker, and `@operator` here is the
   // "needs the operator" marker, which reads as an empty slot. A system employee routes Todos but owns none, so it is never offered.
   // Without a person slot beside it (`offerOperator`), the operator is assigned here as it always was, and clearing clears them too.
@@ -140,7 +142,7 @@ export function AssigneePickerContent({
             sheet={sheet}
             glyph={<EmployeeAvatar name={employee.name} size={22} fontSize={12} className="bg-[var(--fill-secondary)]" />}
             label={employee.displayName}
-            sub={employee.department ? employee.department.charAt(0).toUpperCase() + employee.department.slice(1) : undefined}
+            sub={employee.department ? departmentName(employee.department) : undefined}
             checked={current === employee.name}
             onSelect={() => {
               if (current !== employee.name) commit(employee.name)
@@ -160,6 +162,7 @@ export function LabelsPickerContent({
   commit,
   sheet,
 }: PickerContentProps & { commit: (labelIds: string[]) => void }) {
+  const departmentName = useDepartmentName()
   const registry = useQuery({
     queryKey: ["labels"],
     queryFn: async (): Promise<WorkItemLabelWire[]> => (await api.listLabels()).labels,
@@ -181,7 +184,7 @@ export function LabelsPickerContent({
           sheet={sheet}
           glyph={<span className="mx-1 size-[5px] flex-none rounded-full" style={{ background: label.color ?? "var(--text-quaternary)" }} />}
           label={label.name}
-          sub={label.department ?? undefined}
+          sub={label.department ? departmentName(label.department) : undefined}
           checked={selected.has(label.id)}
           onSelect={() => toggle(label)}
           testId={`label-option-${label.id}`}

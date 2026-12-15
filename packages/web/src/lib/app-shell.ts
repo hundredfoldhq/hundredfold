@@ -15,6 +15,17 @@ export function isInstalledApp(): boolean {
   return isNativeShell() || isStandaloneDisplay()
 }
 
+/**
+ * The `target` for a link that leaves the app. The native shell sends a navigation away from its own pages to the
+ * system browser, and cancels it so the app stays put. A `_blank` link did not reach that in the macOS shell: with real
+ * mouse events, neither the shell's navigation handler nor its new-window handler fired and the click opened nothing,
+ * while a link with no target reached the navigation handler on the first click. So the shell's links name no target.
+ * A browser tab and a home-screen app keep `_blank`.
+ */
+export function externalLinkTarget(): "_blank" | undefined {
+  return isNativeShell() ? undefined : "_blank"
+}
+
 /** A click that asks a browser for a new tab (middle, or with a modifier). */
 export function wantsBrowserTab(event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; button: number }): boolean {
   return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0

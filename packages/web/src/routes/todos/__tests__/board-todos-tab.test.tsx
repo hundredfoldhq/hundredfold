@@ -8,6 +8,7 @@ import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todos"
 import { clearBoardScrollCache } from "../board/board-route"
 import TodosTabView from "../board/todos-tab-view"
 import { clearTodosTabLocationMemory, seedTodosTabLocation, TODOS_TAB_LOCATION_KEY } from "../board/todos-tab-location"
+import { titleOf } from "@/test/board-card"
 
 /* The Todos board as a chat layout tab: its board and filters live in the tab's own stored
  * location, never in the router, and a card opens as a Todo tab where the layout can take one. */
@@ -215,7 +216,7 @@ describe("a card in the Todos tab", () => {
     const onPaneClick = vi.fn()
     renderTab(opener, onPaneClick)
 
-    fireEvent.click(await screen.findByTestId("board-card-TSK-1"))
+    fireEvent.click(titleOf(await screen.findByTestId("board-card-TSK-1")))
 
     expect(opener).toHaveBeenCalledWith("TSK-1", null)
     expect(onPaneClick).not.toHaveBeenCalled()
@@ -236,7 +237,7 @@ describe("a card in the Todos tab", () => {
     const opener = vi.fn(() => false)
     renderTab(opener)
 
-    fireEvent.click(await screen.findByTestId("board-card-TSK-1"))
+    fireEvent.click(titleOf(await screen.findByTestId("board-card-TSK-1")))
 
     await waitFor(() => expect(screen.getByTestId("location-probe").textContent).toBe("/todos/TSK-1"))
     expect(opener).toHaveBeenCalledWith("TSK-1", null)
@@ -246,7 +247,7 @@ describe("a card in the Todos tab", () => {
     rows.backlog = [compact("TSK-1", "backlog")]
     renderTab(null)
 
-    fireEvent.click(await screen.findByTestId("board-card-TSK-1"))
+    fireEvent.click(titleOf(await screen.findByTestId("board-card-TSK-1")))
     await waitFor(() => expect(screen.getByTestId("location-probe").textContent).toBe("/todos/TSK-1"))
   })
 })

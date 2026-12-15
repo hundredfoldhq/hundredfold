@@ -11,6 +11,8 @@ import {
   setHundredfoldAttachGate,
   runHundredfoldAuthedSmokeTest,
   armHundredfoldAttachGate,
+  settleHundredfoldAttachGate,
+  SMOKE_NOTIFY_AFTER_FAILURES,
   readGatewayJsonToken,
 } from "../attachment.js";
 import type { Employee, McpGlobalConfig } from "../../shared/types.js";
@@ -341,6 +343,43 @@ describe("armHundredfoldAttachGate — boot/reload/org-reload wiring semantics",
       return { ok: true, status: 200 } as Response;
     }) as unknown as typeof fetch;
   const failFetch = (async () => ({ ok: false, status: 401 }) as Response) as unknown as typeof fetch;
+
+  it("settle: nothing to wait for with no gate or a passing one", async () => {
+    expect(settleHundredfoldAttachGate()).toBeUndefined();
+    await armHundredfoldAttachGate(undefined, { gatewayUrl: "http://127.0.0.1:7811", home, fetchFn: okFetch() });
+    expect(settleHundredfoldAttachGate()).toBeUndefined();
+  });
+
+  it("settle: waits out a probe in flight, the config or org reload window", async () => {
+    let answer: (res: Response) => void = () => {};
+    const slowFetch = (() => new Promise<Response>((resolve) => { answer = resolve; })) as unknown as typeof fetch;
+    const armed = armHundredfoldAttachGate(undefined, { gatewayUrl: "http://127.0.0.1:7811", home, fetchFn: slowFetch });
+    const settling = settleHundredfoldAttachGate();
+    expect(settling).toBeDefined();
+    answer({ ok: true, status: 200 } as Response);
+    await armed;
+    await settling;
+    expect(getHundredfoldAttachGate()).toEqual({ ok: true });
+  });
+
+  it("settle: gives up once the outage is one the operator is told about, and holds no later turn", async () => {
+    let probes = 0;
+    const down = (async () => { probes++; return { status: 401 } as Response; }) as unknown as typeof fetch;
+    await armHundredfoldAttachGate(undefined, { gatewayUrl: "http://127.0.0.1:7811", home, fetchFn: down, retryDelayMs: () => 1 });
+    await settleHundredfoldAttachGate();
+    expect(probes).toBeGreaterThanOrEqual(SMOKE_NOTIFY_AFTER_FAILURES);
+    expect(getHundredfoldAttachGate()).toMatchObject({ ok: false });
+    expect(settleHundredfoldAttachGate()).toBeUndefined();
+  });
+
+  it("settle: a disarm releases a waiting turn", async () => {
+    const hung = (() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+    void armHundredfoldAttachGate(undefined, { gatewayUrl: "http://127.0.0.1:7811", home, fetchFn: hung });
+    const settling = settleHundredfoldAttachGate();
+    await armHundredfoldAttachGate({ gateway: { enabled: false } } as McpGlobalConfig, { gatewayUrl: "http://127.0.0.1:7811", home, fetchFn: hung });
+    await settling;
+    expect(getHundredfoldAttachGate()).toBeNull();
+  });
 
   it("default-on probes when config is absent, while explicit false disarms without another probe", async () => {
     setHundredfoldAttachGate({ ok: false, reason: "stale" });

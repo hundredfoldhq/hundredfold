@@ -15,6 +15,7 @@ import {
 import { SettingsSelect } from "../shared"
 import { useRefreshPeople } from "./use-people"
 import { ERROR, NOTE, SUBHEAD } from "./styles"
+import { useDepartmentName } from "@/hooks/use-department-name"
 
 const INSTANCE_ROLES = [
   { value: "member", label: "Member (no boards until you share one)" },
@@ -126,13 +127,14 @@ export function sortPendingInvites(invites: readonly PendingInviteWire[]): Pendi
   })
 }
 
-function scopeOf(invite: PendingInviteWire): string {
+function scopeOf(invite: PendingInviteWire, departmentName: (slug: string) => string): string {
   if (invite.department === null) return `Instance · ${invite.instanceRole === "owner" ? "Owner" : "Member"}`
-  return `${invite.department} · ${invite.role ? BOARD_ROLE_LABEL[invite.role] : "Viewer"}`
+  return `${departmentName(invite.department)} · ${invite.role ? BOARD_ROLE_LABEL[invite.role] : "Viewer"}`
 }
 
 export function PendingInvites({ invites, loading, error }: { invites: PendingInviteWire[] | undefined; loading: boolean; error: unknown }) {
   const refresh = useRefreshPeople()
+  const departmentName = useDepartmentName()
   const [revokeError, setRevokeError] = useState<string | null>(null)
   const revoke = useMutation({
     mutationFn: (id: string) => accountsApi.revokeInvite(id),
@@ -161,7 +163,7 @@ export function PendingInvites({ invites, loading, error }: { invites: PendingIn
                   {owner && <Badge variant="warning">Co-operator invite</Badge>}
                   <span className="break-all text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{invite.email}</span>
                 </div>
-                <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{scopeOf(invite)} · expires {formatWhen(invite.expiresAt)}</div>
+                <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{scopeOf(invite, departmentName)} · expires {formatWhen(invite.expiresAt)}</div>
               </div>
               <Button size="sm" variant="ghost" aria-label={`Revoke invite for ${invite.email}`} disabled={revoke.isPending} onClick={() => { setRevokeError(null); revoke.mutate(invite.id) }}>Revoke</Button>
             </li>

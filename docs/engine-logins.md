@@ -9,6 +9,28 @@ never runs a model turn to find out, and it never refreshes a token (a second re
 is how a refresh token gets lost). No token, key or refresh secret is stored, logged, returned by the API or
 sent in an alert.
 
+## Which engines are listed
+
+The Limits page (usage cards and Logins) and the alerts cover an engine only when both hold:
+
+- **It is installed**, on the gateway or on a remote host employees run on. A block under `engines` in
+  `config.yaml` is not enough.
+- **It is in use or signed in.** In use means the default engine, an employee's engine or a fallback chain names it;
+  such an engine is listed whatever its login says, so a missing, expired or refused one still shows. An installed
+  engine nothing uses is listed only once something shows a sign-in: a stored Claude, Codex or opencode
+  credential, a declared opencode account whose key is set, `XAI_API_KEY` (Grok) or `META_API_KEY` (Muse Code), a
+  quota reading (opencode's metered estimate apart), or a refused request. The other engines' stored logins are not read, so signing in to one that nothing uses does not list it.
+
+An engine nobody uses still needs its block under `engines` to be listed, as before. Installing or signing in
+needs no config change. A host that does not answer keeps the engines employees run there, and what it last
+reported, installed and signed in; that memory is lost when the gateway restarts. An engine with no remote support
+never counts as on a remote host through a fallback chain.
+
+The engine pickers offer what the gateway has installed. Fallback-chain rows also offer what a remote host has (or
+may have, until it has been read), except in the chain of an employee who runs on the gateway. **Settings >
+Engines** still lists every engine, marked "Not installed", so one can be set up. `?engine=` and
+`hundredfold limits` show engines whatever their state.
+
 ## What is read, per engine
 
 | Engine | Where the login lives | What the gateway can say |
@@ -32,10 +54,10 @@ An **expiry date appears only when the engine states one.** Where there is none,
 
 ## Remote hosts
 
-A remote employee signs its engines in on its own host. For each host an employee runs Claude, Codex or opencode
-on (and each remote account under `engines.claude.accounts`), the gateway runs one small script over SSH under
-the host's own Node. It prints, per login, whether a token is present and the expiry dates the credentials state,
-and nothing else: no token crosses the network. A host that does not answer a probe is not woken; it reads
+A remote employee signs its engines in on its own host. For each host an employee runs on (and each remote
+account under `engines.claude.accounts`), the gateway runs one small script over SSH under the host's own Node.
+It prints which engine CLIs are installed there and, per login, whether a token is present and the expiry dates
+the credentials state, and nothing else: no token crosses the network. A host that does not answer a probe is not woken; it reads
 unknown. Readings are cached for a minute and refreshed in the background, so a slow host never stalls the page.
 
 ## Alerts
@@ -70,10 +92,19 @@ State lives in `$HUNDREDFOLD_HOME/tmp/claude-auth-outage.json` (the Claude ledge
 
 ## API
 
+The route never starts a CLI or opens an SSH connection before answering. It answers from readings the gateway takes
+in the background (at boot, on the 15-minute tick, and behind a request whose readings are over 30 seconds old), one
+per engine, per extra Claude account and per machine's logins. A response that is not the whole, current answer says
+so: `refreshing` while anything is being read (ask again for the result), `pending: true` on a card not read yet,
+`loginsPending` for hosts whose logins are not in yet, and `outOfDate` (fixed text saying why) on a card or login
+row that is showing an older reading. A read that fails, or comes back without figures, never replaces figures
+already held, except where a provider has refused the key: that is an answer, and it is shown. `POST /api/engine-limits/refresh` reads everything again, cached readings included, and also answers at
+once.
+
 `GET /api/engine-limits` carries `logins`, one record per login: `key`, `engine`, `account`, `host`,
 `location` (`local` | `remote`), `auth` (`oauth` | `api-key` | `env` | `unknown`), `state`, `expiresAt` (ISO, only
-when stated), `checkedAt`, `detail`, `renew`. Only configured engines' logins are listed unless `?engine=` asks
-for one.
+when stated), `checkedAt`, `detail`, `renew`, and `signedIn` where something shows a sign-in. Only the engines
+listed above are included unless `?engine=` asks for one.
 
 ## Renewing
 

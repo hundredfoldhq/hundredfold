@@ -18,6 +18,8 @@ export const queryKeys = {
   /** A session's name for a link in a transcript; its own root so a sessions invalidation does not refetch every link. */
   sessionLinkName: (id: string) => ['session-link-name', id] as const,
   sessionDetach: (id: string) => ['session-detach', id] as const,
+  /** Titles this page saved, by session id, for what shows a session the sessions list does not carry. Never fetched. */
+  sessionRenames: ['session-renames'] as const,
   /** The session a `~` tag's eight-character prefix names. Its own root, refreshed only by that session's events. */
   sessionTag: (prefix: string) => ['session-tag', prefix] as const,
   /** What a session's status is waiting on; only fetched while its popup is open. */

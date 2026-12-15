@@ -17,7 +17,6 @@ import { noteDraftKey } from "@/routes/notes/note-content"
 import { BOARD_FILTERS_STORAGE_KEY } from "../todos"
 import { TAB_UNREAD_STORAGE_KEY } from "@/routes/chat/layout/tab-unread"
 import { INSPECTOR_STORAGE_KEY } from "@/components/chat/inspector/inspector-store"
-import { TOUCH_ORDER_STORAGE_KEY } from "@/routes/chat/touch-order"
 import { TODOS_TAB_LOCATION_KEY } from "@/routes/todos/board/todos-tab-location"
 import { SPLIT_LAYOUT_STORAGE_KEY } from "@/routes/chat/layout/split-layout-storage"
 import { WORKING_SET_STORAGE_KEY } from "@/routes/chat/working-set"
@@ -179,7 +178,6 @@ describe("what the app really writes", () => {
       TABS,
       SPLIT,
       WORKING_SET_STORAGE_KEY,
-      TOUCH_ORDER_STORAGE_KEY,
       INSPECTOR_STORAGE_KEY,
       TAB_UNREAD_STORAGE_KEY,
       TODOS_TAB_LOCATION_KEY,

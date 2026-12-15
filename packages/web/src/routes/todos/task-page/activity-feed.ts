@@ -4,9 +4,8 @@ import { buildCommentThread, type CommentThreadNode } from "../comment-thread"
 /* The pure models behind two tabs of Todo detail. Activity is the history:
  * audit events (field changes) and run attempts, oldest first, one line each and
  * nothing folded away, since that tab exists to be read in full. Comments is the
- * thread: each root comment with its replies, oldest thread first, so the newest
- * sits by the composer below it. The rendering
- * lives in history.tsx and activity.tsx. */
+ * thread: newest first, so what was just said, or just arrived, is at the top by the
+ * composer. The rendering lives in history.tsx and activity.tsx. */
 
 const HTML_COMMENT_LINE = /^\s*<!--(?:(?!-->).)*-->\s*$/
 
@@ -19,13 +18,6 @@ export type HistoryEntry =
   | { kind: "blocked-note"; at: string; event: WorkItemEventWire; note: string }
   | { kind: "event"; at: string; event: WorkItemEventWire }
   | { kind: "run"; at: string; run: WorkItemRunWire }
-
-/** Where a thread sorts. Threading is single-level, so a thread carries several
- *  timestamps and gets one position: its newest, so a thread with a fresh reply
- *  moves down beside the composer. */
-function threadAt(node: CommentThreadNode): string {
-  return node.replies.reduce((latest, reply) => (reply.createdAt > latest ? reply.createdAt : latest), node.comment.createdAt)
-}
 
 /** A `person_changed` the gateway marked `withAgent`: the write named only the agent slot (assigning or unassigning the operator),
  *  and that write's own line already says it, so one action leaves one line. A person set on its own keeps its line. */
@@ -67,12 +59,19 @@ export function buildHistory(events: WorkItemEventWire[], runs: WorkItemRunWire[
   ].sort((a, b) => a.at.localeCompare(b.at))
 }
 
-/** The Comments tab's threads, oldest first. */
+/** Newest first; one instant (same millisecond) falls back to the id so the order is stable. */
+function newestFirst(a: WorkItemCommentWire, b: WorkItemCommentWire): number {
+  return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
+}
+
+/** The Comments tab's threads, newest first. A thread sits where its top-level comment was
+ *  written, so a late reply does not lift an old thread to the top. Inside a thread the top-level
+ *  comment stays at the head and the replies run newest first. A reply whose parent is not
+ *  loaded stands as a top-level comment at its own time. */
 export function commentThreads(comments: WorkItemCommentWire[]): CommentThreadNode[] {
   return buildCommentThread(comments)
-    .map((node) => ({ node, at: threadAt(node) }))
-    .sort((a, b) => a.at.localeCompare(b.at))
-    .map(({ node }) => node)
+    .map((node) => ({ ...node, replies: [...node.replies].sort(newestFirst) }))
+    .sort((a, b) => newestFirst(a.comment, b.comment))
 }
 
 export function stripCommentMarkers(body: string): string {

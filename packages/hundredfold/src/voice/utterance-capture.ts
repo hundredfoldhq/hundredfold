@@ -178,6 +178,14 @@ export class UtteranceCapture {
     return this.capturing !== null;
   }
 
+  /**
+   * The utterance open right now, or null. One whose end is being held in silence (its words look unfinished, or it
+   * interrupted the assistant) counts: the person is mid-thought, and speaking again carries it on.
+   */
+  get hearingId(): string | null {
+    return this.capturing?.id ?? null;
+  }
+
   /** Whether an utterance is open or waiting for its transcript: what the person said is not known yet. */
   get inUtterance(): boolean {
     return this.capturing !== null || this.awaiting.size > 0;

@@ -95,13 +95,15 @@ function useBox(node: HTMLDivElement | null): { box: Rect; spacing: number; meas
 
 /**
  * Whether a placed pane's top row reaches the grid's top-right corner. The desktop shell draws the window's controls
- * there, so that pane's bar leaves room for them (window-chrome.css). The grid is inset by `spacing` on every side,
- * and panes that touch the corner sit exactly on that inset; a lone pane fills the grid.
+ * there, so that pane's bar leaves room for them (window-chrome.css). Outer panes sit flush with the grid's edges
+ * (split-geometry.ts has no inset); a pane up to `spacing` in from them still counts, as an inset grid places its
+ * corner pane there. A lone pane fills the grid.
  */
 export function touchesTopRight(rect: Rect, box: Rect, spacing: number, singlePane: boolean): boolean {
   if (singlePane) return true
   const edge = 1.5
-  return Math.abs(rect.top - (box.top + spacing)) <= edge && Math.abs(rect.left + rect.width - (box.left + box.width - spacing)) <= edge
+  const within = (offset: number) => offset >= -edge && offset <= spacing + edge
+  return within(rect.top - box.top) && within(box.left + box.width - (rect.left + rect.width))
 }
 
 interface DragOverride {
@@ -178,7 +180,7 @@ function useSplitGridGeometry(props: ChatGridProps & SplitGridBinding, box: Rect
     sessionForKey,
     box,
     viewport: { width, height },
-    metrics: { padding: spacing, gap: spacing },
+    metrics: { gap: spacing },
   }), [box, height, sessionForKey, sessionIds, spacing, width])
   const base = useMemo(() => splitGeometry({ ...input, layout: split.layout }), [input, split.layout])
   // A drag whose handle went away mid-gesture (a pane landed, folded, or the picker opened)
@@ -235,7 +237,8 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
       data-columns={geometry.columns || undefined}
       data-rows={geometry.rows || undefined}
       data-single-pane={String(singlePane)}
-      className={`relative min-h-0 flex-1 overflow-hidden ${singlePane ? '' : 'bg-[var(--fill-quaternary)]'}`}
+      // Split panes are panels on the canvas (globals.css): nothing here may clip their rings and shadows.
+      className={`relative min-h-0 flex-1 ${singlePane ? 'overflow-hidden' : ''}`}
     >
       {/* Split panes wait for the first measurement (a layout effect, so still before paint):
           mounted into a 0x0 box, a composer sizes its textarea to a zero-width wrap and keeps

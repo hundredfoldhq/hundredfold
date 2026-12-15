@@ -11,6 +11,7 @@ import { boardColumnQueryKey, boardScopeParams } from "../board/use-board"
 import { clearBoardScrollCache } from "../board/board-route"
 import { useSetWorkItemStatus } from "../use-todos"
 import type { GatewayEvent, GatewayEventListener } from "@hundredfold/gateway-events"
+import { titleOf } from "@/test/board-card"
 
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
@@ -302,7 +303,7 @@ describe("the board surface", () => {
     })
     const { client } = renderBoardNavigation()
 
-    fireEvent.click(await screen.findByTestId("board-card-TSK-1"))
+    fireEvent.click(titleOf(await screen.findByTestId("board-card-TSK-1")))
     await screen.findByTestId("detail-change-status")
     fireEvent.click(screen.getByTestId("detail-change-status"))
     await waitFor(() => {
@@ -320,7 +321,7 @@ describe("the board surface", () => {
     expectColumnCountMatchesCards("backlog")
     expectColumnCountMatchesCards("in_review")
 
-    fireEvent.click(moved)
+    fireEvent.click(titleOf(moved))
     await screen.findByTestId("detail-browser-back")
     listWorkItems.mockClear()
     fireEvent.click(screen.getByTestId(returnControl))
@@ -545,7 +546,7 @@ describe("the board surface", () => {
     rows.backlog = [compact({ id: "TSK-1", status: "backlog" })]
     renderBoard("/todos/b/platform")
     const card = await screen.findByTestId("board-card-TSK-1")
-    fireEvent.click(card)
+    fireEvent.click(titleOf(card))
     const location = await screen.findByTestId("location")
     expect(location.textContent).toBe("/todos/TSK-1")
     expect(JSON.parse(location.dataset.state!)).toEqual({ fromBoard: "platform" })
@@ -554,7 +555,7 @@ describe("the board surface", () => {
   it("opens a blocked card the same way: no banner hint, no composer focus", async () => {
     rows.blocked = [compact({ id: "TSK-9", status: "blocked" })]
     renderBoard("/todos/b/platform")
-    fireEvent.click(await screen.findByTestId("board-card-TSK-9"))
+    fireEvent.click(titleOf(await screen.findByTestId("board-card-TSK-9")))
 
     const location = await screen.findByTestId("location")
     expect(JSON.parse(location.dataset.state!)).toEqual({ fromBoard: "platform" })

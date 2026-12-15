@@ -106,19 +106,18 @@ describe("LargeTitleHeader", () => {
       expect(document.querySelector("[data-slot='large-title-gap']")).toBeNull()
     })
 
-    it("spaces an externally scrolled route's header with the tighter gap, on the header itself", () => {
+    it("spaces an externally scrolled route's header with the same gap, on the header itself", () => {
       render(
         <PageScaffold scroll="external" header={<LargeTitleHeader title="Todos" subtitle="3 open" />}>
           <div />
         </PageScaffold>,
       )
-      // Not the collapsing pages' 22px, and not on the subtitle: when the trailing actions wrap under the
+      // The collapsing pages' 22px, but not on the subtitle: when the trailing actions wrap under the
       // title the gap has to follow the wrapped row, so the header carries it.
       expect(gapOf(screen.getByText("3 open"))).toBeFalsy()
       const header = document.querySelector("[data-slot='large-title-header']")
-      expect(header?.classList.contains("mb-3")).toBe(true)
-      expect(header?.classList.contains("mb-[22px]")).toBe(false)
-      expect(screen.getByText("3 open").classList.contains("mb-3")).toBe(false)
+      expect(header?.classList.contains("mb-[22px]")).toBe(true)
+      expect(screen.getByText("3 open").classList.contains("mb-[22px]")).toBe(false)
     })
 
     it("bodyGap=false leaves an externally scrolled route's header without a gap", () => {

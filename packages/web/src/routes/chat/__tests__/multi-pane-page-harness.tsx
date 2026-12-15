@@ -7,7 +7,7 @@ import type { SessionWaitsResponse } from '@/lib/session-waits'
 import ChatPageWrapper from '../page'
 import { CHAT_SESSION_DND_MIME } from '../chat-session-dnd'
 
-const { sessionIds, chatTabsMock, listLoadGate, sidebarSwitcher } = vi.hoisted((): {
+const { sessionIds, chatTabsMock, listLoadGate, listReport, sidebarSwitcher } = vi.hoisted((): {
   sessionIds: string[]
   // The page's open-chats list. A suite that needs it empty, or needs to see the page clear it,
   // moves `tabs` or reads the spy; every other suite gets the four seeded chats, as before.
@@ -15,12 +15,15 @@ const { sessionIds, chatTabsMock, listLoadGate, sidebarSwitcher } = vi.hoisted((
   // Holds the list's report of its first load, so a suite can act before the page hears it: a loaded host
   // does that by chance. Open by default; `held` is what the page has not heard yet.
   listLoadGate: { hold: boolean; held: Array<() => void> }
+  // Reports the loaded list again, as the real sidebar does whenever its sessions change.
+  listReport: { current: (() => void) | null }
   // Mounts the real title launcher in the sidebar, as the desktop sidebar does; off by default.
   sidebarSwitcher: { on: boolean }
 } => ({
   sessionIds: ['a', 'b', 'c', 'd'],
   chatTabsMock: { tabs: [], closeAllTabs: vi.fn() },
   listLoadGate: { hold: false, held: [] },
+  listReport: { current: null },
   sidebarSwitcher: { on: false },
 }))
 const gateway = vi.hoisted(() => ({
@@ -42,6 +45,7 @@ const apiMocks = vi.hoisted(() => ({
     perGroup: {},
   })),
   getPins: vi.fn(async () => ({ pins: [] })),
+  getPinnedSessions: vi.fn(async (): Promise<Record<string, unknown>[]> => []),
   searchSessions: vi.fn(async (query: string) => sessionIds
     .filter((id) => `Title ${id}`.toLowerCase().includes(query.toLowerCase()))
     .map((id) => ({ id, title: `Title ${id}`, status: 'idle' }))),
@@ -125,6 +129,7 @@ vi.mock('@/components/chat/chat-sidebar', async () => {
       // As the real sidebar does: the report goes to the latest handler, from a transition.
       const latest = useRef(onSessionsLoaded)
       useEffect(() => { latest.current = onSessionsLoaded })
+      useEffect(() => { listReport.current = () => latest.current?.(sessionIds.map((id) => ({ id }))) })
       useEffect(() => {
         if (variant !== 'mobile' || announced.current) return
         announced.current = true
@@ -272,4 +277,4 @@ export async function openChatBeside() {
   fireEvent.click((await screen.findAllByRole('menuitem', { name: 'Open beside' }))[0])
 }
 
-export { apiMocks, chatTabsMock, gateway, listLoadGate, sessionIds, sidebarSwitcher }
+export { apiMocks, chatTabsMock, gateway, listLoadGate, listReport, sessionIds, sidebarSwitcher }

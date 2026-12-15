@@ -1021,6 +1021,10 @@ export interface EngineLimitBucket {
 }
 
 export interface EngineLimitEngineSnapshot {
+  /** Set by the gateway's limits feed while the first reading is still being taken. */
+  pending?: true;
+  /** Set by the gateway's limits feed when what is shown is not current: fixed copy saying why. */
+  outOfDate?: string;
   name: string;
   available: boolean;
   // `unavailable` = the engine CLI is not installed (temporary — install it).
@@ -1051,6 +1055,10 @@ export interface EngineLimitsResponse {
   accounts?: Record<string, import("./engine-limits-accounts.js").EngineLimitAccountSnapshot[]>;
   /** Every engine login, local and remote, with its state and, where the engine states one, its expiry; see engine-logins.ts. */
   logins?: import("./engine-logins.js").EngineLogin[];
+  /** Readings are being taken in the background; ask again for the result. */
+  refreshing?: true;
+  /** Hosts whose logins have not been read yet. */
+  loginsPending?: string[];
 }
 
 // --- config.yaml `models:` block shapes (all fields optional/forgiving) ---

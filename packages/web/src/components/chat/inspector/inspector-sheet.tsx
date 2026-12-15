@@ -73,12 +73,12 @@ function contextLineWords(inspector: SessionInspectorWire | undefined, flow: Com
   const model = modelOf(inspector, flow.data)
   const effort = inspector?.engine.effort ?? null
   const meter = contextMeterModel(flow.data, flow.live)
-  const percent = meter.kind === 'known' ? meter.percent : null
+  const percent = meter.kind === 'known' ? `${meter.percent} ${meter.percentOf}` : null
   const text = [model ?? 'Context', effort].filter(Boolean).join(' · ')
   const label = [
     ['Context', model].filter(Boolean).join(': '),
     effort && `${effort} effort`,
-    percent && `${percent} of the context window`,
+    percent,
     flow.phase.kind === 'compacting' && 'compacting',
   ].filter(Boolean).join(', ')
   return { text, label: `${label}. Open the context sheet` }

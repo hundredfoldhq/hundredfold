@@ -15,7 +15,7 @@ vi.mock("@/lib/api", () => ({
 
 import { ChatInput } from "../chat-input"
 
-function renderWithCachedQueries(inputProps: { isActive?: boolean; focusTrigger?: number; selectorSlot?: React.ReactNode; statusSlot?: React.ReactNode; terminalActionsSlot?: React.ReactNode } = {}) {
+function renderWithCachedQueries(inputProps: { isActive?: boolean; focusTrigger?: number; selectorSlot?: React.ReactNode; statusSlot?: React.ReactNode; terminalActionsSlot?: React.ReactNode } = {}, seed?: (client: QueryClient) => void) {
   const client = new QueryClient({
     defaultOptions: {
       queries: {
@@ -40,6 +40,7 @@ function renderWithCachedQueries(inputProps: { isActive?: boolean; focusTrigger?
     { name: "custom", description: "Custom skill" },
     { name: "sync", description: "Sync employee context" },
   ])
+  seed?.(client)
 
   return render(
     <QueryClientProvider client={client}>
@@ -115,6 +116,23 @@ describe("ChatInput query-backed menus", () => {
 
     expect(getOrg).not.toHaveBeenCalled()
     expect(getSkills).not.toHaveBeenCalled()
+  })
+
+  it("names each @mention's department as the boards do: the display name, else the slug in words", async () => {
+    renderWithCachedQueries({}, (client) => {
+      client.setQueryData(queryKeys.org.all, {
+        employees: [
+          { name: "quest-lead", displayName: "Quest Lead", department: "side-project", rank: "manager", engine: "claude" },
+          { name: "ops-lead", displayName: "Ops Lead", department: "field-ops", rank: "manager", engine: "claude" },
+        ],
+      })
+      client.setQueryData(["departments"], [{ slug: "side-project", displayName: "Side Quests" }, { slug: "field-ops", displayName: null }])
+    })
+
+    fireEvent.change(screen.getByPlaceholderText("Type a message..."), { target: { value: "@" } })
+    expect(await screen.findByText("Side Quests")).toBeTruthy()
+    expect(screen.getByText("Field Ops")).toBeTruthy()
+    expect(screen.queryByText("side-project")).toBeNull()
   })
 
   it("does not refocus a previously handled composer when its pane becomes active again", async () => {
