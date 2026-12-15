@@ -6,6 +6,7 @@ import { api, type WorkItemDetailWire, type WorkItemFullWire, type WorkItemTreeN
 import type { SessionTreeNodeWire, SessionTreeWire } from "@/lib/session-tree-api"
 import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
+import { COMPOSER_TEXTAREA_CLASS } from "@/components/chat/composer-parts"
 import { event, openTaskTab } from "./fixtures/task-wire"
 import "@/test/preload-menus"
 /* Todos v2 slice 6 stage B — the task page (design-doc §7, task-detail.html).
@@ -841,8 +842,12 @@ describe("the task page", () => {
     expect(bar).toBeTruthy()
     // Mock anatomy: paperclip · "+ Comment" capsule · send, in that order.
     expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).placeholder).toBe("Comment")
-    expect(screen.getByTestId("composer-attach").getAttribute("aria-label")).toBe("Attach")
+    expect(screen.getByTestId("composer-attach").getAttribute("aria-label")).toBe("Attach file")
     expect(screen.getByTestId("composer-send").getAttribute("aria-label")).toBe("Send")
+    // The chat composer's card, textarea and buttons, not a look of its own.
+    expect(screen.getByTestId("composer-card").className).toContain("composer-card-active")
+    expect(screen.getByTestId("composer-input").className).toContain(COMPOSER_TEXTAREA_CLASS)
+    expect(screen.getByTestId("composer-send").className).toContain("size-11")
     expect(screen.queryByTestId("task-composer")).toBeNull()
   })
 })

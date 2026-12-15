@@ -116,13 +116,14 @@ describe("bundled Tauri shell", () => {
     expect(chrome).toContain("TRAFFIC_LIGHT_CENTER_Y: f64 = TOP_ROW_MIDDLE;")
   })
 
-  it("has the page keep clear of the macOS buttons: their right edge, then a pane gutter", () => {
+  it("has the page keep clear of the macOS buttons: their right edge, then a 16px gutter", () => {
     const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
     const css = readFileSync(resolve(here, "../web/src/components/shell/window-chrome/window-chrome.css"), "utf8")
     const rust = (name: string) => Number(new RegExp(`pub const ${name}: f64 = ([0-9.]+);`).exec(chrome)?.[1])
-    // The three native buttons span 54px from the close button's left edge; the gutter is the one between panes.
+    // The three native buttons span 54px from the close button's left edge; the gap after them is 16px, wider
+    // than the 8px between panes so the notch wall stands off the buttons.
     const BUTTONS_WIDTH = 54
-    const GUTTER = 8
+    const GUTTER = 16
     const [, buttonsEnd, gutter] = /--window-controls-inset-left:\s*calc\(\s*(\d+)px\s*\+\s*(\d+)px\s*\)/.exec(css) ?? []
     expect(Number(buttonsEnd)).toBe(rust("TRAFFIC_LIGHT_X") + BUTTONS_WIDTH)
     expect(Number(gutter)).toBe(GUTTER)
