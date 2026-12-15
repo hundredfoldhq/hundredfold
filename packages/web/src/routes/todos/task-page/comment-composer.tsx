@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react"
+import { useEffect, useMemo, useRef, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
 import { ArrowUp, FileText, Image as ImageIcon, Paperclip, X } from "@/components/ui/icon"
 import { useCommentPicker } from "@/components/comment-picker"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
@@ -75,6 +75,29 @@ function useComposer({ workItemId, slot, replyTo, announce, onSent, onRestored }
   return { draft, setDraft, pending, stage, unstage, submit, sending: send.isPending }
 }
 
+/** The box is as tall as what is written in it, up to nine lines or so. */
+function useGrowWith(draft: string, textareaRef: RefObject<HTMLTextAreaElement | null>) {
+  useEffect(() => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    textarea.style.height = "auto"
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`
+  }, [draft, textareaRef])
+}
+
+function sendOnEnter(event: KeyboardEvent, submit: () => void) {
+  if (event.key !== "Enter" || event.shiftKey) return
+  event.preventDefault()
+  submit()
+}
+
+function stagePasted(event: ClipboardEvent, stage: (files: File[]) => void) {
+  const files = [...event.clipboardData.files]
+  if (files.length === 0) return
+  event.preventDefault()
+  stage(files)
+}
+
 export function CommentComposer(props: ComposerProps) {
   const { workItemId, byName, slot, phone = false, replyTo, onCancelReply, textareaRef } = props
   // The box under a comment answers it and nothing else; the phone's one box does both.
@@ -85,26 +108,7 @@ export function CommentComposer(props: ComposerProps) {
   // A member's comment wakes no one, so the picker offers no one to mention.
   const employees = useMemo(() => (memberMode ? [] : [...byName.values()]), [byName, memberMode])
   const picker = useCommentPicker({ value: draft, setValue: setDraft, employees, todoId: workItemId, sessionTags: !memberMode, textareaRef })
-  useEffect(() => {
-    const textarea = textareaRef.current
-    if (!textarea) return
-    textarea.style.height = "auto"
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`
-  }, [draft, textareaRef])
-
-  const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (picker.onKeyDown(event)) return
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault()
-      submit()
-    }
-  }
-  const onPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = [...event.clipboardData.files]
-    if (files.length === 0) return
-    event.preventDefault()
-    stage(files)
-  }
+  useGrowWith(draft, textareaRef)
 
   return (
     <div className={`rounded-[22px] p-3 ${ownReply ? "border border-[var(--separator)] bg-[var(--bg)]" : "bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]"}`}>
@@ -117,8 +121,10 @@ export function CommentComposer(props: ComposerProps) {
           value={draft}
           onChange={picker.onChange}
           onSelect={picker.onSelect}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
+          onKeyDown={(event) => {
+            if (!picker.onKeyDown(event)) sendOnEnter(event, submit)
+          }}
+          onPaste={(event) => stagePasted(event, stage)}
           aria-label={replyTo ? "Reply" : "Add a comment"}
           data-testid={`${testId}-input`}
           rows={2}
