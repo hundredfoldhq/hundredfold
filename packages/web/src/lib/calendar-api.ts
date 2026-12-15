@@ -176,6 +176,29 @@ export interface BlockChangeWire {
   at: string
 }
 
+export type ChangeSourceWire = "web" | "tool" | "api" | "sync" | "placer" | "run"
+export type ChangeEntityWire = "block" | "busy" | "override" | "todo_schedule" | "schedule" | "series" | "config"
+/** What a change was about, as it stood: the keys are its entity's own. */
+export type ChangeImageWire = Record<string, unknown>
+
+/** One thing anybody but the calendar's owner changed on it (FR-072). */
+export interface RecentChangeWire {
+  id: string
+  at: string
+  /** `user:<id>`, `@operator`, `employee:<slug>`, `session:<id>`, `placer`, `run:<id>` or `google`; a member reads plainer words. */
+  actor: string
+  source: ChangeSourceWire
+  entity: ChangeEntityWire
+  entityId: string
+  before: ChangeImageWire | null
+  after: ChangeImageWire | null
+  reason: string | null
+  /** Whether it could be put back when this was read. */
+  undoable: boolean
+  todoId?: string
+  title?: string | null
+}
+
 export interface CalendarWire {
   owner: string
   timeZone: string
@@ -287,6 +310,10 @@ export const getRun = (id: string) => get<RunWire>(`/api/calendar/runs/${enc(id)
 /** What undoing a run would do; nothing is written. */
 export const previewUndoRun = (id: string) => get<UndoWire>(`/api/calendar/runs/${enc(id)}/undo`)
 export const undoRun = (id: string) => post<UndoWire>(`/api/calendar/runs/${enc(id)}/undo`, {})
+
+export const listChanges = (owner: string | undefined, limit: number, source?: ChangeSourceWire) =>
+  get<{ changes: RecentChangeWire[] }>(`/api/calendar/changes${query({ owner, limit: String(limit), source })}`)
+export const undoChange = (id: string) => post(`/api/calendar/changes/${enc(id)}/undo`, {})
 
 export const getDeadlineFixes = (todoId: string) => get<FixesWire>(`/api/work-items/${enc(todoId)}/deadline-fixes`)
 

@@ -4,18 +4,18 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/lib/api"
-import type { CalendarSettingsWire, CalendarWire, UndoWire } from "@/lib/calendar-api"
+import type { CalendarSettingsWire, CalendarWire, RecentChangeWire, UndoWire } from "@/lib/calendar-api"
 import { useQueryInvalidation } from "@/hooks/use-query-invalidation"
 import { resetCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
-import { calendarFixture, lastRun, run, SETTINGS } from "./fixtures"
+import { calendarFixture, lastRun, recentChange, run, SETTINGS } from "./fixtures"
 
 /** T046b and T063: the scheduler's line, its history, Run now and Undo, each as the API says it is. */
 
 const calls = vi.hoisted(() => ({
   getCalendar: vi.fn(), getCalendarSettings: vi.fn(), markChangesSeen: vi.fn(), startRun: vi.fn(), listRuns: vi.fn(), getRun: vi.fn(),
-  previewUndoRun: vi.fn(), undoRun: vi.fn(),
+  previewUndoRun: vi.fn(), undoRun: vi.fn(), listChanges: vi.fn(), undoChange: vi.fn(),
 }))
 const gateway = vi.hoisted(() => ({ hear: undefined as ((event: unknown) => void) | undefined }))
 
@@ -62,6 +62,7 @@ beforeEach(() => {
   calls.getCalendar.mockImplementation(async () => calendarFixture(held))
   calls.getCalendarSettings.mockImplementation(async () => settings)
   calls.listRuns.mockResolvedValue({ runs: [] })
+  calls.listChanges.mockResolvedValue({ changes: [] })
   calls.getRun.mockImplementation(async (id: string) => run({ id }))
 })
 afterEach(() => vi.useRealTimers())
@@ -235,7 +236,7 @@ describe("undoing a run", () => {
 })
 
 describe("the scheduler's history", () => {
-  const open = async (data: Partial<CalendarWire> = {}) => fireEvent.click(within(await show(data)).getByRole("button", { name: "Scheduler runs" }))
+  const open = async (data: Partial<CalendarWire> = {}) => fireEvent.click(within(await show(data)).getByRole("button", { name: "Calendar history" }))
 
   it("says there is none before the first run", async () => {
     await open()
@@ -285,5 +286,77 @@ describe("the scheduler's history", () => {
     expect(rows.map((row) => row.textContent)).toEqual([
       "11:02FailedIts session failed · The hourly check", "Skipped 11:02 · Its engine could not be used",
     ])
+  })
+})
+
+describe("what others changed", () => {
+  /** The gateway's list, whichever sources are asked for. */
+  let changes: RecentChangeWire[]
+  const open = async (phone = false) => {
+    calls.listChanges.mockImplementation(async (_owner: unknown, _limit: number, source?: string) => ({ changes: changes.filter((change) => !source || change.source === source) }))
+    fireEvent.click(within(await show({}, phone)).getByRole("button", { name: "Calendar history" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Recent changes" }))
+  }
+  const rows = async () => within(await screen.findByTestId("recent-changes")).getAllByRole("listitem")
+
+  it("says there is none", async () => {
+    changes = []
+    await open()
+    expect(await screen.findByText(/No changes by anyone else/)).toBeTruthy()
+  })
+
+  it("says who changed what and when, and puts one back", async () => {
+    changes = [recentChange(), recentChange({ id: "chg_2", at: `${TODAY}T09:00:00.000Z`, entity: "config", todoId: undefined, title: undefined, before: null, after: { version: "b" }, reason: null, undoable: false })]
+    calls.undoChange.mockImplementation(async () => {
+      changes = [{ ...changes[0]!, undoable: false }, changes[1]!]
+      return { undone: true }
+    })
+    await open()
+    const [moved, config] = await rows()
+    for (const words of ["10:40", "planner", "TSK-1 Write the plan", "Fri 6 Mar, 08:00–09:00 → Fri 6 Mar, 14:00–15:00", "Why You asked for the afternoon"]) expect(moved!.textContent).toContain(words)
+    expect(config!.textContent).toContain("This kind of change can't be undone here.")
+    expect(within(config!).queryByRole("button")).toBeNull()
+    fireEvent.click(within(moved!).getByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(within(moved!).getByRole("status").textContent).toBe("Undone."))
+    expect(calls.undoChange.mock.calls).toEqual([["chg_1"]])
+    expect(within(moved!).queryByRole("button")).toBeNull()
+  })
+
+  it("says so when the block was edited since: told by a frame, or refused on the press", async () => {
+    changes = [recentChange(), recentChange({ id: "chg_2", entityId: "wb_2" })]
+    await open()
+    changes = [changes[0]!, { ...changes[1]!, undoable: false }]
+    frame("block", {})
+    await waitFor(async () => expect((await rows())[1]!.textContent).toContain("Can't be undone: it has changed since"))
+    calls.undoChange.mockRejectedValue(new ApiError(409, "What it changed has moved on since, so there is nothing to put back"))
+    fireEvent.click(within((await rows())[0]!).getByRole("button", { name: "Undo" }))
+    expect((await screen.findByRole("alert")).textContent).toBe("Not undone. What it changed has moved on since, so there is nothing to put back.")
+  })
+
+  it("gives a run's changes as one row that opens the run, with a private reason told as that", async () => {
+    const ran = { actor: "run:run_7", source: "run", undoable: false } as const
+    changes = [recentChange({ id: "chg_1", ...ran, reason: null }), recentChange({ id: "chg_2", ...ran, todoId: "TSK-2", title: "Call the bank", before: null })]
+    await open()
+    const [row] = await rows()
+    expect(row!.textContent).toContain("The scheduler1 block added, 1 moved")
+    fireEvent.click(within(row!).getByRole("button", { expanded: false }))
+    expect(row!.textContent).toContain("Why Private. The scheduler was shown a board you are not on.")
+    expect(within(row!).queryByRole("button", { name: "Undo" })).toBeNull()
+    fireEvent.click(within(row!).getByRole("button", { name: "Open the run" }))
+    await screen.findByTestId("run-detail")
+    expect(calls.getRun).toHaveBeenCalledWith("run_7")
+    fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    expect((await screen.findByRole("tab", { name: "Recent changes" })).getAttribute("aria-selected")).toBe("true")
+  })
+
+  it("keeps an employee's change that a page of the planner's moves has pushed out", async () => {
+    changes = []
+    await open()
+    const move = (index: number) => recentChange({ id: `chg_p${index}`, actor: "placer", source: "placer", undoable: false })
+    const own = recentChange({ id: "chg_old", at: `${TODAY}T01:00:00.000Z` })
+    calls.listChanges.mockImplementation(async (_owner: unknown, limit: number, source?: string) => ({ changes: source === "tool" ? [own] : source ? [] : Array.from({ length: limit }, (_, index) => move(index)) }))
+    frame("block", {})
+    await waitFor(async () => expect(await rows()).toHaveLength(2))
+    expect(within((await rows())[1]!).getByRole("button", { name: "Undo" })).toBeTruthy()
   })
 })

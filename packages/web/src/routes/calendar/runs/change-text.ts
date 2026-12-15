@@ -1,0 +1,197 @@
+import type { BlockWire, BusyWire, ChangeImageWire, OverrideWire, RecentChangeWire, ScheduleWire } from "@/lib/calendar-api"
+import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { overrideText } from "../editors/override"
+import { clock, clockRange, DAY_MIN, dayMonth, weekdayShort, zoned } from "../time"
+import { countOf } from "./run-text"
+
+/* What somebody else changed on the calendar, in words (FR-072). A change carries what it was about as it stood
+ * before and after, so a row can say where it was and where it went. */
+
+export interface ChangeWords { title: string; from?: string; to: string }
+
+/** The reader's zone, and the calendar's own, where its whole days begin and end. */
+export interface Zones { zone: string; calendar: string }
+
+type Images = Pick<RecentChangeWire, "before" | "after">
+
+const dayText = (day: string): string => `${weekdayShort(day)} ${dayMonth(day)}`
+const instantText = (instant: string, zone: string): string => {
+  const at = zoned(instant, zone)
+  return `${dayText(at.day)}, ${clock(at.minute)}`
+}
+
+/** `Fri 6 Mar, 10:00–11:00`: the list goes back further than the week on screen, so the month is said. */
+function spanText({ start, end }: { start: string; end: string }, zone: string): string {
+  const [from, to] = [zoned(start, zone), zoned(end, zone)]
+  return `${dayText(from.day)}, ${clockRange(from.minute, to.day === from.day ? to.minute : DAY_MIN)}`
+}
+
+function busyTime(busy: BusyWire, { zone, calendar }: Zones): string {
+  if (!busy.allDay) return spanText(busy, zone)
+  const [first, last] = [zoned(busy.start, calendar).day, zoned(Date.parse(busy.end) - 1, calendar).day]
+  return `${dayText(first)}${last === first ? "" : ` to ${dayText(last)}`}, all day`
+}
+
+const differs = (before: unknown, after: unknown): boolean => JSON.stringify(before ?? null) !== JSON.stringify(after ?? null)
+
+/** Where a thing was and went: added, removed, moved, or left in place with `rest` changed about it. */
+function moveWords(from: string | undefined, to: string | undefined, rest: string[]): Omit<ChangeWords, "title"> {
+  if (to === undefined) return { from, to: "Removed" }
+  if (from === undefined) return { to }
+  if (from === to) return { to: rest.join(" · ") || "Changed" }
+  return { from, to: [to, ...rest].join(" · ") }
+}
+
+function blockWords({ before, after }: Images, zone: string): Omit<ChangeWords, "title"> {
+  const [was, is] = [before, after] as unknown as [BlockWire | null, BlockWire | null]
+  const rest = was && is ? [
+    was.pinned !== is.pinned && (is.pinned ? "Pinned" : "Unpinned"),
+    was.doneMin !== is.doneMin && `${formatMinutes(is.doneMin)} done, was ${formatMinutes(was.doneMin)}`,
+  ].filter((part): part is string => part !== false) : []
+  return moveWords(was ? spanText(was, zone) : undefined, is ? spanText(is, zone) : undefined, rest)
+}
+
+function busyParts(was: BusyWire, is: BusyWire): string[] {
+  const buffers = ({ bufferBeforeMin, bufferAfterMin }: BusyWire) => [bufferBeforeMin, bufferAfterMin]
+  return [
+    was.title !== is.title && `Was “${was.title}”`,
+    differs(was.repeat, is.repeat) && "Repeat changed",
+    differs(buffers(was), buffers(is)) && "Buffers changed",
+  ].filter((part): part is string => part !== false)
+}
+
+function busyWords({ before, after }: Images, zones: Zones): ChangeWords {
+  const [was, is] = [before, after] as unknown as [BusyWire | null, BusyWire | null]
+  const moved = moveWords(was ? busyTime(was, zones) : undefined, is ? busyTime(is, zones) : undefined, was && is ? busyParts(was, is) : [])
+  return { title: (is ?? was)!.title, ...moved }
+}
+
+function overrideWords({ before, after }: Images): ChangeWords {
+  const [was, is] = [before, after] as unknown as [OverrideWire | null, OverrideWire | null]
+  const text = (override: OverrideWire | null): string => {
+    if (!override) return "Usual hours"
+    return override.kind === "block" ? `Open ${override.ranges.map(([from, to]) => `${from}–${to}`).join(", ")}` : overrideText(override)
+  }
+  return { title: dayText((is ?? was)!.date), from: text(was), to: text(is) }
+}
+
+function scheduleWords({ before, after }: Images): ChangeWords {
+  const [was, is] = [before, after] as unknown as [ScheduleWire | null, ScheduleWire | null]
+  const title = `Schedule “${(is ?? was)!.name}”`
+  if (!was || !is) return { title, to: is ? "Added" : "Removed" }
+  const parts = [
+    was.name !== is.name && `Was “${was.name}”`, differs(was.weekly, is.weekly) && "Hours changed", differs(was.timeZone, is.timeZone) && "Time zone changed",
+  ].filter(Boolean)
+  return { title, to: parts.join(" · ") || "Changed" }
+}
+
+/* ── A Todo's scheduling fields ─────────────────────────────────────────────── */
+
+type Show = (value: unknown, image: ChangeImageWire, zone: string) => string
+
+const minutes: Show = (value) => (typeof value === "number" ? formatMinutes(value) : "none")
+const onOff: Show = (value) => (value ? "on" : "off")
+
+const FIELDS: Record<string, { label: string; show?: Show }> = {
+  owner: { label: "Moved between calendars" },
+  estimateMin: {
+    label: "Estimate",
+    show: (value, image, zone) => `${value && image.estimateKind && image.estimateKind !== "confirmed" ? "~" : ""}${minutes(value, image, zone)}`,
+  },
+  progressMin: { label: "Done", show: minutes },
+  autoSchedule: { label: "Auto-schedule", show: onOff },
+  minChunkMin: { label: "Minimum chunk", show: minutes },
+  noChunks: { label: "No chunks", show: onOff },
+  scheduleId: { label: "Its schedule changed" },
+  deadlineKind: { label: "Deadline", show: (value) => String(value) },
+  fixedStart: { label: "Fixed time", show: (value, _image, zone) => (typeof value === "string" ? instantText(value, zone) : "none") },
+  fixedDurationMin: { label: "Fixed length", show: minutes },
+  dailyCapMin: { label: "Most in a day", show: minutes },
+}
+
+function fieldText(key: string, { before, after }: Images, zone: string): string | null {
+  const field = FIELDS[key]
+  if (!field) return null
+  if (!field.show || !after) return field.label
+  const is = field.show(after[key], after, zone)
+  return before ? `${field.label} ${field.show(before[key], before, zone)} → ${is}` : `${field.label} ${is}`
+}
+
+function fieldsText(images: Images, zone: string): string {
+  const texts = Object.keys(images.after ?? images.before ?? {}).map((key) => fieldText(key, images, zone)).filter(Boolean)
+  if (texts.length > 0) return texts.join(" · ")
+  return images.after && "estimateKind" in images.after ? `Estimate ${String(images.after.estimateKind ?? "cleared")}` : "Scheduling changed"
+}
+
+/* ── A row ──────────────────────────────────────────────────────────────────── */
+
+function seriesWords({ before, after }: Images): ChangeWords {
+  const template = (after ?? before)?.template as { title?: string } | undefined
+  return { title: template?.title ?? "A repeating Todo", to: !before ? "Added" : after ? "Changed" : "Removed" }
+}
+
+export function changeWords(change: RecentChangeWire, zones: Zones): ChangeWords {
+  const title = change.title ?? ""
+  switch (change.entity) {
+    case "block": return { title, ...blockWords(change, zones.zone) }
+    case "todo_schedule": return { title, to: fieldsText(change, zones.zone) }
+    case "busy": return busyWords(change, zones)
+    case "override": return overrideWords(change)
+    case "schedule": return scheduleWords(change)
+    case "series": return seriesWords(change)
+    case "config": return { title: "The scheduler's config file", to: "Edited" }
+  }
+}
+
+const AUTOMATIC = { placer: "The planner", run: "The scheduler", sync: "Google Calendar" } as const
+
+/** Who changed it, when that was no person or employee. */
+export const automaticWho = ({ source }: RecentChangeWire): string | null => (source in AUTOMATIC ? AUTOMATIC[source as keyof typeof AUTOMATIC] : null)
+
+/** The run a change was part of: it is undone with the rest of that run. */
+export const runOfChange = ({ actor }: RecentChangeWire): string | null => (actor.startsWith("run:") ? actor.slice("run:".length) : null)
+
+/** Nothing here puts these back: a file is edited by hand, and a repeating Todo makes its own occurrences. */
+function isOtherKind({ entity, before }: RecentChangeWire): boolean {
+  if (entity === "todo_schedule") return !before || "seriesId" in before
+  return entity === "config" || entity === "series"
+}
+
+/** Why a person's or an employee's change has no Undo. */
+export function whyNotUndoable(change: RecentChangeWire): string {
+  if (isOtherKind(change)) return "This kind of change can't be undone here."
+  if (change.entity !== "block") return "Can't be undone: it has changed since."
+  if ([change.before, change.after].some((image) => image?.source === "fixed")) return "Can't be undone here: it follows its Todo's fixed time."
+  return "Can't be undone: it has changed since, or its Todo is closed or on another calendar."
+}
+
+export type RecentRow =
+  | { kind: "one"; change: RecentChangeWire }
+  /** What the planner, a run or the sync did in one go. */
+  | { kind: "set"; changes: RecentChangeWire[] }
+
+const sameSet = (a: RecentChangeWire, b: RecentChangeWire): boolean => a.at === b.at && a.actor === b.actor && a.source === b.source
+
+/** The changes, newest first, with what one automatic pass did as one row: it may move every block there is. */
+export function recentRows(changes: readonly RecentChangeWire[]): RecentRow[] {
+  const sets: RecentChangeWire[][] = []
+  for (const change of changes) {
+    const last = sets[sets.length - 1]
+    if (last && automaticWho(change) && sameSet(last[0]!, change)) last.push(change)
+    else sets.push([change])
+  }
+  return sets.map((set) => (set.length === 1 ? { kind: "one", change: set[0]! } : { kind: "set", changes: set }))
+}
+
+/** `2 blocks added, 1 moved, 1 other change` */
+export function setText(changes: readonly RecentChangeWire[]): string {
+  const blocks = changes.filter((change) => change.entity === "block")
+  const counts = [
+    ["added", blocks.filter((change) => !change.before).length],
+    ["moved", blocks.filter((change) => change.before && change.after).length],
+    ["removed", blocks.filter((change) => !change.after).length],
+  ] as const
+  const said = counts.filter(([, count]) => count > 0).map(([verb, count], index) => `${index === 0 ? countOf(count, "block") : count} ${verb}`)
+  const others = changes.length - blocks.length
+  return [...said, ...(others > 0 ? [countOf(others, "other change")] : [])].join(", ")
+}
