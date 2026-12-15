@@ -808,11 +808,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             className="min-h-0 flex-1 overflow-auto pb-[var(--hundredfold-scaffold-bottom)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 lg:pb-10"
           >
             {data.isError ? (
-              <BoardErrorCard error={data.error} />
+              <BoardErrorCard error={data.error} belowFilterBar={showFilterBar} />
             ) : data.isLoading ? (
-              <BoardSkeleton embedded={embedded} />
+              <BoardSkeleton embedded={embedded} belowFilterBar={showFilterBar} />
             ) : filteredEmpty ? (
-              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} />
+              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} belowFilterBar={showFilterBar} />
             ) : (
             <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 ${showFilterBar ? "pt-2" : "pt-5"} max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
