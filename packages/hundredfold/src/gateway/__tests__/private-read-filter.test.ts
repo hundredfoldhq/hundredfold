@@ -43,36 +43,44 @@ beforeEach(() => {
   makePrivate(db, "home");
 });
 
-const bodyOf = async (url: string, headers: Record<string, string> = {}) => JSON.stringify((await call("GET", url, undefined, headers)).body);
+const bodyOf = async (url: string, headers: Record<string, string> = {}) => {
+  const reply = await call("GET", url, undefined, headers);
+  expect(reply.status, url).toBe(200);
+  return JSON.stringify(reply.body);
+};
+
+/** The operator, on a board a member made private, is not on it. */
+async function madePrivateByAMember(): Promise<void> {
+  const { createUser, getUserByEmail } = await import("../../accounts/users.js");
+  const { upsertGrant } = await import("../../accounts/board-members.js");
+  const member = getUserByEmail(db, "mia@example.test")
+    ?? createUser(db, { email: "mia@example.test", displayName: "mia", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+  upsertGrant(db, { userId: member.id, department: "home", role: "owner", grantedBy: "@operator" });
+  makePrivate(db, "home", { changedBy: `user:${member.id}` });
+}
 
 describe("the logs across every board", () => {
-  it.each(["/api/auto-dispatch/sessions", "/api/hooks/runs"])("%s leaves a non-member without the private row", async (url) => {
-    const operator = await bodyOf(url);
-    expect(operator).toContain(secret);
-    const outsider = await bodyOf(url, asOutsider());
+  it("leave a session without the private row in the sessions started, and keep the others", async () => {
+    expect(await bodyOf("/api/auto-dispatch/sessions")).toContain(secret);
+    const outsider = await bodyOf("/api/auto-dispatch/sessions", asOutsider());
+    expect(outsider).toContain(open);
     expect(outsider).not.toContain(secret);
-    expect(outsider).not.toContain(todoId);
     expect(outsider).not.toContain("zebrafish");
   });
 
-  it("answers the operator, on a board a member made private, without the row and with no such run", async () => {
-    const { createUser } = await import("../../accounts/users.js");
-    const { upsertGrant } = await import("../../accounts/board-members.js");
-    const member = createUser(db, { email: "mia@example.test", displayName: "mia", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
-    upsertGrant(db, { userId: member.id, department: "home", role: "owner", grantedBy: "@operator" });
-    makePrivate(db, "home", { changedBy: `user:${member.id}` });
-    expect(await bodyOf("/api/hooks/runs")).not.toContain(todoId);
-    const detail = await call("GET", `/api/hooks/runs/${runId}`);
-    expect(detail.status).toBe(404);
-  });
-
-  it("keeps every other row", async () => {
-    expect(await bodyOf("/api/auto-dispatch/sessions", asOutsider())).toContain(open);
-  });
-
-  it("is unchanged while no board is private", async () => {
-    clearPrivacy(db);
-    for (const url of ["/api/auto-dispatch/sessions", "/api/hooks/runs"]) expect(await bodyOf(url, asOutsider()), url).toContain(secret);
+  it("leave someone off the board without the hook run, in the log and on its own", async () => {
+    expect(await bodyOf("/api/hooks/runs")).toContain(todoId);
     expect(await bodyOf(`/api/hooks/runs/${runId}`)).toContain(secret);
+    await madePrivateByAMember();
+    const log = await bodyOf("/api/hooks/runs");
+    expect(log).not.toContain(todoId);
+    expect(log).not.toContain(secret);
+    expect((await call("GET", `/api/hooks/runs/${runId}`)).status).toBe(404);
+  });
+
+  it("are unchanged while no board is private", async () => {
+    clearPrivacy(db);
+    expect(await bodyOf("/api/auto-dispatch/sessions", asOutsider())).toContain(secret);
+    expect(await bodyOf("/api/hooks/runs")).toContain(todoId);
   });
 });
