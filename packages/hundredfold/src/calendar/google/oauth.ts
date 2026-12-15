@@ -4,9 +4,10 @@ import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
 import type { CalendarConfig } from "../../shared/calendar-config.js";
 import { resolveEnvVar } from "../../shared/env-ref.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
+import { ownerIsActive } from "../owner-active.js";
 import { GoogleCalendarClient } from "./client.js";
 import {
-  claimToldError, clearConnectionError, readConnection, releaseToldError, saveConnection, setConnectionError,
+  accountInUse, claimToldError, clearConnectionError, readConnection, releaseToldError, saveConnection, setConnectionError,
 } from "./connections.js";
 import { errorCode, GoogleError, send, withBackoff, type GoogleReply, type GoogleTransport, type Sleep } from "./http.js";
 import { readTokens, writeTokens, type GoogleTokens } from "./token-files.js";
@@ -259,6 +260,20 @@ export class GoogleAuth {
     return primary.id;
   }
 
+  /**
+   * Store a connection and its tokens together: a token file that cannot be written leaves no connection claiming to
+   * have one. False, with nothing stored, when the owner's account was disabled or deleted while Google was answering.
+   */
+  private save(owner: string, account: string, tokens: GoogleTokens): boolean {
+    const db = this.deps.db();
+    return db.transaction(() => {
+      if (!ownerIsActive(db, owner)) return false;
+      saveConnection(db, owner, account);
+      writeTokens(this.deps.home, owner, tokens);
+      return true;
+    }).immediate();
+  }
+
   /** Finish `owner`'s connection from the address the browser landed on: a state started for another owner is refused. */
   async finish(state: string, redirectedUrl: string, owner: string): Promise<{ owner: string; account: string }> {
     const { entry, code } = this.consume(state, redirectedUrl, owner);
@@ -271,12 +286,11 @@ export class GoogleAuth {
       if (!(err instanceof GoogleError)) throw err;
       throw new GoogleError("exchange_failed", err.message, err.status, err.reason);
     }
-    const db = this.deps.db();
-    // Together: a token file that cannot be written leaves no connection claiming to have one.
-    db.transaction(() => {
-      saveConnection(db, entry.owner, account);
-      writeTokens(this.deps.home, entry.owner, tokens);
-    }).immediate();
+    if (!this.save(entry.owner, account, tokens)) {
+      // One grant serves every connection to an account, so it is left while another connection uses it.
+      if (!accountInUse(this.deps.db(), account)) await this.revoke(entry.owner, tokens);
+      throw new GoogleError("exchange_failed", "This account can no longer connect a calendar.");
+    }
     return { owner: entry.owner, account };
   }
 

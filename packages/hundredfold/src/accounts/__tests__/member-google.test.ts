@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
-import { FakeGoogle, SECRETS } from "../../calendar/google/__tests__/fake-google.js";
+import { FakeGoogle, SECRETS, type FakeCall } from "../../calendar/google/__tests__/fake-google.js";
 import { FakeCalendar, PRIMARY } from "../../calendar/google/__tests__/fake-calendar.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-google-"));
@@ -31,6 +31,10 @@ let fake: FakeGoogle;
 let cal: FakeCalendar;
 /** While set, Google answers every Calendar call with an outage. */
 let outage = false;
+/** While set, Google says the grant it is asked to renew is over. */
+let grantOver = false;
+/** What happens while Google is answering a call: the call is made, and its answer comes after this. */
+let meanwhile: ((call: FakeCall) => Promise<void>) | undefined;
 let sync: import("../../calendar/google/sync.js").GoogleSync;
 let auth: import("../../calendar/google/oauth.js").GoogleAuth;
 
@@ -74,7 +78,12 @@ beforeAll(async () => {
   const { GoogleAuth } = await import("../../calendar/google/oauth.js");
   const { calendarServices } = await import("../../gateway/api.js");
   fake = new FakeGoogle();
-  fake.handler = (call) => (outage && call.url.hostname === "www.googleapis.com" ? { status: 503, body: {} } : cal.handler(call));
+  fake.handler = async (call) => {
+    if (grantOver && call.form?.get("grant_type") === "refresh_token") return { status: 400, body: { error: "invalid_grant" } };
+    const reply = outage && call.url.hostname === "www.googleapis.com" ? { status: 503, body: {} } : await cal.handler(call);
+    await meanwhile?.(call);
+    return reply;
+  };
   auth = new GoogleAuth({ db: () => h.db, home: h.home, config: () => h.context.getConfig(), transport: fake.transport, sleep: async () => {} });
   h.context.googleAuth = auth;
   sync = calendarServices(h.context).googleSync();
@@ -87,6 +96,8 @@ afterAll(async () => { await h.close(); });
 
 beforeEach(async () => {
   outage = false;
+  grantOver = false;
+  meanwhile = undefined;
   channel.sent.length = 0;
   h.context.config.calendar.google = { ...CLIENT };
   await disconnectEveryone();
@@ -325,6 +336,39 @@ describe("Todos made from a member's events", () => {
   });
 });
 
+describe("a board made private without the member", () => {
+  it("takes nothing more of theirs, whatever role they still hold on it, from a rule or a request", async () => {
+    const { makePrivate } = await import("../../calendar/__tests__/private-boards-fixture.js");
+    const boardOf = (eventId: string) => h.db.prepare(
+      "SELECT w.department FROM calendar_google_events g JOIN work_items w ON w.id = g.todo_id WHERE g.kind = 'link' AND g.event_id = ?",
+    ).pluck().get(eventId);
+    await connect(mia);
+    cal.userAdds(WORK, "before", event("Roof #todo", 3));
+    const chosen = await h.as(mia, "PATCH", "/api/calendar/google", { readCalendars: [{ id: WORK }], todoRules: { titleTag: "#todo", board: "ops" } });
+    expect(chosen.status, chosen.text).toBe(200);
+    await settle(mia);
+    await sync.sync(ownerOf(mia));
+    expect(boardOf("before")).toBe("ops");
+
+    makePrivate(h.db, "ops", { personalOwner: ownerOf(vic), changedBy: ownerOf(vic) });
+    try {
+      // Her role on it would still let her write, so only not being able to read it keeps her Todos off it.
+      const { ownerMayWriteTo } = await import("../../calendar/google/boards.js");
+      expect(ownerMayWriteTo(h.db, ownerOf(mia), "ops")).toBe(true);
+      cal.userAdds(WORK, "after", event("Gutters #todo", 5));
+      cal.userAdds(WORK, "asked", event("Paint", 7));
+      await sync.sync(ownerOf(mia));
+      const personal = h.db.prepare("SELECT department FROM board_privacy WHERE personal_owner = ?").pluck().get(ownerOf(mia));
+      expect(personal).toEqual(expect.any(String));
+      expect(boardOf("after")).toBe(personal);
+      expect((await h.as(mia, "POST", `/api/calendar/events/${WORK}/asked/todo`, { board: "ops" })).status).toBe(400);
+      expect((await h.as(mia, "PATCH", "/api/calendar/google", { todoRules: { board: "ops" } })).status).toBe(400);
+    } finally {
+      h.db.prepare("DELETE FROM board_privacy WHERE department = 'ops'").run();
+    }
+  });
+});
+
 describe("a personal board is one board", () => {
   it("is the instance owner's own for their `user:` calendar, and a member's own to them", async () => {
     const { createUser } = await import("../users.js");
@@ -367,6 +411,28 @@ describe("a member's sync failing", () => {
     expect(failing).toMatchObject({ connected: true, status: "error" });
     expect(failing.lastError).toEqual(expect.any(String));
     expect(channel.sent).toEqual([]);
+  });
+
+  it("keeps a member's expired access to their own status, where the operator's is told in the channel", async () => {
+    const { readTokens, writeTokens } = await import("../../calendar/google/token-files.js");
+    const lapse = async (owner: string) => {
+      writeTokens(h.home, owner, { ...readTokens(h.home, owner)!, expiresAt: new Date(0).toISOString() });
+      await sync.sync(owner);
+    };
+    await connect(mia);
+    grantOver = true;
+    await lapse(ownerOf(mia));
+    expect((await status(mia)).body).toMatchObject({ status: "auth_expired", lastError: expect.stringContaining("expired") });
+    expect(channel.sent).toEqual([]);
+
+    // The same for the operator does reach it, so an empty channel above is not for want of a notice.
+    grantOver = false;
+    await h.operator("PATCH", "/api/calendar/settings", { enabled: true });
+    const { state } = auth.start("@operator");
+    await auth.finish(state, redirect(state), "@operator");
+    grantOver = true;
+    await lapse("@operator");
+    expect(channel.sent).toEqual([expect.stringContaining("Google access has expired")]);
   });
 
   it("is told in the operator's channel for the operator's own calendar, which the member's is not", async () => {
@@ -455,7 +521,154 @@ describe("a member's account being disabled", () => {
   });
 });
 
+describe("a member's account going while Google is answering", () => {
+  let joined = 0;
+  /** A member of their own for each case, since the case ends their account. */
+  const newMember = async () => {
+    joined += 1;
+    const member = await h.join(`gone${joined}@example.test`, "collaborator", "ops", `Gone ${joined}`);
+    expect((await h.as(member, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    return member;
+  };
+  const remove = async (member: Member) => { expect((await h.operator("DELETE", `/api/people/${member.userId}`)).status).toBe(200); };
+  const disable = async (member: Member) => { expect((await h.operator("PATCH", `/api/people/${member.userId}`, { status: "disabled" })).status).toBe(200); };
+  /** End the account in the middle of the first call that matches, and keep what was asked of Google after it. */
+  const during = (matches: (call: FakeCall) => boolean, act: () => Promise<void>) => {
+    const seen = { at: -1, after: () => fake.calls.slice(seen.at + 1) };
+    meanwhile = async (call) => {
+      if (seen.at >= 0 || !matches(call)) return;
+      seen.at = fake.calls.indexOf(call);
+      await act();
+    };
+    return seen;
+  };
+  const isExchange = (call: FakeCall) => call.form?.get("grant_type") === "authorization_code";
+  const isRefresh = (call: FakeCall) => call.form?.get("grant_type") === "refresh_token";
+  const isCalendarList = (call: FakeCall) => call.url.pathname === "/calendar/v3/users/me/calendarList";
+  const isListing = (id: string) => (call: FakeCall) => call.method === "GET" && call.url.pathname.endsWith(`/${encodeURIComponent(id)}/events`);
+  const isRevoke = (call: FakeCall) => call.url.pathname === "/revoke";
+  const held = (member: Member) => Object.fromEntries(["calendar_connections", "calendar_external_events", "calendar_google_events"]
+    .map((table) => [table, h.db.prepare(`SELECT count(*) FROM ${table} WHERE owner = ?`).pluck().get(ownerOf(member))]));
+  const NOTHING = { calendar_connections: 0, calendar_external_events: 0, calendar_google_events: 0 };
+  const hasTokens = async (member: Member) =>
+    fs.existsSync((await import("../../calendar/google/token-files.js")).tokenFilePath(h.home, ownerOf(member)));
+
+  it.each([
+    ["deleted", "the exchange", remove, isExchange],
+    ["deleted", "the account's name being asked for", remove, isCalendarList],
+    ["disabled", "the exchange", disable, isExchange],
+  ] as const)("saves no connection for an account %s during %s, and withdraws the grant", async (_how, _when, end, matches) => {
+    const member = await newMember();
+    const { state } = (await h.as(member, "POST", "/api/calendar/google/start", {})).body;
+    const seen = during(matches, () => end(member));
+    const finished = await h.as(member, "POST", "/api/calendar/google/finish", { state, redirectedUrl: redirect(state) });
+    await settle(member);
+    expect(seen.at).toBeGreaterThanOrEqual(0);
+    expect([finished.status, finished.body.code]).toEqual([400, "oauth_exchange_failed"]);
+    expect(held(member)).toEqual(NOTHING);
+    expect(await hasTokens(member)).toBe(false);
+    // The one the exchange had just given.
+    expect(fake.calls.filter(isRevoke).map((call) => call.form?.get("token"))).toEqual(["SECRET-refresh"]);
+  });
+
+  it("keeps what a disabled account held when it was connecting the same Google account again", async () => {
+    const member = await newMember();
+    await connect(member);
+    const { state } = (await h.as(member, "POST", "/api/calendar/google/start", {})).body;
+    during(isExchange, () => disable(member));
+    const finished = await h.as(member, "POST", "/api/calendar/google/finish", { state, redirectedUrl: redirect(state) });
+    expect(finished.status).toBe(400);
+    // One grant covers both: withdrawing the new one would end the connection that is kept.
+    expect(fake.calls.filter(isRevoke)).toEqual([]);
+    expect(held(member).calendar_connections).toBe(1);
+    expect(await hasTokens(member)).toBe(true);
+    await remove(member);
+  });
+
+  it.each([
+    ["deleted", "its calendar is being made", remove, (call: FakeCall) => call.method === "POST" && call.url.pathname === "/calendar/v3/calendars"],
+    ["deleted", "the calendars are listed", remove, isCalendarList],
+    ["deleted", "a calendar's events are read", remove, isListing(WORK)],
+    ["deleted", "its access is renewed", remove, isRefresh],
+    ["disabled", "a calendar's events are read", disable, isListing(WORK)],
+  ] as const)("writes nothing back from a sync whose account is %s while %s", async (how, _when, end, matches) => {
+    const member = await newMember();
+    const owner = ownerOf(member);
+    const { state } = auth.start(owner);
+    await auth.finish(state, redirect(state), owner);
+    const { saveConnectionSettings } = await import("../../calendar/google/connections.js");
+    const { readTokens, writeTokens } = await import("../../calendar/google/token-files.js");
+    saveConnectionSettings(h.db, owner, { readCalendars: [{ id: WORK, name: "Work" }], todoRules: { calendars: [WORK], titleTag: null, board: null } });
+    if (matches === isRefresh) writeTokens(h.home, owner, { ...readTokens(h.home, owner)!, expiresAt: new Date(0).toISOString() });
+    cal.userAdds(WORK, "late", event("Read too late", 3));
+    const before = held(member);
+    const todos = () => h.db.prepare("SELECT count(*) FROM work_items WHERE title = 'Read too late'").pluck().get();
+    const seen = during(matches, () => end(member));
+    await sync.sync(owner);
+
+    expect(seen.at).toBeGreaterThanOrEqual(0);
+    expect(held(member)).toEqual(how === "deleted" ? NOTHING : before);
+    expect(await hasTokens(member)).toBe(how === "disabled");
+    expect(todos()).toBe(0);
+    // Nothing more is asked of the calendar once the answer is in.
+    expect(seen.after().filter((call) => call.url.hostname === "www.googleapis.com")).toEqual([]);
+    // Nor by a later sweep.
+    const asked = fake.calls.length;
+    await sync.sync(owner);
+    (sync as unknown as { tick(): void }).tick();
+    expect(fake.calls.slice(asked).filter((call) => !isRevoke(call))).toEqual([]);
+    if (how === "disabled") await remove(member);
+  });
+});
+
 describe("a member's account being deleted", () => {
+  it("turns their calendar off, closes the run in progress as interrupted and stops its session, and leaves everyone else's", async () => {
+    const { CalendarRuns } = await import("../../calendar/runs/service.js");
+    const { insertRun, readRun, setRunRequested, updateRun } = await import("../../calendar/runs/store.js");
+    const { calendarServices } = await import("../../gateway/api.js");
+    const gone = await h.join("run-gone@example.test", "collaborator", "ops", "Run Gone");
+    expect((await h.as(gone, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    const spawned: string[] = [];
+    const stopped: string[] = [];
+    const kept = h.context.calendarRuns;
+    const runs = new CalendarRuns({
+      config: () => h.context.getConfig(), repair: () => calendarServices(h.context).repair(), announce: () => undefined,
+      spawn: async (input) => { spawned.push(String(input.requester?.person)); return { ok: false, error: "no engine here" }; },
+      stopSession: (sessionId) => void stopped.push(sessionId),
+    });
+    h.context.calendarRuns = runs;
+    try {
+      const open = (member: Member, sessionId: string) => {
+        const id = insertRun(h.db, { owner: ownerOf(member), trigger: "hourly", status: "running", fingerprint: "f", startedAt: new Date().toISOString() });
+        updateRun(h.db, id, { sessionId });
+        return id;
+      };
+      const [hers, his] = [open(gone, "session-gone"), open(vic, "session-vic")];
+      setRunRequested(h.db, ownerOf(gone), new Date().toISOString());
+
+      expect((await h.operator("DELETE", `/api/people/${gone.userId}`)).status).toBe(200);
+      expect(readRun(h.db, hers)).toMatchObject({ status: "interrupted", endedAt: expect.any(String) });
+      expect(stopped).toEqual(["session-gone"]);
+      expect(h.db.prepare("SELECT enabled, run_requested_at FROM calendar_owners WHERE owner = ?").get(ownerOf(gone))).toEqual({ enabled: 0, run_requested_at: null });
+      expect(readRun(h.db, his)?.status).toBe("running");
+      expect(h.db.prepare("SELECT enabled FROM calendar_owners WHERE owner = ?").pluck().get(ownerOf(vic))).toBe(1);
+
+      // Were the row on again, nothing would start for someone who is not there.
+      h.db.prepare("UPDATE calendar_owners SET enabled = 1 WHERE owner = ?").run(ownerOf(gone));
+      const rows = () => h.db.prepare("SELECT count(*) FROM calendar_runs WHERE owner = ?").pluck().get(ownerOf(gone));
+      const before = rows();
+      expect(await runs.fire(ownerOf(gone), "hourly")).toBeUndefined();
+      expect(await runs.tick("manual")).toEqual(expect.any(String));
+      expect(rows()).toBe(before);
+      expect(spawned).not.toContain(ownerOf(gone));
+    } finally {
+      runs.stop();
+      h.db.prepare("DELETE FROM calendar_runs").run();
+      h.db.prepare("UPDATE calendar_owners SET enabled = 0 WHERE owner = ?").run(ownerOf(gone));
+      h.context.calendarRuns = kept;
+    }
+  });
+
   it("deletes their tokens and synced events, stops their sync, and leaves everyone else's", async () => {
     await connect(mia);
     // His own Google account, as any two people have: a grant is withdrawn only when no other calendar here uses it.

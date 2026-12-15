@@ -155,7 +155,7 @@ export class GoogleSync {
     return {
       db, owner, hideTitles, now: this.now(), config: this.deps.config(), client: this.deps.auth().calendar(owner),
       ifStillConnected: (write) => db.transaction(() => {
-        if (readConnection(db, owner)?.account !== account) throw new Disconnected();
+        if (readConnection(db, owner)?.account !== account || !ownerIsActive(db, owner)) throw new Disconnected();
         write(db);
       }).immediate(),
       personalBoard: () => this.deps.personalBoard(owner),

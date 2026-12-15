@@ -414,6 +414,7 @@ import { recordRequester, requesterFromCaller } from "../calendar/privacy/reques
 import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
+import { readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
 import { forgetOwner } from "../calendar/google/disconnect.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
 import { GoogleSync } from "../calendar/google/sync.js";
@@ -682,15 +683,26 @@ export function calendarServices(context: ApiContext) {
   return { home, repair, google, googleSync };
 }
 
-/** A deleted account's calendar data goes with it. The account is already gone: a failure here is logged, not answered. */
+/**
+ * A deleted account's calendar is turned off, its run stopped and its Google data forgotten. The account is already
+ * gone: a failure here is logged, not answered, and one step failing does not keep the next from being done.
+ */
 function forgetCalendarOf(context: ApiContext, owner: string): void {
-  const failed = (error: unknown) =>
-    logger.warn(`[calendar] could not forget the Google connection of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
-  try {
-    void forgetOwner({ db: initDb(), home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, auth: calendarServices(context).google(), owner }).catch(failed);
-  } catch (error) {
-    failed(error);
-  }
+  const quietly = async (what: string, act: () => void | Promise<void>) => {
+    try {
+      await act();
+    } catch (error) {
+      logger.warn(`[calendar] could not ${what} of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const db = initDb();
+  void quietly("turn off the calendar", () => {
+    if (readCalendarOwner(db, owner)) updateOwnerSettings(db, owner, { enabled: false }, context.getConfig());
+  });
+  void quietly("stop the scheduler run", () =>
+    calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")).forget(owner));
+  void quietly("forget the Google connection", () =>
+    forgetOwner({ db, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, auth: calendarServices(context).google(), owner }));
 }
 
 function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext): CalendarApiDeps {

@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { deleteConnectionData, listConnectedOwners, readConnection } from "./connections.js";
+import { accountInUse, deleteConnectionData, readConnection } from "./connections.js";
 import { GoogleError } from "./http.js";
 import type { GoogleAuth } from "./oauth.js";
 import { readTokens, removeTokens, type GoogleTokens } from "./token-files.js";
@@ -19,8 +19,7 @@ export interface Disconnect {
 
 /** The grant is withdrawn too, unless another calendar here is connected to the same account and uses it. */
 async function revoke(db: DatabaseType, auth: GoogleAuth, owner: string, account: string, held?: GoogleTokens): Promise<void> {
-  const shared = listConnectedOwners(db).some((other) => other !== owner && readConnection(db, other)?.account === account);
-  if (!shared) await auth.revoke(owner, held);
+  if (!accountInUse(db, account, owner)) await auth.revoke(owner, held);
 }
 
 /** Nothing to do when not connected. Throws, and forgets nothing, when the calendar asked to go cannot be deleted. */

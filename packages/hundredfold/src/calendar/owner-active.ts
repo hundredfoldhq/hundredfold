@@ -3,14 +3,14 @@ import { getUserById } from "../accounts/users.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 
 /**
- * Whether work may start for a calendar's owner: false while their account is disabled, so nothing is read from or
- * written to Google for them and no scheduler run is made. Their tokens and events are kept, and it is true again when
- * the account is. It is asked where work starts, never remembered, so a restart cannot bring a disabled account back.
- * The operator and an owner with no account row are not held to it.
+ * Whether work may be done for a calendar's owner: false while their account is disabled, and once it is deleted, so
+ * nothing is read from or written to Google for them and no scheduler run is made. A disabled account's tokens and
+ * events are kept, and it is true again when the account is. It is asked where work starts and again where an answer
+ * that was waited for is stored, never remembered, so neither a restart nor a late answer brings an account back.
+ * The operator has no account row and is not held to it.
  */
 export function ownerIsActive(db: DatabaseType, owner: string): boolean {
   const userId = memberIdOf(owner);
   if (userId === undefined) return true;
-  const user = getUserById(db, userId);
-  return user === undefined || user.status === "active";
+  return getUserById(db, userId)?.status === "active";
 }

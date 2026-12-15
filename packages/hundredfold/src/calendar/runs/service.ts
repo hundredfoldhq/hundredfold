@@ -48,6 +48,8 @@ import { checkChanges } from "./validate.js";
 export const RUN_QUIET_MS = 2 * 60_000;
 /** The hourly tick spreads calendars over this long when there are more of them than may run at once. */
 export const STAGGER_MS = 10 * 60_000;
+/** Why the session of a run is stopped when its owner's account is deleted. */
+const GONE = "The calendar's owner no longer has an account";
 /** Why a submit past a closed run is refused. */
 const CLOSED = "That run is closed: nothing more is taken from it";
 
@@ -241,6 +243,21 @@ export class CalendarRuns {
     this.staggered.set(owner, timer);
   }
 
+  /** The owner's account is gone: nothing is owed them, and a run in progress is closed and its session stopped. */
+  forget(owner: string): void {
+    for (const timers of [this.timers, this.staggered]) {
+      clearTimeout(timers.get(owner));
+      timers.delete(owner);
+    }
+    this.triggers.delete(owner);
+    const db = initDb();
+    setRunRequested(db, owner, null);
+    const run = runningRun(db, owner);
+    if (!run) return;
+    this.close(run.id, { status: "interrupted" });
+    if (run.sessionId) this.options.stopSession(run.sessionId, GONE);
+  }
+
   /* ── Starting one ─────────────────────────────────────────────────────────── */
 
   /** A run is decided against the calendar as it is now (FR-054): what comes from outside is read first. */
@@ -250,10 +267,11 @@ export class CalendarRuns {
 
   /** Start a run for this calendar now, or record why not. */
   async fire(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
-    // Every run starts here, so a disabled account's is stopped for the timers, the hourly job, a restart and Run now alike.
+    // Every run starts here, so one for a disabled or deleted account is stopped for the timers, the hourly job, a
+    // restart and Run now alike; and asked again, since the account may go while the calendar is brought up to date.
     if (!this.enabled() || !ownerIsActive(initDb(), owner)) return undefined;
     await this.bringUpToDate(owner);
-    return this.decide(owner, trigger);
+    return ownerIsActive(initDb(), owner) ? this.decide(owner, trigger) : undefined;
   }
 
   /**
@@ -340,6 +358,8 @@ export class CalendarRuns {
       if (!outcome.ok) return this.refused(runId, outcome.error);
       const { session, dispatched } = outcome;
       updateRun(initDb(), runId, { sessionId: session.id, engine: session.engine, model: session.model ?? runner.model ?? null });
+      // Its owner's account went while the session was being started, when there was no session yet to stop.
+      if (readRun(initDb(), runId)?.status === "interrupted") this.options.stopSession(session.id, GONE);
       if (!dispatched) this.close(runId, { status: "failed", failReason: "session_error" });
     } catch (error) {
       return this.refused(runId, message(error));
