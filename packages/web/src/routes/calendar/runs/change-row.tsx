@@ -1,18 +1,20 @@
 import { WITHHELD } from "../labels"
 
-/** One thing that was or will be changed: its Todo, where it was and went, and why. */
-export function ChangeRow({ todoId, title, from, to, why, withheld }: {
-  todoId: string
+interface ChangeProps {
+  todoId?: string
   title: string | null | undefined
   from?: string
   to: string
   why?: string | null
   withheld?: boolean
-}) {
+}
+
+/** One thing that was or will be changed: its Todo, where it was and went, and why. */
+export function ChangeLines({ todoId, title, from, to, why, withheld }: ChangeProps) {
   return (
-    <li className="min-w-0 rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] px-2 py-1 text-[12px] text-[var(--text-primary)]">
+    <div className="min-w-0 text-[12px] text-[var(--text-primary)]">
       <p className="truncate font-semibold">
-        <span className="font-[family-name:var(--font-code)] text-[11px] font-normal text-[var(--text-secondary)]">{todoId} </span>
+        {todoId && <span className="font-[family-name:var(--font-code)] text-[11px] font-normal text-[var(--text-secondary)]">{todoId} </span>}
         {title}
       </p>
       <p className="tabular-nums text-[var(--text-secondary)]">
@@ -20,8 +22,13 @@ export function ChangeRow({ todoId, title, from, to, why, withheld }: {
         <span className="font-semibold text-[var(--text-primary)]">{to}</span>
       </p>
       {(why || withheld) && <p className="break-words"><span className="font-semibold text-[var(--text-secondary)]">Why </span>{withheld ? WITHHELD : why}</p>}
-    </li>
+    </div>
   )
+}
+
+/** The same as a row of a group. */
+export function ChangeRow(change: ChangeProps) {
+  return <li className="min-w-0 rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] px-2 py-1"><ChangeLines {...change} /></li>
 }
 
 /** A heading with its count, and the changes under it. Nothing when there are none. */

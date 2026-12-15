@@ -66,6 +66,9 @@ export function whenText(instant: string, { zone, now }: Clock): string {
   return at.day === todayIn(zone, now) ? clock(at.minute) : `${weekdayShort(at.day)} ${dayMonth(at.day)}, ${clock(at.minute)}`
 }
 
+/** The gateway's own words, closed as a sentence. */
+export const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
+
 export const startsAt = (instant: string, zone: string): string => {
   const at = zoned(instant, zone)
   return `${dayShort(at.day)} · ${clock(at.minute)}`

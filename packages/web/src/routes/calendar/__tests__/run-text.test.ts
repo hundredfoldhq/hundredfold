@@ -42,7 +42,7 @@ describe("the answer to Run now", () => {
     expect(startedText({ skipped: "daily_cap" })).toContain("used its runs for today")
     expect(startedText({ skipped: "config_problem" })).toContain("config file has a problem")
     // The two cases in which the gateway does owe a run say so.
-    expect(startedText({ skipped: "concurrency" })).toContain("starts when one of them finishes")
+    expect(startedText({ skipped: "concurrency" })).toContain("starts shortly after one of them finishes")
     expect(startedText({ followUp: true })).toContain("Another follows")
   })
 })

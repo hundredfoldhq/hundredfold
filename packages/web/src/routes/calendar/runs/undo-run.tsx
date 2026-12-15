@@ -25,6 +25,16 @@ function Parts({ undo, done, owner, runId }: { undo: UndoWire; done: boolean; ow
   )
 }
 
+/** Changes the reader may not be told of are undone with the rest, so that much is said. */
+function Hidden({ undo, done }: { undo: UndoWire; done: boolean }) {
+  if (!undo.hidden) return null
+  return (
+    <p className="text-[12.5px] text-[var(--text-primary)]">
+      This run also changed work on boards you are not on, which is not listed. {done ? "It went back too, unless it had changed since." : "It goes back too, unless it has changed since."}
+    </p>
+  )
+}
+
 const leftOver = (count: number): string => (count === 0 ? "" : ` ${countOf(count, "change")} ${count === 1 ? "was" : "were"} left as ${count === 1 ? "it is" : "they are"}.`)
 
 function Result({ undone, onClose, ...rest }: { undone: UndoWire; owner: string | undefined; runId: string; onClose: () => void }) {
@@ -34,13 +44,15 @@ function Result({ undone, onClose, ...rest }: { undone: UndoWire; owner: string 
         Run undone. {countOf(undone.restored.length, "change")} put back.{leftOver(undone.notRestored.length)}
       </p>
       <Parts undo={undone} done {...rest} />
+      <Hidden undo={undone} done />
       <Button onClick={onClose} className="self-end max-[700px]:!h-11 max-[700px]:w-full">Done</Button>
     </div>
   )
 }
 
-const intro = ({ restored, notRestored }: UndoWire): string => {
+const intro = ({ restored, notRestored, hidden }: UndoWire): string => {
   if (restored.length > 0) return "Other work the scheduler placed may move to make room. Nothing you changed since the run is touched."
+  if (hidden) return "Nothing you can see here goes back."
   return notRestored.length > 0 ? "There is nothing to put back: everything this run did has changed since." : "This run changed nothing, so there is nothing to put back."
 }
 
@@ -56,11 +68,12 @@ export function UndoRun({ owner, runId, onClose }: { owner: string | undefined; 
     <div className="flex min-w-0 flex-col gap-3" data-testid="undo-preview">
       <p className="text-[13px] text-[var(--text-primary)]">{intro(preview.data)}</p>
       <Parts undo={preview.data} done={false} owner={owner} runId={runId} />
+      <Hidden undo={preview.data} done={false} />
       {write.error && <p role="alert" className="text-[12.5px] text-[var(--system-red)]">{write.error}</p>}
       <div className="flex justify-end gap-2 max-[700px]:flex-col-reverse">
         <Button variant="secondary" onClick={onClose} className="max-[700px]:!h-11 max-[700px]:w-full">Keep it</Button>
         <Button
-          disabled={write.pending || preview.data.restored.length === 0}
+          disabled={write.pending || (preview.data.restored.length === 0 && !preview.data.hidden)}
           onClick={() => write.run(async () => setUndone(await undoRun(runId)))}
           className="max-[700px]:!h-11 max-[700px]:w-full"
         >

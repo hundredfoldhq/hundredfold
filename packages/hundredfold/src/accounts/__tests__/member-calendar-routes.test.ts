@@ -103,6 +103,18 @@ describe("a member's calendar", () => {
     expect((await h.as(vic, "POST", `/api/calendar/runs/${vics}/undo`)).status).toBe(200);
   });
 
+  it("names the run behind a change of theirs, whose author reads as a plain word", async () => {
+    const { insertRun } = await import("../../calendar/runs/store.js");
+    const { commitChangeSet } = await import("../../calendar/changes.js");
+    const { todoId, blockId } = await placed(mia, "hedge");
+    const owner = `user:${mia.userId}`;
+    const runId = insertRun(h.db, { owner, trigger: "manual", status: "applied", fingerprint: "", startedAt: "2027-01-04T09:30:00.000Z", endedAt: "2027-01-04T09:31:00.000Z" });
+    commitChangeSet(h.db, owner, { actor: `run:${runId}`, source: "run" }, (set) => set.record("block", blockId, null, { todoId, start, end, reason: "Earlier" }, "Earlier"));
+    const [change] = (await h.as(mia, "GET", "/api/calendar/changes?source=run")).body.changes;
+    expect(change).toMatchObject({ actor: "system", source: "run", runId, undoable: false });
+    expect((await h.as(mia, "GET", `/api/calendar/runs/${change.runId}`)).status).toBe(200);
+  });
+
   it("is not given a run's own tools, nor a calendar route nobody listed", async () => {
     for (const url of ["/api/calendar/run-turn/context", "/api/calendar/run-turn/submit", "/api/calendar/unlisted"]) {
       const reply = await h.as(mia, "POST", url, {});
