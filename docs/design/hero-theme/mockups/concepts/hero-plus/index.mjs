@@ -5,6 +5,7 @@ import { css as calCss, calendarScreen, mCalendarScreen } from "./calendar.mjs";
 import { css as conCss, consoleScreen, mConsoleScreen } from "./console.mjs";
 import { css as viewCss, viewerScreen, mViewerScreen } from "./viewer.mjs";
 import { css as pagesCss } from "./pages41.mjs";
+import { screens as projectScreens } from "./projects.mjs";
 const css = [baseCss, viewCss, conCss, calCss, pagesCss].join("\n");
 
 export default {
@@ -52,5 +53,6 @@ export default {
     calendar: calendarScreen,
     "m-calendar": mCalendarScreen,
     "m-todo": mTodoScreen,
+    ...projectScreens,
   },
 };

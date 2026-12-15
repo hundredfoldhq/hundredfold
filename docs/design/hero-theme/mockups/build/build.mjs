@@ -8,6 +8,7 @@ import { icon } from "./icons.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const SCREENS = ["chat", "chat-solo", "viewer", "console", "board", "todo", "calendar", "palette", "org", "utility", "limits", "settings",
   "m-chat", "m-board", "m-todo", "m-calendar", "m-viewer", "m-console"];
+SCREENS.push("proj-picker", "proj-picker-several", "proj-board", "proj-board-several", "proj-new", "proj-todo", "m-proj-picker", "m-proj-board");
 export const MOBILE = new Set(SCREENS.filter(s => s.startsWith("m-")));
 
 const RESET = `*,*::before,*::after{box-sizing:border-box}html,body{height:100%;margin:0}body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
