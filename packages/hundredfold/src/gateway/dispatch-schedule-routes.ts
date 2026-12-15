@@ -7,6 +7,7 @@ import {
   armDispatchSchedule,
   armedDispatchOf,
   disarmDispatchSchedule,
+  DISPATCH_CANCELLED,
   dispatchViewOf,
   notifyDispatchScheduleChanged,
   scheduledDispatchOf,
@@ -143,7 +144,7 @@ export function cancelScheduledDispatch(item: WorkItem, actor: string): { schedu
       workItemId: item.id,
       kind: "dispatch_schedule_cancelled",
       actor,
-      detail: { at: armed.at, by: armed.by, reason: "cancelled" },
+      detail: { at: armed.at, by: armed.by, reason: DISPATCH_CANCELLED },
       versionEffect: "state",
     });
   }).immediate();
@@ -169,7 +170,7 @@ export function settleArmedPress(item: WorkItem, armed: ScheduledDispatchView, d
       workItemId: item.id,
       kind: "dispatch_schedule_cancelled",
       actor,
-      detail: { at: armed.at, by: armed.by, reason: "dispatched now" },
+      detail: { at: armed.at, by: armed.by, reason: "dispatched now", ...(dateAhead ? { startCleared: true } : {}) },
       versionEffect: "companion",
     });
   }).immediate();

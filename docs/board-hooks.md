@@ -77,7 +77,7 @@ hooks down: it is skipped, logged once as a warning, and listed in the `problems
 | `todo.commented` | a comment is added | `comment_added` |
 | `todo.session_detached` | the operator detaches a session from it | `session_detached` |
 | `todo.session_reattached` | the operator re-attaches it | `session_reattached` |
-| `todo.scheduling_changed` | its scheduling is edited: an estimate, a fixed time, auto-scheduling, a daily cap, its start or due date, or whether a date is a whole day | `metadata_edited` whose `detail.updatedFields` includes one of those fields |
+| `todo.scheduling_changed` | its scheduling is edited: an estimate, a fixed time, auto-scheduling, a daily cap, its start or due date, or whether a date is a whole day; or a dispatch is scheduled, rescheduled or cancelled (not when it starts at its time) | `metadata_edited` whose `detail.updatedFields` includes one of those fields, `dispatch_scheduled` with a new time, or `dispatch_schedule_cancelled` when somebody cancelled it or started it early |
 
 An edit that changes the assignee and the scheduling together fires both `todo.assigned` and `todo.scheduling_changed`.
 `todo.scheduling_changed` is a Todo event like the rest: the payload and the private-board rules are the ones below.

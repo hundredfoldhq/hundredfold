@@ -27,6 +27,9 @@ export const WORK_ITEM_DISPATCH_SCHEDULES_DDL = `
 ${WORK_ITEM_DISPATCH_SCHEDULES_TABLE_DDL};
 `;
 
+/** The reason a `dispatch_schedule_cancelled` event gives when somebody cancelled the dispatch and kept the date. */
+export const DISPATCH_CANCELLED = "cancelled";
+
 /** What the Todo payload says about an armed dispatch: when (an instant, or the day of a whole-day start), and who armed it
  *  (`operator` or `session:<id>`). The instant a whole day begins is left out: it would tell every reader what time zone the
  *  calendar's owner keeps. */
