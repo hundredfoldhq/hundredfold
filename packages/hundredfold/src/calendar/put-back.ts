@@ -39,6 +39,7 @@ const WHY: ReadonlyArray<readonly [string, string]> = [
   ["Was over the daily cap", "The Todo has all the time it may take that day"],
   ["Covered by its fixed time", "The Todo has a fixed time now"],
   ["Nothing left to schedule", PLANNED],
+  ["Was shorter than the minimum chunk", "It is shorter than the Todo's smallest block, and more of the Todo's work is still to be placed"],
   ["Shortened", "Part of the work it was for is already planned or done"],
 ];
 

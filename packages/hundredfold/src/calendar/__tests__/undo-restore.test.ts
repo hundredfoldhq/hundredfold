@@ -307,6 +307,21 @@ describe("several deleted blocks of one Todo put back", () => {
     expect(ids(await blocksOf(todoId))).toEqual(ids([first, second]));
   });
 
+  it("say why a short one can't go back while more of the work is still to be placed, and it can once it is", async () => {
+    const meetings = [await busy("08:00", "13:50"), await busy("16:15", "17:00")];
+    const todoId = await planned("Report", { estimateMin: 145 });
+    const [long, short] = await blocksOf(todoId);
+    expect(spans([long!, short!])).toEqual(["04 14:00-16:15", "04 17:10-17:20"]);
+    for (const id of meetings) await expectStatus(call("DELETE", `/api/calendar/busy/${id}`, {}, sized), 200);
+    await remove(short!);
+    await remove(long!);
+    await blocksOf(todoId);
+    const reply = await undo(lastChange(short!.id));
+    expect([reply.status, reply.body.error]).toEqual([409, expect.stringMatching(/shorter than the Todo's smallest block/)]);
+    for (const block of [long!, short!]) await expectStatus(undo(lastChange(block.id)), 200);
+    expect(ids(await blocksOf(todoId))).toEqual(ids([long!, short!]));
+  });
+
   it("stay when what stood in for one of them, deleted too, is asked for as well: that is refused", async () => {
     const { todoId, block } = await afternoon();
     await remove(block);
@@ -545,6 +560,19 @@ describe("a scheduler run undone", () => {
       expect(answer.notRestored).toEqual([expect.objectContaining({ op: "remove", reason: expect.stringMatching(/meeting or busy time/i) })]);
     }
     expect(ids(await blocksOf(todoId))).toEqual(ids(stood));
+  });
+
+  it("puts two blocks it swapped back in each other's place, and neither is taken away for the other", async () => {
+    const todos = [await planned("One", { estimateMin: 60 }), await planned("Two", { estimateMin: 60 })];
+    const was = [(await blocksOf(todos[0]!))[0]!, (await blocksOf(todos[1]!))[0]!];
+    const run = await applied(was.map((block, index) => {
+      const { start, end } = was[1 - index]!;
+      return { op: "move", todoId: block.todoId, blockId: block.id, start, end, why: "Swapped" };
+    }));
+    const placed = async () => [...await blocksOf(todos[0]!), ...await blocksOf(todos[1]!)].map(({ id, start }) => [id, start]);
+    expect(await placed()).toEqual([[was[0]!.id, was[1]!.start], [was[1]!.id, was[0]!.start]]);
+    expect((await undoRun(run)).notRestored).toEqual([]);
+    expect(await placed()).toEqual(was.map(({ id, start }) => [id, start]));
   });
 
   it("takes away what stood in for a block it puts back, though nothing would plan that work again", async () => {
