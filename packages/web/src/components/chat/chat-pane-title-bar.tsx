@@ -4,7 +4,7 @@ import { usePaneTabsStrip } from '@/components/chat/pane-tabs-context'
 import { ChatPaneSessionMenu } from '@/components/chat/chat-pane-session-menu'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { splitTitleId } from '@/components/chat/chat-tabs'
-import { getStatusDot, StatusDot, type Session, useStallClock } from '@/components/chat/session-signals'
+import type { Session } from '@/components/chat/session-signals'
 import type { BackgroundActivity, DelegatedActivity, EnginesResponse } from '@/lib/api'
 import { emojiForName } from '@/lib/emoji-pool'
 import { engineDisplayName } from '@/lib/engine-names'
@@ -117,41 +117,34 @@ interface ChatPaneTitleBarProps {
 }
 
 function PaneTitleActions({ title, session, onClose, sessionActions, onRenamed, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle }: Pick<ChatPaneTitleBarProps, 'title' | 'session' | 'onClose' | 'sessionActions' | 'viewMode' | 'cliModeAvailable' | 'viewSwitchLocked' | 'cliTitle'> & { onRenamed: (title: string) => void }) {
-  const stallNow = useStallClock(session.status === 'running')
-  const status = getStatusDot(session, new Set([session.id]), false, stallNow)
+  if (!sessionActions && !onClose) return null
   return (
-    <>
-      <span data-testid="chat-pane-title-actions" className="group/title-actions relative flex h-full w-[52px] shrink-0 items-center justify-end">
-        {sessionActions ? (
-          <ChatPaneSessionMenu
-            title={title}
-            session={session}
-            actions={sessionActions}
-            onRenamed={onRenamed}
-            viewMode={viewMode ?? 'chat'}
-            cliModeAvailable={cliModeAvailable ?? false}
-            viewSwitchLocked={viewSwitchLocked ?? false}
-            cliTitle={cliTitle}
-          />
-        ) : null}
-        {/* A tabless pane's close button takes the dot's place on hover; a tabbed pane has no header close, so its dot stays. */}
-        <span className={`grid size-[26px] place-items-center transition-opacity duration-[var(--duration-fast)] ${onClose ? 'group-hover/chat-pane:opacity-0 group-focus-within/title-actions:opacity-0' : ''}`}>
-          {status ? <StatusDot data-testid="chat-pane-status-dot" color={status.color} pulse={status.pulse} title={status.label} className="size-2" /> : null}
-        </span>
-        {onClose ? <button
-          type="button"
-          data-pane-focus-preserving
-          aria-label={`Close ${title}`}
-          onClick={(event) => {
-            event.stopPropagation()
-            onClose()
-          }}
-          className="absolute right-0 grid size-[26px] place-items-center rounded-[var(--radius-sm)] border-0 bg-[var(--bg)] text-[var(--text-secondary)] opacity-0 transition-[color,opacity] duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/chat-pane:opacity-100 group-focus-within/title-actions:opacity-100"
-        >
-          <X size={14} aria-hidden />
-        </button> : null}
-      </span>
-    </>
+    <span data-testid="chat-pane-title-actions" className="group/title-actions relative flex h-full shrink-0 items-center justify-end">
+      {sessionActions ? (
+        <ChatPaneSessionMenu
+          title={title}
+          session={session}
+          actions={sessionActions}
+          onRenamed={onRenamed}
+          viewMode={viewMode ?? 'chat'}
+          cliModeAvailable={cliModeAvailable ?? false}
+          viewSwitchLocked={viewSwitchLocked ?? false}
+          cliTitle={cliTitle}
+        />
+      ) : null}
+      {onClose ? <button
+        type="button"
+        data-pane-focus-preserving
+        aria-label={`Close ${title}`}
+        onClick={(event) => {
+          event.stopPropagation()
+          onClose()
+        }}
+        className="grid size-[26px] place-items-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] opacity-0 transition-[color,opacity] duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/chat-pane:opacity-100 group-focus-within/title-actions:opacity-100"
+      >
+        <X size={14} aria-hidden />
+      </button> : null}
+    </span>
   )
 }
 
