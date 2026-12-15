@@ -101,7 +101,7 @@ run again after a merge:
 
 ```sh
 pnpm build
-scripts/check-calendar-ui.sh shots/calendar            # everything, about half an hour
+scripts/check-calendar-ui.sh shots/calendar            # everything, 45 minutes or more
 scripts/check-calendar-ui.sh shots/calendar 'tab-*' settings-file
 ```
 
