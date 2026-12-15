@@ -7,13 +7,14 @@ const BOARD_READY = 'Draft the release checklist'
 const ROSTER = {
   members: [
     { userId: 'member-1', displayName: 'Sample Member', email: 'member@example.com', initials: 'SM', role: 'owner' },
-    { userId: 'member-2', displayName: 'Second Member', email: 'second@example.com', initials: 'SE', role: 'collaborator' },
-    { userId: 'member-3', displayName: 'Third Member', email: 'third@example.com', initials: 'TM', role: 'viewer' },
+    { userId: 'member-2', displayName: 'Second Member', email: 'second.member@engineering.example.com', initials: 'SE', role: 'collaborator' },
+    { userId: 'member-3', displayName: 'Third Member With A Considerably Longer Full Name', email: 'third@example.com', initials: 'TM', role: 'viewer' },
   ],
   invites: [],
 }
 
-/** A member who owns the Design board, which holds the fixture Todos. The roster answers writes: a removal sticks. */
+/** A member who owns the Design board, which holds the fixture Todos. The roster answers writes: a removal sticks.
+ *  It holds a long email and a long name, which must not widen the dialog. */
 export async function asBoardOwner(page) {
   await asMember(page)
   await page.route('**/api/member/boards', (route) => route.fulfill({

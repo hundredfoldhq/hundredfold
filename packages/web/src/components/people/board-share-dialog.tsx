@@ -119,7 +119,8 @@ export function BoardShareDialog({ people = true, employees = false, personal = 
   const name = personal ? "Personal" : departmentName(department)
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
-      <DialogContent className="max-h-[85dvh] max-w-[520px] overflow-y-auto border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton>
+      {/* One column held to the box: an automatic one grows to the longest email or name, and takes the controls past the edge. */}
+      <DialogContent className="max-h-[85dvh] grid-cols-1 max-w-[520px] overflow-y-auto border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton>
         <DialogTitle>{people ? `Share ${name}` : `Employees on ${name}`}</DialogTitle>
         {people && <BoardPeople {...props} />}
         {employees && <BoardEmployees department={department} mode={mode} personal={personal} titled={!people} />}
@@ -231,10 +232,10 @@ function MemberRow({ member, reach, ceiling, busy, onRole, onRemove }: {
 }) {
   return (
     <li data-testid={`share-member-${member.userId}`} data-member={member.userId} className="flex flex-col gap-2 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5">
-      <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2.5">
         <HumanAvatar name={member.displayName} initials={member.initials} size={28} />
-        <div className="min-w-0 flex-1">
-          <div className="sm:truncate max-sm:break-words text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{member.displayName}{reach.isSelf ? " (you)" : ""}</div>
+        <div className="min-w-24 flex-1">
+          <div className="sm:truncate max-sm:line-clamp-2 max-sm:break-words text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{member.displayName}{reach.isSelf ? " (you)" : ""}</div>
           <div className="truncate text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{member.email}</div>
         </div>
         {/* As wide as its longest role: a phone draws the select in 16px text, and the Text size setting goes above that. */}
