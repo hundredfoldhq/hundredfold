@@ -1,9 +1,9 @@
-// Drives Settings > Token analytics in the sandbox the way a person does, and checks what it shows:
+// Drives the Statistics page in the sandbox the way a person does, and checks what it shows:
 //
 //   node usage-live.mjs <sandbox-home> <base-url> <out-dir>
 //
-// The command opens the screen from the chat page and from another Settings section; so does the Settings list, and a
-// phone's list; a filter change changes the address and sends exactly one request; Reload, Back and switching tabs
+// The command opens the screen from the chat page and from another Settings section; so does the sidebar, and a
+// phone's More screen; a filter change changes the address and sends exactly one request; Reload, Back and switching tabs
 // away and back keep the filters; Clear all resets them; a range command run on the screen changes only the range; in a
 // split pane the paired cards stack; no page scrolls sideways at 320px, with a tooltip open or not. By default the
 // gateway's answer is the fixture (usage-fixture.mjs); with HUNDREDFOLD_USAGE_LIVE=real the sandbox's own endpoint
@@ -48,7 +48,7 @@ async function openPage(viewport, hasTouch = false) {
 }
 
 const where = (page) => { const url = new URL(page.url()); return url.pathname + url.search }
-const screenUp = (page) => page.getByRole('heading', { name: 'Token analytics', level: 2 }).waitFor({ timeout: 15_000 })
+const screenUp = (page) => page.getByRole('heading', { name: 'Statistics', level: 1 }).waitFor({ timeout: 15_000 })
 /** The tiles are showing an answer, not the previous one held while the next loads. */
 const figuresUp = async (page) => {
   await page.waitForTimeout(400) // the request starts a moment after the address changes
@@ -68,28 +68,28 @@ async function runCommand(page, title, id) {
 async function opening(page) {
   await page.goto(`${baseUrl}/?session=${fixtures.chatSession}`, { waitUntil: 'networkidle' })
   await page.locator(`[data-chat-pane-session="${fixtures.chatSession}"]`).waitFor({ timeout: 15_000 })
-  await runCommand(page, 'Token Analytics', 'open-token-analytics')
+  await runCommand(page, 'Statistics', 'open-statistics')
   await screenUp(page)
   await figuresUp(page)
-  check('the command opens the screen from the chat page', where(page) === '/settings/usage', where(page))
+  check('the command opens the screen from the chat page', where(page) === '/statistics', where(page))
 
-  await runCommand(page, 'Token Analytics: Last 7', 'token-analytics-7d')
+  await runCommand(page, 'Statistics: Last 7', 'statistics-7d')
   await page.waitForFunction(() => location.search.includes('range=7d'))
   await figuresUp(page)
-  check('the 7-day command sets the range in the address', where(page) === '/settings/usage?range=7d', where(page))
+  check('the 7-day command sets the range in the address', where(page) === '/statistics?range=7d', where(page))
   const sevenDays = await tokensTile(page)
 
   await page.goto(`${baseUrl}/settings/engines`, { waitUntil: 'networkidle' })
   await page.locator('[data-settings-section="engines"]').waitFor({ timeout: 15_000 })
-  await runCommand(page, 'Token Analytics: Last 90', 'token-analytics-90d')
+  await runCommand(page, 'Statistics: Last 90', 'statistics-90d')
   await screenUp(page)
-  check('the command opens the screen from another Settings section', where(page) === '/settings/usage?range=90d', where(page))
+  check('the command opens the screen from another Settings section', where(page) === '/statistics?range=90d', where(page))
 
   await page.goto(`${baseUrl}/settings/appearance`, { waitUntil: 'networkidle' })
-  await page.getByRole('link', { name: 'Token analytics' }).click()
+  await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Statistics', exact: true }).click()
   await screenUp(page)
   await figuresUp(page)
-  check('the Settings list opens the screen', where(page) === '/settings/usage', where(page))
+  check('the sidebar opens the screen', where(page) === '/statistics', where(page))
   return sevenDays
 }
 
@@ -101,7 +101,7 @@ async function filtering(page, requests, sevenDays) {
   await page.waitForFunction(() => location.search.includes('range=7d'))
   await figuresUp(page)
   await page.waitForTimeout(600)
-  check('a date preset changes the address and sends one request', requests.length === before + 1 && where(page) === '/settings/usage?range=7d', `${requests.length - before} requests, ${where(page)}`)
+  check('a date preset changes the address and sends one request', requests.length === before + 1 && where(page) === '/statistics?range=7d', `${requests.length - before} requests, ${where(page)}`)
   // A bare sandbox has recorded no tokens, so its real answer is 0 for both ranges; usage-real.mjs compares real figures.
   if (!real) check('the tiles show that answer', (await tokensTile(page)) !== thirtyDays)
   check('the 7-day tile matches the 7-day command', (await tokensTile(page)) === sevenDays)
@@ -113,7 +113,7 @@ async function filtering(page, requests, sevenDays) {
   await page.waitForFunction(() => location.search.includes('engine=claude'))
   await page.waitForTimeout(800)
   check('a multi-select filter sends one request', requests.length === beforeEngine + 1, `${requests.length - beforeEngine}`)
-  check('the address holds the filter', where(page) === '/settings/usage?range=7d&engine=claude', where(page))
+  check('the address holds the filter', where(page) === '/statistics?range=7d&engine=claude', where(page))
 
   await page.getByRole('button', { name: /Cache read/ }).click()
   check('the legend writes hide= and sends no request', where(page).endsWith('&hide=cacheRead') && requests.length === beforeEngine + 1, where(page))
@@ -125,7 +125,7 @@ async function persisting(page) {
   await page.screenshot({ path: path.join(outDir, 'live-desktop-filtered.png') })
   await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Todos', exact: true }).click()
   await page.getByTestId('todo-board-scroll').waitFor({ timeout: 15_000 }).catch(() => {})
-  await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.locator('nav[aria-label="Primary"]').getByRole('link', { name: 'Statistics', exact: true }).click()
   await screenUp(page)
   await figuresUp(page)
   check('switching tabs away and back keeps the filters', where(page) === filtered, where(page))
@@ -142,7 +142,7 @@ async function persisting(page) {
 
   await page.getByTestId('clear-filters').click()
   await page.waitForFunction(() => !location.search.includes('range='))
-  check('Clear all resets the range and filters', where(page) === '/settings/usage?hide=cacheRead', where(page))
+  check('Clear all resets the range and filters', where(page) === '/statistics?hide=cacheRead', where(page))
   await page.screenshot({ path: path.join(outDir, 'live-desktop-cleared.png') })
 }
 
@@ -150,15 +150,15 @@ async function persisting(page) {
 async function commandsKeepTheView(page) {
   const rest = 'bucket=week&engine=claude&hide=cacheRead'
   const run = async (name, from, title, id, expected) => {
-    await page.goto(`${baseUrl}/settings/usage?${from}`, { waitUntil: 'networkidle' })
+    await page.goto(`${baseUrl}/statistics?${from}`, { waitUntil: 'networkidle' })
     await screenUp(page)
     await runCommand(page, title, id)
     await page.waitForFunction((want) => location.pathname + location.search === want, expected, { timeout: 5_000 }).catch(() => {})
     check(name, where(page) === expected, where(page))
   }
-  await run('the 7-day command keeps the bucket, filters and legend', `range=90d&${rest}`, 'Token Analytics: Last 7', 'token-analytics-7d', `/settings/usage?range=7d&${rest}`)
-  await run('the 30-day command keeps them too', `range=90d&${rest}`, 'Token Analytics: Last 30', 'token-analytics-30d', `/settings/usage?${rest}`)
-  await run('the 90-day command replaces a custom range and keeps the filter', 'from=2026-10-01&to=2026-10-31&engine=codex', 'Token Analytics: Last 90', 'token-analytics-90d', '/settings/usage?engine=codex&range=90d')
+  await run('the 7-day command keeps the bucket, filters and legend', `range=90d&${rest}`, 'Statistics: Last 7', 'statistics-7d', `/statistics?range=7d&${rest}`)
+  await run('the 30-day command keeps them too', `range=90d&${rest}`, 'Statistics: Last 30', 'statistics-30d', `/statistics?${rest}`)
+  await run('the 90-day command replaces a custom range and keeps the filter', 'from=2026-10-01&to=2026-10-31&engine=codex', 'Statistics: Last 90', 'statistics-90d', '/statistics?engine=codex&range=90d')
 }
 
 async function desktop() {
@@ -203,7 +203,7 @@ async function splitPane() {
     await page.locator(`[data-chat-pane-session="${fixtures.chatSession}"]`).waitFor({ timeout: 15_000 })
     await runCommand(page, 'Split Right', 'split-right')
     await page.waitForTimeout(500)
-    await runCommand(page, 'Token Analytics', 'open-token-analytics')
+    await runCommand(page, 'Statistics', 'open-statistics')
     await screenUp(page)
     await figuresUp(page)
     const [section, engines, models] = await Promise.all(['usage-section', 'chart-engines', 'chart-models'].map((id) => page.getByTestId(id).boundingBox()))
@@ -217,11 +217,11 @@ async function splitPane() {
 async function phone(width, height, label) {
   const { context, page } = await openPage({ width, height }, true)
   try {
-    await page.goto(`${baseUrl}/settings`, { waitUntil: 'networkidle' })
-    await page.getByRole('link', { name: 'Token analytics' }).click()
+    await page.goto(`${baseUrl}/more`, { waitUntil: 'networkidle' })
+    await page.getByRole('link', { name: 'Statistics', exact: true }).click()
     await screenUp(page)
     await figuresUp(page)
-    check(`${label}: the Settings list opens the screen`, where(page) === '/settings/usage', where(page))
+    check(`${label}: the More screen opens the screen`, where(page) === '/statistics', where(page))
     const overflow = await page.evaluate(() => {
       const root = document.scrollingElement
       const wide = [...document.querySelectorAll('[data-testid="usage-section"] *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > window.innerWidth + 1 }).map((el) => el.tagName + (el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : ''))

@@ -22,7 +22,7 @@ import { TabHostContext, useTabState, type TabHost } from './tab-state'
 
 /** The page routes a page tab can show: every app page (app-tabs.ts), at the addresses the router serves it. */
 const TAB_ROUTE_IDS: readonly AppRouteId[] = [
-  'cron-list', 'cron-detail', 'notes-list', 'notes', 'logs', 'limits', 'auto-dispatch', 'hooks', 'org',
+  'cron-list', 'cron-detail', 'notes-list', 'notes', 'logs', 'limits', 'statistics', 'auto-dispatch', 'hooks', 'org',
   'settings-plugins', 'settings-section', 'settings', 'skills-list', 'skill-detail',
 ]
 

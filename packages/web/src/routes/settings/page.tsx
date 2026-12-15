@@ -38,7 +38,6 @@ import { VoiceModeSection } from "./voice-mode-section"
 import { VoiceStyleSection } from "./voice-style-section"
 import { PairingSection } from "./pairing-section"
 import { PeopleEntry } from "./people/entry"
-import { UsageEntry } from "./usage/entry"
 import { ShortcutsSection } from "./shortcuts-section"
 import { ResetSection } from "./reset-section"
 import { CalendarSettingsSection } from "./calendar/calendar-section"
@@ -500,8 +499,6 @@ export default function SettingsPage() {
           {shown("people") && <PeopleEntry />}
 
           {shown("shortcuts") && <ShortcutsSection />}
-
-          {shown("usage") && <UsageEntry />}
 
           {CONFIG_SECTIONS.includes(showing) && (configLoading ? (
             <div

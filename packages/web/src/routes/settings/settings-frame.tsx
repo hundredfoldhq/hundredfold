@@ -20,7 +20,6 @@ export const SETTINGS_SECTION_TITLES: Record<SettingsSectionId, string> = {
   cron: "Cron",
   logging: "Logging",
   voice: "Voice",
-  usage: "Token analytics",
   plugins: "Plugins",
   reset: "Reset",
 }
@@ -61,8 +60,8 @@ export function SettingsFrame({ section, hidden, status, children }: {
           Settings
         </Link>
         {shown === "plugins" ? children : (
-          // Forms read best narrow, so the column is 640px. Token analytics is charts, which want the pane's width.
-          <PageScaffold contentWidth={shown === "usage" ? undefined : "640px"} scrollLabel={SETTINGS_SECTION_TITLES[shown]}>
+          // Forms read best narrow, so the column is 640px.
+          <PageScaffold contentWidth="640px" scrollLabel={SETTINGS_SECTION_TITLES[shown]}>
             <div>
               {status}
               {children}

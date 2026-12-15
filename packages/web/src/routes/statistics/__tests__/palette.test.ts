@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 
-const GLOBALS = readFileSync(path.resolve(__dirname, "../../../globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")
+const GLOBALS = readFileSync(path.resolve(__dirname, "../../globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")
 
 /** The `--viz-*` tokens a theme block declares. */
 function vizTokens(theme: "light" | "dark"): Record<string, string> {

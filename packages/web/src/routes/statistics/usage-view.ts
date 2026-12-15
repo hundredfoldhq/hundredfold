@@ -8,7 +8,7 @@ import {
 } from "@hundredfold/usage-analytics-wire"
 
 /**
- * What the Token analytics screen is showing, and how that is written to the address and sent to the gateway.
+ * What the Statistics screen is showing, and how that is written to the address and sent to the gateway.
  * The address is the only place the filters live (docs/design/usage-analytics.md "Screen"): `range=7d|30d|90d` or
  * `from=`/`to=`, `bucket=`, one repeated parameter per filter, `hide=` for token kinds switched off. A value this
  * file does not know is ignored, and a default is left out.

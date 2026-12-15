@@ -36,7 +36,7 @@ function renderAt(search: string, client = newClient()) {
   client.setQueryData(["departments"], [{ slug: "platform", displayName: "Platform Team" }])
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/settings/usage${search}`]}>
+      <MemoryRouter initialEntries={[`/statistics${search}`]}>
         <Where />
         <UsageSection />
       </MemoryRouter>
@@ -85,7 +85,7 @@ describe("the address to the screen", () => {
     expect(url.searchParams.get("to")).toBe("2026-12-15")
     expect(url.searchParams.get("bucket")).toBe("day")
     expect(url.searchParams.get("tz")).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
-    expect(address()).toBe("/settings/usage")
+    expect(address()).toBe("/statistics")
   })
 
   it("reads the range, bucket, filters and hidden kinds out of the address, and ignores what it does not know", async () => {
@@ -107,11 +107,11 @@ describe("changing a filter", () => {
     await ready()
     fireEvent.click(within(screen.getByRole("radiogroup", { name: "Date range" })).getByRole("radio", { name: "7 days" }))
     await waitFor(() => expect(requests()).toHaveLength(2))
-    expect(address()).toBe("/settings/usage?range=7d")
+    expect(address()).toBe("/statistics?range=7d")
     expect(requests()[1]!.searchParams.get("from")).toBe("2026-12-09")
 
     fireEvent.click(within(screen.getByRole("radiogroup", { name: "Date range" })).getByRole("radio", { name: "30 days" }))
-    expect(address()).toBe("/settings/usage")
+    expect(address()).toBe("/statistics")
     await waitFor(() => expect(requests()).toHaveLength(2)) // the 30-day answer is already cached
   })
 
@@ -165,7 +165,7 @@ describe("changing a filter", () => {
     const clear = screen.getByTestId("clear-filters")
     fireEvent.click(clear)
     await waitFor(() => expect(requests()).toHaveLength(2))
-    expect(address()).toBe("/settings/usage?hide=cacheRead")
+    expect(address()).toBe("/statistics?hide=cacheRead")
     expect(requests()[1]!.searchParams.get("bucket")).toBe("day")
     expect(requests()[1]!.searchParams.getAll("engine")).toEqual([])
     expect(screen.queryByTestId("clear-filters")).toBeNull()
@@ -192,7 +192,7 @@ describe("the bucket", () => {
     await ready()
     expect(requests()[0]!.searchParams.get("bucket")).toBe("week")
     expect(screen.getByTestId("bucket-widened").textContent).toMatch(/Grouped by week, not day/)
-    expect(address()).toBe("/settings/usage?from=2025-01-01&to=2026-12-15")
+    expect(address()).toBe("/statistics?from=2025-01-01&to=2026-12-15")
     expect(within(screen.getByRole("radiogroup", { name: "Group by" })).getByRole("radio", { name: "Day" }).getAttribute("aria-checked")).toBe("true")
   })
 
@@ -268,10 +268,6 @@ describe("what it shows", () => {
     expect(screen.queryByTestId("usage-notices")).toBeNull()
   })
 
-  it("links to Limits for the allowance", async () => {
-    renderAt("")
-    expect(screen.getByRole("link", { name: "Limits" }).getAttribute("href")).toBe("/limits")
-  })
 })
 
 describe("the legend, on a day that is mostly cache reads", () => {

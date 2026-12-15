@@ -1,5 +1,5 @@
 // What `GET /api/usage/analytics` answers (packages/hundredfold/src/shared/usage-analytics-wire.ts), made up for the
-// Token analytics captures: neutral names, and the shape of a real Claude day, where cache reads are over 95% of the
+// Statistics captures: neutral names, and the shape of a real Claude day, where cache reads are over 95% of the
 // tokens and the rest are slivers beside them. A screen reads the range, bucket and zone it was asked for, so the
 // screen and the fixture agree on what is on show.
 

@@ -41,12 +41,12 @@ function ShellCommands() {
   return <Suspense fallback={null}><ShortcutOverlay commands={commands} onClose={closeShortcutOverlay} /></Suspense>
 }
 
-const USAGE_PATH = "/settings/usage"
+const STATISTICS_PATH = "/statistics"
 
-/** Where a Token analytics command goes. Opened from anywhere else it is the screen with that range (the default, 30 days,
+/** Where a Statistics command goes. Opened from anywhere else it is the screen with that range (the default, 30 days,
  *  is left out of the address); already on the screen, it changes only the range and keeps the bucket, filters and legend. */
-function usageAddress(at: { pathname: string; search: string }, range: "7d" | "30d" | "90d" | null): string {
-  const params = new URLSearchParams(at.pathname === USAGE_PATH ? at.search : "")
+function statisticsAddress(at: { pathname: string; search: string }, range: "7d" | "30d" | "90d" | null): string {
+  const params = new URLSearchParams(at.pathname === STATISTICS_PATH ? at.search : "")
   if (range) {
     params.delete("from")
     params.delete("to")
@@ -54,7 +54,7 @@ function usageAddress(at: { pathname: string; search: string }, range: "7d" | "3
     else params.set("range", range)
   }
   const query = params.toString()
-  return query ? `${USAGE_PATH}?${query}` : USAGE_PATH
+  return query ? `${STATISTICS_PATH}?${query}` : STATISTICS_PATH
 }
 
 function RoutedCommands() {
@@ -65,10 +65,10 @@ function RoutedCommands() {
     'open-settings': { run: () => openSearchResult("/settings", { openTodosTab, navigate }) },
     // In the chat page the Todos tab opens in place; elsewhere it is the page.
     'open-todos': { run: () => openSearchResult("/todos", { openTodosTab, navigate }) },
-    'open-token-analytics': { run: () => navigate(usageAddress(location, null)) },
-    'token-analytics-7d': { run: () => navigate(usageAddress(location, "7d")) },
-    'token-analytics-30d': { run: () => navigate(usageAddress(location, "30d")) },
-    'token-analytics-90d': { run: () => navigate(usageAddress(location, "90d")) },
+    'open-statistics': { run: () => navigate(statisticsAddress(location, null)) },
+    'statistics-7d': { run: () => navigate(statisticsAddress(location, "7d")) },
+    'statistics-30d': { run: () => navigate(statisticsAddress(location, "30d")) },
+    'statistics-90d': { run: () => navigate(statisticsAddress(location, "90d")) },
   })
   return null
 }
