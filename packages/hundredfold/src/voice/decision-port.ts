@@ -5,7 +5,7 @@
 import { canReadDecision } from "../calendar/privacy/decision-access.js";
 import { Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { DecisionError, answerDecision, type SeesDecision } from "../decisions/service.js";
-import { decisionsTableExists, newestOpenDecisionOfAsker } from "../decisions/store.js";
+import { decisionsTableExists, getDecision, newestOpenDecisionOfAsker } from "../decisions/store.js";
 import { answererName, openWireOf } from "../decisions/wire.js";
 import type { DecisionRow } from "../decisions/types.js";
 import { initDb } from "../shared/db.js";
@@ -37,6 +37,10 @@ export function decisionPort(): VoiceDecisionPort {
         logger.warn(`voice: could not look for an open decision on ${sessionId}: ${error instanceof Error ? error.message : String(error)}`);
         return null;
       }
+    },
+    readable(decisionId, reader) {
+      const row = getDecision(initDb(), decisionId);
+      return row !== undefined && seenBy(reader)(row);
     },
     answer(decisionId, body, reader) {
       try {

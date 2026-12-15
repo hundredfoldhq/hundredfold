@@ -84,6 +84,10 @@ ask in its own chat if the operator cannot open that chat, since nobody else ans
 agent that has left the board by the time of the answer is not told it: the answer goes to the
 Todo's owner, if the board is open to them.
 
+**A voice call ends when its session closes to you.** If a session comes to carry a private board's
+content you may not read while you are on a call with it, the call says you no longer have access
+and ends. Nothing more is read out or sent.
+
 **Stopping a session** you may not read says whether it was running and how many background tasks
 it had, and nothing of what they were. The Limits page does not name a stopped session you may not
 read: it says there are some, and trying the login again restarts them with the rest.

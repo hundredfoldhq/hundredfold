@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
 import type { Reader } from "../../calendar/privacy/readable.js";
 import { call, context, home, startRouteHarness, stopRouteHarness, type Registry, type WorkItems } from "./todo-route-harness.js";
@@ -207,6 +207,69 @@ describe("an asker that has left the board", () => {
 });
 
 describe("a decision on a call", () => {
+  /** A call the operator has open on a session, through the gateway's own voice wiring; only speech and the socket are stand-ins. */
+  async function onCall(session: string) {
+    const { createVoiceRuntime } = await import("../../voice/runtime.js");
+    const { FakeSocket, FakeStt, FakeTts, FakeVad } = await import("../../voice/__tests__/fakes.js");
+    const tts = new FakeTts();
+    const voice = createVoiceRuntime({
+      getConfig: () => ({ gateway: {}, engines: {}, voice: { enabled: true } }) as never, getContext: () => context, operatorAuthenticated: () => true,
+      providers: () => ({ stt: new FakeStt(), tts, createVad: () => new FakeVad() }),
+    })!;
+    const socket = new FakeSocket();
+    voice.hub.attach(socket, { sessionId: session, principal: { kind: "operator", reader: () => OPERATOR } })!
+      .onText(JSON.stringify({ type: "hello", protocol: 1, mode: "hands-free", client: "web" }));
+    const emit = voice.wrapEmit((() => undefined) as never) as unknown as (event: string, payload: unknown) => void;
+    /** The card as the session's chat carries it, as an ask puts it there. */
+    const card = (id: string): void => {
+      const row = db.prepare("SELECT question, options FROM decisions WHERE id = ?").get(id) as { question: string; options: string };
+      const payload = { id, question: row.question, options: JSON.parse(row.options), asker: { sessionId: session, employee: "insider" }, state: "open" };
+      emit("session:delta", { sessionId: session, type: "block", block: { op: "put", block: { id, type: "decision", payload } } });
+    };
+    return { socket, tts, emit, card, end: () => voice.shutdown() };
+  }
+
+  /** The member's board, as it is while anyone may read it and once it is theirs alone. */
+  const openHome = (): void => clearPrivacy(db);
+  const closeHome = (): void => {
+    makePrivate(db, "home", { changedBy: `user:${member}` });
+    grantEmployee(db, "home", "insider");
+  };
+
+  it("is read out during one only while the operator may read it, and a board that closes ends the call", async () => {
+    openHome();
+    const { todo, session } = executing("home");
+    const open = executing("platform");
+    const [priv, plain] = [await onCall(session), await onCall(open.session)];
+    try {
+      plain.card(await asked(open.session, { workItemId: open.todo }));
+      await vi.waitFor(() => expect(plain.tts.calls.join(" ")).toContain("Take the mortgage offer?"));
+      expect(priv.socket.closed).toBeNull();
+
+      closeHome();
+      priv.card(await asked(session, { workItemId: todo }));
+      priv.emit("session:delta", { sessionId: session, type: "text", content: "The mortgage is signed." });
+      priv.emit("session:completed", { sessionId: session, result: "The mortgage is signed.", error: null });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(priv.tts.calls).toEqual([]);
+      expect(priv.socket.ofType("detached")).toEqual([{ type: "detached", reason: "access_lost" }]);
+      expect(JSON.stringify(priv.socket.ofType("decision"))).not.toContain("mortgage");
+    } finally {
+      priv.end();
+      plain.end();
+    }
+  });
+
+  it("is readable on a call only while its Todo's board is open to the operator", async () => {
+    openHome();
+    const { todo, session } = executing("home");
+    const id = await asked(session, { workItemId: todo });
+    expect(port.readable(id, OPERATOR)).toBe(true);
+    closeHome();
+    expect(port.readable(id, OPERATOR)).toBe(false);
+    expect(port.readable(NOBODYS, OPERATOR)).toBe(false);
+  });
+
   it("is read out and answered only for someone who may read it", async () => {
     const { todo, session } = executing("home");
     const id = await asked(session, { workItemId: todo });

@@ -111,6 +111,8 @@ export interface VoiceDecisionPort {
   answer(decisionId: string, body: { option: number } | { text: string }, reader: Reader): DecisionAnswerResult;
   /** The decision the session already has open, as the call reads it; null when there is none this reader may hear. Never throws. */
   openFor(sessionId: string, reader: Reader): VoiceDecisionView | null;
+  /** Whether this reader may hear of the decision now: asked of one that arrives, or that a call holds, each time. */
+  readable(decisionId: string, reader: Reader): boolean;
 }
 
 export interface VoiceHubDeps {
@@ -119,6 +121,8 @@ export interface VoiceHubDeps {
   /** The speech providers for a config. Called once per config the hub sees. */
   providers(config: ResolvedVoiceConfig): VoiceProviderSet;
   getSession(sessionId: string): { id: string; engine: string } | undefined;
+  /** Whether the operator on a call may read its session, as it stands now: a session can come to carry private content during the call. Absent: they may. */
+  mayHear?(sessionId: string, reader: Reader): boolean;
   getEngine(name: string): Engine | undefined;
   /** Whether a turn is running in the session now. */
   turnRunning(sessionId: string, engine: Engine): boolean;
