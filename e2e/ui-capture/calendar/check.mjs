@@ -27,7 +27,8 @@ fs.mkdirSync(outDir, { recursive: true })
 const world = readWorld(home)
 const operator = operatorHeaders(home)
 const { host } = new URL(baseUrl)
-/** A member is a browser with their session's cookie; the operator one with the gateway's token. */
+/** A member is a browser with their session's cookie; the operator one with the gateway's token.
+ *  @returns {import('@playwright/test').BrowserContextOptions} */
 function credentials(who) {
   if (who === 'operator') return { extraHTTPHeaders: operator }
   const [name, value] = world.people[who].cookie.split(/=(.*)/s)
@@ -38,7 +39,7 @@ function credentials(who) {
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
 const PLACES = [home, path.dirname(path.dirname(home)), os.hostname(), operator.authorization.slice(7)].filter((value) => value.length >= 4)
 async function leaks(page) {
-  const text = await page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('input, textarea')].map((field) => field.value)].join('\n'))
+  const text = await page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('input, textarea')].map((field) => /** @type {HTMLInputElement} */ (field).value)].join('\n'))
   return [UUID.test(text) && 'an id', PLACES.some((place) => text.includes(place)) && 'a host, path or token'].filter(Boolean)
 }
 

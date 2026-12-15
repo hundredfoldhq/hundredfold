@@ -53,8 +53,10 @@ function writeConfig() {
 
 /* ── Building blocks ────────────────────────────────────────────────────────── */
 
-/** A Todo, with its scheduling fields when it has any. */
-async function todo(call, title, { schedule, ...fields } = {}) {
+/** A Todo, with its scheduling fields when it has any.
+ *  @param {Function} call @param {string} title @param {Record<string, any>} [wanted] */
+async function todo(call, title, wanted = {}) {
+  const { schedule, ...fields } = wanted
   const { workItem } = await call('POST', '/api/work-items', { title, autoStart: false, ...fields })
   if (schedule) {
     const { version } = await call('GET', `/api/work-items/${workItem.id}/schedule`)
@@ -316,7 +318,9 @@ function breakConfig(owner) {
 
 async function members(call, baseUrl) {
   const people = {}
-  for (const [key, role, enabled] of [['mia', 'collaborator', true], ['vic', 'viewer', true], ['ned', 'collaborator', false], ['hana', 'collaborator', true], ['priya', 'collaborator', true], ['ravi', 'collaborator', true]]) {
+  /** @type {[string, string, boolean][]} */
+  const joining = [['mia', 'collaborator', true], ['vic', 'viewer', true], ['ned', 'collaborator', false], ['hana', 'collaborator', true], ['priya', 'collaborator', true], ['ravi', 'collaborator', true]]
+  for (const [key, role, enabled] of joining) {
     people[key] = await join(call, baseUrl, key[0].toUpperCase() + key.slice(1), role)
     if (enabled) await people[key].as('PATCH', '/api/calendar/settings', { enabled: true, timeZone: ZONE })
   }

@@ -33,7 +33,9 @@ export async function until(what, read, timeout = 30_000) {
 
 /** Calls as one person: `credentials` are the headers that say who. A refusal is an error, with the gateway's words. */
 export function clientFor(baseUrl, credentials) {
-  return async function call(method, url, body, headers = {}) {
+  /** The cookies of the last answer are kept on the call itself.
+   *  @param {string} method @param {string} url @param {unknown} [body] @param {Record<string, string>} [headers] */
+  async function call(method, url, body, headers = {}) {
     const response = await fetch(baseUrl + url, {
       method,
       headers: { origin: baseUrl, ...credentials, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
@@ -44,6 +46,9 @@ export function clientFor(baseUrl, credentials) {
     call.cookies = response.headers.getSetCookie()
     return text ? JSON.parse(text) : null
   }
+  /** @type {string[]} */
+  call.cookies = []
+  return call
 }
 
 export const operatorHeaders = (home) => ({ authorization: `Bearer ${JSON.parse(fs.readFileSync(path.join(home, 'gateway.json'), 'utf8')).token}` })
