@@ -526,4 +526,13 @@ describe("recent changes (FR-072)", () => {
     expect(skips(await changes())).toHaveLength(1);
     expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
   });
+
+  it("keeps a skip from whoever is off the private board its Todo went to since", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body(daily)), 201)).series;
+    await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
+    expect(skips(await changes(callerOf("route-worker").headers))).toHaveLength(1);
+    db.prepare("UPDATE work_items SET department = 'home' WHERE id = ?").run(made.occurrences[0].todoId);
+    expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
+    expect(skips(await changes())).toHaveLength(1);
+  });
 });
