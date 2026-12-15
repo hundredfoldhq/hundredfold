@@ -12,6 +12,8 @@ import {
   runHundredfoldAuthedSmokeTest,
   armHundredfoldAttachGate,
   settleHundredfoldAttachGate,
+  holdForBootAttachArm,
+  hundredfoldAttachVerdictPending,
   SMOKE_NOTIFY_AFTER_FAILURES,
   readGatewayJsonToken,
 } from "../attachment.js";
@@ -343,6 +345,26 @@ describe("armHundredfoldAttachGate — boot/reload/org-reload wiring semantics",
       return { ok: true, status: 200 } as Response;
     }) as unknown as typeof fetch;
   const failFetch = (async () => ({ ok: false, status: 401 }) as Response) as unknown as typeof fetch;
+
+  it("boot hold: pending until the first arm or a set verdict; turns do not wait on it, a dispatch can", async () => {
+    setHundredfoldAttachGate(null);
+    expect(hundredfoldAttachVerdictPending()).toBe(false);
+
+    holdForBootAttachArm();
+    expect(hundredfoldAttachVerdictPending()).toBe(true);
+    expect(settleHundredfoldAttachGate()).toBeUndefined();
+    const waiting = settleHundredfoldAttachGate({ includeBoot: true });
+    expect(waiting).toBeDefined();
+
+    // Arming with nothing attachable is an answer: the gate is deliberately off, and a refusal from it is lasting.
+    await armHundredfoldAttachGate(undefined, { gatewayUrl: "http://127.0.0.1:7811", home, fetchFn: okFetch() });
+    await waiting;
+    expect(hundredfoldAttachVerdictPending()).toBe(false);
+
+    holdForBootAttachArm();
+    setHundredfoldAttachGate({ ok: true });
+    expect(hundredfoldAttachVerdictPending()).toBe(false);
+  });
 
   it("settle: nothing to wait for with no gate or a passing one", async () => {
     expect(settleHundredfoldAttachGate()).toBeUndefined();

@@ -27,7 +27,7 @@ function lookAgainWhenToolsetAnswers(now: () => void, soon: () => void): { whenT
   return {
     whenToolsetAnswers() {
       if (waiting) return;
-      const settling = settleHundredfoldAttachGate();
+      const settling = settleHundredfoldAttachGate({ includeBoot: true });
       if (!settling) { soon(); return; }
       waiting = true;
       void settling.then(() => {

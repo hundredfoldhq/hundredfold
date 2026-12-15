@@ -86,7 +86,7 @@ import { webTurnSurface } from "./web-session-dispatch.js";
 import { startSessionSchedulers } from "./session-schedulers.js";
 import { startScheduledMessageTicker } from "../sessions/scheduled-message-ticker.js";
 import { startTodoDoneArchive, todoArchiveEnv } from "./todo-done-archive.js";
-import { armHundredfoldAttachGate } from "../mcp/attachment.js";
+import { armHundredfoldAttachGate, holdForBootAttachArm } from "../mcp/attachment.js";
 import { createUnclaimedStopSync } from "./external-turns.js";
 import { pickEncoding, isCompressibleExt, compressBuffer, compressStream, type Encoding } from "./compress.js";
 import { MIME_TYPES } from "./static-mime.js";
@@ -1055,6 +1055,9 @@ export async function startGateway(
 
   // Todos ledger truth-keeping: derive status from linked-session evidence so a mid-process settle lands without a boot (GRS-021a), and resume a Todo parked on a provider window that has since reopened.
   const stopWorkItemReconciler = startWorkItemReconciler();
+  // The Todo sweeps' scheduled-dispatch ticker can make its first pass before listen has finished (listen retries for up to
+  // 15s while a replaced daemon exits), and so before the boot arm below: tell the attach gate that arm is still to come.
+  holdForBootAttachArm();
   const stopTodoSweeps = startTodoSweeps(apiContext);
 
   removeRetiredExperimentCheckInJobs();

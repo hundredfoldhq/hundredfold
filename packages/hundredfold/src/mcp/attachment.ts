@@ -115,6 +115,7 @@ export function setHundredfoldAttachGate(result: HundredfoldSmokeResult | null):
   armEpoch++;
   cancelRetry();
   resetOutage();
+  bootArmAwaited = false;
   attachGate = result;
   announceVerdict();
 }
@@ -348,18 +349,38 @@ export const SMOKE_RETRY_MAX_MS = 5 * 60_000;
  * gate, a passing one, or an outage that has already failed
  * {@link SMOKE_NOTIFY_AFTER_FAILURES} probes in a row, which no turn is held for.
  */
-export function settleHundredfoldAttachGate(): Promise<void> | undefined {
-  if (!hundredfoldAttachVerdictPending()) return undefined;
-  return new Promise<void>((resolve) => verdictWaiters.push(resolve)).then(() => settleHundredfoldAttachGate());
+export function settleHundredfoldAttachGate(opts: { includeBoot?: boolean } = {}): Promise<void> | undefined {
+  if (!(opts.includeBoot ? hundredfoldAttachVerdictPending() : attachVerdictComing())) return undefined;
+  return new Promise<void>((resolve) => verdictWaiters.push(resolve)).then(() => settleHundredfoldAttachGate(opts));
+}
+
+/** The gate is denying only because its verdict has not landed: a probe in flight, or the retry of an outage that has not
+ *  yet failed {@link SMOKE_NOTIFY_AFTER_FAILURES} probes in a row. */
+function attachVerdictComing(): boolean {
+  return !!attachGate && !attachGate.ok && outageFailures < SMOKE_NOTIFY_AFTER_FAILURES;
+}
+
+// Set by the gateway before its first arm: the boot arm has not been called yet, so an unarmed gate (`null`) means "not yet",
+// not "deliberately off". The first arm, or a directly-set verdict, ends it.
+let bootArmAwaited = false;
+
+/**
+ * Say that the gateway's boot arm is still to come. Until the first {@link armHundredfoldAttachGate} (or a directly-set
+ * verdict), {@link hundredfoldAttachVerdictPending} is true, so a caller that cannot afford a one-shot refusal (a scheduled
+ * dispatch, whose boot pass can run before the gateway is even listening) holds off instead of reading the unarmed gate as a
+ * lasting "attachment is off". Turns do not wait on this: {@link settleHundredfoldAttachGate} ignores it unless asked.
+ */
+export function holdForBootAttachArm(): void {
+  bootArmAwaited = true;
 }
 
 /**
- * Whether the gate is denying only because its verdict has not landed yet: a probe in flight, or the retry of an outage
- * that has not yet failed {@link SMOKE_NOTIFY_AFTER_FAILURES} probes in a row. A refusal made now is not a lasting one; a
- * caller that would otherwise spend a one-shot start on it can wait on {@link settleHundredfoldAttachGate} and try again.
+ * Whether a refusal made now would only be about a check that has not answered yet: the boot arm still to come, a probe in
+ * flight, or the retry of a young outage. A caller that would otherwise spend a one-shot start on it can wait on
+ * `settleHundredfoldAttachGate({ includeBoot: true })` and try again.
  */
 export function hundredfoldAttachVerdictPending(): boolean {
-  return !!attachGate && !attachGate.ok && outageFailures < SMOKE_NOTIFY_AFTER_FAILURES;
+  return bootArmAwaited || attachVerdictComing();
 }
 
 /** Delay before retry number `attempt` (1-based): 5s, 10s, 20s … capped at 5 minutes. */
@@ -411,6 +432,7 @@ export async function armHundredfoldAttachGate(
 ): Promise<HundredfoldSmokeResult | null> {
   const epoch = ++armEpoch;
   cancelRetry();
+  bootArmAwaited = false;
   // Kill switch: NOTHING can attach (it beats force-on in the decision), so
   // there is no path to guard — disarm without probing.
   const killSwitch = globalMcp?.gateway?.enabled === false;

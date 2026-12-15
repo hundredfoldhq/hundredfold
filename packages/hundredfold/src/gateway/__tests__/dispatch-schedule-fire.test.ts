@@ -381,6 +381,29 @@ describe("while the company toolset's check is still running", () => {
     expect(workItems.getWorkItem(item.id)?.status).toBe("backlog");
   });
 
+  it("holds a dispatch that comes due before the gateway's boot arm has run, then fires it once when the arm passes", async () => {
+    const item = armed();
+    // The state at boot: the ticker is up, the gate has never been armed.
+    attachment.setHundredfoldAttachGate(null);
+    attachment.holdForBootAttachArm();
+    const stop = ticker.startDispatchScheduleTicker(context, { tickMs: 60_000, bootDelayMs: 20 });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(0);
+      expect(schedule.scheduledDispatchOf(db, item.id)).toBeDefined();
+      expect(events(item.id).filter((event) => event.kind.startsWith("dispatch_schedule_"))).toHaveLength(0);
+
+      await reload((() => Promise.resolve({ status: 200 } as Response)) as unknown as typeof fetch);
+      await vi.waitFor(() => expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(1), { timeout: 4000 });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    } finally {
+      stop();
+    }
+    expect(registry.listSessionsByWorkItem(item.id)).toHaveLength(1);
+    expect(events(item.id).filter((event) => event.kind === "dispatch_schedule_fired")).toHaveLength(1);
+    expect(events(item.id).filter((event) => event.kind === "dispatch_schedule_failed")).toHaveLength(0);
+  });
+
   it("still records a refusal for a lasting reason straight away when the check is not running", () => {
     const item = armed();
     expect(attachment.hundredfoldAttachVerdictPending()).toBe(false);
