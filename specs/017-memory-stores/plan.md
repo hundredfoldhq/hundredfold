@@ -22,7 +22,7 @@ Line references verified at `b5320883d` (main). Rows marked **[013]** are on
 | `G/gateway/session-comm-guards.ts:551` | `resolveCallerIdentity`: session, operator, unidentified tool, unauthenticated | who is asking |
 | `G/gateway/server.ts:536` | the gateway's bearer token is exported to every session's environment | **the hole**: with no session header it resolves to `operator` (`session-comm-guards.ts:574`). FR-019 |
 | `G/gateway/auth.ts:500` | `verifiedAuthDeviceId`: a signed-in browser or app, by cookie | tells a person from the bare token |
-| `G/mcp/identity.ts:161` | `ensureSessionCapability`: the per-session proof. Given to the MCP server; pi, grok and antigravity put it in the engine's environment already (`G/engines/pi-mcp.ts:46`, `grok-mcp.ts:86`, `antigravity-mcp.ts:76`) | given to every session's own shell (§3) |
+| `G/mcp/identity.ts:161` | `ensureSessionCapability`: the per-session proof. Given to the MCP server; pi, grok and antigravity put it in the engine's environment already (`G/engines/pi-mcp.ts:47`, `grok-mcp.ts:86`, `antigravity-mcp.ts:76`) | given to every session's own shell (§3) |
 | `G/gateway/api.ts:1537`, `G/cli/pair.ts:85` | the pairing challenge: a command on the gateway's host proves it controls the home, then signs in | how `memory adopt` signs in: a bare token is refused, for it too |
 | `G/cron/runner.ts:210` | cron links its pre-made Todo before the first turn, with no `via` | not rule 3 (§3.1) |
 | `G/gateway/delegation-handoff.ts:206` | a delegation can land in a session that is already running | after the pin: not rule 3 (§3.1) |
@@ -79,7 +79,7 @@ Line references verified at `b5320883d` (main). Rows marked **[013]** are on
 | `G/calendar/privacy/marks.ts` | `recordMarks` | a private recall marks the session |
 | `G/calendar/privacy/marks.ts:74`, `:85` | `inheritMarks`, `markDelivery` (called at `G/sessions/registry.ts:3130`) | **the mark already travels**: FR-011 needs tests, not code |
 | `G/gateway/private-mark-recorder.ts:114` | a message, spawn or delegation marks its target | same |
-| `G/gateway/private-boards.ts:77` | `personalBoard`: makes the board on first need, only when its owner asks today | a deposit calls it for the person it is for |
+| `G/gateway/private-boards.ts:90` | `ownerPersonalBoard(host, owner)`: the person's personal board, made on first need | a deposit calls it for the person it is for |
 | `G/calendar/privacy/mark-readers.ts:10` | `MarkedSession.mayWrite(board)`, `mayHandTo(employee)` | where a marked session may write |
 | `G/gateway/private-mark-gate.ts:43` | `refusal`: 403 `private_mark`, logged, noted in the session | also records to Activity |
 | `G/gateway/private-mark-rules.ts:144` | `WRITES_BY_KIND`, a total record over route kinds | adding kind `memory` fails the typecheck until it has a rule, so neither branch can forget the other |
@@ -137,7 +137,7 @@ first copy anyway.
 | M2 | One backend namespace (mem0 `user_id`) per store | isolation in mem0 as well as in the gateway, and an adopted bank keeps its `user_id` as the company store. A move adds in the new namespace, then deletes from the old |
 | M3 | Raw add always (`infer: false`) | mem0's extraction reads and merges neighbouring entries, which a deposit forbids (FR-013), and spends on a model with no ceiling. Agents already write distilled facts |
 | M4 | Rule 3's Todo is pinned at the session's first turn; its board is read live | later links cannot move a session's memory, and a Todo that changes board takes its sessions along |
-| M5 | Memory's change-of-scope notice and spec 013's "you are marked" are one notice, in `promptForEngine` | the only point every engine passes through |
+| M5 | Memory's change-of-scope notice and spec 013's "you are marked" are one notice, in `promptForEngine` | every engine's prompt passes through it, and the two prompts built around it (retry and hop, §1) add the same notice |
 | M6 | One gated tool, `memory` | Footprint Ladder, §5 |
 | M7 | A bare bearer token is refused on memory routes; each session's shell is given that session's own capability | every shell holds the bearer, so trusting it would make the operator's view the default for a careless script. The capability adds no authority: it proves the identity the session has already. It is a guardrail, not a wall (§6). The one command that needs the operator, `memory adopt`, signs in by the pairing challenge and signs out after |
 | M8 | Memory needs gateway sign-in on; a config problem otherwise | without it a person cannot be told from a session |
@@ -146,7 +146,7 @@ first copy anyway.
 | M11 | Strength is computed, not stored: `base × 2^(−days ÷ halfLife)` with `halfLife = H × min(1 + recalls, 8)`, `H` 60 days for facts and 14 for logs; archived under 0.05 | needs no nightly rewrite. A fact never recalled is archived after about 260 days, a log after about 60; one recalled seven times halves in 480. Constants, not settings (Principle V) |
 | M12 | Only people pin, until pinned entries are injected (phase 5) | a pin puts text into every session's instructions |
 | M13 | Integration branch `feat/memory-stores`, one release PR to `main` per phase | each unit is its own PR and review; `main` only gets whole phases, with memory off by default |
-| M14 | Phases 1 and 2 ship without private stores. If spec 013 reaches `main` before phase 3, then until phase 3 a marked session may not use memory, a private board's store is available to nobody (sessions fall to the next rule), and the page lists no private board, for anyone | fails closed in either merge order |
+| M14 | Phases 1 and 2 ship without private stores. If spec 013 reaches `main` before phase 3, then until phase 3: a marked session may not use memory; a session whose rule 2, 3 or 4 gives a private board has no write store, so its writes are refused and it recalls company only (it does not fall through, which would file a private department's memories under company); and the page lists no private board, for anyone | fails closed in either merge order |
 | M15 | A mark restricts and never grants. Reading always asks `Visibility.canReadBoard` | 013 lets a marked session reply to a requester who is not a member, which marks them. If the mark were a right to read, that reply would open the store |
 | M16 | A session whose own store is private and who is not marked yet gets deposits and no default recall of it (FR-005a) | marking it at start instead would stop every employee of a private department from messaging anyone outside it, just because memory was turned on |
 | M17 | Scores are not returned, and word search ranks by how many query terms an entry has, then newest | FTS5's own score uses counts over the whole table, private rows included (SC-003) |
@@ -237,7 +237,7 @@ phone it is under More. The store switcher and filters sit in the page, not in a
 sidebar (Hero contract v4.1: only Chats and Consoles have one; the calendar was a later decision).
 Entry details open in a side panel inside the tab at desktop width and as a pushed view with a
 back control on the phone, using the Todo detail's pattern rather than a new overlay primitive.
-Screens are drawn as Hero mock-ups first (stream D0) and built to them.
+Screens are drawn as Hero mock-ups first (stream H) and built to them.
 
 ## 8. Complexity tracking
 

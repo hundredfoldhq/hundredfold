@@ -21,8 +21,8 @@ A store's privacy is never stored here: it is the board's, read from spec 013's 
 | `created_at` | TEXT NOT NULL | |
 
 Written on first use. No row means never used. Adopting a bank into a store that is already in use
-changes its `namespace` to the bank's and queues every entry the store has for indexing there, then
-the removal of the old copies. A store is adopted into one namespace only.
+changes its `namespace` to the bank's and, in the same transaction, treats every entry the store has
+as moved: `index_ref` cleared, the `delete` of the old copy and a `put` in the new namespace queued. A store is adopted into one namespace only.
 
 ## `memory_entries`
 
@@ -86,15 +86,16 @@ of the old ref once the new one is recorded. Archive is a `delete`; restore is a
 **Order.** At most one job of an entry runs at a time, oldest first; a job that is backing off holds
 back the later ones of the same entry, and only those. Four entries may be in progress at once.
 
-- Archive and move clear `index_ref` in the transaction that queues the `delete`, which carries the
+- Archive, move and a change of the store's namespace clear `index_ref` in the transaction that queues the `delete`, which carries the
   ref itself. So a later `put` always adds, and never replaces a copy about to be deleted.
-- A `put` notes the row's `version`, store and archived state before it calls, and checks them in the
+- A `put` notes the row's `version`, store, namespace and archived state before it calls, and checks them in the
   transaction that records the result. If they differ, the new ref is queued for `delete` when the
-  entry is archived or moved, and otherwise recorded with `index_state` left `pending` and another
+  entry is archived or moved or its namespace changed, and otherwise recorded with `index_state` left `pending` and another
   `put` queued.
 - An archive while a first `put` is in flight has no ref to delete: the check above cleans it up.
 - A crash after the backend stored a `put` and before it was recorded leaves a copy that carries our
-  entry id. It is ignored, and deleted when a search meets it (contracts/backend.md).
+  entry id. It is ignored, and deleted when a search meets it once the entry has another ref or is
+  archived (contracts/backend.md).
 
 ## `memory_activity`
 

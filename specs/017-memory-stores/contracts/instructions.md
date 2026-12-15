@@ -24,7 +24,8 @@ The reason by rule:
 | `mark` | because this session has received private content |
 
 A store the session may not read is called "a private store", and its line is then: "Your writes go to
-a private store you cannot read; you are told only that they were stored. You recall from Company."
+a private store you cannot read; you are told only that they were stored. You recall from <its recall
+list, for example Support and Company>."
 Where the session's own store is private and it is not marked yet, the second line reads: "Writes
 there are stored without showing you what it holds. To read it, name it; that marks this session
 private for good."

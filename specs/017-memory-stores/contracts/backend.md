@@ -18,8 +18,10 @@ export interface MemoryBackend {
 ```
 
 Rules for a caller: nothing is sent unless the last `check` was `ok`; a hit is used only through
-`memory_entries.index_ref`; a hit with no row is dropped, and deleted when its `entryId` names a row
-that has another ref.
+`memory_entries.index_ref`; a hit whose ref no row has is dropped. It is also deleted when its `entryId` names a row that is
+`indexed` under a different ref, or archived with no job waiting. While that row is `pending` the hit
+is only ignored: it may be the copy being recorded. When `replace` answers `false`, the entry is
+added again with `put`.
 
 ## mem0
 

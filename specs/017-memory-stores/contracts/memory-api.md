@@ -108,7 +108,7 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 
 | Route | Who | Body | Answer |
 |---|---|---|---|
-| `GET /entries/:id` (1) | S, P | | `{ entry, history: [Activity], can: { edit, move, archive, restore, pin } }`. A session gets only entries its scope covers |
+| `GET /entries/:id` (1) | S, P | | `{ entry, history: [Activity], can: { edit, move, archive, restore, pin } }`. A session gets only entries its scope covers (below) |
 | `PATCH /entries/:id` (1) | S, P | `{ text?, kind?, version }` | `{ entry }` |
 | `POST /entries/:id/archive` (1) | S, P | `{ version }` | `{ entry }` |
 | `POST /entries/:id/restore` (1) | P | `{ version }` | `{ entry }` |
@@ -116,6 +116,11 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 | `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store without `confirm`: `409 confirm_move` with `readers` (names of who will be able to read it) |
 
 `can` is absent for sessions.
+
+**By id, for a session.** It reaches entries of the stores it recalls by default (FR-008), and edits
+or archives those of its write store and company. An entry in a private store is `404` on all of
+these routes, `409`'s `current` included, unless the session is marked with that store and is a
+member. Naming the store in a recall is what marks it; an id never does.
 
 ### `GET /entries` (P, phase 2)
 

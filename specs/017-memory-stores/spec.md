@@ -231,7 +231,8 @@ default, replacing state files read by hand.
   next turn says so.
 - **The Todo is deleted.** The session falls to its next rule.
 - **A session carries marks of two private boards.** Its write goes to the one whose every reader
-  may read the other too. With no such store it has no write store: writes are refused, and recall
+  may read the other too, and to the one it was marked with first when both fit. With no such store
+  it has no write store: writes are refused, and recall
   covers what FR-008 gives it.
 - **A non-member's session is marked by a reply it received.** It may not read the store (FR-005b);
   everything it is told says "a private store".
@@ -362,7 +363,9 @@ default, replacing state files read by hand.
 - **FR-032**: The same operations MUST be available over HTTP to a command line tool run in a
   session's shell, with that session's rules applied.
 - **FR-033**: A session MAY edit or archive entries only in the store it writes to, or in the
-  company store. It MUST NOT move entries.
+  company store. It MUST NOT move entries. An entry in a private store is reachable by its id only
+  to a session that is marked with that store and may read it; to any other session that id is not
+  found.
 
 **State files**
 

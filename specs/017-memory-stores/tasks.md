@@ -77,7 +77,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 - [ ] T006 `G/memory/scope.ts`: rules 2 to 5, the pinned Todo (`session_memory_scope`) set at the first turn and backfilled from `session_linked`, its board read live. Tests per rule and for each link route: dispatch, delegation to a new and to an existing session, self-start, review role, cron with and without an employee, a Todo moved or deleted. The expected answers are plan §3.1's table, one test a row
 - [ ] T008 `G/memory/access.ts`: session, person, or refused; the bare bearer token is refused with `identify_session`. **Red test first**: bearer-only recall today would be `operator`. Roles for people; one text for a store that is not allowed or not there
-- [ ] T009 `G/memory/routes.ts`: `scope`, `recall`, `entries` create, read, edit, archive, restore, `status`, as in contracts/memory-api.md; kind `memory` in `SCOPED_ROUTES`; refusals recorded without text. A `404` for an entry that exists is recorded too (FR-016). If 013 is on the branch, plan M14 in full: marked sessions refused, private boards' stores available to nobody
+- [ ] T009 `G/memory/routes.ts`: `scope`, `recall`, `entries` create, read, edit, archive, restore, `status`, as in contracts/memory-api.md; kind `memory` in `SCOPED_ROUTES`; refusals recorded without text. A `404` for an entry that exists is recorded too (FR-016). If 013 is on the branch, plan M14 in full: marked sessions refused, and a session whose rule gives a private board has no write store and never falls through to company
 
 ### Stream B2: Shell identity
 
@@ -86,7 +86,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 ### Stream C: mem0
 
 - [ ] T010 `G/memory/backend/mem0.ts` (contracts/backend.md), tested against a local HTTP double that checks every request body, and once against a real mem0 server (evidence on the PR). `open` sends nothing. No text or key in any log line
-- [ ] T011 `G/memory/indexer.ts`: the outbox with at most 4 at a time, backoff, start-up resume, orphan clean-up, move as put then delete. Tests, one per rule under "Order" in data-model.md: archive then restore with the delete backing off; an edit, an archive and a move each while a `put` is in flight; a crash at each step (plan R-c); down for an hour, then SC-006
+- [ ] T011 `G/memory/indexer.ts`: the outbox with at most 4 at a time, backoff, start-up resume, orphan clean-up, move as put then delete. Tests, one per rule under "Order" in data-model.md: archive then restore with the delete backing off; an edit, an archive, a move and a namespace change each while a `put` is in flight; a search that meets the new copy before it is recorded; a crash at each step (plan R-c); down for an hour, then SC-006
 
 ### Stream D: Instructions
 
@@ -124,7 +124,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 - [ ] T029 [K1] Re-verify every [013] row of plan §1 on main and correct the plan
 - [ ] T030 [K1] Rule 1 and private stores in `G/memory/scope.ts` through `boardsOfSession`, `MarkedSession` and `Visibility`; several marks; FR-005a and FR-005b. Tests: a non-member marked by a reply recalls nothing of the store, unnamed or named; an employee of a private department with no Todo; a Todo's board turned private while a session works on it. No second membership or mark check anywhere in `G/memory/`
-- [ ] T031 [K1] A private recall: named only, marks before it answers, label and notice. Tests: a failed mark answers nothing
+- [ ] T031 [K1] A private recall: named only, marks before it answers, label and notice. By id, a private entry is not found unless the session is marked with its store and a member (FR-033). Tests: a failed mark answers nothing; read, edit, archive and a version conflict by id from an unmarked member and from a marked non-member
 - [ ] T032 [K1] Deposits: one path, two-field answer, background-only follow-up, and the personal board made when there is none. Tests: a session acting for a user on one board only; a disabled user; SC-004, and that the code path makes the same calls for an empty and a full store
 - [ ] T033 [K1] The mark gate's rule for kind `memory`; every mark-gate refusal also recorded in Activity, with the target hidden from those who may not read it
 - [ ] T034 [K2] Private lines of the section; the marked notice, shared with 013 (plan M5). Tests: SC-003 byte for byte; a reply marks and tells its receiver on a claude and an opencode session, and one that is not a member is never told the store's name by section, scope, refusal, write result or notice
