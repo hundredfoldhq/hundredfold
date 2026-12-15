@@ -131,6 +131,18 @@ describe("the rail's Schedule group", () => {
     expect(where).toBe("/calendar")
   })
 
+  it("still offers Add to calendar when the Todo's only blocks are from earlier days", async () => {
+    const past = new Date(Date.now() - 3 * 86_400_000)
+    getCalendar.mockResolvedValue(calendarFixture({ blocks: [{
+      id: "wb_1", todoId: "TSK-1", title: "Plan", start: past.toISOString(), end: new Date(past.getTime() + 3_600_000).toISOString(),
+      source: "placer", pinned: false, doneMin: 0, deadlineState: null, private: false, reason: "",
+    }] }))
+    renderGroup()
+    await waitFor(() => expect(getCalendar).toHaveBeenCalled())
+    expect(await screen.findByTestId("rail-add-to-calendar")).toBeTruthy()
+    expect(screen.queryByTestId("rail-open-in-calendar")).toBeNull()
+  })
+
   it("says the deadline state in words, why, and offers the quick fixes", async () => {
     getTodoSchedule.mockResolvedValue({ ...view, deadlineState: "will_miss", riskReason: "4h left and only 2h free" })
     getDeadlineFixes.mockResolvedValue({

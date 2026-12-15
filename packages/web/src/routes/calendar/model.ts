@@ -28,8 +28,12 @@ export interface DayModel {
   /** All-day busy time, which the strip names and the grid hatches. */
   timeOff: BusyWire[]
   override?: OverrideWire
+  /** The working hours that fall on the day. */
+  work: Array<[number, number]>
   /** The parts of the day an override or time off closes. */
   closed: Array<[number, number]>
+  /** The zone the calendar keeps its hours in, which may not be the reader's. */
+  calendarZone: string
   load?: DayLoadWire
 }
 
@@ -84,8 +88,45 @@ export function closedBy(override: OverrideWire | undefined): Array<[number, num
   return closed
 }
 
+/** Ranges that overlap or touch, as one. */
+function union(ranges: Array<[number, number]>): Array<[number, number]> {
+  const out: Array<[number, number]> = []
+  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    const last = out[out.length - 1]
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end)
+    else out.push([start, end])
+  }
+  return out
+}
+
+/** Hours of the day in `from`, the zone they are kept in, as the minutes of `day` the reader sees them on: what
+ *  falls on it may belong to the date before or after. */
+function onReaderDay(day: string, zone: string, from: string, ranges: (date: string) => Array<[number, number]>): Array<[number, number]> {
+  return [-1, 0, 1].flatMap((offset) => {
+    const date = addDays(day, offset)
+    return ranges(date).flatMap(([start, end]): Array<[number, number]> => {
+      const span = clip(instantAt(date, start, from), instantAt(date, end, from), day, zone)
+      return span ? [[span.start, span.end]] : []
+    })
+  })
+}
+
+function workOn(data: CalendarWire, day: string, zone: string): Array<[number, number]> {
+  return union(data.schedules.flatMap((schedule) =>
+    onReaderDay(day, zone, schedule.timeZone ?? data.timeZone, (date) => workRanges(schedule, date))))
+}
+
+/** Time off and a day with no tasks close that day wherever it is read from; other changes are times of day. */
+function closedOn(data: CalendarWire, day: string, zone: string, timeOff: boolean): Array<[number, number]> {
+  const overrideOn = (date: string) => data.overrides.find((other) => other.date === date)
+  if (timeOff || overrideOn(day)?.kind === "off") return [[0, DAY_MIN]]
+  return union(onReaderDay(day, zone, data.timeZone, (date) => {
+    const override = overrideOn(date)
+    return override?.kind === "off" ? [] : closedBy(override)
+  }))
+}
+
 export function dayModel(data: CalendarWire, day: string, zone: string, today: string): DayModel {
-  const override = data.overrides.find((other) => other.date === day)
   const timeOff = data.busy.filter((busy) => busy.allDay && coversDay(busy, day, data.timeZone))
   return {
     day,
@@ -95,8 +136,10 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
       .sort((a, b) => Number(b.dateOnly) - Number(a.dateOnly) || a.dueAt.localeCompare(b.dueAt)),
     items: timedItems(data, day, zone),
     timeOff,
-    override,
-    closed: timeOff.length > 0 ? [[0, DAY_MIN]] : closedBy(override),
+    override: data.overrides.find((other) => other.date === day),
+    work: workOn(data, day, zone),
+    closed: closedOn(data, day, zone, timeOff.length > 0),
+    calendarZone: data.timeZone,
     load: data.days.find((load) => load.date === day),
   }
 }
@@ -111,10 +154,10 @@ export const daysFrom = (first: string, count: number): string[] =>
 export const viewDays = (mode: ViewMode, anchor: string): string[] => daysFrom(anchor, mode === "day" ? 1 : 7)
 
 /** The week view leaves out a day with no working hours and nothing on it; the 7-day view keeps all seven. */
-export function weekColumns(days: DayModel[], schedules: ScheduleWire[]): DayModel[] {
+export function weekColumns(days: DayModel[]): DayModel[] {
   const kept = days.filter((day) =>
     day.isToday || day.items.length > 0 || day.deadlines.length > 0 || day.timeOff.length > 0 || Boolean(day.override)
-    || workRanges(schedules, day.day).length > 0)
+    || day.work.length > 0)
   return kept.length > 0 ? kept : days
 }
 
@@ -127,11 +170,9 @@ export const readBounds = (first: string): { from: string; to: string } => ({ fr
 
 /* ── The grid's hours ───────────────────────────────────────────────────────── */
 
-export function workRanges(schedules: ScheduleWire[], day: string): Array<[number, number]> {
-  const weekday = weekdayKey(day)
-  return schedules.flatMap((schedule) =>
-    (schedule.weekly[weekday] ?? []).map(([from, to]): [number, number] => [minuteOf(from) ?? 0, minuteOf(to) ?? DAY_MIN]))
-}
+/** A schedule's hours on one date of its own zone. */
+const workRanges = (schedule: ScheduleWire, date: string): Array<[number, number]> =>
+  (schedule.weekly[weekdayKey(date)] ?? []).map(([from, to]) => [minuteOf(from) ?? 0, minuteOf(to) ?? DAY_MIN])
 
 export interface GridWindow { start: number; end: number }
 
@@ -139,8 +180,8 @@ const DEFAULT_WINDOW: GridWindow = { start: 8 * 60, end: 19 * 60 }
 
 /** Whole hours around the working hours of the days shown, widened to any item that runs into them. Items wholly
  *  before or after are listed above and below the grid instead of stretching it. */
-export function gridWindow(days: DayModel[], schedules: ScheduleWire[]): GridWindow {
-  const work = days.flatMap((day) => workRanges(schedules, day.day))
+export function gridWindow(days: DayModel[]): GridWindow {
+  const work = days.flatMap((day) => day.work)
   let start = Math.min(DEFAULT_WINDOW.start, ...work.map((range) => range[0]))
   let end = Math.max(DEFAULT_WINDOW.end, ...work.map((range) => range[1]))
   for (const item of days.flatMap((day) => day.items)) {

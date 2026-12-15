@@ -12,7 +12,7 @@ export function useBlockActions(block: BlockWire, owner: string | undefined, zon
   const qc = useQueryClient()
   const write = useCalendarWrite(block.todoId)
   const length = blockMinutes(block)
-  const edit = (body: Parameters<typeof patchBlock>[1]) => write.run(() => patchBlock(block.id, body))
+  const edit = (body: Parameters<typeof patchBlock>[1], onDone?: () => void) => write.run(() => patchBlock(block.id, body), onDone)
   return {
     pending: write.pending,
     error: write.error,
@@ -20,7 +20,7 @@ export function useBlockActions(block: BlockWire, owner: string | undefined, zon
     markDone: () => edit({ doneMin: length }),
     markPart: () => edit({ doneMin: block.doneMin + PART_MIN }),
     setPinned: (pinned: boolean) => edit({ pinned }),
-    move: (day: string, minute: number) => edit({ start: movedSpan(day, minute, length, zone).start }),
+    move: (day: string, minute: number, onDone: () => void) => edit({ start: movedSpan(day, minute, length, zone).start }, onDone),
     replan: () => write.run(() => replanFromNow(owner)),
     setAuto: (view: TodoScheduleWire, autoSchedule: boolean) =>
       write.run(() => patchTodoSchedule(view.todoId, { autoSchedule, expectedVersion: latestTodoVersion(qc, view.todoId, view.version) })),

@@ -1,5 +1,5 @@
 import type { BusyInput, BusyWire, RepeatWire } from "@/lib/calendar-api"
-import { addDays, clock, instantAt, minuteOf, zoned } from "../time"
+import { addDays, clock, daysBetween, instantAt, minuteOf, zoned } from "../time"
 
 /* A busy block as its editor holds it, and as the gateway is sent it. */
 
@@ -12,6 +12,8 @@ export interface BusyForm {
   lastDay: string
   start: string
   end: string
+  /** The day a timed block ends on, where its start and end times alone do not say (more than a night long). */
+  endsOn: string | null
   allDay: boolean
   repeat: RepeatChoice
   before: string
@@ -20,10 +22,20 @@ export interface BusyForm {
 
 export const DEFAULT_BUFFER = "default"
 
+/** An end before the start runs into the next day. */
+const endDayOf = (day: string, from: number, to: number): string => (to < from ? addDays(day, 1) : day)
+
+/** Another first day takes the last one with it, so the block keeps its length. */
+export const onDay = (form: BusyForm, day: string): BusyForm => ({
+  ...form,
+  day,
+  endsOn: form.endsOn && day && form.day ? addDays(form.endsOn, daysBetween(form.day, day)) : form.endsOn,
+})
+
 /** An existing block is edited at its series' own times; a new one starts on `day`. */
 export function busyForm(busy: BusyWire | undefined, day: string, zone: string): BusyForm {
   if (!busy) {
-    return { title: "", day, lastDay: day, start: "13:00", end: "14:00", allDay: false, repeat: "none", before: DEFAULT_BUFFER, after: DEFAULT_BUFFER }
+    return { title: "", day, lastDay: day, start: "13:00", end: "14:00", endsOn: null, allDay: false, repeat: "none", before: DEFAULT_BUFFER, after: DEFAULT_BUFFER }
   }
   const start = zoned(busy.seriesStart, zone)
   const end = zoned(busy.seriesEnd, zone)
@@ -33,6 +45,7 @@ export function busyForm(busy: BusyWire | undefined, day: string, zone: string):
     lastDay: zoned(Date.parse(busy.seriesEnd) - 1, zone).day,
     start: clock(start.minute),
     end: clock(end.minute),
+    endsOn: busy.allDay || end.day === endDayOf(start.day, start.minute, end.minute) ? null : end.day,
     allDay: busy.allDay,
     repeat: busy.repeat?.freq ?? "none",
     before: busy.bufferBeforeMin === null ? DEFAULT_BUFFER : String(busy.bufferBeforeMin),
@@ -57,10 +70,10 @@ function timesOf(form: BusyForm, zone: string): { start: string; end: string } |
   const from = minuteOf(form.start)
   const to = minuteOf(form.end)
   if (!form.day || from === undefined || to === undefined) return "Give a day, a start and an end"
-  if (from === to) return "The end must be after the start"
-  // An end before the start runs into the next day.
-  const endDay = to < from ? addDays(form.day, 1) : form.day
-  return { start: instantAt(form.day, from, zone), end: instantAt(endDay, to, zone) }
+  const endDay = form.endsOn ?? endDayOf(form.day, from, to)
+  const start = instantAt(form.day, from, zone)
+  const end = instantAt(endDay, to, zone)
+  return Date.parse(end) > Date.parse(start) ? { start, end } : "The end must be after the start"
 }
 
 export function busyInput(form: BusyForm, was: BusyWire | undefined, zone: string): BusyInput | string {

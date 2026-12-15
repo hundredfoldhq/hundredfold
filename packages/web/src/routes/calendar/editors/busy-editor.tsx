@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Trash2 } from "@/components/ui/icon"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { useCalendarWrite } from "../use-calendar"
-import { busyForm, busyInput, DEFAULT_BUFFER, type BusyForm, type RepeatChoice } from "./busy-form"
+import { busyForm, busyInput, DEFAULT_BUFFER, onDay, type BusyForm, type RepeatChoice } from "./busy-form"
 import { CalendarDialog, EditorError, Field } from "./calendar-dialog"
 
 const REPEATS: Array<[RepeatChoice, string]> = [["none", "Does not repeat"], ["daily", "Every day"], ["weekly", "Every week"], ["monthly", "Every month"]]
@@ -30,13 +30,16 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
 function Times({ form, change }: { form: BusyForm; change: Change }) {
   return (
     <div className="grid grid-cols-[minmax(0,1.4fr)_1fr_1fr] gap-2">
-      <Field label="Day"><Input type="date" value={form.day} onChange={(event) => change({ day: event.target.value })} /></Field>
+      <Field label="Day"><Input type="date" value={form.day} onChange={(event) => change(onDay(form, event.target.value))} /></Field>
       {form.allDay ? (
         <Field label="Last day"><Input type="date" value={form.lastDay} onChange={(event) => change({ lastDay: event.target.value })} /></Field>
       ) : (
         <>
           <Field label="Start"><Input type="time" value={form.start} onChange={(event) => change({ start: event.target.value })} /></Field>
           <Field label="End"><Input type="time" value={form.end} onChange={(event) => change({ end: event.target.value })} /></Field>
+          {form.endsOn !== null && (
+            <Field label="Ends on"><Input type="date" value={form.endsOn} min={form.day} onChange={(event) => change({ endsOn: event.target.value || null })} /></Field>
+          )}
         </>
       )}
     </div>

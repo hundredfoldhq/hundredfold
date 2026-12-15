@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { BlockWire, DeadlineWire } from "@/lib/calendar-api"
-import { chunkOf, closedBy, dayModel, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns, workRanges } from "../model"
+import { chunkOf, closedBy, dayModel, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns } from "../model"
 import { clock, daysBetween, instantAt, spanLabel, zoned } from "../time"
 import { calendarFixture } from "./fixtures"
 
@@ -91,17 +91,17 @@ describe("the grid's hours and days", () => {
 
   it("cover the working day and widen to an item running into it", () => {
     const early = calendarFixture({ blocks: [block({ start: "2026-03-05T06:30:00.000Z", end: "2026-03-05T08:30:00.000Z" })] })
-    expect(gridWindow([dayModel(data, "2026-03-05", "UTC", "")], data.schedules)).toEqual({ start: 480, end: 1140 })
-    expect(gridWindow([dayModel(early, "2026-03-05", "UTC", "")], early.schedules)).toEqual({ start: 360, end: 1140 })
+    expect(gridWindow([dayModel(data, "2026-03-05", "UTC", "")])).toEqual({ start: 480, end: 1140 })
+    expect(gridWindow([dayModel(early, "2026-03-05", "UTC", "")])).toEqual({ start: 360, end: 1140 })
   })
 
   it("leave an empty weekend out of the week, and keep today", () => {
     // 2026-03-06 is a Friday.
     const days = viewDays("week", "2026-03-06").map((day) => dayModel(data, day, "UTC", "2026-03-06"))
-    expect(weekColumns(days, data.schedules).map((day) => day.day)).toEqual(["2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12"])
+    expect(weekColumns(days).map((day) => day.day)).toEqual(["2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12"])
     const saturday = viewDays("day", "2026-03-07").map((day) => dayModel(data, day, "UTC", "2026-03-07"))
-    expect(weekColumns(saturday, data.schedules)).toHaveLength(1)
-    expect(workRanges(data.schedules, "2026-03-07")).toEqual([])
+    expect(weekColumns(saturday)).toHaveLength(1)
+    expect(saturday[0]!.work).toEqual([])
   })
 
   it("read the same window from a day whatever is shown, inside the gateway's 42 days", () => {

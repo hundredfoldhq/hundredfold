@@ -1,7 +1,7 @@
-import type { DeadlineWire } from "@/lib/calendar-api"
+import type { BlockWire, DeadlineWire } from "@/lib/calendar-api"
 import { cn } from "@/lib/utils"
 import { blockMinutes, isMovable, layoutLanes, type CalendarItem, type DayModel, type GridWindow } from "../model"
-import { clock, clockRange, zoned } from "../time"
+import { clock, clockRange, DAY_MIN, zoned } from "../time"
 import { startDrag, useCalendarDrag, type DragSpec, type DropTarget } from "./drag"
 import { ItemCard, type ItemContext } from "./item-card"
 
@@ -24,24 +24,30 @@ function band(window: GridWindow, start: number, end: number): React.CSSProperti
   return { top: `${((from - window.start) / span) * 100}%`, height: `${(Math.max(0, to - from) / span) * 100}%` }
 }
 
+/** Which ends of a block this day holds: one that runs over midnight moves by its start and resizes by its end. */
+const endsOn = (block: BlockWire, day: string, zone: string) => ({
+  starts: zoned(block.start, zone).day === day,
+  ends: zoned(Date.parse(block.end) - 1, zone).day === day,
+})
+
 /** The pointer handlers of a block that may be dragged: the card moves it, the edge below pulls its end. */
-function dragOf(item: CalendarItem, sheet: boolean, onDrop: ColumnProps["onDrop"]) {
+function dragOf(item: CalendarItem, { sheet, onDrop, zone, day: { day } }: ColumnProps) {
   if (sheet || item.kind !== "block" || !isMovable(item.block)) return undefined
   const block = item.block
   const spec = { id: block.id, todoId: block.todoId!, title: block.title ?? "Busy", length: blockMinutes(block) }
-  return {
-    move: (event: React.PointerEvent) => {
-      const rect = event.currentTarget.getBoundingClientRect()
-      const grab = ((event.clientY - rect.top) / Math.max(1, rect.height)) * (item.end - item.start)
-      const move: DragSpec = { ...spec, kind: "move", grab }
-      startDrag(event, move, (target) => onDrop(move, target))
-    },
-    resize: (event: React.PointerEvent) => {
-      event.preventDefault()
-      const resize: DragSpec = { ...spec, kind: "resize", grab: item.start }
-      startDrag(event, resize, (target) => onDrop(resize, target))
-    },
+  const { starts, ends } = endsOn(block, day, zone)
+  const move = (event: React.PointerEvent) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    const grab = ((event.clientY - rect.top) / Math.max(1, rect.height)) * (item.end - item.start)
+    const dragged: DragSpec = { ...spec, kind: "move", grab, was: { day, minute: item.start, length: spec.length } }
+    startDrag(event, dragged, (target) => onDrop(dragged, target))
   }
+  const resize = (event: React.PointerEvent) => {
+    event.preventDefault()
+    const dragged: DragSpec = { ...spec, kind: "resize", grab: item.start, was: { day, minute: item.start, length: item.end - item.start } }
+    startDrag(event, dragged, (target) => onDrop(dragged, target))
+  }
+  return { move: starts ? move : undefined, resize: ends ? resize : undefined }
 }
 
 /** The shortest a card is drawn, so a title still reads. */
@@ -55,9 +61,9 @@ function drawn(items: CalendarItem[], pxPerHour: number) {
 }
 
 function Placed({ item, until, lane, lanes, ...props }: ColumnProps & { item: CalendarItem; until: number; lane: number; lanes: number }) {
-  const { window, pxPerHour, sheet, onDrop, day } = props
+  const { window, pxPerHour, day } = props
   const height = ((Math.min(item.end, window.end) - Math.max(item.start, window.start)) / 60) * pxPerHour
-  const drag = dragOf(item, sheet, onDrop)
+  const drag = dragOf(item, props)
   return (
     <div
       className="group absolute px-px pb-px"
@@ -65,8 +71,8 @@ function Placed({ item, until, lane, lanes, ...props }: ColumnProps & { item: Ca
       data-testid={`cal-item-${item.key}`}
       data-day={day.day}
     >
-      <ItemCard {...props} item={item} compact={height < 40} time={height >= 56} className={cn("h-full", drag && "cursor-grab")} onPointerDown={drag?.move} />
-      {drag && height >= 30 && (
+      <ItemCard {...props} item={item} compact={height < 40} time={height >= 56} className={cn("h-full", drag?.move && "cursor-grab")} onPointerDown={drag?.move} />
+      {drag?.resize && height >= 30 && (
         <div aria-hidden data-testid={`resize-${item.key}`} onPointerDown={drag.resize} className="absolute inset-x-2 bottom-0 flex h-2 cursor-ns-resize items-end justify-center opacity-0 group-hover:opacity-100">
           <span className="h-0.5 w-6 rounded-full bg-[var(--fill-primary)]" />
         </div>
@@ -93,7 +99,7 @@ function Ghost({ day, window }: Pick<ColumnProps, "day" | "window">) {
   const end = target.minute + target.length
   return (
     <div data-testid="drag-ghost" className="pointer-events-none absolute inset-x-0.5 z-10 overflow-hidden rounded-[var(--radius-sm)] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)] px-1.5 text-[11px] font-semibold text-[var(--text-primary)]" style={band(window, target.minute, end)}>
-      {drag.title} · {clockRange(target.minute, end)}
+      {drag.title} · {clockRange(target.minute, end > DAY_MIN ? end - DAY_MIN : end)}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api"
 import { getCalendar, getCalendarSettings } from "@/lib/calendar-api"
+import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { useAuthOptional } from "@/routes/auth-provider"
 import { todoWriteScope } from "@/routes/todos/task-page/todo-write-queue"
@@ -35,6 +36,7 @@ export function useCalendar(owner: string | undefined, first: string, enabled = 
   return useQuery({
     queryKey: [...CALENDAR_KEY, owner ?? null, from, to],
     queryFn: () => getCalendar({ owner, from, to }),
+    ...TODO_QUERY_FRESHNESS,
     enabled,
     placeholderData: keepPreviousData,
     // A deadline's state also changes as time passes, with nothing written to say so.
@@ -46,6 +48,7 @@ export function useCalendarSettings(owner: string | undefined, enabled = true) {
   return useQuery({
     queryKey: [...CALENDAR_KEY, owner ?? null, "settings"],
     queryFn: () => getCalendarSettings(owner),
+    ...TODO_QUERY_FRESHNESS,
     enabled,
   })
 }
@@ -90,5 +93,5 @@ export function useCalendarWrite(todoId?: string) {
     },
   })
   const run = (job: () => Promise<unknown>, onDone?: () => void) => mutation.mutate(job, { onSuccess: onDone })
-  return { run, pending: mutation.isPending, error }
+  return { run, pending: mutation.isPending, error, clear: () => setError(null) }
 }

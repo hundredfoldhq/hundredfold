@@ -18,7 +18,7 @@ export interface ItemContext {
   owner: string | undefined
   /** A phone opens sheets and never drags. */
   sheet: boolean
-  /** The one view that answers "open in calendar". */
+  /** The view that answers "open in calendar": the desktop's grid, or the phone's day. */
   focusable?: boolean
 }
 

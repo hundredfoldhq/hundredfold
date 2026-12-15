@@ -12,7 +12,7 @@ export function CalendarLists({ data, owner, sheet, repeating = [] }: {
 }) {
   return (
     <>
-      <AtRiskList items={data.atRisk} sheet={sheet} />
+      <AtRiskList items={data.atRisk} calendarZone={data.timeZone} sheet={sheet} />
       <UnscheduledList items={data.unscheduled} owner={owner} sheet={sheet} />
       <RepeatingList items={repeating} />
     </>

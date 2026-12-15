@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { ArrowRight, Clock, Ellipsis, Moon, RotateCcw, X } from "@/components/ui/icon"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import type { DayModel } from "../model"
 import { dayLong } from "../time"
 import { useCalendarWrite } from "../use-calendar"
@@ -12,7 +13,8 @@ import { OVERRIDE_DEFAULTS, OVERRIDE_TITLE, overrideHeading, overrideRanges, typ
 
 interface DayProps { day: string; owner: string | undefined; sheet: boolean; onClose: () => void }
 
-export function OverrideEditor({ kind, day, owner, sheet, onClose }: DayProps & { kind: TimedOverride }) {
+export function OverrideEditor({ kind, day, calendarZone, owner, sheet, onClose }: DayProps & { kind: TimedOverride; calendarZone: string }) {
+  const zone = useTimeZone()
   const [[from, to], setTimes] = useState(OVERRIDE_DEFAULTS[kind])
   const [invalid, setInvalid] = useState<string | null>(null)
   const write = useCalendarWrite()
@@ -33,7 +35,9 @@ export function OverrideEditor({ kind, day, owner, sheet, onClose }: DayProps & 
             <Field label={kind === "block" ? "To" : "Stop at"}><Input type="time" value={to} onChange={(event) => setTimes([from, event.target.value])} /></Field>
           )}
         </div>
-        <p className="text-[12px] text-[var(--text-secondary)]">This day only. It replaces any other change to the day, and never adds hours.</p>
+        <p className="text-[12px] text-[var(--text-secondary)]">This day only. It replaces any other change to the day, and never adds hours.
+          {calendarZone !== zone && ` Times are in ${calendarZone}, the calendar's zone.`}
+        </p>
         <EditorError>{invalid ?? write.error}</EditorError>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
@@ -70,8 +74,13 @@ export function DayMenu({ day, owner, sheet }: { day: DayModel; owner: string | 
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {write.error && <span role="alert" className="sr-only">{write.error}</span>}
-      {editing && <OverrideEditor kind={editing} day={day.day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
+      {write.error && (
+        <CalendarDialog title={`Couldn't change ${dayLong(day.day)}`} sheet={sheet} onClose={write.clear}>
+          <EditorError>{write.error}</EditorError>
+          <Button variant="secondary" onClick={write.clear} className="self-end">Close</Button>
+        </CalendarDialog>
+      )}
+      {editing && <OverrideEditor kind={editing} day={day.day} calendarZone={day.calendarZone} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
     </>
   )
 }

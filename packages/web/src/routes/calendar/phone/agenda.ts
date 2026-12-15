@@ -1,5 +1,4 @@
-import type { ScheduleWire } from "@/lib/calendar-api"
-import { workRanges, type CalendarItem, type DayModel } from "../model"
+import type { CalendarItem, DayModel } from "../model"
 
 /* A day as a phone lists it: its items in order, the free stretches of working time between them, and where now
  * falls. */
@@ -13,12 +12,11 @@ export type AgendaRow =
 const GAP_MIN = 30
 
 /** The parts of the working day nothing covers. */
-export function freeStretches(day: DayModel, schedules: ScheduleWire[]): Array<[number, number]> {
-  const work = workRanges(schedules, day.day).sort((a, b) => a[0] - b[0])
+export function freeStretches(day: DayModel): Array<[number, number]> {
   const taken = [...day.items.map((item): [number, number] => [item.start, item.end]), ...day.closed].sort((a, b) => a[0] - b[0])
   const free: Array<[number, number]> = []
   let done = 0
-  for (const [open, close] of work) {
+  for (const [open, close] of day.work) {
     let from = Math.max(open, done)
     for (const [start, end] of taken) {
       if (end <= from || start >= close) continue
@@ -31,9 +29,9 @@ export function freeStretches(day: DayModel, schedules: ScheduleWire[]): Array<[
   return free
 }
 
-export function agenda(day: DayModel, schedules: ScheduleWire[], nowMinute: number | null): AgendaRow[] {
+export function agenda(day: DayModel, nowMinute: number | null): AgendaRow[] {
   const rows: Array<AgendaRow & { at: number }> = day.items.map((item) => ({ kind: "item", key: item.key, item, at: item.start }))
-  for (const [start, end] of freeStretches(day, schedules)) rows.push({ kind: "free", key: `free-${start}`, start, minutes: end - start, at: start })
+  for (const [start, end] of freeStretches(day)) rows.push({ kind: "free", key: `free-${start}`, start, minutes: end - start, at: start })
   rows.sort((a, b) => a.at - b.at)
   if (nowMinute === null) return rows
   // Above whatever is going on now, or else whatever comes next.

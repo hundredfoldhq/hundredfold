@@ -12,6 +12,9 @@ import { UNPLACED_WHY } from "../labels"
 import { useToday } from "../use-calendar"
 import { Section } from "./section"
 
+/** Blocks are on 5-minute steps, and what is left of a Todo need not be. */
+const BLOCK_STEP = 5
+
 /** What a Todo placed by hand takes when it says nothing about its length. */
 const DEFAULT_MIN = 30
 const NINE = 9 * 60
@@ -22,8 +25,11 @@ export function unscheduledLine(item: UnscheduledWire): string {
   return item.reason ? `${length} · ${UNPLACED_WHY[item.reason]}` : length
 }
 
+const placeLength = (remaining: number | null): number =>
+  Math.min(24 * 60, Math.ceil((remaining ?? DEFAULT_MIN) / BLOCK_STEP) * BLOCK_STEP)
+
 const placeSpec = (item: UnscheduledWire): DragSpec =>
-  ({ kind: "place", id: item.todoId, todoId: item.todoId, title: item.title, length: Math.min(24 * 60, item.remainingMin ?? DEFAULT_MIN), grab: 0 })
+  ({ kind: "place", id: item.todoId, todoId: item.todoId, title: item.title, length: placeLength(item.remainingMin), grab: 0 })
 
 function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; drop: ReturnType<typeof useDrop>["drop"] }) {
   const navigate = useNavigate()

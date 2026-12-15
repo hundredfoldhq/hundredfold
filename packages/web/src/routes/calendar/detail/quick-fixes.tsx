@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { applyDeadlineFix, getDeadlineFixes, type FixesWire, type FixWire } from "@/lib/calendar-api"
 import { ArrowUp, Ban, CalendarDays, Pencil, ShieldCheck, type IconComponent } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
+import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { invalidateTodoCaches } from "@/routes/todos/todo-edit-request"
 import { todoWriteScope } from "@/routes/todos/task-page/todo-write-queue"
 import { DEADLINE_STATE, fixLabel, fixOutcome } from "../labels"
@@ -21,7 +22,7 @@ export const fixesKey = (todoId: string) => ["work-item", todoId, "deadline-fixe
 function useFixes(todoId: string) {
   const qc = useQueryClient()
   const [result, setResult] = useState<string | null>(null)
-  const read = useQuery({ queryKey: fixesKey(todoId), queryFn: () => getDeadlineFixes(todoId) })
+  const read = useQuery({ queryKey: fixesKey(todoId), queryFn: () => getDeadlineFixes(todoId), ...TODO_QUERY_FRESHNESS })
   const apply = useMutation({
     // A fix writes the Todo, so it waits its turn with the Todo's other writes.
     scope: todoWriteScope(todoId),

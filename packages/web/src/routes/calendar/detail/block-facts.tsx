@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import type { CalendarWire } from "@/lib/calendar-api"
+import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { getTodoSchedule, type TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { useTodoPreview } from "@/lib/todo-preview"
 import { useTimeZone } from "@/hooks/use-time-zone"
@@ -9,7 +10,7 @@ import { dueLabel } from "../time"
 import type { BlockActions } from "./use-block-actions"
 
 export function useBlockSchedule(todoId: string) {
-  return useQuery({ queryKey: ["work-item", todoId, "schedule", "calendar"], queryFn: () => getTodoSchedule(todoId) })
+  return useQuery({ queryKey: ["work-item", todoId, "schedule", "calendar"], queryFn: () => getTodoSchedule(todoId), ...TODO_QUERY_FRESHNESS })
 }
 
 const estimateText = (view: TodoScheduleWire): string => {

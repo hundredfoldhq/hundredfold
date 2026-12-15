@@ -40,7 +40,7 @@ function Day({ data, day, owner }: { data: CalendarWire; day: DayModel; owner: s
       <DeadlineCard day={day} upcoming={data.deadlines} calendarZone={data.timeZone} owner={owner} sheet={false} />
       {error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{error}</p>}
       <div className="min-w-0 rounded-[var(--radius-lg)] bg-surface-secondary py-2 pr-1">
-        <TimeGrid days={[day]} window={gridWindow([day], data.schedules)} pxPerHour={PX_PER_HOUR} zone={zone} now={now} data={data} owner={owner} sheet={false} onDrop={drop} />
+        <TimeGrid days={[day]} window={gridWindow([day])} pxPerHour={PX_PER_HOUR} zone={zone} now={now} data={data} owner={owner} sheet={false} onDrop={drop} />
       </div>
       <CalendarLists data={data} owner={owner} sheet={false} />
     </div>

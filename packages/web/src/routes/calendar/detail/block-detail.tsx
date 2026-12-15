@@ -90,7 +90,7 @@ function Move({ block, actions, sheet, onClose }: { block: BlockWire; actions: B
         minute={at.minute}
         action="Move"
         disabled={actions.pending}
-        onMove={(day, minute) => { actions.move(day, minute); onClose() }}
+        onMove={(day, minute) => actions.move(day, minute, onClose)}
       />
     </section>
   )

@@ -12,6 +12,8 @@ import type { DragSpec, DropTarget } from "./drag"
  * A Todo placed with no estimate takes the block's length as a suggested one (User Story 2).
  */
 export async function writeDrop(owner: string | undefined, zone: string, spec: DragSpec, target: DropTarget): Promise<void> {
+  // Any write to a block pins it, so one let go where it was is left to the scheduler.
+  if (isWhereItWas(spec.was, target)) return
   const { start, end } = movedSpan(target.day, target.minute, target.length, zone)
   if (spec.kind === "move") await patchBlock(spec.id, { start, end })
   else if (spec.kind === "resize") await patchBlock(spec.id, { end })
@@ -20,6 +22,9 @@ export async function writeDrop(owner: string | undefined, zone: string, spec: D
     await suggestEstimate(spec.todoId, target.length)
   }
 }
+
+const isWhereItWas = (was: DropTarget | undefined, target: DropTarget): boolean =>
+  was !== undefined && was.day === target.day && was.minute === target.minute && was.length === target.length
 
 async function suggestEstimate(todoId: string, minutes: number): Promise<void> {
   const view = await getTodoSchedule(todoId)

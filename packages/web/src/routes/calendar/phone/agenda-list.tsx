@@ -33,7 +33,7 @@ function Row({ row, ...context }: ItemContext & { row: AgendaRow }) {
 }
 
 export function AgendaList({ day, zone, now, ...context }: ItemContext & { day: DayModel; zone: string; now: number }) {
-  const rows = agenda(day, context.data.schedules, day.isToday ? zoned(now, zone).minute : null)
+  const rows = agenda(day, day.isToday ? zoned(now, zone).minute : null)
   const listed = rows.some((row) => row.kind === "item")
   return (
     <div className="flex flex-col gap-1.5">

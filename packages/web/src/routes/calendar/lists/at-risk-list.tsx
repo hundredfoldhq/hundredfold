@@ -21,8 +21,10 @@ export function byTodo(items: AtRiskWire[]): AtRiskWire[] {
   return [...rows.values()]
 }
 
-const Row = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & { item: AtRiskWire }>(function Row({ item, ...props }, ref) {
-  const line = riskLine(item, useTimeZone())
+type RowProps = React.ComponentProps<"button"> & { item: AtRiskWire; calendarZone: string }
+
+const Row = forwardRef<HTMLButtonElement, RowProps>(function Row({ item, calendarZone, ...props }, ref) {
+  const line = riskLine(item, useTimeZone(), calendarZone)
   return (
     <button ref={ref} type="button" className="focus-outline block min-h-11 w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--warning)] bg-[var(--bg)] px-2 py-1 text-left outline-none" {...props}>
       <span className="block truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
@@ -41,10 +43,10 @@ const Row = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & { ite
 })
 
 /** Why a Todo is at risk and the ways out (FR-032, FR-033). */
-function RiskDetail({ item, onClose }: { item: AtRiskWire; onClose: () => void }) {
+function RiskDetail({ item, calendarZone, onClose }: { item: AtRiskWire; calendarZone: string; onClose: () => void }) {
   const zone = useTimeZone()
   const navigate = useNavigate()
-  const line = riskLine(item, zone)
+  const line = riskLine(item, zone, calendarZone)
   const view = useBlockSchedule(item.todoId).data
   const why = view?.riskReason
   return (
@@ -64,15 +66,15 @@ function RiskDetail({ item, onClose }: { item: AtRiskWire; onClose: () => void }
   )
 }
 
-export function AtRiskList({ items, sheet }: { items: AtRiskWire[]; sheet: boolean }) {
+export function AtRiskList({ items, calendarZone, sheet }: { items: AtRiskWire[]; calendarZone: string; sheet: boolean }) {
   const rows = byTodo(items)
   if (rows.length === 0) return null
   return (
     <Section icon={TriangleAlert} title="At risk" count={rows.length}>
       {rows.map((item) => (
         <li key={item.todoId}>
-          <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} />}>
-            {(close) => <RiskDetail item={item} onClose={close} />}
+          <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} calendarZone={calendarZone} />}>
+            {(close) => <RiskDetail item={item} calendarZone={calendarZone} onClose={close} />}
           </Anchored>
         </li>
       ))}

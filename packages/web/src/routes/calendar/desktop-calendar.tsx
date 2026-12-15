@@ -67,7 +67,7 @@ function Body({ data, days, columns, owner, withLists }: {
       <OverCapacity days={days} owner={owner} />
       {error && <p role="alert" className="text-[12.5px] text-[var(--system-red)]">{error}</p>}
       <div className="min-w-0 rounded-[var(--radius-lg)] bg-surface-secondary p-1">
-        <TimeGrid days={columns} window={gridWindow(columns, data.schedules)} pxPerHour={PX_PER_HOUR} zone={zone} now={now} header data={data} owner={owner} sheet={false} focusable onDrop={drop} />
+        <TimeGrid days={columns} window={gridWindow(columns)} pxPerHour={PX_PER_HOUR} zone={zone} now={now} header data={data} owner={owner} sheet={false} focusable onDrop={drop} />
       </div>
       {withLists && (
         <div className="grid items-start gap-3 md:grid-cols-3">
@@ -87,7 +87,7 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
   const dates = viewDays(ui.mode, anchor)
   const read = useCalendar(owner, anchor)
   const days = read.data ? dates.map((day) => dayModel(read.data, day, zone, today)) : []
-  const columns = read.data && ui.mode === "week" ? weekColumns(days, read.data.schedules) : days
+  const columns = read.data && ui.mode === "week" ? weekColumns(days) : days
   const title = (
     <div className="flex items-baseline gap-3">
       <h1 className="text-[length:var(--text-title2)]">Calendar</h1>

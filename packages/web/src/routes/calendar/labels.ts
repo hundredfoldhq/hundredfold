@@ -1,6 +1,6 @@
 import type { AtRiskWire, BlockChangeWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { clock, clockRange, dayShort, dueLabel, zoned } from "./time"
+import { clock, clockRange, dayMonth, dayShort, dueLabel, weekdayShort, zoned } from "./time"
 
 /* The calendar's words. Every state a colour shows is also said here. */
 
@@ -20,19 +20,29 @@ export const UNPLACED_WHY: Record<UnplacedWhy, string> = {
 
 const CONFLICT_WITH = { todo: "another block", busy: "busy time", external: "a meeting", override: "time you closed" } as const
 
-export function riskLine(item: AtRiskWire, zone: string): { state: string; detail: string } {
+export function riskLine(item: AtRiskWire, zone: string, calendarZone: string): { state: string; detail: string } {
   if (item.kind === "needs_estimate") return { state: "Needs an estimate", detail: "" }
   if (item.kind === "unplaced") return { state: "Not placed", detail: `${UNPLACED_WHY[item.why]} · ${formatMinutes(item.min)} left` }
   if (item.kind === "conflict") return { state: "Conflict", detail: `Overlaps ${CONFLICT_WITH[item.with.kind]}` }
-  const due = item.dueAt ? dueText(item.dueAt, zone) : ""
+  const due = item.dueAt ? dueText(item.dueAt, zone, calendarZone) : ""
   const short = item.shortfallMin > 0 ? `Short by ${formatMinutes(item.shortfallMin)}` : ""
   return { state: DEADLINE_STATE[item.state], detail: [short, due && `${short ? "before" : "due"} ${due}`].filter(Boolean).join(" ") }
 }
 
-/** A deadline instant from an at-risk row, which does not say whether it is a whole day: a day ends at midnight. */
-function dueText(dueAt: string, zone: string): string {
+/** A deadline instant from an at-risk row, which does not say whether it is a whole day: a whole day ends at
+ *  midnight where the calendar is, and names the same day whoever reads it. */
+function dueText(dueAt: string, zone: string, calendarZone: string): string {
+  if (zoned(dueAt, calendarZone).minute === 0) return dayShort(zoned(Date.parse(dueAt) - 1, calendarZone).day)
   const at = zoned(dueAt, zone)
-  return at.minute === 0 ? dayShort(zoned(Date.parse(dueAt) - 1, zone).day) : `${dayShort(at.day)}, ${clock(at.minute)}`
+  return `${dayShort(at.day)}, ${clock(at.minute)}`
+}
+
+/** `Thu 28 Jan`, with the time when one is set: a new deadline may be months off. */
+function fullDue(dueAt: string, dateOnly: boolean, zone: string): string {
+  const at = zoned(dueAt, zone)
+  const day = dateOnly ? dueAt.slice(0, 10) : at.day
+  const named = `${weekdayShort(day)} ${dayMonth(day)}`
+  return dateOnly ? named : `${named}, ${clock(at.minute)}`
 }
 
 /** `Deadline: Send the quote`, with the time when one is set (FR-004). */
@@ -69,7 +79,7 @@ export function changesTitle(changes: BlockChangeWire[]): string {
 
 /** What a quick fix would do, and where it leaves the deadline. */
 export function fixLabel(fix: FixWire, zone: string): string {
-  if (fix.kind === "move_deadline") return `Move deadline to ${dueLabel(fix.dueAt!, fix.dateOnly === true, zone)}`
+  if (fix.kind === "move_deadline") return `Move deadline to ${fullDue(fix.dueAt!, fix.dateOnly === true, zone)}`
   if (fix.kind === "make_hard") return "Make the deadline hard"
   if (fix.kind === "shorten_estimate") return `Shorten estimate to ${formatMinutes(fix.estimateMin!)}`
   if (fix.kind === "raise_priority") return "Raise priority"

@@ -65,7 +65,7 @@ function DayHome({ data, owner, week, day, select }: HomeProps) {
       <ChangesBanner changes={data.changedSinceSeen} lastRun={data.lastRun} owner={owner} sheet />
       <OverCapacity days={[day]} owner={owner} />
       <div {...swipe}>
-        <AgendaList day={day} zone={zone} now={now} data={data} owner={owner} sheet />
+        <AgendaList day={day} zone={zone} now={now} data={data} owner={owner} sheet focusable />
       </div>
       <CalendarLists data={data} owner={owner} sheet />
     </>

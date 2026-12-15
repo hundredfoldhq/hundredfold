@@ -11,12 +11,13 @@ import { DEADLINE_STATE } from "@/routes/calendar/labels"
 import { zoned } from "@/routes/calendar/time"
 import { useCalendar, useToday } from "@/routes/calendar/use-calendar"
 
-/** The first block of the Todo still to come on its calendar, else the first of today's already gone. */
+/** The next block of the Todo still to come on its calendar, else one of today's already gone. */
 function useFirstBlock(view: TodoScheduleWire): BlockWire | undefined {
-  const { today, now } = useToday()
+  const { today, now, zone } = useToday()
   const read = useCalendar(view.owner, today)
   const own = (read.data?.blocks ?? []).filter((block) => block.todoId === view.todoId).sort((a, b) => a.start.localeCompare(b.start))
-  return own.find((block) => Date.parse(block.end) > now) ?? own[0]
+  // The read reaches a week back, and a block from before today is history.
+  return own.find((block) => Date.parse(block.end) > now) ?? own.find((block) => zoned(block.start, zone).day === today)
 }
 
 /** The deadline's state in words, why it is at risk, and the placer's ways out (FR-032, FR-033). */

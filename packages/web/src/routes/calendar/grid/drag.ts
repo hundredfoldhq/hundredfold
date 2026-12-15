@@ -17,6 +17,8 @@ export interface DragSpec {
   length: number
   /** Minutes from its start to where it was taken hold of; for a resize, its start minute. */
   grab: number
+  /** Where a moved or resized block stands now, as a drop would name it: a drop back there writes nothing. */
+  was?: DropTarget
 }
 
 export interface DropTarget { day: string; minute: number; length: number }
@@ -54,19 +56,32 @@ const snap = (minute: number): number => Math.round(minute / STEP) * STEP
 /** A day's column: where it is on screen, and the minutes its top and bottom stand for. */
 export interface Column { day: string; top: number; height: number; from: number; to: number }
 
+/** Under half a step from where it stands it has not moved, whatever minutes its times are on. */
+const held = (minute: number, was: number | undefined): was is number => was !== undefined && Math.abs(minute - was) < STEP / 2
+
+function endOfResize({ grab, was }: DragSpec, day: string, at: number): number {
+  const now = was?.day === day ? was.minute + was.length : undefined
+  return held(at, now) ? now : Math.min(DAY_MIN, Math.max(grab + STEP, snap(at)))
+}
+
+/** A block that runs past midnight may start as late as the last step; anything else stays inside its day. */
+function startOfMove({ grab, length, was }: DragSpec, day: string, at: number): number {
+  const now = was?.day === day ? was.minute : undefined
+  if (held(at - grab, now)) return now
+  const overnight = was !== undefined && was.minute + length > DAY_MIN
+  return Math.min(DAY_MIN - (overnight ? STEP : length), Math.max(0, snap(at - grab)))
+}
+
 /** Where a pointer at `y` over a column would put the thing. */
 export function targetIn(spec: DragSpec, { day, top, height, from, to }: Column, y: number): DropTarget {
   const at = from + ((y - top) / Math.max(1, height)) * (to - from)
-  if (spec.kind === "resize") {
-    const end = Math.min(DAY_MIN, Math.max(spec.grab + STEP, snap(at)))
-    return { day, minute: spec.grab, length: end - spec.grab }
-  }
-  const minute = Math.min(DAY_MIN - spec.length, Math.max(0, snap(at - spec.grab)))
-  return { day, minute, length: spec.length }
+  if (spec.kind === "resize") return { day, minute: spec.grab, length: endOfResize(spec, day, at) - spec.grab }
+  return { day, minute: startOfMove(spec, day, at), length: spec.length }
 }
 
-function targetAt(spec: DragSpec, x: number, y: number): DropTarget | null {
-  const column = document.elementFromPoint?.(x, y)?.closest<HTMLElement>("[data-cal-column]")
+/** A resize stays in the column it began in, however the pointer drifts; anything else goes where it points. */
+function targetAt(spec: DragSpec, home: HTMLElement | null, x: number, y: number): DropTarget | null {
+  const column = spec.kind === "resize" ? home : document.elementFromPoint?.(x, y)?.closest<HTMLElement>("[data-cal-column]")
   if (!column) return null
   const { calColumn, calFrom, calTo } = column.dataset
   const { top, height } = column.getBoundingClientRect()
@@ -77,10 +92,11 @@ function targetAt(spec: DragSpec, x: number, y: number): DropTarget | null {
 export function startDrag(event: React.PointerEvent, spec: DragSpec, onDrop: (target: DropTarget) => void): void {
   if (event.button !== 0 || event.pointerType === "touch") return
   const { clientX: startX, clientY: startY } = event
+  const home = event.currentTarget.closest<HTMLElement>("[data-cal-column]")
   const onMove = (move: PointerEvent) => {
     if (!state && Math.hypot(move.clientX - startX, move.clientY - startY) < LIFT_PX) return
     move.preventDefault()
-    set({ ...spec, x: move.clientX, y: move.clientY, target: targetAt(spec, move.clientX, move.clientY) })
+    set({ ...spec, x: move.clientX, y: move.clientY, target: targetAt(spec, home, move.clientX, move.clientY) })
   }
   const finish = (commit: boolean) => {
     window.removeEventListener("pointermove", onMove)
