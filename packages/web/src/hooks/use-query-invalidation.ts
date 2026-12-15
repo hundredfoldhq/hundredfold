@@ -11,7 +11,6 @@ import type { BackgroundActivity, SessionsResponse } from '@/lib/api'
 import { presentCalendarNotice, type CalendarNotice } from '@/platform/notices'
 import { GATEWAY_EVENTS, type GatewayEvent } from '@hundredfold/gateway-events'
 
-/** The company mutation event: a Todo, a sprint the Todos embed, or a department. */
 /** A notification for this person's calendar changes nothing a read holds; it is only shown. */
 function presentNotice(value: unknown): void {
   const notice = value as Partial<CalendarNotice> | null
@@ -19,6 +18,7 @@ function presentNotice(value: unknown): void {
   void presentCalendarNotice({ kind: String(notice.kind), title: notice.title, body: notice.body, key: notice.key, at: String(notice.at) })
 }
 
+/** The company mutation event: a Todo, a sprint the Todos embed, or a department. */
 function handleCompanyChanged(
   qc: ReturnType<typeof useQueryClient>,
   p: Record<string, unknown>,

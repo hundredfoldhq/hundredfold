@@ -214,6 +214,19 @@ describe("a block start", () => {
     make().tick();
     expect(told).toEqual([expect.objectContaining({ title: "Starting at 10:00: Busy", body: "until 11:00" })]);
     expect(JSON.stringify([told, operatorLines])).not.toMatch(/walrus|diary/);
+    expect(JSON.stringify([told, operatorLines])).not.toContain(secret.id);
+  });
+
+  it("is told at the start itself with no lead time, even when the timer runs a moment late", () => {
+    calendarOf("@operator", "UTC", ON.replace("leadMin: 5", "leadMin: 0"));
+    place("@operator", todo("On the dot").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    const notice = make();
+    notice.plan();
+    expect(armed().map((timer) => timer.ms)).toEqual([60 * 60_000]);
+    clock = at("10:00") + 40;
+    notice.tick();
+    notice.tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Starting at 10:00: On the dot"]);
   });
 
   it("is told at the clock of the owner's zone", () => {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { initDb } from "../shared/db.js";
@@ -29,7 +30,7 @@ export interface Notice {
   kind: "block_start" | "daily_plan";
   title: string;
   body: string;
-  /** What this notice is for: a Todo and its start, or a date. */
+  /** The same for the same notice, so one that arrives twice is shown once. It names nothing. */
   key: string;
   /** The instant it is about: a block's start, or the plan's. */
   at: string;
@@ -48,6 +49,8 @@ export interface CalendarNoticesOptions {
 
 /** A plan still goes out this long after the working day starts, as when the gateway was restarted a little after. */
 export const PLAN_GRACE_MS = 60 * MINUTE_MS;
+/** A block start still goes out this long after it, so that one asked for at the start itself (a lead of 0) is told. */
+export const START_GRACE_MS = MINUTE_MS;
 /** Planned a day ahead, so the one after a restart over midnight is not missed. */
 const PLAN_DAYS = 2;
 /** Blocks looked at for each calendar when finding the next one to tell. */
@@ -59,10 +62,14 @@ const PLAN_LINES = 10;
 interface Candidate {
   owner: string;
   kind: Notice["kind"];
+  /** What it is for: a Todo and its start, or a date. Kept here and in `calendar_notices`, never sent. */
   key: string;
   dueAt: number;
-  build: () => Notice | undefined;
+  build: () => Omit<Notice, "key"> | undefined;
 }
+
+/** A key without the Todo in it: its owner may not be one who can read that Todo. */
+const opaque = (key: string): string => createHash("sha256").update(key).digest("hex").slice(0, 16);
 
 const clockIn = (instant: number, zone: string): string => {
   const wall = wallTime(instant, zone);
@@ -133,25 +140,25 @@ export class CalendarNotices {
     const rows = db.prepare(
       `SELECT todo_id AS todoId, "start" AS start, "end" AS "end" FROM calendar_work_blocks
         WHERE owner = ? AND "start" > ? AND done_min = 0 ORDER BY "start" LIMIT ?`,
-    ).all(owner, new Date(now).toISOString(), BLOCKS_AHEAD) as Array<{ todoId: string; start: string; end: string }>;
+    ).all(owner, new Date(now - START_GRACE_MS).toISOString(), BLOCKS_AHEAD) as Array<{ todoId: string; start: string; end: string }>;
     const seen = new Set<string>();
     return rows.flatMap((row) => {
       const key = `${row.todoId}|${row.start}`;
       if (seen.has(key) || this.told(db, owner, "block_start", key)) return [];
       seen.add(key);
       const dueAt = Date.parse(row.start) - leadMin * MINUTE_MS;
-      return [{ owner, kind: "block_start" as const, key, dueAt, build: () => this.blockNotice(db, owner, zone, row, key) }];
+      return [{ owner, kind: "block_start" as const, key, dueAt, build: () => this.blockNotice(db, owner, zone, row) }];
     });
   }
 
-  private blockNotice(db: DatabaseType, owner: string, zone: string, row: { todoId: string; start: string; end: string }, key: string): Notice | undefined {
+  private blockNotice(db: DatabaseType, owner: string, zone: string, row: { todoId: string; start: string; end: string }): ReturnType<Candidate["build"]> {
     const item = getWorkItem(row.todoId);
     if (!item || item.status === "done" || item.status === "cancelled") return undefined;
     // The notice is the owner's own, and names what the owner may read: other people's private Todos are busy time.
     const mayRead = new Visibility(db, { kind: "person", slots: slotsOf(db, owner) }).canReadTodo(row.todoId);
     const start = Date.parse(row.start);
     return {
-      kind: "block_start", key, at: row.start,
+      kind: "block_start", at: row.start,
       title: `Starting at ${clockIn(start, zone)}: ${mayRead ? item.title : "Busy"}`,
       body: `${mayRead ? `${item.id} · ` : ""}until ${clockIn(Date.parse(row.end), zone)}`,
     };
@@ -176,7 +183,7 @@ export class CalendarNotices {
     });
   }
 
-  private planNotice(db: DatabaseType, owner: string, zone: string, date: string, at: number): Notice {
+  private planNotice(db: DatabaseType, owner: string, zone: string, date: string, at: number): ReturnType<Candidate["build"]> {
     const day = { start: zonedInstant(date, "00:00", zone), end: zonedInstant(addDays(date, 1), "00:00", zone) };
     const rows = db.prepare(
       `SELECT todo_id AS todoId, "start" AS start, "end" AS "end" FROM calendar_work_blocks
@@ -190,7 +197,7 @@ export class CalendarNotices {
     });
     if (rows.length > PLAN_LINES) lines.push(`and ${rows.length - PLAN_LINES} more`);
     return {
-      kind: "daily_plan", key: date, at: new Date(at).toISOString(),
+      kind: "daily_plan", at: new Date(at).toISOString(),
       title: rows.length === 0 ? "Today's plan: nothing planned" : `Today's plan: ${rows.length} block${rows.length === 1 ? "" : "s"}`,
       body: lines.join("\n"),
     };
@@ -227,7 +234,7 @@ export class CalendarNotices {
         const claimed = db.prepare("INSERT OR IGNORE INTO calendar_notices (owner, kind, key, sent_at) VALUES (?, ?, ?, ?)")
           .run(candidate.owner, candidate.kind, candidate.key, new Date(now).toISOString()).changes;
         const notice = claimed > 0 ? candidate.build() : undefined;
-        if (notice) this.deliver(candidate.owner, notice);
+        if (notice) this.deliver(candidate.owner, { ...notice, key: opaque(candidate.key) });
       }
     } catch (error) {
       logger.warn(`[calendar] notifications failed: ${error instanceof Error ? error.message : String(error)}`);
