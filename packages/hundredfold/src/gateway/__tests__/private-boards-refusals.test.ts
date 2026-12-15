@@ -148,7 +148,7 @@ describe("a Todo on another private board", () => {
     const { routeTodoComment } = await import("../todo-comment-routing.js");
     const { addComment } = await import("../../work-items/comments.js");
     routeTodoComment(context, addComment({ workItemId: id, body: "@route-worker please", author: "operator", authorKind: "operator" } as never));
-    expect(registry.getMessages(owner).filter((message) => message.content.includes("please"))).toEqual([]);
+    expect(db.prepare("SELECT 1 FROM callback_deliveries WHERE target_session_id = ?").all(owner)).toEqual([]);
     expect(employeesOn(id)).toEqual([]);
   });
 
