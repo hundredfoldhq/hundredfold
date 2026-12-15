@@ -13,7 +13,7 @@ import { toMin } from "./time.js";
 import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
 
 /**
- * Putting a block back where it was (plan call C47). By then the calendar has usually placed its work again, and repair
+ * Putting a block back where it was (plan call C50). By then the calendar has usually placed its work again, and repair
  * would keep the earlier of the two. So what was placed in its stead goes, and whatever may move makes room; then the
  * placer is asked whether it would leave the block there, and any other put back before it. Where it would not, the
  * block does not go back at all.

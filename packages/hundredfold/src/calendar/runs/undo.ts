@@ -11,7 +11,7 @@ import type { BlockImage } from "./submit.js";
 
 /**
  * Take a run's change set back in one step (FR-057): each change whose block or estimate is still as the run left it.
- * What has changed since is left as it is and listed, as is a block that could not stay where it was (call C47).
+ * What has changed since is left as it is and listed, as is a block that could not stay where it was (call C50).
  */
 
 export interface Restored { op: AppliedChange["op"]; todoId: string; blockId: string | null }
