@@ -308,6 +308,7 @@ async function runWebSession(
     session: currentSession,
     attemptToken: turnRequest.attemptToken,
     prompt: turnRequest.prompt,
+    queueItemId: turnRequest.queueItemId,
     attachments: turnRequest.attachments ?? [],
     employee,
     config: context.getConfig(),

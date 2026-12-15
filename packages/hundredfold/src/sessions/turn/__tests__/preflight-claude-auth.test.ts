@@ -47,7 +47,7 @@ describe("preflightTurn and the Claude auth watch", () => {
 
     const plan = preflightTurn(input("claude"));
 
-    expect(plan).toEqual({ ok: false, error: expect.stringContaining("claude auth login") });
+    expect(plan).toEqual({ ok: false, error: expect.stringContaining("claude auth login"), signedOut: true });
     // Asked about the session too, so a turn moved onto another account is judged on that account's login.
     expect(refuseClaudeLaunch).toHaveBeenCalledWith(dev, expect.any(Date), expect.objectContaining({ id: "s1" }));
   });
@@ -55,6 +55,11 @@ describe("preflightTurn and the Claude auth watch", () => {
   it("runs a Claude turn the watch has no objection to", () => {
     vi.mocked(refuseClaudeLaunch).mockReturnValue(undefined);
     expect(preflightTurn(input("claude")).ok).toBe(true);
+  });
+
+  it("asks for a dashboard turn, which names the registered engine", () => {
+    vi.mocked(refuseClaudeLaunch).mockReturnValue("Claude is not logged in on gateway-host.");
+    expect(preflightTurn(input("claude", { engineOverride: engines.get("claude") })).ok).toBe(false);
   });
 
   it("does not ask for a turn on another engine, or for the PTY view's own engine", () => {

@@ -32,6 +32,9 @@ export interface ClaudeAuthOutage {
   /** Opened while the login was past an expiry the operator had already been told about (unix ms): its alert was
    *  that warning, so none was sent. The login watch closes it quietly once the login has moved off that expiry. */
   quietForExpiry?: number;
+  /** The operator says they have signed in: let launches through to find out, whatever this outage holds against the
+   *  credentials. The next refusal drops it. */
+  recheck?: true;
 }
 
 export interface OutageStore {

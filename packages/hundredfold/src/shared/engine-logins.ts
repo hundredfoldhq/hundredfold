@@ -63,9 +63,13 @@ export interface EngineLogin {
   detail: string;
   /** How to renew it, phrased for the host it must run on. */
   renew: string;
+  /** What the login's own credentials say, where `state` says something else about it: a refused request, or an unused login. */
+  stored?: EngineLoginState;
   /** Something shows a sign-in was made: a stored credential, a key in the environment, or a request on it that was refused. */
   signedIn?: true;
 }
+
+export { isLoginRefusal } from "./login-refusal.js";
 
 /** Warn this far ahead of a stated expiry: the Claude warning's window, so there is one number to remember. */
 export const LOGIN_EXPIRY_WARNING_MS = CLAUDE_REFRESH_EXPIRY_WARNING_MS;
@@ -151,7 +155,7 @@ export function claudeOutageScope(info: Pick<ClaudeAccountInfo, "key" | "profile
 function refusedByLedger(login: EngineLogin, scope: string): EngineLogin {
   const outage = activeClaudeAuthOutage(scope);
   if (!outage || login.state === "expired") return login;
-  return { ...login, signedIn: true, state: "refused", detail: `Claude Code was refused as unauthenticated (${outage.lastReason}) since ${outage.since}.` };
+  return { ...login, signedIn: true, state: "refused", stored: login.state, detail: `Claude Code was refused as unauthenticated (${outage.lastReason}) since ${outage.since}.` };
 }
 
 function claudeRenew(host: string, configDir: string | undefined, remote: boolean): string {
@@ -351,7 +355,7 @@ function opencodeRefusal(health: EngineHealthReading, provider: string, host: st
 
 function refusedBy(login: EngineLogin, reason: string, since: string | undefined): EngineLogin {
   if (login.state === "expired") return login;
-  return { ...login, ...SIGNED_IN, state: "refused", detail: `A request was refused as unauthenticated${since ? ` at ${since}` : ""}: ${reason}.` };
+  return { ...login, ...SIGNED_IN, state: "refused", stored: login.state, detail: `A request was refused as unauthenticated${since ? ` at ${since}` : ""}: ${reason}.` };
 }
 
 /**
@@ -506,8 +510,9 @@ const NO_READER = "This engine keeps its login where Hundredfold does not read i
 const SIGN_IN_ENV: Readonly<Record<string, string>> = { grok: "XAI_API_KEY", musecode: "META_API_KEY" };
 
 /** How to sign each engine in again. */
-function renewFor(engine: string, host: string): string {
+export function renewFor(engine: string, host: string): string {
   switch (engine) {
+    case "claude": return claudeRenew(host, undefined, true);
     case "codex": return `run \`codex login\` on ${host} as the gateway user`;
     case "opencode": return `run \`opencode auth login\` on ${host} as the gateway user`;
     case "grok": return `run \`grok\` once on ${host} to sign in, or set XAI_API_KEY`;
@@ -546,7 +551,7 @@ async function readRemoteHosts(requests: RemoteLoginRequest[], opts?: RemoteRead
 function unusedDefault(info: ClaudeAccountInfo, login: EngineLogin): EngineLogin {
   if (info.key !== DEFAULT_CLAUDE_ACCOUNT || info.employees.length > 0 || login.state !== "expired") return login;
   const { expiresAt: _dated, ...rest } = login;
-  return { ...rest, auth: "unknown", state: "unknown", detail: "Not signed in, and no employee runs on this login." };
+  return { ...rest, auth: "unknown", state: "unknown", stored: login.state, detail: "Not signed in, and no employee runs on this login." };
 }
 
 async function claudeLogins(c: Collection): Promise<EngineLogin[]> {
@@ -689,23 +694,4 @@ function opencodeLogins(facts: OpencodeCredentialFacts[], host: string, remote: 
     const refusal = opencodeRefusal(c.health, fact.provider, host);
     return refusal ? refusedBy(login, refusal.reason ?? "the provider rejected the key", refusal.observedAt) : refusedIfLedger(login);
   });
-}
-
-// ---------------------------------------------------------------------------
-// Refusals other engines report
-// ---------------------------------------------------------------------------
-
-/**
- * Whether a failed turn's error says the engine's LOGIN was refused. Narrower
- * than the retry classifier's auth class on purpose: that one also matches any
- * mention of "credential" or "oauth", which is right for "do not retry" and
- * wrong for "wake the operator". It wants the shape of a refusal (an HTTP 401, an
- * invalid API key, "not logged in", "please sign in"), not a bare word a tool's output
- * can carry ("session expired, resuming", "token expired for git", "401 rows"). A 403
- * is left out too: it is usually a model or region the account may not use, not a dead login.
- */
-const LOGIN_REFUSAL_RE = /\b(?:HTTP|status)(?:\s+code)?\s*[:=]?\s*401\b|\b401\s+unauthori[sz]ed\b|\b(?:invalid|incorrect|revoked)\s+api[ _-]?key\b|\binvalid_api_key\b|\bnot (?:logged|signed) in\b|\bplease\s+(?:run\s+\S+\s+)?(?:log|sign)\s?in\b|\bauthentication_failed\b/i;
-
-export function isLoginRefusal(error: string | null | undefined): boolean {
-  return typeof error === "string" && LOGIN_REFUSAL_RE.test(error);
 }

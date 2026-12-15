@@ -20,6 +20,7 @@ import { postEngineNotices } from "./engine-notices.js";
 import { awaitRemoteHostForRetry } from "./remote-ready.js";
 import { ENGINE_SWITCHED_REASON } from "../../shared/engine-switch.js";
 import { withLeftBackgroundTasksCleared } from "../left-background-tasks.js";
+import { isSignedOutError, recordLoginStop } from "../login-stops.js";
 
 export interface RateLimitTurnArgs {
   input: TurnInput;
@@ -54,6 +55,9 @@ async function settleRecoveredTurn(
   const sessionId = args.input.session.id;
   const text = turnDisplayText(recovered.result, recovered.error);
   if (text) insertMessage(sessionId, "assistant", text);
+  // The target that answered after the limit (a stand-in, or the own one once it reopened) can be signed out too.
+  const ranOn = getSession(sessionId) ?? args.input.session;
+  if (isSignedOutError(ranOn.engine, recovered.error)) recordLoginStop(args.input, ranOn);
 
   const settled = await settleTurn({
     sessionId,
@@ -276,6 +280,7 @@ async function settleBillingFailedTurn(args: RateLimitTurnArgs, info: { signedOu
   const refused = classifyOpencodeFailure(args.originalResult.error)?.kind;
   const own = refusedError(rateLimitEngineLabel(session.engine), refused, provider);
   const billingError = withSignedOut(own, info.signedOut);
+  if (refused === "auth") recordLoginStop(args.input);
   notifyOperatorChannel(`❌ ${billingError}. ${describe(session)} has been stopped.`, undefined, "stopped");
   await settleTurn({
     sessionId: session.id,

@@ -99,7 +99,7 @@ function waitNotice(info: WaitStartInfo, who: string): { status: string; operato
 export async function ensureRemoteHostReady(
   input: TurnInput,
   engineName: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; error: string; signedOut?: true }> {
   const target = sessionRemoteTarget(input.employee, remoteScopeFor(input.config.remote, input.session), input.session);
   if (!target) return { ok: true };
 
@@ -139,7 +139,7 @@ export async function ensureRemoteHostReady(
   if (!readiness.ready) {
     const error = `Remote host unavailable: ${readiness.reason}`;
     if (announced) notifyOperatorChannel(`❌ ${error}`, undefined, "remoteHost");
-    return { ok: false, error };
+    return { ok: false, error, ...(readiness.signedOut ? { signedOut: true as const } : {}) };
   }
 
   return announced ? restoreAfterWait(input, announced) : { ok: true };

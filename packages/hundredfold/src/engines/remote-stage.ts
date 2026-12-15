@@ -479,8 +479,12 @@ export { runLocalWakeCommand, sendWakeOnLan };
 
 export type RemoteReadiness =
   | { ready: true; facts: RemoteFacts }
-  /** `profile`: the host is up but the engine's profile cannot run unattended (missing, signed out, no consent). */
-  | { ready: false; reason: string; profile?: true };
+  /** `profile`: the host is up but the engine's profile cannot run unattended (missing, signed out, no consent).
+   *  `signedOut`: that is because it holds no login, so signing in is the fix. */
+  | { ready: false; reason: string; profile?: true; signedOut?: true };
+
+/** What is wrong with an engine's profile on a host that is up. */
+type ProfileProblem = { reason: string; signedOut?: true };
 
 export interface WaitStartInfo {
   destination: string;
@@ -577,7 +581,7 @@ export async function ensureRemoteReady(
     });
     if (mountProblem) return { ready: false, reason: mountProblem };
     const profileProblem = await verifyEngineProfile(destination, target, remote, opts.engine);
-    if (profileProblem) return { ready: false, reason: profileProblem, profile: true };
+    if (profileProblem) return { ready: false, ...profileProblem, profile: true };
     return { ready: true, facts };
   } catch (err) {
     return { ready: false, reason: err instanceof Error ? err.message : String(err) };
@@ -625,7 +629,7 @@ async function verifyEngineProfile(
   target: RemoteTarget,
   remote: RemoteExecutionConfig,
   engine: RemoteEngineName,
-): Promise<string | undefined> {
+): Promise<ProfileProblem | undefined> {
   if (engine !== "claude") return undefined;
   const claudeConfigDir = resolveRemoteClaudeConfigDir(target, remote);
   const consentCarried = remoteOperatorSettingsCarry(claudeConfigDir)?.skipDangerousModePermissionPrompt === true;
@@ -662,7 +666,7 @@ async function verifyClaudeProfile(
   claudeConfigDir: string | undefined,
   cwd: string | undefined,
   consentCarried: boolean,
-): Promise<string | undefined> {
+): Promise<ProfileProblem | undefined> {
   if (!claudeConfigDir) return undefined;
   const key = `${destination}:${claudeConfigDir}:${cwd ?? ""}:${consentCarried}`;
   if (authedProfiles.has(key)) return undefined;
@@ -736,20 +740,25 @@ function claudeProfileProblem(
   destination: string,
   claudeConfigDir: string,
   consentCarried: boolean,
-): string | undefined {
+): ProfileProblem | undefined {
   const found = new Set(probeOutput.split(/\s+/));
   if (!found.has("dir")) {
-    return `the Claude profile directory ${claudeConfigDir} does not exist on ${destination}`;
+    return { signedOut: true, reason: `the Claude profile directory ${claudeConfigDir} does not exist on ${destination}` };
   }
   if (!found.has("creds")) {
-    return `the Claude profile at ${claudeConfigDir} on ${destination} is not signed in `
-      + `(no .credentials.json) — claude would open a login prompt in front of a PTY with nobody at the keyboard`;
+    return {
+      signedOut: true,
+      reason: `the Claude profile at ${claudeConfigDir} on ${destination} is not signed in `
+        + `(no .credentials.json) — claude would open a login prompt in front of a PTY with nobody at the keyboard`,
+    };
   }
   if (!consentCarried && !found.has("consent")) {
-    return `the Claude profile at ${claudeConfigDir} on ${destination} has never accepted bypass-permissions mode `
-      + `— claude would open its consent dialog in front of a PTY with nobody at the keyboard. `
-      + `Set "skipDangerousModePermissionPrompt": true in ${path.posix.join(claudeConfigDir, "settings.json")} on that host, `
-      + `or in the gateway's own Claude settings.json, which the gateway carries into remote sessions on a named profile`;
+    return {
+      reason: `the Claude profile at ${claudeConfigDir} on ${destination} has never accepted bypass-permissions mode `
+        + `— claude would open its consent dialog in front of a PTY with nobody at the keyboard. `
+        + `Set "skipDangerousModePermissionPrompt": true in ${path.posix.join(claudeConfigDir, "settings.json")} on that host, `
+        + `or in the gateway's own Claude settings.json, which the gateway carries into remote sessions on a named profile`,
+    };
   }
   return undefined;
 }

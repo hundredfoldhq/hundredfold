@@ -66,17 +66,43 @@ function dropUnreplayableRow(item: QueueItem, context: ApiContext): void {
   }
 }
 
-export function resumePendingQueueItem(item: QueueItem, context: ApiContext): boolean {
+/** A replay the operator asked for, and what the turn it replays ran with that its row does not hold. */
+export interface DeliberateReplay { attachments: string[]; operatorTurn: boolean }
+
+function replayOptions(item: QueueItem, deliberate: DeliberateReplay | undefined): Parameters<typeof dispatchWebSessionRun>[4] {
+  if (!deliberate) return { queueItemId: item.id };
+  const { attachments, operatorTurn } = deliberate;
+  return { queueItemId: item.id, operatorTurn, ...(attachments.length > 0 ? { attachments } : {}) };
+}
+
+/** An engine the gateway cannot run. An accepted callback keeps its row: acceptance committed it as part of the callback
+ *  outbox, and availability is transient operational state, not a reason to destroy that intent, so a later config or
+ *  engine reload replays the same durable id. Any other row is dropped. */
+function settleWithoutEngine(item: QueueItem, session: Session, isCallback: boolean): void {
+  const diagnostic = `Engine "${session.engine}" not available`;
+  if (isCallback) {
+    updateSession(session.id, { lastActivity: new Date().toISOString(), lastError: diagnostic });
+    logger.warn(`Deferred accepted callback queue ${item.id}: ${diagnostic}`);
+    return;
+  }
+  cancelQueueItem(item.id);
+  updateSession(session.id, { status: "error", lastActivity: new Date().toISOString(), lastError: diagnostic });
+}
+
+/** Ordinary non-web queue ownership is connector-specific. Two replays are the gateway's whatever the source: an accepted
+ *  callback, whose internal turn is already committed, and one somebody asked for. */
+function replayableHere(session: Session, isCallback: boolean, deliberate: DeliberateReplay | undefined): boolean {
+  return isCallback || deliberate !== undefined || runtimeSessionSource(session.source) === "web";
+}
+
+export function resumePendingQueueItem(item: QueueItem, context: ApiContext, deliberate?: DeliberateReplay): boolean {
   let session = replayableSession(item.sessionId);
   if (!session) {
     dropUnreplayableRow(item, context);
     return false;
   }
-  // Ordinary non-web queue ownership remains connector-specific. Callback
-  // receipts are the exception: acceptance already committed this internal
-  // turn, so startup replay must finish it regardless of the parent's source.
   const callbackDelivery = getSessionDeliveryByQueueItemId(item.id);
-  if (runtimeSessionSource(session.source) !== "web" && !callbackDelivery) return false;
+  if (!replayableHere(session, Boolean(callbackDelivery), deliberate)) return false;
   if (callbackDelivery && shouldHoldParentCompletionQueueDispatch(item.id)) {
     context.sessionManager.getQueue().holdForCallbackDrain(item.sessionKey, item.id);
   }
@@ -95,24 +121,13 @@ export function resumePendingQueueItem(item: QueueItem, context: ApiContext): bo
 
   const engine = context.sessionManager.getEngine(session.engine);
   if (!engine) {
-    const diagnostic = `Engine "${session.engine}" not available`;
-    if (callbackDelivery) {
-      // Acceptance committed this exact queue row as part of the callback
-      // outbox. Engine availability is transient operational state, not a
-      // reason to destroy that accepted intent. Keep the row pending so a
-      // later config/engine reload can replay the same durable ID.
-      updateSession(session.id, { lastActivity: new Date().toISOString(), lastError: diagnostic });
-      logger.warn(`Deferred accepted callback queue ${item.id}: ${diagnostic}`);
-    } else {
-      cancelQueueItem(item.id);
-      updateSession(session.id, { status: "error", lastActivity: new Date().toISOString(), lastError: diagnostic });
-    }
+    settleWithoutEngine(item, session, Boolean(callbackDelivery));
     return false;
   }
 
   // Ensure the session is in a runnable state
   updateSession(session.id, { status: "running", lastActivity: new Date().toISOString(), lastError: null });
 
-  dispatchWebSessionRun(session, item.prompt, engine, context, { queueItemId: item.id });
+  dispatchWebSessionRun(session, item.prompt, engine, context, replayOptions(item, deliberate));
   return true;
 }
