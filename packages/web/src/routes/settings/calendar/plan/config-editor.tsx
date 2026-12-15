@@ -105,7 +105,8 @@ function SaveBar({ editor }: { editor: PlanEditor }) {
 /** The config file itself: every setting the form has, and the rules, which only the file holds. */
 export function ConfigEditor({ data, path, editor, textRef }: {
   data: CalendarConfigWire
-  path: string
+  /** Where the file is in the instance home, for someone who can reach it there. */
+  path?: string
   editor: PlanEditor
   textRef: React.RefObject<HTMLTextAreaElement | null>
 }) {
@@ -127,7 +128,7 @@ export function ConfigEditor({ data, path, editor, textRef }: {
           The settings above are lines in this file. Below the second <code className="font-mono">---</code> are your rules, in your own words: the
           scheduler reads them at the start of every run.
         </p>
-        <p className="break-all font-mono text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{path}</p>
+        {path && <p className="break-all font-mono text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{path}</p>}
         <Outdated data={data} editor={editor} />
         <Problems issues={issues} text={text} saved={!editor.dirty} onGo={go} />
         <div className="flex h-[26rem] overflow-hidden rounded-[var(--radius-md)] bg-surface focus-within:ring-2 focus-within:ring-[var(--accent)]">

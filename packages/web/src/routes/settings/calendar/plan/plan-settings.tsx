@@ -100,7 +100,7 @@ function Sections({ settings, schedules, config, plan, limits, member = false }:
       <p className="mb-[var(--space-4)] px-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         A change made above keeps the file&apos;s comments and rules. It may tidy the spacing of settings you laid out by hand.
       </p>
-      <ConfigEditor data={config} path={settings.configPath ?? ""} editor={editor} textRef={file} />
+      <ConfigEditor data={config} path={member ? undefined : settings.configPath} editor={editor} textRef={file} />
       <ConfigSaveStatus state={plan.saveState} />
     </>
   )
