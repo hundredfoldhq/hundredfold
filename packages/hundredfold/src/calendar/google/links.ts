@@ -4,10 +4,11 @@ import { writeAutoStartRow } from "../../work-items/auto-start.js";
 import { notifyTodoChanged } from "../../work-items/live-events.js";
 import { createWorkItem, getWorkItem, type WorkItem } from "../../work-items/store.js";
 import { DAY_MS } from "../time.js";
+import type { ScheduleWriteContext } from "../schedule-patch.js";
 import { readScheduleFields, writeScheduleFields } from "../todo-schedule.js";
 import type { GoogleEventDetail, GoogleEventWrite } from "./client.js";
 import {
-  applyTodoTime, applyTodoTitle, flagTodo, recordConflict, todoChangedAt, todoShape, type SyncContext,
+  applyTodoTime, applyTodoTitle, asGoogle, flagTodo, recordConflict, todoChangedAt, todoShape, type SyncContext,
 } from "./context.js";
 import {
   linkRowOf, listEvents, listSyncRows, readEvent, saveSyncRow, setLinkedTodo, type StoredEvent, type SyncRow,
@@ -50,13 +51,15 @@ export interface NewLink {
   detail: GoogleEventDetail;
   board: string | null;
   context: SyncContext;
+  /** How whoever asked for it writes the Todo's time, and why; a rule's is Google's own. */
+  by?: { as: (expectedVersion: number) => ScheduleWriteContext; reason?: string };
 }
 
 const bodyOf = ({ description, attendees }: GoogleEventDetail): string =>
   [description.trim(), attendees.length > 0 ? `Invited: ${attendees.join(", ")}` : ""].filter(Boolean).join("\n\n");
 
 /** A Todo for an event, linked to it; the one it already has when it is linked. */
-export function createLinkedTodo({ db, owner, event, detail, board, context }: NewLink): string {
+export function createLinkedTodo({ db, owner, event, detail, board, context, by }: NewLink): string {
   return db.transaction(() => {
     const existing = linkRowOf(db, owner, event.calendarId, event.eventId);
     if (existing && !existing.dismissed && existing.todoId && getWorkItem(existing.todoId)) return existing.todoId;
@@ -73,7 +76,8 @@ export function createLinkedTodo({ db, owner, event, detail, board, context }: N
     writeScheduleFields(db, item.id, {
       ...readScheduleFields(db, item.id), owner, autoSchedule: false, estimateMin: null, estimateKind: null,
     }, at);
-    applyTodoTime(context, item.id, onGrid(event.start, event.end), "Turned into a Todo from Google Calendar");
+    const as = (version: number): ScheduleWriteContext => ({ ...(by?.as ?? asGoogle(context))(version), fromEvent: true });
+    applyTodoTime(context, item.id, onGrid(event.start, event.end), by?.reason ?? "Turned into a Todo from Google Calendar", as);
     saveSyncRow(db, {
       owner, kind: "link", ref: linkRef(event.calendarId, event.eventId), calendarId: event.calendarId,
       eventId: event.eventId, todoId: item.id, wanted: todoShape(db, getWorkItem(item.id)!)!, seen: shapeOf(event),

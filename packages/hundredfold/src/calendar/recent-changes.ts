@@ -3,8 +3,9 @@ import { getWorkItem } from "../work-items/store.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { CHANGE_SELECT } from "./change-log.js";
 import { parseChange, type CalendarChange, type ChangeSource } from "./changes.js";
+import { eventOfChange } from "./google/event-changes.js";
 import { hearRunSession } from "./privacy/calendar-replies.js";
-import { personSlots, type Visibility } from "./privacy/readable.js";
+import { personSlots, readsExternalEvents, type Visibility } from "./privacy/readable.js";
 import { readRun } from "./runs/store.js";
 import { ownerStanding } from "./series-access.js";
 import { isUndoable, todoOfChange } from "./undo-change.js";
@@ -25,8 +26,10 @@ const readsBoard = (db: DatabaseType, visibility: Visibility, owner: string, boa
   typeof board === "string" && visibility.canReadBoard(board)
   && (visibility.reader.kind !== "person" || ownerStanding(db, owner, board) !== "none");
 
-/** Whether this reader may be told of the change at all. A repeating Todo's carries its title, on its board. */
+/** Whether this reader may be told of the change at all. A repeating Todo's carries its title, on its board; an external
+ *  event's names the event, which takes reading that calendar's events, and the Todo it had. */
 export function mayReadChange(db: DatabaseType, visibility: Visibility, change: CalendarChange): boolean {
+  if (change.entity === "event" && !readsExternalEvents(db, visibility.reader, change.owner)) return false;
   const todoId = todoOfChange(change);
   if (todoId !== undefined) return visibility.canReadTodo(todoId);
   if (change.entity !== "series") return true;
@@ -78,6 +81,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
       // Named apart from the actor, which a member reads as a plain word.
       ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
       ...(todoId === undefined ? {} : { todoId, title: getWorkItem(todoId)?.title ?? null }),
+      ...(entity === "event" && todoId === undefined ? { title: eventOfChange(db, change)?.title ?? null } : {}),
     };
   });
 }

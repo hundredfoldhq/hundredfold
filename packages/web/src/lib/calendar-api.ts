@@ -193,7 +193,7 @@ export interface BlockChangeWire {
 }
 
 export type ChangeSourceWire = "web" | "tool" | "api" | "sync" | "placer" | "run"
-export type ChangeEntityWire = "block" | "busy" | "override" | "todo_schedule" | "schedule" | "series" | "config"
+export type ChangeEntityWire = "block" | "busy" | "override" | "todo_schedule" | "schedule" | "series" | "config" | "event"
 /** What a change was about, as it stood: the keys are its entity's own. */
 export type ChangeImageWire = Record<string, unknown>
 

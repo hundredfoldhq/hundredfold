@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS calendar_changes (
   at        TEXT NOT NULL,
   actor     TEXT NOT NULL,
   source    TEXT NOT NULL CHECK (source IN ('web', 'tool', 'api', 'sync', 'placer', 'run')),
-  entity    TEXT NOT NULL CHECK (entity IN ('block', 'busy', 'override', 'todo_schedule', 'schedule', 'series', 'config')),
+  entity    TEXT NOT NULL CHECK (entity IN ('block', 'busy', 'override', 'todo_schedule', 'schedule', 'series', 'config', 'event')),
   entity_id TEXT NOT NULL,
   before    TEXT CHECK (before IS NULL OR json_valid(before)),
   after     TEXT CHECK (after IS NULL OR json_valid(after)),

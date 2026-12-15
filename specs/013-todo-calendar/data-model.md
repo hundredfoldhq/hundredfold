@@ -205,7 +205,7 @@ that is more, because a stopped turn is counted after its run has closed.
 | at | text | |
 | actor | text | `user:<id>`, `@operator`, `employee:<slug>`, `session:<id>`, `placer`, `run:<id>`, `google` |
 | source | text | `web` \| `tool` \| `api` \| `sync` \| `placer` \| `run` |
-| entity, entity_id | text | `block`, `busy`, `override`, `todo_schedule`, `schedule`, `series`, `config` (a config file write: the id is the owner, `after` its version) |
+| entity, entity_id | text | `block`, `busy`, `override`, `todo_schedule`, `schedule`, `series`, `config` (a config file write: the id is the owner, `after` its version), `event` (an external event ignored or unlinked: `calendarId, eventId` with `ignored` or `todoId`, never its title) |
 | before, after | json null | |
 | reason | text null | |
 | undone_by | text null | the change that undid it |

@@ -1,6 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { personalBoardFor } from "../calendar/privacy/boards.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
+import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
 import { getSession } from "../sessions/registry.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
 import { boardOfTodo } from "../work-items/board-of.js";
@@ -118,13 +120,8 @@ const message: WriteRule = ({ marked, id }) => {
   return marked.isMember({ kind: "session", sessionId: target.id, employee: target.employee ?? null }) ? undefined : NON_MEMBER;
 };
 
-const EVENT_TODO = /^\/api\/calendar\/events\/[^/]+\/[^/]+\/todo$/;
+const EVENT_PATH = /^\/api\/calendar\/events\/[^/]+\/[^/]+(\/todo)?$/;
 const BLOCK_TODO_SQL = "SELECT todo_id FROM calendar_work_blocks WHERE id = ?";
-
-/** An event made a Todo takes the event's words to the board named; left unnamed, that is its owner's own. */
-function eventTodo(write: MarkedWrite, board: string | undefined): string | undefined {
-  return board === undefined || write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
-}
 
 const SERIES_PATH = /^\/api\/calendar\/series(?:\/([^/]+))?$/;
 const SKIP_PATH = /^\/api\/calendar\/occurrences\/([^/]+)\/skip$/;
@@ -163,10 +160,29 @@ function seriesWrite(write: MarkedWrite, body: Record<string, unknown>, id: stri
   return handsOn ? seriesAssignee(write, body.template, stored && JSON.parse(stored.template)) : undefined;
 }
 
-const SKIP_REASON = "put a reason on a calendar, which people off the private board read; send the change without it";
+const CALENDAR_REASON = "put a reason on a calendar, which people off the private board read; send the change without it";
 
 function skipWrite(write: MarkedWrite, body: Record<string, unknown>, todoId: string | undefined): string | undefined {
-  return !reasoned(write, body) || write.marked.mayWrite(boardOf(todoId)) ? undefined : SKIP_REASON;
+  return !reasoned(write, body) || write.marked.mayWrite(boardOf(todoId)) ? undefined : CALENDAR_REASON;
+}
+
+/** The calendar a write is about: the one it names, else that of the person its session acts for. */
+function calendarOf(write: MarkedWrite, body: Record<string, unknown>): string | undefined {
+  const { sessionId } = write.marked;
+  return text(body.owner) ?? text(write.query.get("owner"))
+    ?? sessionCalendars(write.db, { kind: "session", sessionId, employee: getSession(sessionId)?.employee ?? null }).own;
+}
+
+/**
+ * An event made a Todo takes the event's words, and any reason, to the board named; left unnamed, that is its owner's
+ * personal one. What is done with an event is read by whoever reads that calendar's events, who are on the same board.
+ */
+function eventWrite(write: MarkedWrite, body: Record<string, unknown>, makesTodo: boolean): string | undefined {
+  const board = makesTodo ? text(body.board) : undefined;
+  if (board !== undefined) return write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
+  if (!reasoned(write, body)) return undefined;
+  const owner = calendarOf(write, body);
+  return owner !== undefined && write.marked.mayWrite(personalBoardFor(write.db, owner)) ? undefined : CALENDAR_REASON;
 }
 
 /** A block named in the path is on the Todo stored for it, whatever the body says. */
@@ -188,7 +204,8 @@ const calendar: WriteRule = async (write) => {
   if (series) return seriesWrite(write, body, series[1]);
   const skipped = write.pathname.match(SKIP_PATH);
   if (skipped) return skipWrite(write, body, skipped[1]);
-  if (write.method === "POST" && EVENT_TODO.test(write.pathname)) return eventTodo(write, text(body.board));
+  const event = write.pathname.match(EVENT_PATH);
+  if (event) return eventWrite(write, body, write.method === "POST" && event[1] !== undefined);
   return blockWrite(write, body);
 };
 

@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { changeAfter, changeBefore, laterFor } from "./change-log.js";
 import { commitChangeSet, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { eventMayReturn, eventState, restoreEvent } from "./google/event-changes.js";
 import {
   deleteBlock, deleteBusy, deleteOverride, deleteScheduleRow, insertBlock, readBlock, readBusy, readOverride,
   readScheduleRow, updateBlock, writeBusy, writeOverride, writeScheduleRow,
@@ -29,14 +30,18 @@ interface Undo {
   actor: string;
 }
 
+const todoOf = (image: Image | null): string | undefined => (typeof image?.todoId === "string" ? image.todoId : undefined);
+
 /** The Todo a repeating one's change names: one it made, skipped, or closed as it was deleted. */
 const occurrenceIn = (image: Image | null): unknown => image?.todoId ?? image?.skipped ?? image?.closedWithSeries;
 
-/** The Todo a change is about; undefined for one about the calendar itself, or about a repeating Todo rather than one of its Todos. */
+/** The Todo a change is about; undefined for one about the calendar itself, or about a repeating Todo rather than one of
+ *  its Todos, or an external event that has none. */
 export function todoOfChange({ entity, entityId, before, after }: CalendarChange): string | undefined {
   if (entity === "todo_schedule") return entityId;
   const image = after ?? before;
   if (entity === "block") return String(image?.todoId);
+  if (entity === "event") return todoOf(after) ?? todoOf(before);
   const todoId = entity === "series" ? occurrenceIn(image) : undefined;
   return todoId === undefined ? undefined : String(todoId);
 }
@@ -57,6 +62,7 @@ function refusal({ source, entity, after }: CalendarChange): CalendarError {
   const never = (why: string) => new CalendarError(409, "calendar_change_not_undoable", why);
   if (entity === "series") return never(seriesWayBack(after));
   if (!BY_HAND.has(source)) return never("Only a person's or an employee's change is taken back on its own: undo a scheduler run whole");
+  if (after?.fromEvent === true) return never("Making a Todo from an event is not undone from here: unlink the event, and close the Todo if it is not wanted");
   if (entity === "config") return never("A change to the calendar's file is not undone from here: edit the file instead");
   return new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back");
 }
@@ -117,6 +123,11 @@ function blockMayReturn(db: DatabaseType, change: CalendarChange): boolean {
   return scheduleOwnerOf(readScheduleFields(db, item.id), item) === change.owner;
 }
 
+/** What else must hold for a thing to go back, where that takes more than it being as the change left it. */
+const MAY_RETURN: Partial<Record<CalendarChange["entity"], (db: DatabaseType, change: CalendarChange) => boolean>> = {
+  block: blockMayReturn, event: eventMayReturn,
+};
+
 function restoreBlock({ db, set, change, actor }: Undo): void {
   const before = change.before as Omit<WorkBlock, "id" | "owner" | "version" | "runId"> | null;
   const block = readBlock(db, change.entityId);
@@ -146,6 +157,7 @@ const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
       writeOverride(db, set, { owner: change.owner, reason: UNDONE, createdBy: set.actor, ...change.before } as DayOverride);
     },
   },
+  event: { read: eventState, restore: ({ db, set, change }) => restoreEvent(db, set, change) },
   schedule: {
     read: (db, change) => readScheduleRow(db, change.entityId),
     restore: ({ db, set, change }) => {
@@ -182,7 +194,7 @@ function isAsLeft(db: DatabaseType, change: CalendarChange): boolean {
     return !!item && schedulePatch(db, change) !== undefined && isStill(readScheduleFields(db, item.id), change.after);
   }
   const entity = ENTITIES[change.entity];
-  return !!entity && isStill(entity.read(db, change), change.after) && (change.entity !== "block" || blockMayReturn(db, change));
+  return !!entity && isStill(entity.read(db, change), change.after) && (MAY_RETURN[change.entity]?.(db, change) ?? true);
 }
 
 export interface UndoContext {

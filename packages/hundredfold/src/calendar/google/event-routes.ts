@@ -1,11 +1,16 @@
 import { badRequest, json } from "../../gateway/route-helpers.js";
 import { initDb } from "../../shared/db.js";
+import type { CalendarCaller } from "../caller.js";
+import type { ChangeAuthor } from "../changes.js";
+import { readReason } from "../input.js";
 import { readsExternalEvents } from "../privacy/readable.js";
 import {
-  CalendarError, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
-import { readEvent, setIgnored, type StoredEvent } from "./events-store.js";
-import { createLinkedTodo, unlinkEvent } from "./links.js";
+import { scheduleWriteFor } from "../schedule-access.js";
+import { ignoreByHand, unlinkByHand } from "./event-changes.js";
+import { readEvent, type StoredEvent } from "./events-store.js";
+import { createLinkedTodo } from "./links.js";
 import { answerGoogleError, isUsableBoard } from "./routes.js";
 
 /**
@@ -18,6 +23,9 @@ interface EventCall {
   owner: string;
   event: StoredEvent;
   body: Record<string, unknown>;
+  caller: CalendarCaller;
+  /** Who is doing it, and the reason given, as the calendar records them (FR-072). */
+  author: ChangeAuthor;
 }
 
 /** `read` is how the body is taken: `ignored` must be sent, a board for a Todo need not be. */
@@ -34,13 +42,14 @@ async function eventCall(r: CalendarRequest, read = readOptionalBody): Promise<E
   }
   const event = readEvent(db, owner, r.params.calendarId!, r.params.eventId!);
   if (!event) throw new CalendarError(404, "calendar_not_found", "No such event");
-  return { r, owner, event, body };
+  const reason = readReason(body.reason ?? r.route.url.searchParams.get("reason"));
+  return { r, owner, event, body, caller, author: authorOf(caller, owner, reason) };
 }
 
 async function eventToTodo(r: CalendarRequest): Promise<void> {
   const call = await eventCall(r);
   if (!call) return;
-  const { owner, event, body } = call;
+  const { owner, event, body, caller, author } = call;
   if (event.allDay) {
     throw new CalendarError(409, "calendar_event_all_day", "An all-day event has no time of day for a Todo to take");
   }
@@ -54,7 +63,10 @@ async function eventToTodo(r: CalendarRequest): Promise<void> {
   try {
     const todoId = await sync.exclusive(owner, async () => {
       const detail = await r.deps.google().calendar(owner).eventDetail(event.calendarId, event.eventId);
-      return createLinkedTodo({ db, owner, event, detail, board: (board as string | undefined) ?? null, context: sync.contextFor(owner) });
+      return createLinkedTodo({
+        db, owner, event, detail, board: (board as string | undefined) ?? null, context: sync.contextFor(owner),
+        by: { as: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version), reason: author.reason ?? undefined },
+      });
     });
     r.deps.repair().request(owner);
     json(r.res, { todoId }, 201);
@@ -66,8 +78,8 @@ async function eventToTodo(r: CalendarRequest): Promise<void> {
 async function unlinkTodo(r: CalendarRequest): Promise<void> {
   const call = await eventCall(r);
   if (!call) return;
-  const { owner, event } = call;
-  if (!unlinkEvent(initDb(), owner, event.calendarId, event.eventId)) {
+  const { owner, event, author } = call;
+  if (!unlinkByHand(initDb(), author, event)) {
     throw new CalendarError(404, "calendar_not_found", "That event has no Todo");
   }
   r.deps.repair().request(owner);
@@ -77,9 +89,9 @@ async function unlinkTodo(r: CalendarRequest): Promise<void> {
 async function ignoreEvent(r: CalendarRequest): Promise<void> {
   const call = await eventCall(r, readCalendarBody);
   if (!call) return;
-  const { owner, event, body } = call;
+  const { owner, event, body, author } = call;
   if (typeof body.ignored !== "boolean") return badRequest(r.res, "ignored must be a boolean");
-  setIgnored(initDb(), owner, event.calendarId, event.eventId, body.ignored);
+  ignoreByHand(initDb(), author, event, body.ignored);
   r.deps.googleSync().announce(owner);
   json(r.res, { ignored: body.ignored });
 }

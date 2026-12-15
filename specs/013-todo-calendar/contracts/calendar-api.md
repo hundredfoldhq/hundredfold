@@ -75,7 +75,7 @@ block's reason. `undoable` says whether it could be put back at the time of read
 refused and the page shows the refusal. A change to a repeating Todo, or a skip of one of its Todos (listed with that
 Todo's `todoId` and `title`), is never undoable from here (`409
 calendar_change_not_undoable`, whose message says what to do instead; call C40). A skip has `after.skipped` (the Todo's id), a Todo closed with its deleted series `after.closedWithSeries` (its id), and the deletion itself `after.ended: true`. A Todo a
-series made is listed once, by its own `todo_schedule` change. The refusals: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
+series made is listed once, by its own `todo_schedule` change. What was done with an external event (entity `event`, `after.ignored` or `after.todoId`) is listed, with the event's `title` or its Todo's, only for a reader of that calendar's events; a Todo made from one has `after.fromEvent: true` and is not undoable either (call C44). The refusals: `409 calendar_schedule_in_use` or `calendar_schedule_default`, `409
 calendar_schedule_name_taken`, `400` when a schedule the Todo used is gone, `403` for a session whose Todo is now on a
 calendar closed to it.
 
@@ -190,9 +190,9 @@ a second one for its period.
 | `PATCH /api/calendar/google` | `readCalendars?, hideTitles?, todoRules?` | |
 | `POST /api/calendar/google/sync` | | `202 {syncing: true}` |
 | `POST /api/calendar/google/disconnect` | `{deleteCalendar: boolean}` | `{connected: false}` (FR-065) |
-| `POST /api/calendar/events/:calendarId/:eventId/todo` | `{board?}` | `201 {todoId}`: turn an event into a linked Todo |
-| `DELETE /api/calendar/events/:calendarId/:eventId/todo` | | `{todoId, unlinked: true}` |
-| `PATCH /api/calendar/events/:calendarId/:eventId` | `{ignored: boolean}` | `{ignored}` (FR-069) |
+| `POST /api/calendar/events/:calendarId/:eventId/todo` | `{board?, reason?}` | `201 {todoId}`: turn an event into a linked Todo |
+| `DELETE /api/calendar/events/:calendarId/:eventId/todo` | `reason?` | `{todoId, unlinked: true}` |
+| `PATCH /api/calendar/events/:calendarId/:eventId` | `{ignored: boolean, reason?}` | `{ignored}` (FR-069) |
 
 `PATCH /api/calendar/google` answers with the connection's settings. `todoRules` is
 `{calendars?: string[], titleTag?: string|null, board?: string|null}`, `readCalendars` is

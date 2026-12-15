@@ -101,6 +101,8 @@ function triggerOf(set: CommittedSet): RunTrigger | null {
 
 /** A scheduling edit counts on a Todo that is auto-scheduled, or has just stopped being. */
 function editTrigger(change: CalendarChange): RunTrigger | null {
+  // A meeting made a Todo asks for one as a meeting brought in by a sync does.
+  if (change.after?.fromEvent === true) return "sync";
   const touches = change.before?.autoSchedule === true || change.after?.autoSchedule === true;
   return touches || readScheduleFields(initDb(), change.entityId).autoSchedule ? "edit" : null;
 }

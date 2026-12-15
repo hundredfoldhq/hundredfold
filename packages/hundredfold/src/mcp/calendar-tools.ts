@@ -163,16 +163,16 @@ async function workBlock(call: Call): Promise<string> {
 async function linkEvent(call: Call): Promise<string> {
   const { fields } = call;
   const path = `/api/calendar/events/${segment(fields, "calendarId", "link_event")}/${segment(fields, "eventId", "link_event")}`;
-  const { owner, board, unlink, ignore } = fields;
+  const { owner, board, unlink, ignore, reason } = fields;
   if (ignore !== undefined) {
-    const { ignored } = await send(call, "ignoring the event", "PATCH", path, { owner, ignored: ignore });
+    const { ignored } = await send(call, "ignoring the event", "PATCH", path, { owner, reason, ignored: ignore });
     return ignored ? "The event no longer takes up time when work is planned." : "The event takes up time again when work is planned.";
   }
   if (unlink === true) {
-    const { todoId } = await send(call, "unlinking the event", "DELETE", `${path}/todo`, { owner });
+    const { todoId } = await send(call, "unlinking the event", "DELETE", `${path}/todo`, { owner, reason });
     return `The event and ${todoId} no longer follow each other.`;
   }
-  const { todoId } = await send(call, "turning the event into a Todo", "POST", `${path}/todo`, { owner, board });
+  const { todoId } = await send(call, "turning the event into a Todo", "POST", `${path}/todo`, { owner, reason, board });
   return `The event is ${todoId}.`;
 }
 

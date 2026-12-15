@@ -32,11 +32,12 @@ export interface CarriedContent {
   boards?: Iterable<string>;
 }
 
-/** The calendar a reply names the external events of; none when it carries their times only. */
+/** The calendar a reply names the external events of, as they are or in a listed change; none when it carries their times only. */
 export function eventsNamedIn(body: unknown): string[] {
-  const { owner, external } = (body ?? {}) as { owner?: unknown; external?: unknown };
-  const named = typeof owner === "string" && Array.isArray(external) && external.some((event) => event?.title !== undefined);
-  return named ? [owner] : [];
+  const { owner, external, changes } = (body ?? {}) as { owner?: unknown; external?: unknown; changes?: unknown };
+  const some = (rows: unknown, named: (row: { title?: unknown; entity?: unknown } | null) => boolean) => Array.isArray(rows) && rows.some(named);
+  const named = some(external, (event) => event?.title !== undefined) || some(changes, (change) => change?.entity === "event");
+  return named && typeof owner === "string" ? [owner] : [];
 }
 
 /** The boards of the repeating Todos a reply carries: its `series`, and what a listed change to one was before and after. */

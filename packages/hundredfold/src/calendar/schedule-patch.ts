@@ -84,6 +84,8 @@ export interface ScheduleWriteContext {
   mayChooseOwner(owner: string): boolean;
   /** The caller's own person slot; a session has none. */
   self: string | undefined;
+  /** The Todo was just made from an external event, and this is its time: recorded as it being made, not as an edit. */
+  fromEvent?: boolean;
   /** `sync` when the write follows Google, which may move a time nobody here may (FR-064). */
   source?: ChangeSource;
   /** Read again inside the transaction, for a caller whose authority can be withdrawn. */
@@ -245,7 +247,8 @@ function recordScheduleChange({ db, item, patch, current, next, ctx }: Draft, fi
   const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
   const author = { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason: patch.reason };
   const pick = (values: ScheduleFields) => Object.fromEntries(fields.map((key) => [key, values[key]]));
-  commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, pick(current), pick(next)));
+  const [before, after] = ctx.fromEvent ? [null, { ...pick(next), fromEvent: true }] : [pick(current), pick(next)];
+  commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, before, after));
 }
 
 /** Store what differs, and record it on the Todo, which advances its version. */
