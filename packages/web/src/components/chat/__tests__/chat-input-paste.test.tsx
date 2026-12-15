@@ -117,4 +117,18 @@ describe('composer image paste', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'x' } })
     expect(screen.queryByTestId('attach-error')).toBeNull()
   })
+
+  it('clears the notice when an image is then attached with the attach button', async () => {
+    stubImageDecoding({ fail: true })
+    const { container } = render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} />)
+    paste(dataTransfer({ files: [new File([PNG], 'broken.png', { type: 'image/png' })] }))
+    await screen.findByTestId('attach-error')
+
+    vi.unstubAllGlobals()
+    stubImageDecoding()
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File([PNG], 'ok.png', { type: 'image/png' })] } })
+
+    await waitFor(() => expect(screen.queryByTestId('attach-error')).toBeNull())
+  })
 })

@@ -280,6 +280,7 @@ export function ChatInput({
       for (const file of droppedFiles) {
         newAttachments.push(await fileToAttachment(file))
       }
+      setAttachError(null)
       setPendingAttachments((prev) => [...prev, ...newAttachments])
       onDroppedFilesConsumed?.()
     })()
@@ -570,6 +571,7 @@ export function ChatInput({
     for (let i = 0; i < files.length; i++) {
       newAttachments.push(await fileToAttachment(files[i]))
     }
+    setAttachError(null)
     setPendingAttachments((prev) => [...prev, ...newAttachments])
     e.target.value = ''
   }
@@ -592,7 +594,7 @@ export function ChatInput({
       setAttachError(null)
       setPendingAttachments((prev) => [...prev, ...attachments])
     } catch {
-      setAttachError('That image could not be attached. Try the attach button instead.')
+      setAttachError('An image could not be attached. Try the attach button instead.')
     }
   }
 

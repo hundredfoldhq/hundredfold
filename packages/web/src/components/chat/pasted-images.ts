@@ -2,8 +2,8 @@
  * Images on the clipboard, as the composer attaches them.
  *
  * Browsers describe a pasted image differently: most list it under `items` as a file of type `image/png`, some only
- * under `files`, and on some Linux clipboards (a screenshot tool, a file manager, a Wayland bridge) the file arrives
- * with no type or a generic one. All of them are the same picture to the person pasting it, so every shape is read.
+ * under `files`, and a clipboard may hand over a file with no type or a generic one. All of them are the same picture
+ * to the person pasting it, so every shape is read.
  */
 
 const IMAGE_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
