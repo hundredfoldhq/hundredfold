@@ -175,7 +175,7 @@ const scheduleRule: Rule = ({ db, patch, next, item }) => {
 };
 
 /** The instant a date keeps as a whole day: the day `zone` reads it as, which is the UTC date a date-only value is read by. */
-function wholeDayInstant(instant: string, zone: string): string {
+export function wholeDayInstant(instant: string, zone: string): string {
   const day = localDate(Date.parse(instant), zone);
   return instant.startsWith(day) ? instant : `${day}T00:00:00.000Z`;
 }

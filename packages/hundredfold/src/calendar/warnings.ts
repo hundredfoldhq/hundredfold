@@ -48,14 +48,19 @@ export interface WarnContext {
   retry: { after: number };
 }
 
+/** The channel is the operator's, so a warning names only what the operator may read (FR-073). */
+const operatorReader = (db: DatabaseType): Visibility =>
+  new Visibility(db, () => ({ kind: "person", slots: personSlots(db, undefined) }));
+
 /** A line of quick fixes for each of the Todos named, on the calendar as it stands. */
 function fixLines(context: WarnContext, rows: readonly UntoldRow[]): Map<string, string> {
   const { db, config } = context;
   const { snapshot } = buildSnapshot(db, OPERATOR_ASSIGNEE, config);
   const now = new Date(context.now).toISOString();
   const busyTitles = listBusy(db, OPERATOR_ASSIGNEE);
+  const operator = operatorReader(db);
   return new Map(rows.map((row) => {
-    const fixes = quickFixes({ snapshot, now, todoId: row.todoId, busyTitles });
+    const fixes = quickFixes({ snapshot, now, todoId: row.todoId, busyTitles, mayUnpin: (todoId) => operator.canReadTodo(todoId) });
     const line = fixes.length > 0 ? `Quick fixes: ${fixes.map((fix) => fixText(fix, snapshot.timeZone)).join("; ")}.` : "";
     return [row.todoId, line];
   }));
@@ -92,9 +97,8 @@ function tellOperator(context: WarnContext, untold: readonly UntoldRow[]): void 
   }, "calendar");
 }
 
-/** The channel is the operator's, so it names only what the operator may read (FR-073). */
 function operatorReadable(db: DatabaseType, rows: readonly UntoldRow[]): UntoldRow[] {
-  const operator = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, undefined) }));
+  const operator = operatorReader(db);
   return rows.filter((row) => operator.canReadTodo(row.todoId));
 }
 

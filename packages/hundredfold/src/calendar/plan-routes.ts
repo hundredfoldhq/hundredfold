@@ -16,7 +16,7 @@ import { deferReply } from "./privacy/calendar-replies.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
-import { parseSchedulePatch, writeSchedule } from "./schedule-patch.js";
+import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
 import { buildSnapshot } from "./snapshot.js";
 import { ownerTimeZone } from "./store.js";
 import { readDateInput } from "./time.js";
@@ -86,11 +86,9 @@ function fixesBody(r: CalendarRequest, db: DatabaseType, { item, owner }: NamedT
   const view = scheduleView(db, getWorkItem(item.id)!);
   const { snapshot } = buildSnapshot(db, owner, config);
   const placed = isPlaced(db, owner, config);
-  const found = placed ? quickFixes({ snapshot, now: new Date().toISOString(), todoId: item.id, busyTitles: listBusy(db, owner) }) : [];
-  // Unpinning names another Todo's block: not one the reader may not see.
   const visibility = r.deps.visibility();
-  const blockTodos = new Map(snapshot.blocks.map((block) => [block.id, block.todoId]));
-  const fixes = found.filter((fix) => !fix.blockId || visibility.canReadTodo(blockTodos.get(fix.blockId)!));
+  const input = { snapshot, now: new Date().toISOString(), todoId: item.id, busyTitles: listBusy(db, owner) };
+  const fixes = placed ? quickFixes({ ...input, mayUnpin: (todoId) => visibility.canReadTodo(todoId) }) : [];
   const shortfallMin = db.prepare("SELECT shortfall_min FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(item.id) as number | undefined;
   return { todoId: item.id, deadlineState: view.deadlineState, riskReason: view.riskReason, shortfallMin: shortfallMin ?? 0, fixes, version: view.version };
 }
@@ -136,9 +134,11 @@ function moveDeadline(write: FixWrite): void {
   const read = readDateInput(readText(body.dueAt, "dueAt", 40), zone);
   if (!read) throw invalid("dueAt must be an ISO 8601 date or date and time");
   const dueDateOnly = read.dateOnly || body.dateOnly === true;
-  const dates = { startAt: item.startAt, startDateOnly: readDateOnly(db, item.id).start, dueAt: read.instant, dueDateOnly };
+  // A time made a whole day keeps the owner's day of it; a bare date is that day already.
+  const dueAt = dueDateOnly && !read.dateOnly ? wholeDayInstant(read.instant, zone()) : read.instant;
+  const dates = { startAt: item.startAt, startDateOnly: readDateOnly(db, item.id).start, dueAt, dueDateOnly };
   if (startsAfterDue(dates, zone())) throw invalid("dueAt must not be before the start date");
-  editTodo(write, { dueAt: read.instant, dueDateOnly }, zone);
+  editTodo(write, { dueAt, dueDateOnly }, zone);
 }
 
 function unpinBlock({ db, body, owner, caller, r }: FixWrite): void {

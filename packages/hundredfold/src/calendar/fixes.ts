@@ -35,6 +35,8 @@ export interface FixInput {
   now: string;
   todoId: string;
   busyTitles: readonly NamedBusy[];
+  /** Whose blocks a fix may offer to unpin, when the reader may not see every Todo here. All are still placed. */
+  mayUnpin?: (todoId: string) => boolean;
 }
 
 const RANK: Record<DeadlineState, number> = { on_track: 0, at_risk: 1, will_miss: 2, missed: 3 };
@@ -137,9 +139,11 @@ function beforeDue(search: Search, start: string, end: string): boolean {
 }
 
 function unpinBlocks(search: Search): Fix[] {
-  const { snapshot, todoId } = search;
+  const { snapshot, todoId, mayUnpin = () => true } = search;
+  // Narrowed before ranking, so a block that cannot be offered takes no other fix's place.
   const pinned = snapshot.blocks.filter((block) =>
-    block.pinned && block.source !== "fixed" && block.todoId !== todoId && beforeDue(search, block.start, block.end));
+    block.pinned && block.source !== "fixed" && block.todoId !== todoId && beforeDue(search, block.start, block.end)
+    && mayUnpin(block.todoId));
   return pinned.slice(0, MAX_BLOCKS_TRIED).map((block) => {
     const blocks = snapshot.blocks.map((other) => (other.id === block.id ? { ...other, pinned: false } : other));
     return checked(search, { kind: "free_block", blockId: block.id }, { ...snapshot, blocks });

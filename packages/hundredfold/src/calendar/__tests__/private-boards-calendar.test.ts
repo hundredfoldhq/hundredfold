@@ -101,6 +101,23 @@ describe("GET /api/calendar", () => {
     expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: open, title: "release", private: false }));
   });
 
+  it("keeps a reader's conflict when the hidden block is the one that starts first", async () => {
+    const pinned = await hidden("first", { autoSchedule: false });
+    const second = await hidden("second", { autoSchedule: false });
+    const open = await planned("release", { autoSchedule: false }, { department: "platform" });
+    const block = async (todoId: string, from: string, to: string) => (await expectStatus(
+      call("POST", "/api/calendar/blocks", { todoId, start: at("2027-01-06", from), end: at("2027-01-06", to) }), 201)).block.id as string;
+    await block(pinned, "09:00", "11:00");
+    await block(second, "09:30", "11:00");
+    const mine = await block(open, "10:00", "11:00");
+    await settle();
+
+    const conflicts = (await asOperatorCalendar(outsider)).atRisk.filter((item: { kind: string }) => item.kind === "conflict");
+    // Once, however many hidden blocks lie over it, under the reader's own Todo and block.
+    expect(conflicts).toEqual([{ kind: "conflict", todoId: open, title: "release", blockId: mine, with: { kind: "busy" } }]);
+    expect(leaks(conflicts, pinned, second)).toBe(false);
+  });
+
   it("leaves the reply whole while no board is private", async () => {
     const { late } = await mixedCalendar();
     clearPrivacy(db);
@@ -136,6 +153,51 @@ describe("a Todo's schedule and deadline fixes", () => {
     const applied = await call("POST", `/api/work-items/${open}/deadline-fixes`, { kind: "free_block", blockId: placed.block.id });
     expect([applied.status, applied.body.code]).toEqual([404, "calendar_not_found"]);
     expect(db.prepare("SELECT pinned FROM calendar_work_blocks WHERE id = ?").pluck().get(placed.block.id)).toBe(1);
+  });
+});
+
+describe("unpin fixes beside hidden blocks", () => {
+  /** Two hidden blocks that would each help more than the one open block, all on the day the deadline falls. */
+  async function crowdedDay() {
+    const pin = async (todoId: string, from: string, to: string) => (await expectStatus(
+      call("POST", "/api/calendar/blocks", { todoId, start: at(MONDAY, from), end: at(MONDAY, to) }), 201)).block.id as string;
+    const first = await pin(await hidden("first", { estimateMin: 180 }), "09:00", "12:00");
+    const second = await pin(await hidden("second", { estimateMin: 180 }), "12:00", "15:00");
+    const open = await pin(await planned("open", { estimateMin: 120 }, { department: "platform" }), "15:00", "17:00");
+    const urgent = await planned("release", { estimateMin: 240 }, { department: "platform", dueAt: at(MONDAY, "17:30") });
+    await settle();
+    return { first, second, open, urgent };
+  }
+
+  const named = async (todoId: string) =>
+    ((await expectStatus(call("GET", `/api/work-items/${todoId}/deadline-fixes`), 200)).fixes as Array<{ blockId?: string }>)
+      .flatMap((fix) => (fix.blockId ? [fix.blockId] : []));
+
+  it("offers the block the reader may unpin when better ones are hidden", async () => {
+    const { first, second, open, urgent } = await crowdedDay();
+    expect((await named(urgent)).sort()).toEqual([first, second].sort());
+    makePrivate(db, "home", { personalOwner: "user:someone" });
+    expect(await named(urgent)).toEqual([open]);
+  });
+
+  it("does not tell the operator to unpin a block they could not", async () => {
+    const pinned = await hidden("pinned", { estimateMin: 480 });
+    await expectStatus(
+      call("POST", "/api/calendar/blocks", { todoId: pinned, start: at(MONDAY, "09:00"), end: at(MONDAY, "17:00") }), 201);
+    await planned("release", { estimateMin: 120 }, { department: "platform", dueAt: at(MONDAY, "17:30") });
+    await settle();
+    const warned = async () => {
+      db.prepare("UPDATE calendar_deadline_states SET told_state = NULL").run();
+      sent.length = 0;
+      repair.run("@operator");
+      await settle();
+      return sent.join("\n");
+    };
+    expect(await warned()).toContain("unpin a work block");
+    makePrivate(db, "home", { personalOwner: "user:someone" });
+    const message = await warned();
+    expect(message).toContain("release");
+    expect(message).not.toContain("unpin a work block");
   });
 });
 

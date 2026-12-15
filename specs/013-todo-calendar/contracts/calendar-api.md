@@ -39,7 +39,8 @@ advances it.
 For a viewer who may not read the Todo, `title` is absent and `todoId` is absent; the block
 reads as busy (`private: true`, `doneMin: 0`, `deadlineState: null`, `reason: ""`). Its entries in
 `deadlines`, `unscheduled`, `atRisk` and `changedSinceSeen` are left out, and a readable Todo's
-conflict with it is `with: {kind: "busy"}` with no `id`. `private` is true on every block of a
+conflict with it is listed under the readable Todo and its block, whichever of the two starts
+first, as `with: {kind: "busy"}` with no `id`. `private` is true on every block of a
 private-board Todo, whoever reads it. The same viewer gets `404 calendar_not_found` from the block
 routes for that Todo or its blocks, no quick fix that names its blocks, and none of its moves in a
 day-defer reply; deadline warnings to the operator name only what the operator may read. `external[]` carries `title` only for the owner and granted employees.

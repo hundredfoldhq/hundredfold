@@ -170,6 +170,16 @@ describe("quick fixes", () => {
     expect(await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).toMatchObject({ dueDateOnly: true });
   });
 
+  it("takes the day of a timed deadline made a whole day in the owner's zone", async () => {
+    await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone: "Pacific/Auckland" }), 200);
+    const id = await planned("east", { estimateMin: 60 }, { dueAt: at("2027-01-07", "17:00") });
+    // 09:00 on the 8th in Auckland is still the 7th in UTC.
+    await apply(id, { kind: "move_deadline", dueAt: "2027-01-08T09:00:00+13:00", dateOnly: true });
+    const item = await expectStatus(call("GET", `/api/work-items/${id}`), 200);
+    expect(item.workItem.dueAt).toBe("2027-01-08T00:00:00.000Z");
+    await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone: null }), 200);
+  });
+
   it("is the operator's to apply, and refuses what it does not know", async () => {
     const id = await tooMuch();
     const identity = await import("../../mcp/identity.js");
