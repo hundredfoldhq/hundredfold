@@ -245,6 +245,39 @@ describe("what undoing a run would do", () => {
   });
 });
 
+describe("a run's words kept from a reader", () => {
+  it("are said to be withheld wherever they would have been, and nowhere else", async () => {
+    const open = await placedTodo("open");
+    await placedTodo("zebrafish", { estimateMin: 60 }, { department: "home" });
+    makePrivate(h.db, "home", { personalOwner: "@operator" });
+    const [block] = await blocksOf(open);
+    const run = await applied([move(open, block!.id, "14:00", "15:00", "After the zebrafish")]);
+    const views = async (headers?: Record<string, string>) => {
+      const read = async (url: string) => expectStatus(call("GET", url, undefined, headers), 200);
+      const calendar = await read(`/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-17`);
+      const own = (rows: Array<{ todoId?: string }>) => rows.find((row) => row.todoId === open);
+      return [own(calendar.blocks), own(calendar.changedSinceSeen), (await read("/api/calendar/runs?owner=@operator")).runs[0],
+        await read(`/api/calendar/runs/${run.runId}`)] as Array<Record<string, unknown>>;
+    };
+    const headers = await outsider();
+    for (const view of await views(headers)) {
+      expect(view.reasonWithheld).toBe(true);
+      expect(JSON.stringify(view)).not.toContain("zebrafish");
+    }
+    for (const view of await views()) {
+      expect(view).not.toHaveProperty("reasonWithheld");
+      expect(JSON.stringify(view)).toContain("After the zebrafish");
+    }
+    const written = await expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { pinned: false }, { ...headers, ...sized }), 200);
+    expect(written.block).toMatchObject({ reason: "", reasonWithheld: true });
+    // A block that is only busy time to its reader says nothing more than that.
+    const hidden = (await expectStatus(call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-17`, undefined, headers), 200)).blocks
+      .find((row: { todoId?: string }) => row.todoId === undefined);
+    expect(hidden).toBeTruthy();
+    expect(hidden).not.toHaveProperty("reasonWithheld");
+  });
+});
+
 describe("a run's state, as it changes", () => {
   it("is told each time, for the calendar it is on, whether or not a block moved", async () => {
     const told: string[] = [];

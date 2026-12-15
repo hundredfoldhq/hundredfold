@@ -26,8 +26,9 @@ QA diffs each route below, live, for status and response keys (department rule).
 | `GET /api/calendar/runs/:id/undo` | | `{restored[], notRestored[]}`: what undoing it would do now, with nothing written; refused as the `POST` is |
 
 A run's words (its `summary`, each `why`, and the `reason` on a block's image) are given only to a viewer who may read
-all its session was shown. For anyone else an applied or undone run has `summary: null` and empty `why`s, and changes to
-Todos they may not read are left out; `atRisk[]` never names such a Todo.
+all its session was shown. For anyone else a run has `summary: null`, empty `why`s and `reasonWithheld: true`, and
+changes to Todos they may not read are left out; `atRisk[]` never names such a Todo. A block and a `changedSinceSeen`
+entry whose reason was a run's carry `reasonWithheld: true` in the same case. The key is absent otherwise.
 
 `blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, estimateMin, estimateKind,
 private, reason`. `estimateMin` and `estimateKind` are the Todo's own, so that a block on a guessed estimate can say so.

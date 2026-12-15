@@ -5,7 +5,7 @@ import { badRequest, json } from "../../gateway/route-helpers.js";
 import { initDb } from "../../shared/db.js";
 import { commitChangeSet } from "../changes.js";
 import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
-import { hearRunSession, runNotice } from "../privacy/calendar-replies.js";
+import { hearRunSession, runNotice, type Withheld } from "../privacy/calendar-replies.js";
 import type { Visibility } from "../privacy/readable.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
@@ -69,7 +69,7 @@ const unworded = <T>(image: T): T => (image && typeof image === "object" && "rea
  * A run record for a viewer (FR-073): what it did to a Todo they may not read is left out, and if its session read
  * anything they may not, so are its words, which can name it.
  */
-export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>): CalendarRun {
+export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>): CalendarRun & Withheld {
   if (!visibility.active) return run;
   const readable = (todoId: string) => visibility.canReadTodo(todoId);
   const changes = run.changes.filter((change) => readable(change.todoId));
@@ -88,7 +88,7 @@ export function runView(visibility: Visibility, run: CalendarRun, heard: Set<str
     return unvouched ? { ...run, atRisk, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : { ...run, atRisk };
   }
   return {
-    ...run, summary: null, atRisk,
+    ...run, summary: null, reasonWithheld: true, atRisk,
     changes: changes.map((change) => ({ ...change, why: "", before: unworded(change.before), after: unworded(change.after) })),
     rejected: rejected.map((item) => ({ ...item, change: { ...item.change, why: "" } })),
   };

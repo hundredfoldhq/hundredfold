@@ -44,7 +44,7 @@ function blockView({ db, r }: Write, block: WorkBlock, heard: Set<string>) {
   const visibility = r.deps.visibility();
   return {
     id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null, estimateMin, estimateKind,
-    private: isPrivateTodo(db, visibility, todoId), reason: blockReason(db, visibility, id, reason, heard),
+    private: isPrivateTodo(db, visibility, todoId), ...blockReason(db, visibility, id, reason, heard),
   };
 }
 
