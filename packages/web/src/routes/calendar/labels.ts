@@ -18,6 +18,9 @@ export const UNPLACED_WHY: Record<UnplacedWhy, string> = {
   no_single_slot: "No single gap is long enough",
 }
 
+/** What is shown where time has no title, or none its reader may have. */
+export const UNTITLED = "Busy"
+
 const CONFLICT_WITH = { todo: "another block", busy: "busy time", external: "a meeting", override: "time you closed" } as const
 
 export function riskLine(item: AtRiskWire, zone: string, calendarZone: string): { state: string; detail: string } {
@@ -100,7 +103,7 @@ export function fixLabel(fix: FixWire, zone: string): string {
   if (fix.kind === "make_hard") return "Make the deadline hard"
   if (fix.kind === "shorten_estimate") return `Shorten estimate to ${formatMinutes(fix.estimateMin!)}`
   if (fix.kind === "raise_priority") return "Raise priority"
-  if (fix.busyId) return `Free “${fix.title ?? "busy time"}”`
+  if (fix.busyId) return `Free “${fix.title ?? UNTITLED}”`
   return "Unpin a work block"
 }
 

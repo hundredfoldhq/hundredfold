@@ -1,7 +1,9 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { boardOfCalendarWords, personalBoardFor } from "../calendar/privacy/boards.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { writesReopenAt } from "../calendar/privacy/marks.js";
+import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
 import { getSession } from "../sessions/registry.js";
 import { getScheduledMessage } from "../sessions/scheduled-messages.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
@@ -150,16 +152,11 @@ const scheduledMessage: WriteRule = (write) => {
   return write.method === "PATCH" ? messageLater(write, target) : messageTo(write.marked, target);
 };
 
-const EVENT_TODO = /^\/api\/calendar\/events\/[^/]+\/[^/]+\/todo$/;
 const BLOCK_TODO_SQL = "SELECT todo_id FROM calendar_work_blocks WHERE id = ?";
-
-/** An event made a Todo takes the event's words to the board named; left unnamed, that is its owner's own. */
-function eventTodo(write: MarkedWrite, board: string | undefined): string | undefined {
-  return board === undefined || write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
-}
-
 const SERIES_SQL = "SELECT board, template FROM calendar_series WHERE id = ?";
-const SERIES_WORDS = "put a repeating Todo's words on a board whose readers are not all members of the private board; make it on that board, or send the change without them";
+/** One being made has to have a title, so there is no sending it without. */
+const seriesWords = (made: boolean): string => `put a repeating Todo's words on a board whose readers are not all members of the private board; make it on ${
+  made ? "that board, or send the change without them" : "the private board instead"}`;
 
 type AssigneeOf = { assignee?: unknown } | null | undefined;
 
@@ -189,28 +186,78 @@ function seriesWrite(write: MarkedWrite, body: Record<string, unknown>, id: stri
   if (!handsOn && !reasoned(write, body)) return undefined;
   const stored = id ? write.db.prepare(SERIES_SQL).get(id) as { board: string; template: string } | undefined : undefined;
   const board = text(body.board) ?? stored?.board;
-  if (board === undefined || !write.marked.mayWrite(board)) return SERIES_WORDS;
+  if (board === undefined || !write.marked.mayWrite(board)) return seriesWords(id !== undefined);
   return handsOn ? seriesAssignee(write, body.template, stored && JSON.parse(stored.template)) : undefined;
 }
 
-const SKIP_REASON = "put a reason on a calendar, which people off the private board read; send the change without it";
+const CALENDAR_REASON = "put a reason on a calendar, which people off the private board read; send the change without it";
 
 function skipWrite(write: MarkedWrite, body: Record<string, unknown>, todoId: string | undefined): string | undefined {
-  return !reasoned(write, body) || write.marked.mayWrite(boardOf(todoId)) ? undefined : SKIP_REASON;
+  return !reasoned(write, body) || write.marked.mayWrite(boardOf(todoId)) ? undefined : CALENDAR_REASON;
 }
 
-/** A block named in the path is on the Todo stored for it, whatever the body says. */
-function blockWrite(write: MarkedWrite, body: Record<string, unknown>): string | undefined {
-  const written = [body.title, body.reason, body.name, write.query.get("reason")].some((value) => text(value));
-  if (!written) return undefined;
+/** The calendar a write names as its route reads it, else that of the person its session acts for. */
+function calendarOf(write: MarkedWrite, body: Record<string, unknown>, inQuery: boolean): string | undefined {
+  const { sessionId } = write.marked;
+  return text(body.owner ?? (inQuery ? write.query.get("owner") : undefined))
+    ?? sessionCalendars(write.db, { kind: "session", sessionId, employee: getSession(sessionId)?.employee ?? null }).own;
+}
+
+/**
+ * An event made a Todo takes the event's words, and any reason, to the board named; left unnamed, that is its owner's
+ * personal one. What is done with an event is read by whoever reads that calendar's events, who are on the same board.
+ */
+function eventWrite(write: MarkedWrite, body: Record<string, unknown>, makesTodo: boolean): string | undefined {
+  const board = makesTodo ? text(body.board) : undefined;
+  if (board !== undefined) return write.marked.mayWrite(board) ? undefined : OTHER_BOARD;
+  if (!reasoned(write, body)) return undefined;
+  const owner = calendarOf(write, body, true);
+  return owner !== undefined && write.marked.mayWrite(personalBoardFor(write.db, owner)) ? undefined : CALENDAR_REASON;
+}
+
+const SCHEDULE_ROUTE = "/api/calendar/schedules/:id";
+
+/** What a path names that is stored, and whose calendar it is on: that one's, whatever calendar the request names. */
+const STORED_OWNER: ReadonlyArray<readonly [string, string]> = [
+  ["/api/calendar/busy/:id", "SELECT owner FROM calendar_busy_blocks WHERE id = ?"],
+  ["/api/calendar/blocks/:id", "SELECT owner FROM calendar_work_blocks WHERE id = ?"],
+  [SCHEDULE_ROUTE, "SELECT owner FROM calendar_schedules WHERE id = ?"],
+];
+
+/** The calendar a write puts its words on; undefined when what its path names is not there. */
+function calendarWritten(write: MarkedWrite, body: Record<string, unknown>): string | undefined {
+  for (const [route, sql] of STORED_OWNER) {
+    const id = idOn(write.pathname, route)?.id;
+    if (id) return write.db.prepare(sql).pluck().get(id) as string | undefined;
+  }
+  return calendarOf(write, body, write.method === "DELETE" && idOn(write.pathname, "/api/calendar/overrides/:date") !== undefined);
+}
+
+/** Whether the words stay among the private board's members: on a Todo of a board they may go to, or on a member's calendar. */
+function mayCarryWords(write: MarkedWrite, body: Record<string, unknown>): boolean {
   const block = idOn(write.pathname, "/api/calendar/blocks", "/api/calendar/blocks/:id");
   const todoId = block?.id ? write.db.prepare(BLOCK_TODO_SQL).pluck().get(block.id) : block && text(body.todoId);
-  return write.marked.mayWrite(boardOf(todoId))
-    ? undefined
-    : "put a title, reason or name on a calendar, which people off the private board read; send the change without it";
+  if (write.marked.mayWrite(boardOf(todoId))) return true;
+  const owner = calendarWritten(write, body);
+  return owner !== undefined && write.marked.mayWrite(boardOfCalendarWords(write.db, owner));
 }
 
-/** The calendar is read by people off the board: free text on it must be on a Todo the content may go to. */
+const OPEN_CALENDAR = "on a calendar, which people off the private board read";
+
+/**
+ * Words on a calendar itself: a title, a reason or a name. A schedule cannot be written without its name, and the id a
+ * new one is given is shown on every Todo that uses it, so neither has a way to be sent without.
+ */
+function wordsWrite(write: MarkedWrite, body: Record<string, unknown>): string | undefined {
+  const written = [body.title, body.reason, body.name, write.query.get("reason")].some((value) => text(value));
+  if (!written || mayCarryWords(write, body)) return undefined;
+  if (write.method === "DELETE" || !idOn(write.pathname, SCHEDULE_ROUTE)) return `put a title or reason ${OPEN_CALENDAR}; send the change without it`;
+  return calendarWritten(write, body) === undefined
+    ? "make a schedule, whose id is shown to everyone who reads a Todo planned in it; leave that to the calendar's owner"
+    : `write a schedule's name ${OPEN_CALENDAR}, and a schedule has to have one; leave that to the calendar's owner`;
+}
+
+/** A calendar's free text is held to who reads it: the board of the Todo it is about, or whoever may open the calendar. */
 const calendar: WriteRule = async (write) => {
   if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
   const body = await write.body();
@@ -218,8 +265,11 @@ const calendar: WriteRule = async (write) => {
   if (series) return seriesWrite(write, body, series.id);
   const skipped = idOn(write.pathname, "/api/calendar/occurrences/:todoId/skip");
   if (skipped) return skipWrite(write, body, skipped.id);
-  if (write.method === "POST" && EVENT_TODO.test(write.pathname)) return eventTodo(write, text(body.board));
-  return blockWrite(write, body);
+  const eventTodo = idOn(write.pathname, "/api/calendar/events/:calendarId/:eventId/todo");
+  if (eventTodo || idOn(write.pathname, "/api/calendar/events/:calendarId/:eventId")) {
+    return eventWrite(write, body, write.method === "POST" && eventTodo !== undefined);
+  }
+  return wordsWrite(write, body);
 };
 
 export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {

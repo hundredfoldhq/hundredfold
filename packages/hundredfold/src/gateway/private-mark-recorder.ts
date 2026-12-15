@@ -1,6 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { ServerResponse } from "node:http";
-import { eventsNamedIn, privateBoardsCarried, seriesBoardsIn } from "../calendar/privacy/detect.js";
+import { calendarsNamedIn, privateBoardsCarried, seriesBoardsIn } from "../calendar/privacy/detect.js";
 import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
@@ -70,7 +70,7 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   const marked = privateBoardsCarried(db, { sessions: rows.map(({ id }) => ({ id })) });
   return [
     ...privateBoardsCarried(db, { todos }),
-    ...[...marked, ...privateBoardsCarried(db, { eventsOf: eventsNamedIn(body), boards: seriesBoardsIn(body) })].filter((board) => seen.canReadBoard(board)),
+    ...[...marked, ...privateBoardsCarried(db, { eventsOf: calendarsNamedIn(db, body), boards: seriesBoardsIn(body) })].filter((board) => seen.canReadBoard(board)),
   ];
 }
 

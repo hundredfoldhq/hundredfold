@@ -16,7 +16,8 @@ export const newId = (prefix: string): string => `${prefix}_${randomUUID().repla
 export interface BusyBlock {
   id: string;
   owner: string;
-  title: string;
+  /** Null when it was given none: it reads as "Busy" wherever it is shown (plan call C44). */
+  title: string | null;
   start: string;
   end: string;
   /** An all-day busy block is time off. */
@@ -147,8 +148,9 @@ export function readBlock(db: DatabaseType, id: string): WorkBlock | undefined {
   return row && blockOf(row);
 }
 
-const blockImage = ({ todoId, start, end, source, pinned, doneMin, reason }: WorkBlock) =>
-  ({ todoId, start, end, source, pinned, doneMin, reason });
+/** `runId` says whose words the reason is, so that a block put back is kept from the same readers. */
+const blockImage = ({ todoId, start, end, source, pinned, doneMin, reason, runId }: WorkBlock) =>
+  ({ todoId, start, end, source, pinned, doneMin, reason, runId });
 
 /** Add a block. One put back keeps its `id`, and takes a version it has not had. */
 export function insertBlock(

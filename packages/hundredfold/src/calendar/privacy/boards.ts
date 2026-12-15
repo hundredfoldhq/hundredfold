@@ -3,7 +3,7 @@ import { upsertGrant } from "../../accounts/board-members.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { ownsBoard } from "./board-move.js";
 import { personalBoardRefusal } from "./private-board.js";
-import type { PrivateBoard } from "./readable.js";
+import { boardMemberIdOf, type PrivateBoard } from "./readable.js";
 
 /**
  * Making boards and changing who reads them (FR-075, FR-076; plan calls C16, C29, C30). A board is a department slug;
@@ -67,6 +67,17 @@ export const personOf = (actor: BoardActor): string =>
 /** The person's personal board, when they have one. */
 export function personalBoardFor(db: DatabaseType, person: string): string | undefined {
   return db.prepare("SELECT department FROM board_privacy WHERE personal_owner = ?").pluck().get(person) as string | undefined;
+}
+
+/**
+ * The board whose readers are everyone who can read the words on this calendar (its titles, reasons and names): a
+ * member's personal board, read by the member, sessions acting for them and the employees they granted, who are also
+ * all who may open the calendar (session-calendars.ts). None for the operator's, which any employee reads, nor for an
+ * instance owner's own, which is told to board hooks as the operator's is, whether or not their account is on: the same
+ * `boardMemberIdOf` decides it there (hooks/payload.ts, plan call C44).
+ */
+export function boardOfCalendarWords(db: DatabaseType, owner: string): string | undefined {
+  return boardMemberIdOf(db, owner) === undefined ? undefined : personalBoardFor(db, owner);
 }
 
 /** Write a new board's rows: private, and its creator an owner of it. */

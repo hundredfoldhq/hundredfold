@@ -46,8 +46,10 @@ function marginStart(calendar: Calendar, job: Job, dueAt: number): number {
   const margin = job.hard ? warnMarginDays.hard : warnMarginDays.soft
   if (margin === 0) return dueAt
   const due = job.todo.deadline!.due
-  // A whole-day deadline is the end of its day, so the margin counts back to the end of a day.
-  let { date, minute } = "date" in due ? { date: due.date, minute: 24 * 60 } : calendar.zone.local(dueAt)
+  const { periodStart } = job.todo
+  // A whole-day deadline is the end of its day, so the margin counts back to the end of a day. An occurrence's counts
+  // from the moment its period ends, its last day included: over a weekend the two are a working day apart.
+  let { date, minute } = "date" in due && periodStart === undefined ? { date: due.date, minute: 24 * 60 } : calendar.zone.local(dueAt)
   for (let counted = 0, walked = 0; counted < margin && walked < 366; walked++) {
     date = addDays(date, -1)
     if (isWorkingDay(calendar, job, date)) counted++
@@ -55,7 +57,6 @@ function marginStart(calendar: Calendar, job: Job, dueAt: number): number {
   const start = calendar.zone.at(date, minute)
   // An occurrence's work belongs in its period. A margin as long as the period leaves no time that is early enough, so
   // a daily one would be at risk wherever it was placed: it is on time until its deadline.
-  const { periodStart } = job.todo
   return periodStart !== undefined && start <= calendar.zone.startOfDay(periodStart) ? dueAt : start
 }
 

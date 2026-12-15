@@ -8,10 +8,11 @@ import { memberIdentity, memberSourceRef } from "../../work-items/member-identit
 import { createWorkItem, getWorkItem, type CreateWorkItemInput, type WorkItem } from "../../work-items/store.js";
 import { googleOf } from "../hooks/actor.js";
 import { DAY_MS } from "../time.js";
+import type { ScheduleWriteContext } from "../schedule-patch.js";
 import { readScheduleFields, writeScheduleFields } from "../todo-schedule.js";
 import type { GoogleEventDetail, GoogleEventWrite } from "./client.js";
 import {
-  applyTodoTime, applyTodoTitle, flagTodo, recordConflict, todoChangedAt, todoShape, type SyncContext,
+  applyTodoTime, applyTodoTitle, asGoogle, flagTodo, recordConflict, todoChangedAt, todoShape, type SyncContext,
 } from "./context.js";
 import {
   linkRowOf, listEvents, listSyncRows, readEvent, saveSyncRow, setLinkedTodo, type StoredEvent, type SyncRow,
@@ -56,6 +57,8 @@ export interface NewLink {
   context: SyncContext;
   /** Who asked for it: the person or session that did, or for a rule the one whose Google it is. */
   by: HookActor;
+  /** How they write the Todo's time, and why; a rule's is Google's own. */
+  write?: { as: (expectedVersion: number) => ScheduleWriteContext; reason?: string };
 }
 
 /** Who a Todo made from an event is recorded as made by, as their own creates are: a member, a session, or the operator. */
@@ -69,7 +72,7 @@ const bodyOf = ({ description, attendees }: GoogleEventDetail): string =>
   [description.trim(), attendees.length > 0 ? `Invited: ${attendees.join(", ")}` : ""].filter(Boolean).join("\n\n");
 
 /** A Todo for an event, linked to it; the one it already has when it is linked. */
-export function createLinkedTodo({ db, owner, event, detail, board, context, by }: NewLink): string {
+export function createLinkedTodo({ db, owner, event, detail, board, context, by, write }: NewLink): string {
   return db.transaction(() => {
     const existing = linkRowOf(db, owner, event.calendarId, event.eventId);
     if (existing && !existing.dismissed && existing.todoId && getWorkItem(existing.todoId)) return existing.todoId;
@@ -86,7 +89,8 @@ export function createLinkedTodo({ db, owner, event, detail, board, context, by 
     writeScheduleFields(db, item.id, {
       ...readScheduleFields(db, item.id), owner, autoSchedule: false, estimateMin: null, estimateKind: null,
     }, at);
-    applyTodoTime({ ...context, sessionId: by.sessionId }, item.id, onGrid(event.start, event.end), "Turned into a Todo from Google Calendar");
+    const as = (version: number): ScheduleWriteContext => ({ ...(write?.as ?? asGoogle(context))(version), fromEvent: true });
+    applyTodoTime(context, item.id, onGrid(event.start, event.end), write?.reason, as);
     saveSyncRow(db, {
       owner, kind: "link", ref: linkRef(event.calendarId, event.eventId), calendarId: event.calendarId,
       eventId: event.eventId, todoId: item.id, wanted: todoShape(db, getWorkItem(item.id)!)!, seen: shapeOf(event),

@@ -2,6 +2,7 @@ import type { BlockWire, BusyWire, ChangeImageWire, OverrideWire, RecentChangeWi
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import type { Viewer } from "@/routes/todos/util"
 import { overrideText } from "../editors/override"
+import { UNTITLED } from "../labels"
 import { clock, clockRange, DAY_MIN, dayMonth, weekdayShort, zoned } from "../time"
 import { countOf } from "./run-text"
 
@@ -55,7 +56,7 @@ function blockWords({ before, after }: Images, zone: string): Omit<ChangeWords, 
 function busyParts(was: BusyWire, is: BusyWire): string[] {
   const buffers = ({ bufferBeforeMin, bufferAfterMin }: BusyWire) => [bufferBeforeMin, bufferAfterMin]
   return [
-    was.title !== is.title && `Was “${was.title}”`,
+    was.title !== is.title && `Was “${was.title ?? UNTITLED}”`,
     differs(was.repeat, is.repeat) && "Repeat changed",
     differs(buffers(was), buffers(is)) && "Buffers changed",
   ].filter((part): part is string => part !== false)
@@ -64,7 +65,7 @@ function busyParts(was: BusyWire, is: BusyWire): string[] {
 function busyWords({ before, after }: Images, zones: Zones): ChangeWords {
   const [was, is] = [before, after] as unknown as [BusyWire | null, BusyWire | null]
   const moved = moveWords(was ? busyTime(was, zones) : undefined, is ? busyTime(is, zones) : undefined, was && is ? busyParts(was, is) : [])
-  return { title: (is ?? was)!.title, ...moved }
+  return { title: (is ?? was)!.title ?? UNTITLED, ...moved }
 }
 
 function overrideWords({ before, after }: Images): ChangeWords {
@@ -122,13 +123,22 @@ function fieldText(key: string, { before, after }: Images, zone: string): string
 const isMade = ({ entity, source, before, after }: RecentChangeWire): boolean =>
   entity === "todo_schedule" && source === "api" && !before && Boolean(after?.seriesId)
 
-/** A Todo made by a repeating one, with the time it is fixed at: one a period, so no more than that. */
-function madeText(images: Images, zone: string): string {
-  return ["Added by its repeating Todo", images.after?.fixedStart ? fieldText("fixedStart", images, zone) : null].filter(Boolean).join(" · ")
+/** A Todo made by a repeating one or from an event, with the time it is fixed at and no more: a repeating one makes one a period. */
+function madeText(by: string, images: Images, zone: string): string {
+  return [by, images.after?.fixedStart ? fieldText("fixedStart", images, zone) : null].filter(Boolean).join(" · ")
+}
+
+/** Whether it says a Todo was made from a Google event. */
+const isFromEvent = ({ before, after }: Images): boolean => !before && after?.fromEvent === true
+
+function madeBy(images: Images): string | null {
+  if (isFromEvent(images)) return "Made from a Google event"
+  return !images.before && images.after?.seriesId ? "Added by its repeating Todo" : null
 }
 
 function fieldsText(images: Images, zone: string): string {
-  if (!images.before && images.after?.seriesId) return madeText(images, zone)
+  const made = madeBy(images)
+  if (made) return madeText(made, images, zone)
   const texts = Object.keys(images.after ?? images.before ?? {}).map((key) => fieldText(key, images, zone)).filter(Boolean)
   if (texts.length > 0) return texts.join(" · ")
   return images.after && "estimateKind" in images.after ? `Estimate ${String(images.after.estimateKind ?? "cleared")}` : "Scheduling changed"
@@ -146,6 +156,13 @@ function seriesWords({ before, after, title }: Images & Pick<RecentChangeWire, "
   return { title: said, to: before ? "Changed" : "Added" }
 }
 
+/** What was done with a Google event: whether planning counts it, or whether a Todo follows it. */
+function eventWords({ after, title }: Images & Pick<RecentChangeWire, "title">): ChangeWords {
+  const said = title ?? "A Google event"
+  if (after && "ignored" in after) return { title: said, to: after.ignored ? "Google event ignored when planning" : "Google event counted again when planning" }
+  return { title: said, to: after?.todoId ? "Linked to its Google event again" : "Unlinked from its Google event" }
+}
+
 export function changeWords(change: RecentChangeWire, zones: Zones): ChangeWords {
   const title = change.title ?? ""
   switch (change.entity) {
@@ -155,6 +172,7 @@ export function changeWords(change: RecentChangeWire, zones: Zones): ChangeWords
     case "override": return overrideWords(change)
     case "schedule": return scheduleWords(change)
     case "series": return seriesWords(change)
+    case "event": return eventWords(change)
     case "config": return { title: "The scheduler's config file", to: "Edited" }
   }
 }
@@ -185,6 +203,8 @@ function seriesWayBack({ after }: RecentChangeWire, viewer: Viewer): string {
 /** Why a person's or an employee's change has no Undo. */
 export function whyNotUndoable(change: RecentChangeWire, viewer: Viewer): string {
   if (change.entity === "series") return seriesWayBack(change, viewer)
+  if (change.entity === "todo_schedule" && isFromEvent(change)) return "Can't be undone here. Unlink the event if it still has one, and close the Todo if you don't want it."
+  if (change.entity === "event" && change.todoId) return "Can't be undone: the event or its Todo has changed since, or it was undone already."
   if (isOtherKind(change)) return "This kind of change can't be undone here."
   return change.entity === "block"
     ? "Can't be undone: it has changed since or was undone already, or its Todo is closed or on another calendar."

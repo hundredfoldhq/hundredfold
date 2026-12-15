@@ -91,7 +91,7 @@ export function BusyEditor({ busy, day, owner, zone, sheet, onClose }: {
   return (
     <CalendarDialog title={busy ? "Edit busy block" : "New busy block"} sheet={sheet} onClose={onClose}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save(form) }}>
-        <Field label="Title"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="School run" /></Field>
+        <Field label="Title (optional)"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="School run" /></Field>
         <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
           <span>All day</span>
           <ToggleSwitch checked={form.allDay} onChange={(allDay) => change({ allDay })} ariaLabel="All day" />
