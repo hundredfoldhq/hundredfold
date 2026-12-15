@@ -397,10 +397,11 @@ function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): v
   else observeEngineLoginOutcome(run.plan.engineName, run.input.employee, result.error);
 }
 
-/** Whether the provider answered this turn, refused its login or could not be reached. A turn that was charged for was answered, however it ended. */
+/** Whether the provider answered this turn, refused its login or could not be reached. A turn that was charged for was
+ *  answered, however it ended; one whose model has no known price is not taken as that, since a CLI's own error notice can look the same. */
 function noteAnswer(run: TurnRun, result: EngineResult): void {
   if (isSignedOutError(run.plan.engineName, result.error)) keepSignedOutTurn(run.input);
-  else if (!result.error || result.cost || result.unpricedTurns) noteLoginVerdict(run.input, "accepted");
+  else if (!result.error || result.cost) noteLoginVerdict(run.input, "accepted");
   else if (isUnreachableError(result.error)) noteLoginVerdict(run.input, "unreachable");
 }
 
