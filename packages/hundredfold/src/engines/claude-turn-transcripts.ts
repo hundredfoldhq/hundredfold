@@ -58,11 +58,6 @@ function sessionFiles(transcriptPath: string, suffix: string, since: number): st
 
 const readAll = (files: string[]) => files.map((file) => fs.readFileSync(file, "utf-8")).join("\n");
 
-/** The requests a local session logged outside its transcripts, when that was written to at or after `since`. */
-export function readLoggedCalls(transcriptPath: string, since: number): string {
-  return readAll(sessionFiles(transcriptPath, CALLS_SUFFIX, since));
-}
-
 /** Whether a local session's transcripts may hold anything written at or after `since`. */
 export function writtenSince(transcriptPath: string, since: number): boolean {
   try {
@@ -77,7 +72,7 @@ export function readTurnTranscripts(transcriptPath: string, since: number): Turn
   try {
     const main = fs.readFileSync(transcriptPath, "utf-8");
     const subagents = readAll(sessionFiles(transcriptPath, ".jsonl", since));
-    return { main, subagents, calls: readLoggedCalls(transcriptPath, since), clockOffsetMs: 0 };
+    return { main, subagents, calls: readAll(sessionFiles(transcriptPath, CALLS_SUFFIX, since)), clockOffsetMs: 0 };
   } catch (err) {
     if (errorCode(err) === "ENOENT") return "missing";
     logger.warn(`Could not read the transcripts of ${transcriptPath}: ${err instanceof Error ? err.message : String(err)}`);

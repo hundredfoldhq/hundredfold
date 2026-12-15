@@ -1,7 +1,6 @@
 import { logger } from "../../shared/logger.js";
 import { markTranscriptSyncedThrough } from "../../gateway/external-turns.js";
 import {
-  accountingOf,
   clearEngineSessionRefs,
   deletePartialMessages,
   getEngineSessionRef,
@@ -11,6 +10,7 @@ import {
   updateSession,
   type UpdateSessionFields,
 } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { settleTurn, type SettleTurnInput } from "./completion.js";
 import type { EngineAttempt } from "./engine-run.js";

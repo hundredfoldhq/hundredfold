@@ -2170,12 +2170,6 @@ export function getInterruptedSessions(): Session[] {
 /** One turn's cost and turn delta, as an EngineResult reports them, and what it ran on. `engine` is the session's unless given. */
 export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark"> & { model?: string; engine?: string };
 
-/** What to record of a result, and the model it ran on. */
-export function accountingOf(result: EngineResult, model: string | undefined): TurnAccounting {
-  const { cost, numTurns, unpricedTurns, costMark } = result;
-  return { cost, numTurns, unpricedTurns, ...(costMark ? { costMark } : {}), ...(model ? { model } : {}) };
-}
-
 /**
  * Record one completed turn's cost and turn count against a session.
  *

@@ -129,8 +129,7 @@ function addLoggedCalls(requests: Map<string, TranscriptRequest>, read: TurnTran
     if (!call.requestId || !inTranscripts.has(call.requestId)) requests.set(call.key, call);
   }
   let previous = Number.NEGATIVE_INFINITY;
-  for (const { msg, at } of datedEntries(read.main, '"compact_boundary"')) {
-    if (msg.type !== "system" || msg.subtype !== "compact_boundary") continue;
+  for (const at of compactionsIn(read.main)) {
     const summary = calls.find((call) => call.compacts && call.at > previous && call.at <= at);
     if (summary) summary.unanswered = false;
     else requests.set(`compaction:${at}`, { at, own: true });
@@ -138,9 +137,14 @@ function addLoggedCalls(requests: Map<string, TranscriptRequest>, read: TurnTran
   }
 }
 
-/** Whether the request that summarised a conversation is logged with its usage, at or after `afterMs`. */
-export function holdsCompactionCall(calls: string, afterMs: number): boolean {
-  return loggedCalls(calls).some((call) => call.compacts && call.at >= afterMs && call.usage);
+/** Where each compaction a transcript records ended. */
+function compactionsIn(content: string): number[] {
+  return datedEntries(content, '"compact_boundary"').flatMap(({ msg, at }) => (msg.type === "system" && msg.subtype === "compact_boundary" ? [at] : []));
+}
+
+/** Whether a transcript records a compaction at or after `afterMs`. Its summary request is logged before that is. */
+export function holdsCompaction(content: string, afterMs: number): boolean {
+  return compactionsIn(content).some((at) => at >= afterMs);
 }
 
 /** Every model request the transcripts record. */

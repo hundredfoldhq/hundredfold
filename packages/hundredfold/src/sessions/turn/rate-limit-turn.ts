@@ -2,7 +2,8 @@ import { classifyOpencodeFailure, type OpencodeFailureKind } from "../../shared/
 import { isInterruptibleEngine, type EngineResult, type Session, type StreamDelta } from "../../shared/types.js";
 import { rateLimitEngineLabel } from "../../shared/rateLimit.js";
 import type { EngineName } from "../../shared/models.js";
-import { accountingOf, getSession, insertMessage, type UpdateSessionFields } from "../registry.js";
+import { getSession, insertMessage, type UpdateSessionFields } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { notifyOperatorChannel, notifyRateLimited, notifyRateLimitResumed } from "../callbacks.js";
 import { handleRateLimit, type RateLimitHandlerHooks, type RateLimitInfo } from "../rate-limit-handler.js";
 import { remoteScopeFor } from "../session-cwd.js";

@@ -19,8 +19,8 @@ import { PtyStreamManager, createPtyHandle, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyViewEngine, PtyIdleSpawnOpts, PtySnapshotSubscription } from "./pty-view-engine.js";
 import type { HookRegistry, HookPayload } from "../gateway/hook-registry.js";
 import { BetweenTurns, type SpendLedger } from "./claude-between-turns.js";
-import { applyTurnCost, betweenTurnsCost, holdsCompactionCall, transcriptLineTimestampMs } from "./claude-turn-cost.js";
-import { readLoggedCalls, readRemoteTurnTranscripts, readTurnTranscripts, writtenSince, type TurnTranscripts, type TurnTranscriptsRead } from "./claude-turn-transcripts.js";
+import { applyTurnCost, betweenTurnsCost, holdsCompaction, transcriptLineTimestampMs } from "./claude-turn-cost.js";
+import { readRemoteTurnTranscripts, readTurnTranscripts, writtenSince, type TurnTranscripts, type TurnTranscriptsRead } from "./claude-turn-transcripts.js";
 import { SsePtyProxy, MAIN_AGENT_SENTINEL, type SseDataEvent, type UpstreamActivityInfo } from "./sse-pty-proxy.js";
 import { BackgroundTaskStore, launchedBackgroundTask, launchedSubagentId } from "./background-tasks.js";
 import { finishedTaskNotificationIds } from "./task-notifications.js";
@@ -266,15 +266,6 @@ async function awaitTurnAnswerInTranscript(transcriptPath: string, afterMs: numb
     checkedSize = size;
     return transcriptHasTurnAnswer(transcriptPath, afterMs, answer) !== false;
   }, TURN_ANSWER_WAIT_MS, TURN_ANSWER_POLL_MS);
-}
-
-/** Wait for the request that summarised the conversation to be logged: PostCompact
- *  fires before Claude Code has written what the compaction left. Bounded, and a
- *  version that logs none is waited on in vain: its compaction is cost unknown. */
-async function awaitCompactionCall(transcriptPath: string, afterMs: number): Promise<void> {
-  await pollUntil(() => {
-    try { return holdsCompactionCall(readLoggedCalls(transcriptPath, afterMs), afterMs); } catch { return true; }
-  }, COMPACT_BOUNDARY_WAIT_MS, COMPACT_BOUNDARY_POLL_MS);
 }
 
 /** Whether a transcript holds the end of the turn's answer, written at or after
@@ -3197,6 +3188,14 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // its earlier hooks did.
     const transcriptPath = resolver.transcriptPath ?? entry.transcriptPath;
     const turnTranscriptFrom = turnTranscriptStart(promptWrittenAt, resolver);
+    // Before the cost is read: the request behind the summary is logged ahead of the boundary this waits for.
+    let compaction: CompactionStats | undefined;
+    if (compactedBy && !result.error) {
+      const sid = resolver.sessionId ?? opts.resumeSessionId ?? result.sessionId;
+      const hookPath = typeof compactedBy.transcript_path === "string" ? compactedBy.transcript_path : undefined;
+      const statsPath = hookPath ?? (sid ? findSessionTranscript(sid, opts.claudeProfile, opts.cwd) : undefined);
+      compaction = statsPath ? await awaitCompactionStats(statsPath, turnTranscriptFrom) : {};
+    }
     if (transcriptPath) {
       // After the teardown, not before it: the turn has already settled, so a
       // hook arriving while it waited would be taken as its own and lost — and
@@ -3227,11 +3226,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     }
     // A `/compact` that Claude Code confirmed. The context meter takes the size
     // after it; the pre-compaction reading streamed during the summary is stale.
-    if (compactedBy && !result.error) {
-      const sid = resolver.sessionId ?? opts.resumeSessionId ?? result.sessionId;
-      const hookPath = typeof compactedBy.transcript_path === "string" ? compactedBy.transcript_path : undefined;
-      const statsPath = hookPath ?? (sid ? findSessionTranscript(sid, opts.claudeProfile, opts.cwd) : undefined);
-      result.compaction = statsPath ? await awaitCompactionStats(statsPath, turnTranscriptFrom) : {};
+    if (compaction) {
+      result.compaction = compaction;
       if (result.compaction.postTokens) result.contextTokens = result.compaction.postTokens;
       else delete result.contextTokens;
     }
@@ -3267,8 +3263,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   /** The transcripts a settled turn wrote, from wherever it ran, and what is in
    *  them from `since` on. `answer` is what the turn's Stop reported, and is
    *  waited for: Claude Code fires Stop before it has written the turn's last
-   *  entries. Empty when there is none to wait for. So is the request behind the
-   *  summary of a turn that compacted. */
+   *  entries. Empty when there is none to wait for. A remote turn that compacted
+   *  is waited for the same way; a local one's caller has waited already. */
   private async readTranscripts(
     opts: EngineRunOpts, transcriptPath: string, wanted: { turnFrom: number; since: number; answer: string; compacted: boolean },
   ): Promise<TurnTranscriptsRead> {
@@ -3276,10 +3272,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (isRemoteTarget(opts)) {
       return await this.readRemoteTranscripts(opts, transcriptPath, since, (read) =>
         (!answer.trim() || holdsTurnAnswer(read.main, turnFrom + read.clockOffsetMs, answer))
-        && (!compacted || holdsCompactionCall(read.calls, turnFrom + read.clockOffsetMs)));
+        && (!compacted || holdsCompaction(read.main, turnFrom + read.clockOffsetMs)));
     }
     if (answer.trim()) await awaitTurnAnswerInTranscript(transcriptPath, turnFrom, answer);
-    if (compacted) await awaitCompactionCall(transcriptPath, turnFrom);
     return readTurnTranscripts(transcriptPath, since);
   }
 

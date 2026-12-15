@@ -25,11 +25,11 @@ import {
   getSession,
   listChildSessions,
   nextEngineSessionFields,
-  accountingOf,
   recordTurnAccounting,
   updateSessionForAttempt,
   type UpdateSessionFields,
 } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { runEngineAttempt, type EngineAttempt } from "./engine-run.js";
 import { settleTurn } from "./completion.js";
 import { preflightTurn } from "./preflight.js";

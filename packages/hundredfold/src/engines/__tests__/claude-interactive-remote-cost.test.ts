@@ -251,6 +251,7 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
       const calls = path.join(dir, "c1", "subagents", "model-calls", "calls.jsonl.record");
       fs.mkdirSync(path.dirname(calls), { recursive: true });
       fs.writeFileSync(calls, lines.join("\n") + "\n");
+      fs.appendFileSync(transcript, JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: new Date().toISOString(), compactMetadata: { trigger: "manual", preTokens: 50_705, postTokens: 2_000 } }) + "\n");
       expect(await settled).toMatchObject({ numTurns: 1, unpricedTurns: 0 });
       await quiet();
       expect(requests()).toBe(2);

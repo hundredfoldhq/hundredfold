@@ -10,12 +10,12 @@ import {
   deletePartialMessages,
   getPartialMessages,
   getSession,
-  accountingOf,
   recordTurnAccounting,
   settlePartialMessages,
   updateSession,
   type UpdateSessionFields,
 } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { createPartialStreamWriter } from "../partial-stream.js";
 import { runEngineAttempt, resolveModelFallback, type EngineAttempt } from "./engine-run.js";
 import { compactColdSessionFirst, settlePreemptedBeforeEngine } from "./auto-compact.js";
