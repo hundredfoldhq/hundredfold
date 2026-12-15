@@ -1,10 +1,12 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { appendWorkItemEvent } from "../../work-items/store.js";
+import { boardOfTodo } from "../../work-items/board-of.js";
+import { appendWorkItemEvent, getWorkItem } from "../../work-items/store.js";
 import { commitChangeSet, type ChangeSet } from "../changes.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock } from "../placement-store.js";
+import { boardsOfSession } from "../privacy/marks.js";
 import { toInstant, toMin } from "../time.js";
 import { readScheduleFields, writeScheduleFields } from "../todo-schedule.js";
-import type { AppliedChange, EstimateImage, ProposedChange } from "./store.js";
+import { readRun, type AppliedChange, type EstimateImage, type ProposedChange } from "./store.js";
 
 /**
  * Write the accepted changes of a run as one change set (FR-056), so one commit carries all of it, and say what each
@@ -30,6 +32,21 @@ interface Write {
   runId: string;
 }
 
+const NEUTRAL_ESTIMATE_REASON = "Estimate changed by the scheduler";
+
+/**
+ * What the Todo's history says of an estimate. Everyone on its board reads it, so the run's own reason goes there only
+ * when everything private the run was shown is on that board (FR-078). The run's record keeps the reason in full.
+ */
+function historyReason(db: DatabaseType, runId: string, change: ProposedChange): string {
+  const sessionId = readRun(db, runId)?.sessionId;
+  const marks = sessionId ? boardsOfSession(db, sessionId) : [];
+  if (marks.length === 0) return change.why;
+  const item = getWorkItem(change.todoId);
+  const board = item ? boardOfTodo(item) : null;
+  return marks.every((mark) => mark === board) ? change.why : NEUTRAL_ESTIMATE_REASON;
+}
+
 function estimate({ db, set, runId }: Write, change: ProposedChange): AppliedChange {
   const current = readScheduleFields(db, change.todoId);
   const before: EstimateImage = { estimateMin: current.estimateMin, estimateKind: current.estimateKind };
@@ -38,7 +55,7 @@ function estimate({ db, set, runId }: Write, change: ProposedChange): AppliedCha
   set.record("todo_schedule", change.todoId, before, after, change.why);
   appendWorkItemEvent({
     workItemId: change.todoId, kind: "metadata_edited", actor: `run:${runId}`,
-    detail: { updatedFields: ["estimateMin", "estimateKind"], reason: change.why }, versionEffect: "state",
+    detail: { updatedFields: ["estimateMin", "estimateKind"], reason: historyReason(db, runId, change) }, versionEffect: "state",
   });
   return { op: "estimate", todoId: change.todoId, blockId: null, before, after, why: change.why };
 }

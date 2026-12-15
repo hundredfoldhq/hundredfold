@@ -1,5 +1,3 @@
-import type { Database as DatabaseType } from "better-sqlite3";
-import { Visibility, personSlots } from "../calendar/privacy/readable.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readBlock } from "../calendar/placement-store.js";
 import { peekJsonObject } from "../gateway/department-scope/body.js";
@@ -15,6 +13,7 @@ import {
 } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import { memberWho, viewerOf } from "./member-serialise.js";
+import { ownerVisibility } from "./member-visibility.js";
 import { announce } from "./member-writes.js";
 
 /**
@@ -38,30 +37,13 @@ export const isMemberCalendarPath = (method: string, pathname: string): boolean 
   (method === "GET" && pathname === "/api/features")
   || MEMBER_CALENDAR_ROUTES.some((pattern) => matchRoute(pattern, pathname) !== null);
 
-/** What the member may read is what their boards and their own roots give them; everything else is busy time. */
-class MemberVisibility extends Visibility {
-  constructor(private readonly registry: DatabaseType, private readonly userId: string) {
-    super(registry, () => ({ kind: "person", slots: personSlots(registry, userId) }));
-  }
-
-  /** Always narrowing: a member never reads every Todo, private boards or none. */
-  override get active(): boolean {
-    return true;
-  }
-
-  override canReadTodo(id: string): boolean {
-    const item = getWorkItem(id);
-    return !!item && todoAccess(this.registry, this.userId, item) !== undefined;
-  }
-}
-
 function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
   const identity = memberIdentity(ctx.principal.userId);
   return {
     // The gateway hands members its whole configuration; their router only declares the part it reads itself.
     getConfig: () => ctx.deps.getConfig() as HundredfoldConfig,
     caller: () => ({ kind: "person", slot: identity, operator: false, actor: identity }),
-    visibility: () => new MemberVisibility(ctx.deps.accounts.getDb(), ctx.principal.userId),
+    visibility: () => ownerVisibility(ctx.deps.accounts.getDb(), identity),
     refuseDetached: () => false,
     announce: (item) => announce(ctx, item.id, "metadata-updated", true),
     repair: () => ctx.deps.calendarRepair!(),

@@ -1,11 +1,11 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { memberIdOf } from "../../work-items/member-identity.js";
+import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { expandBusy, place } from "../placer/place.js";
 import type { PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
 import { listBusy } from "../placement-store.js";
 import { privateBoardsCarried } from "../privacy/detect.js";
 import { recordMarks } from "../privacy/marks.js";
-import { personSlots, Visibility } from "../privacy/readable.js";
+import type { Visibility } from "../privacy/readable.js";
 import { buildSnapshot } from "../snapshot.js";
 import type { CalendarConfigSource } from "../store.js";
 import { MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
@@ -17,7 +17,7 @@ import { ownerSettings } from "./config.js";
  */
 
 export function runReader(db: DatabaseType, owner: string): Visibility {
-  return new Visibility(db, () => ({ kind: "person", slots: personSlots(db, memberIdOf(owner)) }));
+  return ownerVisibility(db, owner);
 }
 
 function titlesOf(db: DatabaseType, ids: readonly string[]): Map<string, string> {

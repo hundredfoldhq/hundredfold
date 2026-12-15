@@ -538,6 +538,52 @@ describe("private boards (FR-073)", () => {
     expect(JSON.stringify(theirs)).not.toContain(words);
   });
 
+  it("keeps a run's reason out of the history of a Todo outside the boards it was shown", async () => {
+    const [plain, open] = [await placedTodo("plain guess", {}), await placedTodo("open guess", {})];
+    const historyOf = async (id: string) => JSON.stringify(await expectStatus(call("GET", `/api/work-items/${id}`), 200));
+    const estimate = async (todoId: string, why: string) => {
+      const run = await fireRun(h);
+      await contextOf(run.sessionId);
+      await submitAs(run.sessionId, report([{ op: "estimate", todoId, estimateMin: 90, why }]));
+    };
+    // Shown nothing private, a run says why in the history as it wrote it.
+    await estimate(plain, "Looks bigger");
+    expect(await historyOf(plain)).toContain("Looks bigger");
+    await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
+    makePrivate(h.db, "home", { personalOwner: "@operator" });
+    await estimate(open, "Smaller than the zebrafish plan");
+    const history = await historyOf(open);
+    expect(history).toContain("Estimate changed by the scheduler");
+    expect(history).not.toContain("zebrafish");
+    // The run's record, which only a reader of what it was shown gets, keeps the reason.
+    expect((await readRuns())[0]!.changes[0]!.why).toBe("Smaller than the zebrafish plan");
+  });
+
+  it("gives a member's run the titles their own boards give them, and no other", async () => {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const member = createUser(h.db, { email: "rae@example.test", displayName: "Rae", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    upsertGrant(h.db, { userId: member.id, department: "platform", role: "collaborator", grantedBy: "@operator" });
+    const owner = `user:${member.id}`;
+    const mine = async (title: string) => {
+      const id = await placedTodo(title, { estimateMin: 60 }, { department: "platform" });
+      const item = (await expectStatus(call("GET", `/api/work-items/${id}`), 200)).workItem;
+      await expectStatus(call("PATCH", `/api/work-items/${id}`, { humanAssignee: owner, expectedVersion: item.version }), 200);
+      await settle();
+      return id;
+    };
+    const { updateOwnerSettings } = await import("../store.js");
+    updateOwnerSettings(h.db, owner, { enabled: true }, h.context.getConfig());
+    const held = await mine("granted pelican");
+    const gone = await mine("zebrafish elsewhere");
+    // It leaves for a board that is not private and that they hold no role on.
+    h.db.prepare("UPDATE work_items SET department = 'design' WHERE id = ?").run(gone);
+    const run = await fireRun(h, owner);
+    const told = await contextOf(run.sessionId);
+    expect(told.todos.map((entry: { todoId: string }) => entry.todoId)).toEqual([held]);
+    expect(JSON.stringify(told)).not.toContain("zebrafish");
+  });
+
   it("leaves private work out of a run's record", async () => {
     const open = await placedTodo("open work");
     const todo = await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
