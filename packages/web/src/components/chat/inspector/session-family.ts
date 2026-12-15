@@ -4,7 +4,7 @@
  * so every walk here is iterative and stops on a repeat. */
 
 import { buildSessionForest, type SessionTreeNode } from '@/components/chat/session-tree'
-import { hasBackgroundActivity, type Session } from '@/components/chat/session-signals'
+import type { Session } from '@/components/chat/session-signals'
 
 /** `whole`: the tree of the top-most session the chat sits under. `children`: only what hangs below the chat itself. */
 export type SessionsScope = 'whole' | 'children'
@@ -16,9 +16,9 @@ function parentOf(session: Session): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
-/** Whether the session is doing something now: a live turn, or background work the gateway still reports. */
+/** Whether the session has a live turn now. A session that only waits on work delegated below it is not working itself: the session doing that work is, and is the one to find in the tree. */
 export function isSessionWorking(session: Session): boolean {
-  return session.status === 'running' || hasBackgroundActivity(session)
+  return session.status === 'running'
 }
 
 /** The top-most loaded ancestor of `id` (`id` itself when it has no loaded parent). A loop ends at the first repeat. */

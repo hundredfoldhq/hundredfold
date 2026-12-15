@@ -61,11 +61,10 @@ describe('sessionFamily', () => {
 })
 
 describe('isSessionWorking', () => {
-  it('is a live turn, or background work the gateway still reports', () => {
+  it('is a live turn, not a wait on work delegated below the session', () => {
     expect(isSessionWorking(s('a', null, { status: 'running' }))).toBe(true)
-    expect(isSessionWorking(s('a', null, { status: 'idle', delegatedActivity: { activeSessions: 1, employees: [] } }))).toBe(true)
     expect(isSessionWorking(s('a', null, { status: 'idle' }))).toBe(false)
-    expect(isSessionWorking(s('a', null, { status: 'error', delegatedActivity: { activeSessions: 1, employees: [] } }))).toBe(false)
+    expect(isSessionWorking(s('a', null, { status: 'idle', delegatedActivity: { activeSessions: 1, employees: [] } }))).toBe(false)
   })
 })
 
