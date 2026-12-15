@@ -59,7 +59,7 @@ export const ACCOUNTS: UsageAccount[] = [
   { key: "claude@ci@build-host.example", engine: "claude", name: "CI runner", host: "build-host.example" },
   { key: "opencode/beta", engine: "opencode", name: "beta", host: null },
   { key: "opencode/gamma", engine: "opencode", name: "gamma", host: null },
-  { key: "codex@build-host.example", engine: "codex", name: null, host: "build-host.example" },
+  { key: "codex@build-host.example", engine: "codex", name: null, host: "ann@build-host.example" },
 ]
 
 export interface FixtureOptions {

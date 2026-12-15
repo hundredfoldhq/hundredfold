@@ -15,16 +15,22 @@ const SOURCE_NAMES: Record<UsageSource, string> = {
 
 export const ACCOUNT_NOT_RECORDED = "Login not recorded"
 export const OWN_LOGIN = "Gateway's own login"
+const REMOTE_LOGIN = "Login on"
 
-/** What a login is called: the name config gives it, else the gateway's own login. Another machine's is followed by
- *  that machine. `__none__` is the logins history from before the gateway kept them cannot name. */
+/** What a login is called: the name config gives it, followed by the machine it is on when that is another one. A login
+ *  with no name is the gateway's own, or, on another machine, "Login on" that machine's ssh destination (`ann@box`, or
+ *  just `box`): the user is what tells two logins on one machine apart. `__none__` is the logins history from before the
+ *  gateway kept them cannot name. */
 export function accountName(account: Pick<UsageAccount, "name" | "host"> | undefined, key: string): { name: string; host: string | null } {
   if (key === USAGE_NONE) return { name: ACCOUNT_NOT_RECORDED, host: null }
   if (!account) return { name: key, host: null }
-  return { name: account.name?.trim() || OWN_LOGIN, host: account.host?.trim() || null }
+  const name = account.name?.trim()
+  const host = account.host?.trim() || null
+  if (name) return { name, host }
+  return host ? { name: `${REMOTE_LOGIN} ${host}`, host: null } : { name: OWN_LOGIN, host: null }
 }
 
-/** One string for a login, for a table cell or an accessible name: "Work", "CI runner on build-host". */
+/** One string for a login, for a table cell or an accessible name: "Work", "CI runner on build-host", "Login on ann@box". */
 export function accountLabel(account: Pick<UsageAccount, "name" | "host"> | undefined, key: string): string {
   const { name, host } = accountName(account, key)
   return host ? `${name} on ${host}` : name

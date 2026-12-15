@@ -90,7 +90,7 @@ const perBucketOf = (buckets, share, rank) => (rank >= MAX_SERIES ? null : bucke
 
 /** Every login: engine, key, share of everything, what Limits calls it (name, host) and the models it ran. Ten, so the split has an Other. */
 const LONG_NAME = 'Analytics team shared workstation login with an unreasonably long display name'
-const LONG_HOST = 'build-runner-number-seven.internal.example.invalid'
+const LONG_HOST = 'analyst@build-runner-number-seven.internal.example.invalid'
 /** @typedef {[engine: string, key: string, share: number, name: string | null, host: string | null, models: [string, number][]]} Login */
 /**
  * @param {string[]} models

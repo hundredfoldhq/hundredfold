@@ -81,7 +81,7 @@ describe("the account filter", () => {
     for (const engine of ["Claude", "Codex", "opencode", "Not recorded"]) expect(within(popover).getByRole("group", { name: engine })).toBeTruthy()
     expect(group("Claude").getAllByRole("checkbox").map((box) => box.parentElement?.textContent)).toEqual(["All Claude accounts", "CI runner on build-host.example", "Gateway's own login", "Work"])
     expect(group("Codex").getByRole("checkbox", { name: "Gateway's own login" })).toBeTruthy()
-    expect(group("Codex").getByRole("checkbox", { name: "Gateway's own login on build-host.example" })).toBeTruthy()
+    expect(group("Codex").getByRole("checkbox", { name: "Login on ann@build-host.example" })).toBeTruthy()
     expect(group("Not recorded").getByRole("checkbox", { name: "Login not recorded" })).toBeTruthy()
   })
 
