@@ -14,10 +14,12 @@ export function ConnectSteps({ label, actions }: { label: string; actions: Googl
   const [attempt, setAttempt] = useState<{ authUrl: string; state: string }>()
   const [pasted, setPasted] = useState("")
 
+  const begin = () => void actions.run(async () => setAttempt(await startGoogle()))
+
   if (!attempt) {
     return (
       <div>
-        <Button disabled={actions.busy} onClick={() => void actions.run(async () => setAttempt(await startGoogle()))}>
+        <Button disabled={actions.busy} onClick={begin}>
           {label}
         </Button>
       </div>
@@ -44,6 +46,10 @@ export function ConnectSteps({ label, actions }: { label: string; actions: Googl
         </Button>
       </li>
       <PasteBack pasted={pasted} onPaste={setPasted} busy={actions.busy} onConnect={() => void connect(attempt.state)} />
+      <li className="list-none">
+        {/* An attempt lasts ten minutes, and only the newest one counts: this gets a fresh link. */}
+        <Button variant="link" size="xs" disabled={actions.busy} onClick={begin}>Start again</Button>
+      </li>
     </ol>
   )
 }

@@ -94,6 +94,10 @@ describe('Settings, the Google calendar', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe('That address is from another attempt')
     expect((screen.getByRole('textbox', { name: 'Address from the browser bar' }) as HTMLInputElement).value).toBe('nonsense')
+    // An attempt that has gone stale is replaced by a new one, with its own link.
+    calls.startGoogle.mockResolvedValue({ authUrl: 'https://accounts.example/consent-2', state: 's-2' })
+    await press('Start again')
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Open Google' }).getAttribute('href')).toBe('https://accounts.example/consent-2'))
   })
 
   it('says in words that consent has gone, with the way back', async () => {
@@ -144,6 +148,20 @@ describe('Settings, the Google calendar', () => {
     await press('Add')
 
     await waitFor(() => expect(calls.patchGoogle).toHaveBeenLastCalledWith({ todoRules: { calendars: ['side'], titleTag: '[todo]', board: null } }))
+  })
+
+  it('takes no second rule change while one is being saved', async () => {
+    let saved = () => {}
+    calls.patchGoogle.mockReturnValue(new Promise<void>((resolve) => { saved = resolve }))
+    show(CONNECTED)
+
+    const add = await screen.findByRole('combobox', { name: 'Add a calendar' })
+    fireEvent.change(add, { target: { value: 'side' } })
+
+    await waitFor(() => expect(add.matches(':disabled')).toBe(true))
+    expect(screen.getByRole('combobox', { name: 'New Todos go to' }).matches(':disabled')).toBe(true)
+    saved()
+    await waitFor(() => expect(add.matches(':disabled')).toBe(false))
   })
 
   it.each([[false], [true]])('disconnects, deleting the calendar from Google only when asked (%s)', async (deleteCalendar) => {

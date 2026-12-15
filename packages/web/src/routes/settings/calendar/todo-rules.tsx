@@ -111,19 +111,22 @@ export function TodoRules({ status, actions }: { status: GoogleStatusWire; actio
 
   return (
     <Section title="Events that become Todos">
-      <RuleList rules={rules} status={status} disabled={actions.busy} save={save} />
-      {unruled.length > 0 && (
-        <FieldRow label="Add a calendar">
-          <SettingsSelect
-            ariaLabel="Add a calendar"
-            value=""
-            onChange={(id) => { if (id) void save({ calendars: [...rules.calendars, id] }) }}
-            options={[{ value: "", label: "Choose…" }, ...unruled.map((calendar) => ({ value: calendar.id, label: calendar.name }))]}
-          />
-        </FieldRow>
-      )}
-      <TitleRule disabled={actions.busy} save={save} />
-      <BoardChoice board={rules.board} save={save} />
+      {/* One change at a time: each is built on the rules as last read. */}
+      <fieldset disabled={actions.busy} className="contents">
+        <RuleList rules={rules} status={status} disabled={actions.busy} save={save} />
+        {unruled.length > 0 && (
+          <FieldRow label="Add a calendar">
+            <SettingsSelect
+              ariaLabel="Add a calendar"
+              value=""
+              onChange={(id) => { if (id) void save({ calendars: [...rules.calendars, id] }) }}
+              options={[{ value: "", label: "Choose…" }, ...unruled.map((calendar) => ({ value: calendar.id, label: calendar.name }))]}
+            />
+          </FieldRow>
+        )}
+        <TitleRule disabled={actions.busy} save={save} />
+        <BoardChoice board={rules.board} save={save} />
+      </fieldset>
     </Section>
   )
 }
