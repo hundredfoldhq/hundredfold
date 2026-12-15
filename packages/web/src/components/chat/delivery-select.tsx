@@ -1,34 +1,26 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Clock, Send } from '@/components/ui/icon'
+import { ChevronUp } from '@/components/ui/icon'
 import type { SendDelivery } from './send-delivery'
 
 const LABEL: Record<SendDelivery, string> = { queue: 'Queue', now: 'Send now' }
 
-// The trigger gives width back before Send is pushed out: below the composer widths here it is an icon with no
-// label or chevron. A row that also holds the voice control or the CLI keys has less to spare, so it needs more.
-const LABELLED = '@min-[300px]/composer:inline'
-const LABELLED_CROWDED = '@min-[380px]/composer:inline'
-const CHEVRON = '[&>svg:last-child]:hidden @min-[300px]/composer:[&>svg:last-child]:block'
-const CHEVRON_CROWDED = '[&>svg:last-child]:hidden @min-[380px]/composer:[&>svg:last-child]:block'
-
-/** How the next message arrives while a turn is running: a compact select that opens a list above it, left of Send.
- *  The composer renders it only while a turn runs (queue waits for it, send-now cuts it off).
- *  `crowded`: the row holds other fixed controls, so the label waits for a wider composer. */
-export function DeliverySelect({ value, onChange, crowded = false }: { value: SendDelivery; onChange: (next: SendDelivery) => void; crowded?: boolean }) {
+/** The delivery segment of the send button: a rounded left end attached to Send that opens a short list of how the next message arrives while a
+ *  turn runs (Queue waits for it, Send now cuts it off). The send button's own icon says which one is chosen. It has the same footprint as the
+ *  schedule segment on the other side, and is hidden where that one is (a row under 220px). The composer renders it only while a turn runs. */
+export function DeliverySelect({ value, onChange }: { value: SendDelivery; onChange: (next: SendDelivery) => void }) {
   return (
     // The composer card focuses the textarea on a press; the list is portalled but still a React child, so the press stops here.
-    <span data-testid="delivery-select" className="hidden @min-[160px]/composer:inline-flex shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+    <span data-testid="delivery-select" className="hidden @min-[220px]/composer:inline-flex shrink-0 items-stretch" onPointerDown={(e) => e.stopPropagation()}>
       <Select value={value} onValueChange={(next) => onChange(next === 'now' ? 'now' : 'queue')}>
         <SelectTrigger
           aria-label="Delivery for the next message"
-          className={`h-11 md:h-[38px] min-w-11 md:min-w-[38px] w-auto cursor-pointer justify-center rounded-full border-none bg-[var(--surface)] px-[var(--space-2)] @min-[300px]/composer:px-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-secondary)] shadow-none hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] ${crowded ? CHEVRON_CROWDED : CHEVRON}`}
+          className="h-11 w-11 md:h-[38px] md:w-[30px] pointer-coarse:w-11 min-w-0 cursor-pointer justify-center gap-0 rounded-l-full rounded-r-[6px] border-none bg-[var(--fill-primary)] p-0 text-[var(--text-secondary)] shadow-none transition-colors duration-200 hover:bg-[color-mix(in_oklab,var(--foreground)_14%,var(--fill-primary))] hover:text-[var(--text-primary)] aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_14%,var(--fill-primary))] aria-expanded:text-[var(--text-primary)] [&>svg:last-child]:hidden"
         >
-          <span aria-hidden className={`flex ${crowded ? '@min-[380px]/composer:hidden' : '@min-[300px]/composer:hidden'}`}>
-            {value === 'now' ? <Send size={16} /> : <Clock size={16} />}
-          </span>
-          <SelectValue className={`hidden ${crowded ? LABELLED_CROWDED : LABELLED}`} />
+          {/* The chosen mode, read by assistive technology and tests; the Send button's icon is what a sighted user reads. */}
+          <SelectValue className="sr-only" />
+          <ChevronUp size={15} aria-hidden />
         </SelectTrigger>
-        <SelectContent side="top" align="end">
+        <SelectContent side="top" align="start">
           {(['queue', 'now'] as const).map((mode) => (
             <SelectItem key={mode} value={mode} textValue={LABEL[mode]}>
               {LABEL[mode]}

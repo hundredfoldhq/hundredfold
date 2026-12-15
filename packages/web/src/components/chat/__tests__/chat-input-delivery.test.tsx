@@ -91,8 +91,9 @@ describe('the delivery select', () => {
     render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} onInterrupt={vi.fn()} />)
 
     const wrapper = screen.getByTestId('delivery-select')
-    const sendGroup = document.querySelector('[data-send-mode]')!.parentElement!
-    expect(wrapper.nextElementSibling).toBe(sendGroup)
+    // Attached to Send as its left end, in the same group as the schedule segment, not a separate control before it.
+    expect(wrapper.nextElementSibling).toBe(document.querySelector('[data-send-mode]'))
+    expect(wrapper.parentElement).toBe(document.querySelector('[data-send-mode]')!.parentElement)
     expect(screen.queryByText('Next message:')).toBeNull()
     expect(screen.queryByRole('group', { name: 'Delivery for the next message' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Queue' })).toBeNull()

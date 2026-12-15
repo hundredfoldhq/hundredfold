@@ -839,9 +839,6 @@ export function ChatInput({
               Send; absent (no box, no gap) unless voice is on. */}
           {voiceSlot}
 
-          {/* Delivery for the next message: only meaningful while a turn runs (queue waits for it, send-now cuts it off).
-              Remembered across sessions. Sits just left of Send. */}
-          {loading && <DeliverySelect value={sendDelivery} onChange={setSendDelivery} crowded={!!voiceSlot || !!terminalActionsSlot} />}
           {/* One persistent circular button whose icon states what pressing it does:
                 • idle      — empty field, nothing running (muted, inert)
                 • send      — a draft, nothing running (solid accent arrow)
@@ -872,6 +869,9 @@ export function ChatInput({
             const segmentClass = `${SCHEDULE_SEGMENT_CLASS} ${canSchedule ? SCHEDULE_SEGMENT_ON : SCHEDULE_SEGMENT_OFF}`
             return (
               <span className="inline-flex shrink-0 items-stretch gap-0.5">
+              {/* Delivery for the next message: the rounded left end of the send button, only while a turn runs (queue waits for it,
+                  send-now cuts it off). Remembered across sessions. */}
+              {loading && <DeliverySelect value={sendDelivery} onChange={setSendDelivery} />}
               <button
                 onPointerDown={(e) => {
                   e.stopPropagation()
@@ -898,7 +898,7 @@ export function ChatInput({
                 aria-label={SEND_BUTTON_LABEL[mode]}
                 title={SEND_BUTTON_HINT[mode]}
                 data-send-mode={mode}
-                className={`relative size-11 md:size-[38px] rounded-full ${onSchedule ? '@min-[220px]/composer:rounded-r-[6px]' : ''} border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
+                className={`relative size-11 md:size-[38px] rounded-full ${loading ? '@min-[220px]/composer:rounded-l-[6px]' : ''} ${onSchedule ? '@min-[220px]/composer:rounded-r-[6px]' : ''} border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
                   mode === 'stop'
                     ? 'bg-[var(--danger)] text-[var(--danger-foreground)] cursor-pointer'
                     : mode === 'interrupt'
