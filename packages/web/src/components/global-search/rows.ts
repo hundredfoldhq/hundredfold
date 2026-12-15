@@ -1,4 +1,5 @@
 import type { GlobalSearchResultWire, SearchKind } from "@/lib/search-api"
+import { sessionPath } from "@/components/chat/chat-route-helpers"
 import { KIND_META } from "./kind-meta"
 import type { RecentItem } from "./recents"
 
@@ -25,9 +26,23 @@ export function recentRows(items: readonly RecentItem[]): SearchRow[] {
   return items.map(item => ({ key: `recent:${item.id}`, group: "Recent", kind: "recent" as const, recent: item }))
 }
 
+const SESSION_RECENT_PREFIX = "session-"
+
+/** A chat has no route of its own: the gateway lists it at the chat page ("/"), which would open whichever chat was
+ *  last in front, so it is opened through its session path. A recent saved while the list sent "/" gets the same. */
+function resultHref(kind: string, id: string, url: string): string {
+  return kind === "session" ? sessionPath(id) : url
+}
+
+function recentHref(recent: RecentItem): string {
+  return recent.type === "session" && recent.href === "/" && recent.id.startsWith(SESSION_RECENT_PREFIX)
+    ? sessionPath(recent.id.slice(SESSION_RECENT_PREFIX.length))
+    : recent.href
+}
+
 /** What ⏎ opens, and what gets written back to recents. */
 export function rowTarget(row: SearchRow): RecentItem {
   return row.kind === "recent"
-    ? row.recent
-    : { id: `${row.kind}-${row.result.id}`, label: row.result.title, href: row.result.url, type: row.kind }
+    ? { ...row.recent, href: recentHref(row.recent) }
+    : { id: `${row.kind}-${row.result.id}`, label: row.result.title, href: resultHref(row.kind, row.result.id, row.result.url), type: row.kind }
 }

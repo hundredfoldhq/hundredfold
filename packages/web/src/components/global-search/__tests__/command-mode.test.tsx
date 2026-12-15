@@ -26,15 +26,17 @@ vi.mock("@/lib/api", async (importOriginal) => {
 vi.mock("@/routes/settings-provider", () => ({
   useSettings: () => ({ settings: { portalName: "Hundredfold", employeeOverrides: {} } }),
 }))
+vi.mock("@/lib/commands", async importOriginal => (await import("./fake-commands")).withFakeRegistry(importOriginal))
 
 import type { WorkItemStatusWire } from "@/lib/api"
 import { renderOverlay, searchField } from "./harness"
 import { searchResponse, searchResult } from "./fixtures"
 import { EMPLOYEES, TODO_ID, todoDetail, treeOf } from "./workbench-harness"
+import { resetFakeCommands, runs } from "./fake-commands"
 
-/* The verbs layer. The rule it exists to keep is the first test here: a plain
- * query is a search, whatever words are in it. Everything below is what the ">"
- * that opts out of that gets you. */
+/* The verbs, as commands. The rules they keep: a plain query is a search whatever
+ * words are in it, and ">" only switches to the command list. A verb's form opens
+ * when its command is picked and at no other time. */
 
 const CRON_ID = "nightly-sweep"
 
@@ -73,9 +75,20 @@ function type(query: string) {
   fireEvent.change(searchField(), { target: { value: query } })
 }
 
+/** With a verb's form open the field holds only the form's argument. */
+function typeArgument(text: string) {
+  fireEvent.change(searchField(), { target: { value: text } })
+}
+
+/** Pick a verb the way an operator does: the command list, then the row. */
+function enterVerb(commandId: string) {
+  type(">")
+  fireEvent.click(screen.getByTestId(`command-row-${commandId}`))
+}
+
 describe("the overlay's verbs layer", () => {
   beforeEach(() => {
-    localStorage.clear()
+    resetFakeCommands()
     for (const mock of Object.values(mocks)) mock.mockReset()
     mocks.searchGlobal.mockResolvedValue(searchResponse({ results: RESULTS }))
     const stored = { status: "executing" as WorkItemStatusWire, assignee: "a-lead" as string | null }
@@ -111,47 +124,95 @@ describe("the overlay's verbs layer", () => {
     )
   })
 
-  it("names the prefix and every verb before anyone has typed", () => {
+  it("names the prefix before anyone has typed", () => {
     renderOverlay()
-    const hint = screen.getByTestId("search-preview-hint").textContent ?? ""
-    expect(hint).toContain(">")
-    for (const verb of ["assign", "move", "run", "new"]) expect(hint).toContain(verb)
+    expect(screen.getByTestId("search-preview-hint").textContent).toContain(">")
   })
 
-  it("lists exactly four verbs for a bare '>'", () => {
+  it("lists the four verbs among the commands for a bare '>'", () => {
     renderOverlay()
     type(">")
-    const rows = screen.getAllByRole("option")
-    expect(rows).toHaveLength(4)
-    expect(rows.map(node => node.getAttribute("data-testid"))).toEqual(
-      ["assign", "move", "run", "new"].map(verb => `command-row-${verb}`),
-    )
+    const ids = screen.getAllByRole("option").map(node => node.getAttribute("data-testid"))
+    for (const verb of ["todo-assign", "todo-move", "cron-run", "todo-new"]) expect(ids).toContain(`command-row-${verb}`)
+    expect(screen.getByTestId("command-row-todo-assign").textContent).toBe("Todo: Assign…")
   })
 
-  it("moves the verb list with the arrows, picks with ⏎, and leaves with Esc", () => {
+  it("moves the command list with the arrows, picks a verb with ⏎, and leaves with Esc", () => {
     renderOverlay()
-    type(">")
-    expect(screen.getByTestId("command-row-assign").getAttribute("aria-selected")).toBe("true")
+    type(">todo")
+    const order = () => screen.getAllByRole("option").map(node => node.getAttribute("data-testid"))
+    const selectedRow = () => screen.getAllByRole("option").find(node => node.getAttribute("aria-selected") === "true")?.getAttribute("data-testid")
+    expect(order()).toHaveLength(3)
+    const [first, second] = order()
+    expect(selectedRow()).toBe(first)
 
     fireEvent.keyDown(searchField(), { key: "ArrowDown" })
-    expect(screen.getByTestId("command-row-move").getAttribute("aria-selected")).toBe("true")
+    expect(selectedRow()).toBe(second)
     fireEvent.keyDown(searchField(), { key: "ArrowUp" })
-    expect(screen.getByTestId("command-row-assign").getAttribute("aria-selected")).toBe("true")
+    expect(selectedRow()).toBe(first)
 
     fireEvent.keyDown(searchField(), { key: "Enter" })
-    expect(searchField().value).toBe(">assign ")
+    // The verb is a pill; the field is left empty for its argument.
+    expect(screen.getByTestId("command-verb-pill").textContent).toMatch(/^Todo: /)
+    expect(searchField().value).toBe("")
+    expect(screen.getByTestId("command-pane")).toBeTruthy()
     // Focus stays inside the dialog throughout.
     expect(document.querySelector("[role='dialog']")?.contains(document.activeElement)).toBe(true)
 
     fireEvent.keyDown(document.querySelector("[role='dialog']")!, { key: "Escape" })
-    expect(searchField().value).toBe("")
+    return waitFor(() => expect(document.querySelector("input[aria-label^='Search']")).toBeNull())
+  })
+
+  it("never commits a verb from typing: '>new chat' finds New Chat and creates no Todo", async () => {
+    renderOverlay()
+    type(">new chat")
+
+    expect(screen.queryByTestId("command-verb-pill")).toBeNull()
     expect(screen.queryByTestId("command-pane")).toBeNull()
+    expect(screen.getByTestId("command-row-new-chat")).toBeTruthy()
+    expect(screen.queryByTestId("command-row-todo-new")).toBeNull()
+
+    fireEvent.keyDown(searchField(), { key: "Enter" })
+    await waitFor(() => expect(runs["new-chat"]).toHaveBeenCalledTimes(1))
+    expect(mocks.createWorkItem).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("todo-new-title")).toBeNull()
+  })
+
+  it("types a verb's whole name without opening its form", () => {
+    renderOverlay()
+    type(">todo: assign")
+    expect(screen.queryByTestId("command-verb-pill")).toBeNull()
+    expect(screen.getByTestId("command-row-todo-assign")).toBeTruthy()
+  })
+
+  it("leaves the form on Backspace in an empty field, and not while a title is there", () => {
+    renderOverlay()
+    enterVerb("todo-new")
+    typeArgument("abc")
+    fireEvent.keyDown(searchField(), { key: "Backspace" })
+    expect(screen.getByTestId("command-verb-pill")).toBeTruthy()
+
+    typeArgument("")
+    fireEvent.keyDown(searchField(), { key: "Backspace" })
+    expect(screen.queryByTestId("command-verb-pill")).toBeNull()
+    expect(screen.queryByTestId("command-pane")).toBeNull()
+    // Back on the list, with the ">" still in the field.
+    expect(searchField().value).toBe(">")
+    expect(screen.getByTestId("command-row-todo-new")).toBeTruthy()
+  })
+
+  it("leaves the form on the pill too", () => {
+    renderOverlay()
+    enterVerb("todo-move")
+    fireEvent.click(screen.getByTestId("command-verb-pill"))
+    expect(screen.queryByTestId("command-pane")).toBeNull()
+    expect(screen.getByTestId("command-row-todo-move")).toBeTruthy()
   })
 
   it("assigns the pinned Todo through the workbench's own lane", async () => {
     renderOverlay()
     await pin(0)
-    type(">assign")
+    enterVerb("todo-assign")
 
     expect(screen.getByTestId("command-pane").textContent).toContain("Migrate the registry")
     fireEvent.click(await screen.findByTestId("workbench-row-assignee"))
@@ -165,7 +226,7 @@ describe("the overlay's verbs layer", () => {
   it("moves the pinned Todo's status, and the row it came from moves with it", async () => {
     renderOverlay()
     await pin(0)
-    type(">move")
+    enterVerb("todo-move")
 
     fireEvent.click(await screen.findByTestId("workbench-row-status"))
     fireEvent.click(await screen.findByTestId("status-option-in_review"))
@@ -173,7 +234,8 @@ describe("the overlay's verbs layer", () => {
     await waitFor(() => expect(mocks.setWorkItemStatus).toHaveBeenCalledWith(TODO_ID, "in_review", undefined))
     // The pane's own header and its field both read the one cache the lane patched.
     await waitFor(() => expect(screen.getByTestId("command-pane").textContent).toContain("in_review"))
-    // And so does the result row, once the query goes back to being a query.
+    // And so does the result row, once the form is left and the field is a search again.
+    fireEvent.click(screen.getByTestId("command-verb-pill"))
     type("match")
     await waitFor(() => expect(screen.getByTestId(`search-row-todo:${TODO_ID}`).textContent).toContain("in_review"))
   })
@@ -181,7 +243,7 @@ describe("the overlay's verbs layer", () => {
   it("names the pinned Todo's status once on the move verb's field", async () => {
     renderOverlay()
     await pin(0)
-    type(">move")
+    enterVerb("todo-move")
 
     const field = await screen.findByTestId("workbench-row-status")
     await waitFor(() => expect(within(field).getAllByText("In progress")).toHaveLength(1))
@@ -191,7 +253,7 @@ describe("the overlay's verbs layer", () => {
   it("will not dispatch a cron run on ⏎ — only the confirm does that", async () => {
     renderOverlay()
     await pin(1)
-    type(">run")
+    enterVerb("cron-run")
 
     const confirm = await screen.findByTestId("command-run-confirm")
     expect(confirm.textContent).toContain("Nightly sweep")
@@ -209,7 +271,8 @@ describe("the overlay's verbs layer", () => {
 
   it("opens the create dialog titled from the rest of the line", async () => {
     renderOverlay()
-    type(">new some words")
+    enterVerb("todo-new")
+    typeArgument("some words")
     fireEvent.keyDown(searchField(), { key: "Enter" })
 
     const title = await screen.findByTestId("todo-new-title")
@@ -223,7 +286,7 @@ describe("the overlay's verbs layer", () => {
 
   it("asks which Todo when the verb has no object, and goes live once told", async () => {
     renderOverlay()
-    type(">assign")
+    enterVerb("todo-assign")
 
     expect(screen.getByTestId("command-object-picker").textContent).toContain("Which Todo?")
     expect(screen.queryByTestId("workbench-row-assignee")).toBeNull()
@@ -242,7 +305,7 @@ describe("the overlay's verbs layer", () => {
   it("prompts rather than acting when the pinned row is the wrong kind", async () => {
     renderOverlay()
     await pin(1)
-    type(">assign")
+    enterVerb("todo-assign")
 
     expect(screen.getByTestId("command-object-picker").textContent).toContain("Which Todo?")
     expect(mocks.assignWorkItem).not.toHaveBeenCalled()

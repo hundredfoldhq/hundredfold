@@ -81,6 +81,26 @@ describe("the overlay, driven from the keyboard alone", () => {
     await waitFor(() => expect(document.querySelector("input[aria-label^='Search']")).toBeNull())
   })
 
+  it("closes on the first Escape from the command list, with a filter typed or not", async () => {
+    renderOverlay()
+    fireEvent.change(searchField(), { target: { value: ">new" } })
+    expect(screen.getByRole("listbox", { name: "Commands" })).toBeTruthy()
+
+    fireEvent.keyDown(searchField(), { key: "Escape" })
+
+    await waitFor(() => expect(document.querySelector("input[aria-label^='Search']")).toBeNull())
+  })
+
+  it("goes back to the results when the '>' is deleted, and the arrows work on them again", async () => {
+    renderOverlay()
+    fireEvent.change(searchField(), { target: { value: ">" } })
+    expect(screen.queryByRole("listbox", { name: "Search results" })).toBeNull()
+
+    await typeQuery()
+    fireEvent.keyDown(searchField(), { key: "ArrowDown" })
+    expect(screen.getByTestId("search-preview").textContent).toContain("Second row")
+  })
+
   it("closes straight away when Escape lands on an empty query", async () => {
     renderOverlay()
     await screen.findByTestId("search-preview-hint")

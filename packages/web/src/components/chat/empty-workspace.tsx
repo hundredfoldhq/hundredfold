@@ -3,13 +3,14 @@ import { PortalMark } from '@/components/brand-mark'
 import { Button } from '@/components/ui/button'
 import { ListChecks, Plus, RotateCcw } from '@/components/ui/icon'
 import { isNativeShell } from '@/lib/app-shell'
-import { SHORTCUT_CATALOG, formatShortcutKeys, type ShortcutId } from '@/lib/shortcut-catalog'
+import { commandMeta, currentHost, formatKeybinding, keybindingsFor, type CommandId } from '@/lib/commands'
 
 /** A shortcut's label, where the key is live: the browser keeps ⌘T and ⌘⇧T for its own tabs, so only the desktop app has them. */
-function shortcutLabel(id: ShortcutId): ReactNode {
+function shortcutLabel(id: CommandId): ReactNode {
   if (!isNativeShell()) return null
-  const meta = SHORTCUT_CATALOG.find((candidate) => candidate.id === id)
-  return meta ? <kbd className="font-mono text-[length:var(--text-caption1)] opacity-70">{formatShortcutKeys(meta)}</kbd> : null
+  const meta = commandMeta(id)
+  const binding = meta ? keybindingsFor(meta, currentHost())[0] : undefined
+  return binding ? <kbd className="font-mono text-[length:var(--text-caption1)] opacity-70">{formatKeybinding(binding)}</kbd> : null
 }
 
 interface EmptyWorkspaceProps {
