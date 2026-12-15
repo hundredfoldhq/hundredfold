@@ -12,6 +12,7 @@ vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { childr
 const boardSlot = vi.hoisted(() => ({ content: null as null | (() => React.ReactNode) }))
 vi.mock("@/routes/todos/board/board-page", () => ({ default: () => <div data-testid="board-probe">{boardSlot.content?.()}</div> }))
 vi.mock("@/routes/todos/task-page/task-page", () => ({ default: () => <div data-testid="todo-probe" /> }))
+vi.mock("@/routes/calendar/member-calendar-settings", () => ({ default: () => <div data-testid="calendar-settings-probe" /> }))
 
 const listMemberBoards = vi.fn()
 const getMemberBoardRoster = vi.fn()
@@ -88,6 +89,21 @@ describe("the member app's routes", () => {
     renderAt("/calendar")
     expect(await screen.findByTestId("time-grid")).toBeTruthy()
     expect(screen.getByTestId("where").textContent).toBe("/calendar")
+  })
+
+  it("has their own Google connection at /calendar/settings where the calendar is on", async () => {
+    calendarEnabled.current = true
+    renderAt("/calendar/settings")
+    expect(await screen.findByTestId("calendar-settings-probe")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/calendar/settings")
+  })
+
+  it("sends /calendar/settings home where the calendar is off", async () => {
+    listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }])
+    renderAt("/calendar/settings")
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+    expect(screen.queryByTestId("calendar-settings-probe")).toBeNull()
+    expect(screen.getByTestId("where").textContent).toBe("/todos/b/platform")
   })
 
   it("sends /calendar home where the calendar is off, as an address they have no page at", async () => {

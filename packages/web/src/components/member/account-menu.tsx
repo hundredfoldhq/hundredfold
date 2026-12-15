@@ -1,4 +1,6 @@
 import { lazy, Suspense, useState } from "react"
+import { useNavigate } from "react-router-dom"
+import { useFeatures } from "@/hooks/use-features"
 import { useAuth } from "@/routes/auth-provider"
 import { useMember } from "@/hooks/use-principal"
 import { HumanAvatar } from "@/components/ui/human-avatar"
@@ -11,7 +13,28 @@ const MemberSessionsDialog = lazy(() => import("./member-sessions-dialog").then(
 
 type Open = "closed" | "password" | "sessions"
 
-/** Name, change password, sessions, sign out: the whole of a member's account. */
+function AccountLabel({ name, email }: { name: string; email: string }) {
+  return (
+    <DropdownMenuLabel className="flex flex-col gap-0.5 px-2.5 py-2">
+      <span className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{name}</span>
+      <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{email}</span>
+    </DropdownMenuLabel>
+  )
+}
+
+/** Their own Google connection, where the calendar is on. */
+function CalendarEntry() {
+  const navigate = useNavigate()
+  const { data: features } = useFeatures()
+  if (features?.calendarEnabled !== true) return null
+  return (
+    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-calendar" onSelect={() => void navigate("/calendar/settings")}>
+      Calendar settings
+    </DropdownMenuItem>
+  )
+}
+
+/** Name, change password, sessions, calendar, sign out: the whole of a member's account. */
 export function AccountMenu() {
   const member = useMember()
   const { logout } = useAuth()
@@ -33,10 +56,7 @@ export function AccountMenu() {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
-          <DropdownMenuLabel className="flex flex-col gap-0.5 px-2.5 py-2">
-            <span className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{displayName}</span>
-            <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{email}</span>
-          </DropdownMenuLabel>
+          <AccountLabel name={displayName} email={email} />
           <DropdownMenuSeparator />
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-change-password" onSelect={() => setOpen("password")}>
             Change password…
@@ -44,6 +64,7 @@ export function AccountMenu() {
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-sessions" onSelect={() => setOpen("sessions")}>
             Sessions…
           </DropdownMenuItem>
+          <CalendarEntry />
           <DropdownMenuSeparator />
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-sign-out" onSelect={() => void logout()}>
             Sign out

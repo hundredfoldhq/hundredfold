@@ -177,7 +177,16 @@ address left in the browser matters. `status` is `null` and `account` absent whe
 `calendars[]` (`id, name, primary, owned`) is absent when Google cannot be asked.
 
 Operator only: `PUT /api/config` keys `calendar.google.clientId` and
-`calendar.google.clientSecret` (the secret is redacted on `GET /api/config`).
+`calendar.google.clientSecret` (the secret is redacted on `GET /api/config`). A member's `status` says only
+`clientConfigured`; there is no route by which they read or set the client.
+
+A board member calls every route above for their own calendar (FR-060), through the member gate, each opened by name.
+`owner` may be left out or name their own `user:<id>`; any other is `403 calendar_owner_forbidden`, never replaced by
+their own. A `finish` for a `state` that another person started is `403 calendar_owner_forbidden` and leaves the state
+for whoever started it. The `board` of `todoRules` and of an event's Todo must be one the owner may read and write to
+(a collaborator or owner of it; the operator needs no grant): `400` otherwise, and the same is checked again when the
+Todo is made, when a board that is no longer theirs falls back to the owner's personal board. A member's failing sync
+is on their own `status` (`status: "error"`, `lastError`); only the operator's calendar has a message channel.
 
 ## Boards
 

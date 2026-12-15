@@ -81,6 +81,14 @@ describe("the last run on the calendar", () => {
 describe("when the next run is", () => {
   const next = async () => (await readCalendar()).nextRunAt;
 
+  it("is not put back by calendars whose accounts are gone or disabled, which the check leaves out", async () => {
+    nothingOwed();
+    const add = h.db.prepare("INSERT INTO calendar_owners (owner, enabled, created_at, updated_at) VALUES (?, 1, '', '')");
+    for (let index = 0; index < 6; index++) add.run(`user:usr_00000000000${index}`);
+    expect(await next()).toBe(new Date(TICK).toISOString());
+    h.db.prepare("DELETE FROM calendar_owners WHERE owner LIKE 'user:%'").run();
+  });
+
   it("is the hourly job's next tick, and none when the job or the owner's hourly runs are off", async () => {
     nothingOwed();
     expect(await next()).toBe(new Date(TICK).toISOString());
