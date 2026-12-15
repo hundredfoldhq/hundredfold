@@ -10,6 +10,7 @@ import {
 } from "./placement-store.js";
 import { addProgress } from "./progress.js";
 import { CalendarError } from "./request.js";
+import { withItsRun } from "./runs/store.js";
 import { writeSchedule, type SchedulePatch, type ScheduleWrite, type ScheduleWriteContext } from "./schedule-patch.js";
 import { refuseTakenName, refuseUsedSchedule } from "./schedule-rules.js";
 import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
@@ -129,10 +130,9 @@ const MAY_RETURN: Partial<Record<CalendarChange["entity"], (db: DatabaseType, ch
 };
 
 function restoreBlock({ db, set, change, actor }: Undo): void {
-  const before = change.before as Omit<WorkBlock, "id" | "owner" | "version"> | null;
   const block = readBlock(db, change.entityId);
-  if (!before) return deleteBlock(db, set, block!, UNDONE);
-  // Still with the run that gave its reason, which decides who may read it (FR-078).
+  if (!change.before) return deleteBlock(db, set, block!, UNDONE);
+  const before = withItsRun(db, change.before as Omit<WorkBlock, "id" | "owner" | "version">, UNDONE);
   if (!block) return void insertBlock(db, set, before, change.entityId);
   updateBlock(db, set, block, { ...block, ...before }, UNDONE);
   addProgress(db, set, block.todoId, -progressOf(db, change), actor);

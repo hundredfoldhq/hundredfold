@@ -527,6 +527,23 @@ describe("a dispatch scheduled on an occurrence that is closed", () => {
     expect(statusOf(todoId)).toBe("backlog");
   });
 
+  it.each([
+    ["Pacific/Auckland", "2027-01-11T11:00:00.000Z"], ["America/New_York", "2027-01-12T05:00:00.000Z"],
+  ])("fires on one armed for its whole day as that day begins in %s, and tells readers the day", async (zone, begins) => {
+    db.prepare("UPDATE calendar_owners SET time_zone = ?").run(zone);
+    const created = await make({ leadMin: 14 * 24 * 60, startsOn: "2027-01-12" });
+    const { todoId } = rows(created.id).find((row) => row.period === "2027-01-12")!;
+    await expectStatus(call("POST", `/api/work-items/${todoId}/dispatch`, { at: "2027-01-12" }), 200);
+    // The board's list and the Todo are told one day, the same for a reader in any zone.
+    const day = { startAt: at("2027-01-12", "00:00"), startDateOnly: true, dueAt: at("2027-01-12", "00:00"), dueDateOnly: true };
+    const listed = (await expectStatus(call("GET", "/api/work-items?department=platform&sprint=all&limit=100"), 200)).workItems.find((item: { id: string }) => item.id === todoId);
+    expect(listed).toMatchObject({ ...day, scheduledDispatch: { at: "2027-01-12" } });
+    const one = await expectStatus(call("GET", `/api/work-items/${todoId}`), 200);
+    expect([one.workItem, one.scheduledDispatch]).toMatchObject([day, { at: "2027-01-12" }]);
+    expect(await startedAt(new Date(Date.parse(begins) - 60_000).toISOString())).toEqual([]);
+    expect(await startedAt(begins)).toEqual([todoId]);
+  });
+
   it("can be scheduled afresh once it is open again, and stays on a Todo that does not repeat", async () => {
     const { todoId } = rows((await make({ leadMin: 0 })).id)[0]!;
     const plain = await createTodo({ title: "once", department: "platform" });
