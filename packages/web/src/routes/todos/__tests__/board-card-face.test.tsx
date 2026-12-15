@@ -321,6 +321,15 @@ describe("the cost on the bottom row", () => {
     expect(row.firstElementChild).toBe(row.querySelector('[data-testid="prio-bars"]'))
     expect(row.querySelector('[data-testid="auto-dispatch-on-TSK-30"]')!.compareDocumentPosition(cost) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     withDate.unmount()
+    // The dispatch chip yields width to the cost on a narrow card (its text truncates; the full time is in its tooltip), so
+    // chip + dates + cost can never push the cost past the card's edge.
+    const at = new Date(Date.now() + 2 * 86_400_000).toISOString()
+    const armed = renderCard(compact({ id: "TSK-32", status: "backlog", dueAt: "2026-08-29T00:00:00.000Z", startAt: at, scheduledDispatch: { at, by: "operator" } }), { enrichment: { tree: tree("TSK-32", { spendUsd: 5.22 }) } })
+    const chip = armed.card.querySelector('[data-testid="card-dispatches"]')!
+    expect(chip.className).toContain("min-w-0")
+    expect(chip.className).not.toContain("flex-none")
+    expect(rowsOf(armed.card)[3].lastElementChild!.getAttribute("data-testid")).toBe("card-cost")
+    armed.unmount()
     // With no date in the row, the cost still takes the right edge itself.
     const bare = renderCard(compact({ id: "TSK-31", status: "backlog" }), { enrichment: { tree: tree("TSK-31", { spendUsd: 5.22 }) } })
     const bareCost = rowsOf(bare.card)[3].querySelector('[data-testid="card-cost"]')!

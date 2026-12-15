@@ -338,16 +338,16 @@ export const BoardCard = memo(function BoardCard({
         <PriorityGlyph priority={priority} muted />
         {dispatchesAt && (
           // The Hero start chip: a clock and "Starts Mon 09:00" on the accent-soft ground. The full date and time, and who set
-          // it, are in its tooltip and its accessible name.
+          // it, are in its tooltip and its accessible name, so on a narrow card its text may truncate: the cost beside it may not.
           <span
             data-testid="card-dispatches"
             role="img"
             aria-label={`${formatStarts(dispatchesAt)}. Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? ", set by an agent" : ""}`}
             title={`Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? " · set by an agent" : ""}`}
-            className="inline-flex h-5 flex-none items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
+            className="inline-flex h-5 min-w-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
           >
-            <Clock size={12} aria-hidden />
-            <span aria-hidden>{formatStarts(dispatchesAt)}</span>
+            <Clock size={12} aria-hidden className="flex-none" />
+            <span aria-hidden className="min-w-0 truncate">{formatStarts(dispatchesAt)}</span>
           </span>
         )}
         {/* Beside the priority. A board member's Todos are all created with auto-dispatch off and the field is not sent to
