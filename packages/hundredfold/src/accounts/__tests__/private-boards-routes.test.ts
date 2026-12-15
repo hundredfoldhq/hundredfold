@@ -30,11 +30,14 @@ describe("the personal board", () => {
     const { ensureDepartmentRegistered } = await import("../../work-items/store.js");
     ensureDepartmentRegistered("personal");
     const first = await h.operator("GET", "/api/boards/personal");
-    expect([first.status, first.body]).toEqual([200, { department: "personal-2" }]);
+    expect([first.status, first.body]).toEqual([200, { department: "personal-2", prefix: expect.any(String), private: true }]);
     expect((await h.operator("GET", "/api/boards/personal")).body).toEqual(first.body);
     expect(privacy("personal-2")).toEqual({ private: 1, personal_owner: "@operator", changed_by: "@operator" });
     expect(await row("personal-2")).toMatchObject({ private: true, personal: true });
     expect(await row("ops")).toMatchObject({ private: false, personal: false });
+    // The owner is told the board is theirs; an open board carries no such mark.
+    expect((await row("personal-2"))?.owned).toBe(true);
+    expect((await row("ops"))?.owned).toBeUndefined();
   });
 
   it("of a member is theirs alone: listed to them, unknown to the operator", async () => {

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import { ownsBoard } from "../calendar/privacy/board-move.js";
 import { isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
 import { isMember, privateBoards, type Reader } from "../calendar/privacy/readable.js";
 import { requestAccountId } from "../accounts/request-account.js";
@@ -108,7 +109,9 @@ function forReader(rows: DepartmentRow[], reader: Reader | undefined): Departmen
   if (!reader || boards.size === 0) return rows;
   return rows.flatMap((row) => {
     const board = boards.get(row.slug);
-    if (!board || isMember(db, reader, board)) return [row];
+    if (!board) return [row];
+    // `owned` is what offers a person the private setting on a board that is theirs.
+    if (isMember(db, reader, board)) return [reader.kind === "person" && ownsBoard(db, reader.slots, board) ? { ...row, owned: true } : row];
     return board.personalOwner === null ? [{ ...row, todoCount: 0 }] : [];
   });
 }

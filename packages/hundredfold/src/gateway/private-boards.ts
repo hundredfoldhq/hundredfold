@@ -76,11 +76,13 @@ function makeBoard(actor: BoardActor, slug: string, personalOwner: string | null
 export function personalBoard(host: BoardHost, actor: BoardActor): BoardAnswer {
   const person = personOf(actor);
   const existing = personalBoardFor(initDb(), person);
-  if (existing) return { status: 200, body: { department: existing } };
-  const department = freeSlug(host, "personal");
-  makeBoard(actor, department, person);
-  announce(host, "created", department);
-  return { status: 200, body: { department } };
+  const department = existing ?? freeSlug(host, "personal");
+  if (!existing) {
+    makeBoard(actor, department, person);
+    announce(host, "created", department);
+  }
+  const prefix = initDb().prepare("SELECT prefix FROM departments WHERE slug = ?").pluck().get(department) as string;
+  return { status: 200, body: { department, prefix, private: true } };
 }
 
 const NAME_MAX = 80;
