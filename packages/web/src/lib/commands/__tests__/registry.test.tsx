@@ -123,19 +123,30 @@ describe('registering commands', () => {
 describe('the host filter', () => {
   it('leaves a desktop-only command out of a browser, handler or not', () => {
     const run = vi.fn()
-    render(<Registrar handlers={{ 'reload-window': { run }, 'new-tab': { run }, 'new-chat': { run } }} />)
+    render(<Registrar handlers={{ 'reload-window': { run }, 'switch-gateway': { run }, 'new-chat': { run } }} />)
     const { result } = renderHook(() => useAvailableCommands())
     expect(ids(result.current)).toEqual(['new-chat'])
     expect(runCommand('reload-window')).toBe(false)
+    expect(runCommand('switch-gateway')).toBe(false)
     expect(run).not.toHaveBeenCalled()
+  })
+
+  it('keeps a command whose key only the desktop app has, and runs it from the palette in a browser', () => {
+    const run = vi.fn()
+    render(<Registrar handlers={{ 'reopen-tab': { run } }} />)
+    const { result } = renderHook(() => useAvailableCommands())
+    expect(ids(result.current)).toEqual(['reopen-tab'])
+    expect(result.current[0].keybindings).toEqual([])
+    expect(runCommand('reopen-tab')).toBe(true)
+    expect(run).toHaveBeenCalledOnce()
   })
 
   it('has the desktop-only commands in the desktop app', () => {
     asDesktopApp()
     const run = vi.fn()
-    render(<Registrar handlers={{ 'reload-window': { run }, 'new-tab': { run } }} />)
+    render(<Registrar handlers={{ 'reload-window': { run }, 'new-tab': { run }, 'switch-gateway': { run } }} />)
     const { result } = renderHook(() => useAvailableCommands())
-    expect(ids(result.current)).toEqual(['new-tab', 'reload-window'])
+    expect(ids(result.current)).toEqual(['new-tab', 'switch-gateway', 'reload-window'])
     expect(runCommand('reload-window')).toBe(true)
   })
 

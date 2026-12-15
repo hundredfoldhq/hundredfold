@@ -18,6 +18,9 @@ const GO_TAB_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8] as const
  * Every command Hundredfold offers: the keys, the `?` overlay, Settings, the palette and the native menu
  * all read this one list. The behaviour behind a command is registered at runtime by whichever component
  * owns it (`useRegisterCommands`); a command with no live handler is simply absent.
+ *
+ * A command's own `host` is only for one that does not exist off that host (Switch Gateway, Reload Window). A command
+ * whose key a browser merely keeps (the tab keys) stays in the palette on the web, with `host` on the binding.
  */
 export const COMMAND_CATALOG: readonly CommandMeta[] = [
   { id: 'show-commands', title: 'Show All Commands', category: 'Navigation', aliases: ['command palette'], keybindings: [desktopKey('p', 'meta', 'shift'), desktopKey('F1'), { sequence: [key('F1')], host: 'web', winsInTerminal: true }] },
@@ -45,15 +48,15 @@ export const COMMAND_CATALOG: readonly CommandMeta[] = [
   { id: 'close-other-tabs', title: 'Close Other Tabs', category: 'Actions' },
   { id: 'prev-tab', title: 'Previous Tab', category: 'Navigation', keybindings: [one('[', 'meta', 'shift')] },
   { id: 'next-tab', title: 'Next Tab', category: 'Navigation', keybindings: [one(']', 'meta', 'shift')] },
-  { id: 'new-tab', title: 'New Chat in New Tab', category: 'Actions', host: 'desktop', keybindings: [desktopKey('t', 'meta')] },
-  { id: 'reopen-tab', title: 'Reopen Closed Tab', category: 'Actions', host: 'desktop', keybindings: [desktopKey('t', 'meta', 'shift')] },
-  { id: 'next-tab-ctrl', title: 'Next Tab', category: 'Navigation', host: 'desktop', palette: false, keybindings: [desktopKey('Tab', 'ctrl')] },
-  { id: 'prev-tab-ctrl', title: 'Previous Tab', category: 'Navigation', host: 'desktop', palette: false, keybindings: [desktopKey('Tab', 'ctrl', 'shift')] },
+  { id: 'new-tab', title: 'New Chat in New Tab', category: 'Actions', keybindings: [desktopKey('t', 'meta')] },
+  { id: 'reopen-tab', title: 'Reopen Closed Tab', category: 'Actions', keybindings: [desktopKey('t', 'meta', 'shift')] },
+  { id: 'next-tab-ctrl', title: 'Next Tab', category: 'Navigation', palette: false, keybindings: [desktopKey('Tab', 'ctrl')] },
+  { id: 'prev-tab-ctrl', title: 'Previous Tab', category: 'Navigation', palette: false, keybindings: [desktopKey('Tab', 'ctrl', 'shift')] },
   // The numbered tabs are many keys for one idea, so the palette leaves them out.
   ...GO_TAB_NUMBERS.map((n): CommandMeta => ({
-    id: `go-tab-${n}`, title: `Go to Tab ${n}`, category: 'Navigation', host: 'desktop', palette: false, keybindings: [desktopKey(String(n), 'meta')],
+    id: `go-tab-${n}`, title: `Go to Tab ${n}`, category: 'Navigation', palette: false, keybindings: [desktopKey(String(n), 'meta')],
   })),
-  { id: 'go-last-tab', title: 'Go to Last Tab', category: 'Navigation', host: 'desktop', palette: false, keybindings: [desktopKey('9', 'meta')] },
+  { id: 'go-last-tab', title: 'Go to Last Tab', category: 'Navigation', palette: false, keybindings: [desktopKey('9', 'meta')] },
   ...TAB_NUMBERS.map((n): CommandMeta => ({
     id: `tab-${n}`, title: `Tab ${n}`, category: 'Navigation', palette: false, keybindings: [one(String(n), 'meta', 'alt')],
   })),
