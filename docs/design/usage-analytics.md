@@ -27,14 +27,16 @@ copied in from `engine_spend`. Sessions and messages have their full history.
   token count. An engine never estimates one.
 - The four kinds never overlap. Engines that count cached tokens inside their input subtract them.
 - `EngineResult.usage` covers exactly the requests `cost` covers. If a cost is refused because its requests were counted
-  meanwhile, so are its tokens.
+  meanwhile, so are its tokens. A request whose cost is unknown (a model with no known price) is covered with its tokens
+  and no cost: its cost is NULL, which is not free, and the tokens are still counted.
 - An entry's `cost` goes on its own row. When no entry has one, the turn's cost goes on the first row.
 - A turn with no usage is still one row, with NULL tokens, so the screen can say how many turns are missing.
 - `turns` counts gateway turns, because the screen shows it to a person as "turns". The receipt `settleTurn` writes
   records `turns = 1` on its first row, whatever the engine's own turn count (Claude's model requests, say) is.
   Everything else that records writes `turns = 0`: what a turn spent before a usage limit cut it off, a compaction
   run ahead of a turn, and what a Claude session spent between turns. Their tokens, cost and any engine time still
-  count. A record with `turns = 0` and no tokens, cost or duration writes no row. A turn a usage limit cut off and
+  count. A record with `turns = 0` and no tokens, cost or duration writes no row, and a turn a usage limit refused
+  outright spent nothing and records nothing, so its time is not kept either. A turn a usage limit cut off and
   another engine finished is one turn in all, with each engine's tokens on its own rows. `sessions.total_turns` and
   `unpriced_turns` keep their own counts and do not follow this one.
 - `duration_ms` is the time the engine's `run()` took, measured by the gateway where it calls the engine
@@ -42,18 +44,25 @@ copied in from `engine_spend`. Sessions and messages have their full history.
   not in it, and a turn that ran on a fallback engine has its time on that engine's row. Work recorded between turns
   (what a Claude session spends while no turn runs) has no duration.
 - `at_ms` is when the turn was recorded, which is when it ended.
-- A turn that failed, or was interrupted, after spending tokens is recorded with them.
+- A receipt whose cost is refused (its requests were counted meanwhile by another record, which holds their tokens and
+  cost) still counts its turn and its engine time, in a row with NULL tokens and cost. Such a turn shows among those
+  with no token count although its tokens are in the other record.
+- A turn that failed, or was interrupted, after spending tokens is recorded with them, as far as its engine reports
+  them: Codex reports neither tokens nor cost for a turn it interrupts or that ends with an error before its terminal
+  event, as it never has.
+- The rows copied from `engine_spend` when the table is created have `turns = 1` each, so history from before then
+  counts one turn per recorded cost, not one per turn.
 
 ### What each engine reports
 
 | Engine | Entries | Notes |
 |---|---|---|
 | Claude | One per model, from the transcripts | Sub-agents and compactions included. A request counted while still being answered adds only the output tokens it has gained since (`CostMark.counted` already holds what each was counted with, so the mark is unchanged). A request counted as unknown never adds tokens. |
-| Codex | One, the model the turn ran | The growth of the thread's counters over the turn, less its cached tokens, which Codex counts inside its input. Both `codex.ts` and `codex-interactive.ts`. |
+| Codex | One, the model the turn ran | The growth of the thread's counters over the turn, less its cached tokens, which Codex counts inside its input. Both `codex.ts` and `codex-interactive.ts`. A turn interrupted or failed before its terminal event reports none, as it reports no cost. |
 | opencode | One, the model the turn ran | The steps' `tokens`, or the 2.x recorded messages' when they replace the stream's cost. `reasoning` is added to the output. A compaction is its summary message's. |
-| Muse Code | One | `cachedTokens` (also sent as `cacheReadTokens`) is inside `inputTokens` and is taken out of it. `cacheWriteTokens` is outside it. |
+| Muse Code | One | `cachedTokens`, the figure the cost bills, is inside `inputTokens` and is taken out of it. `cacheWriteTokens` is outside it. `cacheReadTokens` is not used (see `engines-musecode.md`). Not verified against a real cached turn. |
 | Mock | One, fixed | `MOCK_USAGE`, so e2e has data. |
-| Grok, Hermes, Antigravity | None | They report only a context size. |
+| Grok, Hermes, Antigravity, Pi | None | They report only a context size, or nothing. |
 
 ## What each figure means
 

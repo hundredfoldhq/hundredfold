@@ -198,6 +198,26 @@ describe("applyTurnCost's usage", () => {
   });
 });
 
+describe("the output a request gains after it was counted", () => {
+  const part = read(jsonl(entry("m1", T0, { input: 100, output: 10 }, "claude-nova-9")));
+  const whole = read(jsonl(entry("m1", T0, { input: 100, output: 10 }, "claude-nova-9"), entry("m1", T0 + 1, { input: 100, output: 500 }, "claude-nova-9")));
+
+  it("is recorded between turns on a model with no known price, as on one with a price", () => {
+    const first = turnSpend(part, "haiku", from(T0));
+    const { cost, inFlight } = betweenTurnsCost(whole, "haiku", from(T0, first.mark));
+    expect(inFlight).toBe(false);
+    expect(cost?.usage).toEqual([{ model: "claude-nova-9", inputTokens: 0, outputTokens: 490, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
+    expect(cost?.cost).toBeUndefined();
+  });
+
+  it("is recorded on a turn too, without a cost", () => {
+    const first = turnSpend(part, "haiku", from(T0));
+    const out = result();
+    applyTurnCost(out, whole, "haiku", from(T0, first.mark), true);
+    expect(out.usage).toEqual([expect.objectContaining({ model: "claude-nova-9", inputTokens: 0, outputTokens: 490 })]);
+  });
+});
+
 describe("betweenTurnsCost's usage", () => {
   it("is the tokens of what the session spent with no turn to count it", () => {
     const { cost } = betweenTurnsCost(read(jsonl(entry("m1", T0, { input: 11, output: 2 }))), "haiku", from(T0));

@@ -184,7 +184,8 @@ function costOfTheRest(request: TranscriptRequest, model: string | undefined, be
   return whole === undefined || counted === undefined ? undefined : whole - counted;
 }
 
-const isNothing = ({ cost, turns }: Spend) => turns === 0 && !cost;
+/** Nothing to record: no new request, no cost, and no tokens (output gained on a model with no known price has tokens only). */
+const isNothing = ({ cost, turns }: Spend, usage?: TurnTokenUsage[]) => turns === 0 && !cost && !usage;
 
 /** What a request adds to a count: its tokens and cost, whole when it is not counted yet, else the output it has gained
  *  since it was counted with `before`. A request counted as unknown, or one with nothing new, adds nothing. */
@@ -312,7 +313,7 @@ export function applyTurnCost(result: EngineResult, read: TurnTranscriptsRead, m
 function applySpend(result: EngineResult, { own, all, ownUsage, allUsage, mark }: TurnSpend, window: SpendWindow): void {
   const reachedNoModel = !!result.error && !own.cost && own.unpricedTurns === 0;
   const [spend, usage] = reachedNoModel ? ([own, ownUsage] as const) : ([all, allUsage] as const);
-  if (own.turns === 0 && isNothing(spend)) return;
+  if (own.turns === 0 && isNothing(spend, usage)) return;
   result.cost = spend.cost;
   Object.assign(result, usageField(usage));
   result.unpricedTurns = spend.unpricedTurns;
@@ -334,6 +335,6 @@ export function betweenTurnsCost(
   if (read === "missing") return { inFlight: false };
   if (read === "unreadable") return { cost: { numTurns: 1, unpricedTurns: 1, costMark: markUpdate(window, allSettled()) }, inFlight: false };
   const { all, allUsage, mark, inFlight } = turnSpend(read, model, window);
-  if (isNothing(all)) return { inFlight };
+  if (isNothing(all, allUsage)) return { inFlight };
   return { cost: { cost: all.cost, numTurns: all.turns, unpricedTurns: all.unpricedTurns, ...usageField(allUsage), costMark: markUpdate(window, mark) }, inFlight };
 }

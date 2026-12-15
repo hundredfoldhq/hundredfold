@@ -115,7 +115,7 @@ Two things about the real host are worth knowing:
 
 When the catalog declares a model's rates, a turn's cost is `(input - cached) x input + cached x cached + output x output`, per million tokens. Muse's `turn/completed` carries no `usage`, so Hundredfold sums the turn's `session/tokenUsage` notifications (one per model call). A model with no declared rates, or a turn with no usage, reports **no cost** rather than 0.
 
-The turn's tokens are recorded in the usage ledger by kind, with none in two kinds: `cachedTokens` (or `cacheReadTokens`, the same count when a host sends both) is taken out of `inputTokens`, and `cacheWriteTokens` is kept apart from it. They are of the same calls as the cost.
+The turn's tokens are recorded in the usage ledger by kind, with none in two kinds and of the same calls as the cost: `cachedTokens` is taken out of `inputTokens`, as the cost bills it, and `cacheWriteTokens` is kept apart from it. `cacheReadTokens`, which a host may also send, is not used: the code reads it two ways (the tests pair it with `cachedTokens`, which suggests the same count inside the input, while the context-size reading adds it to the input as if it were outside it), and nothing here settles which.
 
 Two caveats. The formula, and with it the split above, reads `cachedTokens` as part of `inputTokens`; the protocol says the cache convention is provider-dependent, and the only captures checked so far show `cachedTokens: 0`, so it has not been verified against a real cached turn. And `session/tokenUsage` does not include reminder agents' or subagents' calls, so with reminder agents on, the cost is a floor.
 

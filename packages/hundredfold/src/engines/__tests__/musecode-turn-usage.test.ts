@@ -67,14 +67,27 @@ describe("a turn's usage by kind", () => {
     expect(result.cost).toBeCloseTo((130 * 1 + 20 * 0.1 + 15 * 5) / 1e6, 12);
   });
 
-  it("reads cacheReadTokens as the cached count under its other name, and cacheWriteTokens as outside the input", () => {
+  it("reads cachedTokens as the cache reads, and cacheWriteTokens as outside the input", () => {
     const { t, feed } = turn();
     feed("turn/completed", { turnId: TURN, terminal: "completed", usage: { inputTokens: 100, cachedTokens: 20, outputTokens: 5, cacheReadTokens: 20, cacheWriteTokens: 7 } });
     expect(t.result({ terminationReason: null }).usage).toEqual([{ inputTokens: 80, outputTokens: 5, cacheReadTokens: 20, cacheWriteTokens: 7 }]);
+  });
 
-    const only = turn();
-    only.feed("turn/completed", { turnId: TURN, terminal: "completed", usage: { inputTokens: 100, cachedTokens: 0, outputTokens: 5, cacheReadTokens: 30 } });
-    expect(only.t.result({ terminationReason: null }).usage).toEqual([{ inputTokens: 70, outputTokens: 5, cacheReadTokens: 30, cacheWriteTokens: 0 }]);
+  it("splits the input by the same cached figure the cost bills, whatever else the host sends", () => {
+    // cacheReadTokens is neither taken for the cached count nor added to the input: the repository reads it two ways.
+    for (const usage of [
+      { inputTokens: 1_000, cachedTokens: 0, outputTokens: 5, cacheReadTokens: 800 },
+      { inputTokens: 1_000, cachedTokens: 200, outputTokens: 5, cacheReadTokens: 800 },
+      { inputTokens: 1_000, cachedTokens: 200, outputTokens: 5 },
+    ]) {
+      const { t, feed } = turn();
+      feed("turn/completed", { turnId: TURN, terminal: "completed", usage });
+      const result = t.result({ terminationReason: null, costRates: RATES });
+      const [entry] = result.usage!;
+      expect(entry!.cacheReadTokens).toBe(usage.cachedTokens);
+      expect(entry!.inputTokens + entry!.cacheReadTokens!).toBe(usage.inputTokens);
+      expect(result.cost).toBeCloseTo((entry!.inputTokens * RATES.input + entry!.cacheReadTokens! * RATES.cached + entry!.outputTokens * RATES.output) / 1e6, 12);
+    }
   });
 
   it("never takes more out of the input than it holds", () => {

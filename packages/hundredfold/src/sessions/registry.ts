@@ -2203,8 +2203,10 @@ export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedT
  * anything else recorded: spend before a usage limit cut a turn off, a compaction run
  * ahead of a turn, what a session spent between turns.
  *
- * Returns false, and records nothing, when the requests it covers have been
- * counted since it was worked out (CostMarkUpdate).
+ * Returns false, and records nothing of the cost, when the requests it covers have been
+ * counted since it was worked out (CostMarkUpdate). A receipt still counts its turn and
+ * its engine time in the usage ledger, with no tokens or cost: the record that counted
+ * the requests holds those.
  */
 export function recordTurnAccounting(
   sessionId: string,
@@ -2218,7 +2220,11 @@ export function recordTurnAccounting(
   // One transaction, so the session's running total and the timestamped ledger
   // the windowed meters read can never disagree about a turn.
   return db.transaction(() => {
-    if (result.costMark && !isCurrentCostMark(db, sessionId, result.costMark)) return false;
+    if (result.costMark && !isCurrentCostMark(db, sessionId, result.costMark)) {
+      // Its requests were counted by another record, which holds their tokens and cost. The turn and its time are this one's.
+      if (receipt) recordTurnUsage(db, sessionId, Date.now(), result, { turns: 1, durationMs: result.durationMs });
+      return false;
+    }
     accumulateSessionCost(sessionId, result.cost ?? 0, turns, unpricedTurns);
     const now = Date.now();
     recordEngineSpend(db, sessionId, result.cost ?? 0, now, result);

@@ -157,7 +157,7 @@ describe("accountingOf", () => {
 describe("a refused cost", () => {
   const mark = { conversation: "c1", mark: { from: 5, counted: {} }, after: 0 };
 
-  it("records no tokens either, and records them once when it is not refused", () => {
+  it("records no tokens or cost either, and records them once when it is not refused", () => {
     const id = session();
     const turn = { cost: 0.5, numTurns: 1, usage: [OPUS], costMark: mark };
 
@@ -166,16 +166,25 @@ describe("a refused cost", () => {
     expect(totals(id)).toEqual({ cost: 0.5, turns: 1 });
 
     // The same requests counted again, from the mark that has been replaced since: refused as a whole.
-    expect(registry.recordTurnAccounting(id, turn, RECEIPT)).toBe(false);
+    expect(registry.recordTurnAccounting(id, turn, { receipt: false })).toBe(false);
     expect(rows()).toHaveLength(1);
     expect(totals(id)).toEqual({ cost: 0.5, turns: 1 });
     expect(db.prepare("SELECT COUNT(*) AS n FROM engine_spend").get()).toEqual({ n: 1 });
   });
 
-  it("writes nothing for a refused turn with no usage or no engine time either", () => {
+  it("writes nothing for a refused record that is not a receipt, however much time it carries", () => {
     const id = session();
     db.prepare("INSERT INTO session_cost_marks (session_id, conversation, mark, revision, total_turns) VALUES (?, 'c1', '{}', 3, 0)").run(id);
-    expect(registry.recordTurnAccounting(id, { cost: 0.5, numTurns: 1, durationMs: 10, costMark: mark }, RECEIPT)).toBe(false);
+    expect(registry.recordTurnAccounting(id, { cost: 0.5, numTurns: 1, durationMs: 10, usage: [OPUS], costMark: mark })).toBe(false);
     expect(rows()).toEqual([]);
+  });
+
+  it("still counts a refused receipt's turn and engine time, with no tokens or cost: the record that counted its requests has those", () => {
+    const id = session();
+    db.prepare("INSERT INTO session_cost_marks (session_id, conversation, mark, revision, total_turns) VALUES (?, 'c1', '{}', 3, 0)").run(id);
+    expect(registry.recordTurnAccounting(id, { cost: 0.5, numTurns: 3, durationMs: 777, usage: [OPUS], costMark: mark }, RECEIPT)).toBe(false);
+    expect(rows()).toMatchObject([{ turns: 1, duration_ms: 777, input_tokens: null, output_tokens: null, cost: null }]);
+    expect(totals(id)).toEqual({ cost: 0, turns: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM engine_spend").get()).toEqual({ n: 0 });
   });
 });
