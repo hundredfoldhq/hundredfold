@@ -14,6 +14,13 @@ function posted(): { path: string; body: unknown } {
   return { path, body: JSON.parse(init.body as string) }
 }
 
+describe("the Other answer field", () => {
+  it("has a hairline edge, so it reads as a field on the thread frame's surface in dark mode too", () => {
+    renderWithClient(<DecisionCard decision={decision()} surface="chat" />)
+    expect(screen.getByLabelText("Other answer").className).toContain("border-[var(--separator)]")
+  })
+})
+
 describe("DecisionCard states", () => {
   it("open and answerable: numbered rows are buttons, the recommended one is named, Other and the reminder show", () => {
     renderWithClient(<DecisionCard decision={decision()} surface="chat" />)

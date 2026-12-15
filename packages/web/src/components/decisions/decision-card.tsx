@@ -211,7 +211,7 @@ function OtherBox({ disabled, onSend }: { disabled: boolean; onSend: (text: stri
         autoComplete="off"
         maxLength={2000}
         disabled={disabled}
-        className="min-w-0 flex-1 max-[700px]:h-11"
+        className="min-w-0 flex-1 border border-[var(--separator)] max-[700px]:h-11"
       />
       <Button type="submit" variant="secondary" size="sm" disabled={empty || disabled} data-testid="decision-send" className="flex-none max-[700px]:min-h-11">
         <Send aria-hidden size={14} />
