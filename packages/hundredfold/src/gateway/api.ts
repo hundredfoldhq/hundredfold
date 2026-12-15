@@ -2303,7 +2303,7 @@ export async function handleApiRequest(
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
       return json(res, {
         status: "stopped", sessionId: params.id, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
-        endedBackgroundTasks: stopped.endedTasks, runningBackgroundTasks: stopped.runningTasks,
+        endingBackgroundTasks: stopped.endingTasks, runningBackgroundTasks: stopped.runningTasks, processLeftRunning: stopped.processLeftRunning,
       });
     }
 

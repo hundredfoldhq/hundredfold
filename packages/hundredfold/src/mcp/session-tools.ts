@@ -161,9 +161,11 @@ function summarize(s: SessionRecord): Record<string, unknown> {
  *  engine's process, so whoever takes the worktree over has to look for it. */
 const STOP_HOLDS =
   " and nothing starts it on its own. A command it detached itself (nohup, setsid) is not tracked and may still run: check before reusing its worktree.";
+/** Claude Code takes a moment to end what it started, longer on a busy host. */
+const STOP_ENDING_TASKS = " endingBackgroundTasks were told to end with its process: give them a few seconds.";
 /** The one stop that spares the engine's process: the operator is typing a turn into its terminal. */
-const STOP_LEFT_TASKS =
-  ", but runningBackgroundTasks go on and can start a turn: their process is still finishing a turn typed into its terminal. Stop it again once that turn ends.";
+const STOP_LEFT_PROCESS =
+  "Its engine process was left running, because the operator is typing a turn into its terminal; background work in it can still start a turn. Stop it again once that turn ends.";
 
 /** The background tasks a stop reports, cut to what tells the caller which they are. */
 function stoppedTasks(value: unknown): Array<{ id: string; kind?: string; what?: string }> {
@@ -528,21 +530,26 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       // correctly shows `idle`. A `status: "stopped"` return masqueraded
       // as that state field and contradicted read; `action: "stopped"` reads as
       // "the stop succeeded" without inventing a fake persistent 'stopped' state.
-      const stopped = body as { cancelledMessages?: unknown; noop?: unknown; wasRunning?: unknown; endedBackgroundTasks?: unknown; runningBackgroundTasks?: unknown };
+      const stopped = body as Record<"cancelledMessages" | "noop" | "wasRunning" | "endingBackgroundTasks" | "runningBackgroundTasks" | "processLeftRunning", unknown>;
+      const ending = stoppedTasks(stopped.endingBackgroundTasks);
+      const running = stoppedTasks(stopped.runningBackgroundTasks);
+      const left = stopped.processLeftRunning === true;
+      const tasks = {
+        ...(ending.length > 0 ? { endingBackgroundTasks: ending } : {}),
+        ...(running.length > 0 ? { runningBackgroundTasks: running } : {}),
+      };
       const dropped = stopped.cancelledMessages;
       if (stopped.noop === true) {
-        return { action: "already-stopped", sessionId, hint: "It was already stopped; nothing changed. Next: read_session." };
+        return { action: "already-stopped", sessionId, ...tasks, hint: `It was already stopped; nothing changed. ${left ? STOP_LEFT_PROCESS : "Next: read_session."}` };
       }
-      const ended = stoppedTasks(stopped.endedBackgroundTasks);
-      const running = stoppedTasks(stopped.runningBackgroundTasks);
       const turn = stopped.wasRunning === false ? "It was not running; it is now held stopped" : "Its turn was cut short";
+      const outcome = left ? `. ${STOP_LEFT_PROCESS}` : `${STOP_HOLDS}${ending.length > 0 ? STOP_ENDING_TASKS : ""}`;
       return {
         action: "stopped",
         sessionId,
         ...(typeof dropped === "number" && dropped > 0 ? { droppedMessages: dropped } : {}),
-        ...(ended.length > 0 ? { endedBackgroundTasks: ended } : {}),
-        ...(running.length > 0 ? { runningBackgroundTasks: running } : {}),
-        hint: `${turn}. Queued messages were dropped${running.length > 0 ? STOP_LEFT_TASKS : STOP_HOLDS} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
+        ...tasks,
+        hint: `${turn}. Queued messages were dropped${outcome} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
       };
     },
   };

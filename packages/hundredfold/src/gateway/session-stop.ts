@@ -10,7 +10,7 @@ import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
 import { clearSessionStopped, hasStoppedMark, isStoppedByUser, markSessionStopped } from "../sessions/stopped-marker.js";
 import { getSession, listReleasableParentCompletionQueuesForSource, RESTART_RESUME_META_KEY, RESTART_RESUME_REASON_META_KEY, updateSession } from "../sessions/registry.js";
 import { removePendingSwitch } from "../sessions/pending-switch.js";
-import { interruptSessionTurn, killSessionEngines, sessionBackgroundTasks } from "./session-interrupt.js";
+import { interruptSessionTurn, killSessionEngines, servesTypedTurn, sessionBackgroundTasks } from "./session-interrupt.js";
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
 
@@ -44,10 +44,12 @@ export interface SessionStopResult {
   changed: boolean;
   /** Parked messages dropped by this stop, delivery-owned ones included. */
   cancelled: number;
-  /** Background tasks the engine was tracking for it that ended with its process. */
-  endedTasks: BackgroundTaskWait[];
-  /** Tracked tasks the stop left running: their process is also serving a turn the operator typed into the terminal. */
+  /** Background tasks the engine was tracking for it, told to end with its process. That takes it a moment, so one may still be running when this returns. */
+  endingTasks: BackgroundTaskWait[];
+  /** Tracked tasks the stop left running, in a process it left up. */
   runningTasks: BackgroundTaskWait[];
+  /** The stop left the engine's process up: it is serving a turn the operator typed into the terminal. */
+  processLeftRunning: boolean;
 }
 
 /** A restart's resume mark would nudge the session at the next boot, against the stop. Read from the row as it stands: the
@@ -74,14 +76,15 @@ function releaseHeldParentCompletions(context: ApiContext, session: Session): vo
   }
 }
 
-/** End the session's engine processes, cutting short the turn one was running, and say which background tasks went with them. */
-function endEngines(context: ApiContext, session: Session, turnRunning: boolean): Pick<SessionStopResult, "endedTasks" | "runningTasks"> {
+/** End the session's engine processes, cutting short the turn one was running, and say which background tasks go with
+ *  them. An engine keeps the process of a turn the operator is typing in its terminal. */
+function endEngines(context: ApiContext, session: Session, turnRunning: boolean): Pick<SessionStopResult, "endingTasks" | "runningTasks" | "processLeftRunning"> {
   const held = sessionBackgroundTasks(context, session);
   if (turnRunning) interruptSessionTurn(context, session, USER_STOP_INTERRUPTION_REASON, USER_STOP_INTERRUPTION_REASON);
   else killSessionEngines(context, session, USER_STOP_INTERRUPTION_REASON);
   const runningTasks = sessionBackgroundTasks(context, session);
   const left = new Set(runningTasks.map((task) => task.id));
-  return { endedTasks: held.filter((task) => !left.has(task.id)), runningTasks };
+  return { endingTasks: held.filter((task) => !left.has(task.id)), runningTasks, processLeftRunning: servesTypedTurn(context, session) };
 }
 
 /**
@@ -104,7 +107,7 @@ export function stopSession(context: ApiContext, session: Session, effectiveStat
   const { withdrawn, cancelledDeliveries, removedNoticeMessageIds } = withdrawPendingQueueItemsForStop(session.id);
   const wasRunning = effectiveStatus === "running" || effectiveStatus === "waiting";
   const alreadyStopped = hasStoppedMark(session.id);
-  const { endedTasks, runningTasks } = endEngines(context, session, wasRunning);
+  const ended = endEngines(context, session, wasRunning);
   markSessionStopped(session.id);
   const transportMeta = !wasRunning && session.status === "interrupted" ? withoutRestartResumeMark(session) : undefined;
   if (transportMeta) updateSession(session.id, { transportMeta });
@@ -114,6 +117,6 @@ export function stopSession(context: ApiContext, session: Session, effectiveStat
   announceWithdrawn(context, session, withdrawn, removedNoticeMessageIds);
   releaseHeldParentCompletions(context, session);
   const cancelled = withdrawn.length + cancelledDeliveries;
-  const changed = wasRunning || !alreadyStopped || cancelled > 0 || endedTasks.length > 0 || transportMeta !== undefined || withdrewSwitch;
-  return { wasRunning, changed, cancelled, endedTasks, runningTasks };
+  const changed = wasRunning || !alreadyStopped || cancelled > 0 || ended.endingTasks.length > 0 || transportMeta !== undefined || withdrewSwitch;
+  return { wasRunning, changed, cancelled, ...ended };
 }

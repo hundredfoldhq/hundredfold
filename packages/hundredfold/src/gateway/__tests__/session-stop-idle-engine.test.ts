@@ -65,10 +65,10 @@ describe("stopping an idle Claude session that holds background tasks", () => {
     expect(process.killed).toBe(true);
     expect(lifecycle.getWarm(session.id)).toBeUndefined();
     expect(body).toMatchObject({ status: "stopped", noop: false, wasRunning: false, runningBackgroundTasks: [] });
-    expect(body.endedBackgroundTasks.map((task: { id: string; command: string }) => [task.id, task.command]))
+    expect(body.endingBackgroundTasks.map((task: { id: string; command: string }) => [task.id, task.command]))
       .toEqual([["bash1", "npm test"], ["mon1", "tail -f run.log"]]);
     expect((await h.request("GET", `/api/sessions/${session.id}`)).body).toMatchObject({ status: "idle", stopped: true });
-    expect((await stop(session.id)).body).toMatchObject({ noop: true, endedBackgroundTasks: [] });
+    expect((await stop(session.id)).body).toMatchObject({ noop: true, endingBackgroundTasks: [] });
   });
 
   it("starts no turn to report the loss, and tells the turn its owner starts next", async () => {
@@ -108,23 +108,51 @@ describe("stopping an idle Claude session that holds background tasks", () => {
     const again = await stop(session.id);
 
     expect(process.killed).toBe(true);
-    expect(again.body).toMatchObject({ noop: false, endedBackgroundTasks: [{ id: "mon2" }] });
+    expect(again.body).toMatchObject({ noop: false, endingBackgroundTasks: [{ id: "mon2" }] });
   });
 
-  it("names the tasks it leaves running when the process is also serving a turn typed into the terminal", async () => {
+  const typePrompt = (id: string) => hooks.deliver(id, { hook_event_name: "UserPromptSubmit", prompt: "typed by the operator" });
+
+  it("leaves a turn the operator is typing in the terminal alone, and says the process is still up", async () => {
     const { session, process } = parkedSession();
-    hooks.deliver(session.id, { hook_event_name: "UserPromptSubmit", prompt: "typed by the operator" });
-    // A gateway turn arrives and waits behind the typed one; stopping it must not cut the operator off.
+    typePrompt(session.id);
+
+    const { body } = await stop(session.id);
+
+    expect(process.killed).toBe(false);
+    expect(body).toMatchObject({ wasRunning: false, noop: false, processLeftRunning: true, endingBackgroundTasks: [] });
+    expect(body.runningBackgroundTasks.map((task: { id: string }) => task.id)).toEqual(["bash1", "mon1"]);
+
+    // Once that turn is over, stopping again ends the process.
+    hooks.deliver(session.id, { hook_event_name: "Stop" });
+    expect((await stop(session.id)).body).toMatchObject({ noop: false, processLeftRunning: false, endingBackgroundTasks: [{ id: "bash1" }, { id: "mon1" }] });
+    expect(process.killed).toBe(true);
+  });
+
+  it("leaves it alone on every stop, the first of which ended a gateway turn waiting behind it", async () => {
+    const { session, process } = parkedSession();
+    typePrompt(session.id);
     const turn = engine.run({ sessionId: session.id, prompt: "from the gateway", cwd: "/tmp" } as never);
     await vi.waitFor(() => expect(engine.isTurnRunning(session.id)).toBe(true));
     h.registry.updateSession(session.id, { status: "running" });
 
-    const { body } = await stop(session.id);
-
+    expect((await stop(session.id)).body).toMatchObject({ wasRunning: true, processLeftRunning: true, endingBackgroundTasks: [] });
     expect((await turn).error).toMatch(/Interrupted/);
+    expect((await stop(session.id)).body).toMatchObject({ noop: true, processLeftRunning: true });
     expect(process.killed).toBe(false);
-    expect(body).toMatchObject({ wasRunning: true, endedBackgroundTasks: [] });
-    expect(body.runningBackgroundTasks.map((task: { id: string }) => task.id)).toEqual(["bash1", "mon1"]);
     engine.kill(session.id);
+  });
+
+  it("is not held off by a typed turn that ended without a Stop, as one cancelled with Esc does", async () => {
+    const { TYPED_TURN_STOP_QUIET_MS } = await import("../../engines/claude-interactive.js");
+    const { session, process } = parkedSession();
+    typePrompt(session.id);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + TYPED_TURN_STOP_QUIET_MS);
+    try {
+      expect((await stop(session.id)).body).toMatchObject({ processLeftRunning: false });
+    } finally {
+      now.mockRestore();
+    }
+    expect(process.killed).toBe(true);
   });
 });

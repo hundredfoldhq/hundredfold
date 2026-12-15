@@ -63,7 +63,7 @@ If the work is scheduled, use a cron job; if it is a multi-phase procedure, spli
 2. END YOUR TURN. The child's reply wakes the parent session; never poll in a loop.
 3. On a callback, use `read_session` for the latest bounded slice when the reply is not already present. If a callback appears missed, use `list_sessions` with `scope: "children"` once, then read the relevant session.
 4. Use `send_to_session` for precise feedback or a follow-up. End the turn again while the child works.
-5. Use `stop_session` only for a running descendant that should cease; stopping preserves its record and a later follow-up can resume it.
+5. Use `stop_session` only for a descendant that should cease, running or idle; stopping preserves its record and a later follow-up can resume it.
 
 For long evidence, ask the child to write a report or artifact and summarize it. Do not pull an unbounded transcript into the parent context.
 

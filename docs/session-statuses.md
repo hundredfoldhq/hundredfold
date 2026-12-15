@@ -16,12 +16,12 @@ Every session has one stored `status` — `Session["status"]` in `packages/hundr
 
 A stop (`POST /api/sessions/:id/stop`, the `stop_session` tool) holds a session stopped until its owner or the operator messages it, whatever its status was. A running turn is cut short and the session reads `interrupted`; a session stopped while idle keeps `idle`. Either way it reports `stopped: true`.
 
-It also ends the session's engine process, idle or not. Claude Code stays up between turns, and a background command or Monitor that reports in it opens a turn no message asked for. Those tasks end with the process: the reply lists them as `endedBackgroundTasks`, and the session's next turn is told about them.
+It also ends the session's Claude Code process, idle or not. That process stays up between turns, and a background command or Monitor that reports in it opens a turn no message asked for. Those tasks are told to end with it, which takes a moment, longer on a busy host: the reply lists them as `endingBackgroundTasks`, and the session's next turn is told about them.
 
 Two things can outlive a stop:
 
 - **A command the session detached from its shell** (`nohup`, `setsid`). The engine does not track it, so the reply cannot name it. It cannot wake the session, but check for one before reusing its worktree.
-- **A turn the operator is typing in the terminal**, when the stop lands on a gateway turn waiting behind it. Only the waiting turn is cancelled. The tasks in that process go on and are listed as `runningBackgroundTasks`; stop the session again once the typed turn ends.
+- **A turn the operator typed into the terminal.** A stop does not cut it off, so its process stays up: the reply says `processLeftRunning: true` and lists the tasks in it as `runningBackgroundTasks`. Stop the session again once that turn ends. A typed turn that has shown nothing for 30 seconds no longer counts.
 
 ## Waiting
 
