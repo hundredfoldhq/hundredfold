@@ -57,10 +57,11 @@ function FixButton({ fix, quickest, disabled, onApply }: { fix: FixWire; quickes
   )
 }
 
-/** The placer's ways out of a deadline at risk (FR-033). Choosing one applies it and says where that left it. */
-export function QuickFixes({ todoId }: { todoId: string }) {
+/** The placer's ways out of a deadline at risk (FR-033). Choosing one applies it and says where that left it. `allow` leaves
+ *  out those this person may not take. */
+export function QuickFixes({ todoId, allow = () => true }: { todoId: string; allow?: (fix: FixWire) => boolean }) {
   const { read, apply, result } = useFixes(todoId)
-  const fixes = read.data?.fixes ?? []
+  const fixes = (read.data?.fixes ?? []).filter(allow)
   const quickest = fixes.findIndex((fix) => fix.state === "on_track")
   if (read.isError) return <p role="alert" className="text-[12px] text-[var(--system-red)]">Couldn&apos;t load the quick fixes</p>
   return (
