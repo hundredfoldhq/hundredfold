@@ -115,7 +115,7 @@ function SearchBox({ label, value, onChange }: { label: string; value: string; o
       <label htmlFor={id} className="sr-only">
         Search {label.toLowerCase()}
       </label>
-      <Input id={id} type="search" value={value} onChange={(event) => onChange(event.target.value)} placeholder={`Search ${label.toLowerCase()}`} />
+      <Input id={id} type="search" className="h-11" value={value} onChange={(event) => onChange(event.target.value)} placeholder={`Search ${label.toLowerCase()}`} />
     </div>
   )
 }

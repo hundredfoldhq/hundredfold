@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
 import { queryKeys } from "@/lib/query-keys"
-import { usageFixture } from "./fixtures"
+import { tokens, usageFixture } from "./fixtures"
 
 const getMock = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/api", async (importActual) => {
@@ -78,6 +78,7 @@ describe("the account filter", () => {
     renderAt("")
     await ready()
     const popover = await openAccountFilter()
+    expect(within(popover).getByRole("searchbox").className).toContain("h-11") // the list is long enough to search
     for (const engine of ["Claude", "Codex", "opencode", "Not recorded"]) expect(within(popover).getByRole("group", { name: engine })).toBeTruthy()
     expect(group("Claude").getAllByRole("checkbox").map((box) => box.parentElement?.textContent)).toEqual(["All Claude accounts", "CI runner on build-host.example", "Gateway's own login", "Work"])
     expect(group("Codex").getByRole("checkbox", { name: "Gateway's own login" })).toBeTruthy()
@@ -256,6 +257,32 @@ describe("the split of Tokens over time", () => {
     expect(parts.at(-1)).toBeGreaterThan(0) // Other
     const total = Number(/([\d,]+) in all tokens$/.exec(name)![1]!.replaceAll(",", ""))
     expect(parts.reduce((sum, value) => sum + value, 0)).toBe(total)
+  })
+
+  it("keeps each engine's login not recorded as a series of its own, and the bar still adds up", async () => {
+    // Right after an upgrade every engine has history no login was recorded for: one `__none__` each.
+    answers((data) => {
+      const unnamed = (engine: string, share: number) => ({
+        ...data.byAccount.find((login) => login.engine === engine && login.key !== "__none__")!,
+        key: "__none__",
+        byModel: [],
+        perBucket: data.buckets.map((bucket) => tokens(...(["input", "output", "cacheRead", "cacheWrite"] as const).map((kind) => Math.round(bucket.tokens[kind] * share)) as [number, number, number, number])),
+      })
+      return { ...data, byAccount: [unnamed("claude", 0.1), unnamed("codex", 0.1), ...data.byAccount.filter((login) => login.key !== "__none__")] }
+    })
+    const problems = vi.spyOn(console, "error").mockImplementation(() => {})
+    renderAt("?split=account")
+    await ready()
+    const labels = within(screen.getByTestId("series-legend")).getAllByRole("listitem").map((item) => item.textContent!)
+    expect(labels.slice(0, 2)).toEqual(["Claude: Login not recorded", "Codex: Login not recorded"])
+    expect(new Set(labels).size).toBe(labels.length)
+    expect(problems.mock.calls.filter(([message]) => /same key/.test(String(message)))).toEqual([])
+    problems.mockRestore()
+    const name = screen.getByTestId("chart-tokens").querySelector("[data-bucket]")!.getAttribute("aria-label")!
+    const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const parts = labels.map((label) => Number(new RegExp(`${escape(label)} ([\\d,]+)(?:,| in all)`).exec(name)![1]!.replaceAll(",", "")))
+    expect(parts.slice(0, 2).every((part) => part > 0)).toBe(true)
+    expect(parts.reduce((sum, value) => sum + value, 0)).toBe(Number(/([\d,]+) in all tokens$/.exec(name)![1]!.replaceAll(",", "")))
   })
 
   it("tabulates the split: a column per series and the total", async () => {

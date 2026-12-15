@@ -55,11 +55,11 @@ function CustomRange({ from, to, today, onCommit }: { from: string; to: string; 
     <div className="flex flex-wrap items-end gap-x-[var(--space-3)] gap-y-[var(--space-2)]" data-testid="custom-range">
       <div className="min-w-[9.5rem] flex-1 sm:flex-none">
         <label htmlFor={fromId} className="mb-1 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">From</label>
-        <Input id={fromId} type="date" max={today} value={draft.from} aria-invalid={!valid} onChange={(event) => change({ ...draft, from: event.target.value })} />
+        <Input id={fromId} type="date" className="h-11" max={today} value={draft.from} aria-invalid={!valid} onChange={(event) => change({ ...draft, from: event.target.value })} />
       </div>
       <div className="min-w-[9.5rem] flex-1 sm:flex-none">
         <label htmlFor={toId} className="mb-1 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">To</label>
-        <Input id={toId} type="date" max={today} value={draft.to} aria-invalid={!valid} onChange={(event) => change({ ...draft, to: event.target.value })} />
+        <Input id={toId} type="date" className="h-11" max={today} value={draft.to} aria-invalid={!valid} onChange={(event) => change({ ...draft, to: event.target.value })} />
       </div>
       {!valid ? (
         <p role="alert" className="basis-full text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">

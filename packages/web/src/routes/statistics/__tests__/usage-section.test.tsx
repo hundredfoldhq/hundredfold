@@ -183,6 +183,12 @@ describe("changing a filter", () => {
     fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-01" } })
     await waitFor(() => expect(searchOf().get("from")).toBe("2026-12-01"))
   })
+
+  it("makes the date fields as tall as a touch target, which the field's own floor is not", async () => {
+    renderAt("?from=2026-11-01&to=2026-12-10")
+    await ready()
+    for (const name of ["From", "To"]) expect(screen.getByLabelText(name).className).toContain("h-11")
+  })
 })
 
 describe("the bucket", () => {
@@ -488,6 +494,7 @@ describe("loading, empty and failing", () => {
     expect(alert.textContent).toContain("The gateway did not answer")
     expect(screen.getByTestId("chart-tokens-error")).toBeTruthy()
     expect(requests()).toHaveLength(1)
+    expect(within(alert).getByRole("button", { name: "Try again" }).className).toContain("min-h-11")
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }))
     await ready()
     expect(requests()).toHaveLength(2)

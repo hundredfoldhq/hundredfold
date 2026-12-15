@@ -56,7 +56,7 @@ function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: 
         <span className="min-w-0 break-words">{message}</span>
       </span>
       {onRetry ? (
-        <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
+        <Button variant="outline" size="sm" className="min-h-11" onClick={onRetry} disabled={retrying}>
           Try again
         </Button>
       ) : null}

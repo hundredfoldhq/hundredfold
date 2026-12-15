@@ -254,10 +254,32 @@ async function targetsOnPhone(page, label) {
   const small = await page.evaluate(() => {
     const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
     const roots = [...document.querySelectorAll('[data-testid="usage-section"], [role="dialog"]')]
-    const controls = roots.flatMap((root) => [...root.querySelectorAll('button, [role="radio"], a[href], label:has(input[type="checkbox"])')])
+    const controls = roots.flatMap((root) => [...root.querySelectorAll('button, [role="radio"], a[href], input:not([type="checkbox"]), label:has(input[type="checkbox"])')])
     return [...new Set(controls)].filter(visible).map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => r.height < 43.5).map(({ el, r }) => `${el.tagName} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40)}" ${Math.round(r.height)}px`)
   })
   check(`${label}: every control is 44px tall`, small.length === 0, small.slice(0, 6).join('; '))
+}
+
+/** The custom range's two date fields are as tall as the rest. */
+async function customRangeOnPhone(page, label) {
+  await page.getByRole('radiogroup', { name: 'Date range' }).getByRole('radio', { name: 'Custom' }).click()
+  await page.getByTestId('custom-range').waitFor({ timeout: 5_000 })
+  await page.waitForTimeout(300)
+  await targetsOnPhone(page, `${label} custom range`)
+}
+
+/** A failed request shows an error with a retry, and the retry is as tall as the rest. */
+async function errorOnPhone(width, height, label) {
+  const { context, page } = await openPage({ width, height }, true)
+  try {
+    await page.unroute('**/api/usage/analytics*')
+    await page.route('**/api/usage/analytics*', (route) => route.fulfill({ status: 500, json: { error: 'The gateway did not answer' } }))
+    await page.goto(`${baseUrl}/statistics`, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: 'Try again' }).waitFor({ timeout: 15_000 })
+    await targetsOnPhone(page, `${label} error`)
+  } finally {
+    await context.close()
+  }
 }
 
 /** A long account name and host wrap; nothing of the page, an opened login or the filter list is wider than the window. */
@@ -298,6 +320,7 @@ async function phone(width, height, label, scenario = 'data') {
     })
     check(`${label}: no sideways scroll`, overflow.doc <= 1 && overflow.wide.length === 0 && !overflow.scroller, JSON.stringify(overflow))
     await page.screenshot({ path: path.join(outDir, `live-${label}.png`), fullPage: false })
+    if (!real) await customRangeOnPhone(page, label)
     if (!real) await accountsOnPhone(page, label)
     if (!real) await tapping(page, label) // a bare sandbox has nothing recorded to tap
   } finally {
@@ -310,6 +333,7 @@ try {
   await splitPane()
   await phone(390, 844, 'phone')
   await phone(320, 700, 'narrowest', 'dense')
+  if (!real) await errorOnPhone(390, 844, 'phone')
 } finally {
   await browser.close()
 }
