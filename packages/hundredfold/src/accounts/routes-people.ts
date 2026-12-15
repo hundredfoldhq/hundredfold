@@ -84,6 +84,7 @@ async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> 
   if (disabled) revokeEverything(ctx, id);
   else if (demoted) revokeAuthSessionsForUser(ctx.rt.home, id);
   else if (promoted) revokeUserSessionsForUser(ctx.rt.getDb(), id, { now: ctx.rt.now() });
+  if (patch.status === "active" && existing.status === "disabled") ctx.deps.resumeCalendar?.(memberIdentity(id));
   json(ctx.res, { person: personView(ctx, updated) });
 }
 

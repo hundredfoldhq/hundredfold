@@ -138,6 +138,12 @@ export class CalendarNotices {
     });
   }
 
+  /** Claiming a notice's row is what makes it once: whoever inserts it tells. */
+  private claim(db: DatabaseType, { owner, kind, key }: Candidate): boolean {
+    return db.prepare("INSERT OR IGNORE INTO calendar_notices (owner, kind, key, sent_at) VALUES (?, ?, ?, ?)")
+      .run(owner, kind, key, new Date(this.now()).toISOString()).changes > 0;
+  }
+
   private told(db: DatabaseType, owner: string, kind: Notice["kind"], key: string): boolean {
     return db.prepare("SELECT 1 FROM calendar_notices WHERE owner = ? AND kind = ? AND key = ?").get(owner, kind, key) !== undefined;
   }
@@ -243,14 +249,25 @@ export class CalendarNotices {
       db.prepare("DELETE FROM calendar_notices WHERE sent_at < ?").run(new Date(now - KEEP_NOTICES_MS).toISOString());
       for (const candidate of this.candidates(db)) {
         if (candidate.dueAt > now) continue;
-        // Claiming the row is what makes it once: whoever inserts it tells.
-        const claimed = db.prepare("INSERT OR IGNORE INTO calendar_notices (owner, kind, key, sent_at) VALUES (?, ?, ?, ?)")
-          .run(candidate.owner, candidate.kind, candidate.key, new Date(now).toISOString()).changes;
-        const notice = claimed > 0 ? candidate.build() : undefined;
+        const notice = this.claim(db, candidate) ? candidate.build() : undefined;
         if (notice) this.deliver(candidate.owner, { ...notice, key: opaque(candidate.key) });
       }
     } catch (error) {
       logger.warn(`[calendar] notifications failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    this.plan();
+  }
+
+  /** The owner's account is enabled again: what fell due while it was disabled is let go, and what is ahead is told. */
+  resume(owner: string): void {
+    try {
+      const db = initDb();
+      const now = this.now();
+      for (const candidate of this.candidates(db)) {
+        if (candidate.owner === owner && candidate.dueAt <= now) this.claim(db, candidate);
+      }
+    } catch (error) {
+      logger.warn(`[calendar] could not resume notifications: ${error instanceof Error ? error.message : String(error)}`);
     }
     this.plan();
   }

@@ -1059,9 +1059,9 @@ export async function startGateway(
   const stopWorkItemReconciler = startWorkItemReconciler();
   const stopTodoSweeps = startTodoSweeps(apiContext);
   // Calendars stay placed with no session: on every change, and on a sweep for what only time changes.
-  const calendarNotices = new CalendarNotices({
+  const calendarNotices = (apiContext.calendarNotices = new CalendarNotices({
     config: () => apiContext.getConfig(), emit: (payload) => apiContext.emit("company:changed", payload), notify: notifyOperatorChannel,
-  });
+  }));
   const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig(), onSweep: () => calendarNotices.plan() }));
   calendarRepair.start();
   const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));

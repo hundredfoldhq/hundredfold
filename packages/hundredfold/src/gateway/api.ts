@@ -411,6 +411,7 @@ import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readerFor, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
+import type { CalendarNotices } from "../calendar/notices.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
@@ -480,6 +481,8 @@ export interface ApiContext {
   calendarRuns?: CalendarRuns;
   /** Keeps each calendar placed; made at boot, or by the first calendar request. */
   calendarRepair?: CalendarRepair;
+  /** Tells each owner of their blocks and their day; made at boot. */
+  calendarNotices?: CalendarNotices;
   /** Google Calendar connections; made on first use, so one holds every connection being made. */
   googleAuth?: GoogleAuth;
   /** The two-way sync of those connections; made at boot, or by the first calendar request. */
@@ -1658,6 +1661,7 @@ export async function handleApiRequest(
       rejectIdentityGrant: (r, response, action) => rejectScopedIdentityGrant(r as HttpRequest, response, action, context),
       getConfig: context.getConfig,
       forgetCalendar: (owner) => forgetCalendarOf(context, owner),
+      resumeCalendar: (owner) => context.calendarNotices?.resume(owner),
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.
