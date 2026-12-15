@@ -160,6 +160,17 @@ export function isInterruptibleEngine(engine: Engine): engine is InterruptibleEn
   return "kill" in engine && "isAlive" in engine && "killAll" in engine;
 }
 
+/** An engine whose process can be running a turn the operator typed into its terminal, which no gateway turn owns. */
+export interface TypedTurnEngine extends Engine {
+  /** Whether the session's process is up with such a turn open in it, however long that turn has been silent. Ending the
+   *  process forgets the turn, so asked after a stop this says whether the stop left the process up. */
+  hasOpenTypedTurn(sessionId: string): boolean;
+}
+
+export function mayHaveTypedTurn(engine: Engine): engine is TypedTurnEngine {
+  return typeof (engine as Partial<TypedTurnEngine>).hasOpenTypedTurn === "function";
+}
+
 /** Observable progress of an in-flight engine turn. Reported by engines that can
  *  distinguish "a turn exists" from "a turn is getting somewhere" — the gateway's
  *  turn heartbeat cannot, because it ticks for exactly as long as run() is pending
