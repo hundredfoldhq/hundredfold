@@ -8,11 +8,11 @@ import { RankedBars, type RankedRow } from "./ranked-bars"
 import { TimeChart } from "./time-chart"
 import { TOKEN_KINDS, type TokenKind } from "./usage-view"
 
-type Namer = (kind: "engine" | "groupModel", value: string) => string
+type Namer = (kind: "engine" | "model", value: string) => string
 type Group = UsageAnalytics["byEngine"][number]
 
 /** Largest first by what is drawn: a kind switched off in the legend is not counted in the ranking either. */
-function rankedRows(groups: Group[], shown: Series[], nameOf: Namer, kind: "engine" | "groupModel"): RankedRow[] {
+function rankedRows(groups: Group[], shown: Series[], nameOf: Namer, kind: "engine" | "model"): RankedRow[] {
   const visible = (group: Group) => shownTotal(group.tokens, shown)
   return [...groups].sort((a, b) => visible(b) - visible(a)).map((group) => ({ key: group.key, label: nameOf(kind, group.key), values: kindValues(group.tokens) }))
 }
@@ -29,7 +29,7 @@ function emptyText(shown: Series[], data: UsageAnalytics | undefined): string {
   return "No tokens recorded in this range."
 }
 
-function GroupTable({ groups, nameOf, kind, heading }: { groups: Group[]; nameOf: Namer; kind: "engine" | "groupModel"; heading: string }) {
+function GroupTable({ groups, nameOf, kind, heading }: { groups: Group[]; nameOf: Namer; kind: "engine" | "model"; heading: string }) {
   return (
     <ChartTable
       caption={`Tokens by ${heading.toLowerCase()}`}
@@ -80,7 +80,7 @@ function TokensOverTime({ frame, shown }: { frame: Frame; shown: Series[] }) {
   )
 }
 
-function GroupCard({ frame, shown, nameOf, kind, title, testId }: { frame: Frame; shown: Series[]; nameOf: Namer; kind: "engine" | "groupModel"; title: string; testId: string }) {
+function GroupCard({ frame, shown, nameOf, kind, title, testId }: { frame: Frame; shown: Series[]; nameOf: Namer; kind: "engine" | "model"; title: string; testId: string }) {
   const [expanded, setExpanded] = useState(false)
   const groups = (kind === "engine" ? frame.data?.byEngine : frame.data?.byModel) ?? []
   return (
@@ -125,7 +125,7 @@ export function TokensGroup({ frame, hide, onToggle, nameOf }: { frame: Frame; h
       <TokensOverTime frame={frame} shown={shown} />
       <div className="grid grid-cols-1 gap-[var(--space-3)] xl:grid-cols-2">
         <GroupCard frame={frame} shown={shown} nameOf={nameOf} kind="engine" title="Tokens by engine" testId="chart-engines" />
-        <GroupCard frame={frame} shown={shown} nameOf={nameOf} kind="groupModel" title="Tokens by model" testId="chart-models" />
+        <GroupCard frame={frame} shown={shown} nameOf={nameOf} kind="model" title="Tokens by model" testId="chart-models" />
       </div>
     </div>
   )

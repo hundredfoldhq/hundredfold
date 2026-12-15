@@ -142,6 +142,11 @@ describe("changing a filter", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     fireEvent.click(screen.getByRole("button", { name: /^Model: all/ }))
     expect(await screen.findByRole("checkbox", { name: "Claude Opus 5.5" })).toBeTruthy()
+    // Turns whose model was never named are an option of their own.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Model not named" }))
+    await waitFor(() => expect(requests()).toHaveLength(2))
+    expect(requests()[1]!.searchParams.getAll("model")).toEqual(["__none__"])
+    expect(screen.getByRole("button", { name: "Model: Model not named" })).toBeTruthy()
   })
 
   it("keeps a value the address names even when the range has none of it, so it can be unticked", async () => {

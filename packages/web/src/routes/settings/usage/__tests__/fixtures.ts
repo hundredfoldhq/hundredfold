@@ -93,9 +93,9 @@ export function usageFixture(opts: FixtureOptions = {}): UsageAnalytics {
     byModel: groups(["claude-opus-5-5", "claude-sonnet-5-5", "__none__"]),
     options: {
       engine: ["claude", "codex"],
-      model: ["claude-opus-5-5", "claude-sonnet-5-5"],
-      employee: ["__none__", "dev-one", "dev-two"],
-      department: ["__none__", "platform"],
+      model: ["claude-opus-5-5", "claude-sonnet-5-5", "__none__"],
+      employee: ["dev-one", "dev-two", "__none__"],
+      department: ["platform", "__none__"],
       source: ["agent", "cron", "web"],
       ...opts.options,
     },

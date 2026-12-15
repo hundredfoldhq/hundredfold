@@ -13,17 +13,15 @@ const SOURCE_NAMES: Record<UsageSource, string> = {
   web: "Web",
 }
 
-type Kind = UsageFilter | "groupModel"
 interface Sources {
   models: Map<string, string>
   employees: Map<string, string>
   department: (slug: string) => string
 }
 
-const NAMERS: Record<Kind, (value: string, from: Sources) => string> = {
+const NAMERS: Record<UsageFilter, (value: string, from: Sources) => string> = {
   engine: (value) => engineDisplayName(value),
-  model: (value, from) => from.models.get(value) ?? value,
-  groupModel: (value, from) => (value === USAGE_NONE ? "Model not named" : (from.models.get(value) ?? value)),
+  model: (value, from) => (value === USAGE_NONE ? "Model not named" : (from.models.get(value) ?? value)),
   employee: (value, from) => (value === USAGE_NONE ? "No employee" : from.employees.get(value) || value),
   department: (value, from) => (value === USAGE_NONE ? "No department" : from.department(value)),
   source: (value) => SOURCE_NAMES[value as UsageSource] ?? value,
@@ -31,7 +29,7 @@ const NAMERS: Record<Kind, (value: string, from: Sources) => string> = {
 
 /** What a filter value or a ranked row is called: the employee's, department's and model's display names, the engine's
  *  and the source's own, and the sentinel `__none__` in words. A value nothing names stays as it came. */
-export function useUsageNames(): (kind: Kind, value: string) => string {
+export function useUsageNames(): (kind: UsageFilter, value: string) => string {
   const org = useOrg().data
   const registry = useModelRegistry().data
   const department = useDepartmentName()
