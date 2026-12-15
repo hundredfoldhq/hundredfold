@@ -532,6 +532,17 @@ export function computeInteractiveCost(transcriptPath: string, model?: string, a
   };
 }
 
+/** Put a turn's cost on its result, however the turn ended: one stopped part-way has spent its tokens too. A failed
+ *  turn that reached no model keeps the turn count it settled with, because no cost and no turns is how
+ *  `isDeadSessionError` knows a stale resume id. */
+function applyTurnCost(result: EngineResult, transcriptPath: string, model: string | undefined, afterMs: number): void {
+  const spent = computeInteractiveCost(transcriptPath, model, afterMs);
+  if (!spent) return;
+  result.cost = spent.cost;
+  result.unpricedTurns = spent.unpricedTurns;
+  if (!result.error || spent.cost || spent.unpricedTurns > 0) result.numTurns = spent.turns;
+}
+
 /**
  * Map a StopFailure payload to an EngineRateLimitInfo in the shape ClaudeEngine
  * produces from `rate_limit_event` JSON, so detectRateLimit() and manager.ts's
@@ -3191,15 +3202,16 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (!nativeCommand && result.result?.trim()) {
         await awaitTurnAnswerInTranscript(transcriptPath, turnTranscriptFrom, result.result);
       }
-      // Scope to THIS turn: the transcript is cumulative and the caller adds
-      // result.cost to the session total, so an unscoped sum over-counts.
-      const cost = computeInteractiveCost(transcriptPath, opts.model, turnTranscriptFrom);
-      if (cost) { result.cost = cost.cost; result.numTurns = cost.turns; result.unpricedTurns = cost.unpricedTurns; }
       // Context-meter: most recent turn's input context (input + cache), mirroring
       // headless claude.ts so interactive/CLI-view turns also populate the meter.
       const ctx = lastTurnContextTokens(transcriptPath, turnTranscriptFrom);
       if (ctx) result.contextTokens = ctx;
     }
+    // An interrupted turn has no Stop or StopFailure to name its transcript, but its earlier hooks did.
+    // Scope to THIS turn: the transcript is cumulative and the caller adds
+    // result.cost to the session total, so an unscoped sum over-counts.
+    const spentPath = transcriptPath ?? entry.transcriptPath;
+    if (spentPath) applyTurnCost(result, spentPath, opts.model, turnTranscriptFrom);
     // A remote session's transcript is on its own host, so the read above found
     // nothing and there is no live stream either: ask that host.
     // (A confirmed /compact discards the figure below, so it is not read for one.)

@@ -1880,7 +1880,7 @@ export async function handleApiRequest(
       const report = getCostReport({ groupBy, since, until, employee, limit });
       return json(res, {
         ...report,
-        hint: "Costs are engine-reported per session. unpricedTurns had no known cost and are missing from cost, so above zero the real spend is higher.",
+        hint: "Costs are engine-reported per session. unpricedTurns had no known cost and are missing from cost, so above zero the real spend may be higher.",
       });
     }
 
