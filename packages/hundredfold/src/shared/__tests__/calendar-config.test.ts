@@ -11,7 +11,7 @@ const full = {
   timeZone: "Europe/London",
   google: { clientId: "id", clientSecret: "shh" },
   maxRunsPerUserPerDay: 30,
-  runs: { monthlyUsdPerUser: 10, concurrency: 2, deadlineMin: 15, allowed: { engines: ["claude"], models: [], employees: ["planner"] } },
+  runs: { monthlyUsdPerUser: 10, allowUnpricedModels: true, concurrency: 2, deadlineMin: 15, allowed: { engines: ["claude"], models: [], employees: ["planner"] } },
 };
 
 describe("the calendar config block", () => {
@@ -24,11 +24,11 @@ describe("the calendar config block", () => {
     expect(calendarConfigProblems("on")).toEqual(["calendar must be a mapping"]);
     const problems = calendarConfigProblems({
       enabled: "yes", timeZone: "Mars/Olympus", maxRunsPerUserPerDay: 0, google: { clientId: 5, clientSecret: 7 },
-      runs: { monthlyUsdPerUser: -1, concurrency: 1.5, deadlineMin: "15", allowed: { engines: "claude", models: [""] } },
+      runs: { monthlyUsdPerUser: -1, allowUnpricedModels: "yes", concurrency: 1.5, deadlineMin: "15", allowed: { engines: "claude", models: [""] } },
     });
     expect(problems.map((problem) => problem.split(" ")[0])).toEqual([
       "calendar.enabled", "calendar.timeZone", "calendar.maxRunsPerUserPerDay", "calendar.google.clientSecret", "calendar.google.clientId",
-      "calendar.runs.monthlyUsdPerUser", "calendar.runs.concurrency", "calendar.runs.deadlineMin", "calendar.runs.allowed.engines", "calendar.runs.allowed.models",
+      "calendar.runs.monthlyUsdPerUser", "calendar.runs.allowUnpricedModels", "calendar.runs.concurrency", "calendar.runs.deadlineMin", "calendar.runs.allowed.engines", "calendar.runs.allowed.models",
     ]);
     expect(problems.join(" ")).not.toContain("got 7");
   });

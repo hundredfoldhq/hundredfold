@@ -27,6 +27,8 @@ export interface DayModel {
   items: CalendarItem[]
   /** All-day busy time, which the strip names and the grid hatches. */
   timeOff: BusyWire[]
+  /** All-day events from the external calendar, named beside it. */
+  allDay: ExternalWire[]
   override?: OverrideWire
   /** The working hours that fall on the day. */
   work: Array<[number, number]>
@@ -46,8 +48,8 @@ function clip(start: string, end: string, day: string, zone: string): { start: n
   return clipped.end > clipped.start ? clipped : null
 }
 
-/** The days an all-day busy block covers, in the zone of the calendar it was made on. */
-function coversDay(busy: BusyWire, day: string, calendarZone: string): boolean {
+/** The days something all-day covers, in the zone of the calendar it was made on. */
+function coversDay(busy: Pick<BusyWire, "start" | "end">, day: string, calendarZone: string): boolean {
   const first = zoned(busy.start, calendarZone).day
   const last = zoned(Date.parse(busy.end) - 1, calendarZone).day
   return first <= day && day <= last
@@ -143,6 +145,7 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
       .sort((a, b) => Number(b.dateOnly) - Number(a.dateOnly) || a.dueAt.localeCompare(b.dueAt)),
     items: timedItems(data, day, zone),
     timeOff: timeOffOn(data, day),
+    allDay: data.external.filter((event) => event.allDay && coversDay(event, day, data.timeZone)),
     override: overrideOn(data, day),
     work: workOn(data, day, zone),
     closed: closedOn(data, day, zone),
@@ -160,10 +163,13 @@ export const daysFrom = (first: string, count: number): string[] =>
 
 export const viewDays = (mode: ViewMode, anchor: string): string[] => daysFrom(anchor, mode === "day" ? 1 : 7)
 
+/** Whether something covers the whole day, time off or an event, for the strip to name. */
+export const hasAllDay = (day: Pick<DayModel, "timeOff" | "allDay">): boolean => day.timeOff.length > 0 || day.allDay.length > 0
+
 /** The week view leaves out a day with no working hours and nothing on it; the 7-day view keeps all seven. */
 export function weekColumns(days: DayModel[]): DayModel[] {
   const kept = days.filter((day) =>
-    day.isToday || day.items.length > 0 || day.deadlines.length > 0 || day.timeOff.length > 0 || Boolean(day.override)
+    day.isToday || day.items.length > 0 || day.deadlines.length > 0 || hasAllDay(day) || Boolean(day.override)
     || day.work.length > 0)
   return kept.length > 0 ? kept : days
 }

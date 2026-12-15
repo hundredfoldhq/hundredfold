@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { memberCapabilities, OPERATOR_CAPABILITIES, type TodoCapabilities } from "@/lib/todo-capabilities"
+import { memberCapabilities, movedCapabilities, OPERATOR_CAPABILITIES, type TodoCapabilities } from "@/lib/todo-capabilities"
 import { TodoCapabilitiesProvider } from "@/hooks/use-todo-capabilities"
 import { ApiError, type WorkItemDetailWire } from "@/lib/api"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
@@ -32,6 +32,11 @@ vi.mock("@/lib/todo-schedule-api", () => ({
   getTodoSchedule: (...args: unknown[]) => getTodoSchedule(...args),
   patchTodoSchedule: (...args: unknown[]) => patchTodoSchedule(...args),
   getCalendarSchedules: async () => [],
+}))
+
+const member = vi.hoisted(() => ({ current: null as null | { user: { id: string }; boards: never[] } }))
+vi.mock("@/hooks/use-principal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-principal")>()), useMember: () => member.current,
 }))
 
 let where = ""
@@ -67,6 +72,7 @@ function renderGroup(caps: TodoCapabilities = OPERATOR_CAPABILITIES) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  member.current = null
   getFeatures.mockResolvedValue({ calendarEnabled: true })
   getTodoSchedule.mockResolvedValue(view)
   getCalendar.mockResolvedValue(calendarFixture())
@@ -85,11 +91,49 @@ describe("the rail's Schedule group", () => {
     expect(getTodoSchedule).not.toHaveBeenCalled()
   })
 
-  it("is the two dates alone for a board member, whatever the switch says", async () => {
+  it("is the same group for a collaborator on the board, whoever made the Todo, and saves what they set", async () => {
     renderGroup(memberCapabilities("collaborator", false))
-    expect(screen.getByTestId("dates")).toBeTruthy()
-    expect(getFeatures).not.toHaveBeenCalled()
-    expect(getTodoSchedule).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByTestId("rail-schedule-estimate"))
+    fireEvent.click(await screen.findByTestId("schedule-estimate-60"))
+    await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { estimateMin: 60, estimateKind: "confirmed", expectedVersion: 3 }))
+    expect(screen.getByRole("switch", { name: "Auto-schedule this Todo" })).toBeTruthy()
+    expect(screen.getByTestId("rail-add-to-calendar")).toBeTruthy()
+  })
+
+  it.each([
+    ["a viewer", memberCapabilities("viewer", true)],
+    ["someone whose Todo left their boards", movedCapabilities(true)],
+  ])("is read-only for %s: every value, and nothing to press", async (_who, caps) => {
+    getTodoSchedule.mockResolvedValue({ ...view, estimateMin: 90, estimateKind: "suggested", deadlineState: "will_miss", riskReason: "No room left" })
+    getDeadlineFixes.mockResolvedValue({
+      todoId: "TSK-1", deadlineState: "will_miss", riskReason: null, shortfallMin: 120, version: 3,
+      fixes: [{ kind: "make_hard", state: "on_track", shortfallMin: 0 }, { kind: "move_deadline", dueAt: "2027-01-09T00:00:00.000Z", state: "on_track", shortfallMin: 0 }],
+    })
+    renderGroup(caps)
+    expect((await screen.findByTestId("rail-schedule-estimate")).textContent).toContain("~1h 30mSuggested")
+    expect(screen.getByTestId("rail-schedule-auto").textContent).toBe("Auto-scheduleOff")
+    expect(screen.getByTestId("rail-deadline-state").textContent).toContain("No room left")
+    await waitFor(() => expect(getDeadlineFixes).toHaveBeenCalled())
+    expect(screen.queryAllByRole("button")).toEqual([])
+    expect(screen.queryByRole("switch")).toBeNull()
+  })
+
+  it("offers a collaborator the quick fixes their role takes, and not those that edit someone else's Todo or calendar", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, deadlineState: "will_miss" })
+    getDeadlineFixes.mockResolvedValue({
+      todoId: "TSK-1", deadlineState: "will_miss", riskReason: null, shortfallMin: 120, version: 3,
+      fixes: [
+        { kind: "make_hard", state: "on_track", shortfallMin: 0 }, { kind: "raise_priority", state: "on_track", shortfallMin: 0 },
+        { kind: "move_deadline", dueAt: "2027-01-09T00:00:00.000Z", state: "on_track", shortfallMin: 0 },
+        { kind: "free_block", blockId: "wb_1", state: "on_track", shortfallMin: 0 },
+      ],
+    })
+    member.current = { user: { id: "mia" }, boards: [] }
+    renderGroup(memberCapabilities("collaborator", false))
+    await waitFor(() => expect(screen.getByTestId("quick-fixes").querySelectorAll("button")).toHaveLength(1))
+    expect(screen.getByTestId("quick-fixes").textContent).toMatch(/hard/i)
+    // The Todo is on the operator's calendar, which is not a member's to read.
+    expect(getCalendar).not.toHaveBeenCalled()
   })
 
   it("adds to the calendar by turning auto-scheduling on alone, and shows the estimate the gateway gave it", async () => {

@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { isPlaced } from "./apply.js";
 import { blockChangesSince, type CalendarChange } from "./changes.js";
-import { listEvents, readExternalEvents } from "./google/events-store.js";
+import { ignoredCalendars, listEvents, readExternalEvents } from "./google/events-store.js";
 import { externalId } from "./google/shape.js";
 import { listBusy, listOverrides, type BusyBlock } from "./placement-store.js";
 import { expandBusy, place } from "./placer/place.js";
@@ -128,10 +128,13 @@ function datesOf(range: Range, zone: string): { first: string; last: string } {
 /** The stored external events that fall in the range, as the placer read them (FR-063). */
 function externalIn(db: DatabaseType, owner: string, zone: string, range: Range) {
   const stored = new Map(listEvents(db, owner).map((event) => [externalId(event.calendarId, event.eventId), event]));
+  const ignoredWhole = ignoredCalendars(db, owner);
   return readExternalEvents(db, owner, zone).filter(overlapping(range)).map((event) => {
     const { calendarId, eventId, title, editable } = stored.get(event.id)!;
     const { id, start, end, allDay, busy, ignored, linkedTodoId } = event;
-    const row = { id, calendarId, eventId, title, start, end, allDay, busy, ignored, editable };
+    // Ignored with its whole calendar, it cannot be brought back by itself.
+    const calendarIgnored = ignoredWhole.has(calendarId);
+    const row = { id, calendarId, eventId, title, start, end, allDay, busy, ignored, calendarIgnored, editable };
     return { ...row, ...(linkedTodoId ? { todoId: linkedTodoId } : {}) };
   });
 }

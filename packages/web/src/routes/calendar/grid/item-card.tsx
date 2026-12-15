@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import type { BlockWire, BusyWire, CalendarWire } from "@/lib/calendar-api"
+import type { BlockWire, BusyWire, CalendarWire, ExternalWire } from "@/lib/calendar-api"
 import { useTodoPreview } from "@/lib/todo-preview"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
 import { Anchored } from "../detail/anchored"
 import { BlockDetail } from "../detail/block-detail"
+import { EventDetail } from "../detail/event-detail"
 import { BusyEditor } from "../editors/busy-editor"
 import type { CalendarItem } from "../model"
 import { clockRange } from "../time"
@@ -102,6 +103,17 @@ function BusyCard({ item, busy, owner, data, sheet, time, compact, className }: 
   )
 }
 
+function ExternalCard({ item, external, owner, data, sheet, time, compact, className }: ItemCardProps & { external: ExternalWire }) {
+  const [open, setOpen] = useState(false)
+  const text = cardText(item, data.blocks)
+  const card = <EventCard text={text} time={time ? clockRange(item.start, item.end) : undefined} selected={open} compact={compact} className={className} />
+  return (
+    <Anchored sheet={sheet} label={text.title} trigger={card} open={open} onOpenChange={setOpen}>
+      {(close) => <EventDetail event={external} owner={owner} calendarZone={data.timeZone} sheet={sheet} onClose={close} />}
+    </Anchored>
+  )
+}
+
 /** A card for anything timed, opening what it can open. */
 export function ItemCard(props: ItemCardProps) {
   const { item } = props
@@ -109,12 +121,5 @@ export function ItemCard(props: ItemCardProps) {
     return item.block.todoId ? <TodoBlockCard {...props} block={item.block} /> : <BlockCardBody {...props} block={item.block} />
   }
   if (item.kind === "busy") return <BusyCard {...props} busy={item.busy} />
-  return (
-    <EventCard
-      text={cardText(item, props.data.blocks)}
-      time={props.time ? clockRange(item.start, item.end) : undefined}
-      compact={props.compact}
-      className={props.className}
-    />
-  )
+  return <ExternalCard {...props} external={item.external} />
 }

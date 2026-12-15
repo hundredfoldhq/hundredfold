@@ -1,12 +1,15 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import type { BusyWire, DeadlineWire } from "@/lib/calendar-api"
-import { Flag, Moon } from "@/components/ui/icon"
+import type { BusyWire, DeadlineWire, ExternalWire } from "@/lib/calendar-api"
+import { Flag, Globe, Moon } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { cn } from "@/lib/utils"
+import { Anchored } from "../detail/anchored"
+import { EventDetail } from "../detail/event-detail"
 import { BusyEditor } from "../editors/busy-editor"
 import { DEADLINE_STATE, deadlineHeading } from "../labels"
 import type { DayModel } from "../model"
+import { eventSub } from "./card-text"
 
 const LATE = new Set(["will_miss", "missed"])
 
@@ -43,12 +46,35 @@ export function DeadlineChip({ deadline }: { deadline: DeadlineWire }) {
   )
 }
 
+const ALL_DAY = "focus-outline flex w-full min-w-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--separator)] bg-[var(--fill-tertiary)] px-2 py-0.5 text-left text-[12px] text-[var(--text-primary)] outline-none max-[700px]:min-h-11"
+
+/** An event that covers the day. */
+function AllDayEvent({ event, calendarZone, owner, sheet }: { event: ExternalWire; calendarZone: string; owner: string | undefined; sheet: boolean }) {
+  const title = event.title ?? "Busy"
+  const label = [title, "All day", eventSub(event)].join(", ")
+  return (
+    <Anchored
+      sheet={sheet}
+      label={title}
+      side="bottom"
+      trigger={(
+        <button type="button" aria-label={label} title={label} data-testid="all-day-event" className={ALL_DAY}>
+          <Globe size={11} aria-hidden className="flex-none" />
+          <span className="truncate">{title}</span>
+        </button>
+      )}
+    >
+      {(close) => <EventDetail event={event} owner={owner} calendarZone={calendarZone} sheet={sheet} onClose={close} />}
+    </Anchored>
+  )
+}
+
 /** A whole day blocked out, named where it can be changed. */
 function TimeOffChip({ busy, zone, owner, sheet }: { busy: BusyWire; zone: string; owner: string | undefined; sheet: boolean }) {
   const [editing, setEditing] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setEditing(true)} className="focus-outline flex w-full min-w-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--separator)] bg-[var(--fill-tertiary)] px-2 py-0.5 text-left text-[12px] text-[var(--text-primary)] outline-none max-[700px]:min-h-11">
+      <button type="button" onClick={() => setEditing(true)} className={ALL_DAY}>
         <Moon size={11} aria-hidden className="flex-none" />
         <span className="truncate">{busy.title}</span>
       </button>
@@ -57,11 +83,12 @@ function TimeOffChip({ busy, zone, owner, sheet }: { busy: BusyWire; zone: strin
   )
 }
 
-/** The top of a day: its deadlines, and any time off. */
+/** The top of a day: its deadlines, and what covers the whole of it. */
 export function Strip({ day, calendarZone, owner, sheet }: { day: DayModel; calendarZone: string; owner: string | undefined; sheet: boolean }) {
   return (
     <>
       {day.timeOff.map((busy) => <TimeOffChip key={busy.id} busy={busy} zone={calendarZone} owner={owner} sheet={sheet} />)}
+      {day.allDay.map((event) => <AllDayEvent key={event.id} event={event} calendarZone={calendarZone} owner={owner} sheet={sheet} />)}
       {day.deadlines.map((deadline) => <DeadlineChip key={deadline.todoId} deadline={deadline} />)}
     </>
   )

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startBoardHarness, type BoardHarness, type Member } from "./board-harness.js";
@@ -164,5 +165,26 @@ describe("other write answers", () => {
     expect(again.body).toMatchObject({ replayed: true, workItem: { id: first.body.workItem.id, department: null, movedToAnotherBoard: true } });
     h.db.prepare("UPDATE work_items SET status = 'cancelled' WHERE id = ?").run(first.body.workItem.id);
     expect((await h.as(pat, "POST", "/api/member/boards/ops/todos", { title: "once", idempotencyKey: "replay-1" })).status).toBe(404);
+  });
+});
+
+describe("an account deleted while its calendar write is still arriving", () => {
+  it.each([
+    ["turning the calendar on", "PATCH", "/api/calendar/settings", { enabled: true }],
+    ["writing the scheduler's settings file", "PUT", "/api/calendar/config", { text: "Mornings are for writing.\n", expectedVersion: "" }],
+    ["adding busy time", "POST", "/api/calendar/busy", { title: "Gym", start: "2030-01-07T08:00:00.000Z", end: "2030-01-07T09:00:00.000Z" }],
+  ])("is refused %s, and leaves nothing of theirs", async (_what, method, path, body) => {
+    const { configFile, configVersion } = await import("../../calendar/runs/config.js");
+    h.context.config.calendar = { enabled: true, timeZone: "Europe/London" };
+    const gone = await h.join(`late-${method.toLowerCase()}@example.test`, "collaborator");
+    const owner = `user:${gone.userId}`;
+    const text = JSON.stringify("expectedVersion" in body ? { ...body, expectedVersion: configVersion("") } : body);
+    const reply = await slowRequest(gone, method, path, { first: text.slice(0, 5), second: text.slice(5) }, async () => {
+      expect((await h.operator("DELETE", `/api/people/${gone.userId}`)).status).toBe(200);
+    });
+    expect(reply).toMatchObject({ status: 403, body: { code: "calendar_owner_forbidden" } });
+    expect(fs.existsSync(configFile(owner))).toBe(false);
+    expect(h.db.prepare("SELECT count(*) FROM calendar_busy_blocks WHERE owner = ?").pluck().get(owner)).toBe(0);
+    expect(h.db.prepare("SELECT enabled FROM calendar_owners WHERE owner = ?").pluck().get(owner) ?? 0).toBe(0);
   });
 });
