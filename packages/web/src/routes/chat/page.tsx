@@ -1092,6 +1092,8 @@ function ChatPage() {
   // stands in front of its pane, so the tab behind it (not `frontIsDoc`, which is false while the list shows) says what is in front.
   const consoleParent = consoleParentChat({ frontIsDoc, onComposerPane, frontTabId: viewport.mobile ? phone.frontId : focusedTabId, focusedSessionId, selectedId })
   const desktopMultiPane = !awaitingOpen && !viewport.mobile && (chatless || deriveChatGridIds({ sessionIds: gridPaneKeys, primaryPaneKey: paneKey, primarySessionId: committedId, pickerPaneKey: pickerPane?.paneKey }).length > 1 || hasPaneGroup(workingSet.split.layout) || ownsWindowTitleBar)
+  // A wide window waiting to open its newest chat draws no header either: that chat's pane brings its own bar.
+  const hidesPageHeader = desktopMultiPane || emptyWorkspace.active || (awaitingOpen && !viewport.mobile)
   return (
     <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={openTodoBoard}>
     <ShellSectionProvider value={shellSection}>
@@ -1133,11 +1135,11 @@ function ChatPage() {
           className="chat-pills-layout relative min-w-0 flex-1 flex-col overflow-hidden bg-background flex"
           // Set exactly where the pills + scrim are drawn, so a CLI or terminal
           // view clears them there and nowhere else (JIN-2; rule at the foot).
-          data-floating-header={desktopMultiPane || emptyWorkspace.active ? undefined : ''}
+          data-floating-header={hidesPageHeader ? undefined : ''}
         >
           {/* Single-pane content scrolls beneath the header scrim: a solid fade in the
               sheet's colour (globals.css, [data-chat-top-scrim]). */}
-          {!desktopMultiPane && !emptyWorkspace.active && <div
+          {!hidesPageHeader && <div
             aria-hidden data-chat-top-scrim data-chat-scrim-flat={effectiveViewMode === 'cli' ? '' : undefined}
             className={cn(
               "pointer-events-none absolute inset-x-0 top-0 z-[5] h-[var(--chat-top-scrim)]",
@@ -1155,7 +1157,7 @@ function ChatPage() {
             moreMenu={moreMenu}
             mobileWorkingSet={phone.strip}
             copiedField={desktopMultiPane ? null : copiedField}
-            hideDesktop={desktopMultiPane || emptyWorkspace.active}
+            hideDesktop={hidesPageHeader}
           />
 
           {viewport.mobile && <div className={onMobileList ? 'flex-1 overflow-hidden lg:hidden' : 'hidden'}>
