@@ -1,4 +1,4 @@
-import { canReadSession, hiddenSessionIds } from "../../calendar/privacy/session-access.js";
+import { hiddenSessionIds, sessionReader } from "../../calendar/privacy/session-access.js";
 import {
   getSession,
   listChildSessions,
@@ -110,9 +110,8 @@ function serveMessageSearch(g: GateRequest): boolean {
 function serveChildren(g: GateRequest): boolean {
   if (!getSession(g.rule.params.id)) return false;
   if (refuseSessionOutside(g, g.rule.params.id)) return true;
-  const visibility = g.deps.visibility();
   const children = listChildSessions(g.rule.params.id).filter(bound(g.caller.department));
-  json(g.res, g.deps.serializeSessions(children.filter((child) => canReadSession(visibility, child))));
+  json(g.res, g.deps.serializeSessions(children.filter(sessionReader(g.deps.visibility()))));
   return true;
 }
 

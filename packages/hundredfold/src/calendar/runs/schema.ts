@@ -36,7 +36,8 @@ export const CALENDAR_RUN_TABLES: ReadonlyArray<{ name: string; tableDdl: string
     ddl: `${CALENDAR_RUNS_TABLE_DDL};
 CREATE UNIQUE INDEX IF NOT EXISTS uq_calendar_runs_running ON calendar_runs(owner) WHERE status = 'running';
 CREATE INDEX IF NOT EXISTS idx_calendar_runs_owner ON calendar_runs(owner, started_at);
-CREATE INDEX IF NOT EXISTS idx_calendar_runs_session ON calendar_runs(session_id);`,
+CREATE INDEX IF NOT EXISTS idx_calendar_runs_session ON calendar_runs(session_id);
+CREATE INDEX IF NOT EXISTS idx_calendar_runs_owner_session ON calendar_runs(owner, session_id) WHERE session_id IS NOT NULL;`,
   },
 ];
 

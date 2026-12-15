@@ -175,7 +175,7 @@ rule and applies the rest.
   two quiet minutes, so several changes make one run. Moving or pinning a block does not start one.
 - **Every hour**, through the **Calendar scheduler** job on the **Cron** page. The job is switched on when the first person
   turns their calendar on.
-- **After Re-plan from now.**
+- **After Re-plan from now**, or when you press [the round arrow](#see-how-it-stands).
 
 If nothing has changed since the last run, no session starts and nothing is spent.
 
@@ -190,28 +190,30 @@ To stop the hourly run for everyone, switch the job off. Changes still start run
 [monthly limit](#costs-and-limits) to `0`. The operator then gets a message that the $0 limit is reached, up to once a
 day for each person whose run is skipped. Placement carries on without runs.
 
+### See how it stands
+
+The **Scheduler** line above the grid says whether the scheduler is up to date, running, on hold or in trouble, when it
+last ran and roughly when it runs next. It is on hold while [your calendar file](#your-calendar-file) has a problem, which
+it names.
+
+The round arrow runs the scheduler now. If no run starts, the line says why: there is nothing new to plan, a limit is
+reached, the file has a problem or a run is already going. When other calendars are using every run allowed at once, yours
+starts as soon as one of them finishes.
+
+The clock opens **Scheduler runs**: each run with what set it off, what it cost, what it changed and why, what it decided
+against and what was not applied. Skipped checks are listed too. A run's reasons are hidden from anyone who cannot read
+everything the run was shown, and the app says so.
+
 ### See what changed
 
-When blocks were added, moved or removed by anything but you, the calendar says so above the grid. **Review** lists each
-one with its reason. **Mark reviewed** clears the list.
+When blocks were added, moved or removed by anything but you, the line says so. **Review** lists each one with its reason.
+**Mark reviewed** clears the list.
 
 ### Undo a run
 
-The last applied run can be undone in one step. The app has no button for it, so use the API on the gateway's host:
-
-```sh
-TOKEN=$(jq -r .token <HUNDREDFOLD_HOME>/gateway.json)
-# Print the id of the newest applied run.
-curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7777/api/calendar/runs?limit=200" |
-  jq -r '[.runs[] | select(.status == "applied")][0].id'
-curl -s -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7777/api/calendar/runs/<run id>/undo
-```
-
-Use your own gateway port. Blocks and estimates go back to how they were before the run. Anything changed since then is
-left alone and listed under `notRestored`.
-
-Skipped runs are listed too, so ask for 200, the most it returns: the default of 20 covers less than a day. Without the
-`jq` part, the first call shows each run's summary, cost, changes and refused changes, and why a run was skipped.
+The last applied run can be undone in one step, with **Undo** on the line or from the run itself. You first see what goes
+back and what stays. Blocks and estimates go back to how they were before the run; anything changed since then is left as
+it is, and listed. A run cannot be undone while another is going.
 
 ## Your calendar file
 
@@ -318,7 +320,7 @@ that engine's default model, and no employee.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
 - **Claude runs are counted at API prices**, even when you pay by subscription.
 - **A model Hundredfold has no price for counts as $0**, so the monthly limit never stops it. The `fable` model is one. Check
-  that `costUsd` is above 0 on [an applied run](#undo-a-run), and rely on the daily limit if it is not.
+  that [an applied run](#see-how-it-stands) shows a cost above $0, and rely on the daily limit if it is not.
 - **An employee's own budget** also stops runs that work as that employee.
 
 Runs work on the `claude` and `opencode` engines only. If your default engine is another one, name one of these in

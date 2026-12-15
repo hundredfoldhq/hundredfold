@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readConnection } from "./google/connections.js";
 import { placementView, type PlacementView } from "./read.js";
+import type { CalendarRun } from "./runs/store.js";
 import { listSchedules, ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { addDays, DAY_MS, localDate, MINUTE_MS, readDateInput, startOfDay } from "./time.js";
 import { CALENDAR_OF_TODO_SQL, remainingMinutes, type DeadlineKind, type EstimateKind } from "./todo-schedule.js";
@@ -83,12 +84,18 @@ function unscheduled(db: DatabaseType, owner: string, placed: PlacementView) {
     .filter((row) => row.remainingMin !== 0);
 }
 
+export interface LastRun extends Pick<CalendarRun, "id" | "trigger" | "status" | "failReason" | "startedAt" | "endedAt"> {
+  /** How many things it changed, which the reply counts again for a reader who may not read them all. */
+  changeCount: number;
+}
+
 /** The last run that had a session, without its words: the run routes give those, narrowed to the reader. */
-function lastRunOf(db: DatabaseType, owner: string) {
+function lastRunOf(db: DatabaseType, owner: string): LastRun | null {
   const run = db.prepare(
-    `SELECT id, "trigger" AS "trigger", status, started_at AS startedAt, ended_at AS endedAt FROM calendar_runs
+    `SELECT id, "trigger" AS "trigger", status, fail_reason AS failReason, started_at AS startedAt, ended_at AS endedAt,
+            json_array_length(changes) AS changeCount FROM calendar_runs
       WHERE owner = ? AND status <> 'skipped' ORDER BY started_at DESC, rowid DESC LIMIT 1`,
-  ).get(owner);
+  ).get(owner) as LastRun | undefined;
   return run ?? null;
 }
 

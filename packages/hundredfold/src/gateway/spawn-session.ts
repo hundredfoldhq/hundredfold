@@ -65,6 +65,8 @@ export interface SpawnSessionInput {
   /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
   requester?: Requester;
   promptExcerpt?: string;
+  /** The session's title; absent, it is made from the first message. */
+  title?: string;
   userId?: string;
   /** Uploaded file ids, as the web route receives them. */
   attachments?: unknown;
@@ -87,6 +89,8 @@ export interface SpawnSessionInput {
    * `notifyParent: false`, and only with a parent.
    */
   detachedFromParent?: boolean;
+  /** Called in the transaction that writes the row, before the first message is stored or anything is told of the session. */
+  onCreated?(sessionId: string): void;
 }
 
 /**
@@ -349,18 +353,18 @@ function createSpawnedSession(
     // Optional excerpt override (callers that wrap the operator's ask in a
     // scaffolded prompt pass the verbatim ask so list UIs show that instead).
     promptExcerpt: input.promptExcerpt,
+    title: input.title,
     portalName: config.portal?.portalName,
     transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(undefined, selection))),
   });
-  // The detachment and the requester land with the row, before the first turn can be enqueued.
-  const session = input.detachedFromParent && input.parentSessionId
-    ? initDb().transaction(() => {
-      const created = create();
-      detach(input.parentSessionId!, created.id, "creation");
-      return created;
-    })()
-    : create();
-  recordRequester(initDb(), session.id, input.requester);
+  // The detachment, the requester and what the caller ties to the session land with the row, before the first turn can be enqueued.
+  const session = initDb().transaction(() => {
+    const created = create();
+    if (input.detachedFromParent && input.parentSessionId) detach(input.parentSessionId, created.id, "creation");
+    recordRequester(initDb(), created.id, input.requester);
+    input.onCreated?.(created.id);
+    return created;
+  })();
   chargeAccountStart(selection);
   return session;
 }

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { ArrowRight, Check, Clock, ExternalLink, Pin, PinOff, RefreshCw } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { DEADLINE_STATE, when } from "../labels"
+import { DEADLINE_STATE, WITHHELD, when } from "../labels"
 import { chunkOf, isDone, isMovable } from "../model"
 import { todayIn, zoned } from "../time"
 import { ActionList, type BlockAction } from "./action-list"
@@ -113,6 +113,18 @@ function Actions({ block, sheet = false, onClose, actions }: BlockDetailProps & 
   )
 }
 
+/** The reason stored with it, or that there is one the reader may not have. */
+function WhyHere({ block }: { block: BlockWire }) {
+  const why = block.reasonWithheld ? WITHHELD : block.reason
+  if (!why) return null
+  return (
+    <p className="text-[12px] text-[var(--text-secondary)]">
+      <span className="font-semibold text-[var(--text-primary)]">Why here: </span>
+      {why}
+    </p>
+  )
+}
+
 /** One block: what it is, why it is here (FR-039), and what can be done with it. */
 export function BlockDetail(props: BlockDetailProps) {
   const { block } = props
@@ -122,12 +134,7 @@ export function BlockDetail(props: BlockDetailProps) {
     <div className="flex flex-col gap-2.5" data-testid="block-detail">
       {props.sheet && block.todoId ? <SheetHeader block={block} data={props.data} /> : <Header block={block} data={props.data} />}
       {block.todoId && !props.sheet && <BlockFacts todoId={block.todoId} data={props.data} actions={actions} />}
-      {block.reason && (
-        <p className="text-[12px] text-[var(--text-secondary)]">
-          <span className="font-semibold text-[var(--text-primary)]">Why here: </span>
-          {block.reason}
-        </p>
-      )}
+      <WhyHere block={block} />
       {block.todoId && late && <QuickFixes todoId={block.todoId} />}
       {block.todoId && <Actions {...props} actions={actions} />}
     </div>

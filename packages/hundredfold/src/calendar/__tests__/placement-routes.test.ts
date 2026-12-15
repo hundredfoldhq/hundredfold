@@ -47,7 +47,7 @@ describe("repair with no session", () => {
     const [block] = await blocksOf(id);
     expect(block).toMatchObject({ source: "placer", pinned: false, doneMin: 0, private: false, title: "write" });
     expect(Object.keys(block!).sort()).toEqual(
-      ["deadlineState", "doneMin", "end", "id", "pinned", "private", "reason", "source", "start", "title", "todoId"],
+      ["deadlineState", "doneMin", "end", "estimateKind", "estimateMin", "id", "pinned", "private", "reason", "source", "start", "title", "todoId"],
     );
     expect(block!.reason).toContain("Work hours");
   });

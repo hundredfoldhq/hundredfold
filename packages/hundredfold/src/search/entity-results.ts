@@ -1,5 +1,5 @@
-import { privateBoardsCarried } from "../calendar/privacy/detect.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
+import { hiddenSessionIds } from "../calendar/privacy/session-access.js";
 import { loadJobs } from "../cron/jobs.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { listSkills } from "../gateway/skills-api.js";
@@ -207,23 +207,9 @@ function sessionCandidate(session: Session): Candidate {
   };
 }
 
-const SESSION_PAGE = 50;
-
-/**
- * The newest `count` matches the searcher may see. A session's title can be its Todo's, so one carrying a private board
- * they may not see is left out, and reading goes on past a page of those.
- */
-function matchingSessions(filter: SearchSessionsFilter, count: number, visibility: Visibility): Session[] {
-  if (!visibility.active) return searchSessionsFiltered(filter, count);
-  const hidden = new Set(visibility.hiddenBoards());
-  const shown: Session[] = [];
-  for (let offset = 0; shown.length < count; offset += SESSION_PAGE) {
-    const page = searchSessionsFiltered(filter, SESSION_PAGE, offset);
-    shown.push(...page.filter((session) => privateBoardsCarried(initDb(), { sessions: [session] }).every((board) => !hidden.has(board))));
-    if (page.length < SESSION_PAGE) break;
-  }
-  return shown.slice(0, count);
-}
+/** The newest `count` matches the searcher may see: a session's title can be its Todo's. */
+const matchingSessions = (filter: SearchSessionsFilter, count: number, visibility: Visibility): Session[] =>
+  searchSessionsFiltered({ ...filter, excludeIds: hiddenSessionIds(initDb(), visibility) }, count);
 
 /**
  * Sessions are filtered in SQL rather than in process — there are far too many
