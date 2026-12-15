@@ -14,6 +14,8 @@ import {
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentNameIn } from "@/lib/department-name"
 import { operatorSafeTodoError, priorityLabel } from "@/lib/todos"
+import { detectShortcutPlatform } from "@/lib/shortcut-platform"
+import { createMoreHint, isCreateChord } from "./new-todo-keys"
 import { createDetail } from "./new-todo-preview"
 import { PropertyChip, useIsCreateMobile } from "./new-todo-chips"
 import { AssignOnCreateError, assignOnCreate } from "./new-todo-assign"
@@ -55,6 +57,7 @@ export function NewTodoDialog({
   }
 }) {
   const titleRef = useRef<HTMLInputElement>(null)
+  const platform = useMemo(() => detectShortcutPlatform(), [])
   const mobile = useIsCreateMobile()
   const [title, setTitle] = useState(defaults?.title ?? "")
   const [body, setBody] = useState("")
@@ -222,7 +225,7 @@ export function NewTodoDialog({
     >
       <div
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || !event.metaKey) return
+          if (!isCreateChord(event.nativeEvent, platform)) return
           event.preventDefault()
           void create(event.shiftKey)
         }}
@@ -372,7 +375,7 @@ export function NewTodoDialog({
             onClick={() => void create(true)}
             className="focus-outline min-h-11 rounded-full px-3 text-[12px] font-semibold text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)] disabled:opacity-40"
           >
-            Create more <span className="ml-1 font-normal opacity-60">⇧⌘↵</span>
+            Create more <span className="ml-1 font-normal opacity-60" data-testid="todo-new-create-more-hint">{createMoreHint(platform)}</span>
           </button>
           <span className="flex-1" />
           <button
