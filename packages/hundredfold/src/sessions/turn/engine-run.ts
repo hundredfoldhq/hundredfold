@@ -172,9 +172,25 @@ export async function resolveModelFallback(
   return fallbackModel;
 }
 
+/** How long a late answer waits for the failure it supersedes to be settled. The engine can still be reading what the turn spent. */
+const FAILURE_SETTLE_WAIT_MS = 60_000;
+const FAILURE_SETTLE_POLL_MS = 100;
+
+/** Wait until the session is no longer running this attempt. */
+async function awaitAttemptSettled(sessionId: string, attemptToken: string): Promise<void> {
+  const deadline = Date.now() + FAILURE_SETTLE_WAIT_MS;
+  const running = () => {
+    const live = getSession(sessionId);
+    return live?.attemptToken === attemptToken && live.status === "running";
+  };
+  while (running() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, FAILURE_SETTLE_POLL_MS));
+  }
+}
+
 /**
  * A turn that settled as failed but whose CLI later finished delivers its text
- * here. Restore a clean idle status and label the answer as a supersede, unless
+ * here, possibly before that failure has been written. Restore a clean idle status and label the answer as a supersede, unless
  * the session is gone or a newer turn already owns it.
  */
 async function recoverLateTurn(args: {
@@ -187,6 +203,7 @@ async function recoverLateTurn(args: {
 }): Promise<void> {
   const { input, plan, surface } = args;
   const sessionId = input.session.id;
+  await awaitAttemptSettled(sessionId, input.attemptToken);
   const live = getSession(sessionId);
   if (!live || live.engine !== plan.engineName) return;
 

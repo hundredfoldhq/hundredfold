@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * same transcripts: once as a local session, once as a remote one whose ssh is a shell on this machine.
  */
 
-const hoisted = vi.hoisted(() => ({ hostUp: true, sshCalls: 0 }));
+const hoisted = vi.hoisted(() => ({ hostUp: true, sshCalls: 0, whileReading: undefined as (() => void) | undefined }));
 
 vi.mock("node-pty", () => ({
   spawn: vi.fn(() => ({ pid: 3000, _exitCode: null, onData() {}, onExit() {}, kill() {}, write() {}, resize() {}, on() {} })),
@@ -25,11 +25,13 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
     ...actual,
     ensureRemoteReady: async () => ({ ready: true, facts }),
     cachedRemoteFacts: () => facts,
+    gatherFacts: async () => facts,
     prepareRemoteSession: async () => ({ destination: "builder@build-box", tunnelPort: 44321, sessionHome: "/stage/s", settingsPath: "/stage/s/settings.json", envFilePath: "/stage/s/env.sh" }),
     sshRun: async (_destination: string, args: string[], opts: { stdin?: string }) => {
       hoisted.sshCalls += 1;
+      hoisted.whileReading?.();
       if (!hoisted.hostUp) return { code: 255, stdout: "", stderr: "No route to host" };
-      const child = spawn("sh", ["-c", args.join(" ")]);
+      const child = spawn("sh", ["-c", args.join(" ")], { stdio: ["pipe", "pipe", "ignore"] });
       let stdout = "";
       child.stdout.setEncoding("utf-8").on("data", (d: string) => { stdout += d; });
       child.stdin.end(opts.stdin);
@@ -41,6 +43,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
 
 import { InteractiveClaudeEngine } from "../claude-interactive.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
+import { HookRegistry } from "../../gateway/hook-registry.js";
 import type { EngineResult } from "../../shared/types.js";
 
 const REMOTE = { remoteHost: "build-box", remoteUser: "builder", remoteCwd: "/srv/agents/proj" };
@@ -63,6 +66,7 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
   beforeEach(() => {
     hoisted.hostUp = true;
     hoisted.sshCalls = 0;
+    hoisted.whileReading = undefined;
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-remote-cost-"));
     transcript = path.join(dir, "c1.jsonl");
     agent = path.join(dir, "c1", "subagents", "agent-a1.jsonl");
@@ -132,5 +136,34 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
     const remote = await turn(REMOTE, twoRequestsAndASubagent, "all done");
     expect(remote).toMatchObject({ result: "all done", unpricedTurns: 1 });
     expect(remote.cost).toBeUndefined();
+  });
+
+  it("counts a turn as cost unknown, not as its sub-agent's share, when its own requests never reach the disk", async () => {
+    const lost = await turn({}, () => fs.appendFileSync(agent, entry("a1")), "never written");
+    expect(lost).toMatchObject({ result: "never written", unpricedTurns: 1 });
+    expect(lost.cost).toBeUndefined();
+  });
+
+  it("hears a late answer to a failed turn that lands while the host is being read", async () => {
+    const registry = new HookRegistry(30_000, 5_000, 10);
+    const deliver = (h: Record<string, unknown>) => registry.deliver("s1", { session_id: "c1", transcript_path: transcript, ...h } as never);
+    const unclaimed = vi.fn();
+    registry.setUnclaimedHookHandler(unclaimed);
+    engine = new InteractiveClaudeEngine(lifecycle, registry, { remote: () => ({ root: "/srv/agents", mount: "/mnt/home" }) as never, gatewayPort: () => 8722 });
+    const recovered: string[] = [];
+    hoisted.whileReading = () => deliver({ hook_event_name: "Stop", last_assistant_message: "the late answer" });
+    try {
+      const settled = engine.run({ sessionId: "s1", prompt: "go", cwd: "/tmp", model: "opus", ...REMOTE, onLateRecovery: (late: { result: string }) => recovered.push(late.result) } as never);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      deliver({ hook_event_name: "SessionStart" });
+      deliver({ hook_event_name: "UserPromptSubmit", prompt: "go" });
+      fs.appendFileSync(transcript, entry("m1"));
+      deliver({ hook_event_name: "StopFailure", error: "authentication_failed" });
+      expect(await settled).toMatchObject({ error: expect.any(String), numTurns: 1 });
+      expect(recovered).toEqual(["the late answer"]);
+      expect(unclaimed).not.toHaveBeenCalled();
+    } finally {
+      registry.dispose();
+    }
   });
 });

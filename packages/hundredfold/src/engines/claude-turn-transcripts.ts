@@ -84,8 +84,8 @@ function parseRemoteOutput(stdout: string, sentAt: number, receivedAt: number): 
 
 export interface RemoteTranscriptsRequest {
   destination: string;
-  /** Node on that host, from its facts. */
-  nodeBin: string;
+  /** Node on that host, found within `timeoutMs`. */
+  nodeBin: (timeoutMs: number) => Promise<string>;
   transcriptPath: string;
   /** The earliest entry wanted, by this host's clock. */
   since: number;
@@ -98,9 +98,10 @@ async function readUntilAnswered(request: RemoteTranscriptsRequest, run: typeof 
   if (!path.posix.isAbsolute(request.transcriptPath) || !request.transcriptPath.endsWith(".jsonl")) throw new Error("not a transcript path");
   const script = fs.readFileSync(assetPath("remote-turn-transcripts.mjs"), "utf-8");
   const startedAt = Date.now();
+  const nodeBin = await request.nodeBin(REMOTE_TRANSCRIPTS_TIMEOUT_MS);
   for (;;) {
     const attemptAt = Date.now();
-    const read = await readRemoteOnce(request, script, startedAt + REMOTE_TRANSCRIPTS_TIMEOUT_MS - attemptAt, run);
+    const read = await readRemoteOnce(request, nodeBin, script, startedAt + REMOTE_TRANSCRIPTS_TIMEOUT_MS - attemptAt, run);
     if (read === "missing" || request.answered(read)) return read;
     if (attemptAt - startedAt >= REMOTE_ANSWER_WAIT_MS) throw new Error("the turn's answer is not in it");
     await new Promise((resolve) => setTimeout(resolve, REMOTE_ANSWER_POLL_MS));
@@ -108,9 +109,9 @@ async function readUntilAnswered(request: RemoteTranscriptsRequest, run: typeof 
 }
 
 /** One read of a remote session's transcripts. Throws with the reason when they were not read whole. */
-async function readRemoteOnce(request: RemoteTranscriptsRequest, script: string, timeoutMs: number, run: typeof sshRun): Promise<TurnTranscripts | "missing"> {
+async function readRemoteOnce(request: RemoteTranscriptsRequest, nodeBin: string, script: string, timeoutMs: number, run: typeof sshRun): Promise<TurnTranscripts | "missing"> {
   const since = request.since - REMOTE_READ_MARGIN_MS;
-  const command = `${shq(request.nodeBin)} --input-type=module - ${shq(request.transcriptPath)} ${since}`;
+  const command = `${shq(nodeBin)} --input-type=module - ${shq(request.transcriptPath)} ${since}`;
   const sentAt = Date.now();
   const res = await run(request.destination, [command], { stdin: script, timeoutMs });
   if (res.code !== 0) throw new Error(res.code === null ? `no answer within ${timeoutMs} ms` : `exit ${res.code}: ${res.stderr.trim().slice(-200)}`);

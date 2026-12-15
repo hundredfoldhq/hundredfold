@@ -146,20 +146,29 @@ export function turnSpend(read: TurnTranscripts, model: string | undefined, wind
   return { own: priceRequests(own, model), all: priceRequests([...own, ...subagents], model) };
 }
 
+/** Record that what the turn spent is not known. It still answers for its sub-agents' window: their spend is part of what is not known. */
+function applyUnknownCost(result: EngineResult): boolean {
+  delete result.cost;
+  result.unpricedTurns = result.numTurns || 1;
+  return true;
+}
+
 /** Put a turn's cost on its result, however the turn ended: one stopped part-way has spent its tokens too. Returns
  *  whether the turn now answers for its sub-agents' window.
  *
- *  A read that failed makes the cost unknown, never what little was read. A failed turn that reached no model keeps
- *  the turn count it settled with, because no cost and no turns is how `isDeadSessionError` knows a stale resume id;
- *  what sub-agents spent before it is left for the next turn. */
-export function applyTurnCost(result: EngineResult, read: TurnTranscriptsRead, model: string | undefined, window: TurnWindow): boolean {
+ *  A read that failed makes the cost unknown, never what little was read. So does a transcript with none of the
+ *  requests behind the turn's answer (`hasAnswer`): its sub-agents' alone are not the turn's cost. */
+export function applyTurnCost(result: EngineResult, read: TurnTranscriptsRead, model: string | undefined, window: TurnWindow, hasAnswer = false): boolean {
   if (read === "missing") return false;
-  if (read === "unreadable") {
-    delete result.cost;
-    result.unpricedTurns = result.numTurns || 1;
-    return true;
-  }
-  const { own, all } = turnSpend(read, model, window);
+  if (read === "unreadable") return applyUnknownCost(result);
+  const spend = turnSpend(read, model, window);
+  if (hasAnswer && spend.own.turns === 0) return applyUnknownCost(result);
+  return applySpend(result, spend);
+}
+
+/** A failed turn that reached no model keeps the turn count it settled with, because no cost and no turns is how
+ *  `isDeadSessionError` knows a stale resume id; what sub-agents spent before it is left for the next turn. */
+function applySpend(result: EngineResult, { own, all }: { own: Spend; all: Spend }): boolean {
   const reachedNoModel = !!result.error && !own.cost && own.unpricedTurns === 0;
   const spend = reachedNoModel ? own : all;
   if (spend.turns === 0) return false;

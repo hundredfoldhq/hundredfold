@@ -48,6 +48,7 @@ import {
   remoteSessionBinDir,
   cachedRemoteFacts,
   ensureRemoteReady,
+  gatherFacts,
   remoteNodeDir,
   remoteSessionHome,
   prepareRemoteSession,
@@ -3097,6 +3098,14 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       this.maybeEmitBackground(hundredfoldSessionId);
     }
 
+    // Turn settled as an API-error failure — the CLI may still be retrying.
+    // Keep listening for a late Stop so a wrong "failed" verdict self-corrects.
+    // From here, not from the return: the reads below can take seconds, and a
+    // Stop nobody listens for meanwhile is taken for a terminal turn's and lost.
+    if (result.error && resolver.stopFailure) {
+      this.armLateRecovery(hundredfoldSessionId, opts);
+    }
+
     // Reconstruct cost from the transcripts (the Stop hook carries no cost). An
     // interrupted turn has no Stop or StopFailure to name its transcript, but
     // its earlier hooks did.
@@ -3122,7 +3131,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       }
       // Scope to THIS turn: the transcript is cumulative and the caller adds
       // result.cost to the session total, so an unscoped sum over-counts.
-      if (applyTurnCost(result, read, opts.model, { from: turnTranscriptFrom, subagentsFrom, until })) {
+      if (applyTurnCost(result, read, opts.model, { from: turnTranscriptFrom, subagentsFrom, until }, answer.trim() !== "")) {
         setCapped(this.subagentsCostedTo, hundredfoldSessionId, until);
       }
     }
@@ -3162,11 +3171,6 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // wait/retry/fallback machinery engages exactly as it does for `claude -p`.
     const rl = await rateLimitFromStopFailure(resolver.stopFailure, claudeResetSource(opts));
     if (rl) result.rateLimit = rl;
-    // Turn settled as an API-error failure — the CLI may still be retrying.
-    // Keep listening for a late Stop so a wrong "failed" verdict self-corrects.
-    if (result.error && resolver.stopFailure) {
-      this.armLateRecovery(hundredfoldSessionId, opts);
-    }
     return result;
   }
 
@@ -3179,11 +3183,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       return readTurnTranscripts(transcriptPath, since);
     }
     const destination = sshDestination(opts);
-    const facts = cachedRemoteFacts(destination);
     // At shutdown the gateway has seconds left: an ssh round trip could outlive it, and the turn's record with it.
-    if (!facts || this.shuttingDown) return "unreadable";
+    if (this.shuttingDown) return "unreadable";
     return await readRemoteTurnTranscripts({
-      destination, nodeBin: facts.nodeBin, transcriptPath, since,
+      destination, transcriptPath, since,
+      // Known since the spawn, unless another session on the host has had its facts read again.
+      nodeBin: async (timeoutMs) => (await gatherFacts(destination, timeoutMs)).nodeBin,
       answered: (read) => !answer.trim() || holdsTurnAnswer(read.main, from + read.clockOffsetMs, answer),
     });
   }

@@ -16,7 +16,7 @@ type Run = (destination: string, args: string[], opts?: { stdin?: string | Buffe
 
 /** What ssh does with the command, on this machine. */
 const shell: Run = (_destination, args, opts = {}) => new Promise((resolve) => {
-  const child = spawn("sh", ["-c", args.join(" ")]);
+  const child = spawn("sh", ["-c", args.join(" ")], { stdio: ["pipe", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
   child.stdout.setEncoding("utf-8").on("data", (d: string) => { stdout += d; });
@@ -46,7 +46,7 @@ describe.skipIf(process.platform === "win32")("readRemoteTurnTranscripts", () =>
   afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
   const readRemote = (run: Run = shell, answered: (read: TurnTranscripts) => boolean = () => true) =>
-    readRemoteTurnTranscripts({ destination: "builder@build-box", nodeBin: process.execPath, transcriptPath: transcript, since: FROM, answered }, run as never);
+    readRemoteTurnTranscripts({ destination: "builder@build-box", nodeBin: async () => process.execPath, transcriptPath: transcript, since: FROM, answered }, run as never);
 
   function writeSubagent(name: string, ...entries: string[]): string {
     const file = path.join(transcript.replace(/\.jsonl$/, ""), "subagents", name);

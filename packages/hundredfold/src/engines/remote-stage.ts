@@ -440,11 +440,11 @@ function engineFacts(kv: Record<string, string>): Pick<RemoteFacts, "claudeBin" 
   };
 }
 
-export async function gatherFacts(destination: string): Promise<RemoteFacts> {
+export async function gatherFacts(destination: string, timeoutMs?: number): Promise<RemoteFacts> {
   const cached = factsCache.get(destination);
   if (cached) return cached;
 
-  const res = await sshScript(destination, FACTS_SCRIPT);
+  const res = await sshScript(destination, FACTS_SCRIPT, [], { timeoutMs });
   if (res.code !== 0) {
     throw new Error(`could not read host facts from ${destination}: ${res.stderr.trim() || `exit ${res.code}`}`);
   }
