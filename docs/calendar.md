@@ -294,6 +294,7 @@ calendar:
   maxRunsPerUserPerDay: 30      # runs started per person per day
   runs:
     monthlyUsdPerUser: 10       # US dollars per person per month; 0 stops every run
+    allowUnpricedModels: false  # true lets runs use a model whose price is not known
     concurrency: 2              # runs at once on the whole instance
     deadlineMin: 15             # a run taking longer is stopped, and changes nothing
     allowed:                    # what people's calendar files may name
@@ -310,8 +311,12 @@ that engine's default model, and no employee.
 - **Failed runs count** towards the daily limit. Skipped ones do not.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
 - **Claude runs are counted at API prices**, even when you pay by subscription.
-- **A model Hundredfold has no price for counts as $0**, so the monthly limit never stops it. The `fable` model is one. Check
-  that `costUsd` is above 0 on [an applied run](#undo-a-run), and rely on the daily limit if it is not.
+- **A run stopped early counts** what it had spent by then. A reply cut off partway is not counted, nor is what a run had
+  spent when a usage limit paused it.
+- **A model with no known price holds the runs**, because the monthly limit cannot be applied to it. The `fable` model is
+  one. The problem names the model in the calendar's settings, and the operator is told once a day. Choose a model with a
+  price, or set `allowUnpricedModels: true`: the monthly limit then does nothing for such runs, and the daily limit still
+  applies. Runs on `opencode` report their own cost, and local `ollama/` models are free, so neither is held.
 - **An employee's own budget** also stops runs that work as that employee.
 
 Runs work on the `claude` and `opencode` engines only. If your default engine is another one, name one of these in
@@ -411,6 +416,18 @@ to events elsewhere.
 A change made on one side only never overwrites the other side's edits. When both sides changed the same thing, the
 later change wins and the other is noted in the Todo's history.
 
+### Use one event
+
+Select an event on the calendar:
+
+- **Make a Todo** puts a Todo with the event's title and time on your personal board, linked to the event.
+- **Unlink** stops the two following each other. Both stay.
+- **Ignore** keeps the event on the calendar and frees its time for work. **Stop ignoring** takes it back.
+
+Only what fits the event is offered. An all-day event, shown above the day's hours, can be ignored but not made a Todo. A
+linked event is not ignored as well, because its Todo holds its time. To bring back an event whose whole calendar is
+ignored, set that calendar to **Read** in the settings.
+
 ### Events that become Todos
 
 Under **Events that become Todos**, choose calendars or a title match (for example `[todo]`). Matching events in the
@@ -437,17 +454,18 @@ account and your choices are kept.
 
 ## Board members
 
-A board member has a calendar of their own, at `/calendar` on the instance's address. In their app, open the account menu,
-choose **Calendar settings**, then **Calendar**.
+A board member has a calendar of their own: **Calendar** at the top of their app, or `/calendar` on the instance's
+address. **Calendar settings** is in the account menu.
 
 There they can turn it on, see their blocks and deadlines, move and pin blocks, mark work done, add busy time and time
 off, change a single day, re-plan and use the quick fixes their board role allows. Their runs have their own daily and
 monthly limits.
 
 They can also [connect their own Google account](#board-members-connect-their-own-account). They cannot open anyone else's
-calendar, or edit their calendar file in the app. The Todo page shows them the start and due dates but not the other
-schedule fields. To have their personal Todos planned, set `autoScheduleNewPersonalTodos: true` in their
-[calendar file](#your-calendar-file).
+calendar, or edit their calendar file in the app.
+
+On a Todo's page they see the same **Schedule** fields as the operator. A collaborator or owner of the board can change
+them; a viewer can only read them. The start and due dates stay the operator's to set.
 
 ## Privacy
 
