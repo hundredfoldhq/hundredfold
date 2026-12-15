@@ -1860,7 +1860,7 @@ export async function handleApiRequest(
     })) return;
 
     // GET /api/cost/report — GRS-020c cost-only read surface. Deterministic
-    // aggregate over existing sessions.total_cost/total_turns; no budgets,
+    // aggregate over existing sessions.total_cost/total_turns/unpriced_turns; no budgets,
     // thresholds, work-item joins, or mutation.
     if (method === "GET" && pathname === "/api/cost/report") {
       const groupBy = readCleanSearchParam(url, "groupBy") || "employee";
@@ -1880,7 +1880,7 @@ export async function handleApiRequest(
       const report = getCostReport({ groupBy, since, until, employee, limit });
       return json(res, {
         ...report,
-        hint: "Costs are engine-reported per session; missing/zero rows mean the engine reported none.",
+        hint: "Costs are engine-reported per session. unpricedTurns had no known cost and are missing from cost, so above zero the real spend is higher.",
       });
     }
 
