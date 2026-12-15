@@ -21,7 +21,7 @@ It also ends the session's Claude Code process, idle or not. That process stays 
 Two things can outlive a stop:
 
 - **A command the session detached from its shell** (`nohup`, `setsid`). The engine does not track it, so the reply cannot name it. It cannot wake the session, but check for one before reusing its worktree.
-- **A turn the operator typed into the terminal.** A stop does not cut it off, so its process stays up: the reply says `processLeftRunning: true` and lists the tasks in it as `runningBackgroundTasks`. Stop the session again once that turn ends. A typed turn that has shown nothing for 30 seconds no longer counts.
+- **A turn the operator typed into the terminal.** A stop does not cut it off, so its process stays up: the reply says `processLeftRunning: true` and lists the tasks in it as `runningBackgroundTasks`. Stop the session again once that turn ends. With no message waiting behind it, a typed turn that has shown nothing for 30 seconds no longer counts and the process ends.
 
 ## Waiting
 

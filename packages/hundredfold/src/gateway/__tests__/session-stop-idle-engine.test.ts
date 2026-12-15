@@ -143,6 +143,27 @@ describe("stopping an idle Claude session that holds background tasks", () => {
     engine.kill(session.id);
   });
 
+  it("says the process is still up when the typed turn it spared has long been silent, as one at a permission dialog is", async () => {
+    const { TYPED_TURN_STOP_QUIET_MS } = await import("../../engines/claude-interactive.js");
+    vi.spyOn(engine as unknown as { screenShowsSafetyPrompt(): Promise<boolean> }, "screenShowsSafetyPrompt").mockResolvedValue(true);
+    const { session, process } = parkedSession();
+    typePrompt(session.id);
+    const turn = engine.run({ sessionId: session.id, prompt: "from the gateway", cwd: "/tmp" } as never);
+    await vi.waitFor(() => expect(engine.isTurnRunning(session.id)).toBe(true));
+    h.registry.updateSession(session.id, { status: "running" });
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + TYPED_TURN_STOP_QUIET_MS + 1_000);
+    try {
+      const { body } = await stop(session.id);
+      expect(body).toMatchObject({ processLeftRunning: true, endingBackgroundTasks: [] });
+      expect(body.runningBackgroundTasks.map((task: { id: string }) => task.id)).toEqual(["bash1", "mon1"]);
+    } finally {
+      now.mockRestore();
+    }
+    expect((await turn).error).toMatch(/Interrupted/);
+    expect(process.killed).toBe(false);
+    engine.kill(session.id);
+  });
+
   it("is not held off by a typed turn that ended without a Stop, as one cancelled with Esc does", async () => {
     const { TYPED_TURN_STOP_QUIET_MS } = await import("../../engines/claude-interactive.js");
     const { session, process } = parkedSession();

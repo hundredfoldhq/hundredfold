@@ -10,7 +10,7 @@ import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
 import { clearSessionStopped, hasStoppedMark, isStoppedByUser, markSessionStopped } from "../sessions/stopped-marker.js";
 import { getSession, listReleasableParentCompletionQueuesForSource, RESTART_RESUME_META_KEY, RESTART_RESUME_REASON_META_KEY, updateSession } from "../sessions/registry.js";
 import { removePendingSwitch } from "../sessions/pending-switch.js";
-import { interruptSessionTurn, killSessionEngines, servesTypedTurn, sessionBackgroundTasks } from "./session-interrupt.js";
+import { hasOpenTypedTurn, interruptSessionTurn, killSessionEngines, sessionBackgroundTasks } from "./session-interrupt.js";
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
 
@@ -84,7 +84,7 @@ function endEngines(context: ApiContext, session: Session, turnRunning: boolean)
   else killSessionEngines(context, session, USER_STOP_INTERRUPTION_REASON);
   const runningTasks = sessionBackgroundTasks(context, session);
   const left = new Set(runningTasks.map((task) => task.id));
-  return { endingTasks: held.filter((task) => !left.has(task.id)), runningTasks, processLeftRunning: servesTypedTurn(context, session) };
+  return { endingTasks: held.filter((task) => !left.has(task.id)), runningTasks, processLeftRunning: hasOpenTypedTurn(context, session) };
 }
 
 /**

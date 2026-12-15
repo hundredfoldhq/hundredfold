@@ -2,7 +2,7 @@
 // and the stop's own bookkeeping (`session-stop.ts`) all reach it, and none of
 // them may pull `api.ts` in behind it.
 import type { Engine, Session } from "../shared/types.js";
-import { isInterruptibleEngine, mayServeTypedTurn } from "../shared/types.js";
+import { isInterruptibleEngine, mayHaveTypedTurn } from "../shared/types.js";
 import { isBackgroundTasksSource, type BackgroundTaskWait } from "../shared/session-waits.js";
 import { updateSession } from "../sessions/registry.js";
 import { notifySessionSettled } from "../sessions/settled-listeners.js";
@@ -30,9 +30,9 @@ export function sessionBackgroundTasks(context: ApiContext, session: Session): B
   return [...tasks.values()];
 }
 
-/** Whether one of the session's engine processes is serving a turn the operator typed into its terminal. */
-export function servesTypedTurn(context: ApiContext, session: Session): boolean {
-  return [...enginesOf(context, session)].some((engine) => mayServeTypedTurn(engine) && engine.servesTypedTurn(session.id));
+/** Whether one of the session's engine processes is up with a turn the operator typed into its terminal. */
+export function hasOpenTypedTurn(context: ApiContext, session: Session): boolean {
+  return [...enginesOf(context, session)].some((engine) => mayHaveTypedTurn(engine) && engine.hasOpenTypedTurn(session.id));
 }
 
 export function killSessionEngines(context: ApiContext, session: Session, reason: string): void {

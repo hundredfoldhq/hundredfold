@@ -3878,7 +3878,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (WAIT_ONLY_INTERRUPTS.has(reason)) return;
     }
     // Nor does a stop cut off the operator's turn when nothing was waiting behind it.
-    if (reason === USER_STOP_INTERRUPTION_REASON && !this.active.has(sessionId) && this.servesTypedTurn(sessionId)) return;
+    if (reason === USER_STOP_INTERRUPTION_REASON && !this.active.has(sessionId) && this.typedTurnIsWorking(sessionId)) return;
     const stopping = this.backgroundStops.get(sessionId);
     if (stopping) stopping.reason = reason.startsWith("Interrupted") ? reason : `Interrupted: ${reason}`;
     this.cancelLateRecovery(sessionId);
@@ -3921,11 +3921,15 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    * ended with Esc never sends one, and would otherwise keep a stop from ever ending the process. So a typed turn also
    * has to have shown output, or have a request in flight, within TYPED_TURN_STOP_QUIET_MS.
    */
-  servesTypedTurn(sessionId: string): boolean {
+  private typedTurnIsWorking(sessionId: string): boolean {
     const openedAt = this.terminalTurns.get(sessionId);
     if (openedAt === undefined || !this.lifecycle.getWarm(sessionId)) return false;
     const lastSign = Math.max(openedAt, this.lastOutputAt.get(sessionId) ?? 0);
     return Date.now() - lastSign < TYPED_TURN_STOP_QUIET_MS || this.hasActiveUpstream(sessionId);
+  }
+
+  hasOpenTypedTurn(sessionId: string): boolean {
+    return this.terminalTurns.has(sessionId) && this.lifecycle.getWarm(sessionId) !== undefined;
   }
 
   /** True only while a turn is in flight (distinct from "PTY is warm"). */
