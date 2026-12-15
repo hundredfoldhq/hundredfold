@@ -2,6 +2,7 @@
 // screen looks adds it here (or reuses an entry) so before and after are
 // always taken the same way. `url` receives the ids seed.mjs wrote; `ready`
 // is the text that proves the screen has rendered its data.
+import { openChatMenu } from './chat-menu.mjs'
 import { DIALOG_SCREENS } from './screens-dialogs.mjs'
 import { AUTH_SCREENS } from './screens-auth.mjs'
 import { ORG_SCREENS } from './screens-org.mjs'
@@ -266,7 +267,7 @@ export const SCREENS = [
     url: (f) => `/?session=${f.chatSession}`,
     ready: 'Add a step for the changelog',
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'More options' }).first().click()
+      await openChatMenu(page)
       await page.getByText('Open beside').first().click()
       const trigger = page.locator('[data-chat-pane-menu-trigger]').first()
       await trigger.waitFor({ state: 'attached', timeout: 10_000 })

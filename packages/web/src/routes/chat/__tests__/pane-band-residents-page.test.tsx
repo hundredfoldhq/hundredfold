@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, waitFor, within } from '@testing-library/react'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { apiMocks, gateway, pane, renderRoute, sessionIds } from './multi-pane-page-harness'
 
@@ -43,7 +43,7 @@ describe('pane-owned former header residents', () => {
     expect(pane('d')).toBe(paneD)
   })
 
-  it('anchors copy feedback inside the focused pane and keeps the single-pane placement', async () => {
+  it('anchors copy feedback inside the focused pane, one pane or several', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     persistPanes(['a', 'b'], 'a', ['b', 'a'])
@@ -68,9 +68,8 @@ describe('pane-owned former header residents', () => {
     renderRoute()
     await waitFor(() => expect(pane('a').textContent).toContain('transcript-a'))
     fireEvent.keyDown(window, { key: 'c' })
-    const pageToast = await screen.findByTestId('chat-page-copy-toast')
-    expect(pageToast.className).toContain('right-4')
-    expect(pageToast.className).toContain('top-[58px]')
-    expect(within(pane('a')).queryByTestId('chat-pane-copy-toast')).toBeNull()
+    const onlyToast = await within(pane('a')).findByTestId('chat-pane-copy-toast')
+    expect(onlyToast.className).toContain('bottom-4')
+    expect(document.querySelector('[data-chat-page-copy-toast]')).toBeNull()
   })
 })
