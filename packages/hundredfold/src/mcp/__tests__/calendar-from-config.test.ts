@@ -14,6 +14,6 @@ it.each([
   ["turns it on", "calendar:\n  enabled: true\n", true],
   ["turns it off", "calendar:\n  enabled: false\n", false],
 ])("agents' tools hold the calendar by config.yaml: one that %s", (_label, block, served) => {
-  fs.writeFileSync(path.join(home, "config.yaml"), `gateway:\n  port: 7777\n  host: 127.0.0.1\nengines:\n  default: claude\n  claude:\n    bin: claude\n    model: opus\n${block}`);
+  fs.writeFileSync(path.join(home, "config.yaml"), `gateway:\n  port: 1\n  host: 127.0.0.1\nengines:\n  default: claude\n  claude:\n    bin: claude\n    model: opus\n${block}`);
   expect(buildTools({ calendarEnabled: calendarEnabledFromConfig() }).some((tool) => tool.name === "calendar")).toBe(served);
 });

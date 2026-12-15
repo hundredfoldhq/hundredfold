@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Database as DatabaseType } from "better-sqlite3";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { calendarOn } from "../shared/calendar-config.js";
@@ -201,6 +202,12 @@ function readSchedule(r: CalendarRequest): void {
   json(r.res, scheduleView(db, item));
 }
 
+/** An agent says what it did to whoever asked, so it is also told whether anything will come of it. */
+function scheduleReply(db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
+  const view = scheduleView(db, item);
+  return caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view;
+}
+
 async function patchSchedule(r: CalendarRequest): Promise<void> {
   const caller = r.deps.caller();
   if (!caller) return;
@@ -216,9 +223,7 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
-  const view = scheduleView(db, written.item);
-  // An agent says what it did to whoever asked, so it is told when nothing will come of it.
-  json(r.res, caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view);
+  json(r.res, scheduleReply(db, caller, written.item));
 }
 
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
