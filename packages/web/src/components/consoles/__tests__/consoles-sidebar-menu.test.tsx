@@ -74,6 +74,8 @@ function harness(start: SplitLayout) {
     show: (id) => set(showTab(layout, id)),
     focusPane: vi.fn(),
     snap: vi.fn(),
+    closeOthers: vi.fn(),
+    splitRight: vi.fn(),
   })
   return { controls, bind: (fn: () => void) => { rerender = fn }, get layout() { return layout } }
 }

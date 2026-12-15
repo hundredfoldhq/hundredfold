@@ -36,7 +36,7 @@ import {
   type SplitLayout,
 } from './split-layout'
 import { loadSplitLayout, persistSplitLayout } from './split-layout-storage'
-import { closeAllUnpinned, closeUserTab, isPinned, pinTab, unpinTab } from './pinned-tabs'
+import { closeAllUnpinned, closeOtherUnpinned, closeUserTab, isPinned, pinTab, unpinTab } from './pinned-tabs'
 import { fileTabId, type FileTabRef } from './file-tab'
 import { viewTabId, type ViewTabRef } from './view-tab'
 import { isChatTabId, isNewChatTabId, todoTabId } from './tab-kind'
@@ -50,7 +50,7 @@ import { capWindowWidth, savedSidebarWidth } from '../sidebar-width-store'
 import { applySplitDrop, type SplitDropContext } from './split-drop'
 import type { SplitDropHit } from './split-geometry'
 import { withOpenedFrom } from './tab-groups'
-import { snapLayout, type SnapId } from './layout-snap'
+import { snapLayout, splitRightLayout, type SnapId, type SplitRoom } from './layout-snap'
 import { closedTabs } from './closed-tabs'
 
 /** The most panes this window shows (grid-layout.ts capForViewport), with the chat list's width taken out. */
@@ -124,6 +124,8 @@ export interface SplitLayoutControls {
   /** Closes every unpinned tab in every pane: the pinned ones stay, and with none pinned no group
    * is left, the layout as it is on a first visit. */
   closeAll: () => void
+  /** Closes every unpinned tab but the one in front, in every pane (pinned-tabs.ts closeOtherUnpinned). */
+  closeOthers: () => void
   keep: (sessionId: string) => void
   /** Pins a tab (keeping it, if it was a preview), or unpins it. */
   pin: (tabId: string) => void
@@ -134,6 +136,8 @@ export interface SplitLayoutControls {
   focusPane: (tabId: string) => void
   /** Snaps a pane from the layout menu (layout-snap.ts); `columns` is the auto grid's, as for resize. */
   snap: (groupId: string, snap: SnapId, columns: number) => void
+  /** Splits a pane to the right for the Split right command (layout-snap.ts splitRightLayout): `room` is what the split has to fit. */
+  splitRight: (groupId: string, columns: number, room: SplitRoom) => void
 }
 
 /**
@@ -243,6 +247,16 @@ function useFollowCommitted(
   return useCallback((sessionId: string | null) => { adoptedRef.current = sessionId }, [])
 }
 
+/** Remembers the tabs `after` no longer holds, oldest first and the one in front last, as a close one by one would have. */
+function rememberClosedBy(before: SplitLayout, after: SplitLayout): void {
+  const front = focusedGroup(before)?.activeTab
+  const rank = (id: string) => (id === front ? Number.MAX_SAFE_INTEGER : before.focusHistory.lastIndexOf(id))
+  groupsOf(before).flatMap((group) => group.tabs)
+    .filter((id) => !groupOfSession(after, id))
+    .sort((a, b) => rank(a) - rank(b))
+    .forEach((id) => closedTabs.remember(id))
+}
+
 function useSplitControls(
   layout: SplitLayout,
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
@@ -262,7 +276,13 @@ function useSplitControls(
     if (groupOfSession(layout, sessionId) && !isPinned(layout, sessionId)) closedTabs.remember(sessionId)
     setLayout((current) => closeUserTab(current, sessionId))
   }, [layout, setLayout])
-  const closeAll = useCallback(() => setLayout((current) => closeAllUnpinned(current)), [setLayout])
+  // A bulk close remembers what it took out, the tab in front last, so reopening brings that one back first.
+  const closeWith = useCallback((close: (layout: SplitLayout) => SplitLayout) => {
+    rememberClosedBy(layout, close(layout))
+    setLayout((current) => close(current))
+  }, [layout, setLayout])
+  const closeAll = useCallback(() => closeWith(closeAllUnpinned), [closeWith])
+  const closeOthers = useCallback(() => closeWith(closeOtherUnpinned), [closeWith])
   const keep = useCallback((sessionId: string) => setLayout((current) => keepTab(current, sessionId)), [setLayout])
   const pin = useCallback((tabId: string) => setLayout((current) => pinTab(current, tabId)), [setLayout])
   const unpin = useCallback((tabId: string) => setLayout((current) => unpinTab(current, tabId)), [setLayout])
@@ -271,7 +291,10 @@ function useSplitControls(
   const snap = useCallback((groupId: string, kind: SnapId, columns: number) => {
     setLayout((current) => snapLayout(project(current), groupId, kind, columns))
   }, [project, setLayout])
-  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, keep, pin, unpin, show, focusPane, snap }), [close, closeAll, equalize, focusPane, layout, keep, pin, place, resize, show, snap, unpin])
+  const splitRight = useCallback((groupId: string, columns: number, room: SplitRoom) => {
+    setLayout((current) => splitRightLayout(project(current), groupId, columns, room))
+  }, [project, setLayout])
+  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, closeOthers, keep, pin, unpin, show, focusPane, snap, splitRight }), [close, closeAll, closeOthers, equalize, focusPane, layout, keep, pin, place, resize, show, snap, splitRight, unpin])
 }
 
 /** A document opened as the layout op leaves it. */

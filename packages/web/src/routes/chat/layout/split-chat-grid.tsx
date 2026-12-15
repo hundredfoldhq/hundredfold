@@ -128,6 +128,19 @@ export function SplitChatGrid(props: ChatGridProps) {
 }
 
 /**
+ * Focuses a pane by its key, as clicking it does: a chat's pane through the page's focus handler, any other pane
+ * (a document, a new chat) by focusing its group, with the route moving to a chat the group holds under it.
+ */
+export function focusPaneByKey(split: SplitLayoutControls, key: string, onFocus: (sessionId: string) => void): void {
+  if (isChatTabId(key)) return onFocus(key)
+  // The key is the pane's tab when it was drawn; its strip may have just shown another one.
+  split.focusPane(key)
+  // A new chat or document shown over a chat makes that chat the route's, as the chat's own pane does.
+  const chat = paneSessionForTab(split.layout, key)
+  if (chat) onFocus(chat)
+}
+
+/**
  * The grid's props with the panes that have no chat handled here: a document-only pane's key is its
  * document's tab id and a new chat's is its own, neither a session, so the page's focus handler never
  * sees one. Focusing such a pane focuses its group, keeping the tab it shows; the route moves to a
@@ -141,14 +154,7 @@ function useChatlessPaneProps(props: ChatGridProps, split: SplitLayoutControls):
   const { onFocus, renderPane } = props
   return {
     focusedId: focusedPaneKey && !isChatTabId(focusedPaneKey) ? focusedPaneKey : props.focusedId,
-    onFocus: (key) => {
-      if (isChatTabId(key)) return onFocus(key)
-      // The key is the pane's tab when it was drawn; its strip may have just shown another one.
-      split.focusPane(key)
-      // A new chat or document shown over a chat makes that chat the route's, as the chat's own pane does.
-      const chat = paneSessionForTab(split.layout, key)
-      if (chat) onFocus(chat)
-    },
+    onFocus: (key) => focusPaneByKey(split, key, onFocus),
     renderPane: (key, active) => (isDocTabId(key) ? renderDocPane(key) : renderPane(key, active)),
   }
 }

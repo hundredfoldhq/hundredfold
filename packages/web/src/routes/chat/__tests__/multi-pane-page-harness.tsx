@@ -7,7 +7,7 @@ import type { SessionWaitsResponse } from '@/lib/session-waits'
 import ChatPageWrapper from '../page'
 import { CHAT_SESSION_DND_MIME } from '../chat-session-dnd'
 
-const { sessionIds, chatTabsMock, listLoadGate } = vi.hoisted((): {
+const { sessionIds, chatTabsMock, listLoadGate, sidebarSwitcher } = vi.hoisted((): {
   sessionIds: string[]
   // The page's open-chats list. A suite that needs it empty, or needs to see the page clear it,
   // moves `tabs` or reads the spy; every other suite gets the four seeded chats, as before.
@@ -15,10 +15,13 @@ const { sessionIds, chatTabsMock, listLoadGate } = vi.hoisted((): {
   // Holds the list's report of its first load, so a suite can act before the page hears it: a loaded host
   // does that by chance. Open by default; `held` is what the page has not heard yet.
   listLoadGate: { hold: boolean; held: Array<() => void> }
+  // Mounts the real title launcher in the sidebar, as the desktop sidebar does; off by default.
+  sidebarSwitcher: { on: boolean }
 } => ({
   sessionIds: ['a', 'b', 'c', 'd'],
   chatTabsMock: { tabs: [], closeAllTabs: vi.fn() },
   listLoadGate: { hold: false, held: [] },
+  sidebarSwitcher: { on: false },
 }))
 const gateway = vi.hoisted(() => ({
   listeners: new Set<(frame: { event: string; payload: unknown }) => void>(),
@@ -108,6 +111,7 @@ vi.mock('@/components/page-layout', async () => {
  *  the surface they were written against. */
 vi.mock('@/components/chat/chat-sidebar', async () => {
   const { startTransition, useEffect, useRef } = await import('react')
+  const { WorkspaceLauncher } = await import('@/components/workspaces/workspace-menu')
   return {
     ChatSidebar: ({ variant, onNewChat, onSelect, onSessionsLoaded, onOrderComputed, onContactEmployee }: {
       variant?: string
@@ -134,6 +138,17 @@ vi.mock('@/components/chat/chat-sidebar', async () => {
       }, [onOrderComputed])
       return (
         <div data-testid="chat-sidebar">
+          {sidebarSwitcher.on && variant !== 'mobile' && (
+            <WorkspaceLauncher
+              trigger="title"
+              workspaces={[
+                { id: 'main', name: 'main', displayName: 'Main gateway', port: 7777, running: true, current: true, switchUrl: 'http://main.test/' },
+                { id: 'team', name: 'team', displayName: 'Team gateway', port: 7778, running: true, current: false, switchUrl: 'http://team.test/' },
+              ]}
+              onAdd={() => {}}
+              onStart={() => {}}
+            />
+          )}
           <button type="button" onClick={onNewChat}>Start empty chat</button>
           {variant === 'mobile' && sessionIds.map((id) => (
             <button key={id} type="button" data-testid={`list-row-${id}`} onClick={() => onSelect(id)} />
@@ -257,4 +272,4 @@ export async function openChatBeside() {
   fireEvent.click((await screen.findAllByRole('menuitem', { name: 'Open beside' }))[0])
 }
 
-export { apiMocks, chatTabsMock, gateway, listLoadGate, sessionIds }
+export { apiMocks, chatTabsMock, gateway, listLoadGate, sessionIds, sidebarSwitcher }
