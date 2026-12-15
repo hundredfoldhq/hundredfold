@@ -59,7 +59,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const redirect = (state: string, extra = `code=${SECRETS.code}`) => `http://127.0.0.1:7123/api/calendar/google/callback?state=${state}&${extra}`;
 const connect = async (owner = OWNER) => {
   const { state } = auth.start(owner);
-  return auth.finish(state, redirect(state));
+  return auth.finish(state, redirect(state), OWNER);
 };
 const stored = () => tokens.readTokens(home, OWNER);
 const connection = () => connections.readConnection(db, OWNER)!;
@@ -101,7 +101,7 @@ describe("starting a connection", () => {
 describe("finishing a connection", () => {
   it("trades the code with the verifier and keeps the tokens in a file, not the database", async () => {
     const { authUrl, state } = auth.start(OWNER);
-    await expect(auth.finish(state, redirect(state))).resolves.toEqual({ owner: OWNER, account: ACCOUNT });
+    await expect(auth.finish(state, redirect(state), OWNER)).resolves.toEqual({ owner: OWNER, account: ACCOUNT });
     const [exchange] = google.tokenCalls("authorization_code");
     expect(Object.fromEntries(exchange.form!)).toMatchObject({
       code: SECRETS.code, client_id: "client-id", client_secret: SECRETS.clientSecret,
@@ -117,19 +117,19 @@ describe("finishing a connection", () => {
 
   it("takes an address copied without its scheme", async () => {
     const { state } = auth.start(OWNER);
-    await expect(auth.finish(state, `  ${redirect(state).replace("http://", "")}  `)).resolves.toMatchObject({ account: ACCOUNT });
+    await expect(auth.finish(state, `  ${redirect(state).replace("http://", "")}  `, OWNER)).resolves.toMatchObject({ account: ACCOUNT });
   });
 
   it("spends a state once", async () => {
     const { state } = auth.start(OWNER);
-    await auth.finish(state, redirect(state));
-    await expect(auth.finish(state, redirect(state))).rejects.toMatchObject({ kind: "state_mismatch" });
+    await auth.finish(state, redirect(state), OWNER);
+    await expect(auth.finish(state, redirect(state), OWNER)).rejects.toMatchObject({ kind: "state_mismatch" });
     expect(google.tokenCalls()).toHaveLength(1);
   });
 
   it("exchanges once when finished twice at once", async () => {
     const { state } = auth.start(OWNER);
-    const results = await Promise.allSettled([auth.finish(state, redirect(state)), auth.finish(state, redirect(state))]);
+    const results = await Promise.allSettled([auth.finish(state, redirect(state), OWNER), auth.finish(state, redirect(state), OWNER)]);
     expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected"]);
     expect(google.tokenCalls()).toHaveLength(1);
   });
@@ -137,11 +137,11 @@ describe("finishing a connection", () => {
   it("refuses a state after ten minutes, and takes it just before", async () => {
     const early = auth.start(OWNER);
     clock += 10 * 60_000 - 1;
-    await expect(auth.finish(early.state, redirect(early.state))).resolves.toMatchObject({ owner: OWNER });
+    await expect(auth.finish(early.state, redirect(early.state), OWNER)).resolves.toMatchObject({ owner: OWNER });
     const late = auth.start(OWNER);
     clock += 10 * 60_000;
     expect(auth.pendingOwner(late.state)).toBeUndefined();
-    await expect(auth.finish(late.state, redirect(late.state))).rejects.toMatchObject({ kind: "state_mismatch" });
+    await expect(auth.finish(late.state, redirect(late.state), OWNER)).rejects.toMatchObject({ kind: "state_mismatch" });
     expect(google.tokenCalls()).toHaveLength(1);
   });
 
@@ -157,23 +157,23 @@ describe("finishing a connection", () => {
   ])("refuses %s, asking Google nothing and leaving the connection to finish", async (_name, tamper) => {
     const { state } = auth.start(OWNER);
     const [sent, address] = tamper(state);
-    await expect(auth.finish(sent, address)).rejects.toMatchObject({ kind: "state_mismatch" });
+    await expect(auth.finish(sent, address, OWNER)).rejects.toMatchObject({ kind: "state_mismatch" });
     expect(google.calls).toHaveLength(0);
-    await expect(auth.finish(state, redirect(state))).resolves.toMatchObject({ owner: OWNER });
+    await expect(auth.finish(state, redirect(state), OWNER)).resolves.toMatchObject({ owner: OWNER });
   });
 
   it("drops an owner's first attempt when a second starts, and leaves other owners' alone", async () => {
     const first = auth.start(OWNER);
     const other = auth.start("user:a");
     const second = auth.start(OWNER);
-    await expect(auth.finish(first.state, redirect(first.state))).rejects.toMatchObject({ kind: "state_mismatch" });
+    await expect(auth.finish(first.state, redirect(first.state), OWNER)).rejects.toMatchObject({ kind: "state_mismatch" });
     expect(auth.pendingOwner(other.state)).toBe("user:a");
     expect(auth.pendingOwner(second.state)).toBe(OWNER);
   });
 
   const unfinished = async (match: string, address?: (state: string) => string) => {
     const { state } = auth.start(OWNER);
-    await expect(auth.finish(state, (address ?? redirect)(state))).rejects.toMatchObject({ kind: "exchange_failed", message: expect.stringContaining(match) });
+    await expect(auth.finish(state, (address ?? redirect)(state), OWNER)).rejects.toMatchObject({ kind: "exchange_failed", message: expect.stringContaining(match) });
     expect(stored()).toBeUndefined();
     expect(connections.readConnection(db, OWNER)).toBeUndefined();
     expect(auth.pendingOwner(state)).toBeUndefined();

@@ -74,6 +74,10 @@ export function deleteConnectionData(db: DatabaseType, owner: string): void {
   db.prepare("DELETE FROM calendar_connections WHERE owner = ?").run(owner);
 }
 
+/** Whether a calendar here, other than `except`'s, is connected to this Google account: they share one grant. */
+export const accountInUse = (db: DatabaseType, account: string, except?: string): boolean =>
+  db.prepare("SELECT 1 FROM calendar_connections WHERE account = ? AND owner IS NOT ?").get(account, except ?? null) !== undefined;
+
 export function listConnectedOwners(db: DatabaseType): string[] {
   return db.prepare("SELECT owner FROM calendar_connections ORDER BY owner").pluck().all() as string[];
 }

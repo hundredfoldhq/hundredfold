@@ -66,23 +66,36 @@ function Connected({ status, actions }: { status: GoogleStatusWire; actions: Goo
   )
 }
 
-function NotConnected({ status, actions }: { status: GoogleStatusWire; actions: GoogleCalendarActions }) {
+/** Why Google cannot be connected yet. Whoever sets the client up is told to; anyone else, who it is that must. */
+const NO_CLIENT = {
+  operator: "Save a Google OAuth client below first.",
+  member: "The operator of this instance needs to set up Google first. It is done once, for everyone, and then you can connect your own account here.",
+}
+
+function NotConnected({ status, actions, canSetUpClient }: { status: GoogleStatusWire; actions: GoogleCalendarActions; canSetUpClient: boolean }) {
   return (
     <FieldBlock>
       <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
         {status.clientConfigured
           ? "Your meetings then keep work out of their time, and your work blocks show in a calendar of their own."
-          : "Save a Google OAuth client below first."}
+          : NO_CLIENT[canSetUpClient ? "operator" : "member"]}
       </p>
       {status.clientConfigured && <ConnectSteps label="Connect Google" actions={actions} />}
     </FieldBlock>
   )
 }
 
-export function ConnectionCard({ status, actions }: { status: GoogleStatusWire; actions: GoogleCalendarActions }) {
+export function ConnectionCard({ status, actions, canSetUpClient = true }: {
+  status: GoogleStatusWire
+  actions: GoogleCalendarActions
+  /** True where the page also holds the OAuth client's own settings: the operator's. */
+  canSetUpClient?: boolean
+}) {
   return (
     <Section title="Google Calendar">
-      {status.connected ? <Connected status={status} actions={actions} /> : <NotConnected status={status} actions={actions} />}
+      {status.connected
+        ? <Connected status={status} actions={actions} />
+        : <NotConnected status={status} actions={actions} canSetUpClient={canSetUpClient} />}
     </Section>
   )
 }
