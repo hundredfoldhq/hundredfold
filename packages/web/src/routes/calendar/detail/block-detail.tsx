@@ -8,7 +8,8 @@ import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { DEADLINE_STATE, when } from "../labels"
 import { chunkOf, isDone, isMovable } from "../model"
 import { todayIn, zoned } from "../time"
-import { BlockFacts } from "./block-facts"
+import { ActionList, type BlockAction } from "./action-list"
+import { BlockFacts, useBlockSchedule } from "./block-facts"
 import { MoveFields } from "./move-fields"
 import { QuickFixes } from "./quick-fixes"
 import { PART_MIN, useBlockActions, type BlockActions } from "./use-block-actions"
@@ -22,16 +23,14 @@ export interface BlockDetailProps {
   onClose: () => void
 }
 
-const TALL = "w-full justify-start max-[700px]:!h-11"
-
-function Header({ block, data }: Pick<BlockDetailProps, "block" | "data">) {
+function Header({ block, data, left }: Pick<BlockDetailProps, "block" | "data"> & { left?: string }) {
   const zone = useTimeZone()
   const chunk = chunkOf(data.blocks, block)
   return (
     <div className="min-w-0">
       {(block.todoId || block.private) && (
         <p className="text-[11.5px] text-[var(--text-secondary)]">
-          {[block.todoId, block.private && "Private board"].filter(Boolean).join(" · ")}
+          {[block.todoId, block.private && "Private board", left].filter(Boolean).join(" · ")}
         </p>
       )}
       <h3 className="text-[15px] font-semibold text-[var(--text-primary)]">{block.title ?? "Busy"}</h3>
@@ -45,67 +44,67 @@ function Header({ block, data }: Pick<BlockDetailProps, "block" | "data">) {
   )
 }
 
-function Progressing({ block, actions }: { block: BlockWire; actions: BlockActions }) {
-  if (isDone(block)) return <p className="text-[12px] text-[var(--text-secondary)]">Done: {formatMinutes(actions.length)} counted</p>
-  return (
-    <>
-      <Button variant="secondary" disabled={actions.pending} onClick={actions.markDone} className={TALL}>
-        <Check aria-hidden />
-        Mark done
-      </Button>
-      {actions.length - block.doneMin > PART_MIN && (
-        <Button variant="secondary" disabled={actions.pending} onClick={actions.markPart} className={TALL}>
-          <Clock aria-hidden />
-          Mark {PART_MIN}m done
-        </Button>
-      )}
-    </>
-  )
+/** What a sheet's heading says is left to do; the popover shows the whole progress instead. */
+function SheetHeader({ block, data }: Pick<BlockDetailProps, "block" | "data">) {
+  const remaining = useBlockSchedule(block.todoId!).data?.remainingMin
+  return <Header block={block} data={data} left={remaining === null || remaining === undefined ? undefined : `${formatMinutes(remaining)} left`} />
 }
 
-function Move({ block, actions, sheet, onClose }: { block: BlockWire; actions: BlockActions; sheet?: boolean; onClose: () => void }) {
+/** Done, part done, pin and re-plan, as this block allows them (FR-008). */
+function actionsFor(block: BlockWire, actions: BlockActions): BlockAction[] {
+  const open = !isDone(block)
+  const list: Array<BlockAction | false> = [
+    open && { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(actions.length)}`, run: actions.markDone },
+    open && actions.length - block.doneMin > PART_MIN &&
+      { icon: Clock, label: `Mark ${PART_MIN}m done`, hint: "The rest stays scheduled", run: actions.markPart },
+    open && block.source !== "fixed" && {
+      icon: block.pinned ? PinOff : Pin,
+      label: block.pinned ? "Unpin" : "Pin here",
+      hint: block.pinned ? "The scheduler may move it again" : "It stays here on every re-plan",
+      run: () => actions.setPinned(!block.pinned),
+    },
+    { icon: RefreshCw, label: "Re-plan from now", hint: "Unfinished blocks before now are placed again", run: actions.replan },
+  ]
+  return list.filter((action) => action !== false)
+}
+
+function Move({ block, actions, sheet, onClose }: { block: BlockWire; actions: BlockActions; sheet: boolean; onClose: () => void }) {
   const zone = useTimeZone()
-  const [open, setOpen] = useState(Boolean(sheet))
+  const [open, setOpen] = useState(sheet)
   const at = zoned(block.start, zone)
   if (!isMovable(block)) return null
   if (!open) {
     return (
-      <Button variant="secondary" onClick={() => setOpen(true)} className={TALL}>
+      <Button variant="secondary" size="sm" onClick={() => setOpen(true)} className="w-full">
         <ArrowRight aria-hidden />
         Move…
       </Button>
     )
   }
   return (
-    <MoveFields
-      today={todayIn(zone, Date.now())}
-      day={at.day}
-      minute={at.minute}
-      action="Move"
-      disabled={actions.pending}
-      onMove={(day, minute) => { actions.move(day, minute); onClose() }}
-    />
+    <section aria-label="Move to" className="flex flex-col gap-2 rounded-[var(--radius-lg)] bg-surface-secondary p-2.5">
+      <h4 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--text-primary)]"><ArrowRight size={13} aria-hidden />Move to</h4>
+      <MoveFields
+        today={todayIn(zone, Date.now())}
+        day={at.day}
+        minute={at.minute}
+        action="Move"
+        disabled={actions.pending}
+        onMove={(day, minute) => { actions.move(day, minute); onClose() }}
+      />
+    </section>
   )
 }
 
-function Actions({ block, sheet, onClose, actions }: BlockDetailProps & { actions: BlockActions }) {
+function Actions({ block, sheet = false, onClose, actions }: BlockDetailProps & { actions: BlockActions }) {
   const navigate = useNavigate()
-  const todoId = block.todoId!
+  const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(block.todoId!)}`) }
   return (
-    <div className="flex flex-col gap-1.5">
-      <Progressing block={block} actions={actions} />
-      {block.source !== "fixed" && !isDone(block) && (
-        <Button variant="secondary" disabled={actions.pending} onClick={() => actions.setPinned(!block.pinned)} className={TALL}>
-          {block.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-          {block.pinned ? "Unpin" : "Pin here"}
-        </Button>
-      )}
-      <Button variant="secondary" disabled={actions.pending} onClick={actions.replan} className={TALL}>
-        <RefreshCw aria-hidden />
-        Re-plan from now
-      </Button>
+    <div className="flex flex-col gap-2">
+      {isDone(block) && <p className="text-[12px] text-[var(--text-secondary)]">Done: {formatMinutes(actions.length)} counted</p>}
+      <ActionList actions={actionsFor(block, actions)} sheet={sheet} disabled={actions.pending} />
       <Move block={block} actions={actions} sheet={sheet} onClose={onClose} />
-      <Button variant="secondary" onClick={() => { onClose(); void navigate(`/todos/${encodeURIComponent(todoId)}`) }} className={TALL}>
+      <Button variant="secondary" onClick={openTodo} className="w-full max-[700px]:!h-11">
         <ExternalLink aria-hidden />
         Open Todo
       </Button>
@@ -121,7 +120,7 @@ export function BlockDetail(props: BlockDetailProps) {
   const late = block.deadlineState && block.deadlineState !== "on_track"
   return (
     <div className="flex flex-col gap-2.5" data-testid="block-detail">
-      <Header block={block} data={props.data} />
+      {props.sheet && block.todoId ? <SheetHeader block={block} data={props.data} /> : <Header block={block} data={props.data} />}
       {block.todoId && !props.sheet && <BlockFacts todoId={block.todoId} data={props.data} actions={actions} />}
       {block.reason && (
         <p className="text-[12px] text-[var(--text-secondary)]">
