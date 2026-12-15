@@ -329,7 +329,8 @@ brief and error message.
   or employee: lists, search, feeds, briefs, hook payloads, board-walk view, live frames, errors.
 - **SC-005**: The tool manifest token counts are equal to or below those before the change.
 - **SC-006**: On a database with no projects, the existing web and gateway tests for boards pass
-  unchanged, apart from those that describe the switcher's markup.
+  unchanged, apart from those that describe the switcher's markup and those that pin a board's
+  query, which now names its departments in `board` (FR-021).
 - **SC-007**: A several-project column over 10,000 Todos answers within 1.5 times the time of a
   department column on the same data.
 

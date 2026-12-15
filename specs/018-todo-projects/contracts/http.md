@@ -16,13 +16,25 @@ a name. *Existing department* below means a row in `departments`.
    `project_unknown`, and makes nothing.
 
 **No shadowing.** Making a project is refused when its ref is an existing department's name; the slug
-takes the next free suffix instead. The reverse cannot happen: no new department may have a colon in
-its name, from a request, the config, an org file or an employee. `resolveDepartmentPrefix` refuses
-it, and an assignment to an employee with such a department leaves the Todo where it is.
+takes the next free suffix instead. In the other direction, no new department may have a colon in its
+name. What that means depends on who asks, because registering one must never stop a boot or a listing:
+
+| Where a name with a colon turns up | What happens |
+|---|---|
+| A request names it for a Todo | Read as a ref (step 3), never made |
+| Boot repair finds Todos already in it (`reconcileDepartmentRegistry`) | Registered, as today. It is old data, and the boot must succeed |
+| An org file, the config or a board role names it, and a listing would register it | Skipped and logged. The rest is listed |
+| A Todo is assigned to an employee whose department it is | The Todo stays in its department |
+| Work is delegated to that employee with a new Todo | The Todo is made in no department, as for an archived one |
+
+If an older build ran in between and made such a department, it wins over a project with the same ref,
+and boot logs the clash.
 
 **One place splits refs.** `gateway/project-ref-request.ts` runs before every gate (privacy, private
 marks, department scope) on the routes that take a ref. It turns the value into a plain department and
-a separate project, and everything after it sees only those. No later check parses a ref. A `project`
+a separate project, and everything after it sees only those. No later check parses a ref. For a list
+filter, a project ref's department is matched through the root and not as the Todo's own department,
+so sub-Todos in other departments stay in. A `project`
 key sent by a client is refused as an unsupported field.
 
 ## Projects
@@ -77,6 +89,7 @@ A Todo list that names exactly one department, or projects of exactly one, carri
   department and a department the caller may not read. Only on a department that is not private and
   that the caller may read does the answer also carry `projects`. It never carries a private
   department's: marks are recorded on successful answers only.
+- The answer's `project: { from, to }` hides what data-model.md, Events, hides.
 - `GET /api/work-items` and `GET /api/search/work-items`:
   - `department` takes one ref. A plain department keeps its meaning, the Todo's own department. A
     project ref matches through the root, so sub-Todos are included unless `rootsOnly`.
@@ -85,6 +98,14 @@ A Todo list that names exactly one department, or projects of exactly one, carri
   - `board` entries that do not resolve, or that the caller may not read, match nothing and are
     counted together in `unavailable: <n>` on the page. The two cases are not told apart.
   - For spec 013, naming a board in `department` or `board` is naming it.
+
+## Repeating Todos (spec 013)
+
+The series routes take the project as a ref in `board`, split like every other ref, so their own check of
+`board` sees a plain department. The project must be open, in that board, and readable by the caller;
+otherwise the answers are the ones above (`project_archived`, `project_unknown`). It is stored as
+`projectId` in the series' `template`, which clients cannot send themselves. `board` without a project
+clears it. A series' answer carries `project` like a Todo's.
 
 ## Members
 

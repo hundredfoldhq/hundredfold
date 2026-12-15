@@ -78,9 +78,18 @@ is `department_moved`, `reparented` or `series_project_unavailable`, and is abse
 session set it. It bumps the Todo's version, so boards refetch as they do for a sprint change.
 
 A Todo takes its history with it when it moves, off a private board too, and a board can be made
-private later. So a name is never stored in an event: each reader of events looks it up, and gives
-`{ id, ref, name }` to whoever may read the project's department now and `{ hidden: true }` to anyone
-else. The member serialiser lists the kind (`accounts/member-serialise.ts`, `MEMBER_DETAIL_KEYS`).
+private later. So a name is never stored in an event. Each reader of events looks it up and gives
+`{ id, ref, name }`, or null when the reader may not be told. An event left with null on both sides is
+dropped, so nothing says there was a project. Who may be told:
+
+- **A person**: whoever may read the project's department now.
+- **A session**: the same, and for a private department only while the Todo is on that board. A
+  session that reads an ordinary Todo which once left a private board must not be handed the old
+  project, because that would mark it for life and stop it writing to the Todo it was started for.
+  The `project: { from, to }` of a move's answer follows the same rule, after the move.
+- **A scoped session**: only its own department's projects.
+
+The member serialiser lists the kind (`accounts/member-serialise.ts`, `MEMBER_DETAIL_KEYS`).
 
 A project's own changes emit `company:changed` with `{ entity: "project", action, id, department }`
 and no name. Its department decides who receives the frame: the privacy filter for frames

@@ -31,7 +31,8 @@ suite once at the end, with workers capped; screenshots of every changed screen 
   "été", and a slug whose ref is an existing department.
 - [ ] T004 `work-items/project-ref.ts`: read a ref as contracts/http.md orders it. Tests: a department
   already registered with a colon, an unknown project, an unknown department, `-`, an archived
-  project. `resolveDepartmentPrefix` refuses a new name with a colon, from every caller it has.
+  project. A test for each
+  row of contracts/http.md's table on names with a colon, boot on a version 1 database among them.
 - [ ] T005 `work-items/project-membership.ts`: `settleProject` and the `project_changed` event.
 - [ ] T006 Call it from create and both edits (`store.ts`), assignment (`assignment.ts`, FR-006) and
   `reparent.ts`. One red test per row of data-model.md's table.
@@ -68,10 +69,15 @@ suite once at the end, with workers capped; screenshots of every changed screen 
   projects of one private board needs no confirmation; a personal board still takes Todos from its
   owner only.
 - [ ] T015b Event reads look up project names for the reader, for the operator, members and sessions.
-  Tests: a Todo moved off a private board, and a board made private afterwards.
+  Tests: a Todo moved off a private board, and a board made private afterwards. A session on the
+  private board reads the moved Todo, is not marked, and can still comment on it; so does the session
+  that made the move. A person on the board still sees the old project, and a non-member sees no event.
+  A scoped session sees no other department's project in any event, since `department-scope/redact.ts`
+  hides only session and Todo ids.
 - [ ] T016 [P] Live frames for projects, sent only to those who may read the department
   (`calendar/privacy/feed.ts`).
-- [ ] T017 Repeating Todos keep a project (FR-015): the series' template, its routes and its occurrences.
+- [ ] T017 Repeating Todos keep a project (FR-015): the series' template, its routes (contracts/http.md,
+  Repeating Todos) and its occurrences.
 
 **Checkpoint**: everything in quickstart.md's API section works with curl.
 

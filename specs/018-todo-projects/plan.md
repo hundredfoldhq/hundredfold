@@ -24,7 +24,7 @@ not on `main` yet. Re-pin all of them when the build starts. Paths are under `pa
 | `hundredfold/src/work-items/store.ts:352`, `:591`, `:641`, `:821`, `:911` | Create, the root-department condition, list, and the two edits | Extended |
 | `hundredfold/src/gateway/work-item-standing.ts:20` | `mayRetagTodo`: operator, creator or assignee | Who may change a project (P8) |
 | `hundredfold/src/gateway/department-scope/gate.ts:124` *calendar* | Puts a scoped session's create in its own department | Keeps the project |
-| `hundredfold/src/gateway/work-item-department-move-api.ts:59`, `:184` | Who counts as the operator asking; the move route | Takes refs; a move within the department opens to editors |
+| `hundredfold/src/gateway/work-item-department-move-api.ts:59`, `:184` | Who counts as the operator asking; the move route | Takes refs; a move within the department opens to whoever may change the Todo's labels |
 | `hundredfold/src/gateway/work-item-query.ts:124` | Reads `department`, one value | Reads several refs |
 | `hundredfold/src/gateway/work-item-payload.ts:67`, `:185` | Compact and full payloads | Gain `project` |
 | `hundredfold/src/gateway/control-plane-routes.ts:51` | Routes only the operator may call | Gains the project writes |
