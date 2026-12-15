@@ -115,6 +115,23 @@ describe("BoardShareDialog as the operator", () => {
     expect(screen.queryByTestId("share-link")).toBeNull()
   })
 
+  it("brings the link, which is shown once, into view", async () => {
+    const shown: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent ?? "") }
+    try {
+      api.inviteToBoard.mockResolvedValue({ link: "https://gw.example/invite#tok", expiresAt: "2026-11-12T00:00:00Z" })
+      renderDialog()
+      await screen.findByTestId("share-member-usr_c")
+      expect(shown).toEqual([])
+      fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.com" } })
+      fireEvent.click(screen.getByRole("button", { name: "Invite" }))
+      await screen.findByTestId("share-link")
+      expect(shown.join()).toContain("Shown once")
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView")
+    }
+  })
+
   it("says so, with no link, when the address already has an account", async () => {
     api.inviteToBoard.mockResolvedValue({ granted: true })
     renderDialog()

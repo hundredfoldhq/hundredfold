@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -59,6 +59,11 @@ export function BoardInviteForm({ department, mode, ceiling, onSent }: {
   onSent: () => Promise<void>
 }) {
   const invite = useBoardInvite(department, mode, ceiling, onSent)
+  // The link is shown once, and it or an error can land below what a short screen shows of the dialog.
+  const outcome = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (invite.result || invite.error) outcome.current?.scrollIntoView?.({ block: "nearest" })
+  }, [invite.result, invite.error])
   return (
     <section aria-label="Invite" className="mt-5">
       <h3 className={HEADING}>Invite someone</h3>
@@ -82,8 +87,10 @@ export function BoardInviteForm({ department, mode, ceiling, onSent }: {
         </div>
         <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{BOARD_ROLE_HINT[invite.role]}</p>
       </form>
-      {invite.error && <p role="alert" data-testid="share-invite-error" className="mt-2 text-[length:var(--text-footnote)] text-[var(--system-red)]">{invite.error}</p>}
-      <InviteResult result={invite.result} onDismiss={invite.clearResult} />
+      <div ref={outcome}>
+        {invite.error && <p role="alert" data-testid="share-invite-error" className="mt-2 text-[length:var(--text-footnote)] text-[var(--system-red)]">{invite.error}</p>}
+        <InviteResult result={invite.result} onDismiss={invite.clearResult} />
+      </div>
     </section>
   )
 }
