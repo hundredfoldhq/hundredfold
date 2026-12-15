@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { initDb } from "../shared/db.js";
@@ -24,6 +24,9 @@ import { MINUTE_MS, addDays, clockMin, formatClock, localDate, wallTime, weekday
  * Nothing polls. The one timer is set for the next moment any notice falls due, and set again whenever a calendar
  * changes, so with every `notify` off, or the calendar off, nothing is armed and nothing is sent. What has been told is
  * kept in `calendar_notices`: a restart, or a block placed again at the time it was told for, does not tell twice.
+ *
+ * Told means it got there. Whoever has the app alone is told once it is open (`plan` is called as a socket joins), and
+ * what the connector did not take is tried again, each while there is still use in it (`START_GRACE_MS`, `PLAN_GRACE_MS`).
  */
 
 export type Notify = typeof notifyOperatorChannel;
@@ -42,6 +45,8 @@ export interface CalendarNoticesOptions {
   config: () => CalendarConfigSource;
   emit: (payload: { entity: "calendar"; owner: string; kind: "notice"; notice: Notice }) => void;
   notify?: Notify;
+  /** Whether this owner has the app open, so that what is emitted reaches them; taken as so when not given. */
+  reaches?: (owner: string) => boolean;
   now?: () => number;
   /** Where the owners' config files are; the instance home. */
   home?: string;
@@ -53,6 +58,9 @@ export interface CalendarNoticesOptions {
 export const PLAN_GRACE_MS = 60 * MINUTE_MS;
 /** A block start still goes out this long after it, so that one asked for at the start itself (a lead of 0) is told. */
 export const START_GRACE_MS = MINUTE_MS;
+/** How long a calendar's notices wait after one could not be told: longer each time, up to the second of these. */
+const RETRY_MS = 15_000;
+const MAX_RETRY_MS = 5 * MINUTE_MS;
 /** Planned a day ahead, so the one after a restart over midnight is not missed. */
 const PLAN_DAYS = 2;
 /** Blocks looked at for each calendar when finding the next one to tell. */
@@ -70,8 +78,13 @@ interface Candidate {
   build: () => Omit<Notice, "key"> | undefined;
 }
 
-/** A key without the Todo in it: its owner may not be one who can read that Todo. */
-const opaque = (key: string): string => createHash("sha256").update(key).digest("hex").slice(0, 16);
+/** What a calendar's notices wait for after a failure, and which of them its owner has already seen in the app. */
+interface Hold { until: number; failures: number; shown: Set<string> }
+
+const SECRET = randomBytes(32);
+/** A key without the Todo in it, nor one to be found by trying them: its owner may not be one who can read that Todo. */
+const opaque = ({ owner, kind, key }: Candidate): string =>
+  createHmac("sha256", SECRET).update(JSON.stringify([owner, kind, key])).digest("hex").slice(0, 16);
 
 /** A day's clock ranges in `zone`, in minutes since the epoch. */
 const spansOn = (date: string, ranges: ReadonlyArray<readonly [string, string]>, zone: string): Span[] =>
@@ -92,6 +105,8 @@ function slotsOf(db: DatabaseType, owner: string): string[] {
 export class CalendarNotices {
   private timer: unknown;
   private stopListening: (() => void) | undefined;
+  private stopped = false;
+  private readonly holds = new Map<string, Hold>();
 
   constructor(private readonly options: CalendarNoticesOptions) {}
 
@@ -105,11 +120,13 @@ export class CalendarNotices {
 
   /** Follow the calendars from now on: what a change moves is told for its new time. */
   start(): void {
+    this.stopped = false;
     this.stopListening ??= onCalendarChanges(() => this.plan());
     this.plan();
   }
 
   stop(): void {
+    this.stopped = true;
     this.stopListening?.();
     this.stopListening = undefined;
     this.disarm();
@@ -138,10 +155,34 @@ export class CalendarNotices {
     });
   }
 
+  /** When a notice can next be told: `now`, or later; undefined while its owner can only be told in the app and has it shut. */
+  private when({ owner, dueAt }: Candidate, now: number): number | undefined {
+    const at = Math.max(dueAt, this.holds.get(owner)?.until ?? 0);
+    if (at > now) return at;
+    return owner === OPERATOR_ASSIGNEE || this.reaches(owner) ? now : undefined;
+  }
+
+  private reaches(owner: string): boolean {
+    return this.options.reaches?.(owner) ?? true;
+  }
+
+  /** Nothing of this calendar's is tried again for a while. */
+  private hold(owner: string): Hold {
+    const held = this.holds.get(owner) ?? { until: 0, failures: 0, shown: new Set<string>() };
+    held.until = this.now() + Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** held.failures);
+    held.failures += 1;
+    this.holds.set(owner, held);
+    return held;
+  }
+
   /** Claiming a notice's row is what makes it once: whoever inserts it tells. */
   private claim(db: DatabaseType, { owner, kind, key }: Candidate): boolean {
     return db.prepare("INSERT OR IGNORE INTO calendar_notices (owner, kind, key, sent_at) VALUES (?, ?, ?, ?)")
       .run(owner, kind, key, new Date(this.now()).toISOString()).changes > 0;
+  }
+
+  private release(db: DatabaseType, { owner, kind, key }: Candidate): void {
+    db.prepare("DELETE FROM calendar_notices WHERE owner = ? AND kind = ? AND key = ?").run(owner, kind, key);
   }
 
   private told(db: DatabaseType, owner: string, kind: Notice["kind"], key: string): boolean {
@@ -222,13 +263,15 @@ export class CalendarNotices {
     };
   }
 
-  /** Set the one timer for the next notice to fall due; nothing is set when there is none. */
+  /** Set the one timer for the next notice that can be told; nothing is set when there is none. */
   plan(): void {
     this.disarm();
+    if (this.stopped) return;
     try {
-      const next = this.candidates(initDb()).reduce<number | undefined>((soonest, candidate) => (soonest === undefined ? candidate.dueAt : Math.min(soonest, candidate.dueAt)), undefined);
-      if (next === undefined) return;
-      const wait = Math.min(MAX_TIMER_MS, Math.max(0, next - this.now()));
+      const now = this.now();
+      const times = this.candidates(initDb()).flatMap((candidate) => this.when(candidate, now) ?? []);
+      if (times.length === 0) return;
+      const wait = Math.min(MAX_TIMER_MS, Math.min(...times) - now);
       const timer = (this.options.setTimer ?? ((run, ms) => {
         const handle = setTimeout(run, ms);
         handle.unref?.();
@@ -248,9 +291,8 @@ export class CalendarNotices {
       const now = this.now();
       db.prepare("DELETE FROM calendar_notices WHERE sent_at < ?").run(new Date(now - KEEP_NOTICES_MS).toISOString());
       for (const candidate of this.candidates(db)) {
-        if (candidate.dueAt > now) continue;
-        const notice = this.claim(db, candidate) ? candidate.build() : undefined;
-        if (notice) this.deliver(candidate.owner, { ...notice, key: opaque(candidate.key) });
+        // Asked of each in turn: one that fails holds back the rest of its calendar's.
+        if (this.when(candidate, now) === now) this.tell(db, candidate);
       }
     } catch (error) {
       logger.warn(`[calendar] notifications failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -272,10 +314,30 @@ export class CalendarNotices {
     this.plan();
   }
 
-  private deliver(owner: string, notice: Notice): void {
+  private tell(db: DatabaseType, candidate: Candidate): void {
+    try {
+      const notice = candidate.build();
+      if (this.claim(db, candidate) && notice) this.deliver(db, candidate, { ...notice, key: opaque(candidate) });
+    } catch (error) {
+      this.hold(candidate.owner);
+      logger.warn(`[calendar] a notification could not be told: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private deliver(db: DatabaseType, candidate: Candidate, notice: Notice): void {
+    const { owner } = candidate;
+    const seen = this.holds.get(owner)?.shown.has(notice.key) === true;
+    const inApp = !seen && this.reaches(owner);
     // In the app, to the sockets of the person whose calendar it is and nobody else (calendar/privacy/feed.ts, accounts/member-sockets.ts).
-    this.options.emit({ entity: "calendar", owner, kind: "notice", notice });
+    if (inApp) this.options.emit({ entity: "calendar", owner, kind: "notice", notice });
     // The operator's connector is the operator's: no one else's notice goes through it.
-    if (owner === OPERATOR_ASSIGNEE) this.options.notify?.(`${notice.title}\n${notice.body}`, undefined, "calendar");
+    if (owner !== OPERATOR_ASSIGNEE || !this.options.notify) return void this.holds.delete(owner);
+    this.options.notify(`${notice.title}\n${notice.body}`, (sent) => {
+      if (sent) return void this.holds.delete(owner);
+      this.release(db, candidate);
+      const held = this.hold(owner);
+      if (seen || inApp) held.shown.add(notice.key);
+      this.plan();
+    }, "calendar");
   }
 }

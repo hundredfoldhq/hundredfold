@@ -15,6 +15,7 @@ let h: BoardHarness;
 let mia: Member;
 let owner: string;
 let notices: import("../../calendar/notices.js").CalendarNotices;
+let fresh: () => void;
 let store: typeof import("../../work-items/store.js");
 
 let clock = NINE;
@@ -58,21 +59,24 @@ beforeAll(async () => {
   mia = await h.join("mia@example.test", "collaborator", "ops", "Mia");
   owner = `user:${mia.userId}`;
   updateOwnerSettings(h.db, owner, { enabled: true, timeZone: "UTC" }, h.context.getConfig());
-  notices = new CalendarNotices({
-    config: () => h.context.getConfig(),
-    emit: ({ notice }) => void told.push(notice.title),
-    now: () => clock,
-    home: h.home,
-    setTimer: (run, ms) => (armed = { run, at: clock + ms }),
-    clearTimer: (timer) => { if (armed === timer) armed = undefined; },
-  });
-  h.context.calendarNotices = notices;
+  fresh = () => {
+    notices = new CalendarNotices({
+      config: () => h.context.getConfig(),
+      emit: ({ notice }) => void told.push(notice.title),
+      now: () => clock,
+      home: h.home,
+      setTimer: (run, ms) => (armed = { run, at: clock + ms }),
+      clearTimer: (timer) => { if (armed === timer) armed = undefined; },
+    });
+    h.context.calendarNotices = notices;
+  };
 }, 60_000);
 
 afterAll(async () => { await h.close(); });
 
 beforeEach(async () => {
-  notices.stop();
+  armed = undefined;
+  fresh();
   h.db.exec("DELETE FROM calendar_work_blocks; DELETE FROM calendar_notices");
   clock = NINE;
   await setStatus("active");

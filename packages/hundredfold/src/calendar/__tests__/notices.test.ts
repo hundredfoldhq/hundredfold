@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,11 +30,15 @@ let calendarOn = true;
 const timers: Array<{ run: () => void; ms: number; live: boolean }> = [];
 const told: Array<{ owner: string; kind: string; title: string; body: string; key: string }> = [];
 const operatorLines: string[] = [];
+/** Whether the operator's connector takes a message, and who has the app open. */
+let connected = true;
+let open: (owner: string) => boolean = () => true;
 
 const make = () => new notices.CalendarNotices({
   config: () => ({ calendar: { enabled: calendarOn } }),
   emit: ({ owner, notice }) => void told.push({ owner, ...notice }),
-  notify: (message: string) => void operatorLines.push(message),
+  notify: (message, onResult) => { operatorLines.push(message); onResult?.(connected); },
+  reaches: (owner) => open(owner),
   now: () => clock,
   setTimer: (run, ms) => { const timer = { run, ms, live: true }; timers.push(timer); return timer; },
   clearTimer: (timer) => { (timer as { live: boolean }).live = false; },
@@ -64,6 +69,8 @@ const todo = (title: string, department?: string) => store.createWorkItem({ titl
 beforeEach(() => {
   clock = at("09:00");
   calendarOn = true;
+  connected = true;
+  open = () => true;
   timers.length = 0;
   told.length = 0;
   operatorLines.length = 0;
@@ -327,5 +334,93 @@ describe("the daily plan", () => {
     make().tick();
     expect(told.map((entry) => entry.owner)).toEqual(["user:ada"]);
     expect(operatorLines).toEqual([]);
+  });
+});
+
+describe("told means it got there", () => {
+  const member = () => {
+    db.prepare("INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at) VALUES ('ada', 'ada@example.com', 'Ada', 'member', 'active', ?, '@operator', ?)").run("2027-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z");
+    return "user:ada";
+  };
+  const rows = () => db.prepare("SELECT count(*) FROM calendar_notices").pluck().get();
+
+  it("a member with the app shut is told when it opens, once, and waiting arms no timer", () => {
+    calendarOf(member(), "UTC", PLAN);
+    open = () => false;
+    const notice = make();
+    notice.plan();
+    notice.tick();
+    expect([told.length, rows(), armed().length]).toEqual([0, 0, 1]); // the timer is tomorrow's plan
+    expect(armed()[0]!.ms).toBe(24 * 60 * 60_000);
+    clock = at("09:40");
+    open = (owner) => owner === "user:ada";
+    notice.plan();
+    expect(armed()[0]!.ms).toBe(0);
+    notice.tick();
+    notice.tick();
+    expect(told.map((entry) => entry.owner)).toEqual(["user:ada"]);
+    expect(operatorLines).toEqual([]);
+  });
+
+  it("a member who opens it too late is not told of what is over", () => {
+    calendarOf(member(), "UTC", ON);
+    place("user:ada", todo("Ada's report").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    open = () => false;
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    clock = at("10:02");
+    open = () => true;
+    notice.tick();
+    expect(told).toEqual([]);
+  });
+
+  it("what the connector did not take is sent again a while later, and shown in the app once", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Write the report").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    connected = false;
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    expect(armed().map((timer) => timer.ms)).toEqual([15_000]);
+    clock += 15_000;
+    notice.tick();
+    expect(armed().map((timer) => timer.ms)).toEqual([30_000]);
+    connected = true;
+    clock += 30_000;
+    notice.tick();
+    notice.tick();
+    expect(operatorLines).toHaveLength(3);
+    expect(told).toHaveLength(1);
+    expect(armed()).toEqual([]);
+  });
+
+  it("one that cannot be recorded is not told, does not spin, and does not hold up another calendar's", () => {
+    calendarOf("@operator", "UTC", ON);
+    calendarOf(member(), "UTC", ON);
+    for (const owner of ["@operator", "user:ada"]) place(owner, todo(`For ${owner}`).id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    db.exec("CREATE TEMP TRIGGER no_claim BEFORE INSERT ON calendar_notices WHEN NEW.owner = '@operator' BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    clock = at("09:55");
+    const notice = make();
+    notice.tick();
+    expect(told.map((entry) => entry.owner)).toEqual(["user:ada"]);
+    expect(armed().map((timer) => timer.ms)).toEqual([15_000]);
+    notice.tick();
+    expect(armed().map((timer) => timer.ms)).toEqual([15_000]);
+    db.exec("DROP TRIGGER no_claim");
+    clock += 15_000;
+    notice.tick();
+    expect(told.map((entry) => entry.owner)).toEqual(["user:ada", "@operator"]);
+  });
+
+  it("the key says nothing of the Todo, even to who knows the rest and tries every id", () => {
+    calendarOf("@operator", "UTC", ON);
+    const item = todo("Write the report");
+    place("@operator", item.id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    clock = at("09:55");
+    make().tick();
+    const hashed = ["", "@operator", "block_start"].map((part) => createHash("sha256").update(`${part}${item.id}|2027-01-04T10:00:00.000Z`).digest("hex").slice(0, 16));
+    expect(told[0]!.key).toMatch(/^[0-9a-f]{16}$/);
+    expect(hashed).not.toContain(told[0]!.key);
   });
 });

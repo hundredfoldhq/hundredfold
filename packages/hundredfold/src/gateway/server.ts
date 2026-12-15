@@ -79,6 +79,7 @@ import { calendarCronHandler } from "../calendar/runs/job.js";
 import { calendarRunsOf, followGoogle, turnCalendarJobOn } from "./calendar-runs.js";
 import { installCalendarHooks } from "../calendar/hooks/dispatcher.js";
 import { CalendarNotices } from "../calendar/notices.js";
+import { memberIdOf } from "../work-items/member-identity.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
@@ -86,7 +87,7 @@ import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestAccountId } from "../accounts/request-account.js";
-import { operatorMessages, socketReader } from "../calendar/privacy/feed.js";
+import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
 import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
@@ -1061,7 +1062,9 @@ export async function startGateway(
   // Calendars stay placed with no session: on every change, and on a sweep for what only time changes.
   const calendarNotices = (apiContext.calendarNotices = new CalendarNotices({
     config: () => apiContext.getConfig(), emit: (payload) => apiContext.emit("company:changed", payload), notify: notifyOperatorChannel,
+    reaches: (owner) => accounts.memberSockets.reaches(memberIdOf(owner) ?? "") || [...wsClients].some((client) => client.readyState === 1 && isReadBy(socketReaders.get(client), owner)),
   }));
+  accounts.memberSockets.onJoined(() => calendarNotices.plan());
   const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig(), onSweep: () => calendarNotices.plan() }));
   calendarRepair.start();
   const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));
@@ -1141,6 +1144,7 @@ export async function startGateway(
   wss.on("connection", (ws, req) => {
     socketReaders.set(ws, readerOfUpgrade(req));
     wsClients.add(ws);
+    calendarNotices.plan();
     trackHeartbeat(ws);
     logger.info(`WebSocket client connected (${wsClients.size} total)`);
 
