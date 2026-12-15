@@ -1,0 +1,186 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { readJsonBody } from "../../gateway/http-helpers.js";
+import { isJsonMediaType } from "../../gateway/media-type.js";
+import { badRequest, json } from "../../gateway/route-helpers.js";
+import { initDb } from "../../shared/db.js";
+import { commitChangeSet } from "../changes.js";
+import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
+import type { Visibility } from "../privacy/readable.js";
+import {
+  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+} from "../request.js";
+import { configVersion, readConfigText, writeConfigText } from "./config.js";
+import { checkConfigText } from "./gates.js";
+import type { SubmitBody } from "./service.js";
+import { listRuns, readRun, type CalendarRun, type ProposedChange } from "./store.js";
+
+/** The config file and the runs of contracts/calendar-api.md, and the two calls a run's own tools make. */
+
+const MAX_CONFIG_CHARS = 32 * 1024;
+const SUBMIT_MAX_BYTES = 512 * 1024;
+const MAX_CHANGES = 500;
+
+/* ── The config file (FR-051) ───────────────────────────────────────────────── */
+
+function readConfig(r: CalendarRequest): void {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const owner = ownerFor(r, caller, r.route.url.searchParams.get("owner") ?? undefined);
+  if (!owner) return;
+  const text = readConfigText(owner) ?? "";
+  json(r.res, { owner, text, version: configVersion(text), problems: checkConfigText(r.deps.getConfig(), text).problems });
+}
+
+async function writeConfig(r: CalendarRequest): Promise<void> {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  // The file says who runs and on what, so only its owner writes it: never an employee or a session.
+  if (caller.kind !== "person") throw new CalendarError(403, "calendar_config_forbidden", "Only the calendar's owner may write its config file");
+  const body = await readCalendarBody(r.req, r.res);
+  if (!body) return;
+  const owner = ownerFor(r, caller, body.owner);
+  if (!owner) return;
+  onlyFields(body, ["owner", "text", "expectedVersion"]);
+  const { text, expectedVersion } = body;
+  if (typeof text !== "string" || text.length > MAX_CONFIG_CHARS) throw invalid(`text must be a string of at most ${MAX_CONFIG_CHARS} characters`);
+  const current = configVersion(readConfigText(owner) ?? "");
+  if (expectedVersion !== current) {
+    throw new CalendarError(409, "version_conflict", "The config file changed since it was read");
+  }
+  const { problems, warnings } = checkConfigText(r.deps.getConfig(), text);
+  if (problems.length > 0) {
+    return json(r.res, { error: "The config file has problems", code: "calendar_config_invalid", problems }, 422);
+  }
+  writeConfigText(owner, text);
+  const version = configVersion(text);
+  commitChangeSet(initDb(), owner, authorOf(caller, owner), (set) => set.record("config", owner, { version: current }, { version }));
+  json(r.res, { version, problems: warnings });
+}
+
+/* ── Runs (FR-057) ──────────────────────────────────────────────────────────── */
+
+/**
+ * A run record for a viewer (FR-073): what it did to a Todo they may not read is left out, and if its session read
+ * anything they may not, so are its words, which can name it.
+ */
+export function runView(visibility: Visibility, run: CalendarRun): CalendarRun {
+  if (!visibility.active) return run;
+  const readable = (todoId: string) => visibility.canReadTodo(todoId);
+  const changes = run.changes.filter((change) => readable(change.todoId));
+  const rejected = run.rejected.filter((item) => readable(item.change.todoId));
+  const atRisk = run.atRisk.filter((item) => readable(item.todoId));
+  const narrowed = changes.length !== run.changes.length || rejected.length !== run.rejected.length
+    || !visibility.canReadContent({ sessions: run.sessionId ? [{ id: run.sessionId }] : [] });
+  if (!narrowed) return run;
+  return {
+    ...run, summary: null, atRisk,
+    changes: changes.map((change) => ({ ...change, why: "" })),
+    rejected: rejected.map((item) => ({ ...item, change: { ...item.change, why: "" } })),
+  };
+}
+
+function readRuns(r: CalendarRequest): void {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const owner = ownerFor(r, caller, r.route.url.searchParams.get("owner") ?? undefined);
+  if (!owner) return;
+  const raw = r.route.url.searchParams.get("limit");
+  const limit = raw === null ? 20 : readInteger(Number(raw), "limit", 1, 200);
+  const visibility = r.deps.visibility();
+  json(r.res, { runs: listRuns(initDb(), owner, limit).map((run) => runView(visibility, run)) });
+}
+
+/** The run a route names, if this caller may use its calendar. */
+function namedRun(r: CalendarRequest, db: DatabaseType) {
+  const caller = r.deps.caller();
+  if (!caller) return undefined;
+  const run = readRun(db, r.params.id!);
+  if (!run) throw missing("run");
+  return ownerFor(r, caller, run.owner) ? { run, caller } : undefined;
+}
+
+function readOneRun(r: CalendarRequest): void {
+  const named = namedRun(r, initDb());
+  if (named) json(r.res, runView(r.deps.visibility(), named.run));
+}
+
+async function startRun(r: CalendarRequest): Promise<void> {
+  const caller = r.deps.caller();
+  const body = caller && await readOptionalBody(r.req, r.res);
+  const owner = body && caller && ownerFor(r, caller, body.owner);
+  if (!caller || !body || !owner) return;
+  onlyFields(body, ["owner", "reason"]);
+  readReason(body.reason);
+  const result = await r.deps.runs().fire(owner, "manual");
+  if (!result) return json(r.res, { skipped: "disabled" });
+  json(r.res, result, "skipped" in result ? 200 : 202);
+}
+
+function undo(r: CalendarRequest): void {
+  const named = namedRun(r, initDb());
+  if (!named) return;
+  const visibility = r.deps.visibility();
+  const done = r.deps.runs().undo(named.run, authorOf(named.caller, named.run.owner, "Run undone"));
+  const readable = (item: { todoId: string }) => visibility.canReadTodo(item.todoId);
+  json(r.res, { restored: done.restored.filter(readable), notRestored: done.notRestored.filter(readable) });
+}
+
+/* ── A run's own tools ──────────────────────────────────────────────────────── */
+
+/** The calling session, which must prove which one it is. */
+function runSession(r: CalendarRequest): string {
+  const sessionId = r.deps.provenSession();
+  if (!sessionId) throw new CalendarError(403, "calendar_run_forbidden", "A run's tools answer only a session that proves which one it is");
+  return sessionId;
+}
+
+function context(r: CalendarRequest): void {
+  json(r.res, r.deps.runs().context(runSession(r)));
+}
+
+const isText = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
+
+function readChange(value: unknown, index: number): ProposedChange {
+  const at = `changes[${index}]`;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid(`${at} must be an object`);
+  const change = value as Body;
+  onlyFields(change, ["op", "todoId", "blockId", "start", "end", "estimateMin", "why"]);
+  if (!["place", "move", "remove", "estimate"].includes(change.op as string)) throw invalid(`${at}.op must be place, move, remove or estimate`);
+  for (const key of ["blockId", "start", "end"] as const) {
+    if (change[key] !== undefined && !isText(change[key], 64)) throw invalid(`${at}.${key} must be a string`);
+  }
+  if (change.estimateMin !== undefined && typeof change.estimateMin !== "number") throw invalid(`${at}.estimateMin must be a number`);
+  readText(change.todoId, `${at}.todoId`, 64);
+  readText(change.why, `${at}.why`, 500);
+  return change as unknown as ProposedChange;
+}
+
+function readSubmit(body: Body): SubmitBody {
+  onlyFields(body, ["changes", "summary", "decidedAgainst"]);
+  const { changes, decidedAgainst = [] } = body;
+  if (!Array.isArray(changes) || changes.length > MAX_CHANGES) throw invalid(`changes must be a list of at most ${MAX_CHANGES}`);
+  if (!Array.isArray(decidedAgainst) || decidedAgainst.length > 20 || !decidedAgainst.every((item) => isText(item, 500))) {
+    throw invalid("decidedAgainst must be a list of at most 20 short strings");
+  }
+  return { changes: changes.map(readChange), summary: readText(body.summary, "summary", 4000), decidedAgainst };
+}
+
+async function submit(r: CalendarRequest): Promise<void> {
+  const sessionId = runSession(r);
+  if (!isJsonMediaType(r.req.headers["content-type"])) return badRequest(r.res, "request body must be JSON");
+  const parsed = await readJsonBody(r.req, r.res, { maxBytes: SUBMIT_MAX_BYTES, rejectDuplicateTopLevelKeys: true });
+  if (!parsed.ok) return;
+  const body = parsed.body && typeof parsed.body === "object" && !Array.isArray(parsed.body) ? parsed.body as Body : {};
+  json(r.res, r.deps.runs().submit(sessionId, readSubmit(body)));
+}
+
+export const RUN_ROUTES: readonly CalendarRoute[] = [
+  { method: "GET", pattern: "/api/calendar/config", run: readConfig },
+  { method: "PUT", pattern: "/api/calendar/config", run: writeConfig },
+  { method: "GET", pattern: "/api/calendar/runs", run: readRuns },
+  { method: "POST", pattern: "/api/calendar/runs", run: startRun },
+  { method: "GET", pattern: "/api/calendar/runs/:id", run: readOneRun },
+  { method: "POST", pattern: "/api/calendar/runs/:id/undo", run: undo },
+  { method: "POST", pattern: "/api/calendar/run-turn/context", run: context },
+  { method: "POST", pattern: "/api/calendar/run-turn/submit", run: submit },
+];

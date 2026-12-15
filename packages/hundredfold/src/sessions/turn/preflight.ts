@@ -7,6 +7,8 @@ import { resolveEffort } from "../../shared/effort.js";
 import { isCompactCommand, isRawEngineCommand } from "../../shared/skill-commands.js";
 import { opencodeMode } from "../../engines/opencode-server.js";
 import { compactCommandRefusal } from "../compact-command.js";
+import { isCalendarRunSession } from "../../calendar/runs/confine.js";
+import { isWalkEngine } from "../../board-walk/settings.js";
 import { logger } from "../../shared/logger.js";
 import { effortLevelsForModel, engineSupportsRemote, engineUnavailableMessage, isKnownEngine } from "../../shared/models.js";
 import { remoteEngineMissingMessage } from "../../engines/remote-stage.js";
@@ -67,6 +69,9 @@ function refuseTurn(input: TurnInput): string | undefined {
   // D3: a connector anchor is an identity, never an agent. Running one would be an employee-less engine turn — COO-shaped.
   if (isRemoteMcpSession(session)) return "A remote MCP connector session never runs an engine; its results are read back through the connector.";
   if (isTerminalSession(session)) return TERMINAL_REFUSES_MESSAGES;
+  if (isCalendarRunSession(session) && !isWalkEngine(session.engine)) {
+    return `A scheduler run cannot be on "${session.engine}": it cannot be confined to the calendar's tools.`;
+  }
   if (!input.engineOverride && !input.engines.has(session.engine)) {
     return `Engine "${session.engine}" not available`;
   }

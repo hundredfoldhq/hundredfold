@@ -1,0 +1,110 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { appendWorkItemEvent, getWorkItem } from "../../work-items/store.js";
+import { commitChangeSet, type ChangeAuthor, type ChangeSet } from "../changes.js";
+import { deleteBlock, insertBlock, listBlocks, readBlock, updateBlock, type WorkBlock } from "../placement-store.js";
+import type { BlockSource } from "../placer/types.js";
+import { readScheduleFields, writeScheduleFields, type EstimateKind } from "../todo-schedule.js";
+import type { AppliedChange, CalendarRun, EstimateImage } from "./store.js";
+import type { BlockImage } from "./submit.js";
+
+/**
+ * Take a run's change set back in one step (FR-057): each change whose block or estimate is still as the run left it.
+ * What has changed since is left as it is and listed.
+ */
+
+export interface Restored { op: AppliedChange["op"]; todoId: string; blockId: string | null }
+export interface NotRestored extends Restored { reason: string }
+export interface Undone { restored: Restored[]; notRestored: NotRestored[] }
+
+interface Undo {
+  db: DatabaseType;
+  set: ChangeSet;
+}
+
+const CHANGED = "It changed since the run";
+const TAKEN = "Something that stays put is there now";
+
+const sameBlock = (block: WorkBlock | undefined, image: BlockImage): block is WorkBlock =>
+  !!block && block.start === image.start && block.end === image.end && block.pinned === image.pinned && block.doneMin === 0;
+
+/** A block the placer may move again: repair put it there, or a run did. */
+const movable = (block: WorkBlock): boolean => !block.pinned && block.doneMin === 0 && (block.source === "placer" || block.source === "run");
+
+/** Make room where a block goes back: what may move is let go, for repair to place again. False if something may not. */
+function clear({ db, set }: Undo, image: BlockImage, keep: ReadonlySet<string>): boolean {
+  const over = listBlocks(db, set.owner).filter((block) => !keep.has(block.id) && block.start < image.end && block.end > image.start);
+  if (!over.every(movable)) return false;
+  for (const block of over) deleteBlock(db, set, block, "Made room to undo a run");
+  return true;
+}
+
+function unplace({ db, set }: Undo, change: AppliedChange): string | null {
+  const block = readBlock(db, change.blockId!);
+  if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
+  deleteBlock(db, set, block, "Run undone");
+  return null;
+}
+
+function putBack(undo: Undo, change: AppliedChange, keep: ReadonlySet<string>): string | null {
+  const before = change.before as BlockImage;
+  const open = getWorkItem(change.todoId)?.status;
+  if (!open || open === "done" || open === "cancelled") return "The Todo is closed";
+  if (change.op === "move") {
+    const block = readBlock(undo.db, change.blockId!);
+    if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
+    if (!clear(undo, before, keep)) return TAKEN;
+    updateBlock(undo.db, undo.set, block, { ...block, ...before, source: before.source as BlockSource, reason: before.reason }, "Run undone");
+    return null;
+  }
+  if (!clear(undo, before, keep)) return TAKEN;
+  insertBlock(undo.db, undo.set, {
+    ...before, source: before.source as BlockSource, todoId: change.todoId, doneMin: 0, runId: null,
+  });
+  return null;
+}
+
+function restoreEstimate({ db, set }: Undo, change: AppliedChange): string | null {
+  const after = change.after as EstimateImage;
+  const before = change.before as EstimateImage;
+  const current = readScheduleFields(db, change.todoId);
+  if (current.estimateMin !== after.estimateMin || current.estimateKind !== after.estimateKind) return CHANGED;
+  writeScheduleFields(db, change.todoId, { ...current, estimateMin: before.estimateMin, estimateKind: before.estimateKind as EstimateKind | null }, set.at);
+  set.record("todo_schedule", change.todoId, after, before, "Run undone");
+  appendWorkItemEvent({
+    workItemId: change.todoId, kind: "metadata_edited", actor: set.actor,
+    detail: { updatedFields: ["estimateMin", "estimateKind"], reason: "Run undone" }, versionEffect: "state",
+  });
+  return null;
+}
+
+/** Blocks repair added after the run for work the run left unplaced: they go, and repair places afresh. */
+function clearAftermath({ db, set }: Undo, run: CalendarRun): void {
+  const todos = new Set(run.changes.map((change) => change.todoId));
+  const added = new Set(db.prepare(
+    `SELECT entity_id FROM calendar_changes
+      WHERE owner = ? AND entity = 'block' AND actor = 'placer' AND before IS NULL AND at >= ?`,
+  ).pluck().all(run.owner, run.startedAt) as string[]);
+  for (const block of listBlocks(db, run.owner)) {
+    if (todos.has(block.todoId) && added.has(block.id) && movable(block) && block.start > set.at) deleteBlock(db, set, block, "Run undone");
+  }
+}
+
+export function undoRun(db: DatabaseType, run: CalendarRun, author: ChangeAuthor): Undone {
+  return commitChangeSet(db, run.owner, author, (set) => {
+    const undo = { db, set };
+    const done: Undone = { restored: [], notRestored: [] };
+    clearAftermath(undo, run);
+    // The run's own blocks that are being put back are not in each other's way.
+    const own = new Set(run.changes.flatMap((change) => (change.op === "move" ? [change.blockId!] : [])));
+    const note = (change: AppliedChange, reason: string | null) => {
+      const entry = { op: change.op, todoId: change.todoId, blockId: change.blockId };
+      if (reason) done.notRestored.push({ ...entry, reason });
+      else done.restored.push(entry);
+    };
+    // What the run added goes first, so what it moved or removed finds its place free.
+    for (const change of run.changes.filter((item) => item.op === "place")) note(change, unplace(undo, change));
+    for (const change of run.changes.filter((item) => item.op === "move" || item.op === "remove")) note(change, putBack(undo, change, own));
+    for (const change of run.changes.filter((item) => item.op === "estimate")) note(change, restoreEstimate(undo, change));
+    return done;
+  });
+}
