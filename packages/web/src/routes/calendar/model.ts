@@ -1,0 +1,204 @@
+import type {
+  BlockWire, BusyWire, CalendarWire, DayLoadWire, DeadlineWire, ExternalWire, OverrideWire, ScheduleWire,
+} from "@/lib/calendar-api"
+import { addDays, DAY_MIN, instantAt, minuteOf, weekdayKey, zoned } from "./time"
+
+/* `GET /api/calendar` as days a view can draw. Everything is read in the reader's zone, except what the gateway
+ * stores as a whole day, which keeps its own day wherever it is read from. */
+
+interface Timed {
+  key: string
+  /** Minutes of the day this item is drawn on, clipped to it. */
+  start: number
+  end: number
+}
+
+export type CalendarItem =
+  | (Timed & { kind: "block"; block: BlockWire })
+  | (Timed & { kind: "busy"; busy: BusyWire })
+  | (Timed & { kind: "external"; external: ExternalWire })
+
+export interface DayModel {
+  day: string
+  isToday: boolean
+  /** The deadline strip: whole-day ones first, then by time. */
+  deadlines: DeadlineWire[]
+  /** Timed items, by start. */
+  items: CalendarItem[]
+  /** All-day busy time, which the strip names and the grid hatches. */
+  timeOff: BusyWire[]
+  override?: OverrideWire
+  /** The parts of the day an override or time off closes. */
+  closed: Array<[number, number]>
+  load?: DayLoadWire
+}
+
+/** The part of `[start, end)` that falls on `day`, or null. */
+function clip(start: string, end: string, day: string, zone: string): { start: number; end: number } | null {
+  const from = zoned(start, zone)
+  const to = zoned(end, zone)
+  if (from.day > day || to.day < day) return null
+  const clipped = { start: from.day < day ? 0 : from.minute, end: to.day > day ? DAY_MIN : to.minute }
+  return clipped.end > clipped.start ? clipped : null
+}
+
+/** The days an all-day busy block covers, in the zone of the calendar it was made on. */
+function coversDay(busy: BusyWire, day: string, calendarZone: string): boolean {
+  const first = zoned(busy.start, calendarZone).day
+  const last = zoned(Date.parse(busy.end) - 1, calendarZone).day
+  return first <= day && day <= last
+}
+
+function timedItems(data: CalendarWire, day: string, zone: string): CalendarItem[] {
+  const items: CalendarItem[] = []
+  for (const block of data.blocks) {
+    const span = clip(block.start, block.end, day, zone)
+    if (span) items.push({ kind: "block", key: block.id, block, ...span })
+  }
+  for (const busy of data.busy) {
+    const span = busy.allDay ? null : clip(busy.start, busy.end, day, zone)
+    if (span) items.push({ kind: "busy", key: `${busy.id}@${busy.start}`, busy, ...span })
+  }
+  for (const external of data.external) {
+    const span = external.allDay ? null : clip(external.start, external.end, day, zone)
+    if (span) items.push({ kind: "external", key: external.id, external, ...span })
+  }
+  return items.sort((a, b) => a.start - b.start || b.end - a.end || a.key.localeCompare(b.key))
+}
+
+/** A date-only deadline names a day, the UTC date of its instant; a timed one falls where the reader's zone puts it. */
+export const deadlineDay = (deadline: Pick<DeadlineWire, "dueAt" | "dateOnly">, zone: string): string =>
+  deadline.dateOnly ? deadline.dueAt.slice(0, 10) : zoned(deadline.dueAt, zone).day
+
+/** What an override leaves closed: everything outside the ranges it keeps open. */
+export function closedBy(override: OverrideWire | undefined): Array<[number, number]> {
+  if (!override) return []
+  const closed: Array<[number, number]> = []
+  let from = 0
+  for (const [open, close] of override.ranges) {
+    const start = minuteOf(open) ?? 0
+    if (start > from) closed.push([from, start])
+    from = minuteOf(close) ?? DAY_MIN
+  }
+  if (from < DAY_MIN) closed.push([from, DAY_MIN])
+  return closed
+}
+
+export function dayModel(data: CalendarWire, day: string, zone: string, today: string): DayModel {
+  const override = data.overrides.find((other) => other.date === day)
+  const timeOff = data.busy.filter((busy) => busy.allDay && coversDay(busy, day, data.timeZone))
+  return {
+    day,
+    isToday: day === today,
+    deadlines: data.deadlines
+      .filter((deadline) => deadlineDay(deadline, zone) === day)
+      .sort((a, b) => Number(b.dateOnly) - Number(a.dateOnly) || a.dueAt.localeCompare(b.dueAt)),
+    items: timedItems(data, day, zone),
+    timeOff,
+    override,
+    closed: timeOff.length > 0 ? [[0, DAY_MIN]] : closedBy(override),
+    load: data.days.find((load) => load.date === day),
+  }
+}
+
+/* ── Which days a view shows ────────────────────────────────────────────────── */
+
+export type ViewMode = "day" | "week" | "7days"
+
+export const daysFrom = (first: string, count: number): string[] =>
+  Array.from({ length: count }, (_, index) => addDays(first, index))
+
+export const viewDays = (mode: ViewMode, anchor: string): string[] => daysFrom(anchor, mode === "day" ? 1 : 7)
+
+/** The week view leaves out a day with no working hours and nothing on it; the 7-day view keeps all seven. */
+export function weekColumns(days: DayModel[], schedules: ScheduleWire[]): DayModel[] {
+  const kept = days.filter((day) =>
+    day.isToday || day.items.length > 0 || day.deadlines.length > 0 || day.timeOff.length > 0 || Boolean(day.override)
+    || workRanges(schedules, day.day).length > 0)
+  return kept.length > 0 ? kept : days
+}
+
+/** The range a read asks for: a day either side of the view, since the gateway reads dates in the calendar's zone
+ *  and the view may be read in another. */
+export const readBounds = (days: string[]): { from: string; to: string } =>
+  ({ from: addDays(days[0]!, -1), to: addDays(days[days.length - 1]!, 1) })
+
+/* ── The grid's hours ───────────────────────────────────────────────────────── */
+
+export function workRanges(schedules: ScheduleWire[], day: string): Array<[number, number]> {
+  const weekday = weekdayKey(day)
+  return schedules.flatMap((schedule) =>
+    (schedule.weekly[weekday] ?? []).map(([from, to]): [number, number] => [minuteOf(from) ?? 0, minuteOf(to) ?? DAY_MIN]))
+}
+
+export interface GridWindow { start: number; end: number }
+
+const DEFAULT_WINDOW: GridWindow = { start: 8 * 60, end: 19 * 60 }
+
+/** Whole hours around the working hours of the days shown, widened to any item that runs into them. Items wholly
+ *  before or after are listed above and below the grid instead of stretching it. */
+export function gridWindow(days: DayModel[], schedules: ScheduleWire[]): GridWindow {
+  const work = days.flatMap((day) => workRanges(schedules, day.day))
+  let start = Math.min(DEFAULT_WINDOW.start, ...work.map((range) => range[0]))
+  let end = Math.max(DEFAULT_WINDOW.end, ...work.map((range) => range[1]))
+  for (const item of days.flatMap((day) => day.items)) {
+    if (item.start < start && item.end > start) start = item.start
+    if (item.end > end && item.start < end) end = item.end
+  }
+  return { start: Math.floor(start / 60) * 60, end: Math.min(DAY_MIN, Math.ceil(end / 60) * 60) }
+}
+
+export function splitByWindow(items: CalendarItem[], window: GridWindow) {
+  return {
+    early: items.filter((item) => item.end <= window.start),
+    inside: items.filter((item) => item.end > window.start && item.start < window.end),
+    late: items.filter((item) => item.start >= window.end),
+  }
+}
+
+export type Laned<T> = T & { lane: number; lanes: number }
+
+/** Items that overlap share their column side by side. */
+export function layoutLanes<T extends { start: number; end: number }>(items: readonly T[]): Laned<T>[] {
+  const out: Laned<T>[] = []
+  let cluster: Laned<T>[] = []
+  let ends: number[] = []
+  const flush = () => {
+    for (const item of cluster) item.lanes = ends.length
+    out.push(...cluster)
+    cluster = []
+    ends = []
+  }
+  for (const item of [...items].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    if (ends.length > 0 && item.start >= Math.max(...ends)) flush()
+    let lane = ends.findIndex((end) => end <= item.start)
+    if (lane === -1) lane = ends.length
+    ends[lane] = item.end
+    cluster.push({ ...item, lane, lanes: 1 })
+  }
+  flush()
+  return out
+}
+
+/* ── Blocks ─────────────────────────────────────────────────────────────────── */
+
+export const blockMinutes = (block: Pick<BlockWire, "start" | "end">): number =>
+  Math.round((Date.parse(block.end) - Date.parse(block.start)) / 60_000)
+
+export const isDone = (block: BlockWire): boolean => block.doneMin >= blockMinutes(block)
+
+/** "2 of 3" among the Todo's blocks in what was read; null for the only one. */
+export function chunkOf(blocks: BlockWire[], block: BlockWire): { index: number; of: number } | null {
+  if (!block.todoId) return null
+  const own = blocks.filter((other) => other.todoId === block.todoId).sort((a, b) => a.start.localeCompare(b.start))
+  return own.length > 1 ? { index: own.findIndex((other) => other.id === block.id) + 1, of: own.length } : null
+}
+
+/** A block the person may drag: it names its Todo, is not the Todo's fixed time, and is not done. */
+export const isMovable = (block: BlockWire): boolean => Boolean(block.todoId) && block.source !== "fixed" && !isDone(block)
+
+/** The instants a block moved to `minute` of `day` would take, keeping its length. */
+export function movedSpan(day: string, minute: number, length: number, zone: string): { start: string; end: string } {
+  const start = instantAt(day, minute, zone)
+  return { start, end: new Date(Date.parse(start) + length * 60_000).toISOString() }
+}

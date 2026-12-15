@@ -1,0 +1,84 @@
+import type { AtRiskWire, BlockChangeWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
+import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { clock, clockRange, dayShort, dueLabel, zoned } from "./time"
+
+/* The calendar's words. Every state a colour shows is also said here. */
+
+export const DEADLINE_STATE: Record<DeadlineStateWire, string> = {
+  on_track: "On track",
+  at_risk: "At risk",
+  will_miss: "Will miss",
+  missed: "Missed",
+}
+
+export const UNPLACED_WHY: Record<UnplacedWhy, string> = {
+  no_free_time: "No free time",
+  beyond_horizon: "Further out than the plan reaches",
+  no_schedule: "Its schedule has no hours",
+  no_single_slot: "No single gap is long enough",
+}
+
+const CONFLICT_WITH = { todo: "another block", busy: "busy time", external: "a meeting", override: "time you closed" } as const
+
+export function riskLine(item: AtRiskWire, zone: string): { state: string; detail: string } {
+  if (item.kind === "needs_estimate") return { state: "Needs an estimate", detail: "" }
+  if (item.kind === "unplaced") return { state: "Not placed", detail: `${UNPLACED_WHY[item.why]} · ${formatMinutes(item.min)} left` }
+  if (item.kind === "conflict") return { state: "Conflict", detail: `Overlaps ${CONFLICT_WITH[item.with.kind]}` }
+  const due = item.dueAt ? dueText(item.dueAt, zone) : ""
+  const short = item.shortfallMin > 0 ? `Short by ${formatMinutes(item.shortfallMin)}` : ""
+  return { state: DEADLINE_STATE[item.state], detail: [short, due && `${short ? "before" : "due"} ${due}`].filter(Boolean).join(" ") }
+}
+
+/** A deadline instant from an at-risk row, which does not say whether it is a whole day: a day ends at midnight. */
+function dueText(dueAt: string, zone: string): string {
+  const at = zoned(dueAt, zone)
+  return at.minute === 0 ? dayShort(zoned(Date.parse(dueAt) - 1, zone).day) : `${dayShort(at.day)}, ${clock(at.minute)}`
+}
+
+/** `Deadline: Send the quote`, with the time when one is set (FR-004). */
+export function deadlineHeading(deadline: DeadlineWire, zone: string): string {
+  return deadline.dateOnly ? "Deadline" : `Deadline ${clock(zoned(deadline.dueAt, zone).minute)}`
+}
+
+export const deadlineDue = (deadline: DeadlineWire, zone: string): string => dueLabel(deadline.dueAt, deadline.dateOnly, zone)
+
+export const when = (span: { start: string; end: string }, zone: string): string => {
+  const start = zoned(span.start, zone)
+  const end = zoned(span.end, zone)
+  return `${dayShort(start.day)} ${clockRange(start.minute, end.day === start.day ? end.minute : 24 * 60)}`
+}
+
+export const startsAt = (instant: string, zone: string): string => {
+  const at = zoned(instant, zone)
+  return `${dayShort(at.day)} · ${clock(at.minute)}`
+}
+
+export const CHANGE_GROUPS: { kind: BlockChangeWire["kind"]; label: string }[] = [
+  { kind: "moved", label: "Moved" },
+  { kind: "added", label: "Added" },
+  { kind: "removed", label: "Removed" },
+]
+
+/** The banner's line: what moved, else what was added or removed. */
+export function changesTitle(changes: BlockChangeWire[]): string {
+  const verbs = { moved: "moved", added: "added", removed: "removed" } as const
+  const kind = CHANGE_GROUPS.find((group) => changes.some((change) => change.kind === group.kind))!.kind
+  const count = changes.filter((change) => change.kind === kind).length
+  return `Scheduler ${verbs[kind]} ${count} ${count === 1 ? "block" : "blocks"}`
+}
+
+/** What a quick fix would do, and where it leaves the deadline. */
+export function fixLabel(fix: FixWire, zone: string): string {
+  if (fix.kind === "move_deadline") return `Move deadline to ${dueLabel(fix.dueAt!, fix.dateOnly === true, zone)}`
+  if (fix.kind === "make_hard") return "Make the deadline hard"
+  if (fix.kind === "shorten_estimate") return `Shorten estimate to ${formatMinutes(fix.estimateMin!)}`
+  if (fix.kind === "raise_priority") return "Raise priority"
+  if (fix.busyId) return `Free “${fix.title ?? "busy time"}”`
+  return "Unpin a work block"
+}
+
+export function fixOutcome(fix: FixWire): string {
+  if (fix.state === "on_track") return "Fits it all"
+  if (fix.shortfallMin === 0) return `Leaves it ${DEADLINE_STATE[fix.state].toLowerCase()}`
+  return `Still ${formatMinutes(fix.shortfallMin)} short`
+}

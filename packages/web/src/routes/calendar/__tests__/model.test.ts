@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest"
+import type { BlockWire, DeadlineWire } from "@/lib/calendar-api"
+import { chunkOf, closedBy, dayModel, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns, workRanges } from "../model"
+import { clock, instantAt, spanLabel, zoned } from "../time"
+import { calendarFixture } from "./fixtures"
+
+const WEST = "America/Los_Angeles"
+const EAST = "Pacific/Auckland"
+
+const block = (patch: Partial<BlockWire>): BlockWire => ({
+  id: "wb_1", todoId: "TSK-1", title: "Write it", start: "2026-03-05T17:00:00.000Z", end: "2026-03-05T18:00:00.000Z",
+  source: "placer", pinned: false, doneMin: 0, deadlineState: null, private: false, reason: "", ...patch,
+})
+
+const deadline = (patch: Partial<DeadlineWire>): DeadlineWire =>
+  ({ todoId: "TSK-2", title: "Send the quote", dueAt: "2026-03-06T00:00:00.000Z", dateOnly: true, kind: "soft", state: null, ...patch })
+
+describe("zone arithmetic", () => {
+  it("reads an instant as the zone's own day and minute, and back", () => {
+    expect(zoned("2026-03-05T03:00:00.000Z", WEST)).toEqual({ day: "2026-03-04", minute: 19 * 60 })
+    expect(instantAt("2026-03-04", 19 * 60, WEST)).toBe("2026-03-05T03:00:00.000Z")
+    expect(instantAt("2026-03-04", 24 * 60, "UTC")).toBe("2026-03-05T00:00:00.000Z")
+  })
+
+  it("moves a time a clock change skips forward, as the gateway reads it", () => {
+    // 2026-03-08 02:30 does not happen in Los Angeles.
+    expect(zoned(instantAt("2026-03-08", 2 * 60 + 30, WEST), WEST)).toEqual({ day: "2026-03-08", minute: 3 * 60 + 30 })
+  })
+
+  it("labels a span inside a month and across two", () => {
+    expect(spanLabel("2026-03-13", "2026-03-19")).toBe("13 – 19 Mar")
+    expect(spanLabel("2026-03-30", "2026-04-05")).toBe("30 Mar – 5 Apr")
+    expect(clock(24 * 60)).toBe("24:00")
+  })
+})
+
+describe("a date-only value", () => {
+  it.each([WEST, EAST, "UTC"])("stays on its own day in %s", (zone) => {
+    const data = calendarFixture({ deadlines: [deadline({})] })
+    expect(dayModel(data, "2026-03-06", zone, "2026-03-04").deadlines).toHaveLength(1)
+    expect(dayModel(data, "2026-03-05", zone, "2026-03-04").deadlines).toHaveLength(0)
+    expect(dayModel(data, "2026-03-07", zone, "2026-03-04").deadlines).toHaveLength(0)
+  })
+
+  it("is unlike a timed one, which falls where the reader's zone puts it", () => {
+    const data = calendarFixture({ deadlines: [deadline({ dueAt: "2026-03-06T02:00:00.000Z", dateOnly: false })] })
+    expect(dayModel(data, "2026-03-05", WEST, "2026-03-04").deadlines).toHaveLength(1)
+    expect(dayModel(data, "2026-03-06", WEST, "2026-03-04").deadlines).toHaveLength(0)
+  })
+
+  it("keeps time off on the calendar's own days, west of its zone", () => {
+    const busy = {
+      id: "b", title: "Time off", start: "2026-03-06T00:00:00.000Z", end: "2026-03-07T00:00:00.000Z", allDay: true, repeat: null,
+      bufferBeforeMin: null, bufferAfterMin: null, seriesStart: "2026-03-06T00:00:00.000Z", seriesEnd: "2026-03-07T00:00:00.000Z",
+    }
+    const data = calendarFixture({ timeZone: "UTC", busy: [busy] })
+    expect(dayModel(data, "2026-03-06", WEST, "2026-03-04").timeOff).toHaveLength(1)
+    expect(dayModel(data, "2026-03-05", WEST, "2026-03-04").timeOff).toHaveLength(0)
+    expect(dayModel(data, "2026-03-06", WEST, "2026-03-04").closed).toEqual([[0, 1440]])
+  })
+})
+
+describe("a day's items", () => {
+  it("are clipped to the day they are drawn on", () => {
+    const data = calendarFixture({ blocks: [block({ start: "2026-03-05T23:00:00.000Z", end: "2026-03-06T01:00:00.000Z" })] })
+    expect(dayModel(data, "2026-03-05", "UTC", "2026-03-05").items.map((item) => [item.start, item.end])).toEqual([[1380, 1440]])
+    expect(dayModel(data, "2026-03-06", "UTC", "2026-03-05").items.map((item) => [item.start, item.end])).toEqual([[0, 60]])
+  })
+
+  it("share the column when they overlap", () => {
+    const lanes = layoutLanes([{ start: 0, end: 60 }, { start: 30, end: 90 }, { start: 90, end: 120 }])
+    expect(lanes.map(({ lane, lanes: of }) => [lane, of])).toEqual([[0, 2], [1, 2], [0, 1]])
+  })
+
+  it("fall before, inside or after the working hours", () => {
+    const at = (hour: number) => ({ kind: "block" as const, key: `${hour}`, block: block({}), start: hour * 60, end: hour * 60 + 60 })
+    const split = splitByWindow([at(6), at(9), at(20)], { start: 480, end: 1140 })
+    expect([split.early.length, split.inside.length, split.late.length]).toEqual([1, 1, 1])
+  })
+
+  it("number a Todo's chunks, and leave an only block unnumbered", () => {
+    const first = block({ id: "a" })
+    const second = block({ id: "b", start: "2026-03-06T09:00:00.000Z", end: "2026-03-06T10:00:00.000Z" })
+    expect(chunkOf([second, first], second)).toEqual({ index: 2, of: 2 })
+    expect(chunkOf([first], first)).toBeNull()
+  })
+})
+
+describe("the grid's hours and days", () => {
+  const data = calendarFixture()
+
+  it("cover the working day and widen to an item running into it", () => {
+    const early = calendarFixture({ blocks: [block({ start: "2026-03-05T06:30:00.000Z", end: "2026-03-05T08:30:00.000Z" })] })
+    expect(gridWindow([dayModel(data, "2026-03-05", "UTC", "")], data.schedules)).toEqual({ start: 480, end: 1140 })
+    expect(gridWindow([dayModel(early, "2026-03-05", "UTC", "")], early.schedules)).toEqual({ start: 360, end: 1140 })
+  })
+
+  it("leave an empty weekend out of the week, and keep today", () => {
+    // 2026-03-06 is a Friday.
+    const days = viewDays("week", "2026-03-06").map((day) => dayModel(data, day, "UTC", "2026-03-06"))
+    expect(weekColumns(days, data.schedules).map((day) => day.day)).toEqual(["2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12"])
+    const saturday = viewDays("day", "2026-03-07").map((day) => dayModel(data, day, "UTC", "2026-03-07"))
+    expect(weekColumns(saturday, data.schedules)).toHaveLength(1)
+    expect(workRanges(data.schedules, "2026-03-07")).toEqual([])
+  })
+
+  it("read a day either side of what is shown", () => {
+    expect(readBounds(viewDays("7days", "2026-03-06"))).toEqual({ from: "2026-03-05", to: "2026-03-13" })
+  })
+
+  it("close what an override does not keep open", () => {
+    expect(closedBy({ date: "d", kind: "start_later", ranges: [["11:00", "24:00"]] })).toEqual([[0, 660]])
+    expect(closedBy({ date: "d", kind: "block", ranges: [["00:00", "13:00"], ["15:00", "24:00"]] })).toEqual([[780, 900]])
+    expect(closedBy({ date: "d", kind: "off", ranges: [] })).toEqual([[0, 1440]])
+    expect(closedBy(undefined)).toEqual([])
+  })
+})

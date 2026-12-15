@@ -1,0 +1,140 @@
+import type { DeadlineWire } from "@/lib/calendar-api"
+import { cn } from "@/lib/utils"
+import { blockMinutes, isMovable, layoutLanes, type CalendarItem, type DayModel, type GridWindow } from "../model"
+import { clock, clockRange, zoned } from "../time"
+import { startDrag, useCalendarDrag, type DragSpec, type DropTarget } from "./drag"
+import { ItemCard, type ItemContext } from "./item-card"
+
+export interface ColumnProps extends ItemContext {
+  day: DayModel
+  window: GridWindow
+  pxPerHour: number
+  zone: string
+  now: number
+  onDrop: (spec: DragSpec, target: DropTarget) => void
+}
+
+const HATCH = "bg-[repeating-linear-gradient(135deg,transparent,transparent_5px,var(--fill-secondary)_5px,var(--fill-secondary)_7px)]"
+
+/** Where a stretch of the day sits in the column, as percentages of it. */
+function band(window: GridWindow, start: number, end: number): React.CSSProperties {
+  const span = window.end - window.start
+  const from = Math.max(start, window.start)
+  const to = Math.min(end, window.end)
+  return { top: `${((from - window.start) / span) * 100}%`, height: `${(Math.max(0, to - from) / span) * 100}%` }
+}
+
+/** The pointer handlers of a block that may be dragged: the card moves it, the edge below pulls its end. */
+function dragOf(item: CalendarItem, sheet: boolean, onDrop: ColumnProps["onDrop"]) {
+  if (sheet || item.kind !== "block" || !isMovable(item.block)) return undefined
+  const block = item.block
+  const spec = { id: block.id, todoId: block.todoId!, title: block.title ?? "Busy", length: blockMinutes(block) }
+  return {
+    move: (event: React.PointerEvent) => {
+      const rect = event.currentTarget.getBoundingClientRect()
+      const grab = ((event.clientY - rect.top) / Math.max(1, rect.height)) * (item.end - item.start)
+      const move: DragSpec = { ...spec, kind: "move", grab }
+      startDrag(event, move, (target) => onDrop(move, target))
+    },
+    resize: (event: React.PointerEvent) => {
+      event.preventDefault()
+      const resize: DragSpec = { ...spec, kind: "resize", grab: item.start }
+      startDrag(event, resize, (target) => onDrop(resize, target))
+    },
+  }
+}
+
+/** The shortest a card is drawn, so a title still reads. */
+const MIN_PX = 18
+
+/** Items as they are drawn: one too short to read takes the room of the shortest card, and lanes are laid out on
+ *  that, so whatever follows it sits beside it and not over it. */
+function drawn(items: CalendarItem[], pxPerHour: number) {
+  const shortest = (MIN_PX / pxPerHour) * 60
+  return items.map((item) => ({ start: item.start, end: Math.max(item.end, item.start + shortest), item }))
+}
+
+function Placed({ item, until, lane, lanes, ...props }: ColumnProps & { item: CalendarItem; until: number; lane: number; lanes: number }) {
+  const { window, pxPerHour, sheet, onDrop, day } = props
+  const height = ((Math.min(item.end, window.end) - Math.max(item.start, window.start)) / 60) * pxPerHour
+  const drag = dragOf(item, sheet, onDrop)
+  return (
+    <div
+      className="group absolute px-px pb-px"
+      style={{ ...band(window, item.start, until), left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}
+      data-testid={`cal-item-${item.key}`}
+      data-day={day.day}
+    >
+      <ItemCard {...props} item={item} compact={height < 40} time={height >= 56} className={cn("h-full", drag && "cursor-grab")} onPointerDown={drag?.move} />
+      {drag && height >= 30 && (
+        <div aria-hidden data-testid={`resize-${item.key}`} onPointerDown={drag.resize} className="absolute inset-x-2 bottom-0 flex h-2 cursor-ns-resize items-end justify-center opacity-0 group-hover:opacity-100">
+          <span className="h-0.5 w-6 rounded-full bg-[var(--fill-primary)]" />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** A timed deadline's mark in the grid (FR-004). */
+function DeadlineMark({ deadline, window, zone }: { deadline: DeadlineWire; window: GridWindow; zone: string }) {
+  const { minute } = zoned(deadline.dueAt, zone)
+  if (minute < window.start || minute > window.end) return null
+  return (
+    <div className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-[var(--danger)]" style={{ top: band(window, minute, minute).top }} data-testid="deadline-mark">
+      <span className="absolute right-0 top-0 rounded-bl-[6px] bg-[var(--bg)] px-1 text-[11px] font-semibold text-[var(--text-primary)]">{deadline.todoId} due {clock(minute)}</span>
+    </div>
+  )
+}
+
+function Ghost({ day, window }: Pick<ColumnProps, "day" | "window">) {
+  const drag = useCalendarDrag()
+  const target = drag?.target
+  if (!drag || target?.day !== day.day) return null
+  const end = target.minute + target.length
+  return (
+    <div data-testid="drag-ghost" className="pointer-events-none absolute inset-x-0.5 z-10 overflow-hidden rounded-[var(--radius-sm)] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)] px-1.5 text-[11px] font-semibold text-[var(--text-primary)]" style={band(window, target.minute, end)}>
+      {drag.title} · {clockRange(target.minute, end)}
+    </div>
+  )
+}
+
+export function NowLine({ window, zone, now }: Pick<ColumnProps, "window" | "zone" | "now">) {
+  const { minute } = zoned(now, zone)
+  if (minute < window.start || minute > window.end) return null
+  return (
+    <div aria-hidden data-testid="now-line" className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-[var(--danger)]" style={{ top: band(window, minute, minute).top }}>
+      <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-[var(--danger)]" />
+    </div>
+  )
+}
+
+/** One day of the grid. */
+export function DayColumn(props: ColumnProps) {
+  const { day, window, pxPerHour, zone } = props
+  const hours = (window.end - window.start) / 60
+  const inside = day.items.filter((item) => item.end > window.start && item.start < window.end)
+  return (
+    <div
+      data-cal-column={day.day}
+      data-cal-from={window.start}
+      data-cal-to={window.end}
+      className={cn("relative min-w-0 border-l border-[var(--separator)]", day.isToday && "bg-[var(--fill-quaternary)]")}
+      style={{ height: hours * pxPerHour }}
+    >
+      {Array.from({ length: hours }, (_, index) => (
+        <div key={index} aria-hidden className="absolute inset-x-0 border-t border-[var(--separator)]" style={{ top: index * pxPerHour }} />
+      ))}
+      {day.closed.map(([start, end]) => (
+        <div key={start} data-testid="closed-hours" className={cn("absolute inset-x-0", HATCH)} style={band(window, start, end)} />
+      ))}
+      {layoutLanes(drawn(inside, pxPerHour)).map(({ item, end, lane, lanes }) => (
+        <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} />
+      ))}
+      {day.deadlines.filter((deadline) => !deadline.dateOnly).map((deadline) => (
+        <DeadlineMark key={deadline.todoId} deadline={deadline} window={window} zone={zone} />
+      ))}
+      <Ghost day={day} window={window} />
+      {day.isToday && <NowLine window={window} zone={zone} now={props.now} />}
+    </div>
+  )
+}
