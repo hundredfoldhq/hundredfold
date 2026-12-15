@@ -1,11 +1,13 @@
 import { dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { readDateOnly, writeDateOnly } from "../calendar/precision.js";
-import { wholeDayStart } from "../calendar/start-instant.js";
+import { startName, wholeDayStart } from "../calendar/start-instant.js";
 import { isDate } from "../calendar/time.js";
 import { initDb } from "../shared/db.js";
 import {
   armDispatchSchedule,
+  armedDispatchOf,
   disarmDispatchSchedule,
+  dispatchViewOf,
   notifyDispatchScheduleChanged,
   scheduledDispatchOf,
   type ScheduledDispatchView,
@@ -54,11 +56,12 @@ export async function readDispatchBody(req: IncomingMessage, res: ServerResponse
   return { ok: true, at };
 }
 
-/** A start date for a dispatch to be armed on: what is stored, and the instant it begins. */
+/** A start date for a dispatch to be armed on: what is stored, the instant it begins, and how readers are told it. */
 export interface DispatchStart {
   startAt: string;
   dateOnly: boolean;
   at: string;
+  named: string;
 }
 
 export type DispatchAtVerdict =
@@ -76,7 +79,8 @@ function readDispatchStart(item: WorkItem, raw: string): DispatchStart | undefin
   if (HAS_TIME_WITHOUT_OFFSET.test(at) || (BARE_DATE.test(at) && !isDate(at))) return undefined;
   try {
     const startAt = startAtInstant(at);
-    return isDate(at) ? { startAt, dateOnly: true, at: wholeDayStart(initDb(), item, startAt) } : { startAt, dateOnly: false, at: startAt };
+    const dateOnly = isDate(at);
+    return { startAt, dateOnly, at: dateOnly ? wholeDayStart(initDb(), item, startAt) : startAt, named: startName({ startAt, dateOnly }) };
   } catch {
     return undefined;
   }
@@ -112,7 +116,7 @@ function writeStart(db: DatabaseType, id: string, startAt: string | null, dateOn
 /** Arm the dispatch for a start date: the date and the arm in one transaction, with the event. A repeat reschedules. */
 export function scheduleDispatch(item: WorkItem, start: DispatchStart, armedBy: string, userId: string | undefined): { scheduled: true; workItemId: string; at: string } {
   const db = initDb();
-  const { at } = start;
+  const { named: at } = start;
   db.transaction(() => {
     const previous = scheduledDispatchOf(db, item.id);
     writeStart(db, item.id, start.startAt, start.dateOnly);
@@ -150,9 +154,9 @@ export function cancelScheduledDispatch(item: WorkItem, actor: string): { schedu
  *  press overrides the start date (an un-armed future start date still holds the Todo); the date is cleared when the
  *  start succeeds, not before, so a refused press leaves the schedule as it was. */
 export function itemForPress(item: WorkItem, now = Date.now()): { item: WorkItem; armed: ScheduledDispatchView | undefined; dateAhead: boolean } {
-  const armed = scheduledDispatchOf(initDb(), item.id);
+  const armed = armedDispatchOf(initDb(), item.id);
   const dateAhead = !!armed && Date.parse(armed.at) > now;
-  return { item: dateAhead ? { ...item, startAt: null } : item, armed, dateAhead };
+  return { item: dateAhead ? { ...item, startAt: null } : item, armed: armed && dispatchViewOf(armed), dateAhead };
 }
 
 /** After a press started the Dispatcher on an armed Todo: take the arm, and the start date if it was still ahead. */

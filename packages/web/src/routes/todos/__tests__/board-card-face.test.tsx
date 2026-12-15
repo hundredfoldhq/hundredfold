@@ -141,7 +141,7 @@ describe("the four rows, in order", () => {
   it("names the day alone on the chip of one armed for a whole day", () => {
     const day = new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10)
     const armed = renderCard(compact({
-      ...item, id: "TSK-16", status: "backlog", startAt: `${day}T00:00:00.000Z`, startDateOnly: true, scheduledDispatch: { at: `${day}T05:00:00.000Z`, by: "operator" },
+      ...item, id: "TSK-16", status: "backlog", startAt: `${day}T00:00:00.000Z`, startDateOnly: true, scheduledDispatch: { at: day, by: "operator" },
     }), { enrichment })
     const chip = armed.card.querySelector('[data-testid="card-dispatches"]')
     expect(chip?.textContent).toMatch(/^Starts \w{3} \d{1,2}, \d{4}$/)

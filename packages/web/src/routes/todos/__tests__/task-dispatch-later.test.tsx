@@ -297,13 +297,14 @@ describe("whole days", () => {
 
   it("shows a dispatch armed on one as the day alone, and opens the dispatch picker from its Start row", async () => {
     const day = later(40)
-    getWorkItem.mockResolvedValue(detailOf(full({ startAt: `${day}T00:00:00.000Z`, startDateOnly: true }), { at: `${day}T05:00:00.000Z`, by: "operator" }))
+    getWorkItem.mockResolvedValue(detailOf(full({ startAt: `${day}T00:00:00.000Z`, startDateOnly: true }), { at: day, by: "operator" }))
     renderTask()
     const line = await screen.findByTestId("rail-scheduled-dispatch")
     expect(line.textContent).toMatch(/Dispatches \w{3} \d{1,2}(, \d{4})?(Change|$)/)
     expect(line.textContent).not.toContain(":")
     fireEvent.click(screen.getByTestId("rail-start"))
     expect(await screen.findByTestId("dispatch-time")).toBeTruthy()
+    expect(screen.getByTestId(`dispatch-day-${Number(day.slice(8))}`).getAttribute("aria-pressed")).toBe("true")
   })
 
   it("lets a dispatch be set at a time on the day of a whole-day deadline", async () => {

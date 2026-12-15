@@ -1,6 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { startInstant } from "../calendar/start-instant.js";
+import { startInstant, startName } from "../calendar/start-instant.js";
 import { CALENDAR_OF_TODO_SQL } from "../calendar/todo-schedule.js";
+
+export { notifyDispatchScheduleChanged, onDispatchScheduleChanged } from "./dispatch-schedule-changes.js";
 
 /** A scheduled dispatch: a Todo's start date plus an "arm" bit saying "start the Todo Dispatcher when it arrives".
  *
@@ -25,18 +27,21 @@ export const WORK_ITEM_DISPATCH_SCHEDULES_DDL = `
 ${WORK_ITEM_DISPATCH_SCHEDULES_TABLE_DDL};
 `;
 
-/** What the Todo payload says about an armed dispatch: when, and who armed it (`operator` or `session:<id>`). */
+/** What the Todo payload says about an armed dispatch: when (an instant, or the day of a whole-day start), and who armed it
+ *  (`operator` or `session:<id>`). The instant a whole day begins is left out: it would tell every reader what time zone the
+ *  calendar's owner keeps. */
 export interface ScheduledDispatchView {
   at: string;
   by: string;
 }
 
-/** An armed dispatch whose start date has arrived. */
+/** An armed dispatch: `at` is the instant it fires, `named` the same start date as a reader is told it (`startName`). */
 export interface DueDispatchSchedule {
   workItemId: string;
   armedBy: string;
   userId: string | null;
   at: string;
+  named: string;
 }
 
 interface JoinedRow {
@@ -58,11 +63,11 @@ const joinedSql = (): string => `
     LEFT JOIN todo_schedule ts ON ts.todo_id = ds.work_item_id`;
 
 function scheduleOf(db: DatabaseType, row: JoinedRow): DueDispatchSchedule {
-  const at = startInstant(db, { startAt: row.start_at, dateOnly: row.date_only === 1, owner: row.calendar });
-  return { workItemId: row.work_item_id, armedBy: row.armed_by, userId: row.user_id, at };
+  const start = { startAt: row.start_at, dateOnly: row.date_only === 1, owner: row.calendar };
+  return { workItemId: row.work_item_id, armedBy: row.armed_by, userId: row.user_id, at: startInstant(db, start), named: startName(start) };
 }
 
-const viewOf = ({ at, armedBy }: DueDispatchSchedule): ScheduledDispatchView => ({ at, by: armedBy });
+export const dispatchViewOf = ({ named, armedBy }: DueDispatchSchedule): ScheduledDispatchView => ({ at: named, by: armedBy });
 
 const armedDispatches = (db: DatabaseType): DueDispatchSchedule[] =>
   (db.prepare(joinedSql()).all() as JoinedRow[]).map((row) => scheduleOf(db, row));
@@ -81,9 +86,15 @@ export function disarmDispatchSchedule(db: DatabaseType, workItemId: string): bo
 }
 
 /** The armed dispatch on one Todo, or undefined. */
-export function scheduledDispatchOf(db: DatabaseType, workItemId: string): ScheduledDispatchView | undefined {
+export function armedDispatchOf(db: DatabaseType, workItemId: string): DueDispatchSchedule | undefined {
   const row = db.prepare(`${joinedSql()} WHERE ds.work_item_id = ?`).get(workItemId) as JoinedRow | undefined;
-  return row && viewOf(scheduleOf(db, row));
+  return row && scheduleOf(db, row);
+}
+
+/** The same as the Todo payload says it. */
+export function scheduledDispatchOf(db: DatabaseType, workItemId: string): ScheduledDispatchView | undefined {
+  const armed = armedDispatchOf(db, workItemId);
+  return armed && dispatchViewOf(armed);
 }
 
 /** The armed dispatches among `ids`, in one query for a page of Todos. */
@@ -92,7 +103,7 @@ export function scheduledDispatchesOf(db: DatabaseType, ids: readonly string[]):
   for (let offset = 0; offset < ids.length; offset += 400) {
     const slice = ids.slice(offset, offset + 400);
     const rows = db.prepare(`${joinedSql()} WHERE ds.work_item_id IN (${slice.map(() => "?").join(",")})`).all(...slice) as JoinedRow[];
-    for (const row of rows) found.set(row.work_item_id, viewOf(scheduleOf(db, row)));
+    for (const row of rows) found.set(row.work_item_id, dispatchViewOf(scheduleOf(db, row)));
   }
   return found;
 }
@@ -118,8 +129,7 @@ export function nextDispatchScheduleAt(db: DatabaseType): number | undefined {
  *  cancelled) after the caller listed it. Returns the row as it was claimed, or undefined when somebody else holds it. */
 export function claimDispatchSchedule(db: DatabaseType, workItemId: string, now: Date): DueDispatchSchedule | undefined {
   return db.transaction((): DueDispatchSchedule | undefined => {
-    const found = db.prepare(`${joinedSql()} WHERE ds.work_item_id = ?`).get(workItemId) as JoinedRow | undefined;
-    const row = found && scheduleOf(db, found);
+    const row = armedDispatchOf(db, workItemId);
     if (!row || !isDue(row, now)) return undefined;
     const removed = db.prepare("DELETE FROM work_item_dispatch_schedules WHERE work_item_id = ?").run(workItemId);
     return removed.changes === 1 ? row : undefined;
@@ -132,19 +142,4 @@ export function dropOrphanDispatchSchedules(db: DatabaseType): number {
   return db.prepare(
     "DELETE FROM work_item_dispatch_schedules WHERE NOT EXISTS (SELECT 1 FROM work_item_start_dates sd WHERE sd.work_item_id = work_item_dispatch_schedules.work_item_id)",
   ).run().changes;
-}
-
-type ChangeListener = () => void;
-const changeListeners = new Set<ChangeListener>();
-
-/** The firing ticker listens here, so an arm write or a moved start date is looked at at once rather than at its next pass. */
-export function onDispatchScheduleChanged(listener: ChangeListener): () => void {
-  changeListeners.add(listener);
-  return () => { changeListeners.delete(listener); };
-}
-
-/** Tell the ticker the armed set changed. Deferred, so a write made inside a transaction is committed when the ticker looks. */
-export function notifyDispatchScheduleChanged(): void {
-  if (changeListeners.size === 0) return;
-  setImmediate(() => { for (const listener of [...changeListeners]) listener(); });
 }

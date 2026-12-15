@@ -21,7 +21,7 @@ const past = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();
 /** A start date with a time, `ms` from now. */
 const timed = (ms: number) => {
   const at = new Date(Date.now() + ms).toISOString();
-  return { startAt: at, dateOnly: false, at };
+  return { startAt: at, dateOnly: false, at, named: at };
 };
 
 /** A backlog Todo armed for `at` (a time that may already be gone, which the routes would not take but a restart leaves). */

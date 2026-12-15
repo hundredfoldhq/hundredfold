@@ -1,9 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readDateOnly } from "../calendar/precision.js";
-import { todoStart } from "../calendar/start-instant.js";
+import { startName, todoStart } from "../calendar/start-instant.js";
 import { localDate } from "../calendar/time.js";
 import { initDb } from "../shared/db.js";
-import { disarmDispatchSchedule, notifyDispatchScheduleChanged } from "./dispatch-schedule.js";
+import { disarmDispatchSchedule } from "./dispatch-schedule.js";
+import { notifyDispatchScheduleChanged } from "./dispatch-schedule-changes.js";
 import type { WorkItem } from "./store.js";
 
 /** A Todo's start date: the moment before which nothing starts it.
@@ -45,6 +46,8 @@ export function writeWorkItemStartAt(db: DatabaseType, workItemId: string, start
     `INSERT INTO work_item_start_dates (work_item_id, start_at) VALUES (?, ?)
      ON CONFLICT(work_item_id) DO UPDATE SET start_at = excluded.start_at`,
   ).run(workItemId, startAt);
+  // A moved date may now be due, so the ticker looks at once.
+  notifyDispatchScheduleChanged();
 }
 
 /** Boot verification: every row belongs to a live Todo and holds a date. */
@@ -139,9 +142,12 @@ export function applyStartAtEdit(
   if (startAt === undefined) return { edited: false, disarmed: false };
   writeWorkItemStartAt(db, current.id, startAt);
   const disarmed = startAt === null && disarmDispatchSchedule(db, current.id);
-  // A moved date may now be due, so the ticker looks at once (deferred until this transaction has committed).
-  if (startAt !== null) notifyDispatchScheduleChanged();
   return { edited: true, disarmed };
+}
+
+/** A Todo's start date as the hold and the board walk name it, or null without one. */
+export function startDateName(item: Pick<WorkItem, "id" | "startAt">): string | null {
+  return item.startAt && startName({ startAt: item.startAt, dateOnly: readDateOnly(initDb(), item.id).start });
 }
 
 /** Why a Todo may not be started yet, or undefined once its start date has
@@ -155,6 +161,5 @@ export function startDateHold(item: Pick<WorkItem, "id" | "startAt"> & { status:
   const start = todoStart(initDb(), item);
   const at = start ? Date.parse(start.at) : Number.NaN;
   if (!Number.isFinite(at) || at <= now) return undefined;
-  const named = start?.dateOnly ? item.startAt.slice(0, 10) : item.startAt;
-  return `Todo ${item.id} has a start date of ${named} and is not started before it; clear or move the start date to start it sooner`;
+  return `Todo ${item.id} has a start date of ${startDateName(item)} and is not started before it; clear or move the start date to start it sooner`;
 }

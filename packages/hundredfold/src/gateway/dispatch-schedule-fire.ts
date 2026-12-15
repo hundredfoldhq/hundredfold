@@ -53,7 +53,7 @@ function record(item: WorkItem, kind: WorkItemEventKind, row: DueDispatchSchedul
     workItemId: item.id,
     kind,
     actor: DISPATCH_SCHEDULE_ACTOR,
-    detail: { at: row.at, by: row.armedBy, lateMs: Math.max(0, now.getTime() - Date.parse(row.at)), ...extra },
+    detail: { at: row.named, by: row.armedBy, lateMs: Math.max(0, now.getTime() - Date.parse(row.at)), ...extra },
     versionEffect: "state",
   });
 }
@@ -104,7 +104,7 @@ function startOptions(row: DueDispatchSchedule, caller: WorkItemCaller, emitProj
     userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? row.userId ?? undefined,
     // The Dispatcher hands the Todo on with the presser's standing.
     ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
-    promptSuffix: `This start was scheduled for ${row.at}.`,
+    promptSuffix: `This start was scheduled for ${row.named}.`,
     emitProjectionEvent,
   };
 }

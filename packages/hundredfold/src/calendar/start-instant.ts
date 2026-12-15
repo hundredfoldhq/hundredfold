@@ -25,6 +25,9 @@ export function startInstant(db: DatabaseType, start: { startAt: string; dateOnl
   return new Date(startOfDay(start.startAt.slice(0, 10), ownerTimeZone(db, start.owner, config()))).toISOString();
 }
 
+/** A start date as a reader is told it: its instant, or for a whole day the day, which is the same in every zone. */
+export const startName = (start: { startAt: string; dateOnly: boolean }): string => (start.dateOnly ? start.startAt.slice(0, 10) : start.startAt);
+
 type CalendarTodo = Pick<WorkItem, "id"> & { humanAssignee?: string | null };
 
 /** When `startAt`, as a whole day, begins for this Todo. */

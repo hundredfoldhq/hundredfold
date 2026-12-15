@@ -32,7 +32,7 @@ import {
 import { DatePickerContent } from "../pickers/date-picker-content"
 import { StatusPickerContent } from "../pickers/status-picker-content"
 import { DateTimePicker } from "../pickers/date-time-picker"
-import { formatWhen } from "@/lib/schedule-time"
+import { atIn, formatWhen } from "@/lib/schedule-time"
 import { PersonPickerContent } from "../pickers/person-picker-content"
 import { offeredDepartments } from "../pickers/department-filters"
 import { agentOf } from "../assignee-circles"
@@ -64,6 +64,12 @@ const PRIORITY_ORDER = [3, 2, 1, 0]
 /** The armed dispatch time, which only a backlog Todo has (the gateway disarms it on any other move). */
 const armedAt = (detail: WorkItemDetailWire): string | null =>
   detail.workItem.status === "backlog" ? detail.scheduledDispatch?.at ?? null : null
+
+/** What the dispatch picker opens on: the armed time, or the start of an armed whole day as the reader's clock has it. */
+function dispatchPickerValue({ scheduledDispatch, workItem }: WorkItemDetailWire, zone: string): string | null {
+  if (!scheduledDispatch) return null
+  return workItem.startAt && workItem.startDateOnly ? atIn(workItem.startAt.slice(0, 10), "00:00", zone).toISOString() : scheduledDispatch.at
+}
 
 /** The picker's name: an armed Todo's Start date row is its dispatch time. */
 const pickerTitle = (key: PickerKey, detail: WorkItemDetailWire | undefined): string =>
@@ -242,7 +248,7 @@ export function useTaskPickers({
       // same write the rail's Cancel makes.
       const dispatchPicker = (clearable = false) => (
         <DateTimePicker
-          value={detail.scheduledDispatch?.at ?? null}
+          value={dispatchPickerValue(detail, zone)}
           onCommit={(at) => {
             if (at) commitDispatchLater(at)
             else if (clearable) void patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })

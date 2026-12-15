@@ -2,7 +2,6 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../accounts/users.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule.js";
 import { writeWorkItemStartAt, startsAfterDue } from "../work-items/start-date.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
@@ -260,8 +259,6 @@ function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   if (fields.length > 0) writeScheduleFields(db, item.id, next, new Date().toISOString());
   for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
   writeMovedDates(draft);
-  // The start date, or the calendar whose midnight it begins at, may have moved a dispatch armed on it.
-  notifyDispatchScheduleChanged();
   if (fields.length > 0) recordScheduleChange(draft, fields);
   appendWorkItemEvent({
     workItemId: item.id,

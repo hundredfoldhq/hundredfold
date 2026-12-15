@@ -16,6 +16,8 @@ let holds: typeof import("../../work-items/start-date.js");
 let db: import("better-sqlite3").Database;
 
 const MINUTE = 60_000;
+/** The zone of whoever has set none. */
+const instanceZone = "Asia/Tokyo";
 /** 00:00 on 20 July 2026: an hour before UTC's in London, four after it in New York. */
 const LONDON = "2026-07-19T23:00:00.000Z";
 const NEW_YORK = "2026-07-20T04:00:00.000Z";
@@ -26,10 +28,10 @@ const todo = (fields: Record<string, unknown> = {}): string => workItems.createW
 const arm = (id: string, when: string) => call("POST", `/api/work-items/${id}/dispatch`, { at: when });
 const edit = (id: string, patch: Record<string, unknown>) =>
   call("PATCH", `/api/work-items/${id}`, { ...patch, expectedVersion: workItems.getWorkItem(id)!.version });
-const armedAt = (id: string) => schedule.scheduledDispatchOf(db, id)?.at;
-const started = (id: string): boolean => {
+const armedAt = (id: string) => schedule.armedDispatchOf(db, id)?.at;
+const starts = (id: string): number => {
   fire.fireDueDispatchSchedules(context);
-  return registry.listSessionsByWorkItem(id).length > 0;
+  return registry.listSessionsByWorkItem(id).length;
 };
 const held = (id: string): boolean => holds.startDateHold(workItems.getWorkItem(id)!, Date.now()) !== undefined;
 
@@ -40,7 +42,7 @@ beforeAll(async () => {
   store = await import("../../calendar/store.js");
   precision = await import("../../calendar/precision.js");
   holds = await import("../../work-items/start-date.js");
-  (await import("../../calendar/start-instant.js")).readZoneConfig(() => ({ calendar: { timeZone: "UTC" } }) as never);
+  (await import("../../calendar/start-instant.js")).readZoneConfig(() => ({ calendar: { timeZone: instanceZone } }) as never);
   db = (await import("../../shared/db.js")).initDb();
 }, 60_000);
 afterAll(stopRouteHarness);
@@ -53,26 +55,43 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("a dispatch armed on a whole day", () => {
-  it.each([["Europe/London", LONDON], ["America/New_York", NEW_YORK], ["UTC", "2026-07-20T00:00:00.000Z"]])(
-    "in %s fires as the day begins there, when the hold lifts too, and not a minute before", async (name, begins) => {
-      zone(name);
-      const id = todo();
-      expect((await arm(id, "2026-07-20")).body).toEqual({ scheduled: true, workItemId: id, at: begins });
-      const { body } = await call("GET", `/api/work-items/${id}`);
-      expect(body.scheduledDispatch).toEqual({ at: begins, by: "operator" });
-      expect(body.workItem).toMatchObject({ startAt: "2026-07-20T00:00:00.000Z", startDateOnly: true });
-      at(begins, -1);
-      expect([held(id), started(id)]).toEqual([true, false]);
-      at(begins);
-      expect([held(id), started(id)]).toEqual([false, true]);
-    });
+  it.each([
+    ["Pacific/Auckland", "2026-07-19T12:00:00.000Z"], ["Europe/London", LONDON], ["America/New_York", NEW_YORK], [null, "2026-07-19T15:00:00.000Z"],
+  ])("for an owner whose zone is %s fires once, as the day begins there, when the hold lifts too, and not a minute before", async (name, begins) => {
+    zone(name);
+    const id = todo();
+    expect((await arm(id, "2026-07-20")).status).toBe(200);
+    at(begins, -1);
+    expect([held(id), starts(id)]).toEqual([true, 0]);
+    at(begins);
+    expect([held(id), starts(id)]).toEqual([false, 1]);
+    at(begins, 24 * 60);
+    expect(starts(id)).toBe(1);
+  });
+
+  it("is told to readers as the day, since the instant would say what time zone its calendar keeps", async () => {
+    const id = todo();
+    expect((await arm(id, "2026-07-20")).body).toEqual({ scheduled: true, workItemId: id, at: "2026-07-20" });
+    const { body } = await call("GET", `/api/work-items/${id}`);
+    expect(body.scheduledDispatch).toEqual({ at: "2026-07-20", by: "operator" });
+    expect(body.workItem).toMatchObject({ startAt: "2026-07-20T00:00:00.000Z", startDateOnly: true });
+    expect((await edit(id, { startAt: "2026-07-21" })).body.scheduledDispatch.at).toBe("2026-07-21");
+    expect((await arm(id, "2026-07-22")).body.at).toBe("2026-07-22");
+    at("2026-07-21T23:00:00.000Z");
+    expect(starts(id)).toBe(1);
+    const told = workItems.listWorkItemEvents(id).filter((event) => event.kind.startsWith("dispatch_schedule")).map(({ kind, detail }) => [kind, detail?.at, detail?.previousAt]);
+    expect(told).toEqual([
+      ["dispatch_scheduled", "2026-07-20", undefined], ["dispatch_scheduled", "2026-07-22", "2026-07-21"], ["dispatch_schedule_fired", "2026-07-22", undefined],
+    ]);
+  });
 
   it("begins at the first minute of a day whose midnight a clock change skips", async () => {
     at("2026-08-20T12:00:00.000Z");
     zone("America/Santiago");
     const id = todo();
     // Chile's clocks go from 00:00 to 01:00 on 6 September 2026.
-    expect((await arm(id, "2026-09-06")).body.at).toBe("2026-09-06T04:00:00.000Z");
+    await arm(id, "2026-09-06");
+    expect(armedAt(id)).toBe("2026-09-06T04:00:00.000Z");
   });
 
   it("is on the calendar of the Todo's person, and moves with the zone, the day and the calendar", async () => {
@@ -107,6 +126,34 @@ describe("a dispatch armed on a whole day", () => {
   });
 });
 
+// The ticker sleeps until the earliest instant it knew of, so a change that brings one nearer has to wake it.
+it("the ticker is woken by whatever moves a whole day's instant, and not by a deadline", async () => {
+  const id = todo({ startAt: "2026-07-20T00:00:00.000Z" });
+  const heard = vi.fn();
+  const stop = schedule.onDispatchScheduleChanged(heard);
+  const wakes = async (change: () => unknown): Promise<boolean> => {
+    heard.mockClear();
+    await change();
+    await new Promise((resolve) => setImmediate(resolve));
+    return heard.mock.calls.length > 0;
+  };
+  const people = await import("../../work-items/todo-people.js");
+  const fields = await import("../../calendar/todo-schedule.js");
+  const person = (write: () => unknown) => wakes(() => db.transaction(() => void write())());
+  try {
+    expect({
+      zone: await wakes(() => zone("Pacific/Auckland")),
+      person: await person(() => people.writeTodoPerson(db, id, "@operator", "operator", LONDON)),
+      noPerson: await person(() => people.clearTodoPerson(db, id)),
+      calendar: await wakes(() => fields.writeScheduleFields(db, id, { ...fields.readScheduleFields(db, id), owner: "user:usr_away" }, LONDON)),
+      wholeDay: await wakes(() => edit(id, { startAt: "2026-07-20" })),
+      deadline: await wakes(() => edit(id, { dueAt: "2026-07-30", dueDateOnly: true })),
+    }).toEqual({ zone: true, person: true, noPerson: true, calendar: true, wholeDay: true, deadline: false });
+  } finally {
+    stop();
+  }
+});
+
 describe("arming, moving and clearing", () => {
   it("a time replaces a whole day, and a press or a cleared date leaves no whole day behind", async () => {
     const id = todo({ startAt: "2026-07-20", startDateOnly: true });
@@ -130,7 +177,7 @@ describe("arming, moving and clearing", () => {
     const id = todo();
     await arm(id, "2026-07-20T09:00:00Z");
     await edit(id, { startAt: "2026-07-10" });
-    expect(started(id)).toBe(true);
+    expect(starts(id)).toBe(1);
   });
 
   it("may be at a time on the day a whole-day deadline falls, and not after it, read in the writer's zone", async () => {
@@ -149,13 +196,21 @@ it("the hold names a whole day as the day it is", () => {
 });
 
 // An instance upgraded from a build that had scheduled dispatches and no whole days.
-it("a dispatch already armed at 00:00 UTC keeps the instant it was armed for", async () => {
+it("a dispatch armed at 00:00 UTC before the upgrade keeps its instant, and no later boot makes its date a whole day", async () => {
   const { backfillDateOnly, DATE_ONLY_BACKFILL_MARKER } = await import("../../calendar/backfill.js");
   const midnight = "2026-07-20T00:00:00.000Z";
-  const [armed, plain] = [todo({ startAt: midnight }), todo({ startAt: midnight })];
-  schedule.armDispatchSchedule(db, armed, "operator", null);
+  const [fired, disarmed, plain] = [todo({ startAt: midnight }), todo({ startAt: midnight }), todo({ startAt: midnight })];
+  const wholeDays = () => [fired, disarmed, plain].map((id) => precision.readDateOnly(db, id).start);
+  for (const id of [fired, disarmed]) schedule.armDispatchSchedule(db, id, "operator", null);
   db.prepare("DELETE FROM meta WHERE key = ?").run(DATE_ONLY_BACKFILL_MARKER);
   backfillDateOnly(db);
-  expect([precision.readDateOnly(db, armed).start, precision.readDateOnly(db, plain).start]).toEqual([false, true]);
-  expect(armedAt(armed)).toBe(midnight);
+  expect(wholeDays()).toEqual([false, false, true]);
+  expect([armedAt(fired), armedAt(disarmed)]).toEqual([midnight, midnight]);
+  // Booted again with both armed, then with neither.
+  backfillDateOnly(db);
+  at(midnight);
+  schedule.disarmDispatchSchedule(db, disarmed);
+  expect(starts(fired)).toBe(1);
+  backfillDateOnly(db);
+  expect(wholeDays()).toEqual([false, false, true]);
 });

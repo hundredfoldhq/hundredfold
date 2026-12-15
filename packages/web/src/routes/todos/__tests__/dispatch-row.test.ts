@@ -21,7 +21,7 @@ describe("cardDispatchRow", () => {
   })
 
   it("names a whole day as that day, and a time in the reader's zone", () => {
-    const whole = item({ startAt: "2026-12-14T00:00:00.000Z", startDateOnly: true, scheduledDispatch: { at: "2026-12-14T05:00:00.000Z", by: "operator" } })
+    const whole = item({ startAt: "2026-12-14T00:00:00.000Z", startDateOnly: true, scheduledDispatch: { at: "2026-12-14", by: "operator" } })
     expect(cardDispatchRow(whole, false, NOW, "America/Los_Angeles")?.reason).toBe("Dispatches Mon")
     const timed = item({ startAt: "2026-12-14T05:00:00.000Z", scheduledDispatch: { at: "2026-12-14T05:00:00.000Z", by: "operator" } })
     expect(cardDispatchRow(timed, false, NOW, "America/New_York")?.reason).toBe("Dispatches Mon 00:00")

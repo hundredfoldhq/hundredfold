@@ -413,6 +413,7 @@ export interface WorkItemRelationWire {
 
 /** A Todo armed to start its Dispatcher when its start date arrives. */
 export interface ScheduledDispatchWire {
+  /** An instant, or the day (`2026-12-20`) when the start date is a whole day. */
   at: string
   by: string
 }

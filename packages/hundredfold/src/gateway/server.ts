@@ -116,6 +116,7 @@ import { SlackConnector } from "../connectors/slack/index.js";
 import { DiscordConnector, type DiscordConnectorConfig } from "../connectors/discord/index.js";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
 import { TelegramConnector } from "../connectors/telegram/index.js";
+import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
 import { loadJobs } from "../cron/jobs.js";
 import { removeRetiredExperimentCheckInJobs } from "../cron/retired-jobs.js";
 import { startScheduler, stopScheduler } from "../cron/scheduler.js";
@@ -1021,6 +1022,7 @@ export async function startGateway(
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required
       sessionManager.setConfig(currentConfig);
       applyLateralHopConfig(currentConfig);
+      notifyDispatchScheduleChanged(); // the instance's time zone says when a whole day begins
       invalidateModelRegistry(); // rebuild the model/capability registry from the new config
       backgroundRefreshes.refreshModels(); // engine bins/auth may have changed
       // GRS-017e: re-arm (or disarm) the hundredfold-attachment smoke gate for the new
