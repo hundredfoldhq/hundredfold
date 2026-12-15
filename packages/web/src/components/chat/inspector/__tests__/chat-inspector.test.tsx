@@ -183,6 +183,15 @@ describe('the context inspector', () => {
     column.unmount()
   })
 
+  it('names its close button after the view shown', async () => {
+    const onClose = vi.fn()
+    renderInspector({ onClose, tabs: true })
+    expect(await screen.findByRole('button', { name: 'Hide Context' })).toBeTruthy()
+    act(() => setInspectorTab('S1', 'sessions'))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Sessions' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('draws the tabs in the phone sheet, and has none where there are no session actions', async () => {
     const sheet = renderInspector({ tabs: true, layout: 'sheet' })
     await section('Model')

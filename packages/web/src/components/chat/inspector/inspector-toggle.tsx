@@ -1,6 +1,8 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Info, ListTree } from '@/components/ui/icon'
+import { cn } from '@/lib/utils'
+import { RAIL_WIDTH } from './inspector-frame'
 import type { InspectorTab } from './inspector-store'
 
 /** Under this pane width the inspector is a toggle that opens over the chat, not a column beside it (plan D11). */
@@ -43,7 +45,7 @@ export function InspectorRail({ active, onSelect, topInset, working = false, ses
       role="toolbar"
       aria-label="Inspector views"
       aria-orientation="vertical"
-      className="z-[9] flex w-10 shrink-0 flex-col items-center gap-0.5 border-l border-[var(--separator)] bg-surface pt-1.5"
+      className={cn('flex shrink-0 flex-col items-center gap-0.5 border-l border-[var(--separator)] bg-surface pt-1.5', RAIL_WIDTH)}
       style={topInset ? { paddingTop: `calc(${topInset} + 6px)` } : undefined}
     >
       <RailButton tab="context" label="Context" active={active} onSelect={onSelect}><Info aria-hidden /></RailButton>

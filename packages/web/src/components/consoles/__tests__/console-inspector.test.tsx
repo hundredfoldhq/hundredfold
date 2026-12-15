@@ -67,7 +67,7 @@ describe('the console context inspector', () => {
     expect(termValue(section, 'Started by').textContent).toMatch(/^You · /)
     fireEvent.click(within(termValue(section, 'Linked session')).getByRole('button', { name: 'Export triage' }))
     expect(open).toHaveBeenCalledWith('chat-9')
-    fireEvent.click(within(aside).getByRole('button', { name: 'Hide the context inspector' }))
+    fireEvent.click(within(aside).getByRole('button', { name: 'Hide Context' }))
     expect(onClose).toHaveBeenCalled()
   })
 
@@ -82,7 +82,7 @@ describe('the console context inspector', () => {
     expect(sheet.getAttribute('data-placement')).toBe('sheet-bottom')
     const aside = within(sheet).getByRole('complementary', { name: 'Context inspector' })
     expect(aside.getAttribute('data-chat-inspector')).toBe('sheet')
-    expect(within(sheet).queryByRole('button', { name: 'Hide the context inspector' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Hide Context' })).toBeNull()
     expect(await within(sheet).findByText('/srv/app')).toBeTruthy()
     expect(within(sheet).getByRole('button', { name: 'Export triage' })).toBeTruthy()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))

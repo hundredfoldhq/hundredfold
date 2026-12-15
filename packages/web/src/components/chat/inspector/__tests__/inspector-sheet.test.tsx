@@ -80,7 +80,7 @@ describe('the phone context line and sheet', () => {
     const aside = within(sheet).getByRole('complementary', { name: 'Context inspector' })
     expect(aside.getAttribute('data-chat-inspector')).toBe('sheet')
     // The sheet has its own close; the column's hide button is not drawn in it.
-    expect(within(sheet).queryByRole('button', { name: 'Hide the context inspector' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Hide Context' })).toBeNull()
     expect(await within(sheet).findByRole('region', { name: 'Model' })).toBeTruthy()
     expect(within(sheet).getByRole('button', { name: 'Opus · High' })).toBeTruthy()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))

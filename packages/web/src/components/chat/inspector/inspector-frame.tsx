@@ -13,6 +13,10 @@ import { takeInspectorReveal, type InspectorSection, type InspectorTab, type use
 /** `column` beside the pane; `overlay` over a narrow pane's right side; `sheet` in a phone's sheet. */
 export type InspectorLayout = 'column' | 'overlay' | 'sheet'
 
+/** The rail at the pane's right edge, and the overlay that opens against it: the two widths go together (10 = 2.5rem). */
+export const RAIL_WIDTH = 'w-10'
+const OVERLAY_BESIDE_RAIL = 'right-10 w-[min(320px,calc(100%-2.5rem))]'
+
 export const INSPECTOR_LABEL = 'text-[var(--text-tertiary)]'
 const VALUE = 'min-w-0 text-[var(--text-secondary)]'
 
@@ -68,7 +72,7 @@ export function InspectorFrame({ layout, onClose, topInset, title = 'Context', t
       className={cn(
         'flex min-h-0 flex-col text-[length:var(--text-footnote)]',
         layout === 'column' && 'w-[288px] shrink-0 border-l border-[var(--separator)] bg-surface',
-        layout === 'overlay' && 'absolute inset-y-0 right-10 z-[8] w-[min(320px,100%)] bg-overlay shadow-overlay',
+        layout === 'overlay' && cn('absolute inset-y-0 z-[8] bg-overlay shadow-overlay', OVERLAY_BESIDE_RAIL),
         // In the sheet the box draws the surface; the inspector fills what is left under its title and scrolls (D19).
         layout === 'sheet' && 'w-full flex-1',
       )}
@@ -77,7 +81,7 @@ export function InspectorFrame({ layout, onClose, topInset, title = 'Context', t
       {layout !== 'sheet' && (
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-1.5">
           <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</h2>
-          <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Hide the context inspector" title="Hide the context inspector" onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={`Hide ${title}`} title={`Hide ${title}`} onClick={onClose}>
             <PanelRightOpen aria-hidden />
           </Button>
         </header>

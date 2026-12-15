@@ -9,12 +9,16 @@ import { inspectorTabOf, isInspectorOpen, pendingInspectorReveal, resetInspector
 const principal = vi.hoisted(() => ({ value: null as { kind: string } | null }))
 vi.mock('@/hooks/use-principal', () => ({ usePrincipal: () => principal.value }))
 
+const sessions = vi.hoisted(() => ({ list: [] as Record<string, unknown>[] }))
+vi.mock('@/hooks/use-sessions', () => ({ useSessions: () => ({ data: sessions.list }) }))
+
 const withClient = (node: ReactNode) => <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>
 
 beforeEach(() => {
   localStorage.clear()
   resetInspectorStoreForTest()
   principal.value = { kind: 'operator' }
+  sessions.list = []
 })
 
 describe('the header Sessions button', () => {
@@ -34,6 +38,14 @@ describe('the header Sessions button', () => {
     const first = pendingInspectorReveal('S1')?.seq
     fireEvent.click(button)
     expect(pendingInspectorReveal('S1')?.seq).toBeGreaterThan(first!)
+  })
+
+  it('is absent on a console, which has no session tree to show', () => {
+    sessions.list = [{ id: 'S1', engine: 'terminal', source: 'terminal' }, { id: 'S2', engine: 'claude', source: 'web' }]
+    const { container, rerender } = render(withClient(<SessionsButton chatId="S1" />))
+    expect(container.querySelector('button')).toBeNull()
+    rerender(withClient(<SessionsButton chatId="S2" />))
+    expect(screen.getByRole('button', { name: 'Show the session tree' })).toBeTruthy()
   })
 
   it('is absent for a chat that is not started yet, for a board member, and without a data layer', () => {

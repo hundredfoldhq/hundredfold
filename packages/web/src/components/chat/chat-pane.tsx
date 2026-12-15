@@ -668,11 +668,13 @@ export function ChatPane({
     liveContextTokens,
   }
   const closeInspector = () => { if (narrowPane) setInspectorTransient(false); else setInspectorOpen(false) }
-  const shownTab = useInspectorTab(inspectorKey)
+  const storedTab = useInspectorTab(inspectorKey)
   const hasSessionsTab = Boolean(inspectorSessionId && sessionActions && !terminalPane)
+  // The view on screen, which is Context wherever there is no Sessions view, whatever was last asked for. Null when hidden.
+  const shownTab: InspectorTab | null = inspectorShown ? (hasSessionsTab ? storedTab : 'context') : null
   // The rail's icons: one shows its view beside the chat; the one already shown hides it.
   const selectInspectorTab = (tab: InspectorTab) => {
-    if (inspectorShown && shownTab === tab) return closeInspector()
+    if (shownTab === tab) return closeInspector()
     if (inspectorKey !== null) setInspectorTab(inspectorKey, tab)
     if (narrowPane) setInspectorTransient(true)
     else setInspectorOpen(true)
@@ -885,8 +887,9 @@ export function ChatPane({
       </>)}
       </div>
       {inspector}
+      {/* The rail's dot stands in for the status while no view tells it: the bar is hidden, or it is a console's, which has none. */}
       {inspectorKey !== null && !phone ? (
-        <InspectorRail active={inspectorShown ? (hasSessionsTab ? shownTab : 'context') : null} topInset={inspectorTopInset} working={sessionWorking && !inspectorShown} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab} />
+        <InspectorRail active={shownTab} topInset={inspectorTopInset} working={sessionWorking && (!inspectorShown || Boolean(terminalPane))} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab} />
       ) : null}
       {newChatControlsParked ? <div hidden inert>{modelControl}</div> : null}
       {shownFile ? (

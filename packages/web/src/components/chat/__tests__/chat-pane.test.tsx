@@ -373,6 +373,10 @@ describe('ChatPane', () => {
 
     expect(screen.getByRole('complementary', { name: 'Context inspector' }).contains(screen.getByTestId('background-status'))).toBe(true)
     expect(screen.getByTestId('background-status').textContent).toBe('1:Platform Lead')
+    // The bar tells it, so the rail's dot waits until the bar is hidden.
+    expect(screen.queryByRole('img', { name: 'Working' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
+    expect(screen.getByRole('img', { name: 'Working' })).toBeTruthy()
   })
 
   it('releases destination readiness once per session, before paint', () => {

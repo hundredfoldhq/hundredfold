@@ -180,6 +180,35 @@ export const CHAT_SCREENS = [
     },
   },
   {
+    // The same chat with its bar hidden: the rail stays, with a dot for the session that is working.
+    name: 'chat-rail-closed',
+    viewports: ['desktop'],
+    title: 'Chat with its context bar hidden, the rail still there',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    prepare: async (page) => {
+      await page.locator('[data-inspector-rail-button="context"][aria-pressed="true"]').first().click()
+      await page.locator('[data-chat-inspector]').first().waitFor({ state: 'detached', timeout: 10_000 })
+      // Off the icon, so it is drawn at rest rather than hovered.
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    // Two panes, each too narrow for the bar beside the chat: a rail icon opens its view over the chat, against the rail.
+    name: 'chat-rail-overlay',
+    viewports: ['desktop'],
+    title: 'Narrow pane, the session tree opened over the chat',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    prepare: async (page) => {
+      await openBeside(page)
+      await page.locator('[data-inspector-rail-button="sessions"]').locator('visible=true').first().click()
+      await page.locator('[data-chat-inspector="overlay"] [data-sessions-tree]').first().waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
     // A new chat's employee picker. Needs the seeded org, or there is only the COO to pick.
     name: 'chat-new',
     title: 'New chat, employee picker',

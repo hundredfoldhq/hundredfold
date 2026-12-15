@@ -177,6 +177,7 @@ function seedSessionTreeChats(db) {
     ) VALUES (?, 'claude', 'web', ?, 'web', ?, 'opus', ?, ?, ?, ?, 0, 2, 900, ?, ?)
   `)
   const ids = Object.fromEntries(['plan', 'endpoint', 'changelog', 'tests', 'notes'].map((key) => [key, crypto.randomUUID()]))
+  /** @type {[string, number, string, string | null, string, number][]} */
   const rows = [
     ['plan', 8, 'Plan the export feature', null, 'idle', 600_000],
     ['endpoint', 9, 'Build the export endpoint', 'plan', 'idle', 300_000],
