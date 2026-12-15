@@ -90,11 +90,13 @@ html[data-window-chrome="custom-controls"] {
 
 /*
  * The first pane's top row steps over the macOS buttons' cutout where the pane is the first thing beside the rail: the
- * list is folded, so a pane's bar sits in the corner (the open list's headers do the same themselves).
+ * list is folded, so a pane's bar sits in the corner (the open list's headers do the same themselves). A transparent
+ * border, not a margin, so the bar's own fill still runs under the cutout's rounded inner corner and the bar reads as
+ * one piece with it.
  */
 @media (min-width: 64rem) {
   html[data-window-chrome="macos-overlay"]:has([data-chat-list-column="closed"]) [data-pane-top-left] [data-window-top-row] {
-    margin-left: var(--window-controls-notch);
+    border-left: var(--window-controls-notch) solid transparent;
   }
 }
 
