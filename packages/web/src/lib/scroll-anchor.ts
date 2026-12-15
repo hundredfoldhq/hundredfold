@@ -68,27 +68,27 @@ export function captureVisibleAnchor(
 ): ScrollAnchor {
   const containerRect = node.getBoundingClientRect()
   const base = { attribute, scrollHeight: node.scrollHeight, scrollTop: node.scrollTop, firstId, scopeAttribute }
+  const inView = (row: HTMLElement) => isInView(row.getBoundingClientRect(), containerRect, scopeAttribute !== null)
   const rows = Array.from(node.querySelectorAll<HTMLElement>(`[${attribute}]`))
-  const visible = (rect: DOMRect) => {
-    if (rect.bottom < containerRect.top || rect.top > containerRect.bottom) return false
-    return !scopeAttribute || (rect.right >= containerRect.left && rect.left <= containerRect.right)
-  }
-  for (const [index, row] of rows.entries()) {
-    const rect = row.getBoundingClientRect()
-    if (!visible(rect)) continue
-    const scope = scopeOf(row, scopeAttribute)
-    const neighbours: ScrollAnchor['neighbours'] = []
-    if (scopeAttribute) {
-      for (const next of rows.slice(index + 1)) {
-        if (neighbours.length === NEIGHBOURS) break
-        const nextRect = next.getBoundingClientRect()
-        const id = next.getAttribute(attribute)
-        if (id && visible(nextRect) && scopeOf(next, scopeAttribute) === scope) neighbours.push({ id, offset: nextRect.top - containerRect.top })
-      }
-    }
-    return { id: row.getAttribute(attribute), offset: rect.top - containerRect.top, scope, neighbours, ...base }
-  }
-  return { id: null, offset: 0, scope: null, neighbours: [], ...base }
+  const index = rows.findIndex(inView)
+  if (index < 0) return { id: null, offset: 0, scope: null, neighbours: [], ...base }
+
+  const row = rows[index]
+  const scope = scopeOf(row, scopeAttribute)
+  const offsetOf = (el: HTMLElement) => el.getBoundingClientRect().top - containerRect.top
+  const neighbours = scopeAttribute === null
+    ? []
+    : rows.slice(index + 1)
+      .filter((next) => inView(next) && scopeOf(next, scopeAttribute) === scope)
+      .slice(0, NEIGHBOURS)
+      .map((next) => ({ id: next.getAttribute(attribute) ?? "", offset: offsetOf(next) }))
+  return { id: row.getAttribute(attribute), offset: offsetOf(row), scope, neighbours, ...base }
+}
+
+/** Whether a row's rect meets the scrollport's, on both axes when the container has columns. */
+function isInView(rect: DOMRect, container: DOMRect, bothAxes: boolean): boolean {
+  if (rect.bottom < container.top || rect.top > container.bottom) return false
+  return !bothAxes || (rect.right >= container.left && rect.left <= container.right)
 }
 
 /**
