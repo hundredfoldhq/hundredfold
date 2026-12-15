@@ -27,97 +27,178 @@ function type(query: string) {
 const rowIds = () => screen.getAllByRole("option").map(node => node.getAttribute("data-testid")?.replace("command-row-", ""))
 const dialogOpen = () => document.querySelector("input[aria-label^='Search']") !== null
 
-describe("the palette's two modes", () => {
+const pill = () => screen.queryByTestId("command-mode-pill")
+const selectedId = () => screen.getAllByRole("option").find(node => node.getAttribute("aria-selected") === "true")?.getAttribute("data-testid")
+
+describe("the palette", () => {
   beforeEach(() => {
     resetFakeCommands()
     mocks.searchGlobal.mockReset()
     mocks.searchGlobal.mockResolvedValue(searchResponse({ results: RESULTS }))
   })
 
-  describe("switching with '>'", () => {
-    it("is quick open with no prefix: the search runs, and no command is listed", async () => {
+  describe("one search over everything", () => {
+    it("finds a command by its name alone, above the results of the same search", async () => {
       renderOverlay()
-      type("fix")
-      await screen.findByTestId("search-row-todo:ABC-123")
-      expect(screen.queryByTestId("command-row-new-chat")).toBeNull()
-      expect(mocks.searchGlobal).toHaveBeenCalledWith(expect.objectContaining({ q: "fix" }), expect.anything())
-    })
-
-    it("becomes the command list when a '>' is typed, and stops searching", async () => {
-      renderOverlay()
-      type("fix")
-      await screen.findByTestId("search-row-todo:ABC-123")
-      mocks.searchGlobal.mockClear()
-
-      type(">")
-      expect(screen.getByTestId("command-row-new-chat")).toBeTruthy()
-      expect(screen.queryByTestId("search-row-todo:ABC-123")).toBeNull()
-      type(">sett")
+      type("sett")
+      // The command is there at once; the search behind it is still settling.
       expect(rowIds()).toEqual(["open-settings"])
-      // The text after the '>' filters commands; it is never sent as a search.
-      expect(mocks.searchGlobal.mock.calls.every(([params]) => !String(params.q).includes("sett"))).toBe(true)
+      await screen.findByTestId("search-row-todo:ABC-123")
+      expect(rowIds()).toEqual(["open-settings", "search-row-todo:ABC-123"])
+      expect(mocks.searchGlobal).toHaveBeenCalledWith(expect.objectContaining({ q: "sett" }), expect.anything())
+      expect(screen.getByTestId("command-keys-open-settings")).toBeTruthy()
     })
 
-    it("goes back to quick open when the '>' is deleted", async () => {
+    it("runs the command on Enter, once the palette has closed, and remembers it", async () => {
       renderOverlay()
-      type(">")
-      expect(screen.getByTestId("command-row-new-chat")).toBeTruthy()
+      type("close all")
+      fireEvent.keyDown(searchField(), { key: "Enter" })
+      await waitFor(() => expect(runs["close-all-tabs"]).toHaveBeenCalledTimes(1))
+      expect(dialogOpen()).toBe(false)
+      expect(JSON.parse(localStorage.getItem("hundredfold-command-mru") ?? "[]")).toEqual(["close-all-tabs"])
+    })
 
+    it("runs the arrows from the commands into the results and back", async () => {
+      renderOverlay()
+      type("sett")
+      await screen.findByTestId("search-row-todo:ABC-123")
+      expect(selectedId()).toBe("command-row-open-settings")
+      expect(screen.getByTestId("command-hint")).toBeTruthy()
+      expect(screen.getByTestId("search-footer").textContent).toContain("run")
+
+      fireEvent.keyDown(searchField(), { key: "ArrowDown" })
+      expect(selectedId()).toBe("search-row-todo:ABC-123")
+      expect(screen.getByTestId("search-preview").textContent).toContain("Fix the thing")
+      expect(screen.getByTestId("search-footer").textContent).toContain("open")
+
+      fireEvent.keyDown(searchField(), { key: "ArrowDown" })
+      expect(selectedId()).toBe("command-row-open-settings")
+      fireEvent.keyDown(searchField(), { key: "ArrowUp" })
+      fireEvent.keyDown(searchField(), { key: "Enter" })
+      await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/todos/ABC-123"))
+      expect(runs["open-settings"]).not.toHaveBeenCalled()
+    })
+
+    it("keeps the command picked with the arrows when the results land under it", async () => {
+      renderOverlay()
+      type("todo")
+      const picked = rowIds()[1]
+      fireEvent.keyDown(searchField(), { key: "ArrowDown" })
+      expect(selectedId()).toBe(`command-row-${picked}`)
+      await screen.findByTestId("search-row-todo:ABC-123")
+      expect(selectedId()).toBe(`command-row-${picked}`)
+    })
+
+    it("shows the search alone when no command has the words, letters scattered through one included", async () => {
+      renderOverlay()
+      // "stg" runs through "Open Settings" in order, which the command list would take.
+      type("stg")
+      await screen.findByTestId("search-row-todo:ABC-123")
+      expect(rowIds()).toEqual(["search-row-todo:ABC-123"])
+    })
+
+    it("does not say 'No results' under a command that matched", async () => {
+      mocks.searchGlobal.mockResolvedValue(searchResponse({ results: [] }))
+      renderOverlay()
+      type("sett")
+      await waitFor(() => expect(screen.queryByTestId("search-list-loading")).toBeNull())
+      await waitFor(() => expect(mocks.searchGlobal).toHaveBeenCalled())
+      expect(rowIds()).toEqual(["open-settings"])
+      expect(screen.queryByTestId("search-list-empty")).toBeNull()
+    })
+
+    it("lists no command in a search narrowed to one kind, until it is widened", async () => {
+      renderOverlay({ initialScope: "todo" })
+      type("sett")
+      await screen.findByTestId("search-row-todo:ABC-123")
+      expect(screen.queryByTestId("command-row-open-settings")).toBeNull()
+      fireEvent.click(screen.getByTestId("search-scope-pill"))
+      expect(screen.getByTestId("command-row-open-settings")).toBeTruthy()
+    })
+
+    it("opens a verb's form from the search, and Backspace goes back to the search", () => {
+      renderOverlay()
+      type("assign")
+      fireEvent.keyDown(searchField(), { key: "Enter" })
+      expect(screen.getByTestId("command-verb-pill").textContent).toContain("Todo: Assign")
+      fireEvent.keyDown(searchField(), { key: "Backspace" })
+      expect(screen.queryByTestId("command-verb-pill")).toBeNull()
+      expect(pill()).toBeNull()
+      expect(searchField().value).toBe("")
+    })
+
+    it("never asks for a '>'", () => {
+      renderOverlay()
+      const dialog = () => `${document.querySelector("[role='dialog']")?.textContent} ${searchField().placeholder}`
+      expect(dialog()).not.toContain(">")
+      expect(searchField().placeholder).toBe("Search Todos, chats, notes, people, commands…")
+      type("sett")
+      expect(dialog()).not.toContain(">")
+    })
+  })
+
+  describe("the commands alone", () => {
+    it("opens on them when asked, with a pill and an empty field", () => {
+      renderOverlay({ initialMode: "commands" })
+      expect(pill()).toBeTruthy()
+      expect(searchField().value).toBe("")
+      expect(searchField().placeholder).toBe("Type a command name")
+      expect(screen.getByTestId("command-row-new-chat")).toBeTruthy()
+      expect(screen.getByTestId("search-footer").textContent).not.toContain("search literally")
+    })
+
+    it("filters them by what is typed, and searches nothing else", () => {
+      renderOverlay({ initialMode: "commands" })
+      type("sett")
+      expect(searchField().value).toBe("sett")
+      expect(rowIds()).toEqual(["open-settings"])
+      expect(mocks.searchGlobal).not.toHaveBeenCalled()
+    })
+
+    it("goes to everything on Backspace in an empty field, and not while a filter is there", () => {
+      renderOverlay({ initialMode: "commands" })
+      type("s")
+      fireEvent.keyDown(searchField(), { key: "Backspace" })
+      expect(pill()).toBeTruthy()
       type("")
+      fireEvent.keyDown(searchField(), { key: "Backspace" })
+      expect(pill()).toBeNull()
       expect(screen.queryByTestId("command-row-new-chat")).toBeNull()
       expect(screen.getByTestId("search-preview-hint")).toBeTruthy()
+    })
 
-      type("fix")
+    it("goes to everything on the pill, keeping what was typed and the field's focus", async () => {
+      renderOverlay({ initialMode: "commands" })
+      type("sett")
+      fireEvent.click(screen.getByTestId("command-mode-pill"))
+      expect(pill()).toBeNull()
+      expect(searchField().value).toBe("sett")
+      expect(document.activeElement).toBe(searchField())
       await screen.findByTestId("search-row-todo:ABC-123")
+    })
+
+    it("opens on everything by default and when asked for it", () => {
+      const first = renderOverlay()
+      expect(pill()).toBeNull()
+      first.unmount()
+      renderOverlay({ initialMode: "quick" })
+      expect(pill()).toBeNull()
+      expect(screen.queryByTestId("command-row-new-chat")).toBeNull()
+    })
+
+    it("still takes a typed '>' as the way in, and turns it into the pill", () => {
+      renderOverlay()
+      type(">")
+      expect(pill()).toBeTruthy()
+      expect(searchField().value).toBe("")
+      expect(screen.getByTestId("command-row-new-chat")).toBeTruthy()
     })
 
     it("treats a '>' anywhere but the first character as text", async () => {
       renderOverlay()
       type("a > b")
       await waitFor(() => expect(mocks.searchGlobal).toHaveBeenCalledWith(expect.objectContaining({ q: "a > b" }), expect.anything()))
-      expect(screen.queryByTestId("command-row-new-chat")).toBeNull()
-    })
-
-    it("follows the mode in its placeholder, its hint and its footer", () => {
-      renderOverlay()
-      expect(searchField().placeholder).toBe("Search Todos, chats, notes, people… — type > for commands")
-      expect(screen.getByTestId("search-footer").textContent).toContain("search literally")
-
-      type(">")
-      expect(searchField().placeholder).toBe("Type a command name")
-      const footer = screen.getByTestId("search-footer").textContent ?? ""
-      expect(footer).toContain("run")
-      expect(footer).not.toContain("search literally")
-
-      type("")
-      expect(searchField().placeholder).toContain("type > for commands")
-    })
-  })
-
-  describe("the opening mode", () => {
-    it("opens on quick open by default and when asked for it", () => {
-      renderOverlay()
-      expect(searchField().value).toBe("")
-      expect(screen.queryByTestId("command-row-new-chat")).toBeNull()
-    })
-
-    it("opens on the command list when asked for commands, with '>' in the field", () => {
-      renderOverlay({ initialMode: "commands" })
-      expect(searchField().value).toBe(">")
-      expect(screen.getByTestId("command-row-new-chat")).toBeTruthy()
-      expect(searchField().placeholder).toBe("Type a command name")
-    })
-
-    it("opens on quick open when asked for it, whatever it was last time", () => {
-      renderOverlay({ initialMode: "quick" })
-      expect(searchField().value).toBe("")
-      expect(screen.queryByTestId("command-row-new-chat")).toBeNull()
-    })
-
-    it("seeds a typed query over the mode", () => {
-      renderOverlay({ initialMode: "quick", initialQuery: ">sett" })
-      expect(searchField().value).toBe(">sett")
-      expect(rowIds()).toEqual(["open-settings"])
+      expect(pill()).toBeNull()
     })
   })
 
@@ -147,22 +228,22 @@ describe("the palette's two modes", () => {
 
     it("marks the letters that matched", () => {
       renderOverlay({ initialMode: "commands" })
-      type(">sett")
+      type("sett")
       const marks = [...screen.getByTestId("command-row-open-settings").querySelectorAll("mark")].map(node => node.textContent)
       expect(marks.join("")).toBe("Sett")
     })
 
     it("ranks by match, with a command found by its alias", () => {
       renderOverlay({ initialMode: "commands" })
-      type(">hotkeys")
+      type("hotkeys")
       expect(rowIds()).toEqual(["keyboard-shortcuts"])
-      type(">shortc")
+      type("shortc")
       expect(rowIds()).toEqual(["keyboard-shortcuts"])
     })
 
     it("says so when nothing matches", () => {
       renderOverlay({ initialMode: "commands" })
-      type(">zzzzqq")
+      type("zzzzqq")
       expect(screen.getByTestId("command-list-empty")).toBeTruthy()
     })
 
@@ -179,7 +260,7 @@ describe("the palette's two modes", () => {
 
     it("closes on Escape, without clearing the filter first", async () => {
       renderOverlay({ initialMode: "commands" })
-      type(">sett")
+      type("sett")
       fireEvent.keyDown(searchField(), { key: "Escape" })
       await waitFor(() => expect(dialogOpen()).toBe(false))
     })
@@ -210,7 +291,7 @@ describe("the palette's two modes", () => {
       let openWhenRun: boolean | undefined
       runs["new-chat"].mockImplementation(() => { openWhenRun = dialogOpen() })
       renderOverlay({ initialMode: "commands" })
-      type(">new chat")
+      type("new chat")
       fireEvent.keyDown(searchField(), { key: "Enter" })
 
       await waitFor(() => expect(runs["new-chat"]).toHaveBeenCalledTimes(1))
@@ -227,7 +308,7 @@ describe("the palette's two modes", () => {
 
     it("does nothing on Enter when no command matches", () => {
       renderOverlay({ initialMode: "commands" })
-      type(">zzzzqq")
+      type("zzzzqq")
       fireEvent.keyDown(searchField(), { key: "Enter" })
       for (const spy of Object.values(runs)) expect(spy).not.toHaveBeenCalled()
       expect(dialogOpen()).toBe(true)
@@ -241,7 +322,7 @@ describe("the palette's two modes", () => {
     })
   })
 
-  describe("recently used", () => {
+  describe("Recently used", () => {
     it("lists the commands run last first, newest first, under their own label", async () => {
       const first = renderOverlay({ initialMode: "commands" })
       fireEvent.click(screen.getByTestId("command-row-open-settings"))
@@ -256,7 +337,7 @@ describe("the palette's two modes", () => {
       renderOverlay({ initialMode: "commands" })
       expect(rowIds().slice(0, 3)).toEqual(["toggle-sidebar", "open-settings", "new-chat"])
       const groups = screen.getAllByTestId("command-group").map(node => node.textContent)
-      expect(groups).toEqual(["recently used", "other commands"])
+      expect(groups).toEqual(["Recently used", "Other commands"])
       // Each command is listed once: the recent ones are not repeated below.
       expect(new Set(rowIds()).size).toBe(rowIds().length)
     })
@@ -280,16 +361,16 @@ describe("the palette's two modes", () => {
       ]))
       renderOverlay({ initialMode: "commands" })
       expect(rowIds().slice(0, 5)).toEqual(["new-chat", "open-settings", "toggle-sidebar", "close-all-tabs", "keyboard-shortcuts"])
-      expect(screen.getAllByTestId("command-group")[0].textContent).toBe("recently used")
+      expect(screen.getAllByTestId("command-group")[0].textContent).toBe("Recently used")
       expect(rowIds()).not.toContain("gone-one")
-      expect(screen.getAllByTestId("command-group")[1].textContent).toBe("other commands")
+      expect(screen.getAllByTestId("command-group")[1].textContent).toBe("Other commands")
     })
 
     it("drops the grouping when a filter is typed", () => {
       localStorage.setItem("hundredfold-command-mru", JSON.stringify(["toggle-sidebar"]))
       renderOverlay({ initialMode: "commands" })
-      type(">o")
-      expect(screen.getAllByTestId("command-group").map(node => node.textContent)).toEqual(["commands"])
+      type("o")
+      expect(screen.getAllByTestId("command-group").map(node => node.textContent)).toEqual(["Commands"])
     })
   })
 

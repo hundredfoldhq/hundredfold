@@ -11,12 +11,24 @@ first, release, then press the second. While a chord waits, the app says so ("Ct
 for the second key…"); an unknown second key cancels it and does nothing else. In the desktop app that key is
 swallowed, Escape included (it neither types into the composer nor sends it, and never reaches a terminal), as in VS Code.
 
+## Finding a command
+
+There is one search. Type in Quick Open and the commands whose names match come first, above the Todos, chats,
+notes and people that match; arrows run through both and Enter runs or opens the selected one. Each word typed has
+to begin a word of the command's name ("close all", "side") or of another name it goes by, so an ordinary search is
+not crowded by commands, and at most five are shown, Delete Session last. The "Navigation" and "Actions" headings are
+not part of a name here; "Todo", "Cron" and "Help" are. A search narrowed to one kind (a filter row's search) lists no commands.
+
+Show All Commands opens the same palette on the commands alone, marked by a **Commands** pill, with the ones used
+last at the top and a looser match. Backspace in the empty field, or the pill's ×, goes to the full search. No
+prefix is needed anywhere; typing `>` first still goes to the commands alone, for hands that know it from VS Code.
+
 ## Desktop app and browser
 
 | Command | Desktop app | Browser |
 |---|---|---|
 | Show All Commands | Mod+Shift+P, F1 | F1 |
-| Quick Open (search everything) | Mod+P | Mod+K |
+| Quick Open (search everything, commands included) | Mod+P | Mod+K |
 | Keyboard Shortcuts | `?`, Mod+K Mod+S | `?`, Mod+K Mod+S |
 | Open Settings | Mod+, | Mod+, |
 | Toggle Sidebar | Mod+B, Mod+Alt+S | Mod+B, Mod+Alt+S |

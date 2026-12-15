@@ -3,8 +3,8 @@ import type { SearchRow } from "./rows"
 import type { Verb } from "./verbs"
 
 /* What a verb acts on. The object is the last result the operator picked out
- * in quick open — the thing they were just looking at — and it is held across
- * the switch to commands that typing ">" makes. A row of the wrong kind is no
+ * in quick open — the thing they were just looking at — and it is held while a
+ * command is searched for and picked. A row of the wrong kind is no
  * object at all, which is what puts the picker up instead of a guess. */
 
 /** A row a verb can act on. Recents are places the operator went, not records. */
