@@ -1,5 +1,4 @@
 import { useDepartments } from "@/hooks/use-departments"
-import { departmentTitleOf } from "@/lib/department-name"
 import { memberBoardTitle, useMemberBoards } from "@/hooks/use-member-boards"
 import { useMember } from "@/hooks/use-principal"
 
@@ -17,5 +16,5 @@ export function useSeriesBoards(): BoardOption[] {
     return (memberBoards ?? []).filter((board) => board.role !== "viewer")
       .map((board) => ({ value: board.department, label: memberBoardTitle(board) }))
   }
-  return (departments ?? []).filter((board) => board.selectable !== false).map((board) => ({ value: board.slug, label: departmentTitleOf(board, board.slug) }))
+  return (departments ?? []).filter((board) => board.selectable !== false).map((board) => ({ value: board.slug, label: board.slug }))
 }
