@@ -333,6 +333,44 @@ describe("what others changed", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Not undone. What it changed has moved on since, so there is nothing to put back.")
   })
 
+  it("takes Undo off the row that went back with another, as a block's done time does with its Todo's progress", async () => {
+    changes = [
+      recentChange({ id: "chg_2", entity: "todo_schedule", entityId: "TSK-1", before: { progressMin: 0 }, after: { progressMin: 30 } }),
+      recentChange({ id: "chg_1", after: { ...recentChange().before, doneMin: 30 } }),
+    ]
+    calls.undoChange.mockImplementation(async () => {
+      changes = changes.map((change) => ({ ...change, undoable: false }))
+      return { undone: true }
+    })
+    await open()
+    const [progress, block] = await rows()
+    fireEvent.click(within(block!).getByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(block!.textContent).toContain("Undone."))
+    // No frame told it: the list is read again after the undo itself.
+    expect(within(progress!).queryByRole("button")).toBeNull()
+    expect(progress!.textContent).toContain("Can't be undone: it has changed since or was undone already.")
+    expect(calls.undoChange.mock.calls).toEqual([["chg_1"]])
+  })
+
+  it.each([
+    [409, "calendar_schedule_in_use", "Open Todos use that schedule (2)"],
+    [409, "calendar_schedule_default", "That is the calendar's default schedule: choose another default first"],
+    [409, "calendar_schedule_name_taken", "That calendar already has a schedule of this name"],
+    [400, "bad_request", "There is no schedule called evenings."],
+    [403, "calendar_owner_forbidden", "That Todo is on a calendar you may not use"],
+  ])("says why an undo was refused, whatever the reason, and lets it be tried again: %i %s", async (status, code, message) => {
+    changes = [recentChange({ entity: "schedule", entityId: "evenings", todoId: undefined, title: undefined, before: null, after: { name: "Evenings", timeZone: null, weekly: {} } })]
+    calls.undoChange.mockRejectedValueOnce(new ApiError(status, message, code))
+    await open()
+    const [row] = await rows()
+    fireEvent.click(within(row!).getByRole("button", { name: "Undo" }))
+    expect((await within(row!).findByRole("alert")).textContent).toBe(`Not undone. ${message.replace(/\.$/, "")}.`)
+    calls.undoChange.mockResolvedValue({ undone: true })
+    fireEvent.click(await within(row!).findByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(within(row!).getByRole("status").textContent).toBe("Undone."))
+    expect(within(row!).queryByRole("alert")).toBeNull()
+  })
+
   it("gives a run's changes as one row that opens the run, with a private reason told as that", async () => {
     const ran = { actor: "run:run_7", source: "run", undoable: false } as const
     changes = [recentChange({ id: "chg_1", ...ran, reason: null }), recentChange({ id: "chg_2", ...ran, todoId: "TSK-2", title: "Call the bank", before: null })]

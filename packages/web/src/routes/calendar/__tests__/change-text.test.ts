@@ -38,8 +38,7 @@ it("takes one automatic pass as one row, and each person's change as its own", (
 
 it("says why a change has no Undo without claiming an edit that may not have happened", () => {
   const why = (patch: Partial<RecentChangeWire>) => whyNotUndoable(recentChange({ undoable: false, ...patch }))
-  expect(why({})).toContain("changed since, or its Todo is closed")
-  expect(why({ entity: "busy" })).toBe("Can't be undone: it has changed since.")
-  expect(why({ after: { ...block, source: "fixed" } })).toContain("fixed time")
+  expect(why({})).toContain("undone already, or its Todo is closed")
+  expect(why({ entity: "busy" })).toBe("Can't be undone: it has changed since or was undone already.")
   for (const patch of [{ entity: "config" }, { entity: "todo_schedule", before: { seriesId: null } }] as const) expect(why(patch)).toContain("This kind of change")
 })

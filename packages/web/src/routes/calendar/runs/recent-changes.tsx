@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, RotateCcw } from "@/components/ui/icon"
 import { EventActor, useViewer } from "@/routes/todos/attribution"
 import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "@/routes/todos/util"
 import { useEmployeesByName, useOrg } from "@/routes/todos/use-todos"
-import { whenText } from "../labels"
+import { sentence, whenText } from "../labels"
 import { useCalendarWrite, useToday, writeError } from "../use-calendar"
 import { automaticWho, changeWords, recentRows, runOfChange, setText, whyNotUndoable } from "./change-text"
 import { ChangeLines } from "./change-row"
@@ -47,24 +47,31 @@ function What({ change, timeZone }: { change: RecentChangeWire; timeZone: string
   return <ChangeLines todoId={change.todoId} title={title} from={from} to={to} why={change.reason} withheld={change.source === "run" && change.reason === null} />
 }
 
-/** Take one change back. The gateway refuses when what it changed has been edited since, and the row says so. */
+/**
+ * Take one change back. `undoable` was true when the list was read, so the gateway may still refuse, and the row says
+ * why in its words. The list is read again after every try: one undo may put two rows back, and a refusal that can be
+ * put right (a schedule still in use) leaves the button there to press again.
+ */
 function Undo({ change }: { change: RecentChangeWire }) {
   const write = useCalendarWrite(change.todoId)
   const [undone, setUndone] = useState(false)
   if (undone) return <p role="status" className="pt-1 font-semibold">Undone.</p>
-  if (write.error) return <p role="alert" className="pt-1">Not undone. {write.error}.</p>
-  if (!change.undoable && !write.pending) return <p className="pt-1 text-[var(--text-secondary)]">{whyNotUndoable(change)}</p>
+  const refused = write.error && <p role="alert" className="pt-1">Not undone. {sentence(write.error)}</p>
+  if (!change.undoable && !write.pending) return refused || <p className="pt-1 text-[var(--text-secondary)]">{whyNotUndoable(change)}</p>
   return (
-    <Button
-      variant="secondary"
-      size="sm"
-      disabled={write.pending}
-      onClick={() => write.run(() => undoChange(change.id), () => setUndone(true))}
-      className="mt-1 max-[700px]:!h-11"
-    >
-      <RotateCcw aria-hidden />
-      {write.pending ? "Undoing…" : "Undo"}
-    </Button>
+    <>
+      {refused}
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={write.pending}
+        onClick={() => write.run(() => undoChange(change.id), () => setUndone(true))}
+        className="mt-1 max-[700px]:!h-11"
+      >
+        <RotateCcw aria-hidden />
+        {write.pending ? "Undoing…" : "Undo"}
+      </Button>
+    </>
   )
 }
 

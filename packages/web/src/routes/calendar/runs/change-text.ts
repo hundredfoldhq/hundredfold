@@ -160,9 +160,9 @@ function isOtherKind({ entity, before }: RecentChangeWire): boolean {
 /** Why a person's or an employee's change has no Undo. */
 export function whyNotUndoable(change: RecentChangeWire): string {
   if (isOtherKind(change)) return "This kind of change can't be undone here."
-  if (change.entity !== "block") return "Can't be undone: it has changed since."
-  if ([change.before, change.after].some((image) => image?.source === "fixed")) return "Can't be undone here: it follows its Todo's fixed time."
-  return "Can't be undone: it has changed since, or its Todo is closed or on another calendar."
+  return change.entity === "block"
+    ? "Can't be undone: it has changed since or was undone already, or its Todo is closed or on another calendar."
+    : "Can't be undone: it has changed since or was undone already."
 }
 
 export type RecentRow =
