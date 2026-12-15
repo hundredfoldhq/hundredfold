@@ -42,8 +42,8 @@ export class BetweenTurns {
   constructor(private deps: {
     /** Whether the session is still at work, or a turn's cost is yet to be recorded. */
     busy: (sessionId: string) => boolean;
-    /** Count what the session spent, from `since` when it has no mark. */
-    settle: (sessionId: string, since: number) => Promise<void> | void;
+    /** Count what the session spent, from `since` when it has no mark. False when a request is still to be answered. */
+    settle: (sessionId: string, since: number) => Promise<boolean> | boolean;
     quietMs?: number;
   }) {}
 
@@ -87,8 +87,11 @@ export class BetweenTurns {
     this.forget(sessionId);
     try {
       const work = this.deps.settle(sessionId, pending.since);
-      if (!work) return;
-      this.settling.set(sessionId, work.catch((err) => this.failed(sessionId, err)).finally(() => this.settling.delete(sessionId)));
+      if (typeof work === "boolean") return this.keep(sessionId, pending, work);
+      this.settling.set(sessionId, work
+        .then((all) => this.keep(sessionId, pending, all))
+        .catch((err) => this.failed(sessionId, err))
+        .finally(() => this.settling.delete(sessionId)));
     } catch (err) {
       this.failed(sessionId, err);
     }
@@ -96,6 +99,12 @@ export class BetweenTurns {
 
   settleAllNow(): void {
     for (const sessionId of [...this.pending.keys()]) this.settleNow(sessionId);
+  }
+
+  /** What is still to be answered waits for the session's next sign of work, or for its process to end: there is nothing to
+   *  read before either. */
+  private keep(sessionId: string, { since, last }: Pending, all: boolean): void {
+    if (!all && !this.pending.has(sessionId)) this.pending.set(sessionId, { since, last });
   }
 
   private failed(sessionId: string, err: unknown): void {
@@ -107,7 +116,8 @@ export class BetweenTurns {
     this.pending.delete(sessionId);
   }
 
-  private arm(sessionId: string): void {
+  /** Settle what is pending for the session once it is quiet. */
+  arm(sessionId: string): void {
     const pending = this.pending.get(sessionId);
     if (!pending) return;
     clearTimeout(pending.timer);

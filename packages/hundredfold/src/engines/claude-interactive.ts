@@ -1922,6 +1922,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // the background tasks it was running died with it.
       this.reportLostBackgroundTasks(id);
       this.clearBackground(id);
+      this.betweenTurns.arm(id);
     });
   }
 
@@ -2251,20 +2252,20 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   }
 
   /** Record what a session spent since its cost was last counted, or since `since` when it never was. A local session's is
-   *  recorded before this returns, so that shutdown can wait for it. */
-  private countBetweenTurns(hundredfoldSessionId: string, since: number): Promise<void> | undefined {
+   *  recorded before this returns, so that shutdown can wait for it. Returns whether that is all of it. */
+  private countBetweenTurns(hundredfoldSessionId: string, since: number): Promise<boolean> | boolean {
     const { launch, transcriptPath } = this.spendSources.get(hundredfoldSessionId) ?? {};
-    if (!this.ledger || !launch || !transcriptPath) return undefined;
+    if (!this.ledger || !launch || !transcriptPath) return true;
     const mark = this.ledger.mark(hundredfoldSessionId);
     const record = (read: TurnTranscriptsRead) => {
-      const cost = betweenTurnsCost(read, launch.model, { turnFrom: since, mark });
+      const { cost, inFlight } = betweenTurnsCost(read, launch.model, { turnFrom: since, mark, ended: !this.lifecycle.getWarm(hundredfoldSessionId) });
       if (cost) this.ledger?.record(hundredfoldSessionId, { ...cost, ...(launch.model ? { model: launch.model } : {}) });
+      return !inFlight;
     };
     const from = mark?.from ?? since;
     if (isRemoteTarget(launch)) return this.readRemoteTranscripts(launch, transcriptPath, from, () => true).then(record);
     // Most of what Claude Code sends after a turn reaches no transcript, and reading one can take a second.
-    if (writtenSince(transcriptPath, since)) record(readTurnTranscripts(transcriptPath, from));
-    return undefined;
+    return !writtenSince(transcriptPath, since) || record(readTurnTranscripts(transcriptPath, from));
   }
 
   private hasActiveUpstream(hundredfoldSessionId: string): boolean {
@@ -3220,8 +3221,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       }
       // Only what no cost has counted yet: the transcript is cumulative and the
       // caller adds result.cost to the session total.
-      applyTurnCost(result, read, opts.model, { turnFrom: turnTranscriptFrom, mark }, answer.trim() !== "");
-      if (result.costMark) this.betweenTurns.counted(hundredfoldSessionId, readFrom);
+      const ended = !this.lifecycle.getWarm(hundredfoldSessionId);
+      if (applyTurnCost(result, read, opts.model, { turnFrom: turnTranscriptFrom, mark, ended }, answer.trim() !== "")) this.betweenTurns.counted(hundredfoldSessionId, readFrom);
       else this.betweenTurns.note(hundredfoldSessionId, turnStartedAt);
     }
     // A `/compact` that Claude Code confirmed. The context meter takes the size

@@ -6,7 +6,7 @@ import { BetweenTurns } from "../claude-between-turns.js";
 describe("BetweenTurns", () => {
   let busy: boolean;
   let settled: number[];
-  let work: Promise<void> | undefined;
+  let work: Promise<boolean> | boolean;
   let spend: BetweenTurns;
   const quiet = () => vi.advanceTimersByTimeAsync(1_000);
 
@@ -14,7 +14,7 @@ describe("BetweenTurns", () => {
     vi.useFakeTimers({ now: 1_000_000 });
     busy = false;
     settled = [];
-    work = undefined;
+    work = true;
     spend = new BetweenTurns({ busy: () => busy, settle: (_id, since) => { settled.push(since); return work; }, quietMs: 1_000 });
   });
   afterEach(() => { vi.useRealTimers(); });
@@ -71,7 +71,7 @@ describe("BetweenTurns", () => {
   });
 
   it("makes a turn wait for a settlement under way, and never runs two at once", async () => {
-    let finish!: () => void;
+    let finish!: (all: boolean) => void;
     work = new Promise((resolve) => { finish = resolve; });
     spend.note("s");
     await quiet();
@@ -82,14 +82,30 @@ describe("BetweenTurns", () => {
     void spend.settled("s").then(() => { current = true; });
     await vi.advanceTimersByTimeAsync(0);
     expect(current).toBe(false);
-    finish();
+    finish(true);
     await quiet();
     expect(current).toBe(true);
     expect(settled).toHaveLength(2);
   });
 
+  it("comes back to a request still unanswered at the next sign of work or when the process ends, not before", async () => {
+    work = false;
+    spend.note("s");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toEqual([1_000_000]);
+    work = Promise.resolve(false);
+    spend.arm("s");
+    await vi.advanceTimersByTimeAsync(60_000);
+    work = true;
+    spend.note("s");
+    await vi.advanceTimersByTimeAsync(60_000);
+    spend.arm("s");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toEqual([1_000_000, 1_000_000, 1_000_000]);
+  });
+
   it("settles everything pending at once for a shutdown, and survives a settlement that fails", () => {
-    spend = new BetweenTurns({ busy: () => true, settle: (id, since) => { settled.push(since); if (id === "a") throw new Error("no disk"); } });
+    spend = new BetweenTurns({ busy: () => true, settle: (id, since) => { settled.push(since); if (id === "a") throw new Error("no disk"); return true; } });
     spend.note("a");
     spend.note("b");
     spend.settleAllNow();

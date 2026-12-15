@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyTurnCost, betweenTurnsCost, turnSpend } from "../claude-turn-cost.js";
+import { isDeadSessionError } from "../../shared/rateLimit.js";
 import type { CostMark } from "../../shared/cost-mark.js";
 import type { EngineResult } from "../../shared/types.js";
 
@@ -13,7 +14,7 @@ const entry = (id: string, at: number, inputMillions = 1, extra: Record<string, 
   JSON.stringify({ type: "assistant", timestamp: new Date(at).toISOString(), requestId: `req-${id}`, message: { id, model: "claude-haiku-4-5", usage: { input_tokens: inputMillions * 1_000_000, output_tokens: 0, ...extra } } });
 const boundary = (at: number) => JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: new Date(at).toISOString() });
 /** A request logged apart from the conversation: what was sent, its prompt, and what came back. */
-const call = (id: string, at: number, came: object | undefined = { requestId: `req-${id}`, usage: { input_tokens: 1_000_000, output_tokens: 0 } }) => {
+const call = (id: string, at: number, came: object | null = { requestId: `req-${id}`, usage: { input_tokens: 1_000_000, output_tokens: 0 } }) => {
   const line = (uuid: string, parentUuid: string | null, rest: object) => JSON.stringify({ uuid, parentUuid, timestamp: new Date(at).toISOString(), ...rest });
   return [
     line(`${id}-1`, null, { type: "attachment", attachment: { source: "compact", sent: { model: "claude-haiku-4-5" } } }),
@@ -95,7 +96,20 @@ describe("turnSpend", () => {
 
     it("stays unknown when what it used is logged after all", () => {
       const first = turnSpend(read("", "", jsonl(call("c1", T0, {}))), "haiku", { turnFrom: T0 });
-      expect(turnSpend(read("", "", jsonl(call("c1", T0))), "haiku", { turnFrom: T0, mark: first.mark }).all).toEqual({ turns: 0, unpricedTurns: 0 });
+      const second = turnSpend(read("", "", jsonl(call("c1", T0))), "haiku", { turnFrom: T0, mark: first.mark });
+      expect(second.all).toEqual({ turns: 0, unpricedTurns: 0 });
+      expect(second.mark).toEqual(first.mark);
+    });
+
+    it("leaves a summary still being written for later, and counts it as unknown once its process has gone", () => {
+      const main = jsonl(entry("m1", T0), entry("m2", T0 + 20 * MINUTE));
+      const writing = read(main, "", jsonl(call("c1", T0 + 1, null)));
+      const first = turnSpend(writing, "haiku", { turnFrom: T0 });
+      expect(first).toMatchObject({ own: { turns: 2 }, all: { turns: 2, unpricedTurns: 0 }, inFlight: true });
+      expect(turnSpend(read(main, "", jsonl(call("c1", T0 + 1))), "haiku", { turnFrom: T0, mark: first.mark })).toMatchObject({ all: { cost: 1, turns: 1 }, inFlight: false });
+      const gone = turnSpend(writing, "haiku", { turnFrom: T0, mark: first.mark, ended: true });
+      expect(gone).toMatchObject({ all: { turns: 1, unpricedTurns: 1 }, inFlight: false });
+      expect(turnSpend(writing, "haiku", { turnFrom: T0, mark: gone.mark }).inFlight).toBe(false);
     });
 
     it("is not counted from the log when a transcript has the same request", () => {
@@ -131,13 +145,21 @@ describe("applyTurnCost", () => {
     const ran = result();
     applyTurnCost(ran, read(jsonl(entry("m1", T0 + 1), entry("m2", T0 + 2))), "haiku", { turnFrom: T0, mark: { from: T0 - MINUTE, counted: { m1: 0 } } }, true);
     expect(ran).toMatchObject({ cost: 1, unpricedTurns: 0 });
+
+    const mark = { from: T0 - MINUTE, counted: { m1: 0, m2: 0 } };
+    for (const error of [undefined, "Interrupted: stopped"]) {
+      const taken = result({ error });
+      applyTurnCost(taken, read(jsonl(entry("m1", T0 + 1), entry("m2", T0 + 2))), "haiku", { turnFrom: T0, mark }, !error);
+      expect(taken).toMatchObject({ cost: 0, numTurns: 0, unpricedTurns: 0, costMark: { counted: mark.counted } });
+      expect(isDeadSessionError(taken)).toBe(false);
+    }
   });
 });
 
 describe("betweenTurnsCost", () => {
   it("is nothing when nothing was spent, and unknown when the transcripts could not be read", () => {
-    expect(betweenTurnsCost("missing", "haiku", { turnFrom: T0 })).toBeUndefined();
-    expect(betweenTurnsCost(read(jsonl(entry("m0", T0 - 1))), "haiku", { turnFrom: T0 })).toBeUndefined();
-    expect(betweenTurnsCost("unreadable", "haiku", { turnFrom: T0 })).toMatchObject({ numTurns: 1, unpricedTurns: 1 });
+    expect(betweenTurnsCost("missing", "haiku", { turnFrom: T0 }).cost).toBeUndefined();
+    expect(betweenTurnsCost(read(jsonl(entry("m0", T0 - 1))), "haiku", { turnFrom: T0 }).cost).toBeUndefined();
+    expect(betweenTurnsCost("unreadable", "haiku", { turnFrom: T0 }).cost).toMatchObject({ numTurns: 1, unpricedTurns: 1 });
   });
 });

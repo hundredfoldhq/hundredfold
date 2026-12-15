@@ -14,6 +14,8 @@ interface TranscriptRequest {
   usage?: ModelUsage;
   /** The API's own id for it. */
   requestId?: string;
+  /** Sent, and nothing is recorded of how it ended. */
+  unanswered?: boolean;
 }
 
 /** What to count. */
@@ -22,6 +24,8 @@ export interface SpendWindow {
   turnFrom: number;
   /** What is counted already. Without one, counting starts at `turnFrom`. */
   mark?: CostMark;
+  /** The process that wrote the transcripts has gone, so a request still unanswered never will be. */
+  ended?: boolean;
 }
 
 /** What a set of requests came to. `unpricedTurns` counts those whose cost is not known, in the unit of `turns`;
@@ -106,13 +110,12 @@ function loggedCalls(content: string): LoggedCall[] {
     const { sent, came, source } = msg.attachment ?? {};
     let call = chains.get(msg.parentUuid);
     if (sent) {
-      call = { key: `call:${msg.uuid}`, at, own: true, compacts: source === "compact", ...modelName(sent.model) };
+      call = { key: `call:${msg.uuid}`, at, own: true, compacts: source === "compact", ...modelName(sent.model), unanswered: true };
       calls.push(call);
     }
     if (!call) continue;
     chains.set(msg.uuid, call);
-    if (came?.requestId) call.requestId = came.requestId;
-    if (came?.usage) call.usage = requestUsage(came.usage);
+    if (came) Object.assign(call, { unanswered: false, requestId: came.requestId, usage: came.usage && requestUsage(came.usage) });
   }
   return calls;
 }
@@ -128,7 +131,9 @@ function addLoggedCalls(requests: Map<string, TranscriptRequest>, read: TurnTran
   let previous = Number.NEGATIVE_INFINITY;
   for (const { msg, at } of datedEntries(read.main, '"compact_boundary"')) {
     if (msg.type !== "system" || msg.subtype !== "compact_boundary") continue;
-    if (!calls.some((call) => call.compacts && call.at > previous && call.at <= at)) requests.set(`compaction:${at}`, { at, own: true });
+    const summary = calls.find((call) => call.compacts && call.at > previous && call.at <= at);
+    if (summary) summary.unanswered = false;
+    else requests.set(`compaction:${at}`, { at, own: true });
     previous = at;
   }
 }
@@ -181,12 +186,21 @@ function priceRequests(requests: Array<[string, TranscriptRequest]>, model: stri
 /** A request counted as unknown stays so, whatever is recorded of it later. */
 const COUNTED_AS_UNKNOWN = Number.MAX_SAFE_INTEGER;
 
-/** The mark once everything in `requests` from `from` on is counted. */
-function nextMark(requests: Map<string, TranscriptRequest>, from: number): CostMark {
-  const latest = [...requests.values()].reduce((max, { at }) => Math.max(max, at), from);
-  const settled = Math.max(from, latest - MARK_OVERLAP_MS);
-  const recent = [...requests].filter(([, { at }]) => at >= settled);
-  return { from: settled, counted: Object.fromEntries(recent.map(([key, { usage }]) => [key, usage ? usage.outputTokens ?? 0 : COUNTED_AS_UNKNOWN])) };
+/** The mark that follows `before` once `requests` are counted. It never passes one that is still to be, begun at one of `leftAt`. */
+function nextMark(requests: Array<[string, TranscriptRequest]>, before: CostMark, leftAt: number[]): CostMark {
+  const latest = requests.reduce((max, [, { at }]) => Math.max(max, at), before.from);
+  const from = Math.max(before.from, Math.min(latest - MARK_OVERLAP_MS, ...leftAt));
+  const recent = requests.filter(([, { at }]) => at >= from);
+  const countedAs = ([key, request]: [string, TranscriptRequest]) =>
+    (before.counted[key] === COUNTED_AS_UNKNOWN || !request.usage ? COUNTED_AS_UNKNOWN : outputOf(request));
+  return { from, counted: Object.fromEntries(recent.map((entry) => [entry[0], countedAs(entry)])) };
+}
+
+interface TurnSpend {
+  own: Spend;
+  all: Spend;
+  mark: CostMark;
+  inFlight: boolean;
 }
 
 /**
@@ -195,16 +209,20 @@ function nextMark(requests: Map<string, TranscriptRequest>, from: number): CostM
  * A transcript is cumulative: it holds every turn of the session, and the result is ADDED to a running total
  * (accumulateSessionCost), so a request must never be in two results. `own` is the part of the session's own
  * requests made since the turn started, counted before or not: it says whether the turn reached a model.
+ * `inFlight` says that a request is still to be answered: it is left for a later count.
  */
-export function turnSpend(read: TurnTranscripts, model: string | undefined, { turnFrom, mark }: SpendWindow): { own: Spend; all: Spend; mark: CostMark } {
+export function turnSpend(read: TurnTranscripts, model: string | undefined, { turnFrom, mark, ended }: SpendWindow): TurnSpend {
   const turnStart = turnFrom + read.clockOffsetMs;
   const from = mark?.from ?? turnStart;
-  const requests = requestsOf(read);
-  const entries = [...requests];
+  const all = [...requestsOf(read)].filter(([, { at }]) => at >= Math.min(from, turnStart));
+  const inFlight = ended ? [] : all.filter(([key, { at, unanswered }]) => unanswered && at >= from && mark?.counted[key] === undefined);
+  const requests = all.filter((request) => !inFlight.includes(request));
+  const uncounted = requests.filter(([, { at }]) => at >= from);
   return {
-    own: priceRequests(entries.filter(([, { own, at }]) => own && at >= turnStart), model),
-    all: priceRequests(entries.filter(([, { at }]) => at >= from), model, mark?.counted),
-    mark: nextMark(requests, from),
+    own: priceRequests(requests.filter(([, { own, at }]) => own && at >= turnStart), model),
+    all: priceRequests(uncounted, model, mark?.counted),
+    mark: nextMark(uncounted, { from, counted: mark?.counted ?? {} }, inFlight.map(([, { at }]) => at)),
+    inFlight: inFlight.length > 0,
   };
 }
 
@@ -222,33 +240,45 @@ function applyUnknownCost(result: EngineResult, mark: CostMark): void {
  *  goes what the session spent between turns before it, and the mark that says both are counted.
  *
  *  A read that failed makes the cost unknown, never what little was read. So does a transcript with none of the
- *  requests behind the turn's answer (`hasAnswer`): the others alone are not the turn's cost. */
-export function applyTurnCost(result: EngineResult, read: TurnTranscriptsRead, model: string | undefined, window: SpendWindow, hasAnswer = false): void {
-  if (read === "missing") return;
-  if (read === "unreadable") return applyUnknownCost(result, allSettled());
-  const spend = turnSpend(read, model, window);
-  if (hasAnswer && spend.own.turns === 0) return applyUnknownCost(result, allSettled(read.clockOffsetMs));
+ *  requests behind the turn's answer (`hasAnswer`): the others alone are not the turn's cost.
+ *
+ *  Returns whether that is all: false when something is left to be counted after the turn. */
+export function applyTurnCost(result: EngineResult, read: TurnTranscriptsRead, model: string | undefined, window: SpendWindow, hasAnswer = false): boolean {
+  if (read === "missing") return false;
+  const spend = read === "unreadable" ? undefined : turnSpend(read, model, window);
+  if (!spend || (hasAnswer && spend.own.turns === 0)) {
+    applyUnknownCost(result, allSettled(read === "unreadable" ? 0 : read.clockOffsetMs));
+    return true;
+  }
   applySpend(result, spend);
+  return !!result.costMark && !spend.inFlight;
 }
 
 /** A failed turn that reached no model keeps the turn count it settled with, because no cost and no turns is how
  *  `isDeadSessionError` knows a stale resume id; what the session spent before it is left uncounted. */
-function applySpend(result: EngineResult, { own, all, mark }: { own: Spend; all: Spend; mark: CostMark }): void {
+function applySpend(result: EngineResult, { own, all, mark }: TurnSpend): void {
   const reachedNoModel = !!result.error && !own.cost && own.unpricedTurns === 0;
   const spend = reachedNoModel ? own : all;
-  if (spend.turns === 0 && !spend.cost) return;
+  if (own.turns === 0 && spend.turns === 0 && !spend.cost) return;
   result.cost = spend.cost;
   result.unpricedTurns = spend.unpricedTurns;
   if (reachedNoModel) return;
+  if (spend.turns === 0) {
+    // A count that was under way when the turn started took in every request of it. It did work, and adds nothing.
+    result.cost ??= 0;
+    result.conversationIntact = true;
+  }
   result.numTurns = spend.turns;
   result.costMark = mark;
 }
 
-/** What a session spent with no turn to count it, or undefined when that is nothing. */
-export function betweenTurnsCost(read: TurnTranscriptsRead, model: string | undefined, window: SpendWindow): Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark"> | undefined {
-  if (read === "missing") return undefined;
-  if (read === "unreadable") return { numTurns: 1, unpricedTurns: 1, costMark: allSettled() };
-  const { all, mark } = turnSpend(read, model, window);
-  if (all.turns === 0 && !all.cost) return undefined;
-  return { cost: all.cost, numTurns: all.turns, unpricedTurns: all.unpricedTurns, costMark: mark };
+/** What a session spent with no turn to count it. No `cost` when that is nothing; `inFlight` when there is more to come. */
+export function betweenTurnsCost(
+  read: TurnTranscriptsRead, model: string | undefined, window: SpendWindow,
+): { cost?: Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark">; inFlight: boolean } {
+  if (read === "missing") return { inFlight: false };
+  if (read === "unreadable") return { cost: { numTurns: 1, unpricedTurns: 1, costMark: allSettled() }, inFlight: false };
+  const { all, mark, inFlight } = turnSpend(read, model, window);
+  if (all.turns === 0 && !all.cost) return { inFlight };
+  return { cost: { cost: all.cost, numTurns: all.turns, unpricedTurns: all.unpricedTurns, costMark: mark }, inFlight };
 }
