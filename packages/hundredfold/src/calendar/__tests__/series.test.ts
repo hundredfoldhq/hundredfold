@@ -91,6 +91,33 @@ describe("making occurrences", () => {
     await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone: null }), 200);
   });
 
+  it.each([
+    ["Pacific/Auckland", "2027-01-11T11:00:00.000Z"], ["UTC", "2027-01-12T00:00:00.000Z"], ["America/New_York", "2027-01-12T05:00:00.000Z"],
+  ])("may be started, and is placed, from the moment its day begins for an owner in %s, and not before", async (zone, begins) => {
+    db.prepare("UPDATE calendar_owners SET time_zone = ?").run(zone);
+    const { startDateHold } = await import("../../work-items/start-date.js");
+    const { todoStart } = await import("../start-instant.js");
+    const created = await make({ leadMin: 14 * 24 * 60, startsOn: "2027-01-12" });
+    const { todoId } = rows(created.id).find((row) => row.period === "2027-01-12")!;
+    const item = store.getWorkItem(todoId)!;
+    // Stored as the day, the same in every zone; when that begins is the owner's.
+    expect(item.startAt).toBe("2027-01-12T00:00:00.000Z");
+    expect(todoStart(db, item)).toEqual({ at: begins, dateOnly: true });
+    const held = (when: number) => startDateHold(store.getWorkItem(todoId)!, when) !== undefined;
+    expect([held(Date.parse(begins) - 1), held(Date.parse(begins))]).toEqual([true, false]);
+    // Every hour may be worked, so nothing but the start keeps it from going earlier.
+    const kept = db.prepare("SELECT id, weekly FROM calendar_schedules").all() as Array<{ id: string; weekly: string }>;
+    const allWeek = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, [["00:00", "24:00"]]]));
+    db.prepare("UPDATE calendar_schedules SET weekly = ?").run(JSON.stringify(allWeek));
+    try {
+      await settle();
+      const [block] = await blocksOf(todoId);
+      expect(block!.start).toBe(begins);
+    } finally {
+      for (const row of kept) db.prepare("UPDATE calendar_schedules SET weekly = @weekly WHERE id = @id").run(row);
+    }
+  });
+
   it("is placed by the placer, within its period and not before it (placement is not this module's)", async () => {
     const created = await make({ leadMin: 24 * 60 });
     await settle();

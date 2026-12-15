@@ -644,6 +644,8 @@ describe("private boards (FR-073)", () => {
     return { open, blockId: a!.id as string, runId: run.runId as string, words };
   }
 
+  type Worded = Awaited<ReturnType<typeof wordedRun>>;
+
   const reader = async (name: string) => {
     const session = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${name}`, employee: "route-worker" } as never);
     return { id: session.id, headers: await asSession(session.id) };
@@ -689,6 +691,48 @@ describe("private boards (FR-073)", () => {
     h.db.prepare("DELETE FROM board_employee_grants").run();
     const outsider = await reader("outsider");
     expect(JSON.stringify((await calendarAs(outsider.headers)).blocks)).not.toContain(words);
+  });
+
+  it.each([
+    ["a person removed its block", async ({ blockId }: Worded) => {
+      await expectStatus(call("DELETE", `/api/calendar/blocks/${blockId}`, {}, sized), 200);
+    }],
+    ["undoing the run took away a block it had added", async ({ open, blockId, runId }: Worded) => {
+      // The run's change becomes one that placed the block.
+      const [change] = JSON.parse(h.db.prepare("SELECT changes FROM calendar_runs WHERE id = ?").pluck().get(runId) as string);
+      h.db.prepare("UPDATE calendar_runs SET changes = ? WHERE id = ?").run(JSON.stringify([{ ...change, op: "place", before: null }]), runId);
+      await expectStatus(call("POST", `/api/calendar/runs/${runId}/undo`, {}, sized), 200);
+      expect((await blocksOf(open)).map((block) => block.id)).not.toContain(blockId);
+      // What was placed for it since would leave it nothing to do.
+      h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(open);
+    }],
+  ])("keeps a run's words to their readers when %s and that is undone", async (_how, remove) => {
+    const run = await wordedRun();
+    const { blockId, runId, words } = run;
+    await remove(run);
+    const removal = () => h.db.prepare("SELECT id FROM calendar_changes WHERE entity_id = ? AND after IS NULL ORDER BY rowid DESC").pluck().get(blockId);
+    const undoOne = async (id: unknown) => expectStatus(call("POST", `/api/calendar/changes/${id}/undo`, {}, sized), 200);
+    const told = async (who: Record<string, string>) => (await calendarAs(who)).blocks.find((block: { id: string }) => block.id === blockId);
+    const check = async (name: string) => {
+      expect(h.db.prepare("SELECT run_id FROM calendar_work_blocks WHERE id = ?").pluck().get(blockId)).toBe(runId);
+      grantEmployee(h.db, "home", "route-worker");
+      const insider = await reader(`${name} insider`);
+      expect((await told(insider.headers)).reason).toBe(words);
+      expect(marks(insider.id)).toEqual(["home"]);
+      h.db.prepare("DELETE FROM board_employee_grants").run();
+      const outsider = await reader(`${name} outsider`);
+      expect(await told(outsider.headers)).toMatchObject({ reason: "", reasonWithheld: true });
+      const listed = await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, outsider.headers), 200);
+      expect(JSON.stringify(listed)).not.toContain(words);
+      expect(listed.changes.flatMap((change: { before: object; after: object }) => [change.before, change.after]).some((image: object | null) => image && "runId" in image)).toBe(false);
+      expect(marks(outsider.id)).toEqual([]);
+    };
+    await undoOne(removal());
+    await check("once");
+    // Taken away again by undoing that, and brought back a second time.
+    await undoOne(h.db.prepare("SELECT id FROM calendar_changes WHERE entity_id = ? AND before IS NULL ORDER BY rowid DESC").pluck().get(blockId));
+    await undoOne(removal());
+    await check("twice");
   });
 
   it("keeps a run's reason out of the history of a Todo outside the boards it was shown", async () => {

@@ -148,8 +148,9 @@ export function readBlock(db: DatabaseType, id: string): WorkBlock | undefined {
   return row && blockOf(row);
 }
 
-const blockImage = ({ todoId, start, end, source, pinned, doneMin, reason }: WorkBlock) =>
-  ({ todoId, start, end, source, pinned, doneMin, reason });
+/** `runId` says whose words the reason is, so that a block put back is kept from the same readers. */
+const blockImage = ({ todoId, start, end, source, pinned, doneMin, reason, runId }: WorkBlock) =>
+  ({ todoId, start, end, source, pinned, doneMin, reason, runId });
 
 /** Add a block. One put back keeps its `id`, and takes a version it has not had. */
 export function insertBlock(

@@ -129,11 +129,11 @@ const MAY_RETURN: Partial<Record<CalendarChange["entity"], (db: DatabaseType, ch
 };
 
 function restoreBlock({ db, set, change, actor }: Undo): void {
-  const before = change.before as Omit<WorkBlock, "id" | "owner" | "version" | "runId"> | null;
+  const before = change.before as Omit<WorkBlock, "id" | "owner" | "version"> | null;
   const block = readBlock(db, change.entityId);
   if (!before) return deleteBlock(db, set, block!, UNDONE);
-  // The block is no run's any more: who put it back is on the record.
-  if (!block) return void insertBlock(db, set, { ...before, runId: null }, change.entityId);
+  // Still with the run that gave its reason, which decides who may read it (FR-078).
+  if (!block) return void insertBlock(db, set, before, change.entityId);
   updateBlock(db, set, block, { ...block, ...before }, UNDONE);
   addProgress(db, set, block.todoId, -progressOf(db, change), actor);
 }

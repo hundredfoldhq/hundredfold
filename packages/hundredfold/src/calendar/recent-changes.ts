@@ -41,11 +41,11 @@ const isRepeated = ({ entity, after }: CalendarChange): boolean => entity === "s
 
 /**
  * What a change was before or after, as it is listed. A block's carries the reason written on the block, which may be an
- * earlier run's words. A skip's carries the board its Todo was on then, which may be one its reader is not on.
+ * earlier run's words, and that run. A skip's carries the board its Todo was on then, which may be one its reader is not on.
  */
 function listed(image: CalendarChange["before"], todoId: string | undefined): CalendarChange["before"] {
   if (!image) return null;
-  const { reason: _reason, ...rest } = image;
+  const { reason: _reason, runId: _runId, ...rest } = image;
   if (todoId === undefined) return rest;
   const { board: _board, ...about } = rest;
   return about;
