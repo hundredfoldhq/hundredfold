@@ -26,7 +26,7 @@ describe("the address to the view", () => {
     const view = parse("range=7d&bucket=week&engine=claude&engine=codex&model=m1&employee=__none__&department=platform&source=cron&source=web&hide=cacheRead&hide=input")
     expect(view.range).toEqual({ kind: "preset", preset: "7d" })
     expect(view.bucket).toBe("week")
-    expect(view.filters).toEqual({ engine: ["claude", "codex"], model: ["m1"], employee: ["__none__"], department: ["platform"], source: ["cron", "web"] })
+    expect(view.filters).toEqual({ engine: ["claude", "codex"], account: [], model: ["m1"], employee: ["__none__"], department: ["platform"], source: ["cron", "web"] })
     expect(view.hide).toEqual(["input", "cacheRead"])
   })
 
@@ -52,6 +52,17 @@ describe("the address to the view", () => {
     expect(parse(`model=${"m".repeat(200)}&model=${"n".repeat(201)}&model=a%01b`).filters.model).toEqual(["m".repeat(200)])
   })
 
+  it("reads split= as kind, engine, account or model, and ignores a value it does not know", () => {
+    expect(parse("").split).toBe("kind")
+    for (const split of ["kind", "engine", "account", "model"] as const) expect(parse(`split=${split}`).split).toBe(split)
+    for (const bad of ["split=employee", "split=", "split=ACCOUNT", "split=account,model"]) expect(parse(bad).split, bad).toBe("kind")
+  })
+
+  it("leaves the default split out of the address, and writes any other", () => {
+    expect(write({ ...defaultView(), split: "kind" })).toBe("")
+    expect(write({ ...defaultView(), split: "engine" })).toBe("split=engine")
+  })
+
   it("drops repeated and empty filter values, and takes hide= as repeated or comma-separated", () => {
     const view = parse("engine=claude&engine=claude&engine=&engine=%20codex%20&hide=cacheRead,input&hide=input")
     expect(view.filters.engine).toEqual(["claude", "codex"])
@@ -69,14 +80,24 @@ describe("the view to the address", () => {
     const view: UsageView = {
       range: { kind: "preset", preset: "90d" },
       bucket: "month",
-      filters: { engine: ["claude", "codex"], model: [], employee: ["__none__"], department: [], source: ["web"] },
+      filters: { engine: ["claude", "codex"], account: ["claude:work", "__none__"], model: [], employee: ["__none__"], department: [], source: ["web"] },
       hide: ["cacheRead"],
+      split: "account",
     }
-    expect(write(view)).toBe("range=90d&bucket=month&engine=claude&engine=codex&employee=__none__&source=web&hide=cacheRead")
+    expect(write(view)).toBe("range=90d&bucket=month&engine=claude&engine=codex&account=claude%3Awork&account=__none__&employee=__none__&source=web&split=account&hide=cacheRead")
   })
 
   it("writes a custom range as from and to, and no range", () => {
     expect(write({ ...defaultView(), range: { kind: "custom", from: "2026-10-01", to: "2026-10-31" } })).toBe("from=2026-10-01&to=2026-10-31")
+  })
+
+  it("round-trips the account filter and the split", () => {
+    const search = "account=claude%3Awork&account=claude%40ci%40build-host.example&account=__none__&split=model"
+    const view = parse(search)
+    expect(view.filters.account).toEqual(["claude:work", "claude@ci@build-host.example", "__none__"])
+    expect(view.split).toBe("model")
+    expect(write(view)).toBe(search)
+    expect(parse(write(view))).toEqual(view)
   })
 
   it("round-trips, and keeps a parameter that is not its own", () => {
@@ -96,6 +117,12 @@ describe("clear all", () => {
     expect(cleared).toEqual({ ...defaultView(), hide: ["cacheRead"] })
     expect(hasActiveFilters(cleared)).toBe(false)
     expect(write(cleared)).toBe("hide=cacheRead")
+  })
+
+  it("clears an account filter with the rest, and leaves the split alone, as it leaves the legend", () => {
+    const view = parse("account=claude%3Awork&split=account")
+    expect(hasActiveFilters(view)).toBe(true)
+    expect(write(clearFilters(view))).toBe("split=account")
   })
 
   it("is offered for a custom range and for nothing else being set", () => {

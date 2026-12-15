@@ -2,7 +2,9 @@ import { useEffect, useId, useState } from "react"
 import { USAGE_FILTERS, USAGE_MAX_BUCKETS, USAGE_NONE, type UsageAnalytics, type UsageBucketSize, type UsageFilter } from "@hundredfold/usage-analytics-wire"
 import { Input } from "@/components/ui/input"
 import { OptionPills } from "@/components/ui/option-pills"
-import { MultiSelect, type ChoiceOption } from "./multi-select"
+import { engineDisplayName } from "@/lib/engine-names"
+import { MultiSelect, type ChoiceGroup, type ChoiceOption } from "./multi-select"
+import { accountIndex, accountLabel, accountWithEngine } from "./names"
 import {
   clearFilters,
   effectiveBucket,
@@ -16,6 +18,7 @@ import {
 
 const FILTER_LABELS: Record<UsageFilter, string> = {
   engine: "Engine",
+  account: "Account",
   model: "Model",
   employee: "Employee",
   department: "Department",
@@ -74,8 +77,8 @@ function RangeRow({ view, update, range }: { view: UsageView; update: Update; ra
   const pick = (value: string): UsageView["range"] => (value === "custom" ? { kind: "custom", ...range } : { kind: "preset", preset: value as RangePreset })
   return (
     <div className="flex flex-wrap items-center gap-x-[var(--space-5)] gap-y-[var(--space-3)]">
-      <OptionPills label="Date range" options={RANGE_OPTIONS} selected={rangeValue} onSelect={(value) => update((current) => ({ ...current, range: pick(value) }))} />
-      <OptionPills label="Group by" options={BUCKET_OPTIONS} selected={view.bucket} onSelect={(value) => update((current) => ({ ...current, bucket: value as UsageBucketSize }))} />
+      <OptionPills touch label="Date range" options={RANGE_OPTIONS} selected={rangeValue} onSelect={(value) => update((current) => ({ ...current, range: pick(value) }))} />
+      <OptionPills touch label="Group by" options={BUCKET_OPTIONS} selected={view.bucket} onSelect={(value) => update((current) => ({ ...current, bucket: value as UsageBucketSize }))} />
     </div>
   )
 }
@@ -89,11 +92,45 @@ function WidenedNote({ request }: { request: UsageRequest | null }) {
   )
 }
 
-function FilterRow({ view, update, options, nameOf }: { view: UsageView; update: Update; options: UsageAnalytics["options"] | undefined; nameOf: (filter: UsageFilter, value: string) => string }) {
+const byLabel = (a: ChoiceOption, b: ChoiceOption) => Number(a.value === USAGE_NONE) - Number(b.value === USAGE_NONE) || a.label.localeCompare(b.label)
+
+/**
+ * The logins the account filter lists, under their engine. Each engine with more than one has a choice that picks them
+ * all (one login is its own choice). What the address holds that the answer does not know is listed too, so it can be
+ * unticked, under a heading of its own; `__none__`, the logins history cannot name, is last.
+ */
+export function accountChoices(options: UsageAnalytics["options"] | undefined, accounts: UsageAnalytics["accounts"] | undefined, selected: string[]): { options: ChoiceOption[]; groups: ChoiceGroup[] } {
+  const index = accountIndex(accounts)
+  const values = [...new Set([...(options?.account ?? []), ...selected])]
+  const byEngine = new Map<string, ChoiceOption[]>()
+  const unknown: ChoiceOption[] = []
+  const none: ChoiceOption[] = []
+  for (const value of values) {
+    const account = index.get(value)
+    if (value === USAGE_NONE) none.push({ value, label: accountLabel(undefined, value) })
+    else if (account) byEngine.set(account.engine, [...(byEngine.get(account.engine) ?? []), { value, label: accountLabel(account, value), summary: accountWithEngine(account, value, account.engine) }])
+    else unknown.push({ value, label: value })
+  }
+  const groups: ChoiceGroup[] = [...byEngine.entries()]
+    .map(([engine, choices]) => ({
+      id: engine,
+      label: engineDisplayName(engine),
+      options: choices.sort(byLabel),
+      allLabel: choices.length > 1 ? `All ${engineDisplayName(engine)} accounts` : undefined,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label))
+  if (unknown.length > 0) groups.push({ id: "unknown", label: "Not in this date range", options: unknown.sort(byLabel) })
+  if (none.length > 0) groups.push({ id: "none", label: "Not recorded", options: none })
+  return { options: groups.flatMap((group) => group.options), groups }
+}
+
+function FilterRow({ view, update, data, nameOf }: { view: UsageView; update: Update; data: UsageAnalytics | undefined; nameOf: (filter: UsageFilter, value: string) => string }) {
+  const options = data?.options
   const choicesFor = (filter: UsageFilter): ChoiceOption[] => {
     const values = [...new Set([...(options?.[filter] ?? []), ...view.filters[filter]])]
-    return values.map((value) => ({ value, label: nameOf(filter, value) })).sort((a, b) => Number(a.value === USAGE_NONE) - Number(b.value === USAGE_NONE) || a.label.localeCompare(b.label))
+    return values.map((value) => ({ value, label: nameOf(filter, value) })).sort(byLabel)
   }
+  const accounts = accountChoices(options, data?.accounts, view.filters.account)
   return (
     <div className="flex flex-wrap items-center gap-[var(--space-2)]">
       {USAGE_FILTERS.map((filter) => (
@@ -101,7 +138,8 @@ function FilterRow({ view, update, options, nameOf }: { view: UsageView; update:
           key={filter}
           label={FILTER_LABELS[filter]}
           loaded={options !== undefined}
-          options={choicesFor(filter)}
+          options={filter === "account" ? accounts.options : choicesFor(filter)}
+          groups={filter === "account" ? accounts.groups : undefined}
           selected={view.filters[filter]}
           onChange={(values) => update((current) => ({ ...current, filters: { ...current.filters, [filter]: values } }))}
         />
@@ -111,7 +149,7 @@ function FilterRow({ view, update, options, nameOf }: { view: UsageView; update:
           type="button"
           data-testid="clear-filters"
           onClick={() => update(clearFilters)}
-          className="focus-outline min-h-[40px] rounded-full px-3 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-tertiary)]"
+          className="focus-outline min-h-11 rounded-full px-3 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-tertiary)]"
         >
           Clear all
         </button>
@@ -122,14 +160,14 @@ function FilterRow({ view, update, options, nameOf }: { view: UsageView; update:
 
 /**
  * The one row of controls above everything it scopes (nothing here belongs to a single chart): the date range, the
- * bucket, and the five filters. All of it is the address's; this draws it and writes changes back.
+ * bucket, and the six filters. All of it is the address's; this draws it and writes changes back.
  */
-export function UsageFilters({ view, update, today, request, options, nameOf }: {
+export function UsageFilters({ view, update, today, request, data, nameOf }: {
   view: UsageView
   update: Update
   today: string
   request: UsageRequest | null
-  options: UsageAnalytics["options"] | undefined
+  data: UsageAnalytics | undefined
   nameOf: (filter: UsageFilter, value: string) => string
 }) {
   return (
@@ -139,7 +177,7 @@ export function UsageFilters({ view, update, today, request, options, nameOf }: 
         <CustomRange from={view.range.from} to={view.range.to} today={today} onCommit={(from, to) => update((current) => ({ ...current, range: { kind: "custom", from, to } }))} />
       ) : null}
       <WidenedNote request={request} />
-      <FilterRow view={view} update={update} options={options} nameOf={nameOf} />
+      <FilterRow view={view} update={update} data={data} nameOf={nameOf} />
     </div>
   )
 }

@@ -10,7 +10,8 @@ import {
 /**
  * What the Statistics screen is showing, and how that is written to the address and sent to the gateway.
  * The address is the only place the filters live (docs/design/usage-analytics.md "Screen"): `range=7d|30d|90d` or
- * `from=`/`to=`, `bucket=`, one repeated parameter per filter, `hide=` for token kinds switched off. A value this
+ * `from=`/`to=`, `bucket=`, one repeated parameter per filter, `split=` for what the time chart is split by, `hide=` for token
+ * kinds switched off. A value this
  * file does not know is ignored, and a default is left out.
  */
 
@@ -25,6 +26,11 @@ const PRESET_DAYS: Record<RangePreset, number> = { "7d": 7, "30d": 30, "90d": 90
 export const TOKEN_KINDS = ["input", "output", "cacheRead", "cacheWrite"] as const
 export type TokenKind = (typeof TOKEN_KINDS)[number]
 
+/** What Tokens over time is split by: the kind of token, or one of the three rankings the answer carries a series for. */
+export const SPLITS = ["kind", "engine", "account", "model"] as const
+export type UsageSplit = (typeof SPLITS)[number]
+export const DEFAULT_SPLIT: UsageSplit = "kind"
+
 export type UsageRange = { kind: "preset"; preset: RangePreset } | { kind: "custom"; from: string; to: string }
 
 export interface UsageView {
@@ -33,6 +39,8 @@ export interface UsageView {
   filters: Record<UsageFilter, string[]>
   /** Token kinds switched off in the token charts. */
   hide: TokenKind[]
+  /** What Tokens over time is split by. A choice of how to draw, like `hide`: Clear all leaves it. */
+  split: UsageSplit
 }
 
 /** The most values one filter holds: a hand-written address cannot ask the gateway for an unbounded query string. */
@@ -42,11 +50,11 @@ const MAX_VALUE_LENGTH = 200
 const isNameable = (value: string) => value !== "" && value.length <= MAX_VALUE_LENGTH && ![...value].some((char) => char < " " || char === "\u007f")
 
 export function emptyFilters(): Record<UsageFilter, string[]> {
-  return { engine: [], model: [], employee: [], department: [], source: [] }
+  return { engine: [], account: [], model: [], employee: [], department: [], source: [] }
 }
 
 export function defaultView(): UsageView {
-  return { range: { kind: "preset", preset: DEFAULT_PRESET }, bucket: DEFAULT_BUCKET, filters: emptyFilters(), hide: [] }
+  return { range: { kind: "preset", preset: DEFAULT_PRESET }, bucket: DEFAULT_BUCKET, filters: emptyFilters(), hide: [], split: DEFAULT_SPLIT }
 }
 
 // -- local days -------------------------------------------------------------------------------------------------------
@@ -116,7 +124,7 @@ export function resolveRange(range: UsageRange, today: string): { from: string; 
 
 // -- the address ------------------------------------------------------------------------------------------------------
 
-const OWN_KEYS = ["range", "from", "to", "bucket", ...USAGE_FILTERS, "hide"] as const
+const OWN_KEYS = ["range", "from", "to", "bucket", ...USAGE_FILTERS, "split", "hide"] as const
 
 function isPreset(value: string | null): value is RangePreset {
   return (RANGE_PRESETS as readonly string[]).includes(value ?? "")
@@ -153,6 +161,11 @@ function parseFilters(params: URLSearchParams): Record<UsageFilter, string[]> {
   return filters
 }
 
+function parseSplit(params: URLSearchParams): UsageSplit {
+  const raw = params.get("split")
+  return (SPLITS as readonly string[]).includes(raw ?? "") ? (raw as UsageSplit) : DEFAULT_SPLIT
+}
+
 function parseHidden(params: URLSearchParams): TokenKind[] {
   const hidden = new Set(params.getAll("hide").flatMap((value) => value.split(",")).map((value) => value.trim()))
   return TOKEN_KINDS.filter((kind) => hidden.has(kind))
@@ -160,7 +173,7 @@ function parseHidden(params: URLSearchParams): TokenKind[] {
 
 export function parseUsageView(params: URLSearchParams): UsageView {
   const bucket = params.get("bucket")
-  return { range: parseRange(params), bucket: isBucket(bucket) ? bucket : DEFAULT_BUCKET, filters: parseFilters(params), hide: parseHidden(params) }
+  return { range: parseRange(params), bucket: isBucket(bucket) ? bucket : DEFAULT_BUCKET, filters: parseFilters(params), hide: parseHidden(params), split: parseSplit(params) }
 }
 
 /** `existing` with this screen's parameters replaced by `view`'s, and any other parameter left as it was. */
@@ -175,6 +188,7 @@ export function applyUsageView(existing: URLSearchParams, view: UsageView): URLS
   }
   if (view.bucket !== DEFAULT_BUCKET) next.set("bucket", view.bucket)
   for (const filter of USAGE_FILTERS) for (const value of view.filters[filter]) next.append(filter, value)
+  if (view.split !== DEFAULT_SPLIT) next.set("split", view.split)
   for (const kind of view.hide) next.append("hide", kind)
   return next
 }
@@ -190,9 +204,9 @@ export function hasActiveFilters(view: UsageView): boolean {
   )
 }
 
-/** Clear all: the date range, the bucket and every filter back to their defaults. Hidden kinds stay hidden. */
+/** Clear all: the date range, the bucket and every filter back to their defaults. Hidden kinds stay hidden and the split stays. */
 export function clearFilters(view: UsageView): UsageView {
-  return { ...defaultView(), hide: view.hide }
+  return { ...defaultView(), hide: view.hide, split: view.split }
 }
 
 // -- the request ------------------------------------------------------------------------------------------------------

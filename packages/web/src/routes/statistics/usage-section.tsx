@@ -132,11 +132,11 @@ export function UsageSection() {
     <section data-testid="usage-section" aria-label="Statistics" className="@container/usage flex flex-col gap-[var(--space-5)] pb-[var(--space-8)]">
       <Progress progress={screen.progress} />
       <div className="flex flex-col gap-[var(--space-5)]">
-        <UsageFilters view={view} update={update} today={today} request={request} options={frame.data?.options} nameOf={nameOf} />
+        <UsageFilters view={view} update={update} today={today} request={request} data={frame.data} nameOf={nameOf} />
         <Failure screen={screen} />
         {frame.data ? <Notices notes={noticesOf(frame.data, timeZone)} /> : null}
         <StatTiles totals={frame.data?.totals} loading={frame.loading} stale={frame.stale} />
-        <TokensGroup frame={frame} hide={view.hide} onToggle={toggleKind} nameOf={nameOf} />
+        <TokensGroup frame={frame} hide={view.hide} onToggle={toggleKind} split={view.split} onSplit={(split) => update((current) => ({ ...current, split }))} nameOf={nameOf} />
         <ActivityGroup frame={frame} />
         <Announce frame={frame} />
       </div>
