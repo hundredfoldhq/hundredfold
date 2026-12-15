@@ -45,10 +45,17 @@ export interface CommandDispatcherOptions {
   palette?: { isOpen: boolean; close: () => void }
 }
 
+/** How long after a chord's prefix a menu event still counts as its second key. A keyboard chord waits for ever, as in
+ *  VS Code; a menu event is a mouse click as often as a key (macOS keeps Cmd+W away from the page), and a prefix left
+ *  armed must not turn a later File > Close Tab into the chord's second half. */
+export const MENU_CHORD_MS = 1500
+
 interface ChordTarget { id: CommandId; second: KeyStroke }
 
 interface Pending {
   first: KeyStroke
+  /** When the prefix was pressed. */
+  at: number
   /** The prefix key was a command of its own too (a browser's Mod+K opened Quick Open), so it already did something. */
   ranCommand: boolean
   /** The chords this prefix starts whose command is live. */
@@ -165,7 +172,13 @@ class Dispatcher {
     }
     this.taken.add(e)
     this.disarm()
-    if (!match) return
+    if (!match) {
+      // A prefix that did nothing itself (the desktop app's Mod+K) leaves no palette to type into: the key ends the
+      // chord and is spent, as in VS Code, rather than landing in the composer. Escape is still left to whatever
+      // overlay it may be dismissing.
+      if (!pending.ranCommand && e.key !== 'Escape') e.preventDefault()
+      return
+    }
     e.preventDefault()
     e.stopPropagation()
     this.completeChord(match, 'key')
@@ -178,7 +191,7 @@ class Dispatcher {
     if (!single && !prefix) return
     e.preventDefault()
     if (prefix) {
-      this.pending = { first: prefix, ranCommand: single !== null, chords }
+      this.pending = { first: prefix, at: Date.now(), ranCommand: single !== null, chords }
       // A prefix that opened the palette needs no hint: the palette is the feedback, and the hint would flash on every search.
       this.setHint(single ? null : chordHint(prefix, this.family))
     }
@@ -200,8 +213,12 @@ class Dispatcher {
     const named = typeof id === 'string' ? COMMAND_CATALOG.find(meta => meta.id === id) : undefined
     if (!named) return
     if (this.pending) {
-      this.menuAsSecondKey(named.id, this.pending)
-      return
+      // Past the window the prefix is a stale one: it is dropped, and the menu item is only itself.
+      if (Date.now() - this.pending.at <= MENU_CHORD_MS) {
+        this.menuAsSecondKey(named.id, this.pending)
+        return
+      }
+      this.disarm()
     }
     const target = listAvailableCommands().find(command => command.meta.id === named.id)
     if (!target) return
@@ -217,8 +234,9 @@ class Dispatcher {
  * A chord's first key waits for the second (as in VS Code); an unknown second key cancels it and does
  * nothing else. A first key that is also a command of its own (a browser's Mod+K) runs that command and
  * arms the chord too. The second key is read in the capture phase so a field that has taken the focus
- * (the palette's input) never swallows it. A menu event that completes a chord is its second key, and the
- * menu's own action does not run (on macOS Mod+W reaches the page that way, never as a key).
+ * (the palette's input) never swallows it. A menu event within `MENU_CHORD_MS` of the prefix that completes a
+ * chord is its second key, and the menu's own action does not run (on macOS Mod+W reaches the page that way,
+ * never as a key); a later one drops the chord and runs as itself.
  */
 export function useCommandDispatcher(options: CommandDispatcherOptions = {}): string | null {
   const [hint, setHint] = useState<string | null>(null)

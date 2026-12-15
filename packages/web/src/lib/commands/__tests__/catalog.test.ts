@@ -138,8 +138,8 @@ describe('COMMAND_CATALOG', () => {
     expect(byId('cron-run')).toMatchObject({ title: 'Run Now…', category: 'Cron' })
   })
 
-  it('names every key the desktop app adds, each as a desktop-only command whose keys win in the terminal', () => {
-    const desktop = COMMAND_CATALOG.filter(meta => meta.host === 'desktop' && meta.keybindings?.some(kb => kb.winsInTerminal))
+  it('names every key the desktop app adds, each bound on the desktop only and winning in the terminal', () => {
+    const desktop = COMMAND_CATALOG.filter(meta => meta.keybindings?.some(kb => kb.host === 'desktop' && kb.winsInTerminal))
     expect(desktop.map(meta => meta.id)).toEqual(expect.arrayContaining([
       'new-tab', 'reopen-tab', 'next-tab-ctrl', 'prev-tab-ctrl',
       'go-tab-1', 'go-tab-2', 'go-tab-3', 'go-tab-4', 'go-tab-5', 'go-tab-6', 'go-tab-7', 'go-tab-8', 'go-last-tab',
@@ -154,9 +154,22 @@ describe('COMMAND_CATALOG', () => {
   it('offers the desktop-only commands in the desktop app only', () => {
     expect(catalogFor('web').some(meta => meta.host === 'desktop')).toBe(false)
     expect(catalogFor('desktop').some(meta => meta.host === 'web')).toBe(false)
-    expect(catalogFor('web').map(meta => meta.id)).not.toContain('new-tab')
     expect(catalogFor('web').map(meta => meta.id)).not.toContain('reload-window')
+    expect(catalogFor('web').map(meta => meta.id)).not.toContain('switch-gateway')
     expect(catalogFor('desktop').map(meta => meta.id)).toContain('switch-gateway')
+  })
+
+  it('has only Switch Gateway and Reload Window as commands the web does not have', () => {
+    expect(COMMAND_CATALOG.filter(meta => meta.host === 'desktop').map(meta => meta.id)).toEqual(['switch-gateway', 'reload-window'])
+  })
+
+  it('keeps the tab commands in the web palette, with the key they have on the desktop only', () => {
+    for (const id of ['new-tab', 'reopen-tab'] as const) {
+      expect(catalogFor('web').map(meta => meta.id), id).toContain(id)
+      expect(byId(id).palette, id).not.toBe(false)
+      expect(keybindingsFor(byId(id), 'web'), id).toEqual([])
+      expect(keybindingsFor(byId(id), 'desktop'), id).not.toEqual([])
+    }
   })
 
   it('leaves the keys that yield to the terminal off the winsInTerminal list', () => {

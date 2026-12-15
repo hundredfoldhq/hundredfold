@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShortcutPlatform } from '@/lib/shortcut-platform'
 import type { HundredfoldNativeBridge } from '@/platform/native-bridge'
-import { MENU_SHORTCUT_EVENT, resetCommandPressMemory, useCommandDispatcher, type CommandDispatcherOptions } from '../dispatcher'
+import { MENU_CHORD_MS, MENU_SHORTCUT_EVENT, resetCommandPressMemory, useCommandDispatcher, type CommandDispatcherOptions } from '../dispatcher'
 import { matchesKeyStroke } from '../keys'
 import { resetCommandRegistry, useRegisterCommands } from '../registry'
 import type { CommandHandler, CommandId, KeyStroke } from '../types'
@@ -423,12 +423,12 @@ describe('chords', () => {
     expect(handlers['close-tab'].run).toHaveBeenCalledOnce()
   })
 
-  it('cancels silently on an unknown second key, which does nothing else', () => {
+  it('cancels on an unknown second key and swallows it, so it does not type into the composer', () => {
     const handlers = { ...closeAll(), 'new-chat': { run: vi.fn() } }
     mount(handlers, 'linux')
     press('k', { ctrlKey: true })
     const unknown = press('n')
-    expect(unknown.defaultPrevented).toBe(false)
+    expect(unknown.defaultPrevented).toBe(true)
     expect(handlers['new-chat'].run).not.toHaveBeenCalled()
     expect(handlers['close-all-tabs'].run).not.toHaveBeenCalled()
     expect(screen.queryByRole('status')).toBeNull()
@@ -438,11 +438,22 @@ describe('chords', () => {
     expect(handlers['close-tab'].run).toHaveBeenCalledOnce()
   })
 
-  it('cancels on Escape, the other key a wrong turn is', () => {
+  it('swallows an unknown modified key too, and only that one key', () => {
+    const handlers = { ...closeAll(), 'toggle-sidebar': { run: vi.fn() } }
+    mount(handlers, 'linux')
+    press('k', { ctrlKey: true })
+    expect(press('b', { ctrlKey: true }).defaultPrevented).toBe(true)
+    expect(handlers['toggle-sidebar'].run).not.toHaveBeenCalled()
+    // The chord is over: the next key is an ordinary key again.
+    const next = press('x')
+    expect(next.defaultPrevented).toBe(false)
+  })
+
+  it('cancels on Escape, the other key a wrong turn is, and leaves it to any overlay it dismisses', () => {
     const handlers = closeAll()
     mount(handlers, 'linux')
     press('k', { ctrlKey: true })
-    press('Escape')
+    expect(press('Escape').defaultPrevented).toBe(false)
     expect(screen.queryByRole('status')).toBeNull()
     press('w', { ctrlKey: true })
     expect(handlers['close-all-tabs'].run).not.toHaveBeenCalled()
@@ -561,6 +572,59 @@ describe('a menu event while a chord waits', () => {
     expect(newTab).not.toHaveBeenCalled()
     expect(closeAll).not.toHaveBeenCalled()
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  describe('a prefix left armed', () => {
+    const arm = (platform: ShortcutPlatform = 'mac') => {
+      const closeAll = vi.fn()
+      const closeTab = vi.fn()
+      mount({ 'close-all-tabs': { run: closeAll }, 'close-tab': { run: closeTab } }, platform)
+      let now = 1_000_000
+      vi.spyOn(Date, 'now').mockImplementation(() => now)
+      press('k', platform === 'mac' ? { metaKey: true } : { ctrlKey: true })
+      return { closeAll, closeTab, later: (ms: number) => { now += ms } }
+    }
+
+    it('still completes the chord from a menu event at the end of the window', () => {
+      const { closeAll, closeTab, later } = arm()
+      later(MENU_CHORD_MS)
+      menu('close-tab')
+      expect(closeAll).toHaveBeenCalledOnce()
+      expect(closeTab).not.toHaveBeenCalled()
+    })
+
+    it('runs a menu event past the window as itself, drops the chord and clears the hint', () => {
+      const { closeAll, closeTab, later } = arm()
+      expect(screen.getByRole('status')).toBeTruthy()
+      later(MENU_CHORD_MS + 1)
+      menu('close-tab')
+      expect(closeTab).toHaveBeenCalledOnce()
+      expect(closeAll).not.toHaveBeenCalled()
+      expect(screen.queryByRole('status')).toBeNull()
+      // The chord is gone for the keyboard too.
+      later(10)
+      press('w', { metaKey: true })
+      expect(closeAll).not.toHaveBeenCalled()
+    })
+
+    it('runs a menu item that is no chord\'s second key past the window, where inside it the item is spent', () => {
+      const newTab = vi.fn()
+      mount({ 'close-all-tabs': { run: vi.fn() }, 'new-tab': { run: newTab } }, 'mac')
+      let now = 5_000
+      vi.spyOn(Date, 'now').mockImplementation(() => now)
+      press('k', { metaKey: true })
+      now += MENU_CHORD_MS + 1
+      menu('new-tab')
+      expect(newTab).toHaveBeenCalledOnce()
+    })
+
+    it('has no timeout for a key: the second key long after the prefix is still the chord\'s', () => {
+      const { closeAll, later } = arm('windows')
+      later(60_000)
+      expect(screen.getByRole('status')).toBeTruthy()
+      press('w', { ctrlKey: true })
+      expect(closeAll).toHaveBeenCalledOnce()
+    })
   })
 
   it('suppresses the menu\'s echo of a key that completed the chord (Windows and Linux can deliver both)', () => {

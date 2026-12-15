@@ -71,6 +71,32 @@ function VerbNote({ verb }: { verb: Verb }) {
   )
 }
 
+/** The longest a pick waits for the dialog's focus to come back before it navigates regardless. */
+const FOCUS_RETURN_WAIT_MS = 150
+
+/** Runs `run` once the dialog's return of focus has happened, if one is coming. React Aria hands focus back to what had
+ *  it before, a frame or two after the box is gone (a frame, not a callback, so it cannot be waited on directly), and
+ *  only when focus has fallen to the body. So: focus already somewhere is nothing to wait for; otherwise the first
+ *  focus that lands is the return, and a timer covers the one that never comes (nothing had focus before). */
+function afterFocusReturn(run: () => void): void {
+  if (document.activeElement && document.activeElement !== document.body) {
+    run()
+    return
+  }
+  let ran = false
+  const finish = () => {
+    if (ran) return
+    ran = true
+    clearTimeout(timer)
+    document.removeEventListener("focusin", onFocusIn, true)
+    run()
+  }
+  // After the handlers of that focus: a pane selecting its chat on focus has done so by the time this runs.
+  const onFocusIn = () => { setTimeout(finish, 0) }
+  const timer = setTimeout(finish, FOCUS_RETURN_WAIT_MS)
+  document.addEventListener("focusin", onFocusIn, true)
+}
+
 export function GlobalSearch({ initialOpen = false, initialMode, initialScope, initialQuery, onClosed }: GlobalSearchProps) {
   const { settings } = useSettings()
   const portalName = settings.portalName ?? PRODUCT_NAME
@@ -134,13 +160,6 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const [pickerOpen, setPickerOpen] = useState(false)
   const workbench = useTodoWorkbench(mode ? mode.object : row, setPickerOpen)
 
-  const activate = useCallback((target: SearchRow) => {
-    const recent = rowTarget(target)
-    saveRecent(recent)
-    changeOpen(false)
-    openSearchResult(recent.href, { openTodosTab, navigate: goTo })
-  }, [changeOpen, goTo, openTodosTab])
-
   const toggleLiteral = useCallback(() => setLiteral(wasLiteral => !wasLiteral), [])
 
   /** Open a verb's form. The field is emptied to hold its argument, and the
@@ -179,6 +198,24 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   // Whatever is still waiting when the palette is torn down still runs.
   useEffect(() => runPending, [runPending])
 
+  /** Run `run` once the palette is gone: closing, and the dialog's return of focus that follows, come first. */
+  const afterClose = useCallback((run: () => void) => {
+    pendingRun.current = run
+    // Closing reports through `onExited`; the timer is for a close that never does.
+    pendingTimer.current = setTimeout(runPending, 600)
+    changeOpen(false)
+  }, [changeOpen, runPending])
+
+  // A picked result navigates only once the close is over and focus has been handed back. The dialog returns focus
+  // to what had it before, a frame after it is gone, and when that is a chat pane's composer the focus selects the
+  // pane and puts that chat back in the URL: a navigation made before the focus lands is the one that gets undone
+  // (always in Firefox). Navigating after it, the pane is already the one the route names and its focus is a no-op.
+  const activate = useCallback((target: SearchRow) => {
+    const recent = rowTarget(target)
+    saveRecent(recent)
+    afterClose(() => afterFocusReturn(() => openSearchResult(recent.href, { openTodosTab, navigate: goTo })))
+  }, [afterClose, goTo, openTodosTab])
+
   const runCommandRow = useCallback((target: CommandRow) => {
     recordCommandUse(target.id)
     setMru(loadCommandMru())
@@ -187,11 +224,8 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
       enterVerb(entered)
       return
     }
-    pendingRun.current = target.command.run
-    // Closing reports through `onExited`; the timer is for a close that never does.
-    pendingTimer.current = setTimeout(runPending, 600)
-    changeOpen(false)
-  }, [changeOpen, enterVerb, runPending])
+    afterClose(target.command.run)
+  }, [afterClose, enterVerb])
 
   /** `new` hands over to the board's own create dialog, which is a sibling of
    *  the palette rather than a child: the palette closes as it opens, and a
