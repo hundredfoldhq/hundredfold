@@ -1022,7 +1022,6 @@ export async function startGateway(
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required
       sessionManager.setConfig(currentConfig);
       applyLateralHopConfig(currentConfig);
-      notifyDispatchScheduleChanged(); // the instance's time zone says when a whole day begins
       invalidateModelRegistry(); // rebuild the model/capability registry from the new config
       backgroundRefreshes.refreshModels(); // engine bins/auth may have changed
       // GRS-017e: re-arm (or disarm) the hundredfold-attachment smoke gate for the new
@@ -1032,7 +1031,9 @@ export async function startGateway(
       // replaces any stale verdict with a denying probe-in-flight state before
       // its first await, so the reload window fails closed, never stale-open.
       // Employees threaded so a hundredfoldMcp pilot arms the gate too (finding 1).
-      void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: attachProbeGatewayUrl(), log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {});
+      void armHundredfoldAttachGate(currentConfig.mcp, { gatewayUrl: attachProbeGatewayUrl(), log: logger, employees: employeeRegistry.values(), notify: notifyMcpAttach }).catch(() => {})
+        // The instance's time zone says when a whole day begins. Only now: a dispatch fired while the probe is in flight is refused, and not tried again.
+        .finally(notifyDispatchScheduleChanged);
       // Accepted callback queue intents survive a temporarily unavailable
       // engine. Re-evaluate them whenever configuration/model availability is
       // refreshed so recovery does not require another restart or callback.
