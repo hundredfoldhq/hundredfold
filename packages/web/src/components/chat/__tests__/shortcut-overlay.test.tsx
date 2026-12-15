@@ -13,7 +13,7 @@ const commands: AvailableCommand[] = [
   live('next-session'),
   live('prev-session'),
   live('new-chat'),
-  live('close-tab'),
+  live('toggle-sidebar'),
   live('keyboard-shortcuts'),
   live('open-todos'),
 ]
@@ -42,8 +42,8 @@ describe('ShortcutOverlay', () => {
   it('renders Ctrl for the primary modifier on Windows and Linux', () => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
     render(<ShortcutOverlay commands={commands} onClose={vi.fn()} />)
-    expect(screen.getByText('Ctrl+W')).toBeTruthy()
-    expect(screen.queryByText('⌘W')).toBeNull()
+    expect(screen.getByText('Ctrl+B')).toBeTruthy()
+    expect(screen.queryByText('⌘B')).toBeNull()
     vi.restoreAllMocks()
   })
 
