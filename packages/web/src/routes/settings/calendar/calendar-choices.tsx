@@ -50,6 +50,7 @@ export function CalendarChoices({ status, actions }: { status: GoogleStatusWire;
             label={`${calendar.name}: how to use this calendar`}
             options={OPTIONS}
             selected={useOf(calendar.id)}
+            className="max-md:[&>button]:min-h-10"
             disabled={actions.busy}
             onSelect={(use) => choose(calendar.id, use)}
           />

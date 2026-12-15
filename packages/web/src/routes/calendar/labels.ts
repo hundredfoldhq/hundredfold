@@ -66,6 +66,9 @@ export function whenText(instant: string, { zone, now }: Clock): string {
   return at.day === todayIn(zone, now) ? clock(at.minute) : `${weekdayShort(at.day)} ${dayMonth(at.day)}, ${clock(at.minute)}`
 }
 
+/** Of a Google connection whose consent is gone. The gateway's own words for it also say where to go, which depends on the page. */
+export const ACCESS_GONE = "Google access has expired or was removed."
+
 /** The gateway's own words, closed as a sentence. */
 export const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`)
 

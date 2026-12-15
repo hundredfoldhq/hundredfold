@@ -53,7 +53,7 @@ export function ConnectSteps({ label, actions, ownApp }: {
       <PasteBack pasted={pasted} onPaste={setPasted} busy={actions.busy} onConnect={() => void connect(attempt.state)} />
       <li className="list-none">
         {/* An attempt lasts ten minutes, and only the newest one counts: this gets a fresh link. */}
-        <Button variant="link" size="xs" disabled={actions.busy} onClick={begin}>Start again</Button>
+        <Button variant="link" size="xs" disabled={actions.busy} onClick={begin} className="max-md:!h-10">Start again</Button>
       </li>
     </ol>
   )

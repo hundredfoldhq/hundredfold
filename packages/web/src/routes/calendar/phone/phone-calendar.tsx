@@ -8,13 +8,13 @@ import { setCalendarUi, useCalendarUi } from "../calendar-store"
 import { AddMenu } from "../editors/add-menu"
 import { DayMenu } from "../editors/day-menu"
 import { CalendarLists } from "../lists/lists"
-import { dayModel, daysFrom, type DayModel } from "../model"
+import { dayModel, daysFrom, isDayOff, type DayModel } from "../model"
 import { OwnerSwitch } from "../owner-switch"
 import { ReadState } from "../read-state"
 import { SchedulerBar } from "../runs/scheduler-bar"
 import { OverCapacity, SyncStatus } from "../status"
 import { addDays, dayLong, daysBetween, dayMonth } from "../time"
-import { useCalendar, useCalendarOwner, useToday } from "../use-calendar"
+import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "../use-calendar"
 import { AgendaList } from "./agenda-list"
 import { DayStrip } from "./day-strip"
 import { DeadlineCard } from "./deadline-card"
@@ -38,6 +38,7 @@ function useSwipe(step: (by: number) => void) {
 
 function subtitle(day: DayModel): string {
   const load = day.load
+  if (isDayOff(day)) return [day.isToday && "Today", "Day off"].filter(Boolean).join(" · ")
   const planned = load && `${formatMinutes(load.plannedMin)} planned · ${formatMinutes(Math.max(0, load.freeMin - load.plannedMin))} free`
   return [day.isToday && "Today", planned || dayMonth(day.day)].filter(Boolean).join(" · ")
 }
@@ -56,10 +57,12 @@ function DayHome({ data, owner, week, day, select }: HomeProps) {
   return (
     <>
       <DayStrip days={week} selected={day.day} onSelect={select} />
-      <div className="flex items-center justify-between">
+      <div className="flex items-center gap-1">
         <Button variant="ghost" size="icon" aria-label="Previous week" onClick={() => select(addDays(day.day, -7))} className="!size-11"><ChevronLeft aria-hidden /></Button>
         <Button variant="ghost" disabled={day.day === today} onClick={() => select(today)} className="!h-11">Today</Button>
         <Button variant="ghost" size="icon" aria-label="Next week" onClick={() => select(addDays(day.day, 7))} className="!size-11"><ChevronRight aria-hidden /></Button>
+        <span className="flex-1" />
+        <DayMenu day={day} owner={owner} sheet />
       </div>
       <DeadlineCard day={day} upcoming={data.deadlines} calendarZone={data.timeZone} owner={owner} sheet />
       <SchedulerBar data={data} owner={owner} sheet />
@@ -102,7 +105,8 @@ function usePhoneWeek(owner: string | undefined) {
   const selected = useCalendarUi().anchor ?? today
   const dates = weekOf(selected, today)
   const read = useCalendar(owner, dates[0]!)
-  const week = read.data ? dates.map((date) => dayModel(read.data, date, zone, today)) : []
+  const defaultSchedule = useCalendarSettings(owner).data?.defaultScheduleId
+  const week = read.data ? dates.map((date) => dayModel(read.data, date, zone, today, defaultSchedule)) : []
   return { read, week, selected, day: week.find((other) => other.day === selected), zone }
 }
 
@@ -123,7 +127,6 @@ function Heading({ whole, selected, day, owner, zone, onToggle }: HeadingProps) 
         <h1 className="truncate text-[length:var(--text-title2)] font-[var(--weight-bold)] text-[var(--text-primary)]">{whole ? "Week" : dayLong(selected)}</h1>
         {shown && <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{subtitle(shown)}</p>}
       </div>
-      {shown && <DayMenu day={shown} owner={owner} sheet />}
       <Button variant="secondary" onClick={onToggle} className="!h-11 flex-none">{whole ? "Day" : "Week"}</Button>
       <AddMenu day={selected} owner={owner} zone={zone} sheet />
     </header>
@@ -139,7 +142,7 @@ export function PhoneCalendar() {
   const data = read.data
   return (
     <PageScaffold scrollLabel="Calendar">
-      <div className="flex min-w-0 flex-col gap-2 pb-4 pt-3">
+      <div className="flex min-w-0 flex-col gap-2 pb-4">
         <Heading whole={whole} selected={selected} day={day} owner={owner} zone={zone} onToggle={toggle} />
         <OwnerSwitch owner={owner} options={options} />
         {!data || !day ? <ReadState failed={read.isError} error={read.error} onRetry={() => void read.refetch()} /> : (

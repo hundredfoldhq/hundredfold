@@ -1,5 +1,4 @@
 import { PageScaffold } from "@/components/shell/page-scaffold"
-import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { Button } from "@/components/ui/button"
 import { ChevronLeft, ChevronRight, RefreshCw } from "@/components/ui/icon"
 import { replanFromNow, type CalendarWire } from "@/lib/calendar-api"
@@ -7,6 +6,7 @@ import { setCalendarUi, useCalendarUi } from "./calendar-store"
 import { AddMenu } from "./editors/add-menu"
 import { useDrop } from "./grid/use-drop"
 import { TimeGrid } from "./grid/time-grid"
+import { CalendarHeading } from "./heading"
 import { CalendarLists } from "./lists/lists"
 import { dayModel, gridWindow, viewDays, weekColumns, type DayModel, type ViewMode } from "./model"
 import { OwnerSwitch } from "./owner-switch"
@@ -14,7 +14,7 @@ import { ReadState } from "./read-state"
 import { SchedulerBar } from "./runs/scheduler-bar"
 import { OverCapacity, SyncStatus } from "./status"
 import { addDays, spanLabel } from "./time"
-import { useCalendar, useCalendarOwner, useCalendarWrite, useToday } from "./use-calendar"
+import { useCalendar, useCalendarOwner, useCalendarSettings, useCalendarWrite, useToday } from "./use-calendar"
 import { ViewSwitch } from "./view-switch"
 
 const PX_PER_HOUR = 48
@@ -86,18 +86,13 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
   const anchor = ui.anchor ?? today
   const dates = viewDays(ui.mode, anchor)
   const read = useCalendar(owner, anchor)
-  const days = read.data ? dates.map((day) => dayModel(read.data, day, zone, today)) : []
+  const defaultSchedule = useCalendarSettings(owner).data?.defaultScheduleId
+  const days = read.data ? dates.map((day) => dayModel(read.data, day, zone, today, defaultSchedule)) : []
   const columns = read.data && ui.mode === "week" ? weekColumns(days) : days
-  const title = (
-    <div className="flex items-baseline gap-3">
-      <h1 className="text-[length:var(--text-title2)]">Calendar</h1>
-      <span className="text-[length:var(--text-subheadline)] font-normal tracking-normal text-[var(--text-secondary)]">{spanLabel(dates[0]!, dates[dates.length - 1]!)}</span>
-    </div>
-  )
-  const header = <LargeTitleHeader title={title} bodyGap={false} />
   return (
-    <PageScaffold contentWidth="1400px" scrollLabel="Calendar" header={header}>
+    <PageScaffold contentWidth="1400px" scrollLabel="Calendar">
       <div className="flex min-w-0 flex-col gap-2 pb-4">
+        <CalendarHeading span={spanLabel(dates[0]!, dates[dates.length - 1]!)} />
         <Controls anchor={anchor} mode={ui.mode} today={today} />
         {read.data
           ? <Body data={read.data} days={days} columns={columns} owner={owner} withLists={withLists} />

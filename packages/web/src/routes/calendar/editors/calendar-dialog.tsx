@@ -1,5 +1,10 @@
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 
+/** On a phone every field and button is a thumb's size, the one that closes the sheet included. */
+const TOUCH = [
+  "max-[700px]:[&_input:not([type=radio])]:!h-11", "max-[700px]:[&_[data-slot=button]]:!min-h-11", "max-[700px]:[&_[data-slot=select-trigger]]:!min-h-11",
+].join(" ")
+
 /** The calendar's editors: a dialog on a desktop and a bottom sheet on a phone, over the one dialog primitive. */
 export function CalendarDialog({ title, sheet, onClose, children }: {
   title: string
@@ -9,7 +14,7 @@ export function CalendarDialog({ title, sheet, onClose, children }: {
 }) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent placement={sheet ? "sheet-bottom" : "center"}>
+      <DialogContent placement={sheet ? "sheet-bottom" : "center"} className={TOUCH}>
         <DialogTitle className="text-[length:var(--text-headline)]">{title}</DialogTitle>
         {children}
       </DialogContent>
@@ -19,8 +24,8 @@ export function CalendarDialog({ title, sheet, onClose, children }: {
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-[12px] font-semibold text-[var(--text-secondary)]">
-      {label}
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="text-[12px] font-semibold text-[var(--text-secondary)]">{label}</span>
       {children}
     </label>
   )

@@ -43,7 +43,7 @@ type Outcome = Pick<RunWire, "status" | "failReason"> & { skipReason?: RunSkipWi
 
 const OUTCOME: Record<RunStatusWire, (run: Outcome, changes: number) => string> = {
   applied: (_run, changes) => (changes === 0 ? "No changes" : countOf(changes, "change")),
-  undone: () => "Undone",
+  undone: () => "What it changed was put back",
   running: () => "Planning now",
   interrupted: () => "The gateway restarted during it",
   refused: () => "Its session could not be started",
@@ -124,6 +124,12 @@ const NOT_STARTED: Record<RunSkipWire, string> = {
   config_problem: "Not started: the config file has a problem.",
   unpriced_model: "Not started: the price of the model is not known, so the monthly limit can't be applied to it.",
 }
+
+const ON_HOLD: ReadonlySet<string> = new Set([NOT_STARTED.config_problem, NOT_STARTED.unpriced_model])
+
+/** Run now's answer beside the line that already says what holds the scheduler: the reason is not said twice. */
+export const answerBeside = (answer: string | null, held: boolean): string | null =>
+  (held && answer !== null && ON_HOLD.has(answer) ? "Not started: it is on hold until this is put right." : answer)
 
 /** What Run now has to say for itself; null when a run started, which the line then shows. */
 export function startedText(result: StartRunWire): string | null {

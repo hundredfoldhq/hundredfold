@@ -2,6 +2,7 @@ import { AlertTriangle, Calendar, Clock } from "@/components/ui/icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { syncGoogle, type GoogleStatusWire } from "@/lib/google-calendar-api"
+import { ACCESS_GONE } from "@/routes/calendar/labels"
 import { FieldBlock, Section } from "../shared"
 import { ConnectSteps } from "./connect-steps"
 import { Disconnect } from "./disconnect-dialog"
@@ -17,12 +18,13 @@ const STATES = {
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 
 function Problem({ status }: { status: GoogleStatusWire }) {
-  if (!status.lastError) return null
+  const problem = status.status === "auth_expired" ? `${ACCESS_GONE} Reconnect to go on syncing.` : status.lastError
+  if (!problem) return null
   return (
     <FieldBlock>
       <div role="alert" className="flex gap-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft p-[var(--space-3)] text-[var(--danger-soft-foreground)]">
         <AlertTriangle size={16} className="mt-px shrink-0" aria-hidden />
-        <p className="min-w-0 break-words text-[length:var(--text-footnote)]">{status.lastError}</p>
+        <p className="min-w-0 break-words text-[length:var(--text-footnote)]">{problem}</p>
       </div>
     </FieldBlock>
   )

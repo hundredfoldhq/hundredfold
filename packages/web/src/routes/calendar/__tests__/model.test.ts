@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
-import type { BlockWire, DeadlineWire } from "@/lib/calendar-api"
+import type { BlockWire, DeadlineWire, ExternalWire } from "@/lib/calendar-api"
 import { chunkOf, closedBy, dayModel, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns } from "../model"
+import { agenda, freeStretches } from "../phone/agenda"
 import { clock, daysBetween, instantAt, spanLabel, zoned } from "../time"
 import { calendarFixture } from "./fixtures"
 
@@ -104,6 +105,18 @@ describe("the grid's hours and days", () => {
     expect(saturday[0]!.work).toEqual([])
   })
 
+  it("are the default schedule's: one that covers every day keeps no weekend in the week and stretches no grid", () => {
+    const all = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    const anyTime = { id: "any", name: "Any time", timeZone: null, weekly: Object.fromEntries(all.map((day) => [day, [["07:00", "22:00"]]])) }
+    const both = calendarFixture({ schedules: [...data.schedules, anyTime] })
+    const days = viewDays("week", "2026-03-06").map((day) => dayModel(both, day, "UTC", "2026-03-06", "work"))
+    expect(weekColumns(days).map((day) => day.day)).toEqual(["2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12"])
+    expect(days[0]!.work).toEqual([[540, 1050]])
+    expect(gridWindow(days)).toEqual({ start: 480, end: 1140 })
+    // Not known yet, or gone: every schedule's hours, rather than none.
+    expect(dayModel(both, "2026-03-06", "UTC", "2026-03-06", null).work).toEqual([[420, 1320]])
+  })
+
   it("read the same window from a day whatever is shown, inside the gateway's 42 days", () => {
     const { from, to } = readBounds("2026-03-06")
     expect([from, to]).toEqual(["2026-02-27", "2026-04-07"])
@@ -115,5 +128,31 @@ describe("the grid's hours and days", () => {
     expect(closedBy({ date: "d", kind: "block", ranges: [["00:00", "13:00"], ["15:00", "24:00"]] })).toEqual([[780, 900]])
     expect(closedBy({ date: "d", kind: "off", ranges: [] })).toEqual([[0, 1440]])
     expect(closedBy(undefined)).toEqual([])
+  })
+})
+
+describe("a day as a phone lists it", () => {
+  const FRIDAY = "2026-03-06"
+  const on = (patch: Parameters<typeof calendarFixture>[0]) => dayModel(calendarFixture(patch), FRIDAY, "UTC", FRIDAY)
+  const held = (patch: Partial<ExternalWire>): ExternalWire =>
+    ({ id: "e", start: `${FRIDAY}T00:00:00.000Z`, end: "2026-03-07T00:00:00.000Z", allDay: true, title: "Offsite", busy: true, ignored: false, ...patch })
+  const shown = (day: ReturnType<typeof on>, now: number | null) =>
+    agenda(day, now).map((row) => [row.kind, row.kind === "item" ? row.item.key : "", row.kind === "item" ? row.now : undefined])
+
+  it("has no free time on a day an event holds the whole of, and has it when the event is free or ignored", () => {
+    expect(freeStretches(on({ external: [held({})] }))).toEqual([])
+    expect(freeStretches(on({ external: [held({ busy: false })] }))).toEqual([[540, 1050]])
+    expect(freeStretches(on({ external: [held({ ignored: true })] }))).toEqual([[540, 1050]])
+  })
+
+  it("puts the time across what is going on, and between things only when nothing is", () => {
+    const day = on({ blocks: [
+      block({ id: "a", start: `${FRIDAY}T09:00:00.000Z`, end: `${FRIDAY}T10:00:00.000Z` }),
+      block({ id: "b", start: `${FRIDAY}T10:00:00.000Z`, end: `${FRIDAY}T12:00:00.000Z` }),
+    ] })
+    expect(shown(day, 11 * 60)).toEqual([["item", "a", undefined], ["item", "b", 660], ["free", "", undefined]])
+    expect(shown(day, 13 * 60)).toEqual([["item", "a", undefined], ["item", "b", undefined], ["free", "", undefined], ["now", "", undefined]])
+    expect(shown(day, 8 * 60)[0]).toEqual(["now", "", undefined])
+    expect(shown(day, null)).toHaveLength(3)
   })
 })

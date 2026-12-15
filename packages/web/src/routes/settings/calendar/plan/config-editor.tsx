@@ -125,7 +125,7 @@ export function ConfigEditor({ data, path, editor, textRef }: {
     <Section title="Config file">
       <FieldBlock>
         <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-          The settings above are lines in this file. Below the second <code className="font-mono">---</code> are your rules, in your own words: the
+          The settings above are lines in this file. Below the second <code className="whitespace-nowrap font-mono">---</code> are your rules, in your own words: the
           scheduler reads them at the start of every run.
         </p>
         {path && <p className="break-all font-mono text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{path}</p>}

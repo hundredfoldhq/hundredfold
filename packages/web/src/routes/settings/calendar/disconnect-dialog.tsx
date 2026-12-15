@@ -43,7 +43,7 @@ export function Disconnect({ actions }: { actions: GoogleCalendarActions }) {
           </div>
           <DialogFooter>
             <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button variant="destructive" disabled={actions.busy} onClick={() => void disconnect()}>Disconnect</Button>
+            <Button variant="destructive-soft" disabled={actions.busy} onClick={() => void disconnect()}>Disconnect</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

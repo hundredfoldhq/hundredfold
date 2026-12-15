@@ -4,15 +4,17 @@ import type { CalendarItem, DayModel } from "../model"
  * falls. */
 
 export type AgendaRow =
-  | { kind: "item"; key: string; item: CalendarItem }
+  /** `now` is the minute it is, on the one thing that is going on. */
+  | { kind: "item"; key: string; item: CalendarItem; now?: number }
   | { kind: "free"; key: string; start: number; minutes: number }
   | { kind: "now"; key: string; minute: number }
 
 /** Shorter gaps are not worth a line. */
 const GAP_MIN = 30
 
-/** The parts of the working day nothing covers. */
+/** The parts of the working day nothing covers: none of them, on a day an event holds the whole of. */
 export function freeStretches(day: DayModel): Array<[number, number]> {
+  if (day.allDay.some((event) => event.busy !== false && !event.ignored)) return []
   const taken = [...day.items.map((item): [number, number] => [item.start, item.end]), ...day.closed].sort((a, b) => a[0] - b[0])
   const free: Array<[number, number]> = []
   let done = 0
@@ -34,8 +36,13 @@ export function agenda(day: DayModel, nowMinute: number | null): AgendaRow[] {
   for (const [start, end] of freeStretches(day)) rows.push({ kind: "free", key: `free-${start}`, start, minutes: end - start, at: start })
   rows.sort((a, b) => a.at - b.at)
   if (nowMinute === null) return rows
-  // Above whatever is going on now, or else whatever comes next.
-  const next = rows.findIndex((row) => (row.kind === "item" ? row.item.end : row.at) > nowMinute)
+  // Across what is going on now, the last of them to start, or else above whatever comes next.
+  const going = rows.findLast((row) => row.kind === "item" && row.item.start <= nowMinute && row.item.end > nowMinute)
+  if (going?.kind === "item") {
+    going.now = nowMinute
+    return rows
+  }
+  const next = rows.findIndex((row) => row.at > nowMinute)
   rows.splice(next === -1 ? rows.length : next, 0, { kind: "now", key: "now", minute: nowMinute, at: nowMinute })
   return rows
 }

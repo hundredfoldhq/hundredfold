@@ -26,11 +26,12 @@ const ordinal = (day: number): string => {
   return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`
 }
 
-/** "Every Mon, Wed and Fri", "Every 2 weeks", "Monthly on the 1st". */
+/** "Every Mon, Wed and Fri", "Every day", "Every 2 weeks", "Every month on the 1st". The days are said in the week's order, whatever order they were chosen in. */
 export function ruleText(rule: SeriesRuleWire): string {
   const every = rule.interval === 1 ? `Every ${UNIT[rule.freq]}` : `Every ${rule.interval} ${UNIT[rule.freq]}s`
   if (rule.freq === "weekly" && rule.days?.length) {
-    const days = rule.days.map((day) => WEEKDAY_NAME[day])
+    const days = WEEKDAYS.filter((day) => rule.days!.includes(day)).map((day) => WEEKDAY_NAME[day])
+    if (days.length === WEEKDAYS.length) return rule.interval === 1 ? "Every day" : `${every}, on every day`
     const named = days.length > 1 ? `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}` : days[0]
     return rule.interval === 1 ? `Every ${named}` : `${every} on ${named}`
   }

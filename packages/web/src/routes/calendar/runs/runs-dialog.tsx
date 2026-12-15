@@ -34,8 +34,8 @@ function History({ tab, onTab, runs, changes }: { tab: Tab; onTab: (tab: Tab) =>
         <TabsTrigger value="runs" className="max-[700px]:min-h-11">Scheduler runs</TabsTrigger>
         <TabsTrigger value="changes" className="max-[700px]:min-h-11">Recent changes</TabsTrigger>
       </TabsList>
-      <TabsContent value="runs">{tab === "runs" && runs}</TabsContent>
-      <TabsContent value="changes">{tab === "changes" && changes}</TabsContent>
+      <TabsContent value="runs" className="!px-0">{tab === "runs" && runs}</TabsContent>
+      <TabsContent value="changes" className="!px-0">{tab === "changes" && changes}</TabsContent>
     </Tabs>
   )
 }

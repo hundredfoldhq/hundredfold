@@ -19,9 +19,9 @@ export function AddMenu({ day, owner, zone, sheet }: { day: string; owner: strin
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => setAdding("busy")}><Ban aria-hidden />Busy block…</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setAdding("off")}><Moon aria-hidden />Time off…</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setAdding("series")}><Repeat aria-hidden />Repeating Todo…</DropdownMenuItem>
+          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setAdding("busy")}><Ban aria-hidden />Busy block…</DropdownMenuItem>
+          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setAdding("off")}><Moon aria-hidden />Time off…</DropdownMenuItem>
+          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setAdding("series")}><Repeat aria-hidden />Repeating Todo…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {adding === "busy" && <BusyEditor day={day} owner={owner} zone={zone} sheet={sheet} onClose={close} />}
