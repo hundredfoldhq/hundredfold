@@ -37,7 +37,7 @@ const UNIT_WORD: Record<UsageBucketSize, string> = { day: "days", week: "weeks",
 /** The scale a chart's columns are drawn on, from the tallest stack. */
 function scaleOf(totals: number[], axis: Axis | undefined) {
   const divisor = axis?.divisor ?? 1
-  const scale = niceScale(Math.max(0, ...totals) / divisor)
+  const scale = niceScale(Math.max(0, ...totals) / divisor, axis === undefined)
   return { ceiling: scale.ceiling * divisor, ticks: scale.ticks.map((tick) => tick * divisor), text: (tick: number) => (axis ? axis.format(tick / divisor) : formatTick(tick)) }
 }
 

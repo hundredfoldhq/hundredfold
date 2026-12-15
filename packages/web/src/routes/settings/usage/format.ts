@@ -98,11 +98,12 @@ export function instantLocalDay(iso: string, timeZone: string): string | null {
   }
 }
 
-/** Nice axis: a ceiling at 1, 2, 2.5, 5 or 10 times a power of ten, and four steps up to it. */
-export function niceScale(max: number): { ceiling: number; ticks: number[] } {
+/** Nice axis: steps of 1, 2, 2.5, 5 or 10 times a power of ten, at most four of them. `whole` is for a count, whose ticks are
+ *  whole numbers: a step of 2.5 sessions would be labelled 3. */
+export function niceScale(max: number, whole = false): { ceiling: number; ticks: number[] } {
   if (!(max > 0)) return { ceiling: 1, ticks: [0, 1] }
   const power = 10 ** Math.floor(Math.log10(max))
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((candidate) => candidate * 4 >= max) ?? 10 * power
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((candidate) => candidate * 4 >= max && (!whole || Number.isInteger(candidate))) ?? 10 * power
   const ceiling = Math.ceil(max / step) * step
   const ticks: number[] = []
   for (let value = 0; value <= ceiling + step / 2; value += step) ticks.push(Math.round(value * 1e6) / 1e6)

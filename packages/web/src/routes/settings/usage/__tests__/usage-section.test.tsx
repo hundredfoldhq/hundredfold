@@ -439,6 +439,17 @@ describe("what the legend leaves to draw", () => {
 })
 
 describe("the axis and the refusals", () => {
+  it("counts sessions in whole steps, so no gridline is labelled with a rounded figure", async () => {
+    getMock.mockImplementation(async (path: string) => {
+      const data = answerFor(path)
+      return { ...data, buckets: data.buckets.map((entry, index) => ({ ...entry, sessions: index === 0 ? 9 : 2 })) }
+    })
+    renderAt("?range=7d")
+    await ready()
+    const axis = within(screen.getByTestId("chart-sessions")).getByTestId("time-chart").firstElementChild!
+    expect([...axis.children].map((tick) => tick.textContent)).toEqual(["0", "5", "10"])
+  })
+
   it("counts a quiet range's active time in seconds, so a tick agrees with the tooltip", async () => {
     getMock.mockImplementation(async (path: string) => {
       const data = answerFor(path)
