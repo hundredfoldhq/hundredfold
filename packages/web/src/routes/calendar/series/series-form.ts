@@ -32,7 +32,8 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
   }
   return {
     title: series.template.title,
-    board: series.board,
+    // One on a board its owner lost can only go to another, so none is chosen for it.
+    board: series.private ? "" : series.board,
     kind: series.kind,
     freq: series.rule.freq,
     interval: String(series.rule.interval),

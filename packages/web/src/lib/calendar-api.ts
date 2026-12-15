@@ -235,7 +235,9 @@ export interface SeriesWire {
   overdueCount: number
   /** A must-do series with periods owed and no room for them (FR-044). */
   atRisk: { kind: "stack_full"; open: number; limit: number; waiting: number } | null
-  problem: { code: "board_unreadable"; message: string } | null
+  problem: { code: "board_unreadable" | "board_read_only" | "board_archived"; message: string } | null
+  /** Its owner lost its board: the title is empty and no occurrence is named. */
+  private: boolean
   nextPeriod: string | null
   /** The open ones, and the ones closed in the last two weeks, so a skipped one can be shown faded on its day. */
   occurrences: OccurrenceWire[]
@@ -313,6 +315,8 @@ export function applyDeadlineFix(todoId: string, fix: FixWire): Promise<FixesWir
 
 export const getSeries = (owner?: string) => get<{ owner: string; series: SeriesWire[] }>(`/api/calendar/series${query({ owner })}`)
 export const createSeries = (owner: string | undefined, input: SeriesInput) => post<{ series: SeriesWire }>("/api/calendar/series", owned(owner, input))
-export const patchSeries = (id: string, input: Partial<SeriesInput>) => patch<{ series: SeriesWire }>(`/api/calendar/series/${enc(id)}`, input)
+/** A change to a series. One that takes it off a private board is refused until `confirm` is sent with it. */
+export const patchSeries = (id: string, input: Partial<SeriesInput>, confirm = false) =>
+  patch<{ series: SeriesWire }>(`/api/calendar/series/${enc(id)}`, confirm ? { ...input, confirm } : input)
 export const deleteSeries = (id: string, closeOpen: boolean) => del(`/api/calendar/series/${enc(id)}${query({ closeOpen: closeOpen ? "true" : undefined })}`)
 export const skipOccurrence = (todoId: string) => post(`/api/calendar/occurrences/${enc(todoId)}/skip`, {})

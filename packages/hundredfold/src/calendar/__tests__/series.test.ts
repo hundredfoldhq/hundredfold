@@ -13,11 +13,13 @@ import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, se
 type Harness = Awaited<ReturnType<typeof startCalendar>>;
 let db: Harness["db"];
 let series: typeof import("../series.js");
+let access: typeof import("../series-access.js");
 let store: typeof import("../../work-items/store.js");
 
 beforeAll(async () => {
   ({ db } = await startCalendar());
   series = await import("../series.js");
+  access = await import("../series-access.js");
   store = await import("../../work-items/store.js");
   await createTodo({ title: "seed", department: "platform" });
 });
@@ -308,6 +310,78 @@ describe("editing, pausing and ending (FR-047, FR-048)", () => {
   });
 });
 
+describe("a change that moves which periods there are (FR-047, FR-048)", () => {
+  const patch = (id: string, body: Record<string, unknown>) => expectStatus(call("PATCH", `/api/calendar/series/${id}`, body), 200);
+  const periods = (id: string) => rows(id).map((row) => row.period);
+
+  it("makes no Todo for a past day when weekly becomes daily, or the first day moves by one", async () => {
+    const weekly = await make({ leadMin: 0, rule: { freq: "weekly", interval: 1 } });
+    const other = await make({ leadMin: 0, rule: { freq: "daily", interval: 2 } });
+    sweep(at("2027-01-12", "09:00"));
+    for (const row of [...rows(weekly.id), ...rows(other.id)]) done(row.todoId);
+    sweep(at("2027-01-13", "09:00"));
+    const before = [periods(weekly.id), periods(other.id)];
+    await patch(weekly.id, { rule: { freq: "daily", interval: 1 } });
+    await patch(other.id, { startsOn: "2027-01-05" });
+    expect(periods(weekly.id)).toEqual([...before[0]!, "2027-01-13"]);
+    expect(periods(other.id)).toEqual([...before[1]!, "2027-01-13"]);
+    expect((await expectStatus(call("GET", "/api/calendar/series"), 200)).series.map((row: { atRisk: unknown }) => row.atRisk)).toEqual([null, null]);
+  });
+
+  it("starts a series again from the period now running when its past end date is moved on or cleared", async () => {
+    for (const endsOn of [null, "2027-03-01"]) {
+      vi.setSystemTime(new Date(at(MONDAY, "08:00")));
+      const created = await make({ leadMin: 0, endsOn: "2027-01-05" });
+      sweep(at("2027-01-05", "09:00"));
+      vi.setSystemTime(new Date(at("2027-01-12", "09:00")));
+      await patch(created.id, { endsOn });
+      expect(periods(created.id)).toEqual(["2027-01-04", "2027-01-05", "2027-01-12"]);
+    }
+  });
+});
+
+describe("an occurrence opened again", () => {
+  const reopen = (todoId: string) => db.prepare("UPDATE work_items SET status = 'backlog', closed_at = NULL WHERE id = ?").run(todoId);
+
+  it("counts in its must-do's stack again, and can be skipped again", async () => {
+    const created = await make({ leadMin: 0, stackLimit: 2 });
+    const first = rows(created.id)[0]!.todoId;
+    done(first);
+    sweep(at("2027-01-05", "09:00"));
+    reopen(first);
+    sweep(at("2027-01-06", "09:00"));
+    expect(rows(created.id).map((row) => [row.period, row.outcome])).toEqual([["2027-01-04", null], ["2027-01-05", null]]);
+    const view = (await expectStatus(call("GET", "/api/calendar/series"), 200)).series[0];
+    expect(view).toMatchObject({ openCount: 2, overdueCount: 2, atRisk: { kind: "stack_full", waiting: 1 } });
+    expect(await expectStatus(call("POST", `/api/calendar/occurrences/${first}/skip`, {}), 200)).toMatchObject({ outcome: "skipped_by_person" });
+  });
+
+  it("is not skipped again by the calendar once a person opened a skipped one", async () => {
+    const created = await make({ kind: "skippable", leadMin: 0 });
+    const monday = rows(created.id)[0]!.todoId;
+    sweep(at("2027-01-05", "09:00"));
+    expect(statusOf(monday)).toBe("cancelled");
+    reopen(monday);
+    sweep(at("2027-01-06", "09:00"));
+    expect(statusOf(monday)).toBe("backlog");
+    expect(rows(created.id).map((row) => [row.period, row.outcome])).toEqual([["2027-01-04", null], ["2027-01-05", "skipped"], ["2027-01-06", null]]);
+    done(monday);
+    sweep(at("2027-01-06", "10:00"));
+    expect(rows(created.id)[0]).toMatchObject({ outcome: "done" });
+  });
+});
+
+describe("the status follower", () => {
+  it("makes room in a full stack as soon as an occurrence is closed, with no sweep", async () => {
+    const created = await make({ leadMin: 0, stackLimit: 1 });
+    // Not on the hour, when the hourly job would start under this test.
+    vi.setSystemTime(new Date(at("2027-01-05", "09:10")));
+    await expectStatus(call("PUT", `/api/work-items/${rows(created.id)[0]!.todoId}/status`, { status: "cancelled", note: "no longer" }), 200);
+    await settle();
+    expect(rows(created.id).map((row) => [row.period, row.outcome])).toEqual([["2027-01-04", "skipped_by_person"], ["2027-01-05", null]]);
+  });
+});
+
 describe("a board the owner can no longer read", () => {
   it("makes nothing and says why, and does not move to another board", async () => {
     const created = await make({ leadMin: 0 });
@@ -317,7 +391,7 @@ describe("a board the owner can no longer read", () => {
     expect(rows(created.id)).toHaveLength(1);
     const stored = series.readSeries(db, created.id)!;
     expect(stored.board).toBe("platform");
-    expect(series.seriesProblem(db, stored)).toMatchObject({ code: "board_unreadable" });
+    expect(access.seriesProblem(db, stored)).toMatchObject({ code: "board_unreadable" });
     expect(series.seriesView(db, stored, context.getConfig(), Date.now()).problem).toMatchObject({ code: "board_unreadable" });
   });
 });

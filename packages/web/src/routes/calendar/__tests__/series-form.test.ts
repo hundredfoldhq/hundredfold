@@ -48,6 +48,8 @@ describe("what a series says about itself", () => {
     expect(stackText(0)).toBe("")
     expect(seriesWarning(seriesFixture({ atRisk: { kind: "stack_full", open: 5, limit: 5, waiting: 3 } }))).toBe("Stack full (5 of 5): 3 waiting")
     expect(seriesWarning(seriesFixture({ problem: { code: "board_unreadable", message: "x" } }))).toContain("no longer readable")
+    expect(seriesWarning(seriesFixture({ problem: { code: "board_read_only", message: "x" } }))).toBe("You can no longer add to its board, so it makes nothing")
+    expect(seriesWarning(seriesFixture({ problem: { code: "board_archived", message: "x" } }))).toBe("Its board is archived, so it makes nothing")
     expect(seriesDetail(seriesFixture({ fixedTime: "07:00", paused: true }))).toBe("Every Fri · at 07:00 · 1h · Paused")
   })
 

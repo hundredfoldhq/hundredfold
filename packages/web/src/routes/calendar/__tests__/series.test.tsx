@@ -54,12 +54,33 @@ beforeEach(() => {
 describe("the repeating list, live", () => {
   it("lists the series in the sidebar with its stack and its warning in words", async () => {
     show(<SidebarDay />, [seriesFixture({ atRisk: { kind: "stack_full", open: 5, limit: 5, waiting: 3 } })])
-    const row = await screen.findByRole("button", { name: /Weekly review, repeating/ })
+    const row = await screen.findByRole("button", { name: /Weekly review, repeating\./ })
     expect(within(row).getByText("Must-do")).toBeTruthy()
     expect(within(row).getByText("×2 overdue")).toBeTruthy()
     expect(within(row).getByText("Every Fri · 1h")).toBeTruthy()
     expect(within(row).getByText("Stack full (5 of 5): 3 waiting")).toBeTruthy()
     expect(calls.getSeries).toHaveBeenCalledWith(undefined)
+  })
+
+  it("puts a full stack on the at-risk list, opening the series (FR-044)", async () => {
+    show(<SidebarDay />, [seriesFixture({ atRisk: { kind: "stack_full", open: 5, limit: 5, waiting: 3 } })], { atRisk: [] })
+    const risk = await screen.findByRole("region", { name: "At risk" })
+    const row = within(risk).getByRole("button", { name: /Weekly review, repeating: stack full/ })
+    expect(within(row).getByText(/5 open, 3 waiting/)).toBeTruthy()
+    fireEvent.click(row)
+    expect(await screen.findByRole("dialog", { name: "Edit repeating Todo" })).toBeTruthy()
+  })
+
+  it("shows one on a board its owner lost with no title, to move with a new one or delete", async () => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [seriesFixture({ private: true, template: { title: "" }, occurrences: [], problem: { code: "board_unreadable", message: "x" } })])
+    fireEvent.click(await screen.findByRole("button", { name: /Private repeating Todo, repeating/ }))
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }))
+    expect(within(dialog).queryByRole("button", { name: "Delete and close them" })).toBeNull()
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Mine" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_1", expect.objectContaining({ board: "ops", template: expect.objectContaining({ title: "Mine" }) })))
   })
 
   it("lists them on the phone's daily home too, and draws nothing with none", async () => {

@@ -51,9 +51,18 @@ export function stackText(overdue: number): string {
   return overdue === 1 ? "Overdue" : ""
 }
 
-/** What is wrong with a series, if anything: stack full, or its board unreadable. */
+/** What a series is called; one on a board its owner lost has no title to show. */
+export const seriesTitle = (series: SeriesWire): string => (series.private ? "Private repeating Todo" : series.template.title)
+
+const PROBLEM: Record<NonNullable<SeriesWire["problem"]>["code"], string> = {
+  board_unreadable: "Its board is no longer readable, so it makes nothing",
+  board_read_only: "You can no longer add to its board, so it makes nothing",
+  board_archived: "Its board is archived, so it makes nothing",
+}
+
+/** What is wrong with a series, if anything: a board that takes none of its Todos, or a full stack. */
 export function seriesWarning(series: SeriesWire): string {
-  if (series.problem) return "Its board is no longer readable, so it makes nothing"
+  if (series.problem) return PROBLEM[series.problem.code]
   if (series.atRisk) return `Stack full (${series.atRisk.open} of ${series.atRisk.limit}): ${series.atRisk.waiting} waiting`
   return ""
 }

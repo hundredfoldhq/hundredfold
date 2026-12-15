@@ -690,6 +690,8 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
       return caller && calendarCallerOf(req, caller, context);
     },
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
+    refuseClose: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
+    boardMove: (move, confirmed) => caller && todoBoardMoveRefusal(req, context, caller, move, confirmed),
     announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
     runs: () => calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")),
     provenSession: () => {

@@ -17,6 +17,7 @@ import {
 } from "./google/routes.js";
 import type { GoogleSync } from "./google/sync.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
+import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
 import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
@@ -50,6 +51,10 @@ export interface CalendarApiDeps {
   visibility(): Visibility;
   /** True once a session detached from the Todo has been refused. */
   refuseDetached(todoId: string): boolean;
+  /** True once a caller who may not close the Todo has been refused. */
+  refuseClose(todoId: string): boolean;
+  /** Why content may not move from one board to another for this caller (FR-073), or undefined. */
+  boardMove(move: BoardMove, confirmed: boolean): BoardMoveRefusal | undefined;
   /** Tell the gateway's listeners a Todo's scheduling fields changed. */
   announce(item: WorkItem): void;
   /** The gateway's repair service, which keeps each calendar placed. */

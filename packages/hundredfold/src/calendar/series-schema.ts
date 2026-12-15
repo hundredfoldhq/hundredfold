@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS calendar_occurrences (
   due_at       TEXT NOT NULL,
   outcome      TEXT CHECK (outcome IN ('done', 'skipped', 'skipped_by_person')),
   closed_at    TEXT,
+  reopened_at  TEXT,
   PRIMARY KEY (series_id, period_start)
 )`;
 

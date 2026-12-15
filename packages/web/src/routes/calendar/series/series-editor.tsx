@@ -3,6 +3,7 @@ import { createSeries, deleteSeries, patchSeries, type SeriesWire, type Weekday 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { Trash2 } from "@/components/ui/icon"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { CalendarDialog, EditorError, Field } from "../editors/calendar-dialog"
@@ -84,7 +85,7 @@ function useSeriesSave(series: SeriesWire | undefined, owner: string | undefined
     const input = seriesInput(form)
     if (typeof input === "string") return setInvalid(input)
     setInvalid(null)
-    write.run(() => (series ? patchSeries(series.id, input) : createSeries(owner, input)), onClose)
+    write.run(() => (series ? confirmingPrivateMove((confirm) => (confirm ? patchSeries(series.id, input, true) : patchSeries(series.id, input))) : createSeries(owner, input)), onClose)
   }
   const remove = (closeOpen: boolean) => write.run(() => deleteSeries(series!.id, closeOpen), onClose)
   return { save, remove, pending: write.pending, error: invalid ?? write.error }
@@ -96,13 +97,23 @@ function DeleteSeries({ series, pending, remove }: { series: SeriesWire; pending
   if (!asking) return <Button type="button" variant="destructive" disabled={pending} onClick={() => setAsking(true)}><Trash2 aria-hidden />Delete</Button>
   return (
     <div className="flex flex-col gap-1.5 rounded-[var(--radius-sm)] bg-[var(--fill-tertiary)] p-2" role="group" aria-label="Delete this repeating Todo">
-      <p className="text-[12px] text-[var(--text-primary)]">It stops making Todos. {series.openCount} open {series.openCount === 1 ? "one is" : "ones are"} left as they are, unless you close {series.openCount === 1 ? "it" : "them"} too.</p>
+      <p className="text-[12px] text-[var(--text-primary)]">It stops making Todos. {series.openCount} open {series.openCount === 1 ? "one is" : "ones are"} left as they are{series.private ? "." : `, unless you close ${series.openCount === 1 ? "it" : "them"} too.`}</p>
       <div className="flex flex-wrap gap-1.5">
         <Button type="button" size="sm" variant="destructive" disabled={pending} onClick={() => remove(false)}>Delete, keep open ones</Button>
-        {series.openCount > 0 && <Button type="button" size="sm" variant="destructive" disabled={pending} onClick={() => remove(true)}>Delete and close them</Button>}
+        {series.openCount > 0 && !series.private && <Button type="button" size="sm" variant="destructive" disabled={pending} onClick={() => remove(true)}>Delete and close them</Button>}
         <Button type="button" size="sm" variant="secondary" onClick={() => setAsking(false)}>Keep it</Button>
       </div>
     </div>
+  )
+}
+
+/** What saving a change does, and for one on a board its owner lost what they can do with it. */
+function ChangeNote({ lost }: { lost: boolean }) {
+  return (
+    <>
+      <p className="text-[11.5px] text-[var(--text-secondary)]">A change applies to the Todos it makes from now on, not to ones already made.</p>
+      {lost && <p className="text-[11.5px] text-[var(--text-primary)]">You can no longer read its board, so its title is not shown. Give it a title and a board of yours, or delete it.</p>}
+    </>
   )
 }
 
@@ -115,7 +126,7 @@ export function SeriesEditor({ series, day, owner, sheet, onClose }: {
   onClose: () => void
 }) {
   const boards = useSeriesBoards()
-  const [form, setForm] = useState(() => seriesForm(series, day, series?.board ?? ""))
+  const [form, setForm] = useState(() => seriesForm(series, day, ""))
   const board = form.board || boards[0]?.value || ""
   const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
   const { save, remove, pending, error } = useSeriesSave(series, owner, onClose)
@@ -134,7 +145,7 @@ export function SeriesEditor({ series, day, owner, sheet, onClose }: {
             <ToggleSwitch checked={form.paused} onChange={(paused) => change({ paused })} ariaLabel="Paused" />
           </div>
         )}
-        {series && <p className="text-[11.5px] text-[var(--text-secondary)]">A change applies to the Todos it makes from now on, not to ones already made.</p>}
+        {series && <ChangeNote lost={series.private} />}
         <EditorError>{error}</EditorError>
         <div className="flex items-start justify-between gap-2">
           {series ? <DeleteSeries series={series} pending={pending} remove={remove} /> : <span />}

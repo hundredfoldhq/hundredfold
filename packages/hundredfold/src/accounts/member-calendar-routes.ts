@@ -1,13 +1,16 @@
+import { boardMoveRefusal } from "../calendar/privacy/board-move.js";
+import { personSlots } from "../calendar/privacy/readable.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
 import { readBlock } from "../calendar/placement-store.js";
 import { peekJsonObject } from "../gateway/department-scope/body.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
+import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
 import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
-import { readSeries } from "../calendar/series.js";
+import { readSeries, type Series } from "../calendar/series.js";
 import {
   answerNotMemberEditable, assertCollaborator, assertWritableTodo, grantedTodo, NotVisibleError, requireBoardRole, roleAtLeast, RoleRefusedError,
   ROLE_REFUSAL, todoAccess,
@@ -49,6 +52,13 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     caller: () => ({ kind: "person", slot: identity, operator: false, actor: identity }),
     visibility: () => ownerVisibility(ctx.deps.accounts.getDb(), identity),
     refuseDetached: () => false,
+    refuseClose: (todoId) => !permitted(ctx, () => void assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, todoId)),
+    boardMove: (move, confirmed) => {
+      const db = ctx.deps.accounts.getDb();
+      return boardMoveRefusal(db, move, {
+        slots: personSlots(db, ctx.principal.userId), confirmed, employeesIn: employeesOf(ctx.deps.getConfig() as HundredfoldConfig),
+      });
+    },
     announce: (item) => announce(ctx, item.id, "metadata-updated", true),
     repair: () => ctx.deps.calendarRepair!(),
     runs: () => ctx.deps.calendarRuns!(),
@@ -101,11 +111,17 @@ function permitted(ctx: MemberRouteContext, check: () => void): boolean {
   }
 }
 
-/** The boards a series write names: the one the series is on, and the one a body moves it to or makes it on. */
-async function seriesBoards(ctx: MemberRouteContext, stored: string | undefined): Promise<string[] | null> {
+/**
+ * The boards a series write takes a role on: the one a body makes it on or moves it to, and for somebody else's series
+ * the one it is on. A member's own series takes none where it is: it makes nothing there without the role, and they
+ * must be able to pause, move or delete it once that role is gone.
+ */
+async function seriesBoards(ctx: MemberRouteContext, stored: Series | undefined): Promise<string[] | null> {
   const body = ctx.route.method === "DELETE" ? {} : await peekJsonObject(ctx.req, ctx.res);
   if (body === null) return null;
-  return [stored, typeof body?.board === "string" ? body.board : undefined].filter((board): board is string => board !== undefined);
+  const own = stored?.owner === memberIdentity(ctx.principal.userId);
+  const named = typeof body?.board === "string" && body.board !== stored?.board ? body.board : undefined;
+  return [own ? undefined : stored?.board, named].filter((board): board is string => board !== undefined);
 }
 
 /** Skipping an occurrence closes its Todo, which takes the role that editing it does. One that is gone is left for the route. */
@@ -132,7 +148,7 @@ async function maySeries(ctx: MemberRouteContext): Promise<boolean> {
   if (!writes) return true;
   const stored = writes.id ? readSeries(initDb(), writes.id) : undefined;
   if (writes.id && !stored) return true;
-  const boards = await seriesBoards(ctx, stored?.board);
+  const boards = await seriesBoards(ctx, stored);
   const db = ctx.deps.accounts.getDb();
   return boards !== null && boards.every((board) => permitted(ctx, () => assertCollaborator(db, ctx.principal.userId, board)));
 }
@@ -147,7 +163,9 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
     features(ctx);
     return true;
   }
-  if (!(await mayRecordProgress(ctx)) || !(await maySeries(ctx))) return true;
+  // With the calendar off the routes answer for themselves, before anything here reads or refuses.
+  const enabled = ctx.deps.getConfig().calendar?.enabled === true;
+  if (enabled && (!(await mayRecordProgress(ctx)) || !(await maySeries(ctx)))) return true;
   if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? memberChanges(ctx, body) : body));
   return handleCalendarApi(ctx.req, ctx.res, ctx.route, memberDeps(ctx));
 }

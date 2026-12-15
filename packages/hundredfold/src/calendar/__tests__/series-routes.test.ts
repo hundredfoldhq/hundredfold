@@ -161,3 +161,125 @@ describe("the mark gate on series writes (FR-078)", () => {
     expect(pause.status, JSON.stringify(pause.body)).toBe(200);
   });
 });
+
+describe("changing a series keeps what the change leaves out", () => {
+  it("pauses one with notes and a priority, as the editor sends it, and loses neither", async () => {
+    const template = { title: "Weekly review", body: "The long list", priority: 0, minChunkMin: 30, deadlineKind: "hard", estimateMin: 45 };
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body({ template })), 201)).series;
+    const saved = await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { template: { title: "Weekly review", estimateMin: 45 }, paused: true }), 200);
+    expect(saved.series).toMatchObject({ paused: true, template });
+    expect((await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { template: { body: null } }), 200)).series.template).toEqual({ ...template, body: null });
+  });
+
+  it("takes its own first day again once that is more than a year back, and no other as old", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body()), 201)).series;
+    vi.setSystemTime(new Date(at("2028-03-01", "08:00")));
+    await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { startsOn: MONDAY, paused: true }), 200);
+    expect((await call("PATCH", `/api/calendar/series/${made.id}`, { startsOn: "2027-01-05" })).status).toBe(400);
+  });
+});
+
+describe("who a series hands its Todos to", () => {
+  it("refuses an employee nobody knows, when made and when changed", async () => {
+    const template = { title: "x", assignee: "nobody-here" };
+    expect((await call("POST", "/api/calendar/series", body({ template }))).status).toBe(400);
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body({ template: { title: "x", assignee: "route-worker" } })), 201)).series;
+    expect((await call("PATCH", `/api/calendar/series/${made.id}`, { template })).status).toBe(400);
+  });
+
+  it("refuses a marked session an assignee who is not on the private board (FR-078)", async () => {
+    const marked = callerOf("insider");
+    markSession(db, marked.id, "home");
+    const make = (assignee: string) => call("POST", "/api/calendar/series", { ...secret({ template: { title: "x", assignee } }), owner: "@operator" }, marked.headers);
+    const refused = await make("route-worker");
+    expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
+    expect((await make("insider")).status).toBe(201);
+  });
+});
+
+describe("moving a series off a private board (FR-073)", () => {
+  const boardOf = (id: string) => db.prepare("SELECT board FROM calendar_series WHERE id = ?").pluck().get(id);
+
+  it("takes its owner's confirmation, as moving a Todo does", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", secret()), 201)).series;
+    const refused = await call("PATCH", `/api/calendar/series/${made.id}`, { board: "platform" });
+    expect([refused.status, refused.body.code]).toEqual([409, "private_board_move"]);
+    expect(boardOf(made.id)).toBe("home");
+    await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { board: "platform", confirm: true }), 200);
+    expect(boardOf(made.id)).toBe("platform");
+  });
+
+  it("is refused to a session that acts for nobody, marked or not, whatever it sends", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", secret()), 201)).series;
+    const insider = callerOf("insider");
+    const refused = await call("PATCH", `/api/calendar/series/${made.id}`, { owner: "@operator", board: "platform", confirm: true }, insider.headers);
+    expect([refused.status, refused.body.code]).toEqual([409, "private_board_move"]);
+    expect(boardOf(made.id)).toBe("home");
+  });
+
+  it("lets only a personal board's owner move one onto it", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body()), 201)).series;
+    grantEmployee(db, "home", "insider");
+    makePrivate(db, "home", { personalOwner: "@operator" });
+    const insider = callerOf("insider");
+    const refused = await call("PATCH", `/api/calendar/series/${made.id}`, { owner: "@operator", board: "home" }, insider.headers);
+    expect([refused.status, refused.body.code]).toEqual([409, "personal_board"]);
+    await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { board: "home" }), 200);
+  });
+});
+
+describe("a series whose owner lost its board", () => {
+  const lost = async () => {
+    makePrivate(db, "home");
+    const made = (await expectStatus(call("POST", "/api/calendar/series", secret({ rule: { freq: "daily", interval: 1 }, leadMin: 0 })), 201)).series;
+    makePrivate(db, "home", { personalOwner: "user:somebody-else" });
+    return made.id as string;
+  };
+
+  it("is listed for them with its problem, and without its words or its Todos", async () => {
+    const id = await lost();
+    const reply = await expectStatus(call("GET", "/api/calendar/series"), 200);
+    expect(reply.series).toHaveLength(1);
+    expect(reply.series[0]).toMatchObject({ id, private: true, template: { title: "" }, occurrences: [], problem: { code: "board_unreadable" } });
+    expect(JSON.stringify(reply)).not.toContain("zebrafish");
+  });
+
+  it("is theirs to pause, delete, and move with a new title, and never with the old words", async () => {
+    const id = await lost();
+    const url = `/api/calendar/series/${id}`;
+    for (const change of [{ board: "platform" }, { template: { title: "Mine" } }, { stackLimit: 2 }]) {
+      const refused = await call("PATCH", url, change);
+      expect([refused.status, refused.body.code]).toEqual([409, "calendar_board_unreadable"]);
+      expect(JSON.stringify(refused.body)).not.toContain("zebrafish");
+    }
+    const paused = await expectStatus(call("PATCH", url, { paused: true }), 200);
+    expect(JSON.stringify(paused)).not.toContain("zebrafish");
+    expect((await call("DELETE", `${url}?closeOpen=true`)).status).toBe(409);
+    const moved = await expectStatus(call("PATCH", url, { board: "platform", template: { title: "Mine" }, paused: false }), 200);
+    expect(moved.series).toMatchObject({ board: "platform", template: { title: "Mine" }, problem: null, private: false });
+    const again = await lost();
+    await expectStatus(call("DELETE", `/api/calendar/series/${again}`), 200);
+  });
+
+  it("stays unknown to a session", async () => {
+    const id = await lost();
+    const outsider = callerOf("route-worker").headers;
+    expect((await expectStatus(call("GET", "/api/calendar/series?owner=@operator", undefined, outsider), 200)).series).toEqual([]);
+    expect((await call("DELETE", `/api/calendar/series/${id}?owner=@operator`, {}, outsider)).status).toBe(404);
+  });
+});
+
+describe("an archived board", () => {
+  it("takes no new series, and one it already has says so", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", body()), 201)).series;
+    db.prepare("INSERT INTO department_archives (slug, archived_at) VALUES ('platform', '2027-01-04T08:00:00.000Z')").run();
+    try {
+      const refused = await call("POST", "/api/calendar/series", body());
+      expect([refused.status, refused.body.code]).toEqual([409, "todo_department_archived"]);
+      expect((await expectStatus(call("GET", "/api/calendar/series"), 200)).series[0].problem).toMatchObject({ code: "board_archived" });
+      await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { board: "platform", paused: true }), 200);
+    } finally {
+      db.prepare("DELETE FROM department_archives WHERE slug = 'platform'").run();
+    }
+  });
+});

@@ -10,8 +10,8 @@ import { transition, TransitionError } from "../work-items/transitions.js";
 import { isPlaced } from "./apply.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { newId } from "./placement-store.js";
-import { personSlots, Visibility } from "./privacy/readable.js";
 import { ownerSettings } from "./runs/config.js";
+import { seriesProblem } from "./series-access.js";
 import { nextPeriodStart, periodStarts, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { GRID_MIN, MINUTE_MS, addDays, localDate, startOfDay, zonedInstant } from "./time.js";
@@ -140,16 +140,18 @@ export interface Occurrence {
   dueAt: string;
   outcome: OccurrenceOutcome | null;
   closedAt: string | null;
+  /** Somebody opened it again after it was closed: the calendar then never skips it by itself. */
+  reopenedAt: string | null;
 }
 
 const OCCURRENCE_SELECT = `SELECT series_id AS seriesId, period_start AS periodStart, todo_id AS todoId, due_at AS dueAt,
-  outcome, closed_at AS closedAt FROM calendar_occurrences`;
+  outcome, closed_at AS closedAt, reopened_at AS reopenedAt FROM calendar_occurrences`;
 
 export function occurrenceOfTodo(db: DatabaseType, todoId: string): Occurrence | undefined {
   return db.prepare(`${OCCURRENCE_SELECT} WHERE todo_id = ?`).get(todoId) as Occurrence | undefined;
 }
 
-const openOccurrences = (db: DatabaseType, seriesId: string): Occurrence[] =>
+export const openOccurrences = (db: DatabaseType, seriesId: string): Occurrence[] =>
   db.prepare(`${OCCURRENCE_SELECT} WHERE series_id = ? AND closed_at IS NULL ORDER BY period_start`).all(seriesId) as Occurrence[];
 
 const countOpen = (db: DatabaseType, seriesId: string): number =>
@@ -162,10 +164,14 @@ function periodEnd(series: Series, zone: string, date: string): number {
   return startOfDay(nextPeriodStart(series.rule, series.startsOn, date) ?? addDays(date, 1), zone);
 }
 
+/** A series that was over, given a later end date or none: it starts again as a resumed one does. */
+const extendedAfterEnd = (before: Series, next: Series, today: string): boolean =>
+  before.endsOn !== null && before.endsOn < today && (next.endsOn === null || next.endsOn > before.endsOn);
+
 /**
  * The first period a changed series can owe (FR-047, FR-048). New periods or a new kind count from today, so a change
- * never makes Todos for days already gone; a series that has made nothing yet counts as just made. A resumed series
- * starts with the period now running: those that passed while it was paused are not made.
+ * never makes Todos for days already gone; a series that has made nothing yet counts as just made. A resumed series,
+ * or one whose end date was past and is moved on, starts with the period now running: those that passed are not made.
  */
 export function owedFromAfter(db: DatabaseType, before: Series, next: Series, today: string): string {
   const running = runningPeriodStart(next.rule, next.startsOn, today);
@@ -173,7 +179,8 @@ export function owedFromAfter(db: DatabaseType, before: Series, next: Series, to
     const made = db.prepare("SELECT 1 FROM calendar_occurrences WHERE series_id = ? LIMIT 1").get(next.id) !== undefined;
     return made ? today : running;
   }
-  return before.paused && !next.paused && running > before.owedFrom ? running : before.owedFrom;
+  const resumed = (before.paused && !next.paused) || extendedAfterEnd(before, next, today);
+  return resumed && running > before.owedFrom ? running : before.owedFrom;
 }
 
 interface Owed {
@@ -206,16 +213,6 @@ export interface SweepContext {
   db: DatabaseType;
   config: CalendarConfigSource;
   now: number;
-}
-
-/** The problem a series has: its owner can no longer read the board it makes Todos on. Undefined when it has none. */
-export function seriesProblem(db: DatabaseType, series: Series): { code: "board_unreadable"; message: string } | undefined {
-  const visibility = new Visibility(db, { kind: "person", slots: personSlots(db, memberIdOf(series.owner)) });
-  if (visibility.canReadBoard(series.board)) return undefined;
-  return {
-    code: "board_unreadable",
-    message: "Its owner can no longer read the board it makes Todos on, so it makes none. Move it to a board of theirs, or delete it.",
-  };
 }
 
 const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
@@ -307,6 +304,7 @@ function closeRow(db: DatabaseType, todoId: string, outcome: OccurrenceOutcome |
 
 /**
  * Record how the open occurrences of every series ended when somebody closed their Todo: done, or cancelled by hand.
+ * One opened again is open in its series too, and stays so until a person closes it.
  * The Todo is the truth; the occurrence row follows it, so the stack count is right whoever closed the Todo and however.
  */
 export function reconcileOccurrences(db: DatabaseType, now: number, seriesId?: string): number {
@@ -319,7 +317,16 @@ export function reconcileOccurrences(db: DatabaseType, now: number, seriesId?: s
     const at = row.closedAt ?? new Date(now).toISOString();
     closeRow(db, row.todoId, row.status === "done" ? "done" : row.status === "cancelled" ? "skipped_by_person" : null, at);
   }
-  return rows.length;
+  return rows.length + reopenRows(db, now, seriesId);
+}
+
+/** Open again every occurrence whose Todo was opened again after it closed. */
+function reopenRows(db: DatabaseType, now: number, seriesId: string | undefined): number {
+  return db.prepare(
+    `UPDATE calendar_occurrences SET closed_at = NULL, outcome = NULL, reopened_at = @at
+      WHERE closed_at IS NOT NULL${seriesId ? " AND series_id = @seriesId" : ""}
+        AND EXISTS (SELECT 1 FROM work_items w WHERE w.id = todo_id AND w.status NOT IN ('done', 'cancelled'))`,
+  ).run({ at: new Date(now).toISOString(), ...(seriesId ? { seriesId } : {}) }).changes;
 }
 
 /** Close an open occurrence's Todo as cancelled, and record why. False when its Todo cannot be cancelled. */
@@ -341,11 +348,11 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
 
 /**
  * Skippable: an open occurrence whose period is over, its successor being due, is closed as skipped (FR-045, research R10).
- * Must-do: nothing is closed. A paused series closes nothing either, its open occurrences staying as they are (FR-048).
+ * One somebody opened again is theirs to close. Must-do: nothing is closed. A paused series closes nothing either, its open occurrences staying as they are (FR-048).
  */
 export function skipSuperseded(ctx: SweepContext, series: Series): number {
   if (series.kind !== "skippable" || series.paused || series.endedAt !== null) return 0;
-  const due = openOccurrences(ctx.db, series.id).filter((occurrence) => Date.parse(occurrence.dueAt) <= ctx.now);
+  const due = openOccurrences(ctx.db, series.id).filter((occurrence) => occurrence.reopenedAt === null && Date.parse(occurrence.dueAt) <= ctx.now);
   if (due.length === 0) return 0;
   return commitChangeSet(ctx.db, series.owner, SERIES_AUTHOR, (set) =>
     due.filter((occurrence) => cancelOccurrence(ctx.db, set, occurrence, { outcome: "skipped", actor: SERIES_ACTOR })).length);
@@ -446,7 +453,7 @@ function recentOccurrences(db: DatabaseType, seriesId: string, now: number): Occ
   const since = new Date(now - RECENT_CLOSED_DAYS * 24 * 60 * MINUTE_MS).toISOString();
   return db.prepare(
     `SELECT o.series_id AS seriesId, o.period_start AS periodStart, o.todo_id AS todoId, o.due_at AS dueAt, o.outcome AS outcome,
-            o.closed_at AS closedAt, w.status AS status
+            o.closed_at AS closedAt, o.reopened_at AS reopenedAt, w.status AS status
        FROM calendar_occurrences o LEFT JOIN work_items w ON w.id = o.todo_id
       WHERE o.series_id = ? AND (o.closed_at IS NULL OR o.closed_at >= ?) ORDER BY o.period_start`,
   ).all(seriesId, since) as OccurrenceView[];
@@ -476,8 +483,12 @@ export function seriesView(db: DatabaseType, series: Series, config: CalendarCon
     problem: problem ?? null,
     nextPeriod: series.paused || series.endedAt ? null : nextPeriodStart(series.rule, series.startsOn, localDate(now, zone)) ?? null,
     occurrences,
+    private: false,
     version: changeVersion(db, "series", series.id),
   };
 }
 
 export type SeriesView = ReturnType<typeof seriesView>;
+
+/** A series whose board its owner can no longer read: that it is there and why it is stuck, not what it or its Todos say. */
+export const withheldSeries = (view: SeriesView): SeriesView => ({ ...view, template: { title: "" }, occurrences: [], private: true });

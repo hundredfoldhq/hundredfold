@@ -57,3 +57,56 @@ describe("a member's repeating Todos", () => {
     expect((await h.as(mia, "POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, {})).status).toBe(200);
   });
 });
+
+describe("a member who loses their role on the board", () => {
+  const sweepAt = async (when: number) =>
+    (await import("../../calendar/series.js")).sweepSeries(h.db, { calendar: { enabled: true, timeZone: "Europe/London" } }, when);
+  const occurrences = (id: string) => h.db.prepare("SELECT COUNT(*) FROM calendar_occurrences WHERE series_id = ?").pluck().get(id) as number;
+  const made = async (member: Member) =>
+    (await h.as(member, "POST", "/api/calendar/series", series("ops", { kind: "must_do", template: { title: "Mulch" } }))).body.series.id as string;
+  const inThreeDays = () => Date.now() + 3 * 24 * 60 * 60_000;
+
+  it("has no more Todos made there once removed, and can still see, pause and delete the series", async () => {
+    const ren = await h.join("ren@example.test", "collaborator", "ops", "Ren");
+    await h.as(ren, "PATCH", "/api/calendar/settings", { enabled: true });
+    const id = await made(ren);
+    expect((await h.operator("DELETE", `/api/boards/ops/members/${ren.userId}`)).status).toBe(200);
+    const before = occurrences(id);
+    await sweepAt(inThreeDays());
+    expect(occurrences(id)).toBe(before);
+    const listed = (await h.as(ren, "GET", "/api/calendar/series")).body.series;
+    expect(listed).toEqual([expect.objectContaining({ id, private: true, occurrences: [], problem: expect.objectContaining({ code: "board_unreadable" }) })]);
+    expect((await h.as(ren, "PATCH", `/api/calendar/series/${id}`, { paused: true })).status).toBe(200);
+    expect((await h.as(ren, "PATCH", `/api/calendar/series/${id}`, { board: "design", template: { title: "x" } })).status).toBe(404);
+    expect((await h.as(ren, "DELETE", `/api/calendar/series/${id}?closeOpen=true`)).status).toBe(409);
+    expect((await h.as(ren, "DELETE", `/api/calendar/series/${id}`)).status).toBe(200);
+  });
+
+  it("has none made as a viewer either, and cannot close the open ones by deleting the series", async () => {
+    const sol = await h.join("sol@example.test", "collaborator", "ops", "Sol");
+    await h.as(sol, "PATCH", "/api/calendar/settings", { enabled: true });
+    const id = await made(sol);
+    h.db.prepare("UPDATE board_members SET role = 'viewer' WHERE user_id = ?").run(sol.userId);
+    const before = occurrences(id);
+    await sweepAt(inThreeDays());
+    expect(occurrences(id)).toBe(before);
+    expect((await h.as(sol, "GET", "/api/calendar/series")).body.series[0]).toMatchObject({ private: false, problem: { code: "board_read_only" } });
+    expect((await h.as(sol, "DELETE", `/api/calendar/series/${id}?closeOpen=true`)).status).toBe(403);
+    expect((await h.as(sol, "DELETE", `/api/calendar/series/${id}`)).status).toBe(200);
+  });
+});
+
+describe("with the calendar off", () => {
+  it("answers a viewer's series write as every other calendar route does", async () => {
+    const config = { enabled: false };
+    const { runMemberCalendar } = await import("../member-calendar-routes.js");
+    const status: number[] = [];
+    const res = { writeHead: (code: number) => { status.push(code); return res; }, setHeader: () => res, end: () => res, on: () => res } as never;
+    const url = new URL("http://localhost/api/calendar/series");
+    await runMemberCalendar({
+      req: { headers: {}, method: "POST" }, res, params: {}, principal: { userId: vic.userId },
+      route: { method: "POST", pathname: url.pathname, url }, deps: { accounts: h.rt, home: h.home, getConfig: () => ({ calendar: config }) },
+    } as never);
+    expect(status).toEqual([404]);
+  });
+});

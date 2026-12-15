@@ -69,13 +69,13 @@ export class CalendarRepair {
   }
 
   /**
-   * An occurrence of a repeating Todo closing makes room in its series' stack (FR-044), so the series is looked at
-   * now rather than at the next sweep.
+   * An occurrence of a repeating Todo closing makes room in its series' stack (FR-044), and one opened again takes
+   * it back, so the series is looked at now rather than at the next sweep.
    */
   private occurrenceChanged(event: WorkItemEvent): void {
     // The calendar's own closings are the sweep's, which is already making room.
     if (event.kind !== "status_change" || event.actor === SERIES_ACTOR) return;
-    if (event.toStatus !== "done" && event.toStatus !== "cancelled") return;
+    if (![event.fromStatus, event.toStatus].some((status) => status === "done" || status === "cancelled")) return;
     // After the status write that raised this has committed.
     setImmediate(() => {
       try {
