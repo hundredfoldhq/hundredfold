@@ -6,18 +6,26 @@ import { patchGoogle, type GoogleStatusWire, type TodoRulesWire } from "@/lib/go
 import { FieldBlock, FieldRow, Section, SettingsInput, SettingsSelect } from "../shared"
 import type { GoogleCalendarActions } from "./use-google-calendar"
 
-function useBoards(): string[] {
-  const [boards, setBoards] = useState<string[]>([])
+export interface BoardOption {
+  slug: string
+  label: string
+}
+
+/** The boards the operator may choose from. A caller with a list of its own (a member's) skips the read. */
+function useBoards(given: BoardOption[] | undefined): BoardOption[] {
+  const [boards, setBoards] = useState<BoardOption[]>([])
+  const own = given !== undefined
   useEffect(() => {
+    if (own) return
     let cancelled = false
     api.getDepartments()
       .then(({ departments }) => {
-        if (!cancelled) setBoards(departments.filter((board) => board.selectable !== false).map((board) => board.slug))
+        if (!cancelled) setBoards(departments.filter((board) => board.selectable !== false).map((board) => ({ slug: board.slug, label: board.slug })))
       })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [])
-  return boards
+  }, [own])
+  return given ?? boards
 }
 
 function RuleRow({ when, value, onDelete, disabled }: { when: string; value: string; onDelete: () => void; disabled: boolean }) {
@@ -88,23 +96,24 @@ function TitleRule({ disabled, save }: { disabled: boolean; save: Save }) {
   )
 }
 
-function BoardChoice({ board, save }: { board: string | null; save: Save }) {
-  const boards = useBoards()
-  const shown = [...new Set([...boards, ...(board ? [board] : [])])]
+function BoardChoice({ board, save, boards: given }: { board: string | null; save: Save; boards: BoardOption[] | undefined }) {
+  const boards = useBoards(given)
+  // A board chosen before and no longer on the list stays shown, so what is saved is never hidden.
+  const shown = boards.some((entry) => entry.slug === board) || !board ? boards : [...boards, { slug: board, label: board }]
   return (
     <FieldRow label="New Todos go to">
       <SettingsSelect
         ariaLabel="New Todos go to"
         value={board ?? ""}
         onChange={(value) => void save({ board: value || null })}
-        options={[{ value: "", label: "My personal board" }, ...shown.map((slug) => ({ value: slug, label: slug }))]}
+        options={[{ value: "", label: "My personal board" }, ...shown.map((entry) => ({ value: entry.slug, label: entry.label }))]}
       />
     </FieldRow>
   )
 }
 
 /** Which events become Todos (FR-064). An event on a chosen calendar, or with the chosen words in its title. */
-export function TodoRules({ status, actions }: { status: GoogleStatusWire; actions: GoogleCalendarActions }) {
+export function TodoRules({ status, actions, boards }: { status: GoogleStatusWire; actions: GoogleCalendarActions; boards?: BoardOption[] }) {
   const rules: Rules = { calendars: [], titleTag: null, board: null, ...status.todoRules }
   const unruled = (status.calendars ?? []).filter((calendar) => !rules.calendars.includes(calendar.id))
   const save: Save = (change) => actions.run(() => patchGoogle({ todoRules: { ...rules, ...change } }))
@@ -125,7 +134,7 @@ export function TodoRules({ status, actions }: { status: GoogleStatusWire; actio
           </FieldRow>
         )}
         <TitleRule disabled={actions.busy} save={save} />
-        <BoardChoice board={rules.board} save={save} />
+        <BoardChoice board={rules.board} save={save} boards={boards} />
       </fieldset>
     </Section>
   )

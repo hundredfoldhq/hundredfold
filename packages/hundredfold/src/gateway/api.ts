@@ -414,6 +414,7 @@ import { recordRequester, requesterFromCaller } from "../calendar/privacy/reques
 import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
+import { forgetOwner } from "../calendar/google/disconnect.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
 import { GoogleSync } from "../calendar/google/sync.js";
 import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
@@ -679,6 +680,17 @@ export function calendarServices(context: ApiContext) {
     personalBoard: (owner) => ownerPersonalBoard({ getConfig: context.getConfig, emit: context.emit }, owner),
   }));
   return { home, repair, google, googleSync };
+}
+
+/** A deleted account's calendar data goes with it. The account is already gone: a failure here is logged, not answered. */
+function forgetCalendarOf(context: ApiContext, owner: string): void {
+  const failed = (error: unknown) =>
+    logger.warn(`[calendar] could not forget the Google connection of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+  try {
+    void forgetOwner({ db: initDb(), home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, auth: calendarServices(context).google(), owner }).catch(failed);
+  } catch (error) {
+    failed(error);
+  }
 }
 
 function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext): CalendarApiDeps {
@@ -1632,6 +1644,7 @@ export async function handleApiRequest(
       isOperator: (r) => scopedOperatorAuthenticated(r as HttpRequest, context),
       rejectIdentityGrant: (r, response, action) => rejectScopedIdentityGrant(r as HttpRequest, response, action, context),
       getConfig: context.getConfig,
+      forgetCalendar: (owner) => forgetCalendarOf(context, owner),
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.

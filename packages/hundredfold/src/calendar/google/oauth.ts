@@ -183,18 +183,26 @@ export class GoogleAuth {
     return { authUrl: url.href, state };
   }
 
+  /** Forget the connections an owner has begun and not finished. */
+  forgetPending(owner: string): void {
+    this.dropPending((entry) => entry.owner === owner);
+  }
+
   /** Whose connection a live state is finishing. */
   pendingOwner(state: string): string | undefined {
     this.dropExpired();
     return this.pending.get(state)?.owner;
   }
 
-  /** Spend a state: it is gone before anything is asked of Google, so it works once. */
-  private consume(state: string, redirectedUrl: string): { entry: Pending; code: string } {
+  /**
+   * Spend a state: it is gone before anything is asked of Google, so it works once. Only the owner it was started for
+   * may spend it; anyone else is refused as for an unknown state, and it stays good for its owner.
+   */
+  private consume(state: string, redirectedUrl: string, owner: string): { entry: Pending; code: string } {
     this.dropExpired();
     const entry = this.pending.get(state);
     const url = parseRedirect(redirectedUrl);
-    if (!entry || url?.searchParams.get("state") !== state) {
+    if (!entry || entry.owner !== owner || url?.searchParams.get("state") !== state) {
       throw new GoogleError("state_mismatch", "That address does not belong to this connection, or it has expired. Start again.");
     }
     this.pending.delete(state);
@@ -251,9 +259,9 @@ export class GoogleAuth {
     return primary.id;
   }
 
-  /** Finish a connection from the address the browser landed on. */
-  async finish(state: string, redirectedUrl: string): Promise<{ owner: string; account: string }> {
-    const { entry, code } = this.consume(state, redirectedUrl);
+  /** Finish `owner`'s connection from the address the browser landed on: a state started for another owner is refused. */
+  async finish(state: string, redirectedUrl: string, owner: string): Promise<{ owner: string; account: string }> {
+    const { entry, code } = this.consume(state, redirectedUrl, owner);
     let tokens: GoogleTokens;
     let account: string;
     try {
@@ -273,8 +281,8 @@ export class GoogleAuth {
   }
 
   /** Ask Google to forget the grant. Best effort: a grant already gone, or Google down, stops nothing. */
-  async revoke(owner: string): Promise<void> {
-    const tokens = readTokens(this.deps.home, owner);
+  async revoke(owner: string, held: GoogleTokens | undefined = readTokens(this.deps.home, owner)): Promise<void> {
+    const tokens = held;
     if (!tokens) return;
     try {
       await send(this.transport, REVOKE_URL, {

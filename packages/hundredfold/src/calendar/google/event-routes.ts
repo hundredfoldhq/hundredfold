@@ -48,7 +48,7 @@ async function eventToTodo(r: CalendarRequest): Promise<void> {
   const { board } = body;
   if (board !== undefined && board !== null) {
     const access = { db, canReadBoard: (slug: string) => r.deps.visibility().canReadBoard(slug) };
-    if (typeof board !== "string" || !isUsableBoard(access, board)) return badRequest(r.res, "board is not a board you can use");
+    if (typeof board !== "string" || !isUsableBoard(access, owner, board)) return badRequest(r.res, "board is not a board you can use");
   }
   const sync = r.deps.googleSync();
   try {
@@ -84,10 +84,12 @@ async function ignoreEvent(r: CalendarRequest): Promise<void> {
   json(r.res, { ignored: body.ignored });
 }
 
-const EVENT = "/api/calendar/events/:calendarId/:eventId";
+/** Written out, each, so the private-board read inventory and a member's allow-list can name them. */
+export const EVENT_PATH = "/api/calendar/events/:calendarId/:eventId";
+export const EVENT_TODO_PATH = "/api/calendar/events/:calendarId/:eventId/todo";
 
 export const EVENT_ROUTES: readonly CalendarRoute[] = [
-  { method: "POST", pattern: `${EVENT}/todo`, run: eventToTodo },
-  { method: "DELETE", pattern: `${EVENT}/todo`, run: unlinkTodo },
-  { method: "PATCH", pattern: EVENT, run: ignoreEvent },
+  { method: "POST", pattern: EVENT_TODO_PATH, run: eventToTodo },
+  { method: "DELETE", pattern: EVENT_TODO_PATH, run: unlinkTodo },
+  { method: "PATCH", pattern: EVENT_PATH, run: ignoreEvent },
 ];

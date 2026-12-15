@@ -22,6 +22,8 @@ export interface AccountsApiDeps {
   rejectIdentityGrant(req: IncomingMessage, res: ServerResponse, action: string): boolean;
   /** For the instance's time zone, the one a person who has set none is on. */
   getConfig?(): CalendarConfigSource;
+  /** A person's account was deleted: whatever the calendar holds for them goes too. */
+  forgetCalendar?(owner: string): void;
 }
 
 export interface AccountRouteContext {
