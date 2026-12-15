@@ -3,6 +3,7 @@ import { createTestHome } from "./helpers/turn-parity-harness.js";
 import { seedMessage, seedSession, seedTurn } from "./helpers/usage-analytics-seed.js";
 import { USAGE_FILTERS, USAGE_MAX_SERIES, USAGE_NONE, type UsageAnalytics, type UsageFilter, type UsageSpend, type UsageTokens } from "../../shared/usage-analytics-wire.js";
 import type { ClaudeAccountInfo } from "../../shared/engine-limits-accounts.js";
+import { describeUsageAccounts } from "../usage-analytics-accounts.js";
 
 /**
  * The per-account figures of `readUsageAnalytics`: what each login spent, on which models, in which bucket, the names
@@ -28,7 +29,7 @@ const wipe = () => db.exec("DELETE FROM turn_usage; DELETE FROM messages; DELETE
 const CLAUDE_ACCOUNTS: ClaudeAccountInfo[] = [
   { key: "claude", label: "claude", location: { kind: "local" }, profile: null, employees: [] },
   { key: "claude:work", label: "Work", location: { kind: "local" }, profile: { dir: "/profiles/work", key: "work" }, employees: [] },
-  { key: "claude@dev@box:prof", label: "Box login", location: { kind: "remote", host: "box" }, profile: null, remote: { destination: "dev@box", configDir: "/p" }, employees: [] },
+  { key: "claude@dev@box:0a1b2c3d", label: "Box login", location: { kind: "remote", host: "box" }, profile: null, remote: { destination: "dev@box", configDir: "/p" }, employees: [] },
 ];
 
 interface Query {
@@ -55,7 +56,7 @@ const TURNS: Turn[] = [
   { engine: "claude", account: "claude:work", model: "opus", day: "12", input: 30, output: 3, cacheRead: 300, cost: null, employee: "alice" },
   { engine: "claude", account: "claude:work", model: null, day: "12", input: 5, output: 1, turns: 0, employee: "alice" },
   { engine: "claude", account: "claude:friend", model: "sonnet", day: "11", input: 20, output: 2, cost: 0.2, employee: "bob" },
-  { engine: "claude", account: "claude@dev@box:prof", model: "opus", day: "12", input: 15, output: 1, cost: 0.15 },
+  { engine: "claude", account: "claude@dev@box:0a1b2c3d", model: "opus", day: "12", input: 15, output: 1, cost: 0.15 },
   { engine: "claude", account: null, model: "opus", day: "10", input: 9, output: 1, cost: 0.09 },
   { engine: "claude", account: null, model: null, day: "11", input: 0, output: 0, cost: 0.03 },
   { engine: "codex", account: "codex", model: "gpt-5", day: "11", input: 200, output: 20, cost: 0.25 },
@@ -154,7 +155,7 @@ describe("byAccount, accounts and perBucket", () => {
       ["claude", "claude:work", 383, 2],
       ["codex", "codex", 220, 1],
       ["claude", "claude:friend", 22, 1],
-      ["claude", "claude@dev@box:prof", 16, 1],
+      ["claude", "claude@dev@box:0a1b2c3d", 16, 1],
       ["opencode", "opencode/zen@dev@box", 15, 1],
       ["opencode", "opencode/anthropic", 13, 1],
       ["claude", USAGE_NONE, 10, 2],
@@ -185,7 +186,7 @@ describe("byAccount, accounts and perBucket", () => {
     const byKey = Object.fromEntries(answer.accounts.map((a) => [a.key, a]));
     expect(byKey["claude"]).toEqual({ key: "claude", engine: "claude", name: null, host: null });
     expect(byKey["claude:work"]).toEqual({ key: "claude:work", engine: "claude", name: "Work", host: null });
-    expect(byKey["claude@dev@box:prof"]).toEqual({ key: "claude@dev@box:prof", engine: "claude", name: "Box login", host: "box" });
+    expect(byKey["claude@dev@box:0a1b2c3d"]).toEqual({ key: "claude@dev@box:0a1b2c3d", engine: "claude", name: "Box login", host: "box" });
     // Removed from config: its history stays, named by its key's suffix.
     expect(byKey["claude:friend"]).toEqual({ key: "claude:friend", engine: "claude", name: "friend", host: null });
     expect(byKey["codex"]).toEqual({ key: "codex", engine: "codex", name: null, host: null });
@@ -196,12 +197,22 @@ describe("byAccount, accounts and perBucket", () => {
     // Without a roster every account is read from its key.
     const bare = Object.fromEntries((await run({ claudeAccounts: [] })).accounts.map((a) => [a.key, a]));
     expect(bare["claude:work"]).toMatchObject({ name: "work" });
-    expect(bare["claude@dev@box:prof"]).toEqual({ key: "claude@dev@box:prof", engine: "claude", name: "prof", host: "box" });
+    expect(bare["claude@dev@box:0a1b2c3d"]).toEqual({ key: "claude@dev@box:0a1b2c3d", engine: "claude", name: "dev@box (0a1b2c3d)", host: "box" });
+  });
+
+  it("names a removed remote Claude login by its destination, and tells two on one machine apart", () => {
+    const named = (key: string) => describeUsageAccounts([{ engine: "claude", key }], [])[0];
+    expect(named("claude@ann@box")).toEqual({ key: "claude@ann@box", engine: "claude", name: "ann@box", host: "box" });
+    expect(named("claude@bob@box")).toEqual({ key: "claude@bob@box", engine: "claude", name: "bob@box", host: "box" });
+    expect(named("claude@ann@box:0a1b2c3d")).toMatchObject({ name: "ann@box (0a1b2c3d)", host: "box" });
+    // An IPv6 host has colons of its own: only a trailing profile key is one.
+    expect(named("claude@ann@fe80::12")).toMatchObject({ name: "ann@fe80::12", host: "fe80::12" });
+    expect(named("claude@ann@fe80::12:0a1b2c3d")).toMatchObject({ name: "ann@fe80::12 (0a1b2c3d)", host: "fe80::12" });
   });
 
   it("offers every account the range holds, with the unknown one last", async () => {
     const { options } = await run();
-    expect(options.account).toEqual(["claude", "claude:friend", "claude:work", "claude@dev@box:prof", "codex", "codex@dev@box", "opencode/anthropic", "opencode/zen@dev@box", USAGE_NONE]);
+    expect(options.account).toEqual(["claude", "claude:friend", "claude:work", "claude@dev@box:0a1b2c3d", "codex", "codex@dev@box", "opencode/anthropic", "opencode/zen@dev@box", USAGE_NONE]);
     expect((await run({ from: "2025-03-10", to: "2025-03-10" })).options.account).toEqual(["claude", "claude:work", "opencode/anthropic", USAGE_NONE]);
   });
 

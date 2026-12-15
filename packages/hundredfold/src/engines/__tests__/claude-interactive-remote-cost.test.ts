@@ -254,6 +254,18 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
       expect(recorded.at(-1)!.account).toBe(`claude:${claudeProfile!.key}`);
     });
 
+    it.runIf(_where === "local")("keeps what a login spent on it when the session moves to another before the spend is counted", async () => {
+      await plainTurn("m1");
+      followUp("f1");
+      // The session moves to a named login, and a sign of the first one's work still on its way arrives late.
+      const profileDir = path.join(dir, "other");
+      fs.mkdirSync(profileDir);
+      engine.ensureIdleSpawn("s1", { cwd: "/tmp", model: "opus", claudeProfile: claudeProfileFromDir(profileDir) } as never);
+      hook({ hook_event_name: "SubagentStop", transcript_path: transcript });
+      await quiet();
+      expect(recorded.at(-1)!.account).toBe("claude");
+    });
+
     it("counts a turn typed in the terminal and a sub-agent's work after the last turn", async () => {
       await plainTurn("m1");
       hook({ hook_event_name: "UserPromptSubmit", prompt: "typed" });
@@ -365,6 +377,8 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
       expect(requests()).toBe(1);
       await quiet();
       expect(requests()).toBe(3);
+      // What the turn spent that nobody recorded goes on the login it ran on.
+      expect(recorded.at(-1)!.account).toBe(_where === "local" ? "claude" : "claude@builder@build-box");
     });
 
     it("leaves a turn alone while its caller has yet to record it", async () => {

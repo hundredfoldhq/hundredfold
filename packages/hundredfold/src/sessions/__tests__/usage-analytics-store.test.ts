@@ -740,12 +740,13 @@ describe("query plans", () => {
       ["SELECT MIN(source) AS value FROM turn_usage WHERE source > ?", "idx_turn_usage_source_at"],
       ["SELECT MIN(account) AS value FROM turn_usage WHERE engine = ? AND account > ?", "idx_turn_usage_engine_account_model_at"],
       ["SELECT MIN(model) AS value FROM turn_usage WHERE engine = ? AND account IS ? AND model > ?", "idx_turn_usage_engine_account_model_at"],
-      ["SELECT 1 AS found FROM turn_usage WHERE engine = ? AND account IS NULL AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_engine_account_model_at"],
       ["SELECT 1 AS found FROM turn_usage WHERE engine = ? AND account IS ? AND model IS NULL AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_engine_account_model_at"],
+      ["SELECT 1 AS found FROM turn_usage WHERE engine = ? AND account IS ? AND model = ? AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_engine_account_model_at"],
       ["SELECT at_ms AS at FROM turn_usage WHERE input_tokens IS NOT NULL OR output_tokens IS NOT NULL OR cache_read_tokens IS NOT NULL OR cache_write_tokens IS NOT NULL ORDER BY at_ms LIMIT 1", "idx_turn_usage_with_tokens"],
     ] as const) {
       const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.split("?").length - 1).fill("x")) as Array<{ detail: string }>).map((row) => row.detail).join(" | ");
       expect(plan, sql).toContain(index);
+      if (sql.includes("at_ms >= ?")) expect(plan, sql).toMatch(/at_ms>\? AND at_ms<\?/); // A lookup that names the range must seek it, not read the history it has before it.
       expect(plan, sql).not.toMatch(/SCAN turn_usage(?! USING)/); // The first-token lookup scans its own index, and stops at the first entry.
     }
   });

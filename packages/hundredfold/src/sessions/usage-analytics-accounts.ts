@@ -13,15 +13,21 @@ const OPENCODE_PREFIX = "opencode/";
 /** The machine of a `user@host` destination. */
 const hostOf = (destination: string): string => destination.slice(destination.lastIndexOf("@") + 1);
 
-/** A Claude key's parts: `claude:<profile key>` is a local profile, `claude@<user>@<host>[:<profile key>]` another machine's login. */
+/** The profile key a remote Claude login ends in: eight hex digits after a colon, which a destination's own colons (an IPv6 host) never end in. */
+const PROFILE_KEY_SUFFIX = /:([0-9a-f]{8})$/;
+
+/**
+ * A Claude key's parts: `claude:<profile key>` is a local profile, `claude@<user>@<host>[:<profile key>]` another
+ * machine's login, named as the roster names it, by its destination, with the profile key after it when there is one.
+ */
 function describeClaudeKey(key: string): UsageAccount {
   const engine = "claude";
   if (key.startsWith(`${DEFAULT_CLAUDE_ACCOUNT}:`)) return { key, engine, name: key.slice(DEFAULT_CLAUDE_ACCOUNT.length + 1) || null, host: null };
   if (!key.startsWith(`${DEFAULT_CLAUDE_ACCOUNT}@`)) return { key, engine, name: null, host: null };
   const rest = key.slice(DEFAULT_CLAUDE_ACCOUNT.length + 1);
-  const colon = rest.indexOf(":");
-  const destination = colon < 0 ? rest : rest.slice(0, colon);
-  return { key, engine, name: colon < 0 ? null : rest.slice(colon + 1) || null, host: hostOf(destination) || null };
+  const profile = PROFILE_KEY_SUFFIX.exec(rest)?.[1];
+  const destination = profile ? rest.slice(0, -profile.length - 1) : rest;
+  return { key, engine, name: destination ? (profile ? `${destination} (${profile})` : destination) : null, host: hostOf(destination) || null };
 }
 
 /** A key's parts when the roster does not name it. `engine@<destination>` is another machine's; opencode's provider is its name. */

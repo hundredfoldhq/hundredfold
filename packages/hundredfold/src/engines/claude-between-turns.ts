@@ -80,11 +80,16 @@ export class BetweenTurns {
     this.wake(sessionId);
   }
 
-  /** The conversation is being worked in, or has been from `since` on. */
+  /**
+   * The conversation is being worked in, or has been from `since` on. Spend already pending keeps the login it was first
+   * noted with: a late sign of it, after the session moved to another login, says nothing about who spent it.
+   */
   note(source: SpendSource, since = Date.now()): void {
     const key = keyOf(source);
     const pending = this.pending.get(key);
-    this.pending.set(key, { ...pending, source, since: Math.min(since, pending?.since ?? since), last: Date.now() });
+    const account = pending?.source.launch.account;
+    const noted = account !== undefined && account !== source.launch.account ? { ...source, launch: { ...source.launch, account } } : source;
+    this.pending.set(key, { ...pending, source: noted, since: Math.min(since, pending?.since ?? since), last: Date.now() });
     this.arm(key);
   }
 

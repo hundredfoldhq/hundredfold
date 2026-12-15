@@ -355,14 +355,17 @@ function ledgerHops(database: Database.Database, lo: number, hi: number) {
 
 type LedgerHops = ReturnType<typeof ledgerHops>;
 
-/** The accounts an engine has turns on in the range: the one that is not known (NULL) first, then each by name. */
+/**
+ * The accounts an engine has turns on, the one that is not known (NULL) first, then each by name. They are found over the
+ * whole ledger, not the range: the index is (engine, account, model, at_ms), so a lookup that skips the model has no time
+ * bound and would read a login's whole history. `modelsSeen` seeks each with its range and finds none for a login that
+ * has no turns in it.
+ */
 async function accountsSeen(hops: LedgerHops, engine: string, pause: Pause): Promise<Array<string | null>> {
   const nextAccount = hops.hop("account", "engine = ? AND ");
-  const unknownHere = hops.exists("engine = ? AND account IS NULL");
-  const accountHere = hops.exists("engine = ? AND account = ?");
-  const accounts: Array<string | null> = unknownHere(engine) ? [null] : [];
+  const accounts: Array<string | null> = [null];
   for (let account = nextAccount([engine], ""); account !== null; account = nextAccount([engine], account)) {
-    if (accountHere(engine, account)) accounts.push(account);
+    accounts.push(account);
     await pause();
   }
   return accounts;
