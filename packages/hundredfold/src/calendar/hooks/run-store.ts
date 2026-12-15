@@ -47,6 +47,13 @@ export function interruptLeftoverRuns(): number {
   ).run(new Date().toISOString()).changes;
 }
 
+/** The newest run a hook wrote on a calendar event. */
+export function lastCalendarRunOf(hook: string): { startedAt: string; status: HookRunStatus } | undefined {
+  return initDb().prepare(
+    "SELECT started_at AS startedAt, status FROM calendar_hook_runs WHERE hook_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1",
+  ).get(hook) as { startedAt: string; status: HookRunStatus } | undefined;
+}
+
 /** The chain a calendar hook's spawn recorded, found by the run id its session's `sourceRef` carries. */
 export function calendarChainOfFire(fireId: string): string[] {
   const row = initDb().prepare("SELECT chain FROM calendar_hook_runs WHERE id = ? AND action = 'spawn'").get(fireId) as { chain: string } | undefined;

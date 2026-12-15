@@ -299,6 +299,10 @@ const hooks = (name, title, query, rest) => ({
 const STATES = [
   hooks('hooks-runs', 'The hook history', ''),
   hooks('hooks-suppressed', 'The hook history: a run held back from a loop', '?outcome=suppressed'),
+  hooks('hooks-calendar', 'A hook that only hears calendar events, and has fired', '?hook=watch-busy-time', {
+    root: ':has(> [data-testid=run-log])',
+    open: async (page) => { await page.getByTestId('hook-row-watch-busy-time').getByText(/^fired /).waitFor(); await page.getByTestId('run-log-empty').waitFor(); await settle(page) },
+  }),
   scene('notice-block-member', 'The same for a member', { who: 'mia', root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('block_start') }),
   scene('notice-plan-member', 'The day\'s plan for a member', { who: 'mia', root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('daily_plan') }),
   scene('notice-block', 'A notification that work starts soon', { root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('block_start') }),

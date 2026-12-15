@@ -40,6 +40,7 @@ function writeConfig() {
   config.hooks = [
     { name: 'check-the-estimate', event: 'todo.scheduling_changed', match: { actor: 'assistant' }, action: { spawn: { employee: 'assistant', prompt: 'Check the new estimate.' } } },
     { name: 'note-the-change', event: 'todo.scheduling_changed', match: { actor: 'assistant' }, action: { command: { run: 'true' } } },
+    { name: 'watch-busy-time', event: 'calendar.busy_changed', action: { command: { run: 'true' } } },
   ]
   fs.writeFileSync(file, yaml.dump(config))
   fs.writeFileSync(path.join(home, '.claude-sandbox', '.credentials.json'), '{"fake":true}')
