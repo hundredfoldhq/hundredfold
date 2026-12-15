@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll } from 'vitest';
 import { LEGACY_ENV_PREFIXES } from './src/shared/legacy/names.js';
 import {
   assertIsolatedClaudeConfigDir,
@@ -11,8 +14,19 @@ assertIsolatedTestHome(process.env.HUNDREDFOLD_HOME);
 // A safe run-level home still shares SQLite state across forks. Allocate before
 // static imports freeze paths; global teardown removes every file subtree.
 // It also replaces CLAUDE_CONFIG_DIR, so no test reaches the real transcripts.
-createIsolatedTestFileHome();
+const fileHome = createIsolatedTestFileHome();
 assertIsolatedClaudeConfigDir(process.env.CLAUDE_CONFIG_DIR);
+// Remove the file's home once the file is done. Left to global teardown, a run holds every file's
+// home until it ends (a thousand of them, over a gigabyte), and a run that is killed leaves them all.
+// A path that cannot be removed now (a handle still open) stays for teardown and the next run's reaper.
+const fileHomeBase = path.dirname(fileHome);
+afterAll(() => {
+  try {
+    fs.rmSync(fileHomeBase, { recursive: true, force: true });
+  } catch {
+    // Removed by global teardown or the next run.
+  }
+});
 // opencode keeps its stored credentials under the data directory. The limits collector reads them to ask
 // OpenCode Go for usage, so a suite on a machine signed in to opencode would otherwise make a real request with
 // the operator's key. Pointing the data directory into the isolated home leaves no credential to find.
