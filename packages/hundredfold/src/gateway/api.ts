@@ -13,6 +13,7 @@ import { resolveStaleChatPolicy } from "../shared/stale-chat.js";
 export { compactEmployeeRole } from "../shared/employee-role.js";
 import {
   getModelRegistry,
+  syncInstalledEngines,
   invalidateModelRegistry,
   refreshAntigravityModels,
   refreshClaudeModels,
@@ -24,6 +25,7 @@ import {
   refreshMusecodeModels,
 } from "../shared/models.js";
 import { withEngineHealth } from "../shared/engine-health.js";
+import { enginesOnRemoteHosts } from "../shared/engine-logins.js";
 import { withInternalFallback } from "../engines/opencode-internal-fallback.js";
 import { validateNewSessionSelection, validateSessionPatch } from "../sessions/session-patch.js";
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
@@ -408,6 +410,17 @@ const AUTH_BODY_MAX_BYTES = 16 * 1024;
 const DISPATCH_MESSAGE_MAX_CHARS = 6000;
 /** The block cap counts JSON-escaped characters (a control character is six), so the text is dropped past this. */
 const DISPATCH_BLOCK_BUDGET_CHARS = 30_000;
+
+/** The `/api/engines` body. `onRemoteHost` marks an engine a remote host employees run on has, or may have. */
+function enginesPayload(config: HundredfoldConfig): { default: string; engines: Record<string, unknown> } {
+  syncInstalledEngines(config);
+  const remote = enginesOnRemoteHosts(config, orgRegistry(config).values());
+  const engines = withInternalFallback(withEngineHealth(getModelRegistry(config), config));
+  return {
+    default: config.engines.default,
+    engines: Object.fromEntries(Object.entries(engines).map(([name, entry]) => [name, remote.has(name) ? { ...entry, onRemoteHost: true } : entry])),
+  };
+}
 
 function clipDispatchMessage(text: string): string {
   if (text.length <= DISPATCH_MESSAGE_MAX_CHARS) return text;
@@ -4853,8 +4866,7 @@ export async function handleApiRequest(
     // for the UI model/effort selectors). Synthesized from engines.<name>.model
     // when no `models:` block is configured.
     if (method === "GET" && pathname === "/api/engines") {
-      const config = context.getConfig();
-      return json(res, { default: config.engines.default, engines: withInternalFallback(withEngineHealth(getModelRegistry(config), config)) });
+      return json(res, enginesPayload(context.getConfig()));
     }
 
     // GET /api/fallback-preview?engine=&model=&employee= — the fallback view a new session
@@ -4887,7 +4899,7 @@ export async function handleApiRequest(
         refreshHermesModels(config),
       ]);
       context.emit("engines:updated", {});
-      return json(res, { default: config.engines.default, engines: withInternalFallback(withEngineHealth(getModelRegistry(config), config)) });
+      return json(res, enginesPayload(config));
     }
 
     // GET /api/engine-limits — live/snapshot quota windows and static capability

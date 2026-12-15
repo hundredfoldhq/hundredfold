@@ -19,6 +19,7 @@ vi.mock('@/hooks/use-employees', () => ({
   useOrg: () => ({ data: { employees: [{ name: 'op', displayName: 'Operator' }, { name: 'lead', displayName: 'Team Lead' }] } }),
 }))
 vi.mock('@/hooks/use-sessions', () => ({
+  useRenamedTitles: () => ({}),
   useUpdateSession: () => ({ mutateAsync: vi.fn().mockResolvedValue(undefined) }),
   useSessions: () => ({
     data: [

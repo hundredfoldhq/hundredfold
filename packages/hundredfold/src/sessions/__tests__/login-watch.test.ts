@@ -37,6 +37,7 @@ import { registerRemoteLoginReader, type RemoteLoginFacts } from "../../shared/e
 import { DEFAULT_CLAUDE_ACCOUNT } from "../../shared/engine-account.js";
 import { DEFAULT_LOGIN_WARNING_KEY } from "../../shared/claude-auth-outage.js";
 import { registerAccountRoster } from "../../shared/engine-limits-accounts.js";
+import { engineAvailable } from "../../shared/models.js";
 import { observeClaudeTurnOutcome, refuseClaudeLaunch } from "../claude-auth-watch.js";
 import { checkEngineLogins, observeEngineLoginOutcome } from "../login-watch.js";
 
@@ -247,6 +248,28 @@ describe("a refused login", () => {
     await checkEngineLogins(config(), at(3 * HOUR));
     settle();
     expect(hoisted.sent).toHaveLength(2);
+  });
+});
+
+describe("engines this instance does not have or use", () => {
+  const signedOutCodex = () => {
+    fs.mkdirSync(path.join(dir, "codex"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "codex", "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: {} }));
+  };
+
+  it("says nothing about an engine that is not installed, whatever its auth file holds", async () => {
+    signedOutCodex();
+    vi.mocked(engineAvailable).mockImplementation((_config, name) => name !== "codex");
+    const logins = await checkEngineLogins(config(), NOW);
+    settle();
+    expect(logins.map((login) => login.engine)).not.toContain("codex");
+    expect(hoisted.sent).toEqual([]);
+    vi.mocked(engineAvailable).mockImplementation(() => true);
+  });
+
+  it("leaves out an installed engine that was never signed in and nothing uses", async () => {
+    const logins = await checkEngineLogins(config(), NOW);
+    expect([...new Set(logins.map((login) => login.engine))]).toEqual(["claude"]);
   });
 });
 

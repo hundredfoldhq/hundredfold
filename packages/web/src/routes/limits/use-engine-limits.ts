@@ -133,11 +133,14 @@ export type EngineLimitsState = PolledReadState<EngineLimitsResponse>
  * abort-bounded request, last-known data kept on failure, a display clock) —
  * plus the one rule that is this page's own: a degraded refresh merges over the
  * last-known authoritative windows rather than replacing them.
+ *
+ * Name an engine to be answered for it even when the dashboard would leave it
+ * out, as Settings does while that engine is still being set up.
  */
-export function useEngineLimits(): EngineLimitsState {
+export function useEngineLimits(engine?: string): EngineLimitsState {
   return usePolledRead<EngineLimitsResponse>({
-    fetch: (signal) => api.getEngineLimits(undefined, { signal }),
-    forceFetch: () => api.refreshEngineLimits(),
+    fetch: (signal) => api.getEngineLimits(engine, { signal }),
+    forceFetch: () => api.refreshEngineLimits(engine),
     followUpMs: (data) => (data.refreshing ? LIMITS_FOLLOW_UP_MS : undefined),
     merge: mergeAuthoritative,
     intervalMs: LIMITS_REFRESH_INTERVAL_MS,

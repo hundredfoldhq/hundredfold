@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, GripVertical, X } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { SettingsSelect } from "../shared"
 import type { EnginesResponse } from "@/lib/api"
+import { engineChoices } from "@/lib/engine-registry"
 import { engineDisplayName } from "@/lib/engine-names"
 import { ChainModelSelect } from "./chain-model-select"
 import { isGroupItem, itemLabel, noModelLabel, profileOptionsFor, withEngine, withModel, withProfile, type ChainItem, type OpencodeAccountRef } from "./chain-links"
@@ -29,6 +30,8 @@ function RowButton({ label, move, disabled, onClick, children }: {
 
 /** What a row's three fields draw their options from, and what they are called. */
 export interface RowFields {
+  /** The chain only ever runs on the gateway (a local employee's own), so engines that exist on a remote host alone are not offered. */
+  gatewayOnly?: boolean
   registry: EnginesResponse
   profiles: string[]
   /** The names a link may carry without being flagged unknown, when that is more than the picker offers (default: `profiles`). */
@@ -61,7 +64,7 @@ function RowTarget({ link, index, fields, onChange }: {
           value={link.engine}
           ariaLabel={`Engine of ${at}`}
           onChange={(engine) => onChange(withEngine(link, engine))}
-          options={Object.values(fields.registry.engines).map((e) => ({ value: e.name, label: engineDisplayName(e.name) }))}
+          options={engineChoices(fields.registry, link.engine, !fields.gatewayOnly).map((e) => ({ value: e.name, label: engineDisplayName(e.name) }))}
         />
       </div>
       {profiles && (

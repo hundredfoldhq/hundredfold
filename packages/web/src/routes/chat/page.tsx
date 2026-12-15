@@ -43,7 +43,7 @@ import { useRouteSelection, useRouteTabs } from './use-route-tabs'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
 import { consoleParentChat } from './console-parent-chat'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
-import { useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
+import { consolesAsked, useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
 import { useIsConsole } from '@/components/consoles/use-is-console'
 import { focusedTab } from './layout/route-tab'
 import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
@@ -150,10 +150,12 @@ function ChatPage() {
   const [pendingEmployee, setPendingEmployee] = useState<string | null>(null)
   const sessionsQuery = useSessions()
   // Which pane the route shows, when it may show it, and the optimistic bubble handed to the session the pane creates.
-  const { paneKey, committedId, awaitingOpen, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.length ?? 0 })
-  const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data)
+  const { paneKey, committedId, awaitingOpen, heldId, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.length ?? 0 })
+  const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data, heldId)
   const { viewport, focusedSessionId, gridPaneKeys } = gridState
-  const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && mobileView === 'sidebar', pendingNavRef, keptChat, setKeptChat })
+  // The list is in front from the commit that lands on an address asking for the consoles list (More's Consoles): the
+  // request's own effect puts it there a commit later, and the bare address must not be moved to the page behind it meanwhile.
+  const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && (mobileView === 'sidebar' || consolesAsked(location.state)), pendingNavRef, keptChat, setKeptChat })
   const { adoptRouteChat } = workingSet
   const paneState = useChatPaneState(committedId, focusedSessionId)
   const sessionMeta = paneState.meta

@@ -7,14 +7,14 @@ import {
   type ClaudeAccountInfo,
   type EngineLimitAccountSnapshot,
 } from "../shared/engine-limits-accounts.js";
-import { configuredEngineNames } from "../shared/engine-limits-configured.js";
+import { configuredEngineNames, scopeEngineLimitsToShown } from "../shared/engine-limits-configured.js";
 import { collectOpencodeAccounts } from "../shared/engine-limits-opencode-accounts.js";
 import { collectEngineSnapshot, collectProviderUsage } from "../shared/engine-limits.js";
 import { baseSnapshot, nowIso } from "../shared/engine-limits-util.js";
-import { collectEngineLogins, type EngineLogin } from "../shared/engine-logins.js";
+import { collectEngineLogins, installedEngineNames, type EngineLogin } from "../shared/engine-logins.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "../shared/engine-account.js";
-import { getModelRegistry } from "../shared/models.js";
-import type { Employee, EngineLimitEngineSnapshot, EngineLimitsResponse, HundredfoldConfig } from "../shared/types.js";
+import { getModelRegistry, syncInstalledEngines } from "../shared/models.js";
+import type { Employee, EngineLimitEngineSnapshot, EngineLimitsResponse, HundredfoldConfig, ModelRegistry } from "../shared/types.js";
 import {
   keepHostLogins,
   keepSnapshot,
@@ -34,6 +34,9 @@ import { LIMITS_REVALIDATE_MS, LIMITS_SLOW_MS, Slot, type SlotRead, type SlotTim
  * account and each machine's logins is collected on its own, in the background,
  * and a request is answered from whatever has been read so far. A reading that
  * is slow or failing holds up nothing but itself, and says so.
+ *
+ * The dashboard's answer is cut to the engines the instance has and uses when it
+ * is composed, from what is already known; `?engine=` is answered whole.
  */
 
 export interface LimitsSources {
@@ -41,6 +44,7 @@ export interface LimitsSources {
   engine: typeof collectEngineSnapshot;
   account: typeof readClaudeAccount;
   logins: typeof collectEngineLogins;
+  installed: typeof installedEngineNames;
 }
 
 const DEFAULT_SOURCES: LimitsSources = {
@@ -48,6 +52,7 @@ const DEFAULT_SOURCES: LimitsSources = {
   engine: collectEngineSnapshot,
   account: readClaudeAccount,
   logins: collectEngineLogins,
+  installed: installedEngineNames,
 };
 
 export interface FeedOptions {
@@ -74,6 +79,11 @@ interface Plan {
   claudeAccounts: ClaudeAccountInfo[];
   loginEngines: string[];
   scopes: LoginScope[];
+  employees: Employee[];
+  /** The one engine asked for by name, answered whatever its state. */
+  asked?: string;
+  /** That engine again when it is not installed here: its login is listed all the same. */
+  unlisted?: string;
 }
 
 type Visit = <T>(slot: Slot<T>, read: SlotRead<T>) => void;
@@ -82,6 +92,8 @@ export class EngineLimitsFeed {
   private readonly engines = new Map<string, Slot<EngineValue>>();
   private readonly accounts = new Map<string, Slot<AccountValue>>();
   private readonly hosts = new Map<string, Slot<EngineLogin[]>>();
+  /** Whether each engine's CLI was here when its held reading was asked for. */
+  private readonly available = new Map<string, boolean>();
   private readonly sources: LimitsSources;
   private readonly timing: SlotTiming;
 
@@ -112,16 +124,31 @@ export class EngineLimitsFeed {
     await Promise.all(runs);
   }
 
+  /** A reading taken before a CLI appeared or went says nothing about the engine now. */
+  private forgetMoved(registry: ModelRegistry): void {
+    for (const [name, entry] of Object.entries(registry)) {
+      if (this.available.get(name) === !entry.available) {
+        this.engines.delete(name);
+        if (name === "claude") this.accounts.clear();
+      }
+      this.available.set(name, entry.available);
+    }
+  }
+
   private plan(config: HundredfoldConfig, options: FeedOptions): Plan {
+    syncInstalledEngines(config);
     const registry = getModelRegistry(config);
+    this.forgetMoved(registry);
     const employees = [...(options.employees ?? rosterEmployees())];
     const configured = configuredEngineNames(config, employees);
     const names = options.engine ? [options.engine] : Object.keys(registry).filter((name) => configured.has(name));
     const loginEngines = Object.keys(registry).filter((name) => configured.has(name) || name === options.engine);
     const claudeAccounts = loginEngines.includes("claude") ? claudeAccountsFor(employees, config) : [];
     const accounts = names.includes("claude") && claudeAccounts.length > 1 ? claudeAccounts : [];
-    const scopes = loginScopes({ config, engines: loginEngines, employees, claudeAccounts });
-    return { config, names, accounts, claudeAccounts, loginEngines, scopes };
+    const asked = options.engine;
+    const unlisted = asked && registry[asked] && !registry[asked].available ? asked : undefined;
+    const scopes = loginScopes({ config, engines: loginEngines, employees, claudeAccounts, unlisted });
+    return { config, names, accounts, claudeAccounts, loginEngines, scopes, employees, asked, unlisted };
   }
 
   private slot<T>(slots: Map<string, Slot<T>>, key: string, merge: (prev: T | undefined, next: T) => T): Slot<T> {
@@ -176,8 +203,10 @@ export class EngineLimitsFeed {
   }
 
   private async readLogins(plan: Plan, scope: LoginScope, fresh: boolean): Promise<EngineLogin[]> {
+    const here = (engine: string) => engine === plan.unlisted || getModelRegistry(plan.config)[engine]?.available === true;
     const rows = await this.sources.logins(plan.config, plan.loginEngines, {
       employees: scope.employees, claudeAccounts: scope.claudeAccounts, remoteRead: { wait: true, fresh },
+      ...(plan.unlisted ? { onGateway: here } : {}),
     });
     // A host's read also lists the gateway's own logins of each engine; those are the local scope's to say.
     return scope.remote ? rows.filter((row) => row.location === "remote") : rows;
@@ -189,7 +218,7 @@ export class EngineLimitsFeed {
     const accounts = this.composeAccounts(plan, engines);
     const rows = plan.scopes.flatMap((scope) => this.hostRows(scope));
     const pending = plan.scopes.filter((scope) => this.hosts.get(scope.id)?.value === undefined).map((scope) => scope.host);
-    return {
+    const response: EngineLimitsResponse = {
       generatedAt: nowIso(),
       default: config.engines.default,
       engines,
@@ -198,6 +227,9 @@ export class EngineLimitsFeed {
       ...(pending.length > 0 ? { loginsPending: pending } : {}),
       ...(this.isReading(plan) ? { refreshing: true as const } : {}),
     };
+    if (plan.asked) return response;
+    const installed = this.sources.installed(config, plan.loginEngines, plan.employees, plan.claudeAccounts);
+    return scopeEngineLimitsToShown(response, config, plan.employees, installed);
   }
 
   private isReading(plan: Plan): boolean {

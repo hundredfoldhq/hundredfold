@@ -49,6 +49,18 @@ beforeEach(() => {
 })
 
 describe("EmployeeFallbackField", () => {
+  it("offers an engine only a remote host has to a remote employee, not to one on the gateway", () => {
+    registry.current = { default: "claude", engines: { claude: entry("claude"), codex: entry("codex"), pi: { ...entry("pi"), available: false, onRemoteHost: true } } }
+    const offered = (employee: Employee) => {
+      const view = render(<EmployeeFallbackField employee={employee} engine="claude" value={[{ engine: "codex" }]} onChange={() => {}} />)
+      const names = Array.from(screen.getByRole("combobox", { name: "Engine of link 1 of the Writer chain" }).querySelectorAll("option"), (o) => o.value)
+      view.unmount()
+      return names
+    }
+    expect(offered({ ...EMP, remoteHost: "buildbox", remoteUser: "dev" })).toEqual(["claude", "codex", "pi"])
+    expect(offered(EMP)).toEqual(["claude", "codex"])
+  })
+
   it("offers to use the default, naming where it comes from: the account when it writes a chain", () => {
     render(<EmployeeFallbackField employee={EMP} engine="claude" value={null} onChange={() => {}} />)
 
