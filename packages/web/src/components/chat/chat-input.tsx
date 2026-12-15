@@ -18,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
 import { DeliverySelect } from './delivery-select'
+import { isPlainlyImage, pastedFileCandidates, resolvePastedImages } from './pasted-images'
 import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
 // The calendar and the picker load when the first one is opened, not with every chat.
@@ -202,6 +203,8 @@ export function ChatInput({
   const [commandFilter, setCommandFilter] = useState('')
   const [commandIndex, setCommandIndex] = useState(0)
   const [pendingAttachments, setPendingAttachments] = useState<MediaAttachment[]>([])
+  // A pasted image the composer could not attach: said where the person is looking, until they type or attach again.
+  const [attachError, setAttachError] = useState<string | null>(null)
   // While a turn runs, a sent message either waits for it or cuts it off.
   // The standing choice is remembered across sessions.
   const [sendDelivery, setSendDelivery] = useState<SendDelivery>(() => readSendDelivery(typeof localStorage === 'undefined' ? null : localStorage))
@@ -350,6 +353,7 @@ export function ChatInput({
     const val = e.target.value
     setValue(val)
     clearRestored()
+    setAttachError(null)
 
     // Detect slash commands: text starts with / and has no space yet (still typing the command name)
     if (val.startsWith('/') && !val.includes(' ')) {
@@ -575,19 +579,20 @@ export function ChatInput({
   }
 
   async function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
-    const items = e.clipboardData?.items
-    if (!items) return
-
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.startsWith('image/')) {
-        e.preventDefault()
-        const file = items[i].getAsFile()
-        if (file) {
-          const att = await fileToAttachment(file)
-          setPendingAttachments((prev) => [...prev, att])
-        }
-        return
-      }
+    // The clipboard is only readable during the event: take the files now, decode them after.
+    const candidates = pastedFileCandidates(e.clipboardData)
+    if (candidates.length === 0) return
+    if (candidates.some(isPlainlyImage)) e.preventDefault()
+    try {
+      const images = await resolvePastedImages(candidates)
+      if (images.length === 0) return
+      // A file the browser says is an image but cannot decode is refused as a whole, never half attached.
+      const attachments: MediaAttachment[] = []
+      for (const image of images) attachments.push(await fileToAttachment(image))
+      setAttachError(null)
+      setPendingAttachments((prev) => [...prev, ...attachments])
+    } catch {
+      setAttachError('That image could not be attached. Try the attach button instead.')
     }
   }
 
@@ -707,6 +712,11 @@ export function ChatInput({
           hairline at rest. A low-opacity accent ring (not a 1px border) marks
           the streaming state. */}
       <ComposerCard active={isActive} loading={loading} disabled={disabled} textareaRef={textareaRef}>
+        {attachError && (
+          <p role="alert" data-testid="attach-error" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+            {attachError}
+          </p>
+        )}
         {restored && (
           <p role="status" data-testid="draft-restored-notice" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             That scheduled message is no longer scheduled. Your edit is back here as a draft.
