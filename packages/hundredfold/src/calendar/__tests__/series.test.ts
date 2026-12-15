@@ -142,6 +142,18 @@ describe("making occurrences", () => {
     }
   });
 
+  it("can still be paused once the default estimate has grown past its fixed time, but not re-timed (FR-047)", async () => {
+    const config = await import("../runs/config.js");
+    const created = await make({ fixedTime: "22:30", template: { title: "Wind down" } });
+    config.writeConfigText("@operator", "---\ndefaultEstimateMin: 120\n---\n", home);
+    try {
+      await expectStatus(call("PATCH", `/api/calendar/series/${created.id}`, { paused: true, stackLimit: 2 }), 200);
+      expect((await call("PATCH", `/api/calendar/series/${created.id}`, { fixedTime: "22:45" })).status).toBe(400);
+    } finally {
+      fs.rmSync(config.configFile("@operator", home), { force: true });
+    }
+  });
+
   it("makes nothing twice: two sweeps, a restart and a skipped day leave one row for each period (idempotence)", async () => {
     const created = await make({ leadMin: 0 });
     for (const when of [at(MONDAY, "08:05"), at(MONDAY, "08:05"), at(MONDAY, "13:00")]) sweep(when);

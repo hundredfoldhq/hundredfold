@@ -207,11 +207,17 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
     if (write.body[field] !== undefined) next = { ...next, ...read(write.body[field], context) };
   }
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
-  checkFixedTimeFits(next);
+  if (changesFit(write.body)) checkFixedTimeFits(next);
   if (next.template.assignee && (next.template.assignee !== series.template.assignee || next.board !== series.board)) {
     checkTemplateAssignee(write, next.template.assignee, next.board);
   }
   return next;
+}
+
+/** Only a change to what the fit rests on is refused for it: a pause or a new title is not held up by an estimate that has since grown. */
+function changesFit(body: Body): boolean {
+  const estimate = isObject(body.template) && body.template.estimateMin !== undefined;
+  return body.fixedTime !== undefined || body.rule !== undefined || estimate;
 }
 
 /** A Todo that starts at a fixed time of a day-long period must end within it, or it is late from the day it is made. */
