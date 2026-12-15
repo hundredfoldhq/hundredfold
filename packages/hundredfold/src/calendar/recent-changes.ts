@@ -11,7 +11,8 @@ import { isUndoable, todoOfChange } from "./undo-change.js";
 
 /**
  * "Recent changes" (FR-072): what anyone but the calendar's owner changed on it, newest first, as one reader may have
- * it. A change about a Todo they may not read is left out, and a run's words go only to who may read its session.
+ * it. A change about a Todo they may not read is left out, and a run's words are kept from a reader who is not on
+ * every private board its session carries (`hearRunSession`).
  */
 
 /** How far back a page looks for rows its reader may see. */
@@ -69,6 +70,8 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
     return {
       id, at, actor, source, entity, entityId, before: unworded(change.before), after: unworded(change.after),
       reason: reasonFor(db, visibility, change, heard), undoable: isUndoable(db, change),
+      // Named apart from the actor, which a member reads as a plain word.
+      ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
       ...(todoId === undefined ? {} : { todoId, title: getWorkItem(todoId)?.title ?? null }),
     };
   });

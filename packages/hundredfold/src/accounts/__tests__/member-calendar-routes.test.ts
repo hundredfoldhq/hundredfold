@@ -66,6 +66,42 @@ describe("a member's calendar", () => {
     }
   });
 
+  it("shows and undoes a run on their own calendar, and nobody else's", async () => {
+    const { insertRun } = await import("../../calendar/runs/store.js");
+    const at = "2027-01-04T09:00:00.000Z";
+    const applied = (owner: string) => {
+      const id = insertRun(h.db, { owner, trigger: "manual", status: "applied", fingerprint: "", startedAt: at, endedAt: at });
+      h.db.prepare("UPDATE calendar_runs SET summary = 'zebrafish' WHERE id = ?").run(id);
+      return id;
+    };
+    const [own, operators, vics] = [applied(`user:${mia.userId}`), applied("@operator"), applied(`user:${vic.userId}`)];
+    for (const id of [operators, vics]) {
+      for (const [method, url] of [["GET", `/api/calendar/runs/${id}`], ["GET", `/api/calendar/runs/${id}/undo`], ["POST", `/api/calendar/runs/${id}/undo`]] as const) {
+        const reply = await h.as(mia, method, url);
+        expect([method, url, reply.status]).toEqual([method, url, 403]);
+        expect(reply.text).not.toContain("zebrafish");
+      }
+    }
+    expect((await h.as(mia, "GET", `/api/calendar/runs/${own}`)).body).toMatchObject({ id: own, summary: "zebrafish" });
+    expect((await h.as(mia, "GET", `/api/calendar/runs/${own}/undo`)).body).toEqual({ restored: [], notRestored: [] });
+    expect((await h.as(mia, "POST", `/api/calendar/runs/${own}/undo`)).status).toBe(200);
+    expect((await h.as(mia, "GET", "/api/calendar/runs")).body.runs.map((run: { id: string; status: string }) => [run.id, run.status])).toEqual([[own, "undone"]]);
+    expect((await read(mia)).body).toMatchObject({ lastRun: { id: own, status: "undone", changeCount: 0 } });
+    expect((await h.as(vic, "POST", `/api/calendar/runs/${vics}/undo`)).status).toBe(200);
+  });
+
+  it("names the run behind a change of theirs, whose author reads as a plain word", async () => {
+    const { insertRun } = await import("../../calendar/runs/store.js");
+    const { commitChangeSet } = await import("../../calendar/changes.js");
+    const { todoId, blockId } = await placed(mia, "hedge");
+    const owner = `user:${mia.userId}`;
+    const runId = insertRun(h.db, { owner, trigger: "manual", status: "applied", fingerprint: "", startedAt: "2027-01-04T09:30:00.000Z", endedAt: "2027-01-04T09:31:00.000Z" });
+    commitChangeSet(h.db, owner, { actor: `run:${runId}`, source: "run" }, (set) => set.record("block", blockId, null, { todoId, start, end, reason: "Earlier" }, "Earlier"));
+    const [change] = (await h.as(mia, "GET", "/api/calendar/changes?source=run")).body.changes;
+    expect(change).toMatchObject({ actor: "system", source: "run", runId, undoable: false });
+    expect((await h.as(mia, "GET", `/api/calendar/runs/${change.runId}`)).status).toBe(200);
+  });
+
   it("is not given a run's own tools, nor a calendar route nobody listed", async () => {
     for (const url of ["/api/calendar/run-turn/context", "/api/calendar/run-turn/submit", "/api/calendar/unlisted"]) {
       const reply = await h.as(mia, "POST", url, {});

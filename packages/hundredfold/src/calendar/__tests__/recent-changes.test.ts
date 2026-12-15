@@ -389,7 +389,7 @@ describe("a change about a private board's Todo", () => {
     expect(db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(reader[identity.CALLER_SESSION_HEADER])).toEqual(["home"]);
   });
 
-  it("gives a run's words only to who may read its session", async () => {
+  it("gives a run's words only to who is on every private board its session carries", async () => {
     makePrivate(db, "home");
     const session = registry.createSession({ engine: "codex", source: "cron", sourceRef: "cron:run" } as never).id;
     markSession(db, session, "home");

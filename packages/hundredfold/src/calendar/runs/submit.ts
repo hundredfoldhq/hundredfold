@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { boardOfTodo } from "../../work-items/board-of.js";
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { appendWorkItemEvent, getWorkItem } from "../../work-items/store.js";
 import { commitChangeSet, type ChangeSet } from "../changes.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock } from "../placement-store.js";
@@ -39,9 +40,11 @@ const NEUTRAL_ESTIMATE_REASON = "Estimate changed by the scheduler";
 
 /**
  * What the Todo's history says of an estimate. Everyone on its board reads it, so the run's own reason goes there only
- * when everything private the run was shown is on that board (FR-078). The run's record keeps the reason in full.
+ * when everything private the run was shown is on that board (FR-078), and never from a run on a member's calendar,
+ * whose words are theirs alone (call C38). The run's record keeps the reason in full.
  */
-function historyReason(db: DatabaseType, runId: string, change: ProposedChange): string {
+function historyReason(db: DatabaseType, owner: string, runId: string, change: ProposedChange): string {
+  if (owner !== OPERATOR_ASSIGNEE) return NEUTRAL_ESTIMATE_REASON;
   const sessionId = readRun(db, runId)?.sessionId;
   const marks = sessionId ? boardsOfSession(db, sessionId) : [];
   if (marks.length === 0) return change.why;
@@ -58,7 +61,7 @@ function estimate({ db, set, runId }: Write, change: ProposedChange): AppliedCha
   set.record("todo_schedule", change.todoId, before, after, change.why);
   appendWorkItemEvent({
     workItemId: change.todoId, kind: "metadata_edited", actor: `run:${runId}`,
-    detail: { updatedFields: ["estimateMin", "estimateKind"], reason: historyReason(db, runId, change) }, versionEffect: "state",
+    detail: { updatedFields: ["estimateMin", "estimateKind"], reason: historyReason(db, set.owner, runId, change) }, versionEffect: "state",
   });
   return { op: "estimate", todoId: change.todoId, blockId: null, before, after, why: change.why };
 }

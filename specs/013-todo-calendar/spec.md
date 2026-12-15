@@ -792,7 +792,8 @@ non-member.
   The session's own transcript becomes readable only by the board's members. Each refusal is
   recorded.
   *(Amended by plan.md C34: for a remote MCP connector's session the write refusals last 60
-  minutes from its last private read; who may read it never lapses.)*
+  minutes from its last private read; who may read it never lapses. Amended by plan.md C38: a
+  scheduler run's session on a member's calendar is read by that member alone, marked or not.)*
 - **FR-079**: What the gateway cannot enforce MUST be stated in the product's documentation:
   an engine's own local memory and files a session writes on the host are bound by
   instructions only. Separate memory stores (private, per department) are a separate piece

@@ -3,6 +3,7 @@ import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { personSlots, privateBoards, Visibility, type Reader } from "./readable.js";
+import { opensRunsOf, runOwner } from "./run-sessions.js";
 
 /**
  * The operator's socket broadcast, held to private boards. A frame that carries nothing private goes to every socket
@@ -49,10 +50,12 @@ export function privateFrameFilter(db: DatabaseType, event: string, data: unknow
   if (event === "company:changed" && payload.entity === "calendar") {
     return (reader) => (reader.kind === "person" && reader.slots.includes(payload.owner as string) ? { event, payload: data } : null);
   }
-  if (privateBoards(db).size === 0) return undefined;
-  const boards = privateBoardsCarried(db, carriedBy(event, payload));
-  if (boards.length === 0) return undefined;
+  const owner = typeof payload.sessionId === "string" ? runOwner(db, payload.sessionId) : undefined;
+  const boards = privateBoards(db).size > 0 ? privateBoardsCarried(db, carriedBy(event, payload)) : [];
+  if (boards.length === 0 && owner === undefined) return undefined;
   return (reader) => {
+    // A scheduler run's frames are for who may open the run (call C38), and only then a matter of boards.
+    if (owner !== undefined && !opensRunsOf(db, reader, owner)) return null;
     const visibility = new Visibility(db, reader);
     return boards.every((board) => visibility.canReadBoard(board)) ? { event, payload: data } : departure(visibility, event, payload);
   };

@@ -163,7 +163,7 @@ import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
 import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
 import { inheritMarks } from "../calendar/privacy/marks.js";
-import { canReadSession } from "../calendar/privacy/session-access.js";
+import { isClosedRun, sessionReader } from "../calendar/privacy/session-access.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -786,6 +786,7 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
     getConfig: context.getConfig,
     employees: () => orgRegistry(context.getConfig()).values(),
     isOperator: () => scopedOperatorAuthenticated(req, context),
+    isClosed: (sessionId) => isClosedRun(requestVisibility(req, context), sessionId),
     serialize: (session) => serializeSessionResponse(session, context),
     onCreated: (session) => context.emit("session:created", { sessionId: session.id }),
   };
@@ -797,7 +798,7 @@ function readSessionTreeOf(todoId: string, context: ApiContext, visibility: Visi
     todoId,
     (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context)),
     (item) => todoDispatchVerdict(item),
-    visibility.active ? (session) => canReadSession(visibility, session) : undefined,
+    sessionReader(visibility),
   );
 }
 
@@ -1229,8 +1230,9 @@ function rejectScopedIdentityGrant(req: HttpRequest, res: ServerResponse, action
  * id naming no session. The operator surface is unrestricted — it already holds
  * the authority a forged parentless child would be reaching for.
  */
-function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string): string | undefined {
-  const requestedId = typeof requested === "string" ? requested : undefined;
+function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string, seen: Visibility): string | undefined {
+  // A run's session the caller may not open is no parent of theirs: its children's replies would be messages to it.
+  const requestedId = typeof requested === "string" && !isClosedRun(seen, requested) ? requested : undefined;
   if (caller.kind !== "session") return requestedId;
   if (requestedId && getSession(requestedId)) return requestedId;
   if (getSession(caller.callerId)) return caller.callerId;
@@ -2557,9 +2559,10 @@ export async function handleApiRequest(
       const ids: string[] = body.ids;
       if (!Array.isArray(ids) || ids.length === 0) return badRequest(res, "ids array is required");
 
+      const seen = requestVisibility(req, context);
       const sessions = ids.flatMap((id) => {
         const session = getSession(id);
-        return session ? [session] : [];
+        return session && !isClosedRun(seen, id) ? [session] : [];
       });
       const preserved = sessions.filter((session) => session.workItemId || hasTodoDetachmentRow(session.id));
       const deletable = sessions.filter((session) => !preserved.includes(session));
@@ -2597,8 +2600,7 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       const session = getSession(params.id);
       if (!session) return notFound(res);
-      const visibility = requestVisibility(req, context);
-      const children = listChildSessions(params.id).filter((child) => canReadSession(visibility, child));
+      const children = listChildSessions(params.id).filter(sessionReader(requestVisibility(req, context)));
       return json(res, serializeSessionList(children, context));
     }
 
@@ -3249,8 +3251,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
       if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context, requestVisibility(req, context)));
-      const visibility = requestVisibility(req, context);
-      const linked = listSessionsByWorkItem(params.id).filter((session) => canReadSession(visibility, session));
+      const linked = listSessionsByWorkItem(params.id).filter(sessionReader(requestVisibility(req, context)));
       // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
       return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
     }
@@ -3259,6 +3260,7 @@ export async function handleApiRequest(
     if (await handleTodoSessionDetachApi(req, res, { method, pathname }, {
       context,
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      isClosed: (sessionId) => isClosedRun(requestVisibility(req, context), sessionId),
       userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
       effectiveStatus: (session) => effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
       emitProjection: (id, action) => emitTodoProjectionEvent(context, id, action),
@@ -3885,7 +3887,7 @@ export async function handleApiRequest(
       // Parent resolution must outrank durable idempotency replay: a historical
       // Workflow run projection stays read-only even when the key already owns
       // an ordinary delegation receipt.
-      const parentSessionId = resolveSpawnParentSessionId(delegationCaller, body.parentSessionId, "delegation");
+      const parentSessionId = resolveSpawnParentSessionId(delegationCaller, body.parentSessionId, "delegation", requestVisibility(req, context));
       const delegatorSession = parentSessionId ? getSession(parentSessionId) : undefined;
       // The flag is judged before a replay is answered: a retry cannot get through what the first call would be refused.
       const notify = parseNotifyParent(body.notifyParent);
@@ -4340,13 +4342,14 @@ export async function handleApiRequest(
         res.end(JSON.stringify({ error: UNIDENTIFIED_TOOL_CALL_ERROR }));
         return;
       }
-      body.parentSessionId = resolveSpawnParentSessionId(spawnCaller, body.parentSessionId, "session spawn");
+      const askedParent = body.parentSessionId;
+      body.parentSessionId = resolveSpawnParentSessionId(spawnCaller, body.parentSessionId, "session spawn", requestVisibility(req, context));
       // After the resolver, not before: a SESSION caller's unknown parent has
       // already collapsed to the caller, which is the documented fallback. What
       // survives to here is an operator-supplied id naming no row, which would
       // persist a child whose lineage dead-ends.
-      if (typeof body.parentSessionId === "string" && !getSession(body.parentSessionId)) {
-        return badRequest(res, `unknown parentSessionId "${body.parentSessionId}"`);
+      if (spawnCaller.kind !== "session" && typeof askedParent === "string" && !getSession(body.parentSessionId ?? "")) {
+        return badRequest(res, `unknown parentSessionId "${askedParent}"`);
       }
       const notifyParent = parseNotifyParent(body.notifyParent);
       if (!notifyParent.ok) return badRequest(res, notifyParent.error);
