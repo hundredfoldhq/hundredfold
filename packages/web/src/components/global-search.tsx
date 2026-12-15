@@ -7,7 +7,7 @@ import type { QueryFacetWire, SearchKind } from "@/lib/search-api"
 import { CommandList } from "./global-search/command-list"
 import { CommandHint, CommandPane } from "./global-search/command-pane"
 import { loadCommandMru, recordCommandUse } from "./global-search/command-history"
-import { commandRows, type CommandRow } from "./global-search/command-rows"
+import { commandRows, searchCommandRows, type CommandRow } from "./global-search/command-rows"
 import { KIND_META } from "./global-search/kind-meta"
 import { PreviewPane } from "./global-search/preview-pane"
 import { QuickCreateTodo } from "./global-search/quick-create-todo"
@@ -17,6 +17,7 @@ import { loadRecent, saveRecent, type RecentItem } from "./global-search/recents
 import { recentRows, resultRows, rowTarget, type SearchRow } from "./global-search/rows"
 import { useCommandMode } from "./global-search/use-command"
 import { useGlobalSearch } from "./global-search/use-global-search"
+import { useListSelection } from "./global-search/use-list-selection"
 import { literalSearchKeyLabel } from "./global-search/literal-search-key"
 import { useSearchKeyboard } from "./global-search/use-search-keyboard"
 import { openSearchResult } from "./global-search/static-pages"
@@ -51,7 +52,7 @@ export type { SearchMode }
 
 export interface GlobalSearchProps {
   initialOpen?: boolean
-  /** Which list it opens on: `commands` seeds the field with ">". */
+  /** What it opens on: `commands` is the commands alone, anything else searches everything. */
   initialMode?: SearchMode
   /** Opens narrowed to one kind, with a pill that widens it again. The Todos
    *  filter row opens the palette this way. */
@@ -66,7 +67,7 @@ export interface GlobalSearchProps {
 function VerbNote({ verb }: { verb: Verb }) {
   return (
     <p className="px-2.5 pt-4 text-[13.5px] text-[var(--text-tertiary)]" data-testid="command-verb-note">
-      {verb.label}. Backspace on an empty field goes back to the commands.
+      {verb.label}. Backspace on an empty field goes back.
     </p>
   )
 }
@@ -107,7 +108,6 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const [verb, setVerb] = useState<Verb | null>(null)
   const [literal, setLiteral] = useState(false)
   const [scope, setScope] = useState<SearchKind | undefined>(initialScope)
-  const [selected, setSelected] = useState(0)
   const [recents, setRecents] = useState<RecentItem[]>([])
   const [mru, setMru] = useState<string[]>([])
   const goTo = useNavigate()
@@ -129,14 +129,10 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
     setMru(loadCommandMru())
   }, [open])
 
-  // A leading ">" is the whole of the disambiguation between the two lists, and
-  // deleting it goes back: a plain query is never read as a command, so the
-  // search behind it cannot be taken over by one.
+  // The commands alone, or a verb's form: the palette's own list, with no search behind it. The mark that says so
+  // shows as a pill, so the field holds only what was typed.
   const commandsMode = isCommandQuery(query)
-  // With a form open the field holds that form's argument, and the verb's pill
-  // stands where the ">" was.
-  const fieldText = verb ? commandFilter(query) : query
-  const filter = commandFilter(query)
+  const fieldText = commandFilter(query)
   const argument = verb ? fieldText.trim() : ""
   const typing = !commandsMode && query.trim().length > 0
   const search = useGlobalSearch({ query: commandsMode ? "" : query, scope, literal })
@@ -144,15 +140,19 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
     () => (typing ? resultRows(search.data?.results) : recentRows(recents)),
     [typing, search.data, recents],
   )
-  const row = commandsMode ? undefined : rows[selected]
+  const available = useAvailableCommands()
+  // A search over everything lists the commands it names above its results. One narrowed to a kind is over that kind.
+  const commandList: CommandRow[] = verb ? []
+    : commandsMode ? commandRows(available, fieldText, mru)
+    : scope ? []
+    : searchCommandRows(available, query, mru)
+  const resultList = commandsMode ? [] : rows
+  // The two lists read as one: the arrows run from the commands on into the results.
+  const [selected, setSelected] = useListSelection(query, commandList.map(item => item.id), resultList.map(item => item.key))
+  const command = commandList[selected]
+  const row = resultList[selected - commandList.length]
   const mode = useCommandMode(commandsMode, verb, argument, row, open)
 
-  const available = useAvailableCommands()
-  const commandList: CommandRow[] = commandsMode && !verb ? commandRows(available, filter, mru) : []
-  // Both lists share the selection, so both have to reset it when their contents
-  // change under it.
-  const listKey = commandsMode ? commandList.map(item => item.id).join(" ") : rows.map(item => item.key).join(" ")
-  useEffect(() => { setSelected(0) }, [listKey])
   // The selected Todo's write half. Held here rather than in the preview because
   // the result row shows the same live status the preview does. One instance,
   // pointed at the list's selection in find mode and at the command's object in
@@ -164,16 +164,26 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
 
   /** Open a verb's form. The field is emptied to hold its argument, and the
    *  verb shows as a pill. Also what the verbs' registry handlers do, so a
-   *  command run from anywhere lands here. */
+   *  command run from anywhere lands here. Leaving it goes back to the list it
+   *  was picked from. */
+  const field = useRef<HTMLInputElement>(null)
+  const verbHome = useRef("")
   const enterVerb = useCallback((entered: Verb) => {
+    verbHome.current = commandsMode ? COMMAND_PREFIX : ""
     setOpen(true)
     setVerb(entered)
     setQuery(COMMAND_PREFIX)
-  }, [])
+  }, [commandsMode])
   const leaveVerb = useCallback(() => {
     setVerb(null)
-    setQuery(COMMAND_PREFIX)
+    setQuery(verbHome.current)
+    field.current?.focus()
   }, [])
+  /** From the commands alone to everything, keeping what was typed. */
+  const leaveCommands = () => {
+    setQuery(fieldText)
+    field.current?.focus()
+  }
 
   // The four verbs are commands like any other: they are listed, filtered and
   // recorded as recently used with the rest, and picking one opens its form.
@@ -245,15 +255,14 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
 
   const handleKeyDown = useSearchKeyboard({
     // An open form is one thing to act on, whatever the list behind it held.
-    rowCount: verb ? 1 : commandsMode ? commandList.length : rows.length,
+    rowCount: verb ? 1 : commandList.length + resultList.length,
     selectedIndex: selected,
     onMove: setSelected,
     onActivate: () => {
       // An open form: ⏎ hands the field over to it.
       if (verb) activatePrimary(verb)
-      else if (commandsMode) {
-        if (commandList[selected]) runCommandRow(commandList[selected])
-      } else if (row) activate(row)
+      else if (command) runCommandRow(command)
+      else if (row) activate(row)
     },
     onToggleLiteral: toggleLiteral,
   })
@@ -261,8 +270,10 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const loading = typing && search.isFetching && !search.data
   const hint = typing
     ? "Nothing matched. Try fewer words, or search literally."
-    : "Type to search Todos, chats, notes, people, cron and skills. Type > to run a command."
-  const placeholder = verb ? verb.argumentHint ?? "" : commandsMode ? "Type a command name" : "Search Todos, chats, notes, people… — type > for commands"
+    : "Type to search Todos, chats, notes, people, cron and skills, or to find a command to run."
+  const placeholder = verb ? verb.argumentHint ?? "" : commandsMode ? "Type a command name" : "Search Todos, chats, notes, people, commands…"
+  // Commands that matched are an answer, so an empty result list under them says nothing.
+  const showResults = !commandsMode && (commandList.length === 0 || loading || rows.length > 0)
 
   return (
     <>
@@ -312,20 +323,28 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
               <button type="button" data-testid="command-verb-pill" onClick={leaveVerb} className={PILL}>
                 {verb.label}
                 <span aria-hidden="true" className="opacity-55">&times;</span>
-                <span className="sr-only">Back to the command list</span>
+                <span className="sr-only">Back to the list</span>
+              </button>
+            )}
+            {commandsMode && !verb && (
+              <button type="button" data-testid="command-mode-pill" onClick={leaveCommands} className={PILL}>
+                Commands
+                <span aria-hidden="true" className="opacity-55">&times;</span>
+                <span className="sr-only">Search everything instead</span>
               </button>
             )}
             <input
+              ref={field}
               autoFocus
               value={fieldText}
               readOnly={verb !== null && !verb.argumentHint}
-              onChange={event => setQuery(verb ? `${COMMAND_PREFIX}${event.target.value}` : event.target.value)}
+              onChange={event => setQuery(commandsMode ? `${COMMAND_PREFIX}${event.target.value}` : event.target.value)}
               onKeyDown={event => {
-                // Backspace with nothing left to delete takes the form's pill away.
-                if (verb && event.key === "Backspace" && fieldText === "") {
-                  event.preventDefault()
-                  leaveVerb()
-                }
+                // Backspace with nothing left to delete takes the pill away.
+                if (!commandsMode || event.key !== "Backspace" || fieldText !== "") return
+                event.preventDefault()
+                if (verb) leaveVerb()
+                else leaveCommands()
               }}
               placeholder={placeholder}
               aria-label={`Search ${portalName}`}
@@ -354,17 +373,15 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
                 tabIndex={0}
                 className="min-h-0 flex-1 overflow-y-auto px-[10px] pb-[10px] pt-0.5 outline-none! max-[480px]:px-2"
               >
-                {commandsMode ? (
-                  verb ? (
-                    <VerbNote verb={verb} />
-                  ) : (
-                    <CommandList rows={commandList} selectedIndex={selected} onSelect={setSelected} onPick={runCommandRow} />
-                  )
-                ) : (
+                {verb && <VerbNote verb={verb} />}
+                {!verb && (commandsMode || commandList.length > 0) && (
+                  <CommandList rows={commandList} selectedIndex={selected} onSelect={setSelected} onPick={runCommandRow} />
+                )}
+                {showResults && (
                   <ResultList
                     rows={rows}
-                    selectedIndex={selected}
-                    onSelect={setSelected}
+                    selectedIndex={selected - commandList.length}
+                    onSelect={index => setSelected(index + commandList.length)}
                     onActivate={activate}
                     emptyLabel={typing ? "No results" : "Nothing opened from here yet"}
                     loading={loading}
@@ -377,7 +394,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
               <div aria-hidden="true" className="mx-auto mb-3.5 hidden h-1 w-9 rounded-full bg-[var(--fill-primary)] max-[480px]:block" />
               {mode ? (
                 <CommandPane mode={mode} workbench={workbench} onCreateTodo={startNewTodo} />
-              ) : commandsMode ? (
+              ) : commandsMode || (command && !search.error) ? (
                 <CommandHint />
               ) : (
                 <PreviewPane
@@ -396,7 +413,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
             {verb ? (
               <>
                 <span><b className={FOOTER_KEY}>&#9166;</b> {verb.confirms ? "focus the button" : "open the form"}</span>
-                <span><b className={FOOTER_KEY}>&#9003;</b> back to commands</span>
+                <span><b className={FOOTER_KEY}>&#9003;</b> back</span>
                 <span><b className={FOOTER_KEY}>esc</b> close</span>
               </>
             ) : commandsMode ? (
@@ -404,14 +421,13 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
                 <span><b className={FOOTER_KEY}>&#8593;&#8595;</b> navigate</span>
                 <span><b className={FOOTER_KEY}>&#9166;</b> run</span>
                 <span><b className={FOOTER_KEY}>esc</b> close</span>
-                <span>delete <b className={FOOTER_KEY}>&gt;</b> to search</span>
+                <span><b className={FOOTER_KEY}>&#9003;</b> search everything</span>
               </>
             ) : (
               <>
                 <span><b className={FOOTER_KEY}>&#8593;&#8595;</b> navigate</span>
-                <span><b className={FOOTER_KEY}>&#9166;</b> open</span>
+                <span><b className={FOOTER_KEY}>&#9166;</b> {command ? "run" : "open"}</span>
                 <span><b className={FOOTER_KEY}>{literalSearchKeyLabel()}</b> search literally</span>
-                <span><b className={FOOTER_KEY}>&gt;</b> commands</span>
               </>
             )}
           </div>

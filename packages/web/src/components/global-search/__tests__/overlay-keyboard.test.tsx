@@ -82,8 +82,8 @@ describe("the overlay, driven from the keyboard alone", () => {
   })
 
   it("closes on the first Escape from the command list, with a filter typed or not", async () => {
-    renderOverlay()
-    fireEvent.change(searchField(), { target: { value: ">new" } })
+    renderOverlay({ initialMode: "commands" })
+    fireEvent.change(searchField(), { target: { value: "new" } })
     expect(screen.getByRole("listbox", { name: "Commands" })).toBeTruthy()
 
     fireEvent.keyDown(searchField(), { key: "Escape" })
@@ -91,10 +91,10 @@ describe("the overlay, driven from the keyboard alone", () => {
     await waitFor(() => expect(document.querySelector("input[aria-label^='Search']")).toBeNull())
   })
 
-  it("goes back to the results when the '>' is deleted, and the arrows work on them again", async () => {
-    renderOverlay()
-    fireEvent.change(searchField(), { target: { value: ">" } })
+  it("goes back to the results when the commands pill is deleted, and the arrows work on them again", async () => {
+    renderOverlay({ initialMode: "commands" })
     expect(screen.queryByRole("listbox", { name: "Search results" })).toBeNull()
+    fireEvent.keyDown(searchField(), { key: "Backspace" })
 
     await typeQuery()
     fireEvent.keyDown(searchField(), { key: "ArrowDown" })

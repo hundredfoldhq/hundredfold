@@ -3,13 +3,17 @@ import { fuzzyMatch } from "./fuzzy"
 import { MRU_SHOWN } from "./command-history"
 
 /* The command list, as rows. With nothing typed it is VS Code's: the commands
- * run last come first under "recently used", then the rest in catalogue order.
+ * run last come first under "Recently used", then the rest in catalogue order.
  * With something typed it is one ranked list, best match first, and the run
- * order only breaks ties. */
+ * order only breaks ties. A search over everything shows the closest few of them
+ * above its results (`searchCommandRows`). */
 
-export const RECENT_GROUP = "recently used"
-export const OTHER_GROUP = "other commands"
-export const MATCH_GROUP = "commands"
+export const RECENT_GROUP = "Recently used"
+export const OTHER_GROUP = "Other commands"
+export const MATCH_GROUP = "Commands"
+
+/** How many commands a search over everything shows: enough to find one, few enough that the results stay in view. */
+export const SEARCH_COMMANDS_SHOWN = 5
 
 export interface CommandRow {
   id: string
@@ -73,4 +77,25 @@ export function commandRows(commands: readonly AvailableCommand[], filter: strin
   })
   scored.sort((a, b) => b.score - a.score || rank(a.row.id) - rank(b.row.id) || a.order - b.order)
   return scored.map(item => item.row)
+}
+
+/** Whether every word typed begins a word of `text`. */
+function startsWords(words: readonly string[], text: string): boolean {
+  const starts = text.toLowerCase().split(/\s+/)
+  return words.every(word => starts.some(start => start.startsWith(word)))
+}
+
+/**
+ * The commands a search over everything lists above its results. The match is stricter than the command list's
+ * own: letters scattered through a name would put a command above the Todo or chat that was being looked for, so
+ * each word typed has to begin a word of the command's name, or of one of its aliases.
+ */
+export function searchCommandRows(commands: readonly AvailableCommand[], query: string, mru: readonly string[]): CommandRow[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return []
+  return commandRows(commands, query, mru)
+    // Quick Open is the search already on screen.
+    .filter(row => row.id !== "quick-open")
+    .filter(row => startsWords(words, row.label) || (row.command.meta.aliases ?? []).some(alias => startsWords(words, alias)))
+    .slice(0, SEARCH_COMMANDS_SHOWN)
 }
