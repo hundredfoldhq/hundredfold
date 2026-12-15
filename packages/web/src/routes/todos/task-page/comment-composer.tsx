@@ -111,7 +111,7 @@ export function CommentComposer(props: ComposerProps) {
   useGrowWith(draft, textareaRef)
 
   return (
-    <div className={`rounded-[22px] p-3 ${ownReply ? "border border-[var(--separator)] bg-[var(--bg)]" : "bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]"}`}>
+    <div className={`rounded-[22px] p-3 ${ownReply ? "border border-[color-mix(in_oklab,var(--text-primary)_22%,var(--bg))] bg-[var(--bg)]" : "bg-[var(--bg-secondary)] shadow-[var(--shadow-card)]"}`}>
       {pending.length > 0 && <PendingFiles testId={`${testId}-pending`} pending={pending} onRemove={unstage} />}
       {replyTo && <ReplyingTo comment={replyTo} byName={byName} onCancel={onCancelReply} />}
       <div className="relative">
