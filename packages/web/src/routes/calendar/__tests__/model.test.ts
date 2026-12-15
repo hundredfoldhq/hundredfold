@@ -152,6 +152,15 @@ describe("a day as a phone lists it", () => {
     expect(freeStretches(on({ external: [held({ ignored: true })] }))).toEqual([[540, 1050]])
   })
 
+  it("takes a time once from the free rows when an event and the Todo it became both hold it", () => {
+    const [start, end] = [`${FRIDAY}T12:00:00.000Z`, `${FRIDAY}T13:00:00.000Z`]
+    const todo = block({ start, end, source: "fixed" })
+    const event = held({ start, end, allDay: false, todoId: "TSK-1" })
+    const free = [[540, 720], [780, 1050]]
+    expect(freeStretches(on({ blocks: [todo] }))).toEqual(free)
+    expect(freeStretches(on({ blocks: [todo], external: [event] }))).toEqual(free)
+  })
+
   it("puts the time across what is going on, and between things only when nothing is", () => {
     const day = on({ blocks: [
       block({ id: "a", start: `${FRIDAY}T09:00:00.000Z`, end: `${FRIDAY}T10:00:00.000Z` }),
