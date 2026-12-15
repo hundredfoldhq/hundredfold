@@ -125,9 +125,9 @@ test("with no command the wrapper says how to use it", () => {
   assert.equal(runWrapper([], cleanEnv()).status, 2);
 });
 
-test("the turbo runner keeps turbo serial in CI and lets it find its own concurrency locally", () => {
-  assert.deepEqual(turboArgs({ env: { CI: "true" } }), ["run", "test", "--concurrency=1"]);
-  assert.deepEqual(turboArgs({ env: {} }), ["run", "test"]);
+test("the turbo runner keeps turbo serial in CI, lets it find its own concurrency locally, and goes on after a failed package", () => {
+  assert.deepEqual(turboArgs({ env: { CI: "true" } }), ["run", "test", "--concurrency=1", "--continue"]);
+  assert.deepEqual(turboArgs({ env: {} }), ["run", "test", "--continue"]);
 });
 
 test("exitCodeFor reads the code, and translates a signal", () => {
