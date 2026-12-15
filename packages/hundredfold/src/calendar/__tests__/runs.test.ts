@@ -597,11 +597,13 @@ describe("private boards (FR-073)", () => {
     expect(marks(who.id)).toEqual(["home"]);
   });
 
-  it("keeps a run's words to their readers when undoing a later run puts them back", async () => {
+  it.each(["move", "remove"])("keeps a run's words to their readers when undoing a later run's %s puts them back", async (op) => {
     const { open, blockId, words } = await wordedRun();
     await change();
     const second = await fireRun(h);
-    await submitAs(second.sessionId, report([{ op: "remove", todoId: open, blockId, why: "Not today" }]));
+    // The later run is shown nothing private, so its own id on the block would let anyone read.
+    const later = op === "move" ? move(open, blockId, "16:00", "17:00") : { op, todoId: open, blockId, why: "Not today" };
+    await submitAs(second.sessionId, report([later]));
     await expectStatus(call("POST", `/api/calendar/runs/${second.runId}/undo`, {}, sized), 200);
     expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).toContain(words);
     h.db.prepare("DELETE FROM board_employee_grants").run();

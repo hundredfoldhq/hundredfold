@@ -76,9 +76,9 @@ export function runView(visibility: Visibility, run: CalendarRun, heard: Set<str
   const narrowed = changes.length !== run.changes.length || rejected.length !== run.rejected.length
     || !hearRunSession(initDb(), visibility, run.sessionId, heard);
   if (!narrowed) {
-    // What a block said before this run may be an earlier run's words, which this run's record does not vouch for, so
-    // neither someone off a board nor a session, which would have to be marked with them, is given it.
-    const unvouched = visibility.reader.kind === "session" || visibility.hiddenBoards().length > 0;
+    // What a block said before this run may be an earlier run's words, which this run's record does not vouch for.
+    // Someone off a board is not given it, nor is a session, whose hidden boards are every private one.
+    const unvouched = visibility.hiddenBoards().length > 0;
     return unvouched ? { ...run, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : run;
   }
   return {
