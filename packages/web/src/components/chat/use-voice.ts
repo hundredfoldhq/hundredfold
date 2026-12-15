@@ -19,6 +19,8 @@ type EnabledConfig = Extract<VoiceClientConfig, { enabled: true }>
 export function browserVoiceProblem(): string | null {
   const hasAudio = typeof AudioContext !== 'undefined' && typeof AudioWorkletNode !== 'undefined'
   if (hasAudio && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') return null
+  // The desktop app is not a browser tab: its page is always local, so a missing microphone API is the system web view's.
+  if (nativeBridge()) return "This app's web view cannot capture audio. Update the system web view (WebKitGTK on Linux, WebView2 on Windows) and try again."
   return 'Voice mode needs a secure (HTTPS) connection and a browser that can use the microphone.'
 }
 

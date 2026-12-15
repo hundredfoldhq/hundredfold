@@ -46,6 +46,40 @@ describe("starting from a tap", () => {
   })
 })
 
+describe("a refused microphone in the desktop app", () => {
+  const native = (platform?: string) => Object.defineProperty(window, "__HUNDREDFOLD_NATIVE__", { configurable: true, value: { runtime: "tauri", platform } })
+  afterEach(() => { Reflect.deleteProperty(window, "__HUNDREDFOLD_NATIVE__") })
+
+  async function refusedError(platform?: string): Promise<string | null> {
+    native(platform)
+    const r = rig()
+    r.micError.value = new DOMException("denied", "NotAllowedError")
+    await r.session.start()
+    return r.session.getSnapshot().error
+  }
+
+  it("names the macOS privacy switch and says to tap again", async () => {
+    expect(await refusedError("macos")).toBe("The system did not give Hundredfold the microphone: allow it in System Settings > Privacy & Security > Microphone, then tap the voice button to try again.")
+  })
+
+  it("names the Windows privacy switch", async () => {
+    expect(await refusedError("windows")).toContain("Settings > Privacy & security > Microphone")
+  })
+
+  it("points Linux, or a shell that does not say, at the system's settings", async () => {
+    expect(await refusedError("linux")).toContain("allow it in your system's sound or privacy settings")
+    expect(await refusedError(undefined)).toContain("allow it in your system's sound or privacy settings")
+  })
+
+  it("leaves a missing microphone as it was", async () => {
+    native("macos")
+    const r = rig()
+    r.micError.value = new DOMException("none", "NotFoundError")
+    await r.session.start()
+    expect(r.session.getSnapshot().error).toBe("No microphone was found.")
+  })
+})
+
 /** Every microphone track the run asked for is stopped, and none still has a listener. */
 function expectNothingLive(r: Rig) {
   expect(r.tracks.length).toBeGreaterThan(0)
