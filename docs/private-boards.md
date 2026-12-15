@@ -22,9 +22,11 @@ people who may read everything the operator reads. See [Remote MCP](remote-mcp.m
 
 ## A board a member made private
 
-A board member may make private only a board they created, or their personal board. In day-to-day
-use the instance owner cannot open or take over such a board: the operator's sharing routes answer
-404, and its last owner cannot be removed or demoted (`409 last_owner`).
+A board member may make private only a board they created, or their personal board. A board's
+creator can remove anyone, including the instance owner. In day-to-day use the instance owner
+cannot open or take over such a board, or get back into one its creator removed them from: the
+operator's sharing routes answer 404, and its last owner cannot be removed or demoted
+(`409 last_owner`).
 
 Three deliberate account-admin actions do give the instance owner access, by design:
 
