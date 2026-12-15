@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, Circle, Loader2 } from '@/components/ui/icon'
 import type { ChatBlock, JsonObject, JsonValue } from '@/lib/blocks'
 import { CompanyActivityCard } from './company-activity-card'
+import { ChatDecisionBlock } from '@/components/decisions/chat-decision-block'
 
 function asRecord(value: JsonValue | undefined): JsonObject | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : null
@@ -32,6 +33,8 @@ const INLINE_MAX_WIDTH = 'max-w-[min(620px,calc(100vw_-_var(--space-10)))]'
 
 /** A block drawn inside its row. A delegation or a dispatch is an exchange card, drawn by the transcript. */
 export function ChatBlockInline({ block }: { block: ChatBlock }) {
+  if (block.type === 'decision') return <ChatDecisionBlock block={block} />
+
   if (block.type === 'todo-activity' || block.type === 'workflow-definition' || block.type === 'workflow-run') {
     return <CompanyActivityCard block={block} />
   }

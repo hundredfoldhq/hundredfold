@@ -64,6 +64,8 @@ import { authenticateGatewayRequest, authRequiredForRequest, ensureGatewayAuthTo
 import { reconcileWorkItemsOnStartup, startWorkItemReconciler } from "../work-items/reconcile.js";
 import { registerLiveSessionQueue } from "../sessions/owed-turns.js";
 import { setTodoLiveEmitter, setTodoStatusChangeListener } from "../work-items/live-events.js";
+import { setDecisionCardEmitter } from "../decisions/cards.js";
+import { redeliverPendingOwnerAnswers, setDecisionContextProvider } from "../decisions/service.js";
 import { cleanupSessionSettings } from "../shared/claude-settings.js";
 import { bootClaudeProfiles } from "./claude-profile-boot.js";
 import { readHostAsset } from "../shared/host-assets.js";
@@ -870,6 +872,7 @@ export async function startGateway(
     getContext: () => apiContext,
     operatorAuthenticated: (req) =>
       verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || (!authRequiredNow() && isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true })),
+    readerOf: (req) => readerOfUpgrade(req),
   });
   const emit = voice ? voice.wrapEmit(broadcast) : broadcast;
   sessionManager.setGatewayEmitter(emit);
@@ -1005,6 +1008,16 @@ export async function startGateway(
   // sessions through apiContext.
   const stopCommentRouting = installTodoCommentRouting(apiContext);
   installBoardHooks(apiContext);
+  // Decisions: the card is put in the asker's chat through the same broadcast; an answer for a Todo's owner (its asker gone)
+  // starts or wakes a session through apiContext, and one whose wake was cut short by a stop is delivered now.
+  setDecisionCardEmitter(emit);
+  setDecisionContextProvider(() => apiContext);
+  try {
+    const redelivered = redeliverPendingOwnerAnswers(apiContext);
+    if (redelivered > 0) logger.info(`Delivered ${redelivered} decision answer(s) recorded before the last stop`);
+  } catch (error) {
+    logger.warn(`Could not deliver pending decision answers at boot: ${error instanceof Error ? error.message : String(error)}`);
+  }
 
   // Re-read config.yaml into memory. Used by both the file-watcher (debounced)
   // and by API handlers that write config.yaml and need getConfig() to reflect
@@ -1248,7 +1261,7 @@ export async function startGateway(
       ptyWss.handleUpgrade(req, socket, head, (ws) => {
         trackHeartbeat(ws);
         try {
-          attachPtyWebSocket(ws, sessionId, ptyEngine, { getConfig: () => currentConfig });
+          attachPtyWebSocket(ws, sessionId, ptyEngine, { getConfig: () => currentConfig, reader: readerOfUpgrade(req) });
         } catch (err) {
           logger.warn(`PTY websocket attach failed for ${sessionId}: ${err instanceof Error ? err.message : err}`);
           ws.close();

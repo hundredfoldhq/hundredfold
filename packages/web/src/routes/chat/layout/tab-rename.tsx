@@ -19,7 +19,7 @@ interface TabRenameInputProps {
 }
 
 /**
- * An inline title editor for a tab or a lone pane's title bar. Enter confirms, Escape cancels, and so
+ * An inline title editor for a strip's tab. Enter confirms, Escape cancels, and so
  * does an empty or unchanged title. Its keys and presses stop here: a tab's own handlers would read
  * the arrows, Delete and Backspace as moving or closing the tab, and a press would start its drag.
  */

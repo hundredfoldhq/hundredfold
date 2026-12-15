@@ -1,5 +1,6 @@
 import type { EngineResult } from "./types.js";
 import { classifyEngineFailureText, hasEngineFailureClass, isBillingFailureMessage } from "./engine-failure.js";
+import { isLoginRefusal } from "./login-refusal.js";
 import { classifyOpencodeFailure, isOpencodeRefusal } from "./opencode-failure.js";
 import { isMissingConversationOutput, isProcessStartFailure } from "./process-start.js";
 
@@ -51,10 +52,10 @@ const DEAD_SESSION_PATTERNS = [
   /session.*expired/i,
 ];
 
-/** The provider said no: a rate limit, or a spent balance. Either did no work for a reason of its own,
- *  and the resume id is as good as it was, so neither makes a session dead. */
+/** The provider said no: a rate limit, a spent balance, or a login it does not accept. Each did no work for a reason of
+ *  its own, and the resume id is as good as it was, so none makes a session dead. */
 function providerRefused(result: EngineResult): boolean {
-  return Boolean(result.rateLimit?.status) || isBillingFailureMessage(result.error) || isOpencodeRefusal(result.error);
+  return Boolean(result.rateLimit?.status) || isBillingFailureMessage(result.error) || isOpencodeRefusal(result.error) || isLoginRefusal(result.error);
 }
 
 /**

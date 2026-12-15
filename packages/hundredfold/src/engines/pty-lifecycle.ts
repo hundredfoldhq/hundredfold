@@ -1,4 +1,5 @@
 import type { IPty } from "node-pty";
+import { forceKillTree } from "./pty-force-kill.js";
 /**
  * PTY lifecycle for interactive CLI/xterm engines.
  *
@@ -243,7 +244,7 @@ export class PtyLifecycleManager {
     if (!e.handle.killed) {
       e.handle.kill("SIGTERM");
       const forceKill = setTimeout(() => {
-        if (!e.handle.killed) e.handle.kill("SIGKILL");
+        if (!e.handle.killed) void forceKillTree(e.handle);
       }, 2000);
       forceKill.unref?.();
     }
@@ -297,9 +298,13 @@ export class PtyLifecycleManager {
 }
 
 export function createPtyHandle(proc: IPty): PtyHandle {
+  // node-pty keeps an exit code on the terminal only on Windows. Read from there alone, a process that exited on its
+  // SIGTERM still looked alive, and its pid, free for reuse by then, was sent a SIGKILL two seconds later.
+  let exited = false;
+  proc.onExit?.(() => { exited = true; });
   const handle = {
     pid: proc.pid,
-    get killed() { return (proc as any)._exitCode != null; },
+    get killed() { return exited || (proc as any)._exitCode != null; },
     kill: (signal?: string) => { try { proc.kill(signal); } catch { /* already gone */ } },
   } as PtyHandle;
   (handle as any)._proc = proc;

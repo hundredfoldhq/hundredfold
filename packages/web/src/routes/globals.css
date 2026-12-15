@@ -1487,11 +1487,11 @@ body { background: var(--background); }
 [data-single-pane="false"] [data-chat-grid-pane][data-grid-active="true"] {
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 50%, var(--border)), var(--surface-shadow);
 }
-[data-chat-pane-titlebar] {
-  box-shadow: inset 0 -1px 0 var(--separator);
-}
-[data-chat-pane-titlebar="true"] {
+/* A pane's header bar, a chat's title bar or a document pane's strip row: one band and one divider whatever the
+   pane's focus, tab count or kind. The focus is the pane's frame and the accent on its shown tab. */
+[data-pane-bar] {
   background-color: var(--surface-secondary);
+  box-shadow: inset 0 -1px 0 var(--separator);
 }
 /* A pane that is not focused keeps its composer as a quiet, edged well. */
 .composer-card:not(.composer-card-active) {

@@ -10,6 +10,7 @@ import { getSession, insertMessage, updateSessionForAttempt } from "../registry.
 import { normalizeBlockDeltaForTurn, type PartialStreamWriter } from "../partial-stream.js";
 import { settleTurn } from "./completion.js";
 import type { TurnHeartbeat } from "./heartbeat.js";
+import { noteLoginVerdict, provesLogin } from "./login-verdict.js";
 import { noteTurnOutput } from "./output-clock.js";
 import type { TurnInput, TurnPlan, TurnSurface } from "./types.js";
 import { withBoardReminder } from "./board-reminder.js";
@@ -117,6 +118,7 @@ function handleStreamDelta(args: EngineAttemptArgs, delta: StreamDelta): void {
   }
   noteTurnOutput(sessionId);
   const outgoing = normalized.delta;
+  if (provesLogin(args.plan.engineName, outgoing)) noteLoginVerdict(args.input, "accepted");
   // Live context-meter: message_start.usage arrives as a `context` delta, once
   // per assistant message, so persisting it here is cheap and makes the meter
   // tick during the turn rather than only at completion.
@@ -172,9 +174,25 @@ export async function resolveModelFallback(
   return fallbackModel;
 }
 
+/** How long a late answer waits for the failure it supersedes to be settled. The engine can still be reading what the turn spent. */
+const FAILURE_SETTLE_WAIT_MS = 60_000;
+const FAILURE_SETTLE_POLL_MS = 100;
+
+/** Wait until the session is no longer running this attempt. */
+async function awaitAttemptSettled(sessionId: string, attemptToken: string): Promise<void> {
+  const deadline = Date.now() + FAILURE_SETTLE_WAIT_MS;
+  const running = () => {
+    const live = getSession(sessionId);
+    return live?.attemptToken === attemptToken && live.status === "running";
+  };
+  while (running() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, FAILURE_SETTLE_POLL_MS));
+  }
+}
+
 /**
  * A turn that settled as failed but whose CLI later finished delivers its text
- * here. Restore a clean idle status and label the answer as a supersede, unless
+ * here, possibly before that failure has been written. Restore a clean idle status and label the answer as a supersede, unless
  * the session is gone or a newer turn already owns it.
  */
 async function recoverLateTurn(args: {
@@ -187,6 +205,7 @@ async function recoverLateTurn(args: {
 }): Promise<void> {
   const { input, plan, surface } = args;
   const sessionId = input.session.id;
+  await awaitAttemptSettled(sessionId, input.attemptToken);
   const live = getSession(sessionId);
   if (!live || live.engine !== plan.engineName) return;
 

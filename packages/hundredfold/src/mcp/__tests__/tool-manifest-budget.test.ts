@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4803;
+const MAX_MANIFEST_TOKENS = 4945;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -377,16 +377,23 @@ const ATTESTED = {
   // "Choose employee by role/persona fit." on delegate_task, is pinned by that tool's own test.
   // The three rebases above landed together, so the attested values carry all three: +102, +26 and +17 (rpc 4399,
   // Pi 4803, OpenAI 4545).
-  rpc: { tokens: 4399, sha256: "6c0d283929a2572b8ad28ab429b5aaaf6bcc89ec717659892e50d2ecc06c1dc1" },
-  pi: { tokens: 4803, sha256: "7c457a0e9997da0f89181b072e87041164ff2ce75d2123eaa68821d0e64a8f82" },
-  openai: { tokens: 4545, sha256: "b6d42829d8e9d354ee0bda6d446507ae160ba2978ce27ed333b125b0f3a68aee" },
+  // Rebased for `ask_decision`, the one tool that lets any session put a choice to the operator in its own chat or on a Todo
+  // and withdraw it (rung 5 of the footprint ladder, justified in specs/012-decision-prompts/plan.md). Measured: rpc +135,
+  // Pi +142, OpenAI +137 (rpc 4356 -> 4491, Pi 4760 -> 4902, OpenAI 4502 -> 4639), under the 180-token cap the spec sets.
+  // The ceiling moves by exactly Pi's 142 and Pi sits 0 under it.
+  // Re-measured after merging main (it brought the three rebases above; this branch brought `ask_decision`): the combined
+  // manifest is rpc 4534, Pi 4945, OpenAI 4682. That is main's rpc 4399, Pi 4803, OpenAI 4545 plus `ask_decision`'s own
+  // +135, +142 and +137, so the ceiling is Pi's measured 4945 and Pi sits 0 under it.
+  rpc: { tokens: 4534, sha256: "50c3ad7c22cf0bf7dc38c8701f0651257fe14539ee5ed2bdf3d60a08689f9abe" },
+  pi: { tokens: 4945, sha256: "a725039de583c2ab7d56ed3801835774719ea2f7fef34ccc8f46489831ab8ff8" },
+  openai: { tokens: 4682, sha256: "24ba0f1584029530238e6d669d924e3e9d138dea9681c447db0a8307006ceec0" },
 } as const;
 
 // The belt with `calendar.enabled` on carries one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
 // measured total and nothing over it: whatever grows `calendar` is measured here first, and the belt without it is the
 // one above, unchanged. `args` shapes live in the shipped `calendar` skill, so the schema names only what every op
 // shares, and `ranges`, which reads as easily as the hours kept as the hours taken out.
-const WITH_CALENDAR = { rpc: 4571, pi: 4980, openai: 4719 } as const;
+const WITH_CALENDAR = { rpc: 4706, pi: 5123, openai: 4857 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([
@@ -475,7 +482,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(53);
+    expect(tools).toHaveLength(54);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

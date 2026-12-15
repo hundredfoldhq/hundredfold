@@ -25,7 +25,7 @@ import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { resolveBoardReminder } from "./board-reminder.js";
 import { takeTurnPause } from "../pause-notice.js";
 import { findBuiltinMcp } from "../../mcp/builtin-name.js";
-import type { TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
+import type { TurnAbort, TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
 export { warnIfNearUsageLimit } from "./usage-warning.js";
 
 import { FROM_ANOTHER_SESSION, SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, clipToBytes, engineText, syncTranscriptPrompt } from "./sync-transcript.js";
@@ -58,12 +58,9 @@ export async function resolveTurnHierarchy(
   }
 }
 
-/**
- * The gates a turn must clear before an engine is worth spawning, in the order
- * that spends the least on a turn destined to fail: is the engine registered,
- * is its binary installed, is the employee still inside their budget. Returns
- * the error to settle as, or undefined when the turn may proceed.
- */
+/** Why a turn may not run; `signedOut` when it is the login it would run under. */
+type Refusal = Pick<TurnAbort, "error" | "signedOut">;
+
 /** Sessions that no engine may run, by what they are. */
 function refuseSessionKind(session: Session): string | undefined {
   // D3: a connector anchor is an identity, never an agent. Running one would be an employee-less engine turn — COO-shaped.
@@ -75,17 +72,23 @@ function refuseSessionKind(session: Session): string | undefined {
   return undefined;
 }
 
-function refuseTurn(input: TurnInput): string | undefined {
+/**
+ * The gates a turn must clear before an engine is worth spawning, in the order
+ * that spends the least on a turn destined to fail: is the engine registered,
+ * is its binary installed, is the employee still inside their budget. Returns
+ * the error to settle as, or undefined when the turn may proceed.
+ */
+function refuseTurn(input: TurnInput): Refusal | undefined {
   const session = input.session;
   const kind = refuseSessionKind(session);
-  if (kind) return kind;
+  if (kind) return { error: kind };
   if (!input.engineOverride && !input.engines.has(session.engine)) {
-    return `Engine "${session.engine}" not available`;
+    return { error: `Engine "${session.engine}" not available` };
   }
   const missing = missingEngineMessage(input);
-  if (missing) return missing;
+  if (missing) return { error: missing };
   if (session.employee && isBudgetExhausted(session.employee, input.config.budgets?.employees)) {
-    return `Budget limit exceeded for employee "${session.employee}". Session blocked.`;
+    return { error: `Budget limit exceeded for employee "${session.employee}". Session blocked.` };
   }
   return refuseScopedOrLogin(input);
 }
@@ -104,8 +107,11 @@ function missingEngineMessage(input: TurnInput): string | undefined {
 }
 
 /** The department-scope gates (scoped-turn.ts), then the Claude login check. */
-function refuseScopedOrLogin(input: TurnInput): string | undefined {
-  return refuseScopedTurn(input.session, input.engineOverride?.name, isRemoteTarget(input.employee), input.config.engines.claude?.bin) ?? refuseClaudeLogin(input);
+function refuseScopedOrLogin(input: TurnInput): Refusal | undefined {
+  const scoped = refuseScopedTurn(input.session, input.engineOverride?.name, isRemoteTarget(input.employee), input.config.engines.claude?.bin);
+  if (scoped) return { error: scoped };
+  const login = refuseClaudeLogin(input);
+  return login === undefined ? undefined : { error: login, signedOut: true };
 }
 
 function resolveTurnEffort(input: TurnInput, engineConfig: EngineConfig): string | undefined {
@@ -149,7 +155,7 @@ function contextOptionsFor(
 /** Resolve everything `engine.run` needs, or the reason the turn cannot run. */
 export function preflightTurn(input: TurnInput): TurnPreflight {
   const refusal = refuseTurn(input);
-  if (refusal) return { ok: false, error: refusal };
+  if (refusal) return { ok: false, ...refusal };
 
   const session = input.session;
   const engineName = session.engine;

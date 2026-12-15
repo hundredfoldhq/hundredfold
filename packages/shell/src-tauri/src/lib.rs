@@ -82,6 +82,7 @@ const VOICE_METHODS: &str = r#"voiceStart: (input, onFrame) => {
       },
       voiceStop: (input) => internals.invoke('voice_stop', input ? { input } : {}),
       voicePtt: (input) => invoke('voice_ptt', input),
+      voiceDecisionReply: (input) => invoke('voice_decision_reply', input),
       voicePause: () => internals.invoke('voice_pause', {}),
       voiceResume: () => internals.invoke('voice_resume', {}),
       voiceStatus: () => internals.invoke('voice_status', {}),"#;
@@ -162,6 +163,7 @@ pub fn run() {
         voice::voice_start,
         voice::voice_stop,
         voice::voice_ptt,
+        voice::voice_decision_reply,
         voice::voice_pause,
         voice::voice_resume,
         voice::voice_status,
@@ -179,6 +181,7 @@ pub fn run() {
         voice::voice_start,
         voice::voice_stop,
         voice::voice_ptt,
+        voice::voice_decision_reply,
         voice::voice_pause,
         voice::voice_resume,
         voice::voice_status

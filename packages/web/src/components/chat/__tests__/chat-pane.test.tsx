@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type React from 'react'
 import { ChatPane } from '../chat-pane'
+import { PaneTabsContext, type PaneTabsBinding } from '../pane-tabs-context'
 import { CHAT_SESSION_DND_MIME } from '@/routes/chat/chat-session-dnd'
 
 let featuresState = {
@@ -239,42 +240,47 @@ describe('ChatPane', () => {
     expect(container.querySelector('[data-chat-pane-body]')?.hasAttribute('data-composer-float')).toBe(false)
   })
 
-  it('renders pane-owned chrome only in a multi-pane layout', () => {
+  it('renders pane-owned chrome only in a multi-pane layout, without a header close button', () => {
     const onFocus = vi.fn()
-    const onClose = vi.fn()
     liveSessionState = {
       ...liveSessionDefaults,
       loading: true,
       session: { id: 's1', title: '#9 - Focus work', employee: 'platform-lead', status: 'running' },
     }
-    const { rerender } = renderPane({
-      multiPane: true,
-      paneTitle: 'Warm title',
-      paneEmployee: 'fallback-employee',
-      onFocus,
-      onClose,
-    })
+    const binding: PaneTabsBinding = { renderStrip: () => <span data-testid="pane-tab-strip-stub" />, hasStrips: true, keep: () => undefined, shownDoc: () => null }
+    const { rerender } = render(
+      <PaneTabsContext.Provider value={binding}>
+        <ChatPane
+          sessionId="s1"
+          isActive
+          onFocus={onFocus}
+          subscribe={() => () => {}}
+          multiPane
+          paneTitle="Warm title"
+          paneEmployee="fallback-employee"
+          onClose={vi.fn()}
+        />
+      </PaneTabsContext.Provider>,
+    )
 
     expect(screen.getByTestId('chat-pane-title-bar')).toBeTruthy()
-    expect(screen.getByText('Focus work')).toBeTruthy()
+    expect(screen.getByTestId('pane-tab-strip-stub')).toBeTruthy()
     expect(screen.getByTestId('chat-pane-status-dot').getAttribute('style')).toContain('var(--system-blue)')
-    const close = screen.getByRole('button', { name: 'Close #9 - Focus work' })
-    fireEvent.focusIn(close)
-    fireEvent.click(close)
-    expect(onFocus).not.toHaveBeenCalled()
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Close #9 - Focus work' })).toBeNull()
 
     rerender(
-      <ChatPane
-        sessionId="s1"
-        isActive
-        onFocus={() => {}}
-        subscribe={() => () => {}}
-        multiPane={false}
-        paneTitle="Warm title"
-        paneEmployee="fallback-employee"
-        onClose={vi.fn()}
-      />,
+      <PaneTabsContext.Provider value={binding}>
+        <ChatPane
+          sessionId="s1"
+          isActive
+          onFocus={() => {}}
+          subscribe={() => () => {}}
+          multiPane={false}
+          paneTitle="Warm title"
+          paneEmployee="fallback-employee"
+          onClose={vi.fn()}
+        />
+      </PaneTabsContext.Provider>,
     )
     expect(screen.queryByTestId('chat-pane-title-bar')).toBeNull()
   })
