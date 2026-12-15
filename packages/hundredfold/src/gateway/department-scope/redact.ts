@@ -3,7 +3,7 @@ import { getSession } from "../../sessions/registry.js";
 import { isTodoId } from "../../work-items/id.js";
 import { getWorkItem } from "../../work-items/store.js";
 import { scopeDepartmentOfItem } from "../../work-items/department-scope.js";
-import type { ResWithEncoding } from "../route-helpers.js";
+import { tapSuccess } from "../response-tap.js";
 import type { ScopedCaller } from "./caller.js";
 
 /**
@@ -73,27 +73,7 @@ export function departmentRedactor(caller: Pick<ScopedCaller, "department" | "se
  * passes through untouched.
  */
 export function redactResponses(res: ServerResponse, redact: Redactor): void {
-  (res as ResWithEncoding).__acceptEncoding = undefined;
-  let status: number | undefined;
-  let type = "";
-  const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => ServerResponse;
-  res.writeHead = ((code: number, ...rest: unknown[]) => {
-    status = code;
-    const headers = rest.find((arg) => arg && typeof arg === "object") as Record<string, unknown> | undefined;
-    const declared = headers ? Object.entries(headers).find(([name]) => name.toLowerCase() === "content-type")?.[1] : undefined;
-    if (declared !== undefined) type = String(declared);
-    return writeHead(code, ...rest);
-  }) as typeof res.writeHead;
-  const end = res.end.bind(res) as (...args: unknown[]) => ServerResponse;
-  const isJsonSuccess = (): boolean => {
-    const declared = type || String((typeof res.getHeader === "function" && res.getHeader("content-type")) || "");
-    const code = status ?? res.statusCode ?? 200;
-    return code >= 200 && code < 300 && declared.includes("application/json");
-  };
-  res.end = ((chunk?: unknown, ...rest: unknown[]) => {
-    const body = Buffer.isBuffer(chunk) || typeof chunk === "string" ? chunk : undefined;
-    return end(body !== undefined && isJsonSuccess() ? redactBody(body, redact) : chunk, ...rest);
-  }) as typeof res.end;
+  tapSuccess(res, (body, isJson) => (body !== undefined && isJson ? redactBody(body, redact) : body));
 }
 
 /** A JSON body with `redact` applied; one that does not parse is sent as it is. */

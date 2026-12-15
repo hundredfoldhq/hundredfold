@@ -157,6 +157,8 @@ import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
 import { hidePrivateSession } from "./private-session-gate.js";
+import { recordReceived } from "./private-mark-recorder.js";
+import { inheritMarks } from "../calendar/privacy/marks.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
@@ -1472,6 +1474,8 @@ export async function handleApiRequest(
     if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
     hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context));
     pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
+    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).
+    if (identifiedCaller) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
     if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
     pathname = url.pathname;
@@ -2399,6 +2403,7 @@ export async function handleApiRequest(
         // 1. Duplicate session + messages in the registry
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
+        inheritMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, though not its Todo link
         recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through

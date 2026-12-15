@@ -1,0 +1,117 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import type { ServerResponse } from "node:http";
+import { privateBoardsCarried } from "../calendar/privacy/detect.js";
+import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
+import { initDb } from "../shared/db.js";
+import { logger } from "../shared/logger.js";
+import { isTodoId } from "../work-items/id.js";
+import { tapSuccess } from "./response-tap.js";
+import { matchRoute, type ParsedRoute } from "./route-helpers.js";
+import type { CallerIdentity } from "./session-comm-guards.js";
+
+/**
+ * FR-078: what private content a session is handed is recorded against it. One call in `handleApiRequest`, after the
+ * gates that hide what the caller may not read: it looks at what the successful answer names (the Todos and sessions in
+ * its path and body) and marks the calling session with the private boards among them that it is a member of.
+ */
+
+const ID_KEYS = new Set(["id", "todoId", "workItemId", "sessionId", "childSessionId"]);
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface Named {
+  todos: Set<string>;
+  sessions: Set<string>;
+}
+
+function addId(named: Named, value: unknown): void {
+  if (typeof value !== "string") return;
+  if (isTodoId(value)) named.todos.add(value);
+  else if (SESSION_ID.test(value)) named.sessions.add(value);
+}
+
+function collect(named: Named, value: unknown): void {
+  if (!value || typeof value !== "object") return;
+  for (const [key, child] of Object.entries(value)) {
+    if (ID_KEYS.has(key)) addId(named, child);
+    else collect(named, child);
+  }
+}
+
+/** A read is about what its path names: a file or a log of a Todo or session names neither in its body. */
+function namedByPath(named: Named, route: ParsedRoute): void {
+  if (route.method !== "GET") return;
+  const head = route.pathname.split("/").slice(0, 4).join("/");
+  addId(named, matchRoute("/api/work-items/:id", head)?.id);
+  addId(named, matchRoute("/api/sessions/:id", head)?.id);
+}
+
+/** A calendar's external event titles are private content of its owner's personal board. */
+function personalBoardOfTitles(db: DatabaseType, body: unknown): string[] {
+  const { owner, external } = (body ?? {}) as { owner?: unknown; external?: unknown };
+  if (typeof owner !== "string" || !Array.isArray(external) || !external.some((event) => event?.title !== undefined)) return [];
+  return db.prepare("SELECT department FROM board_privacy WHERE private = 1 AND personal_owner = ?").pluck().all(owner) as string[];
+}
+
+/** The private boards among what was named that the caller is a member of, or was started for. */
+function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: unknown): string[] {
+  const rows = db.prepare("SELECT id, work_item_id AS workItemId FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
+    .all(JSON.stringify([...named.sessions])) as Array<{ id: string; workItemId: string | null }>;
+  const todos = [...named.todos, ...rows.flatMap((row) => row.workItemId ?? [])].filter((id) => seen.canReadTodo(id));
+  const marked = privateBoardsCarried(db, { sessions: rows.map(({ id }) => ({ id })) });
+  return [
+    ...privateBoardsCarried(db, { todos }),
+    ...[...marked, ...personalBoardOfTitles(db, body)].filter((board) => seen.canReadBoard(board)),
+  ];
+}
+
+/** The session a write hands the caller's content to: the one messaged, spawned or delegated to. */
+function handedTo(route: ParsedRoute, body: unknown): string | undefined {
+  if (route.method !== "POST") return undefined;
+  const messaged = matchRoute("/api/sessions/:id/message", route.pathname);
+  if (messaged) return messaged.id;
+  const reply = (body ?? {}) as { id?: unknown; sessionId?: unknown };
+  const started = route.pathname === "/api/sessions" ? reply.id : route.pathname === "/api/delegations" ? reply.sessionId : undefined;
+  return typeof started === "string" ? started : undefined;
+}
+
+function parsed(body: Buffer | string | undefined, isJson: boolean): unknown {
+  if (body === undefined || !isJson) return undefined;
+  try {
+    return JSON.parse(String(body));
+  } catch {
+    return undefined;
+  }
+}
+
+function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: unknown): void {
+  const db = initDb();
+  // A message's acknowledgement carries nothing of the session messaged.
+  if (!(route.method === "POST" && matchRoute("/api/sessions/:id/message", route.pathname))) {
+    const named: Named = { todos: new Set(), sessions: new Set() };
+    namedByPath(named, route);
+    collect(named, body);
+    recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
+  }
+  const target = handedTo(route, body);
+  if (target) inheritMarks(db, sessionId, target);
+}
+
+export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: CallerIdentity, visibility: () => Visibility): void {
+  if (caller.kind !== "session") return;
+  const seen = visibility();
+  if (!seen.active) return;
+  const sessionId = caller.callerId;
+  keepLinkMark(initDb(), sessionId);
+  tapSuccess(res, (body, isJson) => {
+    try {
+      record(sessionId, route, seen, parsed(body, isJson));
+    } catch (error) {
+      // Unrecorded content must not be handed out.
+      logger.warn(`[private-boards] could not record what session ${sessionId} received: ${error instanceof Error ? error.message : error}`);
+      res.statusCode = 500;
+      return JSON.stringify({ error: "The private-board record could not be written" });
+    }
+    return body;
+  });
+}

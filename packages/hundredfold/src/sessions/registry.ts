@@ -1,5 +1,6 @@
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
+import { markDelivery } from "../calendar/privacy/marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
 import { pendingCompletionBatch } from "./completion-batching.js";
@@ -3125,6 +3126,7 @@ export function claimSessionDelivery(
     refused ? TODO_DETACHED_DELIVERY_REASON : null,
     refused ? nowMs : null,
   );
+  if (result.changes === 1 && !refused) markDelivery(database, identity);
   const delivery = result.changes === 1
     ? getSessionDelivery(id)
     : sessionDeliveryFromRow(database.prepare(`
