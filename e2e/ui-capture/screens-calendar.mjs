@@ -7,11 +7,19 @@
 import { asMember } from './screens-admin.mjs'
 
 const PLAN_READY = 'Add a step for the changelog'
-const EMPTY_DAY = 'Nothing scheduled today'
+
+/** The day, inside `place`. The person's own calendar starts off, and the first of these captures turns it on. */
+async function showDay(place) {
+  const day = place.getByTestId('scheduler-bar').first()
+  const enable = place.getByRole('button', { name: 'Turn on calendar' })
+  await day.or(enable).waitFor({ timeout: 10_000 })
+  if (await enable.isVisible()) await enable.click()
+  await day.waitFor({ timeout: 10_000 })
+}
 
 async function openCalendarSection(page) {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Calendar' }).click()
-  await page.getByRole('complementary', { name: 'Calendar' }).getByText(EMPTY_DAY).waitFor({ timeout: 10_000 })
+  await showDay(page.getByRole('complementary', { name: 'Calendar' }))
   await putDown(page)
 }
 
@@ -52,7 +60,7 @@ export const CALENDAR_SCREENS = [
     prepare: async (page) => {
       await openCalendarSection(page)
       await page.getByRole('link', { name: 'View all: open the Calendar tab' }).click()
-      await page.getByTestId('pane-calendar-view').getByText(EMPTY_DAY).waitFor({ timeout: 10_000 })
+      await showDay(page.getByTestId('pane-calendar-view'))
       await putDown(page)
     },
   },
@@ -62,8 +70,11 @@ export const CALENDAR_SCREENS = [
     viewports: ['narrow'],
     title: 'Phone: the calendar, over the bottom bar',
     url: () => '/calendar',
-    ready: EMPTY_DAY,
-    prepare: (page) => page.waitForTimeout(600),
+    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    prepare: async (page) => {
+      await showDay(page)
+      await page.waitForTimeout(600)
+    },
   },
   {
     name: 'calendar-more',
