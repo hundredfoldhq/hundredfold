@@ -172,7 +172,7 @@ function settle(engine: string, version: string, outcome: CheckOutcome, made: st
   // The check's chats are not kept once it has passed: a failed check keeps them, for the owners to look at.
   if (outcome.status === "passed") for (const id of made) { deleteSession(id); removeHeldFolders(id); }
   logger.info(`Hold check of ${engine} ${version}: ${outcome.status}${outcome.detail ? ` (${outcome.detail})` : ""}`);
-  if (outcome.status === "failed") notifyOperatorChannel(`The hold check failed on ${engine} ${version}: ${outcome.detail}. Held chats on it say it is not available.`);
+  if (outcome.status === "failed") notifyOperatorChannel(`The hold check failed on ${engine} ${version}: ${outcome.detail}. Held chats on it say it is not available. Once the engine is fixed or replaced, the operator can have it tried again (POST /api/engines/held-check/retry).`);
 }
 
 /** Boot: a check cut off by the last stop is tried again. */

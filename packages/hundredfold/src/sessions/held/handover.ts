@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 /**
  * Whether the gateway's own server has handed a held session's engine its tools.
  *
@@ -11,16 +13,34 @@ export const HANDOVER_LIMIT_MS = 20_000;
 
 interface Wait {
   served: boolean;
+  /** Which process of the session this is: what it says on every hook it sends, so that an earlier one's are not taken for it. */
+  token: string;
   waiters: Array<(served: boolean) => void>;
 }
 
 const waits = new Map<string, Wait>();
 
-/** A new process of the session is about to start: what an earlier one was handed does not count. */
-export function beginHandover(sessionId: string): void {
+/**
+ * A new process of the session is about to start: what an earlier one was handed does not count, and nor does a hook
+ * it still sends. Returns the token the new process puts on its hooks.
+ */
+export function beginHandover(sessionId: string): string {
   const earlier = waits.get(sessionId);
   if (earlier) for (const waiter of earlier.waiters) waiter(false);
-  waits.set(sessionId, { served: false, waiters: [] });
+  const token = randomUUID();
+  waits.set(sessionId, { served: false, token, waiters: [] });
+  return token;
+}
+
+/** The token of the session's current process, or undefined when none has begun. */
+export function currentProcessToken(sessionId: string): string | undefined {
+  return waits.get(sessionId)?.token;
+}
+
+/** Whether a hook that says it is from this process of the session is: only the current one's is. */
+export function hookIsFromCurrentProcess(sessionId: string, token: unknown): boolean {
+  const current = currentProcessToken(sessionId);
+  return current !== undefined && token === current;
 }
 
 /** The server answered the engine's list of tools. */

@@ -1,3 +1,4 @@
+import { removeHeldFolders } from "./held/folder.js";
 import { recordHold, type HeldGrant } from './held/held-sessions.js';
 import { heldGrantForEmployee } from './held/standing.js';
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
@@ -2472,10 +2473,15 @@ export function deleteSession(id: string): boolean {
     db.prepare('DELETE FROM meta WHERE key = ?').run(stoppedMarkerKey(id));
     db.prepare('DELETE FROM session_detachments WHERE parent_session_id = ? OR child_session_id = ?').run(id, id);
     db.prepare('DELETE FROM chat_pins WHERE pin_key = ?').run(id);
+    db.prepare('DELETE FROM held_sessions WHERE session_id = ?').run(id);
     return db.prepare('DELETE FROM sessions WHERE id = ? AND work_item_id IS NULL').run(id).changes > 0;
   });
   const deleted = txn();
-  if (deleted) ptySnapshotStore.deleteSync(id);
+  if (deleted) {
+    ptySnapshotStore.deleteSync(id);
+    // A held session's own folders go with it, whoever it was made for.
+    removeHeldFolders(id);
+  }
   return deleted;
 }
 
@@ -2501,11 +2507,15 @@ export function deleteSessions(ids: string[]): number {
     db.prepare(`DELETE FROM session_detachments WHERE parent_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM session_detachments WHERE child_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM chat_pins WHERE pin_key IN (${placeholders})`).run(...deletable);
+    db.prepare(`DELETE FROM held_sessions WHERE session_id IN (${placeholders})`).run(...deletable);
     const result = db.prepare(`DELETE FROM sessions WHERE id IN (${placeholders}) AND work_item_id IS NULL`).run(...deletable);
     return { changes: result.changes, deletedIds: deletable };
   });
   const result = txn();
-  for (const id of result.deletedIds) ptySnapshotStore.deleteSync(id);
+  for (const id of result.deletedIds) {
+    ptySnapshotStore.deleteSync(id);
+    removeHeldFolders(id);
+  }
   return result.changes;
 }
 

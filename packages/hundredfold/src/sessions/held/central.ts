@@ -10,8 +10,9 @@ import { heldTurnGate } from "./turn-gate.js";
 /**
  * Every call of an engine for a held session passes here, whoever makes it: the turn runner, the wait for a usage limit
  * that tries again, a fallback. Whatever it is called with, a held session's turn is given the hold as it is: its
- * message behind the gateway's line, no attachment, nothing of the company's, its own folder, and only the engine it
- * was made on. Where that cannot be confirmed, the turn does not run.
+ * message behind the gateway's line, no attachment, nothing of the company's, its own folder, and only the engine the
+ * session is on (a chat can be moved between engines that can hold it, and its next turn is checked on the new one).
+ * Where that cannot be confirmed, the turn does not run.
  */
 
 function refused(opts: EngineRunOpts, error: string): EngineResult {
@@ -29,7 +30,7 @@ export async function runIfHeld(
   const session = getSession(sessionId);
   if (!session) return refused(opts, "held: the session cannot be found");
   // One engine: if it is out of allowance the chat waits, and never moves to another.
-  if (engineName !== undefined && engineName !== session.engine) return refused(opts, "held: a held session runs on the engine it was made on only");
+  if (engineName !== undefined && engineName !== session.engine) return refused(opts, "held: a held session runs on its own engine only");
   const gate = heldTurnGate(session, { remoteHost: opts.remoteHost }, loadConfig());
   if (!gate.held || !gate.ok) return refused(opts, gate.held ? gate.error : "held: the hold could not be confirmed");
   const held = {

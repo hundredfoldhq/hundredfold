@@ -3,7 +3,7 @@ import { createUser, updateUser } from "../../../accounts/users.js";
 import { initDb } from "../../../shared/db.js";
 import type { HundredfoldConfig } from "../../../shared/types.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
-import { createSession, deleteSession } from "../../registry.js";
+import { createSession, deleteSession, updateSession } from "../../registry.js";
 import { HOLD_CHECK_PERSON, getHold } from "../held-sessions.js";
 import { attemptsHash } from "../check/attempts.js";
 import { BEING_CHECKED, HOLD_REVISION, NOT_AVAILABLE, gateVerdict, readGate, writeGate } from "../version-gate.js";
@@ -88,6 +88,19 @@ describe("whether a held session's turn may start", () => {
     expect(heldTurnGate(chat, undefined, config)).toMatchObject({ ok: true });
     initDb().prepare("UPDATE held_sessions SET closed_at = 'now' WHERE session_id = ?").run(chat.id);
     expect(heldTurnGate(chat, undefined, config)).toMatchObject({ ok: false });
+  });
+
+  it("checks the version of the engine a chat was moved to on its next turn, and refuses one that cannot hold it", () => {
+    writeGate("claude", "2.1.348", "passed");
+    const chat = held(member());
+    expect(heldTurnGate(chat, undefined, config)).toMatchObject({ ok: true });
+    version.value = "2.0.32";
+    updateSession(chat.id, { engine: "opencode" } as never);
+    const started = vi.fn();
+    setHoldCheckStarter(started);
+    expect(heldTurnGate({ ...chat, engine: "opencode" }, undefined, config)).toMatchObject({ ok: false, waits: true, error: BEING_CHECKED });
+    expect(started).toHaveBeenCalledWith("opencode", "2.0.32");
+    expect(heldTurnGate({ ...chat, engine: "codex" }, undefined, config)).toMatchObject({ ok: false });
   });
 
   it("refuses a remote host, an engine that cannot be held, and opencode outside server mode or before 2.x", () => {

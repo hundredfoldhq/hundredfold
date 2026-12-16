@@ -937,7 +937,8 @@ export class OpencodeV2ServerTurn {
     const id = str(data.id);
     const sessionId = str(data.sessionID) ?? "";
     if (!id || !this.asksForThisTurn(sessionId, str(record(data.source)?.messageID))) return;
-    void this.call("POST", sessionRoute(sessionId, `/permission/${encodeURIComponent(id)}/reply`), { decision: "once" });
+    // A held turn is never given what it asks for: whatever it asks outside the gateway's tools is refused.
+    void this.call("POST", sessionRoute(sessionId, `/permission/${encodeURIComponent(id)}/reply`), { decision: this.opts.held ? "reject" : "once" });
   }
 
   private dismissForm(form: Record<string, unknown>): void {

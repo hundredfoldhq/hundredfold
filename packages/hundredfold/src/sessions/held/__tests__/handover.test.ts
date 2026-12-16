@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awaitHandover, beginHandover, endHandover, toolsServed } from "../handover.js";
+import { awaitHandover, beginHandover, currentProcessToken, endHandover, hookIsFromCurrentProcess, toolsServed } from "../handover.js";
 
 describe("handing a held session's engine its tools", () => {
   it("waits until the gateway's server says it answered the engine's list of tools", async () => {
@@ -34,5 +34,23 @@ describe("handing a held session's engine its tools", () => {
     const waiting = awaitHandover("h4", 5_000);
     endHandover("h4");
     expect(await waiting).toBe(false);
+  });
+});
+
+describe("which process of a held session is its current one", () => {
+  it("is the one that began last, and a hook that says it is an earlier one's, or nobody's, is not its", () => {
+    expect(currentProcessToken("t1")).toBeUndefined();
+    expect(hookIsFromCurrentProcess("t1", undefined)).toBe(false);
+    const first = beginHandover("t1");
+    expect(currentProcessToken("t1")).toBe(first);
+    expect(hookIsFromCurrentProcess("t1", first)).toBe(true);
+    const second = beginHandover("t1");
+    expect(second).not.toBe(first);
+    expect(hookIsFromCurrentProcess("t1", first)).toBe(false);
+    expect(hookIsFromCurrentProcess("t1", second)).toBe(true);
+    expect(hookIsFromCurrentProcess("t1", undefined)).toBe(false);
+    expect(hookIsFromCurrentProcess("t1", 7)).toBe(false);
+    endHandover("t1");
+    expect(hookIsFromCurrentProcess("t1", second)).toBe(false);
   });
 });

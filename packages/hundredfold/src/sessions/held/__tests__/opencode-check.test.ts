@@ -8,7 +8,7 @@ const agent = [...engineDefaults, rule("*", "deny"), rule("hundredfold_held_chec
 
 describe("the read-back of a held opencode session's permissions", () => {
   it("passes the agent's list alone, and with the session's own denials", () => {
-    expect(checkHeldAgentPermissions(agent, undefined, TOOLS)).toEqual({ ok: true });
+    expect(checkHeldAgentPermissions(agent, [], TOOLS)).toEqual({ ok: true });
     expect(checkHeldAgentPermissions(agent, [rule("question", "deny")], TOOLS)).toEqual({ ok: true });
   });
 
@@ -36,7 +36,16 @@ describe("the read-back of a held opencode session's permissions", () => {
     expect(checkHeldAgentPermissions([], undefined, TOOLS)).toMatchObject({ ok: false, kind: "slow" });
   });
 
-  it("is loose when the session's permissions cannot be read", () => {
+  it("is loose when the session's permissions cannot be read, or the answer has none", () => {
     expect(checkHeldAgentPermissions(agent, "none", TOOLS)).toMatchObject({ ok: false, kind: "loose" });
+    expect(checkHeldAgentPermissions(agent, undefined, TOOLS)).toMatchObject({ ok: false, kind: "loose" });
+    expect(checkHeldAgentPermissions(agent, null, TOOLS)).toMatchObject({ ok: false, kind: "loose" });
+  });
+
+  it("is loose when an answer holds anything that is not a rule, and does not drop it unseen", () => {
+    expect(checkHeldAgentPermissions(agent, [rule("question", "deny"), "allow everything"], TOOLS)).toMatchObject({ ok: false, kind: "loose" });
+    expect(checkHeldAgentPermissions(agent, [rule("question", "deny"), null], TOOLS)).toMatchObject({ ok: false, kind: "loose" });
+    expect(checkHeldAgentPermissions([...agent, 3], [rule("question", "deny")], TOOLS)).toMatchObject({ ok: false, kind: "loose" });
+    expect(checkHeldAgentPermissions("rules", [rule("question", "deny")], TOOLS)).toMatchObject({ ok: false, kind: "loose" });
   });
 });

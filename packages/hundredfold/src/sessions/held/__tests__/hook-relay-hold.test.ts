@@ -19,13 +19,15 @@ const HOME_VAR = `${NAMES.codename.toUpperCase()}_HOME`;
 let dir: string;
 let server: http.Server | undefined;
 let reply: { status: number; delayMs?: number };
+let lastBody = "";
 
 beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-hold-"));
   fs.writeFileSync(path.join(dir, "relay.mjs"), readHostAsset(RELAY));
   reply = { status: 200 };
   server = http.createServer((req, res) => {
-    req.resume();
+    lastBody = "";
+    req.on("data", (chunk) => { lastBody += chunk; });
     req.on("end", () => setTimeout(() => {
       res.writeHead(reply.status, { "content-type": "application/json" });
       res.end(reply.status === 451 ? "the tools did not come" : JSON.stringify({ message: "ok" }));
@@ -41,9 +43,9 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function runRelay(args: string[], stdin = JSON.stringify({ hook_event_name: "UserPromptSubmit" })): Promise<{ code: number; stderr: string }> {
+function runRelay(args: string[], stdin = JSON.stringify({ hook_event_name: "UserPromptSubmit" }), extraEnv: Record<string, string> = {}): Promise<{ code: number; stderr: string }> {
   return new Promise((resolve) => {
-    const child = execFile(process.execPath, [path.join(dir, "relay.mjs"), "sess-1", ...args], { env: { PATH: process.env.PATH, [HOME_VAR]: dir } }, (err, _stdout, stderr) => {
+    const child = execFile(process.execPath, [path.join(dir, "relay.mjs"), "sess-1", ...args], { env: { PATH: process.env.PATH, [HOME_VAR]: dir, ...extraEnv } }, (err, _stdout, stderr) => {
       resolve({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stderr });
     });
     child.stdin!.end(stdin);
@@ -85,5 +87,17 @@ describe("the relay of the hook a held session's message waits on", () => {
     expect((await runRelay([])).code).toBe(0);
     fs.rmSync(path.join(dir, "gateway.json"));
     expect((await runRelay([])).code).toBe(0);
+  });
+});
+
+describe("which process a hook says it is from", () => {
+  it("is said on every hook of a held process, so that the gateway can tell it from an earlier one", async () => {
+    await runRelay([], JSON.stringify({ hook_event_name: "Stop" }), { [`${NAMES.codename.toUpperCase()}_HELD_PROCESS`]: "process-token" });
+    expect(JSON.parse(lastBody).heldProcess).toBe("process-token");
+  });
+
+  it("is left out of a hook of any other session", async () => {
+    await runRelay([], JSON.stringify({ hook_event_name: "Stop" }));
+    expect(JSON.parse(lastBody)).not.toHaveProperty("heldProcess");
   });
 });

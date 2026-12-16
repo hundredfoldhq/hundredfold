@@ -33,8 +33,12 @@ export function assertHeldClaudeTurn(opts: EngineRunOpts): asserts opts is Engin
 }
 
 /** The environment a held process is started with, over the ordinary one. */
-export function applyHeldClaudeEnv(env: Record<string, string>): void {
+/** The name of the variable a held process carries its token in, which its hooks' relay reads. */
+export const HELD_PROCESS_ENV = "HUNDREDFOLD_HELD_PROCESS";
+
+export function applyHeldClaudeEnv(env: Record<string, string>, processToken?: string): void {
   Object.assign(env, HELD_CLAUDE_ENV);
+  if (processToken) env[HELD_PROCESS_ENV] = processToken;
 }
 
 /** The check the proxy makes of each request on its way to the model: exactly the session's tools, by Claude Code's names. */

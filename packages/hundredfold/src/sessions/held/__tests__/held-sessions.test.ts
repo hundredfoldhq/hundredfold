@@ -3,7 +3,9 @@ import { createUser, updateUser } from "../../../accounts/users.js";
 import { initDb } from "../../../shared/db.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../../work-items/operator-assignee.js";
-import { createSession, deleteSession } from "../../registry.js";
+import { createSession, deleteSession, deleteSessions } from "../../registry.js";
+import fs from "node:fs";
+import { ensureHeldFolder, ensureHeldOpencodeDirs, heldFolderPath } from "../folder.js";
 import { closeHold, getHold, isHeldSession } from "../held-sessions.js";
 import { heldGrantForEmployee, holdDecision, holdStillApplies, setPersonalEmployeeResolver, standingOf } from "../standing.js";
 
@@ -83,5 +85,23 @@ describe("which sessions are held", () => {
     expect(closeHold(held.id, "the hold failed")).toBe(true);
     expect(closeHold(held.id, "again")).toBe(false);
     expect(holdStillApplies(db(), getHold(held.id)!)).toMatchObject({ ok: false });
+  });
+});
+
+describe("deleting a held chat", () => {
+  it("takes its folder, its opencode home and its hold with it, whoever it was made for", () => {
+    const member = person("member", "delete-held@example.test");
+    const chat = createSession({ engine: "claude", source: "web", sourceRef: `delete-${Math.random()}`, held: { person: member, toolset: "held-chat", tools: ["held_check"] } });
+    const bulk = createSession({ engine: "opencode", source: "web", sourceRef: `delete-${Math.random()}`, held: { person: member, toolset: "held-chat", tools: ["held_check"] } });
+    for (const id of [chat.id, bulk.id]) { ensureHeldFolder(id); ensureHeldOpencodeDirs(id); }
+    expect(fs.existsSync(heldFolderPath(chat.id))).toBe(true);
+    expect(deleteSession(chat.id)).toBe(true);
+    expect(fs.existsSync(heldFolderPath(chat.id))).toBe(false);
+    expect(fs.existsSync(`${heldFolderPath(chat.id)}.opencode`)).toBe(false);
+    expect(getHold(chat.id)).toBeUndefined();
+    expect(deleteSessions([bulk.id])).toBe(1);
+    expect(fs.existsSync(heldFolderPath(bulk.id))).toBe(false);
+    expect(fs.existsSync(`${heldFolderPath(bulk.id)}.opencode`)).toBe(false);
+    expect(getHold(bulk.id)).toBeUndefined();
   });
 });

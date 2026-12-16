@@ -46,7 +46,7 @@ async function main() {
   let info;
   try { info = JSON.parse(fs.readFileSync(path.join(HOME_DIR, "gateway.json"), "utf-8")); } catch (err) { logBestEffort(err); if (HOLD) refuse("the gateway cannot be reached"); return; }
 
-  const body = JSON.stringify({ [`${CODENAME}SessionId`]: sessionId, hook: payload });
+  const body = JSON.stringify({ [`${CODENAME}SessionId`]: sessionId, hook: payload, ...(env("HELD_PROCESS") ? { heldProcess: env("HELD_PROCESS") } : {}) });
   const response = await fetch(`http://127.0.0.1:${info.port}/api/internal/hook`, {
     method: "POST",
     headers: { "content-type": "application/json", [`x-${CODENAME}-hook-secret`]: info.secret },

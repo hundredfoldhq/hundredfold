@@ -61,7 +61,7 @@ import {
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { applyHeldClaudeEnv, assertHeldClaudeTurn, ensureHeldFolderTrust, heldRequestCheck } from "./claude-held.js";
-import { beginHandover, endHandover } from "../sessions/held/handover.js";
+import { beginHandover, currentProcessToken, endHandover } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { heldEvents } from "../sessions/held/events.js";
 import type { HeldViolation } from "../sessions/held/failure.js";
@@ -2449,7 +2449,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
 
     let handle: PtyHandle | undefined;
     try {
-      const settingsPath = writeClaudeSessionSettings(hundredfoldSessionId, opts.claudeProfile, localClaudeBin(opts), this.readThinkingSummaries() && !isRemoteTarget(opts));
+      const settingsPath = writeClaudeSessionSettings(hundredfoldSessionId, opts.claudeProfile, localClaudeBin(opts), this.readThinkingSummaries() && !isRemoteTarget(opts), !!opts.held);
       if (opts.resolvedMcp && !isRemoteTarget(opts)) {
         opts.mcpConfigPath = writeMcpConfigFile(opts.resolvedMcp, hundredfoldSessionId);
       }
@@ -3328,8 +3328,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // Map a StopFailure rate-limit into result.rateLimit so manager.ts's
     // wait/retry/fallback machinery engages exactly as it does for `claude -p`.
     const rl = await rateLimitFromStopFailure(resolver.stopFailure, claudeResetSource(opts));
+    // A request the gateway refused reaches the engine as an error of its own sign-in or of its limits: it is neither, and
+    // what the engine says of it is not kept.
+    if (held && heldViolation) {
+      const { error: _error, rateLimit: _limit, ...kept } = result;
+      return { ...kept, result: "", held: { ...heldViolation, engine: "claude", version: held.version } };
+    }
     if (rl) result.rateLimit = rl;
-    if (held && heldViolation) return { ...result, result: "", held: { ...heldViolation, engine: "claude", version: held.version } };
     return result;
   }
 
@@ -3399,7 +3404,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeAutoCompactWindow();
     // A held session takes nothing from its employee's file but name, persona, engine and model: not its environment either.
     if (sessionId) Object.assign(env, { HUNDREDFOLD_SESSION_ID: sessionId }, departmentSessionEnv(sessionId), opts.held ? {} : employeeSessionEnv(sessionId));
-    if (opts.held) applyHeldClaudeEnv(env);
+    if (opts.held) applyHeldClaudeEnv(env, sessionId ? currentProcessToken(sessionId) : undefined);
     if (proxyPort) {
       env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${proxyPort}`;
       // The proxy forwards every request UNCHANGED to api.anthropic.com, so this

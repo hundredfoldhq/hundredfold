@@ -72,6 +72,18 @@ export function writeGate(engine: string, version: string, status: GateStatus, d
     .run(engine, version, revision, status, detail, now);
 }
 
+/**
+ * An owner's way to have a version that failed the check tried again: its row goes back to unchecked, and the next
+ * held message or run starts the check. Only failed rows move; a pass is never made this way.
+ */
+export function retryFailedChecks(engine?: string): number {
+  const db = initDb();
+  const changed = engine
+    ? db.prepare("UPDATE held_engine_checks SET status = 'unchecked', detail = NULL WHERE status = 'failed' AND engine = ?").run(engine)
+    : db.prepare("UPDATE held_engine_checks SET status = 'unchecked', detail = NULL WHERE status = 'failed'").run();
+  return changed.changes;
+}
+
 /** A check found "checking" when the gateway started was cut off by it: it is tried again. */
 export function forgetInterruptedChecks(): void {
   initDb().prepare("UPDATE held_engine_checks SET status = 'unchecked' WHERE status = 'checking'").run();

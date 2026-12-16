@@ -1,5 +1,7 @@
 export { resumePendingWebQueueItems } from "./callback-queue-recovery.js";
-import { awaitHandover, toolsServed } from "../sessions/held/handover.js";
+import { isHeldEngine } from "../sessions/held/flags.js";
+import { retryFailedChecks } from "../sessions/held/version-gate.js";
+import { awaitHandover, hookIsFromCurrentProcess, toolsServed } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { heldEvents } from "../sessions/held/events.js";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
@@ -2363,6 +2365,10 @@ export async function handleApiRequest(
         }
         if (namesClaudeProfile(requestedEngine)) {
           return badRequest(res, `engine "${requestedEngine}" names a Claude profile, which is chosen when a session is created; to change it afterwards send "profile", and keep engine an engine name`);
+        }
+        // A held chat can run on Claude Code or opencode only, and its next turn is checked on whichever it is moved to.
+        if (isHeldSession(session.id) && !isHeldEngine(body.engine.trim())) {
+          return badRequest(res, "this chat can move only between engines that can hold it");
         }
       }
 
@@ -5140,6 +5146,14 @@ export async function handleApiRequest(
       return json(res, { fallback: fallbackPreviewFor(context, { engine: primary?.engine, model: param("model"), employee: param("employee"), claudeConfigDir: primary?.profile?.profile.dir }) });
     }
 
+    // POST /api/engines/held-check/retry — the operator has a version that failed the hold check tried again (sessions/held/version-gate.ts)
+    if (method === "POST" && pathname === "/api/engines/held-check/retry") {
+      const parsed = await readJsonBody(req, res, { allowEmpty: true, maxBytes: AUTH_BODY_MAX_BYTES });
+      if (!parsed.ok) return;
+      const engine = typeof (parsed.body as { engine?: unknown } | undefined)?.engine === "string" ? (parsed.body as { engine: string }).engine : undefined;
+      return json(res, { retried: retryFailedChecks(engine) });
+    }
+
     // POST /api/engines/refresh — re-run dynamic model discovery and return the
     // rebuilt registry. Lets the UI pick up models added to dynamic CLIs without
     // restarting the gateway.
@@ -5488,6 +5502,11 @@ export async function handleApiRequest(
       if (rejected) return json(res, { message: rejected.body }, rejected.status);
       const hundredfoldSessionId = hookSessionId!;
       const hook = hookBody.hook!;
+      // A held session's process says which it is on every hook; one that an earlier process sends (a refused one, still
+      // ending) is not the current turn's, and is not delivered to it.
+      if (isHeldSession(hundredfoldSessionId) && !hookIsFromCurrentProcess(hundredfoldSessionId, (hookBody as { heldProcess?: unknown }).heldProcess)) {
+        return json(res, { ignored: true });
+      }
       // A held session's message goes only once the gateway's server has handed the engine its tools.
       if (hook.hook_event_name === "UserPromptSubmit" && isHeldSession(hundredfoldSessionId)) {
         if (!(await awaitHandover(hundredfoldSessionId))) {
