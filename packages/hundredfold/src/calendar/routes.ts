@@ -234,7 +234,11 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
-  json(r.res, scheduleReply(r, db, caller, written.item));
+  // The change Auto-schedule going off made, which one Undo takes back with the blocks that went with it (C63).
+  const undo = written.updatedFields.some((field) => field === "autoSchedule" || field === "blocks")
+    ? db.prepare("SELECT id FROM calendar_changes WHERE entity = 'todo_schedule' AND entity_id = ? ORDER BY rowid DESC LIMIT 1").pluck().get(item.id) as string | undefined
+    : undefined;
+  json(r.res, { ...scheduleReply(r, db, caller, written.item), ...(undo ? { changeId: undo } : {}) });
 }
 
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */

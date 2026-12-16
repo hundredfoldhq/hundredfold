@@ -13,6 +13,7 @@ import { useIsTaskMobile } from "../use-task-mobile"
 import { formatMinutes } from "./duration"
 import { ChoiceEditor, FixedTimeEditor } from "./editors"
 import { FieldRow } from "./field-row"
+import { PlannedLine } from "./planned-line"
 import { scheduleFields } from "./fields"
 import { useCalendarEnabled } from "./use-calendar-enabled"
 import { useReadsCalendar } from "./use-reads-calendar"
@@ -105,9 +106,10 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
       {editable
         ? <AutoSchedule view={view} schedule={schedule} />
         : <FieldRow {...row("auto")} label="Auto-schedule" value={view.autoSchedule ? "On" : "Off"} readOnly>{null}</FieldRow>}
+      <PlannedLine view={view} schedule={schedule} editable={editable} />
       <DeadlineState view={view} mayFix={mayFix} />
-      {/* Auto-scheduling on and nothing else (plan call C25). */}
-      <CalendarAction view={view} saving={schedule.saving} onAdd={editable ? () => schedule.save({ autoSchedule: true }) : undefined} />
+      {/* Auto-scheduling on and nothing else (plan call C25); the Planned line has its own Schedule it. */}
+      <CalendarAction view={view} saving={schedule.saving} onAdd={editable && !view.planned ? () => schedule.save({ autoSchedule: true }) : undefined} />
     </>
   )
 }

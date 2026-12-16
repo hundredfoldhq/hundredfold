@@ -119,7 +119,7 @@ function brokenByPlacement(calendar: Calendar, job: Job, block: Span): string[] 
  * A Todo that is not auto-scheduled keeps each block that no block fixed in place or hand-kept lies over. A meeting, busy time
  * or time off is no reason to let one go: it stays and is listed as a clash (call C63).
  */
-function untouchable(calendar: Calendar, input: PlacerSnapshot, plan: PlacerSnapshot, jobs: Map<string, Job>, now: string): string[] {
+function untouchable(input: PlacerSnapshot, plan: PlacerSnapshot, jobs: Map<string, Job>, now: string): string[] {
   const manual = (block: PlacerBlock) => {
     const { todo: item } = jobs.get(block.todoId)!
     return !item.autoSchedule && !item.closed && !item.fixed && movable(block, now)
@@ -176,7 +176,7 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string
     const after = plan.blocks.find((other) => other.id === block.id)
     if (!closedFuture && JSON.stringify(after) !== JSON.stringify(block)) found.push(`held ${block.id} changed`)
   }
-  found.push(...untouchable(calendar, input, plan, jobs, now), ...fixedTimes(input, plan, now))
+  found.push(...untouchable(input, plan, jobs, now), ...fixedTimes(input, plan, now))
   for (const block of plan.blocks.filter((other) => movable(other, now))) {
     // A block of a Todo nothing plans again stays under a meeting, and the clash is listed (C63).
     const kept = jobs.get(block.todoId)?.todo
