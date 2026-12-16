@@ -22,6 +22,7 @@ const say = (rule, ok, line) => {
   console.log(`${ok ? '  ' : '! '}${rule}: ${line}`)
 }
 
+/** @param {{ theme?: 'light' | 'dark', width?: number, height?: number, data?: object, slow?: number, touch?: boolean }} how */
 async function withPage({ theme = 'light', width = 1440, height = 900, data, slow, touch = false }, work) {
   const context = await browser.newContext({
     viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block', hasTouch: touch, extraHTTPHeaders: { authorization: `Bearer ${token}` },
@@ -58,7 +59,8 @@ async function timeOpening() {
       await line.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 400 * 1024, uploadThroughput: 200 * 1024 })
       const seen = await page.evaluate(() => new Promise((resolve) => {
         const times = { frame: 0, block: 0 }
-        const button = [...document.querySelectorAll('nav[aria-label="Primary"] button')].find((el) => el.getAttribute('aria-label') === 'Calendar' || el.textContent.includes('Calendar'))
+        const rail = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('nav[aria-label="Primary"] button')])
+        const button = rail.find((el) => el.getAttribute('aria-label') === 'Calendar' || el.textContent.includes('Calendar'))
         const start = performance.now()
         const look = () => {
           const side = document.querySelector('[data-calendar-sidebar]')

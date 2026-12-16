@@ -49,6 +49,7 @@ const SERIES = { 'Morning walk': 'ser_morning', 'Evening walk': 'ser_evening', '
 const preview = (day, title, span) => ({
   seriesId: SERIES[title], board: 'personal', date: date(day), start: span ? iso(day, span.start) : null, end: span ? iso(day, span.end) : null, title, private: false,
 })
+/** @param {number} day @param {{ title: string, board: string, time?: string, late?: boolean }} item */
 const deadline = (day, { title, board, time, late }) => ({
   todoId: idOf(title, board), board, title, dueAt: time ? iso(day, minutes(time)) : `${date(day)}T00:00:00.000Z`, dateOnly: !time, kind: 'soft', state: late ? 'will_miss' : 'on_track',
 })

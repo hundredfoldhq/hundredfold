@@ -23,7 +23,7 @@ const focused = () => page.evaluate(() => {
   const el = document.activeElement
   if (!el || el === document.body) return { name: '(nothing)', seen: false }
   const box = el.getBoundingClientRect()
-  return { name: (el.getAttribute('aria-label') ?? el.labels?.[0]?.textContent ?? el.textContent ?? '').trim(), seen: box.width > 0 && box.bottom > 0 && box.top < innerHeight }
+  return { name: (el.getAttribute('aria-label') ?? /** @type {HTMLInputElement} */ (el).labels?.[0]?.textContent ?? el.textContent ?? '').trim(), seen: box.width > 0 && box.bottom > 0 && box.top < innerHeight }
 })
 async function expectFocus(step, name) {
   const at = await focused()

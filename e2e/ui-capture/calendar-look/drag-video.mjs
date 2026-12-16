@@ -26,8 +26,9 @@ async function dress() {
     note.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:99;padding:8px 16px;border-radius:12px;background:#18181b;color:#fff;font:500 15px Inter,sans-serif;pointer-events:none'
     const dot = document.body.appendChild(document.createElement('div'))
     dot.style.cssText = 'position:fixed;z-index:99;width:16px;height:16px;margin:-8px;border-radius:50%;background:#0068d766;border:2px solid #0068d7;pointer-events:none'
+    /** @param {any} event */
     const follow = (event) => { dot.style.left = `${event.clientX}px`; dot.style.top = `${event.clientY}px` }
-    for (const type of ['mousemove', 'dragover', 'drag']) window.addEventListener(type, (event) => { if (event.clientX) follow(event) }, true)
+    for (const type of ['mousemove', 'dragover', 'drag']) window.addEventListener(type, (event) => { if (/** @type {any} */ (event).clientX) follow(event) }, true)
   })
 }
 const say = async (text, pause = 1200) => { await page.evaluate((words) => { document.getElementById('note').textContent = words }, text); await page.waitForTimeout(pause) }
