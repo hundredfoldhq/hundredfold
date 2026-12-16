@@ -17,27 +17,6 @@ import { CALENDAR_SCREENS } from './screens-calendar.mjs'
 import { CONTROL_SCREENS } from './screens-controls.mjs'
 import { USAGE_SCREENS } from './screens-usage.mjs'
 
-/**
- * @typedef {{
- *   name: string
- *   title: string
- *   url: (fixtures: Record<string, any>) => string
- *   ready?: string
- *   prepare?: (page: any) => Promise<void> | void
- *   setup?: (page: any) => Promise<void> | void
- *   viewports?: string[]
- *   longThread?: boolean
- *   calendar?: boolean
- *   heights?: Record<string, number>
- *   serviceWorkers?: string
- *   onboarding?: boolean
- *   waitUntil?: string
- *   readyLocator?: (page: any) => any
- *   expectedErrors?: RegExp
- * }} CaptureScreen
- */
-
-/** @type {CaptureScreen[]} */
 export const SCREENS = [
   {
     name: 'chat',
