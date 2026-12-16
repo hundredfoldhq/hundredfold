@@ -95,6 +95,9 @@ The rest is as everywhere: AA contrast, 44px touch targets on a phone, no blur.
 
   Four are drawn and measured: white text on each clears 4.5:1. The last two (a green near 150 and an
   indigo near 275) still have to be picked and measured when it is built.
+- **Board colours as dots.** The values above are made to sit behind white text, so a small dot of one is
+  under 3:1 on a dark surface. There, mix 30% white into it (5.2:1 or better). The picked day in a phone's
+  month is the other way round: dark in the light theme, white in the dark one.
 - **The date picker needs a time field too.** `date-picker-content.tsx` draws its own month but still uses
   the browser's `<input type="time">`. `cal-block` draws the replacement: a field that opens a list of
   quarter hours, with the length beside each end time.

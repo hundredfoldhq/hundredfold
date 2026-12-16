@@ -19,7 +19,7 @@ const css = String.raw`
 .ml{padding:0 4px}.ml--work{font-weight:500}.ml i{color:var(--ink2)}.ml--event span,.ml--fixed span{color:var(--ink2)}.ml.is-done span{text-decoration:line-through;color:var(--ink2)}
 .ml__day{position:relative;display:block;height:6px;margin:0 4px 4px;border-radius:3px;background:var(--night);overflow:hidden;flex:none}.ml__day i{position:absolute;top:0;bottom:0;background:color-mix(in oklab,var(--foreground) 45%,transparent);border-right:1px solid var(--surface)}.ml__day i.is-work{background:var(--accent)}
 .mc.is-off,.mc:nth-child(7n),.mc:nth-child(7n-1){background:color-mix(in oklab,var(--night) 30%,var(--surface))}
-.dot{background:var(--ink2)}.dot.is-ev{background:none;box-shadow:inset 0 0 0 1.5px var(--ink2)}.pm__g .is-picked .dot{background:currentColor}
+.dot{background:var(--ink2)}.dot.is-ev{background:none;box-shadow:inset 0 0 0 1.5px var(--ink2)}.pm__g .is-picked .dot:not(.is-ev){background:currentColor}
 .any{border:1px dashed color-mix(in oklab,var(--foreground) 30%,transparent)}
 .plan .is-now{background:var(--accent);color:var(--accent-foreground)}.plan li button:not(.is-now,.is-done){box-shadow:inset 0 0 0 1px var(--rule2)}
 `;
