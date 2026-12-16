@@ -159,7 +159,10 @@ export function updateEmployeeYaml(
   /** `personal`: the person's own route, the only writer of a personal employee's file. */
   options: { personal?: boolean } = {},
 ): boolean {
-  if (refusedAsPersonal(name, options.personal === true)) return false;
+  return !refusedAsPersonal(name, options.personal === true) && writeEmployeeYaml(name, updates);
+}
+
+function writeEmployeeYaml(name: string, updates: EmployeeUpdate): boolean {
   const filePath = employeeYamlFor(name);
   if (!filePath) return false;
   const systemEmployee = isSystemEmployeeName(name);
