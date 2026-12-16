@@ -115,7 +115,7 @@ whether or not anyone reads it. So the gateway writes down a kind as each messag
 
 | Kind | Written when |
 |---|---|
-| `operatorToAgent` | The operator's message is accepted (typed, spoken, a quick capture, or the first message of a chat they start). |
+| `operatorToAgent` | The operator's message is accepted (typed, spoken, or the first message of a chat they start). |
 | `agentToOperator` | A turn's reply is stored in a session no other session is waiting on, or an agent pushes a file with a caption there. A turn that is answered and also carries an error is a reply and a `turnError`, as the role counts always had it. |
 | `agentToAgent` | A session's `send_to_session` is accepted, a child's report reaches its parent, a session spawns or delegates to another (the brief), or a reply is stored in a session that reports to another. |
 | `systemToAgent` | The gateway starts or feeds an agent: a Todo's start prompt, a scheduled or hook run, a connector's inbound message, or a notice it relays. |
