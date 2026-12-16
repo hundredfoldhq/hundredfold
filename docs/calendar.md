@@ -73,6 +73,12 @@ A Todo goes on the calendar of the person it is assigned to. With no person, it 
 Turning **Auto-schedule** off stops the planning. The blocks already placed stay, but one that a meeting, busy time or time
 off lands on is removed and not placed again. Pin a block to keep it.
 
+**Sprints.** A Todo in a sprint that has not started is given no time until the sprint starts, and its blocks are taken
+off. It is listed as not placed, with the reason **Its sprint hasn't started**, and is not counted as at risk. A sub-Todo
+follows the sprint of its top-level Todo. Starting the sprint places its work at once. A Todo with no sprint is planned as
+always, and so is one in the running sprint. Pinned blocks and fixed times are kept whatever the sprint. Work that was
+carried to the next sprint when one closed keeps the blocks it already has, and gets no more until that sprint starts.
+
 | Field | What it does |
 |---|---|
 | Start date | No work is placed before it. One without a time begins at midnight in the calendar's time zone |
@@ -133,8 +139,9 @@ Deadlines of Todos that have an estimate, a block or a fixed time are checked af
 | Will miss | Some of the work does not fit before the deadline |
 | Missed | The deadline has passed and the Todo is still open |
 
-The state says whether the work can still fit, not where its blocks are now. When time frees up, a block that was placed
-late stays where it is until you or a scheduler run moves it, even though its Todo is **On track** again.
+The state says whether the work can still fit. When time frees up, a block that was placed after its deadline moves up to
+the earliest free time by itself, and its Todo is **On track** again. A block that you pinned, one that has begun, one
+inside the freeze window and one that ends before the deadline stay where they are.
 
 **Soft or hard.** Work for a **soft** deadline stays inside its schedule and may end late. Work for a **hard** deadline
 may use buffers and any free hour before the deadline, evenings and nights included. It never goes over busy time, time
@@ -317,8 +324,10 @@ changes are not in it.
 
 **Undo** puts back one change that an employee or another person made to a block, busy time, time off, a day's hours, a
 schedule, a Todo's scheduling, or whether a Google event is ignored or linked to its Todo. A deleted block goes back to
-its old time, and work that can move makes way for it. If it can't go back there, for example because the time has passed
-or is busy now, or if the same thing has changed since, nothing is touched and you are told why.
+its old time, and work that can move makes way for it. So does a block that was moved by hand: it goes back to where it
+was, and if something has taken that time since, it stays where you moved it. If it can't go back there, for example
+because the time has passed or is busy now, or if the same thing has changed since, nothing is touched and you are told
+why.
 
 The rest has no Undo there. Put it right like this:
 
@@ -629,7 +638,8 @@ Select an event on the calendar:
 - **Unlink** stops the two following each other. Both stay.
 - **Ignore** keeps the event on the calendar and frees its time for work. **Stop ignoring** takes it back.
 
-While the two are linked, the calendar shows both: the event, and the Todo at the same time.
+While the two are linked, the calendar shows the event once, with its Todo's id on it, and not the Todo's block as well.
+Unlink them and both are shown.
 
 Only what fits the event is offered. An all-day event, shown above the day's hours, can be ignored but not made a Todo. A
 linked event is not ignored as well, because its Todo holds its time. To bring back an event whose whole calendar is
