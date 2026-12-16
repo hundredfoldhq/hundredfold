@@ -139,7 +139,39 @@ describe("busy and time_off", () => {
   });
 });
 
+describe("each kind of blocked time", () => {
+  it("is made with `kind` on the busy op, with a note, and is told apart when the calendar is read", async () => {
+    const block = await agent.calendar({ op: "busy", args: { kind: "block", note: "deep work", start: "2027-01-05T13:00", end: "2027-01-05T15:00" } });
+    const blockId = idIn(block, "busy");
+    expect(block).toBe(`Added Block time ${blockId}: Busy, ${at(TUESDAY, "13:00")} to ${at(TUESDAY, "15:00")}. Note: deep work.`.replace(": Busy,", ": Busy,"));
+    const event = await agent.calendar({ op: "busy", args: { kind: "event", title: "Standup", repeat: { freq: "daily" }, start: "2027-01-05T09:00", end: "2027-01-05T09:15" } });
+    expect(event).toMatch(/^Added Fixed event busy_\w+: Standup, .+, repeating\.$/);
+    const text = await read();
+    expect(text).toMatch(new RegExp(`Block time \\[busy ${blockId}, block time\\] \\(deep work\\)`));
+    expect(text).toMatch(/Standup \[busy busy_\w+, fixed event, repeats\]/);
+    expect(await agent.calendar({ op: "busy", args: { id: blockId, note: null } })).toMatch(/^Changed Block time /);
+    expect(await read()).not.toContain("deep work");
+  });
+
+  it("is refused with the gateway's own words when it asks for what the kind does not allow", async () => {
+    expect(await agent.calendar({ op: "busy", args: { kind: "event", start: "2027-01-05T09:00", end: "2027-01-05T10:00" } })).toMatch(/^Error: adding busy time rejected \(400\): A fixed event needs a title/);
+    expect(await agent.calendar({ op: "busy", args: { kind: "block", repeat: { freq: "daily" }, start: "2027-01-05T09:00", end: "2027-01-05T10:00" } })).toMatch(/does not repeat/);
+  });
+
+  it("keeps the reason for the change log, and Days off take a note too", async () => {
+    const added = await agent.calendar({ op: "busy", reason: "asked by Sam", args: { note: "crown", title: "Dentist", start: "2027-01-05T09:00", end: "2027-01-05T10:00" } });
+    expect(added).toContain("Note: crown.");
+    const off = await agent.calendar({ op: "time_off", from: "2027-01-07", to: "2027-01-08", args: { note: "away" } });
+    expect(await read()).toMatch(/Days off \[busy busy_\w+\] \(away\)/);
+    expect(off).toContain("Marked days off");
+  });
+});
+
 describe("override", () => {
+  it("lightens a day with the page's own route, which is an op's kind and not a new op", async () => {
+    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "lighten" } })).toBe(`No block needed to move off ${TUESDAY}.`);
+  });
+
   const stored = () => h.db.prepare("SELECT kind, ranges FROM calendar_day_overrides").get() as { kind: string; ranges: string } | undefined;
 
   it.each([

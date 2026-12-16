@@ -156,10 +156,10 @@ reason, and nothing in a reply says more was kept. A title or reason sent back e
 
 | Method and path | Body | Notes |
 |---|---|---|
-| `POST /api/calendar/busy` | `owner?, title?, start, end, allDay?, repeat?, bufferBeforeMin?, bufferAfterMin?, reason?` | `201 {busy}`; triggers repair and a run request. With no title, or a null or blank one, `title` is null and is shown as "Busy" |
-| `PATCH /api/calendar/busy/:id` | any field, `reason?` | a null or blank `title` takes it away |
+| `POST /api/calendar/busy` | `owner?, kind?, title?, start, end, allDay?, repeat?, bufferBeforeMin?, bufferAfterMin?, note?, reason?` | `201 {busy}`, with its `kind` (`unavailable`, the default, `block` or `event`) and `note`; triggers repair and a run request. With no title, or a null or blank one, `title` is null and is shown as "Busy". A Block time is one stretch of one day with no repeat and no buffers (stored as 0); a Fixed event needs a title, may repeat and has the default buffers; neither is all-day. `note` is the block's own and `reason` the change's: `reason` goes to the change log alone (call C69) |
+| `PATCH /api/calendar/busy/:id` | any field, `note?`, `reason?` | a null or blank `title` takes it away (not a Fixed event's), a null or blank `note` clears it; a block keeps its kind (`400` for another) |
 | `DELETE /api/calendar/busy/:id` | `reason?` | |
-| `POST /api/calendar/time-off` | `owner?, from (date), to (date), reason?` | an all-day busy block |
+| `POST /api/calendar/time-off` | `owner?, from (date), to (date), note?, reason?` | an all-day busy block, Days off |
 | `PUT /api/calendar/overrides/:date` | `owner?, kind, ranges?, reason?` | FR-029a. `ranges` are `["HH:MM","HH:MM"]` pairs naming the parts of the day that stay **open** (a mask over every schedule): `start_later` takes one range ending `24:00`, `stop_early` one starting `00:00`, `off` none, `block` the open parts around what is blocked |
 | `DELETE /api/calendar/overrides/:date` | `owner?`, `reason?` (query or body) | reset the day; `404` when the date has none |
 | `POST /api/calendar/blocks` | `owner?, todoId, start, end, reason?` | a person-placed, pinned block |

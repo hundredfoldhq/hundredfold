@@ -1,10 +1,10 @@
 ---
 name: calendar
-description: Read and change a user's calendar with the `calendar` tool. Use for planning when a Todo is worked on, busy time, time off, a day's hours, or an event from Google Calendar.
+description: Read and change a user's calendar with the `calendar` tool. Use for planning when a Todo is worked on, blocked time (a Block time, Unavailable or a Fixed event), days off, a day's hours, or an event from Google Calendar.
 ---
 # Calendar
 
-Each user can have a calendar. It holds blocks of work on their Todos, their busy time and their
+Each user can have a calendar. It holds blocks of work on their Todos, their blocked time and their
 Google Calendar events, and Hundredfold plans their auto-scheduled Todos around all of it. The
 `calendar` tool reads and changes one. With no such tool, calendars are turned off here.
 
@@ -28,7 +28,7 @@ Say what you want in `op`, whose calendar in `owner`, the op's own fields in `ar
 
 `{ op: "read", from: "2027-01-04", to: "2027-01-10" }`, at most 42 days. One line per item, in the
 calendar's own time zone, then changed hours, deadlines, what is at risk and what has no time yet.
-The ids in square brackets are the ones the other ops take. "Busy" with no id is time whose details
+The ids in square brackets are the ones the other ops take, and a tag says which kind blocked time is (`block time`, `fixed event`) with its note in brackets after it. "Busy" with no id is time whose details
 you may not see.
 
 A repeating Todo's Todo is made at most 12 hours before its day, so the read also lists "Repeating Todos
@@ -46,8 +46,8 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | op | fields |
 |---|---|
 | `op: "set_todo"` | `todoId`, and in `args` any of `estimateMin`, `progressMin`, `autoSchedule`, `minChunkMin`, `noChunks`, `dailyCapMin`, `schedule` (an id from a read), `deadlineKind` (`soft` or `hard`), `fixedStart` with `fixedDurationMin`. `null` clears a field that can be empty |
-| `op: "busy"` | `args`: `start`, `end`, and if wanted `title`, `allDay`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. With no title it shows as Busy. A title or reason you give after reading private content is accepted and kept apart: only people who can read every board you read are shown it, and everyone else sees Busy. With `id` it changes that one; with `id` and `remove: true` it goes |
-| `op: "time_off"` | `from`, `to`: whole days off, both included. To unmark, remove it with `op: "busy"` by its id |
+| `op: "busy"` | `args`: `start`, `end`, and if wanted `kind`, `title`, `note`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. `kind` is `unavailable` (the default: time the person cannot work, which with no title shows as Busy), `block` or `event` (below). `note` says why it is blocked, and `null` clears it. `reason` is for the change record only, and never becomes the note. A title or note you give after reading private content is accepted and kept apart: only people who can read every board you read are shown it, and everyone else sees Busy. With `id` it changes that one, and its kind stays; with `id` and `remove: true` it goes |
+| `op: "time_off"` | `from`, `to`: whole days off (Days off), both included, and `note` if wanted. To unmark, remove it with `op: "busy"` by its id |
 | `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
 | `op: "work_block"` | `todoId` and `args` `start`, `end` to place a block, which is pinned. With `id`: `start`, `end`, `pinned`, `doneMin`, or `remove: true` |
 | `op: "skip"` | `todoId` of one Todo of a repeating series. It is cancelled and the next one comes as usual; see below |
@@ -64,12 +64,14 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 - **Skipping** cancels that one Todo, so skip only what you were asked to. You are refused one that is
   in review, that somebody else is working on, or that has open sub-Todos, its own or further down.
   The answer says which: leave it, and tell whoever asked.
+- **Block time** (`kind: "block"`) is one stretch of one day: no `repeat`, no buffers (it is refused with any), and `start` and `end` on the same day. Use it to keep part of a day free or to start or stop a day early. It counts as a change to the day for hooks and for the scheduler. It is not for whole days: use `op: "time_off"`.
+- **Fixed event** (`kind: "event"`) needs a `title`, may `repeat`, and keeps the default buffers. Nothing is placed over it and a quick fix never offers to delete it. It is not sent to Google Calendar.
 - **A fixed time** is the Todo's, not its block's: change `fixedStart`.
 - **`repeat`** is `{ freq: "daily" | "weekly" | "monthly", interval, days: ["mon"], until: "2027-06-30" }`.
 
 ### A day's hours
 
-`ranges` are the hours to take out of the day: `["13:00-15:00"]` blocks early afternoon.
+To keep part of a day free, make a Block time with `op: "busy"`. `op: "override"` still takes the kinds below, and what it made earlier is read and reset as before. `ranges` are the hours to take out of the day: `["13:00-15:00"]` blocks early afternoon.
 
 | kind | ranges |
 |---|---|
@@ -78,12 +80,13 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | `kind: "stop_early"` | from the new stop to midnight: `["15:00-24:00"]` |
 | `kind: "block"` | any hours in the day: `["13:00-15:00"]` |
 | `kind: "reset"` | none: back to the usual hours |
+| `kind: "lighten"` | none: moves the lowest-priority work off a day that holds more than it has time for. It changes no hours |
 
 ## Private boards
 
 A result that opens with `PRIVATE BOARD` carries a private board's content, and so do you from then
 on. Keep it out of notes, other boards and messages to anyone not on that board. Afterwards a title or
-reason you put on busy time, time off or a day, or give when re-planning, is kept as private words: shown only to people who can read
+note you put on blocked time or days off, a reason you put on a day, or give when re-planning, is kept as private words: shown only to people who can read
 every board you read, and as Busy to everyone else. A reason on a Todo's own change, an event or a schedule's name
 is still refused: send it without.
 You may still change a Todo's scheduling fields with `op: "set_todo"`, without a reason.

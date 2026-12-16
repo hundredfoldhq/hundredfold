@@ -146,6 +146,12 @@ async function override(call: Call): Promise<string> {
     await send(call, "resetting the day", "DELETE", path, { owner, reason });
     return `${fields.day} is back to its usual hours.`;
   }
+  // The page's "Move lowest-priority work" on a day that holds more than it has time for: not a change to the day's hours.
+  if (kind === "lighten") {
+    const done = await send(call, "lightening the day", "POST", `/api/calendar/day-load/${segment(fields, "day", "override")}/defer`, { owner, reason });
+    const moved = (done.moved as unknown[] | undefined)?.length ?? 0;
+    return moved === 0 ? `No block needed to move off ${fields.day}.` : `Moved ${moved} blocks off ${fields.day}.`;
+  }
   const ranges = Object.hasOwn(TAKEN_OUT, String(kind)) ? openHours(String(kind), fields.ranges) : fields.ranges;
   await send(call, "changing the day", "PUT", path, { ...without(fields, "day"), ranges });
   return kind === "off" ? `${fields.day} is a day off.` : `${fields.day} has no work in ${(fields.ranges as string[]).join(", ")}.`;
