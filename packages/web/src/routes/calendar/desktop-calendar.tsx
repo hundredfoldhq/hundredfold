@@ -99,14 +99,14 @@ function Hours({ data, days, owner, bare }: { data: CalendarWire; days: DayModel
   )
 }
 
-function Month({ data, owner, grid }: { data: CalendarWire; owner: string | undefined; grid: MonthGrid }) {
+function Month({ data, owner, grid, bare }: { data: CalendarWire; owner: string | undefined; grid: MonthGrid; bare: boolean }) {
   const { zone, today } = useToday()
   const series = useSeries(owner).data ?? []
   const defaultScheduleId = useCalendarSettings(owner).data?.defaultScheduleId
   const room = useRef<HTMLDivElement>(null)
   const lines = useMonthLines(room, grid.days.length / 7)
   const cells = monthCells(data, grid, { zone, today, series, defaultScheduleId }, lines)
-  return <MonthView gridRef={room} month={grid.month} cells={cells} onOpen={(day) => setCalendarUi({ anchor: day, mode: "day" })} />
+  return <MonthView gridRef={room} bare={bare} month={grid.month} cells={cells} onOpen={(day) => setCalendarUi({ anchor: day, mode: "day" })} />
 }
 
 /** What the view reads: its own weeks for Month, and for the others enough to count a Todo's blocks and the days beyond. */
@@ -135,7 +135,7 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
       <div ref={main} className="cal-main">
         <Bar data={read.data} days={days} mode={mode} anchor={anchor} title={title} lists={lists} onLists={() => setLists(!lists)} alone={withLists} />
         {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
-        {mode === "month" ? <Month data={data} owner={owner} grid={grid} /> : <Hours data={data} days={days} owner={owner} bare={!read.data} />}
+        {mode === "month" ? <Month data={data} owner={owner} grid={grid} bare={!read.data} /> : <Hours data={data} days={days} owner={owner} bare={!read.data} />}
       </div>
       {lists && read.data && <ListPanel data={read.data} owner={owner} sheet={false} />}
       <FocusedSeries owner={owner} sheet={false} />

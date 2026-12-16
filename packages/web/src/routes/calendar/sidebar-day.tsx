@@ -44,30 +44,49 @@ function Scheduler({ data, owner, day }: { data: CalendarWire; owner: string | u
   )
 }
 
-/** The sidebar's day: today's unless stepped away from (FR-002). */
-export default function SidebarDay() {
-  const { zone, today, now } = useToday()
-  const { owner } = useCalendarOwner()
-  const settings = useCalendarSettings(owner)
+/** The week the day shown is in, as read: today's unless stepped away from (FR-002). */
+function useSideWeek(owner: string | undefined) {
+  const { zone, today } = useToday()
+  const settings = useCalendarSettings(owner).data
   const [stepped, setStepped] = useState<string>()
   const day = stepped ?? today
   const week = weekOf(day, today)
-  const read = useCalendar(owner, week[0]!, settings.data?.enabled !== false)
-  const { drop, error } = useDrop(owner, zone)
-  if (settings.data?.enabled === false) return <><SideTop /><TurnOn owner={owner} /></>
+  const read = useCalendar(owner, week[0]!, settings?.enabled !== false)
   const data = read.data ?? unreadCalendar(zone)
-  const days = week.map((date) => dayModel(data, date, zone, today, settings.data?.defaultScheduleId))
-  const shown = days.find((other) => other.day === day)!
+  const days = week.map((date) => dayModel(data, date, zone, today, settings?.defaultScheduleId))
   const select = (next: string) => setStepped(next === today ? undefined : next)
+  return { off: settings?.enabled === false, read, data, day, days, shown: days.find((other) => other.day === day)!, select }
+}
+
+type SideWeek = ReturnType<typeof useSideWeek>
+
+/** The day's hours, and the lists under them. */
+function Day({ owner, week }: { owner: string | undefined; week: SideWeek }) {
+  const { zone, now } = useToday()
+  const { drop, error } = useDrop(owner, zone)
+  const { read, data, shown } = week
+  return (
+    <>
+      {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
+      {error && <p role="alert" className="cal-said">{error}</p>}
+      <TimeGrid days={[shown]} pxPerHour={SIDEBAR_PX_PER_HOUR} zone={zone} now={now} bare={!read.data} data={data} owner={owner} sheet={false} onDrop={drop} />
+      {read.data ? <ListRows data={read.data} owner={owner} sheet={false} first={<Scheduler data={read.data} owner={owner} day={shown} />} /> : <ListRowsFrame />}
+    </>
+  )
+}
+
+export default function SidebarDay() {
+  const { zone, today } = useToday()
+  const { owner } = useCalendarOwner()
+  const week = useSideWeek(owner)
+  const { day, days, select } = week
+  if (week.off) return <><SideTop /><TurnOn owner={owner} /></>
   return (
     <>
       <SideTop add={<AddMenu day={day < today ? today : day} owner={owner} zone={zone} quiet />} />
       <SideDay day={day} onSelect={select} pick={<PickDay day={day} today={today} onSelect={select} />} />
       <DayStrip days={days.map(stripDay)} selected={day} onSelect={select} />
-      {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
-      {error && <p role="alert" className="cal-said">{error}</p>}
-      <TimeGrid days={[shown]} pxPerHour={SIDEBAR_PX_PER_HOUR} zone={zone} now={now} bare={!read.data} data={data} owner={owner} sheet={false} onDrop={drop} />
-      {read.data ? <ListRows data={read.data} owner={owner} sheet={false} first={<Scheduler data={read.data} owner={owner} day={shown} />} /> : <ListRowsFrame />}
+      <Day owner={owner} week={week} />
     </>
   )
 }

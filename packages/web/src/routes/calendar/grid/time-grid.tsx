@@ -31,7 +31,7 @@ export function TimeGrid(props: TimeGridProps) {
   const columns = `${HOUR_GUTTER_PX}px repeat(${days.length}, minmax(0, 1fr))`
   const alone = days.length === 1
   return (
-    <div className="cal-grid" data-testid="time-grid">
+    <div className="cal-grid" aria-busy={bare} data-testid={bare ? "time-frame" : "time-grid"}>
       <div className="flex-none" data-testid="time-grid-head">
         {header && (
           <div className="cal-heads" style={{ gridTemplateColumns: columns }}>
@@ -43,7 +43,7 @@ export function TimeGrid(props: TimeGridProps) {
           ? <PhoneStrips day={days[0]!} data={data} owner={owner} columns={columns} onOpen={onOpenDue} />
           : <Strips key={days[0]!.day} days={days} data={data} owner={owner} columns={columns} alone={alone} />)}
       </div>
-      <div ref={scroller} data-testid="hours-scroll" data-cal-hours="" className="cal-scroll" role="region" aria-label="Hours, midnight to midnight" tabIndex={bare ? 0 : undefined}>
+      <div ref={scroller} data-testid={bare ? "hours-frame" : "hours-scroll"} data-cal-hours="" className="cal-scroll" role="region" aria-label="Hours, midnight to midnight" tabIndex={bare ? 0 : undefined}>
         <div className="cal-hours" style={hoursStyle(columns, pxPerHour, HOUR_GUTTER_PX)}>
           <HourNames now={now} zone={zone} today={days.some((day) => day.isToday)} />
           {days.map((day) => <DayColumn key={day.day} {...props} window={FULL_DAY} day={day} slots={api} alone={alone} />)}

@@ -18,7 +18,7 @@ const NowRow = ({ minute }: { minute: number }) => (
 
 function Row({ row, ...context }: ItemContext & { row: AgendaRow }) {
   if (row.kind === "now") return <NowRow minute={row.minute} />
-  if (row.kind === "free") return <li className="py-0.5 pl-[54px] text-[12px] text-[var(--text-secondary)]">{formatMinutes(row.minutes)} free from {clock(row.start)}</li>
+  if (row.kind === "free") return <li className="flex gap-2.5 py-0.5 text-[12px] tabular-nums text-[var(--text-secondary)]"><span className="w-11 flex-none">{clock(row.start)}</span>Free · {formatMinutes(row.minutes)}</li>
   // What is going on shows the time it is in the place of its start, which its name still says.
   return <li data-testid={row.now === undefined ? undefined : "now-line"}><ItemCard {...context} item={row.item} now={row.now === undefined ? undefined : clock(row.now)} /></li>
 }

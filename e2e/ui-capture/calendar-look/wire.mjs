@@ -1,7 +1,7 @@
 // The fortnight the calendar's mock-ups draw (docs/design/hero-theme/mockups, calendar-kit/data.mjs), as the gateway would send
 // it, so that the app and the mock-up can be laid side by side over the same days. Everything in it is invented. Today is
 // Tuesday 6 October 2026, 10:40, wherever the browser is.
-import { BOARDS, DAYS, MONTH_DUE, MONTH_EXTRA, MONTH_OFF, UNSCHEDULED, WORKDAY, freeMinutes } from '../../../docs/design/hero-theme/mockups/concepts/calendar-kit/data.mjs'
+import { BOARDS, DAYS, MONTH_DUE, MONTH_EXTRA, MONTH_OFF, UNSCHEDULED, freeMinutes } from '../../../docs/design/hero-theme/mockups/concepts/calendar-kit/data.mjs'
 
 const YEAR = 2026
 const MONTH = 9

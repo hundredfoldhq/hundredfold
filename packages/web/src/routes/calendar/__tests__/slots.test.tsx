@@ -4,10 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/lib/api"
 import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
-import { resetCalendarUi } from "../calendar-store"
+import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
 import { calendarFixture, SETTINGS } from "./fixtures"
@@ -46,7 +46,7 @@ vi.mock("@/routes/todos/new-todo-dialog-lazy", () => ({
 }))
 
 const TODAY = "2026-03-06"
-const PX = 0.8 // the column is 1152px tall in these tests: 0.8px a minute.
+const PX = 0.8 // the column is measured as 1152px tall in these tests: 0.8px a minute.
 
 const card = (patch: Partial<BlockWire> = {}): BlockWire => ({
   id: "wb_1", todoId: "TSK-1", title: "Write the plan", start: `${TODAY}T14:00:00.000Z`, end: `${TODAY}T15:00:00.000Z`,
@@ -84,7 +84,7 @@ function slotAt(): [number, number] | null {
   const height = parseFloat(drawn.style.height)
   return [Math.round((top / 100) * 1440), Math.round(((top + height) / 100) * 1440)]
 }
-const menuItems = async () => within(await screen.findByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent)
+const menuItems = async () => within(await screen.findByRole("menu")).getAllByRole("menuitem").map((item) => item.getAttribute("aria-label"))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -107,7 +107,7 @@ describe("a click on an empty slot", () => {
     expect(slotAt()).toEqual([570, 600])
     expect(within(screen.getByRole("menu")).getByText("Friday 6 Mar, 09:30–10:00")).toBeTruthy()
     // The + minus the repeating Todo, in the same order.
-    expect(await menuItems()).toEqual(["Block time…", "Unavailable…", "Days off…", "Fixed event…", "Todo…"])
+    expect(await menuItems()).toEqual(["Todo", "Fixed event", "Block time", "Unavailable", "Days off"])
   })
 
   it("is 23:30 to 24:00 at the last quarter hour", async () => {
@@ -163,7 +163,7 @@ describe("a click on an empty slot", () => {
   it("opens what a choice makes at that time: Block time is made there, in the calendar's zone", async () => {
     show()
     click(await column(), 9 * 60 + 40)
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Block time…" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Block time" }))
     const dialog = await screen.findByRole("dialog")
     expect((within(dialog).getByLabelText("Start") as HTMLInputElement).value).toBe("09:30")
     expect((within(dialog).getByLabelText("End") as HTMLInputElement).value).toBe("10:00")
@@ -180,7 +180,7 @@ describe("a click on an empty slot", () => {
     calls.zone = "Europe/London"
     show({ timeZone: "America/New_York" })
     click(await column(), 14 * 60)
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Unavailable…" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Unavailable" }))
     const dialog = await screen.findByRole("dialog")
     expect((within(dialog).getByLabelText("Start") as HTMLInputElement).value).toBe("09:00")
     expect((within(dialog).getByLabelText("End") as HTMLInputElement).value).toBe("09:30")
@@ -191,7 +191,7 @@ describe("a click on an empty slot", () => {
   it("takes the day clicked for Days off", async () => {
     show()
     click(await column("2026-03-08"), 600)
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Days off…" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Days off" }))
     const dialog = await screen.findByRole("dialog")
     expect((within(dialog).getByLabelText("From") as HTMLInputElement).value).toBe("2026-03-08")
     expect((within(dialog).getByLabelText("To") as HTMLInputElement).value).toBe("2026-03-08")
@@ -235,11 +235,45 @@ describe("a drag on empty hours", () => {
   })
 })
 
+describe("a drag held at the edge of the hours", () => {
+  /** Frames are run by hand: each is one step of the scroll. */
+  const frames: FrameRequestCallback[] = []
+  const tick = () => act(() => frames.splice(0).forEach((frame) => frame(0)))
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("scrolls them, takes the slot along, and stops when the pointer comes away or lets go", async () => {
+    show()
+    const day = await column()
+    const hours = screen.getByTestId("hours-scroll")
+    vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame))
+    vi.stubGlobal("cancelAnimationFrame", () => frames.splice(0))
+    hours.getBoundingClientRect = () => ({ top: 0, bottom: 400, height: 400 }) as DOMRect
+    hours.scrollTop = 0
+    // The day moves up under the pointer as the hours scroll.
+    day.getBoundingClientRect = () => ({ top: -hours.scrollTop, height: 1152 }) as DOMRect
+    press(day, 6 * 60)
+    fireEvent.pointerMove(window, { clientX: 10, clientY: 399 })
+    const before = slotAt()!
+    for (let step = 0; step < 20; step++) tick()
+    expect(hours.scrollTop).toBeGreaterThan(200)
+    expect(slotAt()![0]).toBe(before[0])
+    expect(slotAt()![1]).toBeGreaterThan(before[1] + 200)
+    fireEvent.pointerMove(window, { clientX: 10, clientY: 200 })
+    tick()
+    const rested = hours.scrollTop
+    tick()
+    expect(hours.scrollTop).toBe(rested)
+    fireEvent.pointerMove(window, { clientX: 10, clientY: 399 })
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 399 })
+    expect(frames).toHaveLength(0)
+  })
+})
+
 describe("a Todo made on a slot", () => {
   it("is given a pinned block there by the path a drop uses, with the slot's length as a suggested estimate", async () => {
     show()
     click(await column(), 9 * 60 + 40)
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Todo…" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Todo" }))
     await userEvent.click(await screen.findByRole("button", { name: "Make it" }))
     await waitFor(() => expect(calls.createBlock).toHaveBeenCalledWith(undefined, "TSK-7", `${TODAY}T09:30:00.000Z`, `${TODAY}T10:00:00.000Z`))
     // The form makes two ("create another"): the slot is for the first.
@@ -254,7 +288,7 @@ describe("a Todo made on a slot", () => {
     press(day, 15 * 60)
     fireEvent.pointerMove(window, { clientX: 10, clientY: y(16 * 60 + 5) })
     release(16 * 60 + 5)
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Todo…" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Todo" }))
     await userEvent.click(await screen.findByRole("button", { name: "Make it" }))
     await waitFor(() => expect(calls.createBlock).toHaveBeenCalledWith(undefined, "TSK-7", `${TODAY}T15:00:00.000Z`, `${TODAY}T16:15:00.000Z`))
   })
@@ -263,7 +297,7 @@ describe("a Todo made on a slot", () => {
     calls.createBlock.mockRejectedValue(new ApiError(400, "That Todo is on another calendar"))
     show()
     click(await column(), 9 * 60 + 40)
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Todo…" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Todo" }))
     await userEvent.click(await screen.findByRole("button", { name: "Make it" }))
     expect((await screen.findByRole("alert")).textContent).toContain("That Todo is on another calendar")
     // Nothing was taken back: no estimate was suggested for a block that was not made.
@@ -343,7 +377,7 @@ describe("the keyboard", () => {
     act(() => element.focus())
     key(element, "ArrowDown")
     key(element, "Enter")
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Block time…" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Block time" }))
     const dialog = await screen.findByRole("dialog")
     expect((within(dialog).getByLabelText("Start") as HTMLInputElement).value).toBe("08:15")
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
@@ -367,6 +401,32 @@ describe("a tap on a phone", () => {
     fireEvent.click(day, { clientX: 10, clientY: y(600) })
     const sheet = await screen.findByRole("dialog")
     expect(within(sheet).getByText("Friday 6 Mar, 10:00–10:30")).toBeTruthy()
-    expect(within(sheet).getAllByRole("button").map((button) => button.textContent)).toEqual(["Block time…", "Unavailable…", "Days off…", "Fixed event…", "Todo…"])
+    expect(within(sheet).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Todo", "Fixed event", "Block time", "Unavailable", "Days off"])
+  })
+})
+
+describe("a slot nobody is choosing any more", () => {
+  it("is dropped with its menu when its day is no longer shown", async () => {
+    show()
+    click(await column("2026-03-12"), 600)
+    await screen.findByRole("menu")
+    act(() => setCalendarUi({ anchor: "2026-03-20" }))
+    await waitFor(() => expect(mark()).toBeNull())
+    expect(screen.queryByRole("menu")).toBeNull()
+    act(() => setCalendarUi({ anchor: undefined }))
+    await column("2026-03-12")
+    expect(mark()).toBeNull()
+  })
+
+  it("is dropped when the keyboard's stop loses the focus to nothing, and kept when it goes to something on the page", async () => {
+    show()
+    await screen.findByTestId("hours-scroll")
+    const stop = screen.getByTestId("slot-stop")
+    act(() => stop.focus())
+    expect(mark()).not.toBeNull()
+    fireEvent.blur(stop, { relatedTarget: screen.getByRole("button", { name: "Next week" }) })
+    expect(mark()).not.toBeNull()
+    fireEvent.blur(stop, { relatedTarget: null })
+    expect(mark()).toBeNull()
   })
 })

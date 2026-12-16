@@ -30,10 +30,10 @@ const nameOf = (cell: MonthCell): string => {
   return [dayLong(cell.day), cell.isToday && "today", cell.off && "day off", dueSpoken(cell.mark), items > 0 && "has items"].filter(Boolean).join(", ")
 }
 
-function Days({ cells, selected }: { cells: MonthCell[]; selected: string }) {
+function Days({ cells, selected, bare }: { cells: MonthCell[]; selected: string; bare: boolean }) {
   const weeks = Array.from({ length: cells.length / 7 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
   return (
-    <div role="grid" aria-label="Month" data-testid="phone-month" className="cal-pm">
+    <div role="grid" aria-label="Month" aria-busy={bare} data-testid={bare ? "phone-month-frame" : "phone-month"} className="cal-pm">
       <div role="row" className="cal-pm__wd">{WEEKDAYS.map((day) => <div key={day} role="columnheader" aria-label={weekdayShort(day)}>{weekdayShort(day).charAt(0)}</div>)}</div>
       {weeks.map((week) => (
         <div key={week[0]!.day} role="row" className="cal-pm__g">
@@ -67,7 +67,7 @@ export function PhoneMonth({ owner, selected }: { owner: string | undefined; sel
   return (
     <>
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
-      <div {...swipe}><Days cells={cells} selected={selected} /></div>
+      <div {...swipe}><Days cells={cells} selected={selected} bare={!read.data} /></div>
       <div className="cal-pl" tabIndex={0} role="region" aria-label={dayFull(selected)}>
         <h2>{dayFull(selected)}</h2>
         {read.data && <AgendaList day={dayModel(data, selected, zone, today, defaultScheduleId)} zone={zone} now={now} data={data} owner={owner} sheet focusable />}

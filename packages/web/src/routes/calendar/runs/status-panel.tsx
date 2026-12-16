@@ -116,21 +116,29 @@ function Actions({ owner, changed, now, onHistory, onSeen }: { owner: string | u
   )
 }
 
+/** What the panel is headed by: what moved and when, and the Undo of the run that moved it. */
+function Heading({ data, go }: { data: CalendarWire; go: (view: RunsView) => void }) {
+  const at = useToday()
+  const { changedSinceSeen: changes, lastRun } = data
+  const runId = undoableOf(lastRun)
+  const ran = lastRun ? ` at ${whenText(lastRun.startedAt, at)}` : ""
+  return (
+    <header className="cal-pop__h">
+      <h2>{changes.length > 0 ? `${changesHeading(changes)}${ran}` : "Scheduler"}</h2>
+      {runId && <button type="button" className={SMALL} aria-label="Undo the last run" onClick={() => go({ at: "undo", runId })}><RotateCcw size={13} aria-hidden />Undo</button>}
+    </header>
+  )
+}
+
 /** Everything behind the status button: what moved, how the scheduler and Google stand, and what can be done about them. */
 export function StatusPanel({ data, owner, days, state, go, onClose }: StatusProps & { state: SchedulerState; go: (view: RunsView) => void; onClose: () => void }) {
-  const at = useToday()
   const { configProblems = [], runsHeld = null } = useCalendarSettings(owner).data ?? {}
   const now = useRunNow(owner, data.lastRun)
   const answer = answerBeside(now.message, state.held)
-  const runId = undoableOf(data.lastRun)
   const changes = data.changedSinceSeen
-  const ran = data.lastRun && changes.length > 0 ? ` at ${whenText(data.lastRun.startedAt, at)}` : ""
   return (
     <div className="cal cal-pop" data-testid="scheduler-bar">
-      <header className="cal-pop__h">
-        <h2>{changes.length > 0 ? `${changesHeading(changes)}${ran}` : "Scheduler"}</h2>
-        {runId && <button type="button" className={SMALL} aria-label="Undo the last run" onClick={() => go({ at: "undo", runId })}><RotateCcw size={13} aria-hidden />Undo</button>}
-      </header>
+      <Heading data={data} go={go} />
       {changes.length > 0 && <Moves changes={changes} data={data} />}
       <div role="status"><dl className="cal-facts">
         <dt>Scheduler</dt>

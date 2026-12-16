@@ -63,11 +63,11 @@ beforeEach(() => {
 })
 
 describe("what can be made, from one list", () => {
-  it("is Block time, Unavailable, Days off, Fixed event and Todo on a slot, and the Repeating Todo only in the +", () => {
+  it("is Todo, Fixed event, Block time, Unavailable and Days off on a slot, and the Repeating Todo only in the +", () => {
     const plus = entriesOf("plus").map((entry) => entry.label)
     const slot = entriesOf("slot").map((entry) => entry.label)
-    expect(plus).toEqual(["Block time", "Unavailable", "Days off", "Fixed event", "Todo", "Repeating Todo"])
-    expect(slot).toEqual(["Block time", "Unavailable", "Days off", "Fixed event", "Todo"])
+    expect(plus).toEqual(["Todo", "Fixed event", "Block time", "Unavailable", "Days off", "Repeating Todo"])
+    expect(slot).toEqual(["Todo", "Fixed event", "Block time", "Unavailable", "Days off"])
     // The slot's menu is the + with the repeating Todo taken out, in the same order, and nothing else differs.
     expect(slot).toEqual(plus.filter((label) => label !== "Repeating Todo"))
     expect(MENU_ENTRIES.filter((entry) => !entry.places.includes("slot")).map((entry) => entry.id)).toEqual(["repeat"])
@@ -78,7 +78,7 @@ describe("what can be made, from one list", () => {
     show()
     await userEvent.click(await screen.findByRole("button", { name: "Add to the calendar" }))
     const menu = await screen.findByRole("menu")
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(entriesOf("plus").map((entry) => `${entry.label}…`))
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.getAttribute("aria-label"))).toEqual(entriesOf("plus").map((entry) => entry.label))
   })
 
   it("names none of what it was called before", async () => {
@@ -93,7 +93,7 @@ describe("each choice of the +", () => {
   const choose = async (label: string) => {
     show()
     await userEvent.click(await screen.findByRole("button", { name: "Add to the calendar" }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: `${label}…` }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: label }))
   }
 
   it("makes a Block time of one day: a note, no repeat, no buffers", async () => {
@@ -145,10 +145,13 @@ describe("each choice of the +", () => {
     expect(calls.createTimeOff).not.toHaveBeenCalled()
   })
 
-  it("makes Days off by their own route, with a note, and says so when the last day is first", async () => {
+  it("makes Days off by their own route, with a note, whose last day cannot be before the first", async () => {
     await choose("Days off")
     const dialog = await screen.findByRole("dialog", { name: "Days off" })
-    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "2026-03-08" } })
+    await userEvent.click(within(dialog).getByLabelText("To"))
+    const month = await screen.findByRole("dialog", { name: "Choose a day: To" })
+    expect((within(month).getByRole("button", { name: /^Thursday 5 March 2026/ }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.click(within(month).getByRole("button", { name: /^Sunday 8 March 2026/ }))
     fireEvent.change(within(dialog).getByLabelText("Note (optional)"), { target: { value: "holiday" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createTimeOff).toHaveBeenCalledWith(undefined, TODAY, "2026-03-08", "holiday"))
@@ -161,7 +164,7 @@ describe("each choice of the +", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close the form" }))
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "New Todo" })).toBeNull())
     await userEvent.click(screen.getByRole("button", { name: "Add to the calendar" }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Repeating Todo…" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Repeating Todo" }))
     expect(await screen.findByRole("dialog", { name: "New repeating Todo" })).toBeTruthy()
   })
 })
@@ -192,13 +195,13 @@ describe("an entry opened on a slot", () => {
     render(
       <DropdownMenu open>
         <DropdownMenuTrigger asChild><button type="button">slot</button></DropdownMenuTrigger>
-        <DropdownMenuContent><EntryItems place="slot" onPick={(entry) => picked.push(entry)} /></DropdownMenuContent>
+        <DropdownMenuContent><EntryItems place="slot" day={TODAY} onPick={(entry) => picked.push(entry)} /></DropdownMenuContent>
       </DropdownMenu>,
     )
     const items = await screen.findAllByRole("menuitem")
-    expect(items.map((item) => item.textContent)).toEqual(entriesOf("slot").map((entry) => `${entry.label}…`))
-    expect(items.map((item) => item.textContent)).not.toContain("Repeating Todo…")
-    await userEvent.click(items[3]!)
+    expect(items.map((item) => item.getAttribute("aria-label"))).toEqual(entriesOf("slot").map((entry) => entry.label))
+    expect(items.map((item) => item.getAttribute("aria-label"))).not.toContain("Repeating Todo")
+    await userEvent.click(items[1]!)
     expect(picked).toEqual(["event"])
   })
 })
@@ -265,7 +268,7 @@ describe("the note and the block, by keyboard", () => {
     const dialog = await open(stored({
       start: `${TODAY}T22:00:00.000Z`, end: "2026-03-07T00:00:00.000Z", seriesStart: `${TODAY}T22:00:00.000Z`, seriesEnd: "2026-03-07T00:00:00.000Z",
     }))
-    expect((within(dialog).getByLabelText("End") as HTMLInputElement).value).toBe("00:00")
+    expect((within(dialog).getByLabelText("End") as HTMLInputElement).value).toBe("24:00")
     fireEvent.change(within(dialog).getByLabelText("Note (optional)"), { target: { value: "late" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchBusy).toHaveBeenCalledWith("busy_1", expect.objectContaining({

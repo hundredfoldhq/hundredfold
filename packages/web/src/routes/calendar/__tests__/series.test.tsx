@@ -1,6 +1,7 @@
 import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { isValidElement } from "react"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
@@ -52,6 +53,12 @@ function show(view: React.ReactNode, series: SeriesWire[] | Error | Promise<neve
       <MemoryRouter>{view}</MemoryRouter>
     </QueryClientProvider>,
   )
+  if (isValidElement(view) && view.type === SidebarDay) void openLists()
+}
+
+/** The sidebar's lists are rows that open in place: every test here is about what is in them. */
+async function openLists() {
+  for (const name of [/^At risk/, /^Repeating/]) fireEvent.click(await screen.findByRole("button", { name, expanded: false }))
 }
 
 beforeEach(() => {
@@ -66,20 +73,20 @@ describe("the repeating list, live", () => {
   it("lists the series in the sidebar with its stack and its warning in words", async () => {
     show(<SidebarDay />, [seriesFixture({ atRisk: { kind: "stack_full", open: 5, limit: 5, waiting: 3 } })])
     const row = await screen.findByRole("button", { name: /Weekly review, repeating\./ })
-    expect(within(row).getByText("Must-do")).toBeTruthy()
-    expect(within(row).getByText("×2 overdue")).toBeTruthy()
-    expect(within(row).getByText("Every Fri · 1h")).toBeTruthy()
+    expect(within(row).getByText("Every Fri · 1h · Must-do · ×2 overdue")).toBeTruthy()
     expect(within(row).getByText("Stack full (5 of 5): 3 waiting")).toBeTruthy()
     expect(calls.getSeries).toHaveBeenCalledWith(undefined)
   })
 
   it("opens the repeat a Todo's page asked for, once", async () => {
     setCalendarUi({ focusSeries: "ser_1" })
-    show(<SidebarDay />, [seriesFixture()])
+    show(<DesktopCalendar withLists={false} />, [seriesFixture()])
     expect(await screen.findByRole("dialog", { name: "Edit repeating Todo" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect((await screen.findAllByRole("button", { name: /Weekly review, repeating/ })).length).toBe(1)
+    // Spent: opening the list of repeats afterwards opens none of them.
+    fireEvent.click(screen.getByRole("button", { name: "At risk, unscheduled and repeating" }))
+    expect(await screen.findAllByRole("button", { name: /Weekly review, repeating/ })).toHaveLength(1)
     expect(screen.queryByRole("dialog")).toBeNull()
   })
 
@@ -87,7 +94,7 @@ describe("the repeating list, live", () => {
     show(<SidebarDay />, [seriesFixture({ atRisk: { kind: "stack_full", open: 5, limit: 5, waiting: 3 } })], { atRisk: [] })
     const risk = await screen.findByRole("region", { name: "At risk" })
     const row = within(risk).getByRole("button", { name: /Weekly review, repeating: stack full/ })
-    expect(within(row).getByText(/5 open, 3 waiting/)).toBeTruthy()
+    expect(within(row).getByText("Stack full. 5 open, 3 waiting")).toBeTruthy()
     fireEvent.click(row)
     expect(await screen.findByRole("dialog", { name: "Edit repeating Todo" })).toBeTruthy()
   })
@@ -106,17 +113,17 @@ describe("the repeating list, live", () => {
 
   it("lists them on the phone's daily home too, and draws nothing with none", async () => {
     show(<PhoneCalendar />, [seriesFixture({ problem: { code: "board_unreadable", message: "x" } })])
+    fireEvent.click(await screen.findByRole("button", { name: "Repeating 1" }))
     expect(await screen.findByText(/Its board is no longer readable/)).toBeTruthy()
-    expect(screen.getByText("Repeating")).toBeTruthy()
   })
 
   it("is always there: with none it says what a repeating Todo is and offers to make the first", async () => {
     show(<SidebarDay />, [])
     const section = await screen.findByRole("region", { name: "Repeating" })
-    await waitFor(() => expect(within(section).getByText(/makes a Todo for you every day, week or month/)).toBeTruthy())
+    await waitFor(() => expect(within(section).getByText(/makes itself again each day, week or month/)).toBeTruthy())
     // No count: nothing is listed.
     expect(within(section).queryByText("0")).toBeNull()
-    fireEvent.click(within(section).getByRole("button", { name: "Make a repeating Todo" }))
+    fireEvent.click(within(section).getByRole("button", { name: "New repeating Todo" }))
     // The same editor as the + menu's, empty.
     const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
     expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("")
@@ -126,14 +133,14 @@ describe("the repeating list, live", () => {
     show(<SidebarDay />, new Error("offline"))
     const section = await screen.findByRole("region", { name: "Repeating" })
     await waitFor(() => expect(within(section).getByText(/Couldn't load your repeating Todos/)).toBeTruthy())
-    expect(within(section).queryByText(/makes a Todo for you/)).toBeNull()
-    expect(within(section).queryByRole("button", { name: "Make a repeating Todo" })).toBeNull()
+    expect(within(section).queryByText(/makes itself again/)).toBeNull()
+    expect(within(section).queryByRole("button", { name: "New repeating Todo" })).toBeNull()
     expect(within(section).queryByText("0")).toBeNull()
     // Trying again, while it loads, it still does not say there are none.
     calls.getSeries.mockImplementation(() => new Promise(() => {}))
     fireEvent.click(within(section).getByRole("button", { name: "Try again" }))
-    await waitFor(() => expect(within(section).getByText(/Loading your repeating Todos/)).toBeTruthy())
-    expect(within(section).queryByText(/makes a Todo for you/)).toBeNull()
+    await waitFor(() => expect(within(section).getByText(/Reading your repeating Todos/)).toBeTruthy())
+    expect(within(section).queryByText(/makes itself again/)).toBeNull()
   })
 })
 
@@ -162,7 +169,7 @@ describe("cards of a repeating Todo's occurrences", () => {
   it("skips an open occurrence by hand from its block", async () => {
     calls.skipOccurrence.mockResolvedValue({})
     show(<DesktopCalendar withLists={false} />, [seriesFixture()], { blocks: [block({})] })
-    fireEvent.click(await screen.findByRole("button", { name: /Weekly review(?!, repeating)/ }))
+    fireEvent.click(within(await screen.findByTestId("cal-item-wb_1")).getByRole("button", { name: /^Weekly review/ }))
     fireEvent.click(await screen.findByRole("button", { name: "Skip this one" }))
     await waitFor(() => expect(calls.skipOccurrence).toHaveBeenCalledWith("TSK-11"))
   })
@@ -196,7 +203,7 @@ describe("the series editor", () => {
   it("makes three times a day as three repeats: Add another time saves this one and starts the next with the same settings", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [])
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "Make a repeating Todo" }))
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
     let dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
     fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
@@ -205,13 +212,13 @@ describe("the series editor", () => {
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ fixedTime: "08:00", template: expect.objectContaining({ title: "Stretch" }) }))
     // A new editor, with the same settings and a later time to be set.
-    await waitFor(() => expect(((screen.getByRole("dialog", { name: "New repeating Todo" })).querySelector("input[type=time]") as HTMLInputElement).value).toBe("12:00"))
+    await waitFor(() => expect(((screen.getByRole("dialog", { name: "New repeating Todo" })).querySelector("input[inputmode=numeric][role=combobox]") as HTMLInputElement).value).toBe("12:00"))
     dialog = screen.getByRole("dialog", { name: "New repeating Todo" })
     expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("Stretch")
     fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(2))
     expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ fixedTime: "12:00" }))
-    await waitFor(() => expect(((screen.getByRole("dialog")).querySelector("input[type=time]") as HTMLInputElement).value).toBe("16:00"))
+    await waitFor(() => expect(((screen.getByRole("dialog")).querySelector("input[inputmode=numeric][role=combobox]") as HTMLInputElement).value).toBe("16:00"))
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(3))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
@@ -230,14 +237,14 @@ describe("the series editor", () => {
   it("goes on from 22:00 to a later time, and has no second press at the day's last one", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [])
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "Make a repeating Todo" }))
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
     const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Wind down" } })
     fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
     fireEvent.change(within(dialog).getByLabelText("Time"), { target: { value: "22:00" } })
     fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(((screen.getByRole("dialog")).querySelector("input[type=time]") as HTMLInputElement).value).toBe("23:55"))
+    await waitFor(() => expect(((screen.getByRole("dialog")).querySelector("input[inputmode=numeric][role=combobox]") as HTMLInputElement).value).toBe("23:55"))
     // From the last time of the day there is nothing later to offer, so there is no button to press.
     expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Add another time" })).toBeNull()
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }))
@@ -248,7 +255,7 @@ describe("the series editor", () => {
   it("offers no second time for a repeat with no set time, and keeps the editor open when saving fails", async () => {
     calls.createSeries.mockRejectedValue(new Error("no"))
     show(<SidebarDay />, [])
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "Make a repeating Todo" }))
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
     const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
     expect(within(dialog).queryByRole("button", { name: "Add another time" })).toBeNull()
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
@@ -302,7 +309,7 @@ describe("the series editor", () => {
     const dialog = await openEditor(/stack full/)
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Half typed" } })
     await refetched([seriesFixture()])
-    await waitFor(() => expect(screen.queryByText("At risk")).toBeNull())
+    await waitFor(() => expect(screen.getByText("Nothing is at risk.")).toBeTruthy())
     expect((within(screen.getByRole("dialog")).getByLabelText("Title") as HTMLInputElement).value).toBe("Half typed")
   })
 
@@ -321,7 +328,7 @@ describe("the series editor", () => {
     expect((await screen.findByText(/2 of its Todos are still open/))).toBeTruthy()
     // Gone from the list, which says what a repeating Todo is now that there are none, and from At risk.
     await waitFor(() => expect(screen.queryByRole("button", { name: /Weekly review, repeating/ })).toBeNull())
-    expect(screen.queryByRole("region", { name: "At risk" })).toBeNull()
+    expect(screen.getByText("Nothing is at risk.")).toBeTruthy()
     expect(screen.getByRole("dialog", { name: "Repeating Todo deleted" })).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Done" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
@@ -403,7 +410,7 @@ describe("the series editor", () => {
     expect(within(await openEditor(/stack full/)).getByText(/3 periods are waiting for room in its stack/)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     await refetched([seriesFixture()])
-    await waitFor(() => expect(screen.queryByText("At risk")).toBeNull())
+    await waitFor(() => expect(screen.getByText("Nothing is at risk.")).toBeTruthy())
     expect(within(await openEditor(/Weekly review, repeating\./)).queryByText(/waiting for room/)).toBeNull()
   })
 })
@@ -420,7 +427,6 @@ describe("a repeat's days to come, before there is a Todo", () => {
     await waitFor(() => expect(cards()).toHaveLength(1))
     const [card] = cards()
     expect(card!.getAttribute("data-tone")).toBe("preview")
-    expect(card!.className).toContain("border-dashed")
     expect(card!.getAttribute("aria-label")).toBe("Stretch, Repeating, not a Todo yet, 09:30–10:30")
     // Not a Todo: no number, and nothing of a block's to drag, resize or open as a Todo.
     expect(card!.closest("[data-testid^='cal-item-']")?.querySelector("[data-testid^='resize-']")).toBeNull()
@@ -435,7 +441,7 @@ describe("a repeat's days to come, before there is a Todo", () => {
     show(<DesktopCalendar withLists={false} />, [seriesFixture()], { previews: [preview({ start: null, end: null })] })
     const line = await screen.findByRole("button", { name: "Stretch, Repeating, not a Todo yet, any time" })
     expect(line.getAttribute("data-testid")).toBe("any-time-line")
-    expect(line.className).toContain("border-dashed")
+    expect(line.className).toBe("cal-any")
     expect(screen.getByText("Any time")).toBeTruthy()
     // It is no deadline: nothing is due, so there is no Due row.
     expect(screen.queryByText("Due")).toBeNull()
@@ -444,8 +450,8 @@ describe("a repeat's days to come, before there is a Todo", () => {
 
   it("keeps a day with only a repeat to come in the week, as every other day", async () => {
     show(<DesktopCalendar withLists={false} />, [seriesFixture()], { previews: [preview({ start: null, end: null })] })
-    await screen.findByTestId("any-time-line")
-    expect(screen.getAllByRole("heading", { level: 3 }).some((heading) => heading.getAttribute("aria-label")?.includes("Saturday"))).toBe(true)
+    await screen.findByRole("button", { name: /^Stretch/ })
+    expect(screen.getByRole("button", { name: "Saturday 7 Mar. Open the day" })).toBeTruthy()
   })
 
   it("says nothing of a title it was not given, and is still a repeat", async () => {

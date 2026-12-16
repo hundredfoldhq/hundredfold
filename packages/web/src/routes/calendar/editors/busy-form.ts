@@ -83,26 +83,24 @@ function blankForm(day: string, kind: EditorKind, prefill: Prefill | undefined):
   }
 }
 
-function storedForm(busy: BusyWire, zone: string): BusyForm {
+/** A stored block's own times as the form has them. Midnight is the end of the day before, and is written as that. */
+function storedTimes(busy: BusyWire, zone: string): Pick<BusyForm, "day" | "start" | "end" | "endsOn"> {
   const start = zoned(busy.seriesStart, zone)
   const ends = zoned(busy.seriesEnd, zone)
-  // Midnight is the end of the day before, and is written as that.
-  const end = { text: busy.allDay ? clock(ends.minute) : endText(ends.minute), day: ends.minute === 0 && !busy.allDay ? addDays(ends.day, -1) : ends.day }
-  const endsOn = busy.allDay ? null : endsOnOf(start.day, clock(start.minute), end.text, end.day)
+  const from = clock(start.minute)
+  if (busy.allDay) return { day: start.day, start: from, end: clock(ends.minute), endsOn: null }
+  const end = endText(ends.minute)
+  return { day: start.day, start: from, end, endsOn: endsOnOf(start.day, from, end, ends.minute === 0 ? addDays(ends.day, -1) : ends.day) }
+}
+
+const bufferText = (minutes: number | null): string => (minutes === null ? DEFAULT_BUFFER : String(minutes))
+
+function storedForm(busy: BusyWire, zone: string): BusyForm {
+  const times = storedTimes(busy, zone)
   return {
-    title: busy.title ?? "",
-    note: busy.note ?? "",
-    day: start.day,
-    heldDay: start.day,
-    lastDay: zoned(Date.parse(busy.seriesEnd) - 1, zone).day,
-    start: clock(start.minute),
-    end: end.text,
-    endsOn,
-    held: { day: start.day, start: clock(start.minute), end: end.text, endsOn, from: busy.seriesStart, to: busy.seriesEnd },
-    allDay: busy.allDay,
-    repeat: busy.repeat?.freq ?? "none",
-    before: busy.bufferBeforeMin === null ? DEFAULT_BUFFER : String(busy.bufferBeforeMin),
-    after: busy.bufferAfterMin === null ? DEFAULT_BUFFER : String(busy.bufferAfterMin),
+    title: busy.title ?? "", note: busy.note ?? "", ...times, heldDay: times.day, lastDay: zoned(Date.parse(busy.seriesEnd) - 1, zone).day,
+    held: { ...times, from: busy.seriesStart, to: busy.seriesEnd }, allDay: busy.allDay, repeat: busy.repeat?.freq ?? "none",
+    before: bufferText(busy.bufferBeforeMin), after: bufferText(busy.bufferAfterMin),
   }
 }
 

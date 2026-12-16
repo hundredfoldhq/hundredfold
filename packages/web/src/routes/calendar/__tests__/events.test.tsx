@@ -51,7 +51,8 @@ async function open(external: ExternalWire, View?: React.ComponentType<{ withLis
   fireEvent.click((await screen.findAllByRole("button", { name: new RegExp(external.title ?? "Busy") }))[0]!)
   return within(await screen.findByTestId("event-detail"))
 }
-const names = (detail: Detail) => detail.queryAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)
+/** What can be done with it: its × apart. */
+const names = (detail: Detail) => detail.queryAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent).filter((name) => name !== "Close")
 
 beforeEach(() => {
   vi.clearAllMocks()

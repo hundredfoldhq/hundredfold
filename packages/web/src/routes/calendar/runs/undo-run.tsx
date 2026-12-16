@@ -69,7 +69,7 @@ export function UndoRun({ owner, runId, onClose }: { owner: string | undefined; 
       <p className="text-[13px] text-[var(--text-primary)]">{intro(preview.data)}</p>
       <Parts undo={preview.data} done={false} owner={owner} runId={runId} />
       <Hidden undo={preview.data} done={false} />
-      {write.error && <p role="alert" className="text-[12.5px] text-[var(--system-red)]">{write.error}</p>}
+      {write.error && <p role="alert" className="text-[12.5px] text-[var(--warning-soft-foreground)]">{write.error}</p>}
       <div className="flex justify-end gap-2 max-[700px]:flex-col-reverse">
         <Button variant="secondary" onClick={onClose} className="max-[700px]:!h-11 max-[700px]:w-full">Keep it</Button>
         <Button

@@ -69,7 +69,7 @@ describe("all 24 hours", () => {
     expect(screen.queryByText("Early")).toBeNull()
     expect(screen.queryByText("Late")).toBeNull()
     const column = hours.querySelector<HTMLElement>(`[data-cal-column="${TODAY}"]`)!
-    expect([column.dataset.calFrom, column.dataset.calTo, column.style.height]).toEqual(["0", "1440", `${24 * 48}px`])
+    expect([column.dataset.calFrom, column.dataset.calTo, column.style.height]).toEqual(["0", "1440", `${24 * 56}px`])
     // The first hour has no label above its line; the last is 23:00.
     expect(within(hours).getByText("23:00")).toBeTruthy()
     expect(within(hours).queryByText("00:00")).toBeNull()
@@ -82,7 +82,7 @@ describe("all 24 hours", () => {
     expect(head.contains(screen.getByTestId(`day-header-${TODAY}`))).toBe(true)
     expect(head.contains(screen.getByText("Due"))).toBe(true)
     expect(hours.contains(head)).toBe(false)
-    expect(hours.className).toContain("overflow-y-auto")
+    expect(hours.className).toContain("cal-scroll")
   })
 
   it("shades the hours outside the working day and never hatches them", async () => {
@@ -90,7 +90,7 @@ describe("all 24 hours", () => {
     await screen.findByTestId("hours-scroll")
     const rest = screen.getAllByTestId("rest-hours")
     expect(rest.length).toBeGreaterThan(0)
-    expect(rest.every((band) => !band.className.includes("repeating-linear-gradient"))).toBe(true)
+    expect(rest.every((band) => band.className === "cal-shut")).toBe(true)
     // Friday's working day is 09:00 to 17:30: 09:00 is 37.5% down the day.
     const column = document.querySelector(`[data-cal-column="${TODAY}"]`)!
     expect(within(column as HTMLElement).getAllByTestId("rest-hours")[0]!.style.height).toBe(`${(540 / 1440) * 100}%`)
@@ -101,19 +101,19 @@ describe("where the hours open", () => {
   it("puts now a third of the way down when today is shown", async () => {
     show()
     const hours = await screen.findByTestId("hours-scroll")
-    // 20:00 is 960px down at 48px an hour, and a third of 600px is 200.
-    expect(hours.scrollTop).toBe(760)
+    // 20:00 is 1120px down at 56px an hour, and a third of 600px is 200.
+    expect(hours.scrollTop).toBe(920)
   })
 
   it("opens half an hour before the first of the working hours and the first item when today is not shown", async () => {
     setCalendarUi({ anchor: "2026-03-09" })
     const { unmount } = show()
-    expect((await screen.findByTestId("hours-scroll")).scrollTop).toBe(((9 * 60 - 30) / 60) * 48)
+    expect((await screen.findByTestId("hours-scroll")).scrollTop).toBe(((9 * 60 - 30) / 60) * 56)
     unmount()
     resetCalendarUi()
     setCalendarUi({ anchor: "2026-03-09" })
     show({ blocks: [block("a", "06:30", "07:30", { start: "2026-03-09T06:30:00.000Z", end: "2026-03-09T07:30:00.000Z" })] })
-    expect((await screen.findByTestId("hours-scroll")).scrollTop).toBe(6 * 48)
+    expect((await screen.findByTestId("hours-scroll")).scrollTop).toBe(6 * 56)
   })
 
   it("is not moved afterwards: not by new data, and not by stepping a week", async () => {

@@ -35,10 +35,17 @@ function Cell({ cell, onOpen }: { cell: MonthCell; onOpen: (day: string) => void
 }
 
 /** The month as a grid of days, Monday first: every day of the weeks that hold it, with as many lines in each as there is room for. */
-export function MonthView({ month, cells, onOpen, gridRef }: { month: string; cells: MonthCell[]; onOpen: (day: string) => void; gridRef?: React.Ref<HTMLDivElement> }) {
+export function MonthView({ month, cells, onOpen, gridRef, bare = false }: {
+  month: string
+  cells: MonthCell[]
+  onOpen: (day: string) => void
+  gridRef?: React.Ref<HTMLDivElement>
+  /** The month has not been read yet: its days are drawn, and what they hold is to come. */
+  bare?: boolean
+}) {
   const weeks = Array.from({ length: cells.length / 7 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
   return (
-    <div role="grid" aria-label={monthLabel(month)} data-testid="month-grid" className="cal-month">
+    <div role="grid" aria-label={monthLabel(month)} aria-busy={bare} data-testid={bare ? "month-frame" : "month-grid"} className="cal-month">
       <div role="row" className="cal-month__wd">
         {WEEKDAYS.map((day) => <div key={day} role="columnheader">{weekdayShort(day)}</div>)}
       </div>

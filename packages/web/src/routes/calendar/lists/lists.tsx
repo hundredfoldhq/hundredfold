@@ -47,21 +47,23 @@ function useLists({ data, owner, sheet }: ListsProps): ListInfo[] {
 }
 
 const isEmpty = ({ id, count }: ListInfo): boolean => id !== "repeating" && count === 0
-const bodyOf = (list: ListInfo): React.ReactNode => (isEmpty(list) ? <p className="cal-said2">{list.none}</p> : list.body)
+/** An empty one says so. Its list stays, as it may hold an editor whose row has just gone. */
+const bodyOf = (list: ListInfo): React.ReactNode => <>{isEmpty(list) && <p className="cal-said2">{list.none}</p>}{list.body}</>
 const flag = (on: boolean | undefined) => (on ? "" : undefined)
 
 /** The sidebar's: a row each with its count, which opens in place. `first` goes over them. */
 export function ListRows({ first, ...props }: ListsProps & { first?: React.ReactNode }) {
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<readonly string[]>([])
+  const toggle = (id: string) => setOpen(open.includes(id) ? open.filter((other) => other !== id) : [...open, id])
   return (
     <div className="cal-rows" data-testid="calendar-lists">
       {first}
       {useLists(props).map((list) => (
         <section key={list.id} aria-label={list.title}>
-          <button type="button" className="cal-row" aria-expanded={open === list.id} data-warn={flag(list.warn)} onClick={() => setOpen(open === list.id ? null : list.id)}>
+          <button type="button" className="cal-row" aria-expanded={open.includes(list.id)} data-warn={flag(list.warn)} onClick={() => toggle(list.id)}>
             <ChevronRight size={12} aria-hidden /><span>{list.title}</span><span className="cal-grow" />{Boolean(list.count) && <b>{list.count}</b>}
           </button>
-          {open === list.id && <div className="cal-rows__in">{bodyOf(list)}</div>}
+          {open.includes(list.id) && <div className="cal-rows__in">{bodyOf(list)}</div>}
         </section>
       ))}
     </div>
@@ -102,8 +104,8 @@ function Key({ data }: { data: CalendarWire }) {
 export function ListPanel(props: ListsProps) {
   return (
     <aside className="cal-lists" aria-label="Lists" data-testid="calendar-lists">
-      {useLists(props).filter((list) => !isEmpty(list)).map((list) => (
-        <section key={list.id} aria-label={list.title}>
+      {useLists(props).map((list) => (
+        <section key={list.id} aria-label={list.title} hidden={isEmpty(list)}>
           <h2>{list.title}{list.hint && <em>{list.hint}</em>}</h2>
           {list.body}
         </section>

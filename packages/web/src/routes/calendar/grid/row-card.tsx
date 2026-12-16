@@ -10,6 +10,22 @@ const KIND: Partial<Record<Tone, string>> = { block: BUSY_KIND_LABEL.block, prev
 const second = (text: CardText): string =>
   [text.board.name, KIND[text.tone] ?? (text.board.name ? text.detail : text.sub)].filter(Boolean).join(" · ")
 
+const flag = (on: unknown) => (on ? "" : undefined)
+
+/** What the row says: its title, with its icon, and under it whose it is or what it is. */
+function Words({ text }: { text: CardText }) {
+  const under = second(text)
+  return (
+    <span>
+      <span className="block truncate" style={text.tone === "skipped" ? { textDecoration: "line-through" } : undefined}>
+        {text.mark && <text.mark size={13} aria-hidden className="mr-1 inline-block align-[-2px]" />}
+        {text.note ?? text.title}
+      </span>
+      {under && <small>{under}</small>}
+    </span>
+  )
+}
+
 /** One thing in a list by time, as a phone's week and month give a day: when it starts, its board's dot, and what it is. */
 export const RowCard = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & {
   text: CardText
@@ -17,21 +33,12 @@ export const RowCard = forwardRef<HTMLButtonElement, React.ComponentProps<"butto
   now?: string
   picked?: boolean
 }>(function RowCard({ text, time, now, picked, className = "", ...props }, ref) {
-  const label = cardName(text, time)
-  const { style, ...board } = boardProps(text.board)
-  const under = second(text)
   return (
-    <button ref={ref} type="button" aria-label={label} data-tone={text.tone} data-now={now ? "" : undefined} data-picked={picked ? "" : undefined} className={`cal-pl__r ${className}`} {...props}>
+    <button ref={ref} type="button" aria-label={cardName(text, time)} data-tone={text.tone} data-now={flag(now)} data-picked={flag(picked)} className={`cal-pl__r ${className}`} {...props}>
       <i>{now ?? time.split("–")[0]}</i>
       {now && <span className="sr-only">Now</span>}
-      <b className="cal-dot" {...board} style={style} data-event={text.board.name ? undefined : ""} aria-hidden />
-      <span>
-        <span className="block truncate" style={text.tone === "skipped" ? { textDecoration: "line-through" } : undefined}>
-          {text.mark && <text.mark size={13} aria-hidden className="mr-1 inline-block align-[-2px]" />}
-          {text.note ?? text.title}
-        </span>
-        {under && <small>{under}</small>}
-      </span>
+      <b className="cal-dot" {...boardProps(text.board)} data-event={flag(!text.board.name)} aria-hidden />
+      <Words text={text} />
     </button>
   )
 })

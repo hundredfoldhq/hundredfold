@@ -29,7 +29,7 @@ function weeksOf(month: string): string[] {
 const monthName = (month: string): string =>
   new Date(`${month}-01`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })
 const dayName = (day: string): string =>
-  new Date(day).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+  new Date(day).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(",", "")
 
 function MonthStep({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (

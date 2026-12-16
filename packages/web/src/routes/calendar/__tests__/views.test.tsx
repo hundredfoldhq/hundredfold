@@ -79,23 +79,32 @@ const FULL_DAY: CalendarWire["deadlines"] = ["One", "Two", "Three", "Four", "Lat
 const dueTitles = () => screen.getAllByTestId("deadline-chip").map((chip) => /^Deadline: (\w+)/.exec(chip.getAttribute("aria-label")!)![1])
 
 describe("a day with many deadlines", () => {
-  it.each([["the grid", () => <DesktopCalendar withLists={false} />], ["a phone", () => <PhoneCalendar />]])("folds them on %s, and opens them in place by keyboard", async (_where, view) => {
-    show(view(), { deadlines: FULL_DAY })
-    const more = await screen.findByRole("button", { name: "2 more deadlines, Friday 6 Mar" })
-    expect(dueTitles()).toEqual(["Late", "One", "Two"])
+  it("folds them on the grid, and opens them in place by keyboard", async () => {
+    show(<DesktopCalendar withLists={false} />, { deadlines: FULL_DAY })
+    const more = await screen.findByRole("button", { name: "3 more deadlines, Friday 6 Mar" })
+    expect(dueTitles()).toEqual(["Late", "One"])
     expect(more.getAttribute("aria-expanded")).toBe("false")
 
     const user = userEvent.setup()
     more.focus()
     await user.keyboard("{Enter}")
     expect(dueTitles()).toEqual(["Late", "One", "Two", "Three", "Four"])
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Deadline: Three/ }))
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Deadline: Two/ }))
 
+    await user.tab()
     await user.tab()
     await user.tab()
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show fewer deadlines, Friday 6 Mar" }))
     await user.keyboard("{Enter}")
-    expect(dueTitles()).toEqual(["Late", "One", "Two"])
+    expect(dueTitles()).toEqual(["Late", "One"])
+  })
+
+  it("is one target on a phone, which opens the whole list, what will be missed first and said in words", async () => {
+    show(<PhoneCalendar />, { deadlines: FULL_DAY })
+    fireEvent.click(await screen.findByRole("button", { name: "5 due, 1 will be missed on Friday 6 Mar. Show the list" }))
+    const sheet = await screen.findByRole("dialog", { name: "Due Friday 6 March" })
+    expect(within(sheet).getAllByRole("button").map((row) => row.querySelector("b")!.textContent)).toEqual(["Late", "One", "Two", "Three", "Four"])
+    expect(within(sheet).getByRole("button", { name: /^Late/ }).textContent).toBe("Latewill miss")
   })
 })
 
@@ -107,12 +116,10 @@ describe("the calendar tab", () => {
     })
     const chip = await screen.findByTestId("deadline-chip")
     expect(chip.getAttribute("aria-label")).toContain("Deadline: Send the quote")
-    // The strip's cells follow the day headers: Friday, Monday, so the chip sits under Monday the 9th.
-    const cells = [...screen.getByTestId("time-grid").children]
-    const headers = cells.findIndex((cell) => cell.getAttribute("data-testid") === "day-header-2026-03-09")
-    const strip = cells.findIndex((cell) => cell.contains(chip))
-    // One cell a day, after the "Due" label.
-    expect(strip - headers).toBe(cells.filter((cell) => cell.getAttribute("data-testid")?.startsWith("day-header")).length + 1)
+    // The row's cells follow the day heads, after its label as they do after the hours' names: the chip sits under Monday the 9th.
+    const header = screen.getByTestId("day-header-2026-03-09")
+    const cell = chip.closest(".cal-strip__c")!
+    expect([...cell.parentElement!.children].indexOf(cell)).toBe([...header.parentElement!.children].indexOf(header))
   })
 
   it("names the owner to nobody unless one is chosen (call C27)", async () => {
@@ -183,6 +190,7 @@ describe("the calendar tab", () => {
   it("re-plans from now in one step", async () => {
     calls.replanFromNow.mockResolvedValue({})
     show(<DesktopCalendar withLists={false} />)
+    fireEvent.click(await screen.findByTestId("scheduler-status"))
     fireEvent.click(await screen.findByRole("button", { name: "Re-plan from now" }))
     await waitFor(() => expect(calls.replanFromNow).toHaveBeenCalledWith(undefined))
   })
@@ -232,11 +240,11 @@ describe("the calendar tab", () => {
     delete hidden.todoId
     delete hidden.title
     show(<DesktopCalendar withLists={false} />, { blocks: [hidden] })
-    const card = await screen.findByRole("button", { name: "Busy, Busy" })
+    const card = await screen.findByRole("button", { name: "Busy, 18:00–19:00" })
     fireEvent.click(card)
     const detail = await screen.findByTestId("block-detail")
-    expect(detail.textContent).toContain("Private board")
-    expect(within(detail).queryAllByRole("button")).toHaveLength(0)
+    expect(detail.textContent).toBe("BusyPlannedFri 6 Mar, 18:00–19:00")
+    expect(within(detail).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Close"])
   })
 
   it("calls busy time with no title Busy, and a whole day with none Days off, and opens it with none to change", async () => {
@@ -246,16 +254,17 @@ describe("the calendar tab", () => {
     }
     const whole = { ...untitled, id: "busy_2", allDay: true, start: `${TODAY}T00:00:00.000Z`, end: "2026-03-07T00:00:00.000Z" }
     show(<DesktopCalendar withLists={false} />, { busy: [untitled, whole] })
-    expect(await screen.findByRole("button", { name: "Days off" })).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Busy, Unavailable" }))
+    expect(await screen.findByRole("button", { name: "Off: Days off" })).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Busy, Unavailable, 13:00–14:00" }))
     expect(((await screen.findByLabelText("Title (optional)")) as HTMLInputElement).value).toBe("")
   })
 
   it("marks an over-capacity day in words and offers to lighten it", async () => {
     calls.deferDayLoad.mockResolvedValue({})
     show(<DesktopCalendar withLists={false} />, { days: [{ date: TODAY, freeMin: 300, plannedMin: 375, loadPercent: 125, level: "over" }] })
-    expect((await screen.findByTestId("day-load")).textContent).toContain("Over 1h 15m")
-    fireEvent.click(screen.getByRole("button", { name: "Move lowest-priority work" }))
+    expect((await screen.findByTestId("day-load")).textContent).toBe("1h 15m over")
+    fireEvent.click(screen.getByTestId("scheduler-status"))
+    fireEvent.click(await screen.findByRole("button", { name: "Move lowest-priority work" }))
     await waitFor(() => expect(calls.deferDayLoad).toHaveBeenCalledWith(undefined, TODAY))
   })
 
@@ -268,28 +277,36 @@ describe("the calendar tab", () => {
     await waitFor(() => expect(calls.putOverride).toHaveBeenCalledWith(undefined, TODAY, "off", []))
   })
 
-  it("holds the lists itself when no sidebar does, with the placer's words", async () => {
+  it("opens the lists beside the grid, with the placer's words, and says how much is at risk where no sidebar does", async () => {
     show(<DesktopCalendar withLists />, {
       atRisk: [{ kind: "deadline", todoId: "TSK-1", title: "Write the plan", state: "will_miss", shortfallMin: 120, dueAt: "2026-03-10T16:00:00.000Z" }],
       unscheduled: [{ todoId: "TSK-3", title: "Sort insurance", dueAt: null, estimateKind: "suggested", remainingMin: 45, reason: "no_free_time" }],
     })
-    expect((await screen.findByRole("region", { name: "At risk" })).textContent).toContain("Will miss · Short by 2h before Tue 10, 16:00")
+    fireEvent.click(await screen.findByRole("button", { name: "At risk, unscheduled and repeating: 1 at risk" }))
+    expect((await screen.findByRole("region", { name: "At risk" })).textContent).toContain("Will miss. Short by 2h before Tue 10, 16:00")
     expect(screen.getByRole("region", { name: "Unscheduled" }).textContent).toContain("~45m · No free time")
     // Repeating is there with none yet, saying what it is.
-    expect(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "Make a repeating Todo" })).toBeTruthy()
+    expect(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" })).toBeTruthy()
   })
 
-  it("keeps the Repeating list on the tab beside the sidebar, which holds the other two", async () => {
+  it("keeps the lists shut until they are asked for, and a list with nothing in it out of them", async () => {
     show(<DesktopCalendar withLists={false} />, {
       atRisk: [{ kind: "deadline", todoId: "TSK-1", title: "Write the plan", state: "will_miss", shortfallMin: 120, dueAt: "2026-03-10T16:00:00.000Z" }],
     })
+    const lists = await screen.findByRole("button", { name: "At risk, unscheduled and repeating" })
+    expect(screen.queryByRole("region", { name: "Repeating" })).toBeNull()
+    await screen.findByTestId("time-grid")
+    fireEvent.click(lists)
     expect(await screen.findByRole("region", { name: "Repeating" })).toBeTruthy()
-    expect(screen.queryByRole("region", { name: "At risk" })).toBeNull()
+    expect(screen.getByRole("region", { name: "At risk" })).toBeTruthy()
     expect(screen.queryByRole("region", { name: "Unscheduled" })).toBeNull()
   })
 })
 
-const choose = (view: "Day" | "Week" | "Month") => fireEvent.click(screen.getByRole("radio", { name: view }))
+const choose = async (view: "Day" | "Week" | "Month") => {
+  await userEvent.click(screen.getByRole("button", { name: /^View: / }))
+  await userEvent.click(await screen.findByRole("menuitemradio", { name: view }))
+}
 
 describe("the phone's daily home", () => {
   it("shows the day as the grid, at 88px an hour, and the week as lists", async () => {
@@ -298,9 +315,9 @@ describe("the phone's daily home", () => {
     expect(hours.querySelector<HTMLElement>("[data-cal-column]")!.style.height).toBe(`${24 * 88}px`)
     expect(within(hours).getByTestId("now-line")).toBeTruthy()
     expect(screen.queryByTestId(`agenda-${TODAY}`)).toBeNull()
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Friday 6 Mar")
-    choose("Week")
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Week")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today")
+    await choose("Week")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("This week")
     expect(screen.getAllByTestId(/^agenda-/)).toHaveLength(7)
     expect(screen.queryByTestId("hours-scroll")).toBeNull()
   })
@@ -308,7 +325,7 @@ describe("the phone's daily home", () => {
   it("keeps the free time in the week's lists", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
     await screen.findByTestId("hours-scroll")
-    choose("Week")
+    await choose("Week")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     expect(agenda.textContent).toContain("Free · 2h")
     expect(within(agenda).getByTestId("now-line").textContent).toContain("20:00")
@@ -317,22 +334,22 @@ describe("the phone's daily home", () => {
   it("keeps the now mark to the margin of an item going on now, with no line over its card, in the week's lists", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T19:45:00.000Z`, end: `${TODAY}T20:30:00.000Z` })] })
     await screen.findByTestId("hours-scroll")
-    choose("Week")
+    await choose("Week")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const mark = within(agenda).getByTestId("now-line")
     expect(mark.textContent).toContain("20:00")
     expect(mark.textContent).toContain("Now")
-    expect(mark.querySelector('[aria-hidden="true"]')).toBeNull()
+    expect(mark.querySelector('span[aria-hidden="true"]')).toBeNull()
   })
 
   it("keeps the full-width line on a now mark between items, in the week's lists", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
     await screen.findByTestId("hours-scroll")
-    choose("Week")
+    await choose("Week")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const mark = within(agenda).getByTestId("now-line")
     expect(mark.textContent).toContain("20:00")
-    expect(mark.querySelector('[aria-hidden="true"]')).not.toBeNull()
+    expect(mark.querySelector('span[aria-hidden="true"]')).not.toBeNull()
   })
 
   it("moves a block from its sheet, keeping its length", async () => {
@@ -348,8 +365,9 @@ describe("the phone's daily home", () => {
   it("steps between days and back to today", async () => {
     show(<PhoneCalendar />)
     fireEvent.click(await screen.findByRole("button", { name: "Saturday 7 Mar" }))
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Saturday 7 Mar")
-    fireEvent.click(screen.getByRole("button", { name: "Today" }))
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Friday 6 Mar")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Saturday")
+    await userEvent.click(screen.getByRole("button", { name: "View: Day" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Go to today" }))
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today")
   })
 })

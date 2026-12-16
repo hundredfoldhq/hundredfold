@@ -2,6 +2,7 @@ import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { BlockWire, BusyWire, CalendarWire, ExternalWire, PreviewWire, SeriesWire } from "@/lib/calendar-api"
@@ -98,7 +99,7 @@ function useCalendarState() {
 }
 
 describe("a day's lines", () => {
-  it("are deadlines first, the ones that will be missed before the others, then days off, then work and events in order", async () => {
+  it("are deadlines first, the ones that will be missed before the others, then work and events in order, with a day off named beside the date", async () => {
     show({
       deadlines: [
         { todoId: "TSK-31", title: "Calm", dueAt: `${TODAY}T10:00:00.000Z`, dateOnly: false, kind: "soft", state: "on_track" },
@@ -109,11 +110,12 @@ describe("a day's lines", () => {
       external: [meeting("m1", TODAY, "11:00")],
     })
     await screen.findByTestId("month-grid")
-    // Six lines for a cell of four: the first three, and "3 more".
-    expect(linesOf(TODAY)).toEqual(["Deadline: Late one, will be missed", "Deadline: Calm", "No tasks"])
-    expect(within(cell(TODAY)).getAllByRole("listitem")).toHaveLength(MONTH_LINES - 1)
-    expect(within(cell(TODAY)).getByRole("button", { name: "3 more, Friday 6 Mar" })).toBeTruthy()
-    // And all six, in their order, are what the day holds.
+    // Five lines for a cell of four, and the one that does not fit is counted beside the date.
+    expect(linesOf(TODAY)).toEqual(["Deadline: Late one, will be missed", "Deadline: Calm", "Todo w1", "Meeting m1, 11:00"])
+    expect(within(cell(TODAY)).getAllByRole("listitem")).toHaveLength(MONTH_LINES)
+    expect(within(cell(TODAY)).getByRole("button", { name: "1 more, Friday 6 Mar" })).toBeTruthy()
+    expect(within(cell(TODAY)).getByText("No tasks")).toBeTruthy()
+    // And all five, in their order, are what the day holds.
     const full = monthCells(calendarFixture({
       deadlines: [
         { todoId: "TSK-31", title: "Calm", dueAt: `${TODAY}T10:00:00.000Z`, dateOnly: false, kind: "soft", state: "on_track" },
@@ -123,7 +125,8 @@ describe("a day's lines", () => {
       blocks: [work("w2", TODAY, "14:00", "15:00"), work("w1", TODAY, "09:00", "10:00")],
       external: [meeting("m1", TODAY, "11:00")],
     }), monthGrid(TODAY), { zone: "UTC", today: TODAY, series: [] }).find((one) => one.day === TODAY)!
-    expect(full.lines.map((line) => line.label)).toEqual(["Deadline: Late one, will be missed", "Deadline: Calm", "No tasks", "Todo w1", "Meeting m1, 11:00", "Todo w2"])
+    expect(full.lines.map((line) => line.label)).toEqual(["Deadline: Late one, will be missed", "Deadline: Calm", "Todo w1", "Meeting m1, 11:00", "Todo w2"])
+    expect(full.off).toBe("No tasks")
   })
 
   it("show a time only on an event, since work can move", async () => {
@@ -165,8 +168,8 @@ describe("a day's lines", () => {
   it("are 'N more' for what does not fit, and the same N is in its name", async () => {
     show({ blocks: ["a", "b", "c", "d", "e"].map((id, index) => work(id, TODAY, `0${index + 1}:00`, `0${index + 1}:30`)) })
     await screen.findByTestId("month-grid")
-    expect(within(cell(TODAY)).getAllByRole("listitem")).toHaveLength(3)
-    fireEvent.click(within(cell(TODAY)).getByRole("button", { name: "2 more, Friday 6 Mar" }))
+    expect(within(cell(TODAY)).getAllByRole("listitem")).toHaveLength(4)
+    fireEvent.click(within(cell(TODAY)).getByRole("button", { name: "1 more, Friday 6 Mar" }))
     expect(useCalendarState().mode).toBe("day")
   })
 
@@ -180,7 +183,7 @@ describe("a day's lines", () => {
   it("name a day with a deadline that will be missed, in the date's own name", async () => {
     show({ deadlines: [{ todoId: "TSK-32", title: "Late one", dueAt: `${TODAY}T16:00:00.000Z`, dateOnly: false, kind: "soft", state: "missed" }] })
     await screen.findByTestId("month-grid")
-    expect(within(cell(TODAY)).getByRole("button", { name: "Friday 6 Mar, today, a deadline will be missed, 1 item" })).toBeTruthy()
+    expect(within(cell(TODAY)).getByRole("button", { name: "Friday 6 Mar, today, something is due and will be missed, 1 item" })).toBeTruthy()
   })
 
   it("take a fixed event with its time, and leave blocked time out", async () => {
@@ -205,28 +208,32 @@ describe("the month's cells", () => {
 })
 
 describe("the phone's month", () => {
-  const choose = (view: "Day" | "Week" | "Month") => fireEvent.click(screen.getByRole("radio", { name: view }))
+  const choose = async (view: "Day" | "Week" | "Month") => {
+    await userEvent.click(screen.getByRole("button", { name: /^View: / }))
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: view }))
+  }
 
   it("is a small month with a mark on the days that hold something, and the picked day's list under it", async () => {
     show({ blocks: [work("a", TODAY, "09:00", "10:00")], external: [meeting("m", "2026-03-10", "11:00")] }, [], <PhoneCalendar />)
     await screen.findByTestId("hours-scroll")
-    choose("Month")
+    await choose("Month")
     const month = await screen.findByTestId("phone-month")
     expect(calls.getCalendar).toHaveBeenCalledWith({ owner: undefined, from: "2026-02-23", to: "2026-04-05" })
-    const marked = within(month).getAllByRole("gridcell").filter((day) => day.dataset.marked === "true").map((day) => day.getAttribute("aria-label"))
+    const marked = within(month).getAllByRole("gridcell").filter((day) => day.dataset.marked === "true").map((day) => within(day).getByRole("button").getAttribute("aria-label"))
     expect(marked).toEqual(["Friday 6 Mar, today, has items", "Tuesday 10 Mar, has items"])
     // The day picked is today; its list is under the month.
     expect(screen.getByTestId(`agenda-${TODAY}`).textContent).toContain("Todo a")
-    fireEvent.click(within(month).getByRole("gridcell", { name: "Tuesday 10 Mar, has items" }))
+    fireEvent.click(within(month).getByRole("button", { name: "Tuesday 10 Mar, has items" }))
     expect((await screen.findByTestId("agenda-2026-03-10")).textContent).toContain("Meeting m")
   })
 
-  it("steps a month, and keeps its buttons at least 44px high", async () => {
+  it("steps a month with a swipe across it", async () => {
     show({}, [], <PhoneCalendar />)
     await screen.findByTestId("hours-scroll")
-    choose("Month")
-    fireEvent.click(await screen.findByRole("button", { name: "Next month" }))
+    await choose("Month")
+    const month = await screen.findByTestId("phone-month")
+    fireEvent.touchStart(month, { touches: [{ clientX: 300, clientY: 200 }] })
+    fireEvent.touchEnd(month, { changedTouches: [{ clientX: 120, clientY: 210 }] })
     await waitFor(() => expect(calls.getCalendar).toHaveBeenCalledWith({ owner: undefined, from: "2026-03-30", to: "2026-05-03" }))
-    for (const day of within(screen.getByTestId("phone-month")).getAllByRole("gridcell")) expect(day.className).toContain("min-h-11")
   })
 })

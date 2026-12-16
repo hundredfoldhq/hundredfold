@@ -3,6 +3,7 @@ import { blockMinutes, isDayOff, isMovable, layoutLanes, restHours, type Calenda
 import { clockRange, DAY_MIN, zoned } from "../time"
 import { startDrag, useCalendarDrag, type DragSpec, type DropTarget } from "./drag"
 import { ClosedHours } from "./closed-hours"
+import type { CardRoom } from "./event-card"
 import { ItemCard, type ItemContext } from "./item-card"
 import { SlotMark, type SlotApi } from "./slot-controller"
 
@@ -77,18 +78,31 @@ export function across(lane: number, lanes: number): React.CSSProperties {
 
 const toneOf = (item: CalendarItem): string => (isGround(item) ? "block" : item.kind)
 
-function Placed({ item, until, lane, lanes, ...props }: ColumnProps & { item: CalendarItem; until: number; lane: number; lanes: number }) {
-  const { window, pxPerHour, day, zone, now, alone, sheet } = props
-  // A gap of a pixel above and below, unless it is too short to give them up.
-  const full = ((Math.min(until, window.end) - Math.max(item.start, window.start)) / 60) * pxPerHour
-  const height = full < 20 ? full : full - 2
+/** Under this a card is too short to give up a pixel above and below it. */
+const GAPLESS_PX = 20
+
+/** How tall a thing is drawn, and where its top is. */
+function upright({ window, pxPerHour }: ColumnProps, start: number, until: number): { top: string; height: number } {
+  const full = ((Math.min(until, window.end) - Math.max(start, window.start)) / 60) * pxPerHour
+  const gap = full < GAPLESS_PX ? 0 : 1
+  return { top: `calc(${band(window, start, until).top} + ${gap}px)`, height: full - 2 * gap }
+}
+
+interface PlacedProps { item: CalendarItem; until: number; lane: number; lanes: number }
+
+/** What the card is told of the room it has. */
+function roomOf({ day, zone, now, alone, sheet }: ColumnProps, { item, lane, lanes }: PlacedProps, height: number): CardRoom {
+  return { height, roomy: alone, phone: sheet, half: lanes === 2, over: lanes > 2 && lane > 0, past: day.isToday && item.end <= zoned(now, zone).minute }
+}
+
+function Placed({ item, until, lane, lanes, ...props }: ColumnProps & PlacedProps) {
+  const { day, sheet } = props
+  const { top, height } = upright(props, item.start, until)
   const drag = dragOf(item, props)
-  const { top } = band(window, item.start, until)
-  const place = isGround(item) ? { left: 0, right: 0 } : across(lane, lanes)
   return (
     <div
       className="cal-slot group"
-      style={{ top: `calc(${top} + ${full < 20 ? 0 : 1}px)`, height, ...place }}
+      style={{ top, height, ...(isGround(item) ? { left: 0, right: 0 } : across(lane, lanes)) }}
       data-testid={`cal-item-${item.key}`}
       data-cal-item=""
       data-tone={toneOf(item)}
@@ -97,7 +111,7 @@ function Placed({ item, until, lane, lanes, ...props }: ColumnProps & { item: Ca
       <ItemCard
         data={props.data} owner={props.owner} sheet={sheet} focusable={props.focusable}
         item={item}
-        room={{ height, roomy: alone, phone: sheet, half: lanes === 2, over: lanes > 2 && lane > 0, past: day.isToday && item.end <= zoned(now, zone).minute }}
+        room={roomOf(props, { item, until, lane, lanes }, height)}
         className={drag?.move && "cursor-grab"}
         onPointerDown={drag?.move}
       />
