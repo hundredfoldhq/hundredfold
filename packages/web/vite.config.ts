@@ -166,6 +166,7 @@ export default defineConfig(() => {
         // editor has to judge a model id by the rule the config loader judges it
         // by, and a second copy of that rule is a second answer waiting to drift.
         '@hundredfold/model-id': path.resolve(__dirname, '../hundredfold/src/shared/model-id.ts'),
+        '@hundredfold/calendar-settings': path.resolve(__dirname, '../hundredfold/src/shared/calendar-settings.ts'),
         // The codename is one literal for the whole repo: the gateway's names and the
         // browser's are built from the same line, so they cannot disagree.
         '@hundredfold/codename': path.resolve(__dirname, '../hundredfold/src/shared/codename-constant.ts'),

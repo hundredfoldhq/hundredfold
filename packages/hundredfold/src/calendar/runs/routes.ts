@@ -2,9 +2,17 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { readJsonBody } from "../../gateway/http-helpers.js";
 import { isJsonMediaType } from "../../gateway/media-type.js";
 import { badRequest, json } from "../../gateway/route-helpers.js";
+import { LIMIT_NAMES, limitProblem } from "../../shared/calendar-config.js";
+import { INSTANCE_CONFIG_PATH } from "../../shared/calendar-settings.js";
+import yaml from "js-yaml";
+import fs from "node:fs";
+import { validateConfigShape } from "../../shared/config.js";
+import { ConfigDocumentError, patchConfigFile, patchedConfigText } from "../../shared/config-document.js";
+import { unchangedDuplicates } from "../../shared/fallback-chain-load.js";
 import { initDb } from "../../shared/db.js";
+import { CONFIG_PATH } from "../../shared/paths.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
-import type { CalendarCaller } from "../caller.js";
+import { isOperatorCaller, mayChangeSettings, type CalendarCaller } from "../caller.js";
 import { commitChangeSet } from "../changes.js";
 import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
 import { hearRunSession, runNotice, type Withheld } from "../privacy/calendar-replies.js";
@@ -16,7 +24,9 @@ import { ownerTimeZone } from "../store.js";
 import { titlesOf } from "../titles.js";
 import { configVersion, ownerSettings, readConfigText, readsExactly, writeConfigText, type ConfigIssue } from "./config.js";
 import { editConfigText, locateIssues, readConfigSet } from "./config-edit.js";
-import { allowList, checkConfigText, dailyLimit, monthlyLimit, periodStarts } from "./gates.js";
+import { configPathOf } from "../config-path.js";
+import { allowList, checkConfigText, DEFAULT_CONCURRENCY, dailyLimit, monthlyLimit, periodStarts, unpricedAllowed } from "./gates.js";
+import { spendOf, spendOfEveryone } from "./spend.js";
 import type { SubmitBody } from "./service.js";
 import { costSince, listRuns, readRun, startedCount, type CalendarRun, type ProposedChange } from "./store.js";
 import type { Undone } from "./undo.js";
@@ -35,8 +45,16 @@ function capsOf(config: HundredfoldConfig, owner: string) {
   const { day, month } = periodStarts(Date.now(), ownerTimeZone(db, owner, config));
   return {
     runsPerDay: { used: startedCount(db, owner, day), limit: dailyLimit(config) },
+    // `limit: null` is no limit (call C74): a reader must not take it for 0, for a full bar or for a number.
     monthlyUsd: { used: costSince(db, owner, month), limit: monthlyLimit(config) },
   };
+}
+
+/** What runs cost this month: everyone's for the operator, and for anyone else this calendar's alone. */
+function spendFor(config: HundredfoldConfig, caller: CalendarCaller, owner: string) {
+  const db = initDb();
+  const { month } = periodStarts(Date.now(), ownerTimeZone(db, owner, config));
+  return isOperatorCaller(caller) ? spendOfEveryone(db, month) : [spendOf(db, owner, month)];
 }
 
 function readConfig(r: CalendarRequest): void {
@@ -50,7 +68,11 @@ function readConfig(r: CalendarRequest): void {
   json(r.res, {
     owner, text, version: configVersion(text), problems, issues: locateIssues(text, issues), warnings,
     // What the calendar works with now: with problems in the file, the last good values.
-    settings: ownerSettings(owner), caps: capsOf(config, owner),
+    settings: ownerSettings(owner), caps: capsOf(config, owner), spend: spendFor(config, caller, owner),
+    // Where the settings are kept, who may change them, and the limits that are not a calendar's own (call C75).
+    file: configPathOf(owner),
+    may: { changeSettings: mayChangeSettings(caller, owner), changeLimits: isOperatorCaller(caller) },
+    instance: { limits: { concurrency: config.calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY, allowUnpricedModels: unpricedAllowed(config) } },
     // Why runs are held though the file is not at fault (call C37); null, and never left out, when they are not.
     runsHeld: r.deps.runs().heldProblem(owner),
     // What users may run on is the operator's to see, never a member's or a session's.
@@ -60,15 +82,25 @@ function readConfig(r: CalendarRequest): void {
 
 interface ConfigWrite { r: CalendarRequest; caller: CalendarCaller; owner: string; body: Body; text: string; version: string }
 
-/** A write of the config file, its body holding `field` and the version it was made from; undefined once refused. */
+/**
+ * A write of the config file, its body holding `field` and the version it was made from; undefined once refused.
+ * Its owner writes it, and a session acting for its owner may change single settings (call 12: `set`, the form's own
+ * write). Nothing else does: not a session that acts for nobody or only has the calendar open to it, an employee the
+ * owner granted, nor a scheduler run, and not the file's text, whose rules the scheduler's sessions then read as the
+ * owner's own words.
+ */
 async function configWrite(r: CalendarRequest, field: string): Promise<ConfigWrite | undefined> {
   const caller = r.deps.caller();
   if (!caller) return undefined;
-  // The file says who runs and on what, so only its owner writes it: never an employee or a session.
-  if (caller.kind !== "person") throw new CalendarError(403, "calendar_config_forbidden", "Only the calendar's owner may write its config file");
+  if (caller.kind !== "person" && field !== "set") {
+    throw new CalendarError(403, "calendar_config_forbidden", "Only the calendar's owner may write its config file; a session may change single settings");
+  }
   const body = await readCalendarBody(r.req, r.res);
   const owner = body && ownerFor(r, caller, body.owner);
   if (!body || !owner) return undefined;
+  if (!mayChangeSettings(caller, owner)) {
+    throw new CalendarError(403, "calendar_config_forbidden", "Only the calendar's owner, or a session acting for them, may change its settings");
+  }
   onlyFields(body, ["owner", field, "expectedVersion"]);
   const text = readConfigText(owner) ?? "";
   return { r, caller, owner, body, text, version: configVersion(text) };
@@ -78,9 +110,13 @@ function refuseStale({ body, version }: ConfigWrite): void {
   if (body.expectedVersion !== version) throw new CalendarError(409, "version_conflict", "The config file changed since it was read");
 }
 
-function answerProblems(r: CalendarRequest, text: string, issues: ConfigIssue[]): void {
+/** `cause` tells a change that would break the file from a file that was already broken, which is the person's to put right first. */
+function answerProblems(r: CalendarRequest, text: string, issues: ConfigIssue[], cause: "change" | "file" = "change"): void {
   const problems = issues.map((issue) => issue.message);
-  json(r.res, { error: "The config file has problems", code: "calendar_config_invalid", problems, issues: locateIssues(text, issues) }, 422);
+  const error = cause === "file"
+    ? "The config file already has problems, so no setting can be changed until they are fixed"
+    : "That would give the config file problems, so nothing was written";
+  json(r.res, { error, code: "calendar_config_invalid", cause, problems, issues: locateIssues(text, issues) }, 422);
 }
 
 /** Write the whole file, unless it has problems that would hold runs. */
@@ -111,12 +147,71 @@ async function patchConfig(r: CalendarRequest): Promise<void> {
   const set = readConfigSet(write.body.set);
   refuseStale(write);
   const { issues } = checkConfigText(r.deps.getConfig(), write.text);
-  if (issues.length > 0) return answerProblems(r, write.text, issues);
+  if (issues.length > 0) return answerProblems(r, write.text, issues, "file");
   const edited = readsExactly(write.owner) ? editConfigText(write.text, set) : undefined;
   if (edited === undefined || edited.length > MAX_CONFIG_CHARS) {
     throw new CalendarError(422, "calendar_config_uneditable", "The form cannot change this file without touching the rest of it. Make the change in the config file itself");
   }
   saveConfig(write, edited);
+}
+
+/** The limits a request names, each with a value it may have; a refusal otherwise. */
+function readLimits(body: Record<string, unknown>): Array<[string, unknown]> {
+  onlyFields(body, ["set"]);
+  const { set } = body;
+  if (typeof set !== "object" || set === null || Array.isArray(set) || Object.keys(set).length === 0) throw invalid("set must name at least one limit");
+  const entries = Object.entries(set);
+  const unknown = entries.find(([name]) => !LIMIT_NAMES.includes(name));
+  if (unknown) throw invalid(`set.${unknown[0]} is not a limit: ${LIMIT_NAMES.join(", ")}`);
+  const problems = entries.flatMap(([name, value]) => limitProblem(name, value) ?? []);
+  if (problems.length > 0) throw invalid(problems.join(". "));
+  return entries;
+}
+
+/**
+ * The instance's limits on runs, written into `config.yaml` where the settings screen's own write puts them. They are the
+ * operator's: a person who is an instance owner, or a session acting for one (call 12), and never a member, an employee that
+ * acts for nobody or a scheduler run, because a limit on spend is not for what it limits to change.
+ */
+async function patchLimits(r: CalendarRequest): Promise<void> {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  if (!isOperatorCaller(caller)) {
+    throw new CalendarError(403, "calendar_limits_forbidden", "Only the operator, or a session acting for them, may change the instance's limits on runs");
+  }
+  const body = await readCalendarBody(r.req, r.res);
+  if (!body) return;
+  const named = readLimits(body);
+  const entries = named.map(([name, value]) => ({ path: [...INSTANCE_CONFIG_PATH[`limits.${name}`]!], value }));
+  refuseBadResult(entries);
+  patchConfigFile(CONFIG_PATH, entries);
+  r.deps.reloadConfig?.();
+  json(r.res, { limits: Object.fromEntries(named) });
+}
+
+/**
+ * The write `PUT /api/config` makes, checked the same way: what the file would become must still load, or the gateway keeps
+ * the old limit while this answers that it changed. A mistake anywhere in the file is named and nothing is written.
+ */
+function refuseBadResult(entries: Array<{ path: string[]; value: unknown }>): void {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(CONFIG_PATH, "utf8");
+  } catch {
+    throw new CalendarError(500, "calendar_config_unreadable", "config.yaml could not be read, so no limit was changed");
+  }
+  let text: string;
+  try {
+    text = patchedConfigText(raw, entries).text;
+  } catch (err) {
+    if (!(err instanceof ConfigDocumentError)) throw err;
+    throw new CalendarError(422, "calendar_config_invalid", `${err.message}. Nothing was changed`);
+  }
+  const existing = yaml.load(raw);
+  const problems = validateConfigShape(yaml.load(text), { tolerateDuplicates: unchangedDuplicates(existing as Record<string, unknown>) });
+  if (problems.length > 0) {
+    throw new CalendarError(422, "calendar_config_invalid", `config.yaml has problems, so no limit was changed: ${problems.join("; ")}`);
+  }
 }
 
 /* ── Runs (FR-057) ──────────────────────────────────────────────────────────── */
@@ -280,6 +375,7 @@ export const RUN_ROUTES: readonly CalendarRoute[] = [
   { method: "GET", pattern: "/api/calendar/config", run: readConfig },
   { method: "PUT", pattern: "/api/calendar/config", run: writeConfig },
   { method: "PATCH", pattern: "/api/calendar/config", run: patchConfig },
+  { method: "PATCH", pattern: "/api/calendar/limits", run: patchLimits },
   { method: "GET", pattern: "/api/calendar/runs", run: readRuns },
   { method: "POST", pattern: "/api/calendar/runs", run: startRun },
   { method: "GET", pattern: "/api/calendar/runs/:id", run: readOneRun },
