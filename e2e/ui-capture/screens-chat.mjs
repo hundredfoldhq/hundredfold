@@ -166,6 +166,85 @@ export const CHAT_SCREENS = [
     },
   },
   {
+    // A chat that sits in a tree of chats, one of them working: the context bar's Sessions tab shows the tree.
+    name: 'chat-sessions-tree',
+    title: 'Chat with its session tree, one session working',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    prepare: async (page) => {
+      // The rail's Sessions icon at the right edge. A build from before it has nothing to press: the screen is then the chat as it was.
+      const icon = page.locator('[data-inspector-rail-button="sessions"]').locator('visible=true').first()
+      if (await icon.count()) {
+        await icon.click()
+        await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
+      } else {
+        // A phone has no rail: its way in is the header's menu.
+        await openChatMenu(page)
+        const item = page.getByRole('menuitem', { name: 'Sessions' }).locator('visible=true').first()
+        if (await item.count()) {
+          await item.click()
+          await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
+        } else await page.keyboard.press('Escape')
+      }
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    // The same chat with its bar hidden: the rail stays, with a dot for the session that is working.
+    name: 'chat-rail-closed',
+    viewports: ['desktop'],
+    title: 'Chat with its context bar hidden, the rail still there',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    prepare: async (page) => {
+      await page.locator('[data-inspector-rail-button="context"][aria-pressed="true"]').first().click()
+      await page.locator('[data-chat-inspector]').first().waitFor({ state: 'detached', timeout: 10_000 })
+      // Off the icon, so it is drawn at rest rather than hovered.
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    // A message held behind a turn typed in the terminal: the bar says so, with the Stop that cancels it in reach.
+    name: 'chat-rail-terminal-wait',
+    viewports: ['desktop'],
+    title: 'Chat waiting for a turn typed in the terminal',
+    serviceWorkers: 'block',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    setup: async (page) => {
+      await page.route(/\/api\/sessions\/[^/?]+(\?.*)?$/, async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...(await response.json()), status: 'running', turnProgress: { waitingForTerminalTurn: true } } })
+      })
+    },
+    prepare: async (page) => {
+      const stop = page.getByTestId('terminal-wait-status').getByRole('button', { name: 'Stop' })
+      await stop.waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(400)
+      const past = await stop.evaluate((button) => {
+        const bar = button.closest('[data-chat-inspector]')
+        return Math.round(button.getBoundingClientRect().right - bar.getBoundingClientRect().right)
+      })
+      if (past > 0) throw new Error(`Stop runs ${past}px past the context bar`)
+    },
+  },
+  {
+    // Two panes, each too narrow for the bar beside the chat: a rail icon opens its view over the chat, against the rail.
+    name: 'chat-rail-overlay',
+    viewports: ['desktop'],
+    title: 'Narrow pane, the session tree opened over the chat',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    prepare: async (page) => {
+      await openBeside(page)
+      await page.locator('[data-inspector-rail-button="sessions"]').locator('visible=true').first().click()
+      await page.locator('[data-chat-inspector="overlay"] [data-sessions-tree]').first().waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
     // A new chat's employee picker. Needs the seeded org, or there is only the COO to pick.
     name: 'chat-new',
     title: 'New chat, employee picker',

@@ -54,6 +54,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | `op: "link_event"` | `args`: `calendarId`, `eventId`. Makes the event a Todo, on `board` or the owner's personal board. `unlink: true` parts them; `ignore: true` or `false` says whether the event takes up time |
 | `op: "run"` | Starts a scheduler run, which reconsiders estimates and order. It says so when none is needed |
 | `op: "replan_from_now"` | Lets go of unfinished blocks in the past and places that work again from now |
+| `op: "settings"` | Reads a calendar's settings, or changes them with `args` `set` (and the operator's limits with `limits`); see Settings below |
 
 - **Let the planner place work.** To get a Todo done by a date, give it an estimate, a deadline
   (`edit_work_item`) and `autoSchedule: true`. Place a block yourself only for a time someone asked for.
@@ -81,6 +82,54 @@ To keep part of a day free, make a Block time with `op: "busy"`. `op: "override"
 | `kind: "block"` | any hours in the day: `["13:00-15:00"]` |
 | `kind: "reset"` | none: back to the usual hours |
 | `kind: "lighten"` | none: moves the lowest-priority work off a day that holds more than it has time for. It changes no hours |
+
+## Settings
+
+Each calendar has its settings in a file of its own: `calendar/operator.md` for `@operator`, `calendar/user-<id>.md` for anyone else (the
+reply to `op: "settings"` names the file). Its owner edits it by hand or on **Settings → Calendar**, and what you change is changed
+in that file, so the three always agree. The file has the settings as lines at the top, and below them the owner's rules in their own
+words, which you do not write.
+
+- `{ op: "settings" }` reads them, with what each means and who may change them. Anyone who may use a calendar may read its settings.
+- `{ op: "settings", args: { set: { "runs.enabled": false } } }` changes some: the same write the screen makes, so the file's
+  comments, rules and unknown lines stay. A change that is refused says why, each problem with its line, and whether the value was
+  the fault or the file already had a mistake (then it is the owner's to put right first). `null` turns off a setting that may be off.
+  Only a session that acts for the calendar's owner may write them. An employee the owner granted, one that acts for nobody, and a
+  scheduler run may not. Change only what you were asked to, and say what you changed.
+- `runs.enabled: false` stops every AI run of that calendar and so what it costs; placement goes on. Missing means on.
+- The instance's limits are the operator's: `{ op: "settings", args: { limits: { monthlyUsd: null } } }`, written only by the operator or a
+  session acting for them. A call changes `set` or `limits`, not both; anything else in `args` is refused. No monthly limit is the default; `monthlyUsd: 0` stops every run.
+- Turning a calendar on, and naming the operator's account, stay a person's: neither is a setting here.
+
+| setting | what it is | may be |
+|---|---|---|
+| `employee` | Who runs the scheduler's sessions; null is a plain session. Only an employee the operator allows (calendar.runs.allowed.employees). | a name, or null |
+| `engine` | The engine a run uses; null is the instance's default. Only one the operator allows. | a name, or null |
+| `model` | The model a run uses; null is the engine's default. Only one the operator allows. | a name, or null |
+| `effort` | How hard the model thinks on a run; null is the model's default. | a name, or null |
+| `defaultEstimateMin` | A Todo with no estimate is planned as this long (minutes). | a whole number from 1 to 1440 |
+| `defaultMinChunkMin` | The shortest block work is cut into (minutes). | a whole number from 5 to 480 |
+| `bufferBeforeMeetingMin` | Time kept free before a meeting (minutes). | a whole number from 0 to 240 |
+| `bufferAfterMeetingMin` | Time kept free after a meeting (minutes). | a whole number from 0 to 240 |
+| `bufferBetweenBlocksMin` | Time kept free between two blocks of work (minutes). | a whole number from 0 to 240 |
+| `breakAfterMin` | A break is planned after this long without one (minutes); null is no breaks. | a whole number from 15 to 1440, or null |
+| `breakMin` | How long a planned break is (minutes); null is none. | a whole number from 5 to 240, or null |
+| `freezeWindowMin` | A block that starts within this long is never moved (minutes). | a whole number from 0 to 1440 |
+| `horizonDays` | How far ahead work is planned, in days. | a whole number from 1 to 60 |
+| `warnMarginDays.soft` | Working days before a soft deadline at which it is warned of. | a whole number from 0 to 30 |
+| `warnMarginDays.hard` | Working days before a hard deadline at which it is warned of. | a whole number from 0 to 30 |
+| `stackLimit` | How many missed occurrences of a repeating must-do Todo may pile up. | a whole number from 1 to 100 |
+| `autoScheduleNewPersonalTodos` | Whether Todos added to the person's personal board are planned for them. | true or false |
+| `runs.enabled` | Whether the scheduler's AI runs happen at all. false stops every one (the hourly run, a run a change asks for, Run now) and so spends nothing; blocks are still placed by the settings. Missing means true. | true or false |
+| `runs.hourly` | Whether the hourly run includes this calendar. Changes and Run now still start a run. | true or false |
+| `dayLoadWarnPercent` | A day this full (percent of its free time) is marked. | a whole number from 1 to 100 |
+| `notify.blockStart` | Tell the person shortly before a block of work starts. | true or false |
+| `notify.leadMin` | How long before a block starts they are told (minutes). | a whole number from 0 to 240 |
+| `notify.dailyPlan` | Tell the person the day's plan once a day, when their working day starts. | true or false |
+| `limits.runsPerDay` | Scheduler runs one person may have in a day (calendar.maxRunsPerUserPerDay); 30 when unset. | a whole number of at least 1 |
+| `limits.monthlyUsd` | US dollars one person's runs may cost in a month (calendar.runs.monthlyUsdPerUser). null or unset is no limit; 0 stops every run. | a number of at least 0, or null |
+| `limits.concurrency` | Runs going at once across everyone (calendar.runs.concurrency); 2 when unset. | a whole number of at least 1 |
+| `limits.allowUnpricedModels` | Whether a run may use a model whose price is not known, so its cost can't be counted (calendar.runs.allowUnpricedModels). Unset follows the monthly limit: allowed with none, held with one. | true or false |
 
 ## Private boards
 

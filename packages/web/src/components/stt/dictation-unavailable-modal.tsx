@@ -3,9 +3,9 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 /**
- * Shown when a dictation mic (Notes, Todo quick capture) is tapped while voice mode's speech engine is off or
+ * Shown when a dictation mic (Notes) is tapped while voice mode's speech engine is off or
  * not ready. Dictation has no engine of its own: it runs on the one voice mode is set up with, so the way out
- * is the voice settings. Shared by both mics. A transient notice, so it is the app's dialog.
+ * is the voice settings. A transient notice, so it is the app's dialog.
  */
 
 interface DictationUnavailableModalProps {

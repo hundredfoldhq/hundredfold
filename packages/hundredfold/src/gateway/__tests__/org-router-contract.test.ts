@@ -27,7 +27,7 @@ vi.mock("../../shared/logger.js", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-import { DISPATCHER, EDGES, PERSONA, SHAPER, WORKER, home, seedHome } from "./domain-router-home.js";
+import { DISPATCHER, EDGES, PERSONA, WORKER, home, seedHome } from "./domain-router-home.js";
 import { call } from "./domain-router-harness.js";
 import { OLD } from "../../shared/legacy/names.js";
 
@@ -47,9 +47,8 @@ describe("org routes still answer identically through handleOrgApi", () => {
       employees: [
         { ...WORKER, role: "Does platform work", ...EDGES, claudeProfile: null },
         { ...DISPATCHER, claudeProfile: null },
-        { ...SHAPER, claudeProfile: null },
       ],
-      hierarchy: { root: null, sorted: ["worker", "todo-dispatcher", "todo-shaper"], warnings: [] },
+      hierarchy: { root: null, sorted: ["worker", "todo-dispatcher"], warnings: [] },
       // No executive, so the portal is the root, under the default portal name.
       virtualRoot: { name: OLD.portalName, mention: OLD.codename },
     });

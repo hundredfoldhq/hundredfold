@@ -297,7 +297,7 @@ describe("what starts one", () => {
   it("runs every calendar that wants the hourly tick", async () => {
     await placedTodo("x");
     writeConfigFile("---\nruns:\n  hourly: false\n---\n");
-    expect(await h.runs.tick("hourly")).toBe("no calendar is turned on");
+    expect(await h.runs.tick("hourly")).toBe("the hourly check is off for every calendar that is turned on");
     expect(await h.runs.tick("manual")).toBe("a run started");
     expect(rows()[0]).toMatchObject({ trigger: "manual" });
   });
@@ -368,8 +368,9 @@ describe("what holds one", () => {
     expect(await h.runs.fire("@operator", "hourly")).toHaveProperty("runId");
   });
 
-  it("is a model whose price is not known, named to the owner and, once a day, to the operator", async () => {
+  it("is a model whose price is not known, with a monthly limit to apply, named to the owner and, once a day, to the operator", async () => {
     settings.model = "claude-mystery";
+    settings.calendar.runs = { monthlyUsdPerUser: 10 };
     await placedTodo("x");
     expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "unpriced_model" });
     expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "unpriced_model" });
@@ -408,6 +409,7 @@ describe("what holds one", () => {
   ])("counts the cost of %j, or names what it cannot", async (runner, named) => {
     const { unpricedProblem } = await import("../runs/gates.js");
     settings.model = "claude-mystery";
+    settings.calendar.runs = { monthlyUsdPerUser: 10 };
     const problem = unpricedProblem(runConfig(), { employee: undefined, effort: undefined, ...runner });
     if (named) expect(problem).toContain(`the model ${named} is not known`);
     else expect(problem).toBeNull();

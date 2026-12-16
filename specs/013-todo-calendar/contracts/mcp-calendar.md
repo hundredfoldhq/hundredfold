@@ -17,7 +17,7 @@ Schema (all fields optional except `op`):
 
 | field | type | notes |
 |---|---|---|
-| `op` | enum `read`, `set_todo`, `busy`, `time_off`, `override`, `work_block`, `skip`, `link_event`, `run`, `replan_from_now` | |
+| `op` | enum `read`, `set_todo`, `busy`, `time_off`, `override`, `work_block`, `skip`, `link_event`, `run`, `replan_from_now`, `settings` | |
 | `owner` | string | person slot; default the session's requester; required when the session has none |
 | `from`, `to` | string | `read`, `time_off` |
 | `todoId` | string | `set_todo`, `skip`, and `work_block` when adding |
@@ -39,6 +39,7 @@ validated by the gateway, whose error names the missing or wrong field:
 | `link_event` | `calendarId, eventId, board?, unlink?, ignore?` |
 | `time_off` | `from, to, note?` |
 | `run`, `replan_from_now`, `skip`, `read` | none beyond the top-level fields |
+| `settings` | none to read; to change, `set` (the settings of the owner's file, a nested one by its whole name, `runs.enabled`) or `limits` (`runsPerDay`, `monthlyUsd`, `concurrency`, `allowUnpricedModels`; the operator's alone), never both in one call, and no other argument. A refusal lists each problem with its line and says whether the change or the file already had it. Call C75, C76 |
 
 A field may be given beside `op` or inside `args`; the one beside `op` wins. `set_todo` acts on the
 calendar the Todo is on, and refuses an `owner` that is not it. `skip` acts on the calendar its repeating

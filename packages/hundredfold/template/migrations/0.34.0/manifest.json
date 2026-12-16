@@ -27,7 +27,7 @@
       "path": "calendar.md",
       "operation": "add",
       "baseSha256": null,
-      "targetSha256": "7c9d6230dd922e2c15a677d0db5e6ef6d7cc5248adb7c65cff95c4eda39aaa12",
+      "targetSha256": "6baed134b76b3acfc3bc54a0d760400f85e02bbeade7db44779306344ce01bb5",
       "basePayload": null,
       "targetPayload": "files/target/calendar.md"
     },
@@ -123,7 +123,7 @@
       "path": "skills/calendar/SKILL.md",
       "operation": "add",
       "baseSha256": null,
-      "targetSha256": "d8541dbdd97d23c0b861caaebad3e03c9158096dd5e617669267d5cb77fd4616",
+      "targetSha256": "45d52b55ce59851b7ef113b54eb86db0aaeb7f704ce2996bf1be62924a6b07a9",
       "basePayload": null,
       "targetPayload": "files/target/skills/calendar/SKILL.md"
     },

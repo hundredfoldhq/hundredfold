@@ -164,13 +164,15 @@ export function removePersonLabel(item: { assignee?: string | null; humanAssigne
 /**
  * The person row's picker, offering exactly what the gateway allows: a board member never changes a Todo whose person is
  * the operator, nor one that waits on the operator (`@operator` in the agent slot): renaming would hand it on and clearing
- * would name the operator, both the operator's to do (the gateway answers 403). A viewer's role has no picker at all.
+ * would name the operator, both the operator's to do (the gateway answers 403). A viewer's role has no picker at all. On a
+ * personal board the person is always the board's owner and nobody changes it, so the row is shown with no picker and no Remove.
  */
 export function personRowFor<R>(
   rowFor: (row: "person") => R | undefined,
-  item: { assignee?: string | null; humanAssignee?: string | null },
+  item: { assignee?: string | null; humanAssignee?: string | null; personalBoard?: true },
   viewer: "operator" | "member",
 ): R | undefined {
+  if (item.personalBoard) return undefined
   const operatorsToChange = item.humanAssignee === OPERATOR_ASSIGNEE || item.assignee === OPERATOR_ASSIGNEE
   return viewer === "member" && operatorsToChange ? undefined : rowFor("person")
 }

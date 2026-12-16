@@ -393,9 +393,14 @@ rule and applies the rest.
 If nothing has changed since the last run, no session starts and nothing is spent.
 
 To leave your calendar out of the hourly run, turn off **Run every hour** in [the settings](#settings). To stop the
-hourly run for everyone, switch the job off. Changes still start runs either way. To stop every run, set the [monthly
-limit](#costs-and-limits) to `0`. The operator then gets a message that the $0 limit is reached, up to once a day for
-each person whose run is skipped. Placement carries on without runs.
+hourly run for everyone, switch the job off. Changes still start runs either way.
+
+To stop **every** run of your calendar, turn off **AI runs** in [the settings](#settings) (`runs.enabled: false` in your
+file). Nothing then starts a run: not the hourly one, not a change, not a quick fix that asks for one, and not the round
+arrow, which says that AI runs are off. Nothing is spent, and no run is recorded. Placement carries on: a new Todo still
+gets its block, by your settings. Missing from the file means on. To stop every run for everyone instead, set the
+[monthly limit](#costs-and-limits) to `0`; the operator then gets a message that the $0 limit is reached, up to once a
+day for each person whose run is skipped.
 
 ### See how it stands
 
@@ -556,8 +561,8 @@ and cover only their own calendar.
 | **Working time** | Your time zone, and the schedules work may use. A member's time zone is in their account menu |
 | **Planning** | Default estimate, shortest piece, buffers, breaks, how far ahead to plan, when to warn |
 | **Notifications** | [Notices](#notifications) before work starts and for the day's plan |
-| **Scheduler** | Whether your calendar is in the hourly run. The operator also chooses the engine, model, effort and employee |
-| **Run limits** | What you have used this month and today. The operator sets the [limits](#costs-and-limits) |
+| **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names |
+| **Run limits** | What you have used this month and today, and what each person's runs have cost this month (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
 | **Config file** | The whole file, and the place for [your rules](#your-rules) |
 
 Google has its own sections on the same page; see [Google Calendar](#google-calendar).
@@ -641,6 +646,7 @@ The top, between the `---` lines, holds settings. A setting you leave out keeps 
 | `horizonDays` | `14` | How many days ahead work is planned |
 | `warnMarginDays` | `soft: 1`, `hard: 2` | Working days before a deadline at which it counts as at risk |
 | `autoScheduleNewPersonalTodos` | `false` | Auto-schedule new Todos on your personal board |
+| `runs.enabled` | `true` | Whether AI runs happen for this calendar at all. `false` stops every one and spends nothing; placement goes on |
 | `runs.hourly` | `true` | Take part in the hourly run |
 | `stackLimit` | `5` | How many open Todos a new must-do [repeating Todo](#when-one-is-missed) may stack up |
 | `dayLoadWarnPercent` | `85` | How full a day is before it is marked |
@@ -650,6 +656,25 @@ Only the operator decides which engines, models and employees these files may na
 [Costs and limits](#costs-and-limits).
 
 An engine, model or effort set on the **Calendar scheduler** cron job overrides every calendar file's.
+
+### Who can find and change these settings
+
+Everything in the table above is on **Settings → Calendar**, in your file (`calendar/operator.md` for the operator,
+`calendar/user-<id>.md` for anyone else) and, for an employee, in the `calendar` tool: `op: "settings"` reads them with what
+each means, and with `args` `set` changes some. The three are one set of settings: the screen and the tool write the file
+as the form does, leaving its comments, rules and unknown lines alone, and refuse a file with a mistake. The shipped
+`calendar` skill tells employees the same.
+
+Who may do what through the tool:
+
+- Anyone who may use a calendar may **read** its settings.
+- Only a **session acting for the calendar's owner** may **change** them. An employee the owner granted, a session that
+  acts for nobody, and a scheduler run may not. A session that has read private content may not set `effort`, which is free
+  text.
+- The instance's [limits](#costs-and-limits) are changed only by the operator, or by a session acting for them. A call changes
+  settings or limits, not both. A change that is refused says why, each problem with its line, and whether the value was at
+  fault or the file already had a mistake.
+- Turning a calendar on, and choosing which account is the operator, are a person's to do in the app, never a session's.
 
 ### Your rules
 
@@ -676,15 +701,15 @@ something a file names. Everyone sees their own file's mistakes only.
 
 ## Costs and limits
 
-Only runs use an AI model. The operator limits them in `config.yaml`, or the first four under **Run limits** in
+Only runs use an AI model. The operator limits them in `config.yaml`, or under **Run limits** in
 **Settings → Calendar**. Everyone sees there what they have used:
 
 ```yaml
 calendar:
   maxRunsPerUserPerDay: 30      # runs started per person per day
   runs:
-    monthlyUsdPerUser: 10       # US dollars per person per month; 0 stops every run
-    allowUnpricedModels: false  # true lets runs use a model whose price is not known
+    monthlyUsdPerUser: 10       # US dollars per person per month; leave it out or null for no limit; 0 stops every run
+    allowUnpricedModels: false  # a model whose price is not known: see below
     concurrency: 2              # runs at once on the whole instance
     deadlineMin: 15             # a run taking longer is stopped, and changes nothing
     allowed:                    # what people's calendar files may name
@@ -693,7 +718,8 @@ calendar:
       employees: []
 ```
 
-The numbers shown are the defaults. Without `allowed`, a calendar file may name only the instance's default engine and
+There is **no monthly limit** until the operator sets one: leave `monthlyUsdPerUser` out, or `null`, or choose **No limit**
+under **Run limits**. The other numbers shown are the defaults. Without `allowed`, a calendar file may name only the instance's default engine and
 that engine's default model, and no employee.
 
 - **At a limit**, runs are skipped until the next day or month in that person's time zone. The operator is told once a day.
@@ -702,11 +728,19 @@ that engine's default model, and no employee.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
 - **Claude runs are counted at API prices**, even when you pay by subscription.
 - **A run stopped early counts** what it had spent by then, and so does one that a usage limit paused.
-- **A model with no known price holds the runs**, because the monthly limit cannot be applied to it. The
+- **With no monthly limit, spend is shown and not capped.** **Run limits** says what this month has cost so far, and what each
+  person's runs have cost (the operator sees everyone's, a member their own), with "N runs, cost not known" beside it when
+  there are runs whose cost cannot be told. **The limit on runs a day (30 for each person unless the operator changes it) is
+  then the only brake** on a fault that keeps starting runs, unless the scheduler works as an employee with a budget of its
+  own (below), so **Run limits** shows today's count beside the spend.
+- **With a monthly limit, a model with no known price holds the runs**, because the limit cannot be applied to it. The
   **Scheduler** line names the model, and the operator is told once a day. Choose a model with a price, or turn on
   **Allow models without a known price** in **Settings → Calendar**. The monthly limit then does nothing for such runs, and
   the daily limit still applies. Runs on `opencode` report their own cost, and local `ollama/` models are free, so neither
-  is held.
+  is held. With **no** limit nothing is held for want of a price, unless `allowUnpricedModels: false` says so in so many
+  words.
+- **Upgrading.** An instance that set `monthlyUsdPerUser` keeps its limit. One that never did had a limit of $10 a month per
+  person, and has none from this version on. Set one to have it back.
 - **An employee's own budget** also stops runs that work as that employee.
 
 Some spending is **not counted**, so your bill can be higher than the figure shown:

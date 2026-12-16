@@ -33,7 +33,8 @@ export interface RunSettings {
   warnMarginDays: { soft: number; hard: number };
   stackLimit: number;
   autoScheduleNewPersonalTodos: boolean;
-  runs: { hourly: boolean };
+  /** `enabled`: whether AI runs happen at all (call C75). `hourly`: whether the hourly one includes this calendar. */
+  runs: { enabled: boolean; hourly: boolean };
   dayLoadWarnPercent: number;
   notify: { blockStart: boolean; leadMin: number; dailyPlan: boolean };
 }
@@ -44,7 +45,7 @@ export const DEFAULT_RUN_SETTINGS: RunSettings = {
   defaultEstimateMin: 30, defaultMinChunkMin: 30,
   bufferBeforeMeetingMin: 0, bufferAfterMeetingMin: 10, bufferBetweenBlocksMin: 0, breakAfterMin: null, breakMin: null,
   freezeWindowMin: 60, horizonDays: 14, warnMarginDays: { soft: 1, hard: 2 }, stackLimit: 5,
-  autoScheduleNewPersonalTodos: false, runs: { hourly: true }, dayLoadWarnPercent: 85,
+  autoScheduleNewPersonalTodos: false, runs: { enabled: true, hourly: true }, dayLoadWarnPercent: 85,
   notify: { blockStart: false, leadMin: 5, dailyPlan: false },
 };
 
@@ -82,7 +83,7 @@ const RULES: Readonly<Record<keyof RunSettings, Rule>> = {
   warnMarginDays: shape({ soft: whole(0, 30), hard: whole(0, 30) }),
   stackLimit: whole(1, 100),
   autoScheduleNewPersonalTodos: bool,
-  runs: shape({ hourly: bool }),
+  runs: shape({ enabled: bool, hourly: bool }),
   dayLoadWarnPercent: whole(1, 100),
   notify: shape({ blockStart: bool, leadMin: whole(0, 240), dailyPlan: bool }),
 };

@@ -528,23 +528,6 @@ describe("the session payload", () => {
   });
 });
 
-describe("relinking a detached session over HTTP", () => {
-  it("land_on_work_item on a Todo below the one it is detached from is a 409 with the code, and a Todo outside the tree lands", async () => {
-    const { item, session } = heldTodo("relink over http");
-    const child = workItems.createWorkItem({ title: "below", source: "human", parentId: item.id, department: "platform" });
-    const outside = executingTodo("outside the tree");
-    await operator(detachUrl(item.id, session.id));
-
-    const refused = await callAs(session.id, "POST", `/api/work-items/${child.id}/capture-landing`, {});
-    expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: item.id });
-    expect(registry.getSession(session.id)?.workItemId ?? null).toBeNull();
-
-    expect((await callAs(session.id, "POST", `/api/work-items/${outside.id}/capture-landing`, {})).status).toBe(200);
-    expect(registry.getSession(session.id)?.workItemId).toBe(outside.id);
-  });
-});
-
 describe("detach racing a delegation to the same employee", () => {
   it("a delegation that lands first is withdrawn by the detach, and the next one starts a new session", async () => {
     const { item, session } = heldTodo("delegation first");

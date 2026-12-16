@@ -84,7 +84,6 @@ describe("the board for a member", () => {
     renderBoard()
     await screen.findByTestId("board-card-PLT-1")
     expect(screen.queryByTestId("todo-new")).toBeNull()
-    expect(screen.queryByTestId("todo-quick-capture")).toBeNull()
     expect(screen.queryByTestId("board-share")).toBeNull()
     expect(screen.queryByTestId("department-board-menu")).toBeNull()
     expect(screen.queryByTestId("tree-add-subtask")).toBeNull()
@@ -117,12 +116,11 @@ describe("the board for a member", () => {
     expect(screen.getByTestId("board-share").textContent).toBe("member:owner")
   })
 
-  it("leaves the operator's board exactly as it was: capture, add, move and archive all present", async () => {
+  it("leaves the operator's board exactly as it was: add, move and archive all present", async () => {
     principal = { kind: "operator" }
     renderBoard()
     await screen.findByTestId("board-card-PLT-1")
     expect(screen.getByTestId("todo-new")).toBeTruthy()
-    expect(screen.getByTestId("todo-quick-capture")).toBeTruthy()
     expect(screen.getByTestId("department-board-menu")).toBeTruthy()
     expect(screen.getByTestId("board-share").textContent).toBe("operator:")
     // The control the viewer test asserts absent is really there for the operator, so that absence is not a stale test id.

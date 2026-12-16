@@ -81,6 +81,10 @@ export function useAssignWorkItem(announce: (message: string) => void) {
   const { mutate } = mutation
 
   const employee = useCallback((item: WorkItemCompactWire, name: string | null) => mutate({ item, change: { kind: "employee", employee: name } }), [mutate])
-  const person = useCallback((item: WorkItemCompactWire, who: string | null) => mutate({ item, change: { kind: "person", person: who } }), [mutate])
+  // On a personal board the person is the board's owner and the gateway refuses any other: nothing is sent for one.
+  const person = useCallback((item: WorkItemCompactWire, who: string | null) => {
+    if (item.personalBoard) return
+    mutate({ item, change: { kind: "person", person: who } })
+  }, [mutate])
   return { employee, person }
 }

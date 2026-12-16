@@ -131,4 +131,55 @@ describe('composer image paste', () => {
 
     await waitFor(() => expect(screen.queryByTestId('attach-error')).toBeNull())
   })
+
+  describe('when the event leaves the image out (WebKitGTK)', () => {
+    const WEBKIT_GTK = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15'
+    function stubClipboard(read: () => Promise<unknown>) {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WEBKIT_GTK)
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read } })
+    }
+    /** The event with nothing in it, then what the browser is about to insert. */
+    function pasteUnreported(inserts: string) {
+      paste({ types: [], items: [], files: [] })
+      fireEvent(screen.getByRole('textbox'), new InputEvent('beforeinput', { inputType: 'insertFromPaste', data: inserts, bubbles: true, cancelable: true }))
+    }
+    const png = async () => [{ types: ['image/png'], getType: async () => new Blob([PNG], { type: 'image/png' }) }]
+    afterEach(() => { Reflect.deleteProperty(navigator, 'clipboard') })
+
+    it('attaches the image from the async clipboard', async () => {
+      stubImageDecoding()
+      stubClipboard(png)
+      const onSend = vi.fn().mockResolvedValue(true)
+      render(<ChatInput {...props} sessionId="s1" onSend={onSend} />)
+
+      pasteUnreported('')
+
+      await waitFor(() => expect((screen.getByRole('button', { name: /send/i }) as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
+      expect(onSend.mock.calls[0][1]).toMatchObject([{ type: 'image', name: 'pasted-image.png', mimeType: 'image/png' }])
+    })
+
+    it('attaches nothing when the paste was text with a picture of it, as copied cells are', async () => {
+      stubImageDecoding()
+      const onSend = vi.fn().mockResolvedValue(true)
+      stubClipboard(png)
+      render(<ChatInput {...props} sessionId="s1" onSend={onSend} />)
+
+      pasteUnreported('Q1 100')
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Q1 100' } })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
+      expect(onSend.mock.calls[0][1] ?? []).toEqual([])
+    })
+
+    it('says so when the clipboard cannot be read', async () => {
+      stubClipboard(() => Promise.reject(new DOMException('no', 'NotAllowedError')))
+      render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} />)
+      pasteUnreported('')
+      expect((await screen.findByTestId('attach-error')).textContent).toMatch(/could not be attached/i)
+    })
+  })
 })

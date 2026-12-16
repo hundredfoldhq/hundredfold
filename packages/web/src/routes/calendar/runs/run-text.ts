@@ -113,7 +113,8 @@ export function schedulerState(facts: SchedulerFacts, at: Clock): SchedulerState
 
 export const ALREADY_RUNNING = "A run is already going, so another was not started."
 
-const NOT_STARTED: Record<RunSkipWire, string> = {
+const NOT_STARTED: Record<RunSkipWire | "runs_off", string> = {
+  runs_off: "Not started: AI runs are switched off for this calendar. Turn them on under Settings → Calendar → Scheduler.",
   unchanged: "Not started: there is nothing new to plan.",
   daily_cap: "Not started: this calendar has used its runs for today. The count starts again at midnight.",
   monthly_cost_cap: "Not started: the scheduler's spending limit has been reached.",

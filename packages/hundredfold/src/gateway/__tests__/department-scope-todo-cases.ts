@@ -194,6 +194,5 @@ export const TODO_CASES: Record<string, CaseBuilder> = {
   "DELETE /api/work-items/:id/dispatch-schedule": dispatchSchedule,
   "POST /api/work-items/:id/sessions/:sessionId/detach": sessionDetach("detach"),
   "POST /api/work-items/:id/sessions/:sessionId/reattach": sessionDetach("reattach"),
-  "POST /api/work-items/:id/capture-landing": todoRoute("POST", "/capture-landing", 200, {}),
   "PUT /api/work-items/:id/dispatch-config": config("PUT"),
 };
