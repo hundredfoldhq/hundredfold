@@ -66,6 +66,37 @@ function TitleBar({ title, trailing }: { title: ReactNode; trailing: ReactNode }
   )
 }
 
+/** The header on a page that scrolls its own body under it and so never collapses:
+ *  the large title stays in flow and the actions sit beside it. */
+function UncollapsedHeader({
+  title,
+  subtitle,
+  leading,
+  trailing,
+  bodyGap,
+}: {
+  title: ReactNode
+  subtitle?: ReactNode
+  leading?: ReactNode
+  trailing?: ReactNode
+  bodyGap: boolean
+}) {
+  return (
+    <header data-slot="large-title-header" className={cn("flex items-start gap-3", bodyGap && HEADER_GAP_CLASS)}>
+      <div data-slot="large-title-heading" className="min-w-0 flex-1">
+        {leading}
+        <LargeTitle title={title} />
+        {subtitle ? <Subtitle>{subtitle}</Subtitle> : null}
+      </div>
+      {trailing ? (
+        // The route's controls and the primary action are one toolbar group here,
+        // with the same gap-2 the collapsing bar uses between them.
+        <div className="flex items-center gap-2">{trailing}</div>
+      ) : null}
+    </header>
+  )
+}
+
 export function LargeTitleHeader({
   title,
   subtitle,
@@ -90,14 +121,13 @@ export function LargeTitleHeader({
   )
   if (!chrome.collapse) {
     return (
-      <header data-slot="large-title-header" className={cn("flex items-start gap-3", bodyGap && HEADER_GAP_CLASS)}>
-        <div className="min-w-0 flex-1">
-          {leading}
-          <LargeTitle title={title} />
-          {subtitle ? <Subtitle>{subtitle}</Subtitle> : null}
-        </div>
-        {trailingSlot}
-      </header>
+      <UncollapsedHeader
+        title={title}
+        subtitle={subtitle}
+        leading={leading}
+        bodyGap={bodyGap}
+        trailing={trailing || chrome.trailingAction ? trailingSlot : null}
+      />
     )
   }
 

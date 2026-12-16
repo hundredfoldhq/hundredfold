@@ -19,7 +19,7 @@ import { matchRoute } from "../route-helpers.js";
  *   todo-sessions   the Todo's sessions: only those bound to D, plus a hidden count
  *   todo-reparent   as todo, and a named new parent must be in D too
  *   todo-assign     as todo, and the assignee must be a member of D (or @operator)
- *   todo-dispatch   as todo, and the Todo's assignee must be a member of D (also the operator-only detach and re-attach of a session)
+ *   todo-dispatch   as todo, and the Todo's assignee must be a member of D (also cancelling a scheduled dispatch, and the operator-only detach and re-attach of a session)
  *   dispatch-config as todo, and every skill must be on D's allow-list
  *   delegation      the delegate must be a member of D; a named Todo must be in D
  *   spawn           the employee must be a member of D; a named parent must be bound to D
@@ -29,6 +29,8 @@ import { matchRoute } from "../route-helpers.js";
  *   session-children the session bound to D; children outside D hidden
  *   session-message bound to D, or the caller's own requester (FR-013)
  *   own-session     only the caller's own session
+ *   own-scheduled-message
+ *                   a scheduled message the caller itself scheduled; anyone else's reads as unknown
  *   org, org-employee, departments
  *                   only D's members, and only D
  *   knowledge       Notes and knowledge, rooted at D's folder (FR-028)
@@ -38,8 +40,8 @@ import { matchRoute } from "../route-helpers.js";
 export type ScopedRouteKind =
   | "todo-list" | "todo-trees" | "todo-create" | "todo-read" | "todo" | "todo-attach" | "todo-relation"
   | "todo-sessions" | "todo-reparent" | "todo-assign" | "todo-dispatch" | "dispatch-config"
-  | "delegation" | "spawn"
-  | "sessions-list" | "session-search" | "message-search" | "session" | "session-children" | "session-message" | "own-session"
+  | "delegation" | "spawn" | "decision-ask"
+  | "sessions-list" | "session-search" | "message-search" | "session" | "session-children" | "session-message" | "own-session" | "own-scheduled-message"
   | "org" | "org-employee" | "departments" | "knowledge" | "pass";
 
 export interface ScopedRoute {
@@ -62,6 +64,7 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("todo-create", ["POST"], "/api/work-items"),
   ...rows("todo-read", ["GET"], "/api/work-items/:id"),
   ...rows("todo", ["PATCH"], "/api/work-items/:id"),
+  ...rows("todo", ["GET", "PATCH"], "/api/work-items/:id/schedule"),
   ...rows("todo", ["POST", "PUT"], "/api/work-items/:id/status"),
   ...rows("todo", ["GET"], "/api/work-items/:id/tree"),
   ...rows("todo", [ANY], "/api/work-items/:id/kept", "/api/work-items/:id/comments", "/api/work-items/:id/comments/:cid", "/api/work-items/:id/attachments/:aid"),
@@ -73,11 +76,15 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("todo-reparent", ["PUT"], "/api/work-items/:id/parent"),
   ...rows("todo", ["POST"], "/api/work-items/:id/department"),
   { method: "POST", route: "/api/work-items/:id/dispatch", kind: "todo-dispatch", namedNotFound: true },
+  { method: "DELETE", route: "/api/work-items/:id/dispatch-schedule", kind: "todo-dispatch", namedNotFound: true },
   { method: "POST", route: "/api/work-items/:id/sessions/:sessionId/detach", kind: "todo-dispatch", namedNotFound: true },
   { method: "POST", route: "/api/work-items/:id/sessions/:sessionId/reattach", kind: "todo-dispatch", namedNotFound: true },
   { method: "POST", route: "/api/work-items/:id/capture-landing", kind: "todo", namedNotFound: true },
   ...rows("dispatch-config", ["PUT"], "/api/work-items/:id/dispatch-config"),
   ...rows("delegation", ["POST"], "/api/delegations"),
+  // A decision is asked on a Todo of the caller's own department (or in its own chat); the asker check is the whole of withdrawing one.
+  ...rows("decision-ask", ["POST"], "/api/decisions"),
+  ...rows("pass", ["POST"], "/api/decisions/:id/withdraw"),
   ...rows("spawn", ["POST"], "/api/sessions"),
   ...rows("sessions-list", ["GET"], "/api/sessions"),
   ...rows("session-search", ["GET"], "/api/search/sessions"),
@@ -85,7 +92,10 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("session", ["GET"], "/api/sessions/:id", "/api/sessions/:id/messages", "/api/sessions/:id/transcript", "/api/sessions/:id/context", "/api/sessions/:id/context-usage", "/api/sessions/:id/inspector", "/api/sessions/:id/waits", "/api/sessions/:id/subagents/:agentId/transcript", "/api/sessions/:id/tool-details/:toolId"),
   ...rows("session", ["POST"], "/api/sessions/:id/stop", "/api/sessions/:id/compact", "/api/sessions/:id/detach", "/api/sessions/:id/reattach"),
   ...rows("session-children", ["GET"], "/api/sessions/:id/children"),
-  ...rows("session-message", ["POST"], "/api/sessions/:id/message"),
+  ...rows("session-message", ["POST"], "/api/sessions/:id/message", "/api/sessions/:id/scheduled-messages"),
+  ...rows("session", ["GET"], "/api/sessions/:id/scheduled-messages"),
+  ...rows("own-scheduled-message", ["PATCH", "DELETE"], "/api/scheduled-messages/:id"),
+  ...rows("own-scheduled-message", ["POST"], "/api/scheduled-messages/:id/send"),
   ...rows("own-session", ["POST"], "/api/sessions/:id/attachments"),
   ...rows("org", ["GET"], "/api/org"),
   ...rows("org-employee", ["GET"], "/api/org/employees/:name"),
@@ -120,7 +130,10 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/board-walk*": "company dispatch",
   "/api/hooks*": "board hooks",
   "/api/cron*": "cron",
+  "/api/calendar*": "personal calendars",
+  "/api/work-items/:id/deadline-fixes": "personal calendars",
   "/api/cost/report": "cost",
+  "/api/usage/analytics": "usage analytics",
   "/api/connectors*": "connectors",
   "/api/remote-mcp": "connectors",
   "/api/files*": "local files (FR-018)",
@@ -130,6 +143,7 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/sprints*": "sprint administration",
   "/api/work-items/:id/sprint": "sprint administration",
   "/api/work-items/:id/archive": "archiving",
+  "/api/boards*": "board administration",
   "/api/departments/:slug": "department administration",
   "/api/departments/:slug/archive": "department administration",
   "/api/departments/:slug/unarchive": "department administration",
@@ -153,6 +167,8 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/sessions/:id/unarchive": "session administration",
   "/api/sessions/:id/reset": "session administration",
   "/api/labels*": "label administration",
+  "/api/decisions/:id/answer": "decisions are answered by people",
+  "/api/decisions/:id": "decisions are answered by people",
 };
 
 /** A table pattern as a regular expression: `:param` is one segment, a trailing `*` any rest. */

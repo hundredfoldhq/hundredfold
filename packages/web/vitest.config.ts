@@ -25,6 +25,7 @@ export default defineConfig({
       '@hundredfold/plugin-sdk': path.resolve(__dirname, 'src/plugins/sdk/index.ts'),
       '@hundredfold/fallback-map-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-map-wire.ts'),
       '@hundredfold/fallback-chain-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-chain-wire.ts'),
+      '@hundredfold/usage-analytics-wire': path.resolve(__dirname, '../hundredfold/src/shared/usage-analytics-wire.ts'),
       '@hundredfold/model-id': path.resolve(__dirname, '../hundredfold/src/shared/model-id.ts'),
       '@hundredfold/codename': path.resolve(__dirname, '../hundredfold/src/shared/codename-constant.ts'),
       '@hundredfold/legacy-names': path.resolve(__dirname, '../hundredfold/src/shared/legacy/names.ts'),

@@ -6,6 +6,7 @@ export function OptionPills({
   options,
   selected,
   disabled = false,
+  touch = false,
   className,
   onSelect,
 }: {
@@ -13,6 +14,8 @@ export function OptionPills({
   options: { value: string; label: string }[]
   selected: string
   disabled?: boolean
+  /** A 44px target, for a page a thumb drives; the default is 36px. */
+  touch?: boolean
   className?: string
   onSelect: (value: string) => void
 }) {
@@ -26,7 +29,7 @@ export function OptionPills({
           aria-checked={option.value === selected}
           disabled={disabled}
           onClick={() => onSelect(option.value)}
-          className={`focus-outline min-h-9 max-w-full break-words rounded-full px-3 py-1.5 text-left text-[length:var(--text-footnote)] font-[var(--weight-medium)] outline-none transition-colors disabled:opacity-50 ${
+          className={`focus-outline ${touch ? "min-h-11" : "min-h-9"} max-w-full break-words rounded-full px-3 py-1.5 text-left text-[length:var(--text-footnote)] font-[var(--weight-medium)] outline-none transition-colors disabled:opacity-50 ${
             option.value === selected
               ? "bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
               : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]"

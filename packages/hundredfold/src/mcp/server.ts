@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { HundredfoldMcpContext, HundredfoldMcpTool } from "./toolkit.js";
+import { runWithPrivateNotice } from "./private-notice.js";
 import { buildSessionTools } from "./session-tools.js";
 import { buildSearchTools } from "./search-tools.js";
 import { buildKnowledgeTools, type KnowledgeSearchWording } from "./knowledge-tools.js";
@@ -17,8 +18,11 @@ import { buildFileTools } from "./file-tools.js";
 import { buildConnectorTools } from "./connector-tools.js";
 import { buildHeartbeatTools } from "./heartbeat-tools.js";
 import { buildVoiceTools } from "./voice-tools.js";
+import { buildCalendarTools } from "./calendar-tools.js";
+import { buildDecisionTools } from "./decision-tools.js";
 import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "./identity.js"; import { departmentBelt } from "./department-profile.js";
 import { toolsFor } from "./toolsets.js";
+import { calendarOn } from "../shared/calendar-config.js";
 import { loadConfig } from "../shared/config.js";
 import { resolveHundredfoldHome } from "../shared/home.js"; import { readEnv } from "../shared/codename-env.js";
 
@@ -97,12 +101,14 @@ const SERVER_VERSION = "0.10.0"; // 0.10: revision-safe Notes; 0.9: cost+cron re
 // tool groups without an import cycle); re-exported here so existing importers
 // keep working.
 export { gatewayGet, gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
+export { runWithPrivateNotice } from "./private-notice.js";
 
 /**
  * Build the full tool set, one group per company surface: org, sessions,
  * company-reference search, scoped knowledge, Notes, cost reads,
  * cron reads, the delegation transaction, Todos/work-items, managed
- * files, connectors, session-armed heartbeats, and hanging up a voice call.
+ * files, connectors, session-armed heartbeats, hanging up a voice call, and the
+ * calendar unless `calendar.enabled` is false (`calendarEnabled`, which a caller passes; left out, the belt has none).
  * Growth discipline: the belt budget lives in the GRS-017 design §7 and the
  * GRS-020 design §4 (net context diet positive — measured in
  * mcp/__tests__/context-diet.test.ts and knowledge-diet.test.ts); at this
@@ -110,7 +116,7 @@ export { gatewayGet, gatewayRequest, HundredfoldMcpToolError, type HundredfoldMc
  * revisit the SDK question only if a future group needs capabilities beyond
  * tools/list + tools/call (resources, prompts, progress).
  */
-export function buildTools(opts?: { notesEnabled?: boolean; knowledge?: KnowledgeSearchWording }): HundredfoldMcpTool[] {
+export function buildTools(opts?: { notesEnabled?: boolean; calendarEnabled?: boolean; knowledge?: KnowledgeSearchWording }): HundredfoldMcpTool[] {
   const notesEnabled = opts?.notesEnabled ?? true;
   return [
     ...buildOrgTools(),
@@ -126,6 +132,8 @@ export function buildTools(opts?: { notesEnabled?: boolean; knowledge?: Knowledg
     ...buildConnectorTools(),
     ...buildHeartbeatTools(),
     ...buildVoiceTools(),
+    ...buildDecisionTools(),
+    ...(opts?.calendarEnabled === true ? buildCalendarTools() : []),
   ];
 }
 
@@ -133,6 +141,15 @@ export function buildTools(opts?: { notesEnabled?: boolean; knowledge?: Knowledg
 export function notesEnabledFromConfig(): boolean {
   try {
     return loadConfig().gateway.notesEnabled === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Read once at MCP startup, like {@link notesEnabledFromConfig}: whether the belt carries `calendar`. */
+export function calendarEnabledFromConfig(): boolean {
+  try {
+    return calendarOn(loadConfig());
   } catch {
     return false;
   }
@@ -256,7 +273,7 @@ export async function handleMcpRequest(
     }
     try {
       const args = parseToolArguments(tool, msg.params?.arguments ?? {});
-      const result = await tool.handler(args, {
+      const result = await runWithPrivateNotice(tool, args, {
         ...ctx,
         activityOperation: { id: crypto.randomUUID(), toolName: tool.name },
       });
@@ -295,7 +312,7 @@ export function runHundredfoldMcpServer(opts?: {
     callerSessionId: opts?.callerSessionId ?? process.env[HUNDREDFOLD_SESSION_ID_ENV] ?? undefined,
     sessionCapability: opts?.sessionCapability ?? process.env[HUNDREDFOLD_SESSION_CAPABILITY_ENV] ?? undefined,
   };
-  const belt = () => departmentBelt(buildTools, { notesEnabled: notesEnabledFromConfig(), knowledge: knowledgeWordingFromConfig() });
+  const belt = () => departmentBelt(buildTools, { notesEnabled: notesEnabledFromConfig(), calendarEnabled: calendarEnabledFromConfig(), knowledge: knowledgeWordingFromConfig() });
   const tools = toolsFor(opts?.toolset, belt, serverLog);
   const input = opts?.input ?? process.stdin;
   const output = opts?.output ?? process.stdout;

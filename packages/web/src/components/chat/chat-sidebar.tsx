@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
+import { dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import {
   getReadSessions,
   loadExpandedState,
@@ -50,9 +51,9 @@ import { Slot } from "@/contrib/slot"
 import { AREAS } from "@/contrib/types"
 import { mergeSidebarEmployees, bucketByDay, isFocusedSession } from "@/components/chat/chat-route-helpers"
 import { isTerminalSession } from "@/lib/terminal-session"
-import { TERMINAL_AVATAR } from "@/components/ui/employee-avatar"
 import { compareByRecency, isVisibleSource } from "@/components/chat/session-sources"
 import { MobileSessionRow } from "@/components/chat/mobile-session-row"
+import { DesktopWorkspaceSwitcher } from "@/components/workspaces/desktop-workspace-switcher"
 import { WorkspaceTitle } from "@/components/workspaces/workspace-title"
 import { SessionDepartmentBadge } from "@/components/session-department-badge"
 import {
@@ -60,7 +61,6 @@ import {
   getSessionActivity,
   getStatusDot,
   isArchivedSession,
-  SessionAttentionChips,
   StatusDot,
   useStallClock,
   type Session,
@@ -73,7 +73,10 @@ import {
   SessionSelectCheckbox,
 } from "@/components/chat/session-row-menu"
 import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
-import { TreeCollapsedCount, TreeLead, TreeMarker, treeRowPadding, type HiddenTreeSignal, type TreeRowMeta } from "@/components/chat/session-tree-row"
+import { hiddenTreeSignal, isCronSession, isDirectSession, isDispatchedRoot, resolveRowIdentity, titleCase } from "@/components/chat/session-row-identity"
+export { hiddenTreeSignal, isDirectSession, isDispatchedRoot, resolveRowIdentity }
+import { FlatSessionRow, fixSessionTitle } from "@/components/chat/flat-session-row"
+import type { HiddenTreeSignal } from "@/components/chat/session-tree-row"
 import type { ChatSidebarProps } from "@/components/chat/chat-sidebar-types"
 import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
 import { useDepartmentName } from "@/hooks/use-department-name"
@@ -128,73 +131,14 @@ interface TreeVisibleRow {
   hiddenSignal: HiddenTreeSignal
 }
 
-/** The loudest signal among the sessions a folded parent hides, in the order
- *  the row dot itself ranks them: a fresh error, then live work (running,
- *  stalled or background), then unread. */
-export function hiddenTreeSignal(hidden: readonly Session[], readSessions: Set<string>, now = Date.now()): HiddenTreeSignal {
-  let signal: HiddenTreeSignal = null
-  for (const session of hidden) {
-    const dot = getStatusDot(session, readSessions, false, now)
-    if (!dot) continue
-    if (dot.label === "error") return "error"
-    if (dot.label !== "unread") signal = "running"
-    else if (!signal) signal = "unread"
-  }
-  return signal
-}
-
 // Selection order is of rendered rows, not ids (see selectableRowOrder).
 type SelectableRowKind = "flat" | "tree"
 const rowKey = (kind: SelectableRowKind, id: string) => `${kind}:${id}`
 const rowKeyId = (key: string) => key.slice(key.indexOf(":") + 1)
 
-// Session keys the gateway gives sessions it starts on its own: a Todo
-// dispatch, a capture being shaped, a delegation. These are recorded with
-// source "web" like a typed chat, so the source alone cannot tell them apart.
-const DISPATCHED_SOURCE_REF = /^(todo-dispatcher|todo-shaper|delegation):/
-
-/** A top-level session the operator did not start by typing into it: a system
- *  employee's run, a gateway-dispatched session, or any source the Focused
- *  filter already treats as automated. Tree view only; Focused is unchanged. */
-export function isDispatchedRoot(
-  s: Pick<Session, "source" | "sourceRef" | "employee" | "parentSessionId">,
-  employeeData: Map<string, Employee>,
-): boolean {
-  if (!isFocusedSession(s)) return true
-  if (s.employee && employeeData.get(s.employee)?.system) return true
-  return DISPATCHED_SOURCE_REF.test(String(s.sourceRef ?? ""))
-}
-
-function titleCase(slug: string | null | undefined): string {
-  if (!slug) return ""
-  return slug.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")
-}
-
-/** Resolve the avatar slug + human label for a flat session row. Direct/COO
- *  sessions borrow the portal identity; cron/employee-less sessions fall back to
- *  it too — they have no org employee, so search (which flattens cron rows that
- *  the grouped view renders separately) must not `.split()` a null employee.
- *  The rest use their employee's org profile. */
-export function resolveRowIdentity(
-  s: Pick<Session, "source" | "sourceRef" | "employee"> & { engine?: unknown },
-  opts: { portalSlug: string; portalName: string; employeeData: Map<string, Employee> },
-): { avatarName: string; displayName: string } {
-  const { portalSlug, portalName, employeeData } = opts
-  if (isTerminalSession(s)) return { avatarName: TERMINAL_AVATAR, displayName: "Terminal" }
-  if (isDirectSession(s, portalSlug) || !s.employee) {
-    return { avatarName: portalSlug, displayName: portalName }
-  }
-  const emp = s.employee
-  return { avatarName: emp, displayName: employeeData.get(emp)?.displayName || titleCase(emp) }
-}
-
 /** The chat list lists chats only: a terminal session is a console, listed in the Consoles sidebar (components/consoles). */
 function isChatListSession(session: Session): boolean {
   return isVisibleSource(session) && !isTerminalSession(session)
-}
-
-function isCronSession(session: Pick<Session, "source" | "sourceRef">): boolean {
-  return session.source === "cron" || (session.sourceRef || "").startsWith("cron:")
 }
 
 /** Pinned chats float to a dedicated Pinned section at the top of the list,
@@ -207,18 +151,6 @@ export function shouldFloatPinned(
   pinned: Set<string>,
 ): boolean {
   return pinned.has(s.id)
-}
-
-export function isDirectSession(
-  session: Pick<Session, "source" | "sourceRef" | "employee">,
-  portalSlug?: string,
-): boolean {
-  if (isCronSession(session)) return false
-  if (!session.employee) return true
-  // A session tagged with the portal slug is a direct/COO session, not a
-  // pseudo-employee — fold it into the direct group rather than a phantom one
-  // that renders with the portal's own title.
-  return !!portalSlug && session.employee.toLowerCase() === portalSlug
 }
 
 export { isVisibleSource } from "@/components/chat/session-sources"
@@ -438,214 +370,6 @@ const SessionRow = React.memo(function SessionRow({
           onArchive={() => handleArchive(session)}
           onStop={() => handleStop(session.id)}
           onDelete={() => setDeleteTarget({ type: "session", id: session.id, label: cleanPreview(sessionTitle) || "Untitled" })}
-        />
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-})
-
-interface FlatSessionRowProps {
-  session: Session
-  /** Avatar/identity slug — employee name, or the portal slug for direct chats. */
-  avatarName: string
-  /** Human label shown on line 1 (employee display name or portal name). */
-  displayName: string
-  /** Rows inside the Pinned section drop the per-row pin glyph — the section
-   *  header already carries that signal. */
-  hidePin?: boolean
-  /** Tree view only: indent, fold toggle and root marker. */
-  tree?: TreeRowMeta
-  selectedId: string | null
-  readSessions: Set<string>
-  pinnedSessions: Set<string>
-  renamingSessionId: string | null
-  renameCancelledRef: React.MutableRefObject<boolean>
-  fixTitle: (title: string | undefined, employee: string | undefined) => string
-  onSelect: (id: string) => void
-  onEmployeeSessionsAvailable?: (sessions: Session[]) => void
-  togglePin: (pinKey: string) => void
-  handleDuplicate: (sessionId: string) => void
-  handleStop: (sessionId: string) => void
-  handleArchive: (session: Session) => void
-  setDeleteTarget: (target: { type: "session" | "employee" | "bulk"; id: string; label: string; sessions?: Session[] } | null) => void
-  setRenamingSessionId: (id: string | null) => void
-  updateSessionTitle: (id: string, title: string) => void
-  selectionMode?: boolean
-  selectedIds?: Set<string>
-  onToggleSelect?: (id: string, shiftKey?: boolean) => void
-}
-
-// One CHAT per row (Pinned / Today / Yesterday / search): a single line led by
-// the TITLE — the thing the operator scans to switch — with a small emoji
-// avatar carrying identity ambiently. The employee's name lives in the hover
-// tooltip and the thread header, not in the row. Distinct from SessionRow
-// (indented, used for an expanded employee group's children).
-const FlatSessionRow = React.memo(function FlatSessionRow({
-  session,
-  avatarName,
-  displayName,
-  hidePin,
-  tree,
-  selectedId,
-  readSessions,
-  pinnedSessions,
-  renamingSessionId,
-  renameCancelledRef,
-  fixTitle,
-  onSelect,
-  onEmployeeSessionsAvailable,
-  togglePin,
-  handleDuplicate,
-  handleStop,
-  handleArchive,
-  setDeleteTarget,
-  setRenamingSessionId,
-  updateSessionTitle,
-  selectionMode,
-  selectedIds,
-  onToggleSelect,
-}: FlatSessionRowProps) {
-  const isActive = session.id === selectedId
-  const isSelected = !!selectionMode && !!selectedIds?.has(session.id)
-  const stallNow = useStallClock(session.status === "running")
-  const dot = getStatusDot(session, readSessions, false, stallNow)
-  const rawTitle = fixTitle(session.title, session.employee)
-  const displayTitle = cleanPreview(rawTitle) || "Untitled"
-  const time = formatTime(getSessionActivity(session))
-  const isPinned = pinnedSessions.has(session.id)
-  const isArchived = isArchivedSession(session)
-  const isRenaming = renamingSessionId === session.id
-  const isUnread = !readSessions.has(session.id) && session.status !== "running" && session.status !== "error"
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <div
-          title={`${displayName} · ${displayTitle}`}
-          data-tree-depth={tree?.depth}
-          className={cn(
-            "group/flat relative flex min-h-9 w-full items-center gap-2.5 rounded-[var(--radius-md)] py-1.5 pl-1.5 pr-2 text-left transition-colors",
-            tree && "gap-1.5",
-            isActive
-              ? "bg-[var(--fill-primary)]"
-              : "hover:bg-[var(--fill-secondary)]"
-          )}
-          style={tree ? { paddingLeft: treeRowPadding(tree.depth, "desktop") } : undefined}
-        >
-          {tree ? <TreeLead sessionId={session.id} title={displayTitle} meta={tree} variant="desktop" /> : null}
-          <button
-            draggable={!selectionMode}
-            data-chat-session-row={session.id}
-            {...(!selectionMode && chatSessionDragProps(session.id))}
-            {...(selectionMode && {
-              role: "checkbox",
-              "aria-checked": isSelected,
-              "aria-label": `Select ${displayTitle}`,
-            })}
-            onClick={(e: React.MouseEvent) => {
-              if (selectionMode) {
-                onToggleSelect?.(session.id, e.shiftKey)
-                return
-              }
-              onSelect(session.id)
-              onEmployeeSessionsAvailable?.([session])
-            }}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-          >
-            {selectionMode ? <SessionSelectCheckbox checked={isSelected} /> : null}
-            <span className="relative flex size-[22px] shrink-0 items-center justify-center">
-              <EmployeeAvatar name={avatarName} size={22} />
-              {dot ? (
-                <StatusDot
-                  color={dot.color}
-                  pulse={dot.pulse}
-                  title={dot.label}
-                  className="absolute -bottom-px -right-px size-2 border-2 border-[var(--sidebar-bg)]"
-                />
-              ) : null}
-            </span>
-            {isRenaming ? (
-              <input
-                autoFocus
-                maxLength={200}
-                defaultValue={displayTitle}
-                className="min-w-0 flex-1 truncate rounded border-none bg-transparent px-0.5 text-subheadline text-[var(--text-secondary)] outline-none ring-1 ring-[var(--text-tertiary)]"
-                onFocus={(e) => e.target.select()}
-                onClick={(e) => { e.stopPropagation(); e.preventDefault() }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur()
-                  else if (e.key === "Escape") { renameCancelledRef.current = true; setRenamingSessionId(null) }
-                }}
-                onBlur={(e) => {
-                  if (renameCancelledRef.current) { renameCancelledRef.current = false; return }
-                  const val = e.target.value.trim()
-                  if (val && val !== displayTitle) updateSessionTitle(session.id, val)
-                  setRenamingSessionId(null)
-                }}
-              />
-            ) : (
-              <span
-                className={cn(
-                  "min-w-0 flex-1 truncate text-subheadline",
-                  isUnread || isActive
-                    ? "font-[var(--weight-semibold)] text-foreground"
-                    : "text-[var(--text-secondary)]"
-                )}
-              >
-                {displayTitle}
-              </span>
-            )}
-            {tree ? <TreeMarker meta={tree} variant="desktop" /> : null}
-            <SessionAttentionChips session={session} />
-            <SessionDepartmentBadge department={session.scopeDepartment} />
-          </button>
-
-          {tree ? <TreeCollapsedCount meta={tree} /> : null}
-          {isArchived ? <span className="shrink-0 text-caption2 font-medium text-[var(--text-tertiary)]">Archived</span> : null}
-          {isPinned && !hidePin ? (
-            <Pin className="size-3 shrink-0 text-[var(--text-tertiary)] transition-opacity group-hover/flat:lg:opacity-0 group-has-[[data-menu-open]]/flat:lg:opacity-0" />
-          ) : null}
-          <span className="shrink-0 text-caption2 tabular-nums text-[var(--text-tertiary)] transition-opacity group-hover/flat:lg:opacity-0 group-has-[[data-menu-open]]/flat:lg:opacity-0">{time}</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                draggable={false}
-                onClick={(e) => e.stopPropagation()}
-                aria-label="Chat actions"
-                className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground transition-colors hover:text-foreground lg:absolute lg:right-2 lg:top-1/2 lg:size-7 lg:-translate-y-1/2 lg:hidden group-hover/flat:lg:flex group-has-[[data-menu-open]]/flat:lg:flex"
-              >
-                <EllipsisVertical className="size-3.5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
-              <SessionRowMenu
-                variant="dropdown"
-                session={session}
-                isPinned={isPinned}
-                isArchived={isArchived}
-                onRename={() => { renameCancelledRef.current = false; setRenamingSessionId(session.id) }}
-                onTogglePin={() => togglePin(session.id)}
-                onDuplicate={() => handleDuplicate(session.id)}
-                onArchive={() => handleArchive(session)}
-                onStop={() => handleStop(session.id)}
-                onDelete={() => setDeleteTarget({ type: "session", id: session.id, label: displayTitle })}
-              />
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </ContextMenuTrigger>
-      <ContextMenuContent className={SESSION_MENU_CONTENT_CLASS}>
-        <SessionRowMenu
-          variant="context"
-          session={session}
-          isPinned={isPinned}
-          isArchived={isArchived}
-          onRename={() => { renameCancelledRef.current = false; setRenamingSessionId(session.id) }}
-          onTogglePin={() => togglePin(session.id)}
-          onDuplicate={() => handleDuplicate(session.id)}
-          onArchive={() => handleArchive(session)}
-          onStop={() => handleStop(session.id)}
-          onDelete={() => setDeleteTarget({ type: "session", id: session.id, label: displayTitle })}
         />
       </ContextMenuContent>
     </ContextMenu>
@@ -1493,13 +1217,10 @@ export function ChatSidebar({
     }
   }, [expanded, toggleEmployeeExpanded, onSelect, onEmployeeSessionsAvailable])
 
-  const fixTitleCb = useCallback((title: string | undefined, employee: string | undefined) => {
-    if (!title) return employee || portalName
-    if (portalName !== LEGACY_PORTAL_NAME && title.startsWith(`${LEGACY_PORTAL_NAME} - `)) {
-      return portalName + title.slice(LEGACY_PORTAL_NAME.length)
-    }
-    return title
-  }, [portalName])
+  const fixTitleCb = useCallback(
+    (title: string | undefined, employee: string | undefined) => fixSessionTitle(title, employee, portalName),
+    [portalName],
+  )
 
   const updateSessionTitle = useCallback((id: string, title: string) => {
     updateSessionMutation.mutate({ id, data: { title } })
@@ -1840,18 +1561,22 @@ export function ChatSidebar({
           below is the only line. The band owns its own top safe-area inset:
           the chat route is `chromeless`, so PageLayout reserves none. */}
       <div
-        data-chat-list-controls
+        data-chat-list-controls data-window-top-row=""
+        {...dragRegionProps()}
         className={cn(
           "shrink-0 bg-[var(--sidebar-bg)] px-3 pb-2 pt-[max(var(--safe-top),8px)] transition-shadow duration-150",
           listScrolled && "shadow-[0_1px_0_0_var(--separator)]",
         )}
       >
-        {variant === "mobile" ? <WorkspaceTitle /> : null}
+        {variant === "mobile" ? <WorkspaceTitle /> : (
+          // Steps over the macOS window buttons' cutout in the panel's corner (window-chrome.css); 0 elsewhere.
+          <div className="pl-[var(--window-controls-notch)]"><DesktopWorkspaceSwitcher /></div>
+        )}
         {/* Selection bar — replaces the resting/search band while a batch is
             being assembled. Archive and Delete are disabled at zero selected
             rather than hidden, so the actions never move under the finger. */}
         {selectionMode ? (
-          <div className="flex h-9 items-center gap-1">
+          <div {...dragRegionProps()} className="flex h-9 items-center gap-1">
             <button
               onClick={exitSelection}
               aria-label="Cancel selection"
@@ -1887,13 +1612,14 @@ export function ChatSidebar({
             </button>
           </div>
         ) : null}
-        <div className={cn("relative flex min-h-9 items-center", selectionMode && "hidden")}>
+        <div {...dragRegionProps()} className={cn("relative flex min-h-9 items-center", selectionMode && "hidden")}>
           {/* Resting controls — fade/disable while the search field is open. Below ~265px the
               row wraps: the view switch keeps the first line and the actions take a second,
               right-aligned one, so the last icon is never clipped at the new minimum. While the
               search field is open it leaves the flow, so a wrapped row cannot make the band
               taller than the field it is hiding (the field is absolutely positioned over it). */}
           <div
+            {...dragRegionProps()}
             className={cn(
               "flex w-full flex-wrap items-center gap-2 transition-opacity duration-200 [transition-timing-function:var(--ease-smooth)] motion-reduce:transition-none",
               searchOpen ? "pointer-events-none absolute inset-x-0 opacity-0" : "opacity-100",

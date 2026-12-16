@@ -13,9 +13,12 @@ import {
   type WorkItemStatusWire,
 } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
+import { deadlineLimit, shownDate, wireDate, type DatedTodo, type TodoDateField, type TodoDateValue } from "@/lib/todo-dates"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import type { CloseGateCounts } from "@/lib/legal-targets"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
-import { newTodoEditRequest, invalidateTodoCaches, saveTodoDetailRemote } from "../todo-edit-request"
+import { invalidateTodoCaches } from "../todo-edit-request"
+import { useQueuedDispatchLater, useQueuedTodoEdit } from "./todo-write-queue"
 import { useSetWorkItemStatus } from "../use-todos"
 import type { MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerPopover, PickerSheet } from "../pickers/picker-shell"
@@ -23,11 +26,13 @@ import { requestComposerFocus } from "./composer-focus"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
-  DuePickerContent,
   LabelsPickerContent,
   PriorityPickerContent,
 } from "../pickers/picker-contents"
+import { DatePickerContent } from "../pickers/date-picker-content"
 import { StatusPickerContent } from "../pickers/status-picker-content"
+import { DateTimePicker } from "../pickers/date-time-picker"
+import { atIn, formatWhen } from "@/lib/schedule-time"
 import { PersonPickerContent } from "../pickers/person-picker-content"
 import { offeredDepartments } from "../pickers/department-filters"
 import { agentOf } from "../assignee-circles"
@@ -40,7 +45,7 @@ import { OPERATOR_ASSIGNEE } from "../util"
  * chips, law 4). Commits are optimistic; a server refusal snaps the value back
  * (cache invalidation) and surfaces the gateway's words via `announce`. */
 
-export type PickerKey = "status" | "priority" | "assignee" | "person" | "labels" | "start" | "due" | "department"
+export type PickerKey = "status" | "priority" | "assignee" | "person" | "labels" | "start" | "due" | "department" | "dispatchLater"
 
 const PICKER_TITLE: Record<PickerKey, string> = {
   status: "Status",
@@ -51,9 +56,24 @@ const PICKER_TITLE: Record<PickerKey, string> = {
   start: "Start date",
   due: "Due date",
   department: "Department",
+  dispatchLater: "Dispatch later",
 }
 
 const PRIORITY_ORDER = [3, 2, 1, 0]
+
+/** The armed dispatch time, which only a backlog Todo has (the gateway disarms it on any other move). */
+const armedAt = (detail: WorkItemDetailWire): string | null =>
+  detail.workItem.status === "backlog" ? detail.scheduledDispatch?.at ?? null : null
+
+/** What the dispatch picker opens on: the armed time, or the start of an armed whole day as the reader's clock has it. */
+function dispatchPickerValue({ scheduledDispatch, workItem }: WorkItemDetailWire, zone: string): string | null {
+  if (!scheduledDispatch) return null
+  return workItem.startAt && workItem.startDateOnly ? atIn(workItem.startAt.slice(0, 10), "00:00", zone).toISOString() : scheduledDispatch.at
+}
+
+/** The picker's name: an armed Todo's Start date row is its dispatch time. */
+const pickerTitle = (key: PickerKey, detail: WorkItemDetailWire | undefined): string =>
+  key === "start" && detail && armedAt(detail) ? PICKER_TITLE.dispatchLater : PICKER_TITLE[key]
 
 export function useTaskPickers({
   detail,
@@ -87,8 +107,10 @@ export function useTaskPickers({
   const id = detail?.workItem.id
 
   const close = useCallback(() => setOpenPicker((current) => {
-    // Esc/commit returns focus to the anchor row (§7.3 keyboard contract).
-    if (current) queueMicrotask(() => root.current?.querySelector<HTMLElement>(`[data-testid="rail-${current}"]`)?.focus())
+    // Esc/commit returns focus to the anchor row (§7.3 keyboard contract). A picker with a second way in
+    // (Dispatch later is opened by Change while a dispatch is armed) marks that control `data-picker-anchor`:
+    // only one of the two is drawn at a time.
+    if (current) queueMicrotask(() => root.current?.querySelector<HTMLElement>(`[data-testid="rail-${current}"], [data-picker-anchor="${current}"]`)?.focus())
     return null
   }), [root])
 
@@ -132,24 +154,29 @@ export function useTaskPickers({
     [id, commitStatus],
   )
 
+  const sendEdit = useQueuedTodoEdit(id, (error) => announce(operatorSafeTodoError(error, "Couldn't save this Todo")))
+
+  /** `shown` is what the page draws until the gateway answers, where that differs from what it is sent. */
   const patchField = useCallback(
-    (patch: WorkItemEditPatch) => {
-      if (!id || !detail) return
+    (patch: WorkItemEditPatch, shown?: DatedTodo): Promise<boolean> => {
+      if (!id || !detail) return Promise.resolve(false)
       const version = detail.workItem.version
       if (!isPositiveTodoVersion(version)) {
         announce("This Todo is missing an authoritative version — reload before editing.")
-        return
+        return Promise.resolve(false)
       }
       qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
-        current ? { ...current, workItem: { ...current.workItem, ...patch } } : current,
+        current ? { ...current, workItem: { ...current.workItem, ...patch, ...shown } } : current,
       )
-      void saveTodoDetailRemote(qc, id, newTodoEditRequest(patch, version)).catch((error) => {
-        announce(operatorSafeTodoError(error, "Couldn't save this Todo"))
-        void invalidateTodoCaches(qc, id)
-      })
+      return sendEdit({ todoId: id, patch, version })
     },
-    [id, detail, qc, announce],
+    [id, detail, qc, announce, sendEdit],
   )
+
+  const zone = useTimeZone()
+  const commitDate = useCallback((field: TodoDateField, value: TodoDateValue | null) => {
+    void patchField({ [field]: value && wireDate(value) }, shownDate(field, value, zone))
+  }, [patchField, zone])
 
   /** Granting ownership is the assign lane's alone — roster check, status unchanged,
    *  live notify; the pen is the one lane that can clear it. Peek ships the same split. */
@@ -176,6 +203,19 @@ export function useTaskPickers({
       .catch((error) => announce(operatorSafeTodoError(error, "Couldn't set the person")))
       .finally(() => void invalidateTodoCaches(qc, id))
   }, [id, memberMode, qc, announce, patchField, commitAssignee, detail])
+
+  const dispatchLater = useQueuedDispatchLater(id)
+
+  /** Dispatch later: the start date and the arm in one write, so the rail and the card show the clock at once. The
+   *  gateway's own refusal (a date past the due date, a Todo no longer in the backlog) is announced and the Todo re-read. */
+  const commitDispatchLater = useCallback((at: string) => {
+    if (!id) return
+    qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
+      current ? { ...current, scheduledDispatch: { at, by: "operator" }, workItem: { ...current.workItem, startAt: at, startDateOnly: false } } : current)
+    dispatchLater({ todoId: id, at })
+      .then(() => announce(`Dispatch scheduled for ${formatWhen(at, new Date(), zone)}`))
+      .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")))
+  }, [id, qc, announce, dispatchLater, zone])
 
   const labelsMutation = useMutation({
     mutationFn: ({ labels }: { labels: string[] }) => api.setWorkItemLabels(id!, labels),
@@ -204,19 +244,41 @@ export function useTaskPickers({
     (key: PickerKey, sheet: boolean): React.ReactNode => {
       if (!detail) return null
       const shared = { detail, sheet, onDone: close, ...(memberCreator ? { memberCreator } : {}) }
+      // From the Start date row (`clearable`), the picker also clears the date: for an armed Todo that one write disarms it, the
+      // same write the rail's Cancel makes.
+      const dispatchPicker = (clearable = false) => (
+        <DateTimePicker
+          value={dispatchPickerValue(detail, zone)}
+          onCommit={(at) => {
+            if (at) commitDispatchLater(at)
+            else if (clearable) void patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
+          }}
+          {...(clearable ? { clearLabel: "Clear start date" } : {})}
+          onDone={close}
+          sheet={sheet}
+          testPrefix="dispatch"
+          time
+          presets
+          zone={zone}
+          confirmLabel="Dispatch"
+          max={deadlineLimit(detail.workItem, zone)}
+        />
+      )
       const renderers: Record<PickerKey, () => React.ReactNode> = {
         status: () => <StatusPickerContent {...shared} openChildren={openChildren} openDescendants={openDescendants} commit={transitionTo} />,
         priority: () => <PriorityPickerContent {...shared} commit={(priority) => patchField({ priority })} />,
         assignee: () => <AssigneePickerContent {...shared} employees={employees} commit={commitAssignee} />,
         person: () => <PersonPickerContent detail={detail} sheet={sheet} onDone={close} commit={commitPerson} board={board} />,
         labels: () => <LabelsPickerContent {...shared} commit={commitLabels} />,
-        start: () => <DuePickerContent {...shared} field="startAt" commit={(startAt) => patchField({ startAt })} />,
-        due: () => <DuePickerContent {...shared} commit={(dueAt) => patchField({ dueAt })} />,
+        // An armed Todo's start date is its dispatch time, so its row opens the dispatch picker, seeded with that time.
+        start: () => armedAt(detail) ? dispatchPicker(true) : <DatePickerContent {...shared} field="startAt" commit={(value) => commitDate("startAt", value)} />,
+        due: () => <DatePickerContent {...shared} commit={(value) => commitDate("dueAt", value)} />,
+        dispatchLater: () => dispatchPicker(),
         department: () => <DepartmentPickerContent {...shared} departments={offeredDepartments(departments, detail.workItem.department)} commit={(department) => patchField({ department })} />,
       }
       return renderers[key]()
     },
-    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitAssignee, commitPerson, employees, departments, commitLabels, board],
+    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabels, commitDispatchLater, board, announce, zone],
   )
 
   /** The superimposed row index (law 1): the current value's option row sits
@@ -258,7 +320,8 @@ export function useTaskPickers({
           !mobile && openPicker === key ? (
             <PickerPopover
               key={key}
-              label={PICKER_TITLE[key]}
+              label={pickerTitle(key, detail)}
+              role={key === "start" || key === "due" || key === "dispatchLater" ? "dialog" : "menu"}
               onClose={close}
               currentIndex={currentIndexFor(key)}
               autoFocusFirst={key !== "assignee" && key !== "person"}
@@ -275,7 +338,7 @@ export function useTaskPickers({
   /** The one mobile sheet (law 4) — rendered at page level via a portal. */
   const mobileSheet =
     mobile && openPicker && detail ? (
-      <PickerSheet title={PICKER_TITLE[openPicker]} onClose={close} testId={`picker-sheet-${openPicker}`}>
+      <PickerSheet title={pickerTitle(openPicker, detail)} onClose={close} testId={`picker-sheet-${openPicker}`}>
         {contentFor(openPicker, true)}
       </PickerSheet>
     ) : null

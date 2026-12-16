@@ -23,6 +23,7 @@ import { useIsTaskMobile } from "./use-task-mobile"
 import { TaskTitle } from "./task-title"
 import { TaskFrame, useOpenTodoInPlace } from "./task-frame"
 import { PropsRail } from "./props-rail"
+import { invalidateTodoCaches } from "../todo-edit-request"
 import { SessionDirectoryProvider } from "./session-ref"
 import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
 import { ChipCluster } from "./chip-cluster"
@@ -43,7 +44,7 @@ import { AttachmentDropSurface, AttachmentsSection, currentFileCount } from "./a
 import { useTaskAttachments } from "./use-task-attachments"
 import { CommentsSection } from "./activity"
 import { HistorySection, useHistory } from "./history"
-import { SessionTreePanel } from "./session-tree"
+import { SessionTreePanel, sessionTreeCount } from "./session-tree"
 import { TodoDetachProvider } from "./todo-detach"
 import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
@@ -106,6 +107,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const ancestors = useMemo(() => (id ? ancestorsOf(rootNode, id) : []), [rootNode, id])
   const member = useMember()
   const moved = item?.movedToAnotherBoard === true
+  const canReopen = item?.status === "cancelled" && item.memberCanReopen === true
   const caps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null)
   const memberGrants = useMemberGrants()
   const visibleToMembers = useVisibleToMembers(rootNode ? rootNode.department : item?.department, moved)
@@ -141,7 +143,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
   const [paneRef, paneWidth] = usePaneWidth()
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
-  const history = useHistory(detail)
+  const history = useHistory(detail, sessions)
 
   // ── Transient refusal callout — always the gateway's words; renders above the picker sheet, which is where the refusals it reports come from ──
   const [callout, setCallout] = useState<string | null>(null)
@@ -195,10 +197,17 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     mutationFn: () => api.dispatchTodo(id!),
     onSuccess: async (result) => {
       await qc.invalidateQueries({ queryKey: ["work-item-sessions", id ?? ""] })
+      // A press on an armed Todo starts it now and drops the arm: the rail's clock goes with it.
+      if (detail?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
       announce(result.reused ? "Dispatcher is already working" : "Dispatcher started")
     },
     onError: failWith("Couldn't start the Dispatcher"),
   })
+  // Cancelling a scheduled dispatch clears the start date it set. That one write disarms it too (the gateway drops the arm
+  // with the date), and nothing is left holding the Todo until that date, which disarming alone would leave.
+  const cancelScheduledDispatch = useCallback(() => {
+    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
+  }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`) })
 
@@ -245,6 +254,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       sessionTree={sessionTree}
       dispatchPending={dispatchTodo.isPending}
       onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+      onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
       working={hasLiveSession ? working : null}
       waiting={onlyWaiting}
     />
@@ -252,9 +262,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const subTasks = itemNode?.children ?? []
   const tabCounts: TaskTabCounts = {
     comments: detail?.comments?.total ?? detail?.comments?.comments.length,
-    activity: history.length,
+    activity: history.count,
     subtasks: subTasks.length > 0 ? `${subTasks.filter((child) => child.status === "done" || child.status === "cancelled").length}/${subTasks.length}` : undefined,
-    sessions: sessions?.length,
+    sessions: sessionTree ? sessionTreeCount(sessionTree) : undefined,
     files: currentFileCount(attachments.files),
   }
 
@@ -402,8 +412,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   rowFor={rowFor}
                 />
               )}
-              {detail && caps.memberMode && caps.close && (
-                <MemberCloseControl status={detail.workItem.status} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
+              {detail && caps.memberMode && (caps.close || canReopen) && (
+                <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
               )}
 
               {narrow && rail && <FoldedProperties open={properties.open} onToggle={properties.toggle} mobile={mobile}>{rail}</FoldedProperties>}
@@ -440,7 +450,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         onCommentFocused={clearCommentTarget}
                       />
                     ),
-                    activity: () => <HistorySection entries={history} byName={byName} isDark={isDark} />,
+                    activity: () => <HistorySection feed={history} byName={byName} isDark={isDark} />,
                     subtasks: () => (
                       <SubTasksSection
                         node={itemNode}

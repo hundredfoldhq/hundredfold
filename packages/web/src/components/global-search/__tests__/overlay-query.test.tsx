@@ -1,6 +1,6 @@
 import "@/test/preload-dialogs"
 import { fireEvent, screen, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ searchGlobal: vi.fn() }))
 
@@ -27,6 +27,7 @@ function lastCall() {
 }
 
 describe("the overlay's read-back of the query", () => {
+  afterEach(() => vi.restoreAllMocks())
   beforeEach(() => {
     localStorage.clear()
     mocks.searchGlobal.mockReset()
@@ -45,6 +46,7 @@ describe("the overlay's read-back of the query", () => {
   })
 
   it("re-requests literally on ⌘⏎ and says so once the gateway agrees", async () => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel")
     renderOverlay()
     fireEvent.change(searchField(), { target: { value: "opens search blocked" } })
     await screen.findByTestId("search-facet-status")

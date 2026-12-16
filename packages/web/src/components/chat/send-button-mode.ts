@@ -42,3 +42,23 @@ export const SEND_BUTTON_HINT: Record<SendButtonMode, string> = {
   interrupt: 'Interrupt and send: cancels the running reply',
   stop: 'Stop',
 }
+
+export const SCHEDULE_NEEDS_TEXT = 'Add some text to schedule a message'
+export const SCHEDULE_NEEDS_DRAFT = 'Write a message first'
+
+/** Whether the draft can be scheduled for later from this state: there is text to send (the gateway takes a scheduled
+ *  message as it takes a sent one, and refuses a message that is only files), and the pane has a chat to send it to.
+ *  A running turn does not matter (the message goes in when its time comes), and a typed client command (`/new`,
+ *  `/status`) is not a message. */
+export function canScheduleSend(input: { mode: SendButtonMode; hasSession: boolean; clientCommand: boolean; hasText: boolean }): boolean {
+  const { mode, hasSession, clientCommand, hasText } = input
+  return hasSession && !clientCommand && hasText && (mode === 'send' || mode === 'queue' || mode === 'interrupt')
+}
+
+/** What to tell someone who cannot schedule yet: files alone are a draft, but not one that can be scheduled. */
+export function scheduleHint(input: { hasText: boolean; hasAttachments: boolean }): string {
+  return input.hasAttachments && !input.hasText ? SCHEDULE_NEEDS_TEXT : SCHEDULE_NEEDS_DRAFT
+}
+
+/** How long a finger rests on Send before it opens the schedule sheet. */
+export const SCHEDULE_LONG_PRESS_MS = 500

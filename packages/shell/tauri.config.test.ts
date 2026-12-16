@@ -9,6 +9,8 @@ const packageJson = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8
 }
 const tauriConfig = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.conf.json"), "utf8")) as {
   identifier: string
+  productName: string
+  bundle: { icon: string[] }
   build: { frontendDist: string; beforeBuildCommand?: string }
   app: { windows: Array<{ label: string; url?: string }>; security: { csp: string | null } }
   plugins: { "deep-link": { desktop: { schemes: string[] }; mobile: Array<{ scheme: string[] }> } }
@@ -56,6 +58,18 @@ describe("bundled Tauri shell", () => {
     expect(tauriConfig.app.security.csp).not.toMatch(/https?:\/\/(?!ipc\.localhost)/)
   })
 
+  it("lets the page use the microphone on each desktop OS", () => {
+    // macOS stops an app that asks for the microphone without saying why, and denies it for good; the text
+    // is what the system prompt shows. Tauri merges this file into the bundle's Info.plist.
+    const plist = readFileSync(resolve(here, "src-tauri/Info.plist"), "utf8")
+    expect(plist).toMatch(/<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]+<\/string>/)
+    // WebKitGTK refuses a microphone request nobody answers, so on Linux the shell answers it.
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    expect(library).toContain("linux_media::install(&window)")
+    const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
+    expect(manifest).toMatch(/\[target\.'cfg\(target_os = "linux"\)'\.dependencies\][^[]*webkit2gtk = /)
+  })
+
   it("keeps initialized iOS and Android projects behind one mobile entry point", () => {
     const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
     const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
@@ -71,10 +85,60 @@ describe("bundled Tauri shell", () => {
   it("keeps main and probe capabilities local, separate, and narrow", () => {
     expect(mainCapability.windows).toEqual(["main"])
     expect(mainCapability.remote).toBeUndefined()
-    expect(mainCapability.permissions).toEqual(["core:default"])
+    // The page draws its own title bar, so the main window may also start a drag, minimise, toggle maximise and
+    // close itself. The maximised and fullscreen reads, the resize event, and the double-click maximise the drag
+    // script uses are already in core:default. Nothing else: CSP and every other permission are unchanged.
+    expect(mainCapability.permissions).toEqual([
+      "core:default",
+      "core:window:allow-start-dragging",
+      "core:window:allow-minimize",
+      "core:window:allow-toggle-maximize",
+      "core:window:allow-close",
+    ])
     expect(probeCapability.windows).toEqual(["probe"])
     expect(probeCapability.remote).toBeUndefined()
     expect(probeCapability.permissions).toEqual(["core:default"])
+  })
+
+  it("hands the window's frame to the page: no OS title bar, never restored from a saved one", () => {
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
+    // The one place the main window's builder is configured for its frame, behind desktop only.
+    expect(library).toContain("window_chrome::apply(builder)")
+    expect(chrome).toContain(".decorations(settings().decorations)")
+    expect(chrome).toContain("tauri::TitleBarStyle::Overlay")
+    expect(chrome).toContain(".hidden_title(true)")
+    expect(chrome).toContain(".traffic_light_position(")
+    // The window-state plugin would put a saved `decorated: true` back on the next launch.
+    expect(library).toContain(".with_state_flags(window_state_flags())")
+    expect(library).toContain("StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS")
+    // A menu bar inside an undecorated window would sit above the page's own top row; its shortcuts stay.
+    expect(readFileSync(resolve(here, "src-tauri/src/menu.rs"), "utf8")).toContain("window.hide_menu()")
+    expect(library).toContain("menu::hide_bar(&window.window())")
+  })
+
+  it("keeps the macOS buttons and the page's top row on one measure", () => {
+    const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
+    const css = readFileSync(resolve(here, "../web/src/components/shell/window-chrome/window-chrome.css"), "utf8")
+    const rust = (name: string) => Number(new RegExp(`pub const ${name}: f64 = ([0-9.]+);`).exec(chrome)?.[1])
+    expect(css).toContain(`--window-top-row-height: ${rust("TOP_ROW_HEIGHT")}px;`)
+    // Their middle is the middle of a pane's 34px bar, 8px below the window's edge.
+    expect(rust("TOP_ROW_MIDDLE")).toBe(8 + 34 / 2)
+    expect(rust("TOP_ROW_HEIGHT")).toBe(8 + 34)
+    expect(chrome).toContain("TRAFFIC_LIGHT_CENTER_Y: f64 = TOP_ROW_MIDDLE;")
+  })
+
+  it("has the page keep clear of the macOS buttons: their right edge, then a 16px gutter", () => {
+    const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
+    const css = readFileSync(resolve(here, "../web/src/components/shell/window-chrome/window-chrome.css"), "utf8")
+    const rust = (name: string) => Number(new RegExp(`pub const ${name}: f64 = ([0-9.]+);`).exec(chrome)?.[1])
+    // The three native buttons span 54px from the close button's left edge; the gap after them is 16px, wider
+    // than the 8px between panes so the notch wall stands off the buttons.
+    const BUTTONS_WIDTH = 54
+    const GUTTER = 16
+    const [, buttonsEnd, gutter] = /--window-controls-inset-left:\s*calc\(\s*(\d+)px\s*\+\s*(\d+)px\s*\)/.exec(css) ?? []
+    expect(Number(buttonsEnd)).toBe(rust("TRAFFIC_LIGHT_X") + BUTTONS_WIDTH)
+    expect(Number(gutter)).toBe(GUTTER)
   })
 
   it("registers the workspace record commands next to the gateway commands, for the main window only", () => {
@@ -88,6 +152,80 @@ describe("bundled Tauri shell", () => {
     // Each command confines itself to the local main window like the others, and the file holds no credential.
     expect(record.match(/confine\(&window\)\?;/g)).toHaveLength(2)
     expect(record).not.toMatch(/crate::credentials|GatewayCredential|cookie_header|NativeState/)
+  })
+
+  it("registers the credential store status command for the main window, and the keyring backends per target", () => {
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    const commands = readFileSync(resolve(here, "src-tauri/src/commands.rs"), "utf8")
+    const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
+    // Both handler lists (desktop and mobile) carry it, and the bridge exposes it.
+    expect(library.match(/commands::credential_store_status/g)).toHaveLength(2)
+    expect(library).toContain("credentialStoreStatus: () => internals.invoke('credential_store_status', {})")
+    const command = commands.slice(commands.indexOf("fn credential_store_status"))
+    expect(command.slice(0, command.indexOf("\n}\n"))).toContain("confine(&window)?;")
+    // One OS-backed backend per desktop OS, each in its own target table; Android has none. No OpenSSL.
+    const targetDependencies = (target: string) => {
+      const lines = manifest.split("\n")
+      const start = lines.indexOf(`[target.'cfg(${target})'.dependencies]`)
+      expect(start, `Cargo.toml has a dependency table for ${target}`).toBeGreaterThanOrEqual(0)
+      const end = lines.findIndex((line, index) => index > start && line.startsWith("["))
+      return lines.slice(start + 1, end === -1 ? undefined : end).join("\n")
+    }
+    expect(targetDependencies(`target_vendor = "apple"`)).toMatch(/keyring = \{[^}]*"apple-native"/)
+    expect(targetDependencies(`target_os = "windows"`)).toMatch(/keyring = \{[^}]*"windows-native"/)
+    const linuxKeyring = targetDependencies(`target_os = "linux"`).split("\n").find((line) => line.startsWith("keyring = "))
+    expect(linuxKeyring, "the Linux dependencies table has a keyring entry").toBeDefined()
+    expect(linuxKeyring).toContain('"sync-secret-service"')
+    expect(linuxKeyring).toContain('"crypto-rust"')
+    expect(manifest).not.toContain("crypto-openssl")
+    expect(manifest).not.toMatch(/keyring = \{[^}]*"android/)
+    expect(manifest.match(/keyring = \{[^}]*default-features = false/g)).toHaveLength(3)
+  })
+
+  it("ships the icon sizes a Linux launcher looks up, not one 1024px file", () => {
+    // The deb installs each PNG in `bundle.icon` under hicolor/<w>x<h>/apps. The hicolor theme's index.theme lists
+    // directories up to 512 and none for 1024, so a lone 1024px icon is never found: the application menu and
+    // task manager fall back to a generic (on KDE Plasma Wayland, the Wayland "W") icon.
+    const HICOLOR_SIZES = [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 384, 512]
+    const icons = tauriConfig.bundle.icon
+    const pngs = icons.filter((icon) => icon.endsWith(".png"))
+    const sizes = pngs.map((icon) => {
+      const dimension = /\/(\d+)x\1\.png$/.exec(icon)
+      expect(dimension, `${icon} is named <size>x<size>.png`).not.toBeNull()
+      const size = Number(dimension?.[1])
+      const bytes = readFileSync(resolve(here, "src-tauri", icon))
+      expect(bytes.subarray(1, 4).toString("latin1"), `${icon} is a PNG`).toBe("PNG")
+      // The PNG header holds the real size; the file name must not lie about it.
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], icon).toEqual([size, size])
+      expect(HICOLOR_SIZES, `${size}px is a size the hicolor theme searches`).toContain(size)
+      return size
+    })
+    expect(sizes).toEqual(expect.arrayContaining([48, 128, 256, 512]))
+    expect(icons).toEqual(expect.arrayContaining(["icons/icon.icns", "icons/icon.ico"]))
+    // The order is meaningful: the first PNG becomes the window icon on every non-Windows target (and what X11
+    // sessions show), so it stays the 256px one; 1024px is too large for that and for the theme.
+    expect(sizes[0]).toBe(256)
+    expect(pngs).not.toContain("icons/icon.png")
+    // The same sizes the icon generator writes (`brand-icons.mjs --check` keeps the files themselves current).
+    const generator = readFileSync(resolve(here, "../web/scripts/brand-icons.mjs"), "utf8")
+    const generatedList = /LINUX_ICON_SIZES = \[([\d, ]+)\]/.exec(generator)?.[1]
+    expect(generatedList, "brand-icons.mjs exports LINUX_ICON_SIZES as a one-line number array").toBeDefined()
+    const generated = generatedList?.split(",").map(Number)
+    expect([...sizes].sort((a, b) => a - b)).toEqual(generated)
+  })
+
+  it("names the Linux binary after the desktop file so the window finds its launcher", () => {
+    // On Wayland the window's app_id is GTK's program name, the binary's file name, and KDE Plasma and GNOME
+    // look the launcher up by it: <app_id>.desktop. The deb bundler names that file after `productName`
+    // ("Hundredfold.desktop") and the icon, Exec and StartupWMClass after the binary, so on Linux the binary takes
+    // the product name. With the cargo name (hundredfold-shell) the window matched no launcher and showed a
+    // fallback icon even with the icons installed. Linux only: other platforms keep the cargo binary name.
+    const linux = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.linux.conf.json"), "utf8")) as {
+      mainBinaryName?: string
+    }
+    expect(linux.mainBinaryName).toBe(tauriConfig.productName)
+    expect(tauriConfig).not.toHaveProperty("mainBinaryName")
+    expect(readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")).toContain('name = "hundredfold-shell"')
   })
 
   it("contains no generated remote-window configuration path", () => {

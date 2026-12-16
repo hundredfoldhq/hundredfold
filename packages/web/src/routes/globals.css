@@ -32,37 +32,36 @@
   --radius-xl: var(--radius-xl);
 }
 
-/* A delegation card gets one provenance-backed entrance only when its block
-   first arrives over the live WS put path. The grid track grows the real
-   layout so following threads stay visually anchored; the card itself uses
-   compositor-friendly detail motion. */
-.delegation-arrival {
+/* An exchange card is introduced as a genuinely new object in the thread only when it
+   first arrives live. The grid track grows the real layout so following threads stay
+   visually anchored; the card itself uses compositor-friendly detail motion. */
+.exchange-arrival {
   display: grid;
   min-width: 0;
   grid-template-rows: 0fr;
-  animation: hundredfold-delegation-grow 220ms var(--ease-snappy) var(--delegation-arrival-delay, 0ms) both;
+  animation: hundredfold-exchange-grow 220ms var(--ease-snappy) var(--exchange-arrival-delay, 0ms) both;
 }
 
-.delegation-arrival-inner {
+.exchange-arrival-inner {
   min-height: 0;
   overflow: hidden;
   opacity: 0;
   filter: blur(3px);
   transform: translateY(8px) scale(.985);
-  animation: hundredfold-delegation-card-in 180ms var(--ease-snappy) calc(var(--delegation-arrival-delay, 0ms) + 35ms) both;
+  animation: hundredfold-exchange-card-in 180ms var(--ease-snappy) calc(var(--exchange-arrival-delay, 0ms) + 35ms) both;
 }
 
-@keyframes hundredfold-delegation-grow {
+@keyframes hundredfold-exchange-grow {
   to { grid-template-rows: 1fr; }
 }
 
-@keyframes hundredfold-delegation-card-in {
+@keyframes hundredfold-exchange-card-in {
   to { opacity: 1; filter: blur(0); transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .delegation-arrival { grid-template-rows: 1fr; animation: none; }
-  .delegation-arrival-inner { opacity: 1; filter: none; transform: none; animation: none; }
+  .exchange-arrival { grid-template-rows: 1fr; animation: none; }
+  .exchange-arrival-inner { opacity: 1; filter: none; transform: none; animation: none; }
 }
 
 /* ============================================
@@ -292,9 +291,13 @@
 /* The accent is a step darker by day and lighter by night than HeroUI's, so it
    reads at AA as text on every ground as well as under its own foreground; by
    night no single blue does both with white on it, so the foreground there is
-   the dark ink (the old palette made the same trade). */
+   the dark ink (the old palette made the same trade).
+   HeroUI's hover mixes a fill towards the text on it, which takes the accent
+   back under AA, so here it moves away from that text: darker under white,
+   lighter under the dark ink. */
 [data-theme="light"] {
   --accent: oklch(53% 0.195 253.83);
+  --accent-hover: color-mix(in oklab, var(--accent) 90%, black);
   --muted: oklch(48% 0.014 286);
   --accent-soft-foreground: color-mix(in oklab, var(--accent) 62%, var(--foreground));
   --success-soft-foreground: color-mix(in oklab, var(--success) 50%, var(--foreground));
@@ -303,12 +306,62 @@
 }
 [data-theme="dark"] {
   --accent: oklch(64% 0.195 253.83);
+  --accent-hover: color-mix(in oklab, var(--accent) 90%, white);
   --accent-foreground: var(--eclipse);
+}
+
+/* Chart colours (Statistics). One categorical slot per entity, in the order the data-viz
+   palette was validated in (scripts/validate_palette.js against the --surface of each theme: white, and
+   #18181b in dark). Light and dark are their own steps of the same hues, not a flip. The four token kinds
+   are slots 1 to 4 and stack in that order; a chart's two series are slots 6 and 7. Marks wear these;
+   text never does. The split of Tokens over time by engine, account or model wears slots 1 to 7 in rank order
+   (--viz-series-N), and "Other" a neutral (--viz-other) that is not a hue, so it is held apart from them by lightness:
+   darker than every series on light, lighter on dark. palette.test.ts holds each set to the validator's checks.
+   A theme block each, because globals.css holds no light-dark() (hero-theme.test.ts). */
+[data-theme="light"] {
+  --viz-input: #257de0;
+  --viz-output: #f47230;
+  --viz-cache-read: #00b894;
+  --viz-cache-write: #f2a600;
+  --viz-sessions: #ee7fac;
+  --viz-active: #257de0;
+  --viz-to-agents: #008a17;
+  --viz-from-agents: #6a4ce2;
+  --viz-series-1: #257de0;
+  --viz-series-2: #f47230;
+  --viz-series-3: #00b894;
+  --viz-series-4: #f2a600;
+  --viz-series-5: #ee7fac;
+  --viz-series-6: #008a17;
+  --viz-series-7: #6a4ce2;
+  --viz-other: #6b6b6b;
+}
+[data-theme="dark"] {
+  --viz-input: #338ced;
+  --viz-output: #e76624;
+  --viz-cache-read: #00a888;
+  --viz-cache-write: #d28e05;
+  --viz-sessions: #e24d8b;
+  --viz-active: #338ced;
+  --viz-to-agents: #0aac23;
+  --viz-from-agents: #9887ef;
+  --viz-series-1: #338ced;
+  --viz-series-2: #e76624;
+  --viz-series-3: #00a888;
+  --viz-series-4: #d28e05;
+  --viz-series-5: #e24d8b;
+  --viz-series-6: #0aac23;
+  --viz-series-7: #9887ef;
+  --viz-other: #b8b8bd;
 }
 /* A picked accent swatch is written inline on <html> under the product's names
    (hooks/use-root-css-variables.ts); HeroUI's controls read its own name for
-   the text on it. */
-:root[style*="--accent-contrast"] { --accent-foreground: var(--accent-contrast); }
+   the text on it. Its hover is darker in both themes: a swatch light enough for
+   black text has contrast to spare, and one under white text has not. */
+:root[style*="--accent-contrast"] {
+  --accent-foreground: var(--accent-contrast);
+  --accent-hover: color-mix(in oklab, var(--accent) 90%, black);
+}
 
 :root, [data-theme] {
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -468,6 +521,12 @@ h1, h2, h3, h4, h5, h6 {
   transition: background-color 150ms var(--ease-smooth);
 }
 .scroll-area:is(:hover, :focus-within)::-webkit-scrollbar-thumb { background-color: var(--fill-primary); }
+
+/* The transcript's bar lies over the message rows' side inset (CHAT_THREAD_COLUMN), so it must stay narrower than that
+   inset. Firefox does not read the pseudo-elements above, and its default bar can be wider. */
+@supports not selector(::-webkit-scrollbar) {
+  .chat-messages-scroll { scrollbar-width: thin; }
+}
 
 /* Selection */
 ::selection { background: var(--accent-fill); color: var(--text-primary); }
@@ -633,35 +692,8 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
-/* ============================================
-   Comms ledger arrival choreography
-   The thread makes room (max-height grows), the voice rises in, the chip
-   condenses from a blur, then a one-shot accent wash marks "new" and decays
-   over ~1.6s. Rows inside a burst stagger via --arrive-delay (+90ms each).
-   ============================================ */
-
-.comm-arrive { overflow: hidden; animation: hundredfold-comm-room 220ms var(--ease-snappy) backwards; animation-delay: var(--arrive-delay, 0ms); }
-.comm-arrive .comm-row { animation: hundredfold-comm-rise 240ms var(--ease-smooth) backwards; animation-delay: calc(var(--arrive-delay, 0ms) + 140ms); }
-.comm-arrive .comm-chip > span { animation: hundredfold-comm-chip 260ms var(--ease-snappy) backwards; animation-delay: calc(var(--arrive-delay, 0ms) + 160ms); }
-.comm-arrive .comm-row::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 8px;
-  background: var(--accent-fill);
-  pointer-events: none;
-  opacity: 0;
-  animation: hundredfold-comm-wash 1.6s var(--ease-smooth) both;
-  animation-delay: calc(var(--arrive-delay, 0ms) + 200ms);
-}
-@keyframes hundredfold-comm-room { from { max-height: 0; opacity: 0.001; } to { max-height: 48px; opacity: 1; } }
+/* The fold summary rises into place as its region closes. */
 @keyframes hundredfold-comm-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@keyframes hundredfold-comm-chip { from { scale: 0.25; filter: blur(4px); opacity: 0; } to { scale: 1; filter: none; opacity: 1; } }
-@keyframes hundredfold-comm-wash { 0% { opacity: 0; } 12% { opacity: 0.55; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .comm-arrive, .comm-arrive .comm-row, .comm-arrive .comm-chip > span { animation: none; }
-  .comm-arrive .comm-row::after { animation: hundredfold-comm-wash 0.8s linear both; }
-}
 
 /* ============================================
    Message enter + send state
@@ -831,43 +863,12 @@ h1, h2, h3, h4, h5, h6 {
   .hundredfold-inline-title { display: none; animation: none; }
 }
 
-/* Outbound follow-ups reuse the comms arrival rhythm without borrowing the
-   callback wash or voice-row identity. Only provenance-backed live block puts
-   receive this class; max-height grows the real layout while the row and chip
-   settle with explicit compositor-friendly properties. */
-.dispatch-arrive {
-  min-width: 0;
-  overflow: hidden;
-  animation: hundredfold-comm-room 180ms var(--ease-snappy) backwards;
-  animation-delay: var(--arrive-delay, 0ms);
-}
-.dispatch-arrive .dispatch-arrive-inner {
-  animation: hundredfold-dispatch-rise 200ms var(--ease-smooth) backwards;
-  animation-delay: calc(var(--arrive-delay, 0ms) + 40ms);
-}
-.dispatch-arrive .dispatch-chip > span {
-  animation: hundredfold-comm-chip 220ms var(--ease-snappy) backwards;
-  animation-delay: calc(var(--arrive-delay, 0ms) + 55ms);
-}
-@keyframes hundredfold-dispatch-rise {
-  from { opacity: 0; filter: blur(2px); transform: translateY(4px); }
-  to { opacity: 1; filter: none; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .dispatch-arrive,
-  .dispatch-arrive .dispatch-arrive-inner,
-  .dispatch-arrive .dispatch-chip > span {
-    animation: none;
-  }
-}
-
 /* A tool call joining a live turn — the group's pill when the group is new, and
    each chip appended inside an open one. Both rise the same way and both stagger
    on the shared `--arrive-delay` rail: a tool landing beside a callback is one
    burst to the reader, so it moves like one. The chip keyframe is deliberately
    NOT used here — condensing from scale 0.25 suits a status badge and reads as a
-   pop on a row of text, which is the thing being fixed. The rise is the dispatch
-   one without its blur: transform and opacity composite, `filter` does not. */
+   pop on a row of text, which is the thing being fixed. The rise has no blur: transform and opacity composite, `filter` does not. */
 .tool-arrive {
   animation: hundredfold-tool-rise var(--duration-base) var(--ease-smooth) backwards;
   animation-delay: var(--arrive-delay, 0ms);
@@ -1365,14 +1366,16 @@ h1, h2, h3, h4, h5, h6 {
    ============================================
    One ring for everything the keyboard reaches: 2px of --focus, 2px off the
    edge. A HeroUI control draws its own (its focus-ring utilities read the same
-   token), so the HeroUI classes are left out. */
-:where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab) {
+   token), so the HeroUI classes are left out. So is a menu's list: a click puts
+   focus on the list itself, where a ring would go round the whole menu and be
+   cut off by its surface; the item an arrow key moves to draws the ring. */
+:where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab, .menu) {
   outline: 2px solid var(--focus);
 }
 /* The offset is layered for the same reason as .focus-outline's: utilities
    can then move the ring. */
 @layer components {
-  :where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab) {
+  :where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab, .menu) {
     outline-offset: 2px;
   }
 }
@@ -1540,16 +1543,22 @@ body { background: var(--background); }
 [data-single-pane="false"] [data-chat-grid-pane][data-grid-active="true"] {
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 50%, var(--border)), var(--surface-shadow);
 }
-[data-chat-pane-titlebar] {
-  box-shadow: inset 0 -1px 0 var(--separator);
-}
-[data-chat-pane-titlebar="true"] {
+/* A pane's header bar, a chat's title bar or a document pane's strip row: one band and one divider whatever the
+   pane's focus, tab count or kind. The focus is the pane's frame and the accent on its shown tab. */
+[data-pane-bar] {
   background-color: var(--surface-secondary);
+  box-shadow: inset 0 -1px 0 var(--separator);
 }
 /* A pane that is not focused keeps its composer as a quiet, edged well. */
 .composer-card:not(.composer-card-active) {
   box-shadow: 0 0 0 1px var(--separator);
 }
+/* The composer card (chat, Todo comments and replies): the resting shadow and a soft accent ring while it holds
+   focus. Not a 1px border: a 4px --accent-fill wash. The streaming ring, brighter than the wash, takes precedence. */
+.composer-card-active { box-shadow: var(--shadow-card); }
+.composer-card-active:focus-within { box-shadow: var(--shadow-card), 0 0 0 4px var(--accent-fill); }
+.composer-card-active.composer-card-loading,
+.composer-card-active.composer-card-loading:focus-within { box-shadow: var(--shadow-card), 0 0 0 1.5px color-mix(in srgb, var(--accent) 38%, transparent); }
 /* The context meter and whatever joins it in the composer toolbar read as one chip. */
 .session-status-cluster:not(:empty) {
   border-radius: 999px;

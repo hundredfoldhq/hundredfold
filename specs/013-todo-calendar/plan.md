@@ -1,0 +1,586 @@
+# Implementation Plan: Calendar and Auto-Scheduling for Todos
+
+**Branch**: `spec/todo-calendar` | **Date**: 2026-12-13 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/013-todo-calendar/spec.md`. All seven
+clarification questions are answered. Calls made without the operator are listed under
+[Calls made in planning](#calls-made-in-planning) and in [research.md](research.md); each
+can be reversed.
+
+## Summary
+
+Todos gain scheduling fields (estimate, progress, chunking, fixed time, schedule, deadline
+kind, auto-schedule) in side tables, and a per-user calendar is built around them: busy
+blocks, time off, per-day overrides, named schedules and work blocks. A deterministic
+**placer** in the gateway keeps every calendar valid on each change (repair) and proposes
+a full re-plan for a **scheduler run**: an employee-less session (employee optional) on a
+confined toolset, started by a new built-in `calendar` cron action about hourly and by
+calendar triggers. The run adjusts the proposal under a shipped skill and the user's own
+config file; the gateway validates and applies its change set, records it, and can undo
+it. Deadline states and warnings are computed by the placer, so they never wait for a
+session. Google Calendar syncs two ways by polling: Hundredfold writes to a dedicated
+calendar, reads chosen calendars, and links events to Todos. Repeating Todos are a series
+that materialises occurrence Todos. Boards become private-capable: every user gets a
+private personal board, private-board content is filtered from every read surface for
+non-members, never dispatched from a personal board, and any session that receives it is
+told so and is marked; the gateway then refuses its writes to shared places. The web app
+gets a calendar view in the Hero design now on `main` (phone day view first), opened as a
+tab in the one tab system, with no calendar library.
+
+## What already exists (Principle VII)
+
+Lines verified against `origin/main` at `0de6e984f` (after the Hero UI merge). `G/` = `packages/hundredfold/src/`,
+`W/` = `packages/web/src/`, `E/` = `packages/gateway-events/src/`, `T/` =
+`packages/hundredfold/template/`.
+
+### Todos, dates and storage
+
+| `path:line` | What it is | Used / rejected |
+|---|---|---|
+| `G/work-items/migrate.ts:60` | `WORK_ITEMS_TABLE_DDL` (`due_at` :72, `department` :66) | untouched: no column is added |
+| `G/work-items/migrate.ts:499` | `REQUIRED_TABLE_SQL`: exact shape of every table, checked at boot | every new table registered here |
+| `G/work-items/migrate.ts:539` | `V2_ADDITIVE_TABLES`: additive tables in ship order (the migration mechanism) | every new table appended here |
+| `G/work-items/migrate.ts:660` | `verifyCurrentWorkItemSchema`: refuses boot on drift | the reason all new data is side tables |
+| `G/work-items/migrate.ts:772` | boot row-soundness checks (`startDateRowsAreSound`) | pattern for each new table's check |
+| `G/work-items/migrate.ts:104` | `idx_work_items_due` | used by the calendar range read on deadlines |
+| `G/work-items/department-scopes-schema.ts:8` | `department_scopes`: "never a column on departments or work_items" | **template** for `board_privacy` |
+| `G/accounts/schema.ts:78` | `todo_people` side table (no foreign key) | **template** for per-Todo and per-person tables |
+| `G/accounts/schema.ts:12` | `users` table, no time zone | time zone goes in a side table |
+| `G/work-items/start-date.ts:17` | `work_item_start_dates` side table | the precedent for dates outside `work_items` |
+| `G/work-items/start-date.ts:97` | `startDateHold`: holds a first start from backlog | unchanged; FR-015 adds "not before" in the placer only |
+| `G/gateway/work-item-query.ts:56` | `ISO_DATE_OR_INSTANT`: the API already takes a time of day | reused for every new time field |
+| `G/work-items/store.ts:78` | `WorkItem` (`dueAt` :93, `startAt` :95) | gains no fields; scheduling is a separate read |
+| `G/work-items/store.ts:152` | `ListWorkItemsFilter` (`since`/`until` on `updated_at`, :188) | rejected for ranges; the calendar has its own range read |
+| `G/work-items/store.ts:283` | `appendWorkItemEvent`: single event emitter, taps board hooks (:320) | scheduling edits emit through it |
+| `G/work-items/store.ts:879` | date edits write `metadata_edited` with `updatedFields` (:884) | scheduling edits do the same |
+| `G/gateway/todo-edit-authority.ts:10` | `TODO_CONTENT_FIELDS`: any session may set dates | scheduling fields join the content class |
+| `G/accounts/member-input.ts:52` | `OPERATOR_ONLY_FIELDS` (members cannot set dates) | members may set scheduling fields on boards where they collaborate (call C9) |
+| `W/routes/todos/pickers/picker-contents.tsx:274` | picker writes 12:00 UTC due / 00:00 UTC start | replaced by a date-or-time picker |
+| `W/routes/todos/board/card.tsx:64` | `formatDue` in the browser's zone | moves to the user's zone |
+| `W/lib/todos.ts:263` | `matchesDueFilter` from local midnight | moves to the user's zone |
+
+### Boards, privacy and dispatch
+
+| `path:line` | What it is | Used / rejected |
+|---|---|---|
+| `G/work-items/migrate.ts:305` | `departments` registry (slug, prefix) | personal boards are rows here |
+| `G/work-items/store.ts:494` | `ensureDepartmentRegistered`: boards are created implicitly | used to create personal boards |
+| `G/work-items/departments.ts:33` | `pickFreePrefix`: each board takes a 3-letter prefix | personal boards take one each |
+| `G/work-items/department-scope.ts:4` | `DepartmentScope` open/scoped/dedicated: confines employees | rejected as a privacy flag: it does not limit readers |
+| `G/work-items/board-of.ts:7` | `boardOfTodo`: a Todo's board is its root's | every privacy check uses it |
+| `G/accounts/board-members.ts:4` | `BoardRole` viewer/collaborator/owner | membership of a private board |
+| `G/accounts/member-access.ts:78` | `todoAccess`: the one member read rule | **extended** with the private flag |
+| `G/accounts/member-serialise.ts:387` | `visibleRelations`: drops relations a member cannot hold | **reused** for operator and employee payloads |
+| `G/work-items/store.ts:546` | `workItemWhere`: shared WHERE for list, search, global search (`rootDepartment` :590) | **extended** with a readable-boards clause |
+| `G/gateway/api.ts:2451` | `GET /api/work-items`: no reader filter | narrowed for private boards |
+| `G/gateway/search-api.ts:155` | Todo search: no reader filter | narrowed |
+| `G/search/todo-results.ts:62` | global search Todos | narrowed |
+| `G/work-items/relations.ts:199` | `listRelations` returns the other Todo's title | filtered through `visibleRelations` |
+| `G/gateway/department-scope/redact.ts:36` | scoped redactor; leaves titles (:29) | rejected for privacy: titles leak |
+| `G/gateway/server.ts:834` | operator `company:changed` broadcast, unfiltered | filtered per private board |
+| `G/accounts/member-feed.ts:71` | `memberFrameFor`: member socket filter | **extended** |
+| `G/board-walk/board.ts:177` | `listOpenTodos`: every open Todo into the walk's prompt | private boards excluded |
+| `G/board-walk/board.ts:91` | `noAutoStartReason` (`@operator` skip :93) | personal-board reason added |
+| `G/gateway/todo-dispatch.ts:234` | `preSpawnRefusal`: Dispatcher choke point (button, walk, recovery, sweeps) | personal-board refusal added |
+| `G/gateway/api.ts:3827` | delegation to an existing Todo: bypasses `preSpawnRefusal` | refusal added |
+| `G/gateway/todo-employee-session.ts:209` | `wakeOnTodo` (mention/reply wakes): bypasses the Dispatcher | refusal added |
+| `G/board-hooks/dispatcher.ts:46` | `processEvent` (gate point before `fireHook`) | private boards: no hook to non-members |
+| `G/gateway/api.ts:1412` | the scope gate for identified (MCP) callers, `handleScopedCaller` | **the private-mark gate goes here** |
+| `G/gateway/department-scope/gate.ts:273` | `handleScopedCaller`: table-driven gate | **pattern followed** by the private-mark gate |
+| `G/gateway/department-scope/rules.ts:59` | `SCOPED_ROUTES`: write routes classified by kind | reused to classify refused routes |
+| `G/gateway/api.ts:2027` | GET session messages: checks existence only | narrowed for marked sessions |
+| `G/gateway/api.ts:3620` | GET session transcript | narrowed |
+| `G/gateway/search-api.ts:77` | `searchMessagesRoute`: no scoping | narrowed |
+| `G/work-items/dispatch-config.ts:308` | `skillsPromptPrefix`: per-Todo instruction prefix | **carries the private-board notice** |
+| `G/board-hooks/actions.ts:11` | `runSpawnAction`: skips the per-Todo prefix | adds the notice |
+| `G/gateway/api.ts:3125` | Todo comments, any caller | narrowed |
+| `G/gateway/api.ts:2624` | `GET /api/work-items/trees`: reads by id, skips `workItemWhere` | narrowed |
+| `G/gateway/api.ts:3116` | `GET /api/work-items/:id/tree` | narrowed |
+| `G/gateway/api.ts:2038` | `GET /api/sessions/:id`: returns messages unless `messages=0` | narrowed (transcript) |
+| `G/gateway/api.ts:2416`, `:2429` | `/api/sessions/:id/children`, `/context` | narrowed |
+| `G/gateway/sessions-list-api.ts:59` | session list; a dispatched session's title is its Todo's | narrowed |
+| `G/gateway/search-api.ts:240` | `/api/search/sessions` | narrowed |
+| `G/gateway/session-file-read.ts:199` | session file reads | narrowed |
+| `G/gateway/tool-details-api.ts:18` | a session's tool details | narrowed |
+| `G/gateway/subagent-transcript-api.ts:23` | a session's subagent transcripts | narrowed |
+| `G/gateway/department-scope/rules.ts:111` | `REFUSED_ROUTES`; with `SCOPED_ROUTES` (:59), the full route inventory | reused by the read inventory test |
+| `G/gateway/remote-mcp/rules.ts:29` | remote MCP read allow-list (sessions, children, search) | inherits the narrowing; no separate rule |
+| `G/gateway/work-item-department-move-api.ts:190` | move a Todo to another board | **board-change rule** |
+| `G/gateway/work-item-reparent-api.ts:147` | reparent; the board is the root's, so this can change board | **board-change rule** |
+| `G/gateway/todo-capture-api.ts:211` | capture-landing binds an employee session to a Todo | refused on personal boards (it is dispatch) |
+| `G/shared/types.ts:533` | `Session.userId` (SSO only); no requester field | rejected: a session requester is added (data-model) |
+| `G/gateway/api.ts:3345` | Todo attachments, any caller | narrowed |
+
+### Scheduler runtime
+
+| `path:line` | What it is | Used / rejected |
+|---|---|---|
+| `G/shared/types.ts:687` | `CronAction = "board-walk"` | gains `"calendar"` |
+| `G/cron/actions.ts:18` | `CRON_ACTIONS`; `setCronActionHandler` :47 | the calendar handler registers here |
+| `G/cron/scheduler.ts:37` | `startScheduler`; one job per action (:42) | one `calendar` job for all users |
+| `G/gateway/cron-api.ts:88` | `twinError`: no second job with an action | protects the built-in job |
+| `G/cron/runner.ts:116` | a prompt job creates a Todo per fire | rejected: an hourly run would fill the board |
+| `G/board-walk/job.ts:49` | `boardWalkJob`: id, `0 * * * *`, action | **pattern followed** by `calendarJob` |
+| `G/board-walk/job.ts:380` | `needsJob`: seed once, marker file | **pattern followed** (own marker) |
+| `G/board-walk/seed.ts:102` | `seedFile`: template copied with `wx`, never overwritten | **pattern followed** for config files |
+| `G/board-walk/settings.ts:288` | `readRules`: re-read each tick, problems hold the tick | **pattern followed** |
+| `G/board-walk/walk.ts:436` | `startBoardWalk`: in-memory `inFlight` | rejected alone: the run row is durable |
+| `G/board-walk/route-turn.ts:66` | `lockedDownEmployee`: confined toolset | **pattern followed** for the run session |
+| `G/board-walk/route-turn.ts:105` | walk requires an employee | rejected: the calendar run's employee is optional |
+| `G/board-walk/route-turn.ts:80` | `runnerRefusal`: engine missing or exhausted | reused before each run |
+| `G/gateway/spawn-session.ts:289` | `spawnSession`: employee may be null | starts the run session |
+| `G/sessions/turn/preflight.ts:75` | budget enforced only when the session has an employee | the run cap is the calendar's own (FR-058) |
+| `G/mcp/toolsets.ts:12` | `board-walk` toolset | gains `calendar-run` |
+| `G/shared/types.ts:1090` | `HundredfoldToolset` | gains `"calendar-run"` |
+| `G/mcp/board-walk-tools.ts:57` | `buildBoardWalkTools`: gateway-checked tools for one system session | **template** for the run tools |
+| `G/migrations/sync-template-skills.ts:62` | shipped skills overwritten on boot | the skill ships here; the user's config never does |
+| `T/skills/cron-manager/SKILL.md:1` | skill format | followed by `calendar-scheduler` |
+| `G/shared/board-hooks-config.ts:8` | `BOARD_HOOK_EVENTS` (8) | gains `todo.scheduling_changed` and calendar events |
+| `G/board-hooks/migrate.ts:3` | `board_hook_runs.todo_id NOT NULL` | calendar events log to a sibling table |
+| `G/board-hooks/payload.ts:69` | `buildBasePayload(WorkItemEvent)`: Todo-shaped | a calendar payload beside it |
+| `G/sessions/operator-notification.ts:26` | `notifyOperatorChannel`: fire-and-forget with `onResult` | sends deadline warnings |
+| `G/shared/config-types.ts:44` | `OperatorAlertEvent` | gains `calendar` |
+| `G/heartbeats/scheduler.ts:67` | heartbeats wake one owner session | rejected for sync: no user binding, growing context |
+
+### Agent tools and secrets
+
+| `path:line` | What it is | Used / rejected |
+|---|---|---|
+| `G/mcp/__tests__/tool-manifest-budget.test.ts:11` | `MAX_MANIFEST_TOKENS = 4760` | default manifest unchanged |
+| `G/mcp/__tests__/tool-manifest-budget.test.ts:366` | recorded totals rpc 4356, pi 4760, openai 4502 | pi is at the ceiling: 0 headroom |
+| `G/mcp/__tests__/tool-manifest-budget.test.ts:435` | pinned tool count 53 | unchanged with the calendar off |
+| `G/mcp/server.ts:120` | `notesEnabled ? buildNoteTools() : []`: the one config-gated group | **pattern followed** for the gated `calendar` tool |
+| `G/mcp/work-item-tools.ts:386` | `edit_work_item` schema | rejected for scheduling fields: grows every manifest |
+| `G/mcp/note-tools.ts:137` | `create_note` → `POST /api/notes` | refused for marked sessions |
+| `G/gateway/department-scope/knowledge-routes.ts:181` | scoped note writes | covered by the pre-route gate |
+| `G/gateway/config-payload.ts:12` | `isSensitiveConfigKey`, redacted on GET | the OAuth client secret is redacted |
+| `G/shared/protected-home-entries.ts:41` | `secrets/` never readable or attachable | tokens are stored under `secrets/calendar/` |
+| `G/shared/child-env.ts:73` | keys withheld from child processes | the OAuth secret is withheld |
+| `G/backup/archive.ts:9` | `secrets/` is in backups | stated risk R-e; T080a adds an option to leave `secrets/calendar/` out |
+| `G/gateway/remote-mcp/access-jwt.ts:3` | inbound JWT check only | rejected: no outbound OAuth exists to reuse |
+
+### Web
+
+| `path:line` | What it is | Used / rejected |
+|---|---|---|
+| `W/lib/app-routes.ts:17` | `APP_ROUTES` (before the plugin catch-all :39) | `calendar` route added |
+| `W/components/shell/page-routes.tsx:39` | `PAGE_ROUTE_ELEMENTS`, read at `W/main.tsx:104` | entry added |
+| `G/gateway/api.ts:1440` | `GET /api/features`: `notesEnabled`, `staleChat` from config | gains `calendarEnabled` (contracts/calendar-api.md, "Feature flag") |
+| `W/hooks/use-features.ts:6` | `Features`; error fallback `notesEnabled: false` (:24) | gains `calendarEnabled`, false in the fallback |
+| `W/lib/nav.ts:56` | `BASE_NAV_ITEMS`; `navigationFor` :82; phone tab bar (`primaryHrefs` :95, `mobileItems` :96 drawn from the items) | a `/calendar` item when `calendar.enabled` is true, for the phone bar (it takes the slot Notes has and Notes moves to More; Hero handover, spec 014 A6) and the More sheet; the desktop rail does not draw it as a link (next row) |
+| `W/components/pill-nav.tsx:191` | `ConsolesRailRow`: a section's rail item is a button calling `shell.pick`, or outside the workspace a link to `/` with `state={{ section }}`; drawn after Chat at :331; the `NavItem` rows at :308 are links to pages | **pattern followed**: `CalendarRailRow` after Consoles, shown when `calendarEnabled`; the `/calendar` item is skipped in the rail's link rows |
+| `W/components/pill-nav.tsx:184` | `useSidebarToggle`: the rail's top toggle folds the chat list or the consoles list | folds the Calendar sidebar in the Calendar section |
+| `W/routes/chat/use-workspace-section.ts:19` | `useWorkspaceSection`: initial section and `pick`; `toggleWorkspaceSidebar` :46 folds the chat list for any section that is not Consoles | gains the Calendar section and its own fold, like Consoles |
+| `W/components/shell/tabs/registry.ts:185` | `todosKind`: `matchPath` for its addresses, `singleton`, `title`, `icon` | **pattern followed** for `calendarKind`: `/calendar` opens or focuses the one calendar tab |
+| `W/lib/todos-tab-entry.ts:17` | `TODOS_TAB_HREF`, the `?open=` intent for the Todos tab | **pattern followed** for the calendar tab's open intent (View all, "open in calendar") |
+| `W/routes/chat/layout/pane-kind-tab-label.tsx:63` | `kindIcon` | the `calendar` kind's icon |
+| `W/routes/chat/layout/tab-kind.ts:31` | `PaneTabKind`; `app` tabs collapse to an icon when inactive (`W/routes/chat/layout/pane-kind-tab-label.tsx:30`) | gains `calendar`, a doc tab kind like `todos`, so the calendar is an ordinary titled tab (call C19) |
+| `W/routes/chat/layout/core-tab-ids.ts:11` | `TODOS_TAB_ID`, `TODOS_TAB_TITLE` :14, `isTodosTabId` :20: the Todos board as a singleton doc tab | **pattern followed** for `CALENDAR_TAB_ID` |
+| `W/components/shell/tabs/app-tabs.ts:10` | `AppPageId`; `APP_PAGES` :79 | unchanged: the calendar is not an app page |
+| `W/components/shell/shell-section.tsx:8` | `CONSOLES_SECTION`; `ShellSection` :17; `lastSidebarSection` :41 | gains `CALENDAR_SECTION`, a third rail section with a sidebar of its own |
+| `W/routes/chat/sidebar-column.tsx:25` | picks the consoles list or the chat list by section, both drawn on the same panel since `af4919dc2` | shows the Calendar sidebar in the Calendar section |
+| `W/components/ui/dialog.tsx:29` | the one dialog primitive | used for every calendar dialog |
+| `W/components/ui/popover.tsx:343` | the shared popover | block detail, quick actions |
+| `W/components/ui/menu-root.tsx:87` | the shared menu | block and day menus |
+| `W/components/ui/tabs.tsx:142` | the shared tabs | Day / Week, settings sections |
+| `W/components/ui/state-line.tsx:19` | the delegation state line: fixed states (`dispatched`, `working`, `waiting`, `replied`, `error`) as text with colour | **pattern followed** for the deadline and sync state lines, not used as is: it cannot carry those states |
+| `W/routes/member/member-routes.tsx:24` | members' own route tree | gains `/calendar` |
+| `W/routes/todos/board/board-view-switch.tsx:14` | phone Board/List switch | unchanged: the calendar is its own tab (FR-002), so it is not a third board view |
+| `W/routes/todos/board/phone-board.ts:11` | `useIsBoardMobile` (700 px) | the calendar's phone breakpoint |
+| `W/routes/todos/board/use-board-drag.ts:50` | pointer drag, long-press 300 ms (:16) | **pattern followed** for block drag on desktop |
+| `W/routes/todos/board/phone-board.ts:30` | phone drag off (`PHONE_CARD_MOVE = "menu"`) | phone moves blocks with a sheet, not drag |
+| `W/routes/globals.css:313` | the Hero token blocks (`:root, [data-theme]`; light :296, dark :304) | calendar uses Hero tokens only (FR-007) |
+| `docs/design/hero-theme/mockups/site/hero-plus/cal-side.html` | the Calendar sidebar: today's day view, the lists, View all | **the reference** for the sidebar |
+| `docs/design/hero-theme/mockups/site/hero-plus/calendar.html` | the full calendar as an ordinary tab beside the sidebar | **the reference** for the desktop calendar tab |
+| `docs/design/hero-theme/mockups/site/hero-plus/m-calendar.html` | the phone daily home (`m-cal-home.html` scrolled to the lists) | **the reference** for the phone calendar |
+| `docs/design/hero-theme/mockups/site/hero-plus/settings.html` | Settings with the Calendar section open | **the reference** for calendar settings |
+| `docs/design/hero-theme/mockups/site/hero-plus/todo.html` | the Todo rail's Schedule group | **the reference** for scheduling fields |
+| `specs/014-hero-ui/spec.md:270` | the Hero spec leaves the calendar screens to this spec | this spec builds them |
+| `W/routes/globals.css:169` | spacing tokens | used |
+| `W/lib/cron-utils.ts:261` | `tzFormatter`: cached `Intl.DateTimeFormat` per zone | reused for zone display |
+| `W/lib/api.ts:616` | allowed list params (no date range) | calendar uses its own endpoint |
+| `W/hooks/use-query-invalidation.ts:83` | `company:changed` invalidates `['work-items']` | calendar keys sit under it |
+| `W/routes/todos/needs-you-support.ts:6` | `AttentionKind` | gains `deadline` |
+| `W/lib/settings.ts:26` | settings in localStorage (per device) | rejected for the time zone |
+| `W/routes/settings/page.tsx:70` | `SettingsPage` | gains a Calendar section |
+| `W/components/member/account-menu.tsx:15` | members' account screen | gains time zone |
+
+## Technical Context
+
+**Language/Version**: TypeScript on Node 24 (gateway), React 19 (web).
+
+**Primary Dependencies**: existing only. `better-sqlite3` for storage; `@internationalized/date`
+(already a web dependency, unused today) for zone arithmetic in the browser; Node `fetch` for
+Google's REST API. No Google SDK and no calendar or drag library (research R2, R3).
+
+**Storage**: new side tables in the gateway database (data-model.md); per-user config files
+under `calendar/` in the instance home; Google tokens under `secrets/calendar/`.
+
+**Testing**: vitest, with injected clocks and fake Google HTTP; the placer is a pure function
+tested on fixtures; Playwright for the web view at 390 px and 1440 px.
+
+**Target Platform**: the gateway host (Linux, macOS, Windows CI); the web app on phone and
+desktop browsers and the mobile shell.
+
+**Project Type**: web service plus web app (existing monorepo).
+
+**Performance Goals**: placer repair under 50 ms for 200 auto-scheduled Todos over a 14-day
+horizon; a time-off change clears blocks within 1 minute (SC-002); calendar range read
+under 150 ms for one week.
+
+**Constraints**: no column on any existing table; default MCP manifest unchanged (0 tokens of
+headroom); no public URL; nothing about the operator's instance in the shipped tree.
+
+**Scale/Scope**: up to 100 users per Google OAuth client (research R7); tens of users per
+instance in practice.
+
+## Constitution Check
+
+| Principle | Verdict |
+|---|---|
+| I. No upstream | Pass. Nothing reasons about upstream. |
+| II. Direction | **Rung 2** for users' time: the system decides when each Todo is worked on and re-plans without being asked (hourly and on triggers). Rung 1 for the scheduler itself: runs start on a schedule or a condition. It stops short of scheduling agents' capacity (story 10), because the operator ranked personal planning first. Bounded spend: runs per user per day (default 30), a skipped run when nothing changed (FR-053), `runnerRefusal` on exhausted engines, and the instance switch. Auditability: every run and every change is recorded with actor, cost, and what it decided against (FR-057, FR-072). Joins no row of Principle II's table directly; the cron scheduler row is reused. |
+| III. Verify the premise | Pass. Every claim about today's tree is in the tables above. |
+| IV. Footprint Ladder | Scheduling fields on Todos: rung 3, a config-gated `calendar` tool. The plan had it off unless the instance turns the calendar on; since call C51 it is on unless the instance turns it off, and the default manifest carries it. Scheduler run: a confined toolset like the board walk's, on no other session's belt. Arithmetic in research R4. Rung 1 (extending `edit_work_item`) rejected: it taxes every session even with the calendar off. |
+| V. No speculative infrastructure | Each table and config key has a consumer in the spec. Owners are person slots (`@operator`, `user:<id>`) already used by `todo_people`; no owner abstraction is added for story 10. Only Google ships; no provider interface is extracted until a second provider exists (FR-066 asks only that adding one changes no scheduling code, which keeping Google behind `calendar/google/` meets). |
+| VI. Tests that can fail | Placer, deadline states, repeat rules, sync conflict rules and the privacy gates are branching logic with injected clocks and red tests (SC-007, SC-009, SC-010). No snapshot tests. |
+| VII. `file:line` table | Above, re-verified at `0de6e984f`. |
+| VIII. Comments | Comments made false by the change are fixed with it: `CronJob`'s comment on actions ignoring runner fields (`G/shared/types.ts:680`) and the board-hooks doc's "time-based events out of scope". |
+
+No violation needs Complexity Tracking, with one note: the number of new tables (19) is
+the size of the feature, not an abstraction.
+
+## Design
+
+### 1. Data (data-model.md)
+
+All new state lives in side tables registered in `REQUIRED_TABLE_SQL` and appended to
+`V2_ADDITIVE_TABLES`, each with a frozen-shape test and a row-soundness check. Owners are
+person slots: `@operator` (the operator's calendar, call C27) or `user:<id>`. Times are UTC
+instants; zones are IANA names; dates without a time are kept with a `date_only` flag in
+`todo_time_precision`, so a deadline with no time means "the whole day in the owner's zone".
+
+The existing date-only values are not rewritten. A one-time backfill marks a deadline at
+exactly 12:00 or 00:00 UTC, or a start at 00:00 UTC (what the picker and a bare date wrote), as date-only, which keeps
+each Todo on the same calendar day (FR-011) and is reversible by deleting the rows.
+
+### 2. The placer (deterministic, in the gateway)
+
+`G/calendar/placer/` is a pure function `place(snapshot, now, mode)`. Input: the owner's
+schedules, overrides, busy blocks, external events, buffers, pinned and fixed blocks, and
+the schedulable Todos with their remaining minutes. Output: blocks to add, move and remove,
+the at-risk list, and deadline states.
+
+- **repair** runs on every relevant change, debounced per owner (2 s), with no session.
+  It keeps every valid block where it is, removes blocks that became invalid (time off,
+  overlap, closed Todo), and places unplaced remainders in the earliest free slots. This
+  clears a day off at once and keeps a session's adjustments stable between runs.
+- **replan** is the full proposal a scheduler run starts from: earliest deadline first under
+  FR-027 ordering, chunking by minimum chunk on a 5-minute grid, buffers, freeze window,
+  hard deadlines allowed outside the schedule. Pins and fixed times are never moved
+  (FR-022).
+- **Deadline states** (FR-032) are always computed from a replan **dry run** (pure, a few
+  milliseconds), never from repair's placement: repair keeps valid blocks in place, so a new
+  urgent Todo can land after less urgent work and look like `will_miss` when a re-plan would
+  meet its deadline. Warnings (FR-033) follow the dry run's states. A time-based sweep
+  re-evaluates them every 5 minutes so "missed" arrives on time.
+
+Greedy placement was chosen over a solver (research R1): it is explainable in the run record,
+fast, and the session can improve on it.
+
+### 3. Scheduler runs
+
+- A built-in cron job `calendar` (action `calendar`, `0 * * * *`), seeded **disabled** with
+  its own marker; enabled when the first user turns a calendar on (FR-052). The handler
+  loops over owners with calendars on.
+- Per owner: compute a change fingerprint of the run inputs FR-053 lists (scheduling fields,
+  statuses, busy time, external events, config) **plus repair's output**. Time passing is not
+  an input: repair handles a block's start passing, and the fingerprint changes only if
+  repair changed something. If unchanged, record a skip and start nothing. Then check, in
+  order: that the run's cost can be counted (call C37), the user's daily run cap, the user's monthly cost cap, the instance concurrency cap
+  (default 2 runs at once; owners beyond it wait their turn within the hour, staggered by a
+  stable per-owner offset), and `runnerRefusal`.
+- **Lease.** A `calendar_runs` row with status `running` is the lock, enforced by a partial
+  unique index on `(owner) WHERE status = 'running'`. Each row has a deadline (default 15
+  minutes): past it, the row becomes `failed` (`deadline`) and its session is stopped. A
+  session that ends without submitting closes its row as `failed` (`no_submit`). A submit is
+  accepted only if the row is `running` and the caller is that row's session; otherwise
+  `409 run_closed`. At boot, `running` rows become `interrupted`, so a session resumed after
+  a restart cannot apply a late result.
+- **Follow-up flag.** A trigger that arrives during a run sets `calendar_owners.run_requested_at`
+  (durable). When the run closes, or at boot, a set flag starts one follow-up run after the
+  quiet period and is cleared.
+- The session is started with `spawnSession`: the employee from the owner's config, none by
+  default; engine, model and effort from the config, then the cron job's overrides. The
+  operator's `calendar.runs.allowed` list (engines, models and employees users may choose;
+  default: the instance defaults only) bounds what a member's config can pick; a value
+  outside it is a config problem. Its MCP
+  surface is the `calendar-run` toolset only: `calendar_run_context` (the snapshot and the
+  placer's replan) and `calendar_run_submit` (the change set and a summary). The prompt is
+  the shipped `calendar-scheduler` skill body, the owner's config file, and the run id.
+- Submission is validated against the current state (FR-056): each change is checked
+  against FR-021 to FR-026; a change to any block whose version changed since the run
+  started, by anyone including repair, is rejected; and after the change set, no Todo may
+  have more future minutes placed than it has remaining. Rejected changes are recorded one by
+  one, the rest apply in one transaction, then repair runs.
+- Triggers other than the hour: time off and busy-block changes, day overrides, a sync that
+  brought changes, and scheduling edits on auto-scheduled Todos request a run after a quiet
+  period of 2 minutes, folded into one (FR-054, FR-055). These triggers are built in, not
+  board hooks, so they work with no hook configured.
+- Undo: a run's change set is reversible in one step while none of its blocks has been
+  changed since; otherwise undo restores what it can and lists what it could not.
+
+### 4. Google sync (two-way, polling)
+
+`G/calendar/google/`: OAuth 2 with PKCE and a paste-back redirect (research R6), REST over
+`fetch`, a per-owner sync loop every 15 minutes and before each run, incremental reads with
+`syncToken` per calendar, exponential backoff, and the rules of FR-064. Hundredfold's events
+carry `extendedProperties.private` with the Hundredfold id and a version, so a read can tell
+its own writes from the user's edits. Linked events are patched only in title and time, and only when the user organises the
+event, has no other attendees, and owns the calendar it is on (ownership read from the
+calendar list, not the event's access role); otherwise the Todo's time is read-only and
+follows Google.
+Scopes are the smallest set that meets FR-061 to FR-064, confirmed on a test account in
+the first sync task (research R7).
+
+### 5. Privacy
+
+- `board_privacy` holds the private flag and, for a personal board, its owner. Personal
+  boards are created on first use with `ensureDepartmentRegistered` and a free prefix; they
+  cannot be archived, shared by invite, or made not private.
+- **Who is a member.** A user with a `board_members` row; an employee whose department is the
+  board or who is granted on it (`board_employee_grants`; for a personal board, these grants
+  also cover the owner's external-event titles); and a **session acting for a member**. Each
+  session gets a requester (`session_requesters`): the signed-in principal for a session a
+  person starts in the web app or by voice there; `@operator` for a session opened by a
+  connector message or a connector voice call (connectors are the operator's, call C12);
+  inherited from the parent for a spawned or delegated session, with the parent's scope; the
+  owner for a scheduler run; none for cron and hook sessions. A dispatched session gets the
+  Todo's human assignee as requester **scoped to that Todo's board only**: it reads what the
+  assignee can read on that board and nothing on their other private boards, personal board
+  included. A session is a member of a board if its employee is a member, or its requester
+  is and the requester's scope covers the board. Department scope stays the outer limit: a
+  requester never widens what a department-scoped employee may read.
+- **Reads.** Every route that returns a Todo or something derived from one checks the reader:
+  `workItemWhere` gains a readable-boards clause for lists and searches; every
+  `/api/work-items/:id/*` route, reads and writes alike, answers 404 to a non-reader (status,
+  assign and PATCH replies echo the Todo); trees, relations (`visibleRelations`), feeds
+  (`memberFrameFor` and an operator-socket filter); and the session routes in the table
+  above for sessions that hold private content. **For identified sessions, default lists
+  and searches leave private boards out** unless the request names the board or a Todo on
+  it, so a session that merely lists Todos is never marked and marks are deliberate. People
+  signed in to the app see every private board they can read in lists, Needs-you and
+  search, as today. An inventory test walks the full route list the scope gate already
+  keeps (`SCOPED_ROUTES` and `REFUSED_ROUTES` in `G/gateway/department-scope/rules.ts`) and
+  fails when a `GET` route that can return a Todo, a session or a run has no reader rule
+  (including `/api/auto-dispatch/sessions`, `/api/hooks/runs` and `/api/cron/:id/runs`): the
+  read-side twin of the write classification.
+- **Board changes.** Moving a Todo to another board, or reparenting it under a root on
+  another board, from a private board to one with readers who are not members, needs the
+  private board's owner and `confirm`; onto a personal board, only its owner may move it.
+  Capture-landing on a personal board is refused (it binds an employee session).
+- **Dispatch**: a personal-board refusal at `preSpawnRefusal`, `noAutoStartReason`,
+  delegation to an existing Todo, `wakeOnTodo`, capture-landing and hook dispatch; on other
+  private boards, dispatch only to member employees. The board walk's digest and tick log
+  exclude private boards; board-hook payloads and the hook run log carry no private titles
+  for non-member hooks.
+- **Instructions** (FR-077): `skillsPromptPrefix`, hook spawns, delegation briefs, and every
+  tool result that carries private content (Todo reads, lists that name a private board,
+  comments, the calendar tool) start with the private-board notice; the gateway adds it to
+  the response, so every tool gets it.
+- **Marks and refusals** (FR-078): when the gateway returns private content to an identified
+  session that is a member, it records a mark. A gate beside `handleScopedCaller` refuses a
+  marked session's note writes, Todo and comment writes on boards with readers who are not
+  members, and delegation, spawn or messages to sessions or employees that are not members.
+  A delegation or spawn whose new session will carry the same member requester is allowed:
+  that is how story 8 works (the operator asks an employee, the employee's session acts for
+  the operator). Replies to the requester are always allowed.
+
+### 6. Agent tools
+
+One gated core tool, `calendar`, built unless `calendar.enabled` is `false` (call C51). Unlike notes
+(`buildTools` defaults `notesEnabled ?? true`, `G/mcp/server.ts:114`), the calendar option
+defaults to **false**, so the existing budget case, which calls `buildTools()` with no
+options, is unchanged. The schema is compact: `op` (ten values), `owner`, `from`, `to`,
+`todoId`, a free `args` object and `reason`. The argument shapes per op are taught by a
+shipped `calendar` skill (rung 2, zero manifest cost) and by the gateway's error replies,
+which name the fields an op needs. Measured with js-tiktoken 1.0.21 / o200k_base: **+138
+tokens on pi, +132 rpc, +135 openai** (a fully typed schema measured +504 and was rejected).
+The tool goes through the same HTTP routes as the web app, so authority, privacy and audit
+are enforced once (contracts/mcp-calendar.md). Its `owner` defaults to the session's
+requester.
+
+### 7. Web
+
+The calendar follows the Hero design now on `main` (FR-007, FR-007a). The references are
+the Hero mock-ups (`docs/design/hero-theme/`, `CONTRACT.md` with v4.1 winning) and
+`specs/014-hero-ui/`: `cal-side.html` (the Calendar sidebar), `calendar.html` (the full calendar
+tab), `m-calendar.html` and `m-cal-home.html` (the phone daily home), `settings.html` (Calendar section) and `todo.html` (the Todo rail's Schedule group).
+
+- **Sidebar and one tab system.** The rail's Calendar item is a section with a sidebar, like
+  Chats and Consoles (`CALENDAR_SECTION`): today's day view, the scheduler line, then the
+  at-risk, unscheduled and repeating lists, and View all pinned at the bottom (`cal-side.html`).
+  View all, the `/calendar` address and a block's "open in calendar" open or focus the full
+  calendar, an ordinary doc tab (`calendar` kind, like `todos`) with a title and close in the
+  shared strip, never collapsed to an icon (call C19; `calendar.html`). It never replaces the
+  open tab set, and switching section keeps it open. Settings → Calendar is a section of the Settings tab. There is no calendar page
+  outside the tab system and no screen that opens as a dialog.
+- **Phone.** The tab bar follows the instance switch `calendar.enabled`, read from the same
+  runtime feature query as `notesEnabled`, not the viewer's own calendar (call C18; the nav is built
+  before any per-user data loads, and one bar per instance is easier to support). With the
+  calendar off the bar is unchanged: Chat, Todos, Notes, More, or Chat, Todos, More with
+  Notes off. With it on, the bar is Chat, Todos, Calendar, More: Calendar takes the slot
+  Notes has, and Notes, when on, moves to the More sheet (Hero handover; spec 014 A6 ties
+  this to spec 013). A viewer whose own calendar is off sees the calendar tab's turn-on
+  state. The calendar is not a third view in the Board/List switch. The phone view is
+  the daily home: the day view with the day switcher, then the at-risk, unscheduled and
+  repeating lists, then View all opening the week; block actions and placing an unscheduled
+  Todo use the shared sheet and menu, never drag.
+- **Shared primitives only.** One dialog (`W/components/ui/dialog.tsx`), the shared popover,
+  menu, tabs, switch and select. Block detail is a popover or the side panel as drawn; no
+  calendar-only dialog or menu component.
+- **Hero tokens only.** No raw colours, no `.glass-*` classes, no blur. Every state (at
+  risk, will miss, missed, pinned, suggested estimate, skipped, sync failing) is shown with
+  text or an icon as well as colour.
+- **What the views carry** is FR-001 to FR-009 and FR-030 to FR-039: the deadline strip,
+  now line, work blocks with chunks ("2 of 3") and progress, pinned fixed times, busy blocks
+  and meetings, stacked must-do repeats ("×2"), suggested estimates ("~45m"), time off,
+  per-day load, at-risk and unscheduled side lists, the scheduler status (last run, next
+  run, Run now) and sync status. The mock-ups' "Scheduler proposes N changes · Review /
+  Accept" banner is drawn as "Scheduler moved N blocks · Review / Undo", because runs
+  apply their validated change set and are undone, not accepted (FR-034, FR-057; call C17).
+- **Built in-house** on CSS grid (no calendar library, call C2), desktop drag with the
+  `useBoardDrag` pattern, a move sheet on phones, the date-or-time picker, the private-board
+  toggle and a `deadline` attention kind.
+- **Quality bar for every calendar screen and state**: desktop 1440×900 and phone 390×844,
+  light and dark, zero AA contrast failures (4.5:1 text, 3:1 large), nothing clipped, no
+  document scroll, touch targets at least 44px on the phone, visible focus. Screenshots of
+  each state are compared with the matching mock-up.
+
+## Calls made in planning
+
+Reversible decisions taken without the operator, on the operator's instruction to act on
+recommendations. research.md gives the reasoning for each.
+
+| # | Call |
+|---|---|
+| C1 | Greedy deterministic placer, no solver library (R1). |
+| C2 | No calendar, date or drag library; `@internationalized/date` (already a dependency) for zones (R2, R3). |
+| C3 | One gated, compact `calendar` MCP tool (rung 3, +138 tokens on pi when on) whose argument shapes live in a shipped skill, plus a confined run toolset; `edit_work_item` untouched (R4). |
+| C4 | The run's prompt is built by the gateway from the shipped skill and the user's config; the session has no file tools (R5). |
+| C5 | Google OAuth by paste-back redirect with PKCE; per-instance client in production mode (R6, R7). |
+| C6 | Built-in run triggers instead of shipped board hooks; hooks gain events for users' own automations (R8). |
+| C7 | Existing date-only values are flagged, not rewritten (R9). |
+| C8 | A skipped occurrence is closed `cancelled` with a skip outcome recorded by the calendar; it never counts as done (R10). |
+| C9 | Board members with the collaborator role may set scheduling fields; they still cannot set start and due dates (R11). |
+| C10 | The operator does not see other users' personal boards in the app; the instance owner can still read the data on disk, and the documentation says so (R12). |
+| C11 | Personal boards are departments with their own prefix, named after their owner (R12). |
+| C12 | Deadline warnings go to the in-app attention list and, for the operator, through `notifyOperatorChannel`; other users get in-app only until per-user connectors exist (R13). |
+| C13 | User-voice research folded in as FR-008, FR-009, FR-034 to FR-039, FR-048, FR-069; block-start notifications and the daily plan ship off by default and use the same channels as C12, plus phone notifications in the mobile shell (R14). |
+| C14 | Sessions carry a requester; a session acting for a member is a member; default lists leave private boards out unless named (R15). |
+| C15 | Run spend: per-user daily and monthly caps, an instance concurrency cap, and an operator allow-list of engines, models and employees for users' configs (R16). |
+| C16 | Users may create boards; a board a user creates is private by default (R12). |
+| C17 | The calendar follows the Hero design on `main`; the mock-ups' accept-a-proposal banner becomes a moved-blocks banner with Review / Undo, since runs apply and can be undone. |
+| C18 | The calendar's place in the rail and phone tab bar follows the instance switch `calendar.enabled`, not each viewer's own calendar; with it off the nav is unchanged, and the calendar is its own tab rather than a third Board/List view. |
+| C19 | (Operator, 2026-12-14.) The rail's Calendar item opens a Calendar sidebar with today's day view and the at-risk, unscheduled and repeating lists; View all opens the full calendar as an ordinary doc tab (`calendar` kind, like `todos`), not an `app` page that collapses to an icon. "View all" opens the calendar, not the Todos board. |
+| C20 | (Re-analysis, 2026-12-14.) Build on one integration branch, `feat/todo-calendar`, cut from this spec branch. Every stream in tasks.md is its own PR against that branch, reviewed and merged there; the branch takes `main` in regularly; one PR from it to `main` carries the whole release. Each stream gets a reviewable PR without waiting on `main` merges, and `main` never gets half a feature. Most of the feature is behind `calendar.enabled` (default off), but not all of it: the privacy work (B1 to B3: `workItemWhere`, the per-Todo 404 guard, the socket filters, session reads, dispatch refusals), the date-only backfill (T005), offset-less date parsing (T006), the date-or-time picker (T047) and the backup option (T080a) run with the calendar off. B1 to B3's QA regression-tests the existing Todo, search, session and dispatch flows with the calendar off and no private boards, and the release PR to `main` lists every change that is not behind the switch. |
+| C21 | (Re-analysis.) The placer's input and output types (`G/calendar/placer/types.ts`, from data-model.md) are written first, inside the first wave, so the pure placer is built beside the foundations instead of after them. Its store adapters come in the next wave. |
+| C22 | (Re-analysis.) Large units are split into streams that one developer can finish and one reviewer can hold: B into B1 (read side), B2 (personal boards, dispatch, notices) and B3 (session reads, marks, gate); C into C1 (pure placer) and C2 (tables, routes, repair service); D into D1 (shell and nav), D2 (Todo time fields), D3 (calendar views), D4 (settings and conformance); G into G1 (OAuth and client) and G2 (sync). |
+| C23 | (Re-analysis.) Reading another owner's calendar redacts as the contract says: a block whose Todo the viewer cannot read carries no `title` or `todoId`; an external event carries `title` only for its owner and granted employees. This was in the contract with no task; it is now T039a. |
+| C24 | (Re-analysis.) Risk R-e's backup option was named but had no task; it is now T080a: the backup settings gain an option to leave `secrets/calendar/` out of the archive (`G/backup/archive.ts:9`), off by default so restores keep working as today, and the docs say what is lost (Google must be reconnected after a restore). |
+| C25 | (Task-list review.) "Add to calendar" in the Todo rail's Schedule group (`todo.html`) turns auto-scheduling on for the Todo, with the default estimate marked `default` when it has none, so the next repair places it; it never places a block itself. D2 builds it that way, on A's `/schedule` route. Switching it to "Open in calendar" once the Todo has a block, which opens or focuses the calendar tab on its first block, is D3's (T046a), because blocks are C2's and `/schedule` carries none. |
+| C26 | (Foundations review.) A Todo's human assignee may always set its calendar back to their own slot, or clear the stored choice, whatever calendar it is on. Otherwise as before: a move needs permission for the calendar it goes to and the one it leaves. |
+| C27 | (Foundations review.) For a signed-in instance owner a calendar request with no `owner` is about `@operator`, where every `@operator` Todo is placed; they can still name their own `user:<id>`, and members are unchanged. A time they type is still read in their own zone (FR-011). |
+| C28 | (Foundations review.) The Todo payloads carry `dueDateOnly` and `startDateOnly`, read-only, whether or not the calendar is on, so the date-or-time picker (C20) can tell a whole day from a time. A list reads them in one query. |
+| C29 | (Stream B1.) `@operator` is a member of a non-personal private board unless a user who is not an instance owner owns the board AND a user who is not an instance owner made it private. `board_privacy.changed_by` holds `@operator` or `user:<id>`, and a user-created board gives its creator an `owner` grant. (C33 amends who may make a board private.) |
+| C30 | (Stream B1.) An instance owner's personal board has `personal_owner = '@operator'`, consistent with C27, so connector sessions can read it. A member's personal board has `personal_owner = 'user:<id>'` plus an `owner` grant. |
+| C31 | (Stream B1, departs from R15; narrowed by B2.) A Todo Dispatcher the gateway started for a Todo may read and act on that one Todo, with no board grant and no requester, on every start path (Dispatch, the board walk, re-dispatch); never on a personal board. The tie must be a record the gateway writes when it starts the session (the Dispatcher's minted session key): a link a session makes for itself, and who spawned it, grant nothing. The session it delegates the Todo to reads only as a member of the board, since a private board takes no other (FR-070). Its parent, siblings and sub-tasks and the rest of the board stay hidden. Such a session holds private content, so B2's notice and B3's marks cover it. |
+| C32 | (Stream B1.) A remote MCP connector call acts for the account behind the verified email, set on every call: `user:<id>` for a non-owner account (and for any disabled one, which holds nothing), `@operator` for an instance owner or an email with no account. An allow-listed email with no account acts as the operator, so `allowedEmails` is a trust list. |
+| C33 | (Stream B2, amends C29.) 1. A member (non-instance-owner) may make private only a board they created: one with a `board_privacy` row from `POST /api/member/boards`, or their personal board. A department the operator shared with them is refused with `403 not_board_creator`, whatever role they hold on it. The instance owner can still make any non-personal board private, and stays a member of it under C29. 2. On a private board where `operatorIsMember` is false, the operator's share routes answer 404: members list, invite, invite revoke, role change and remove. That matches `GET /api/departments/:slug` for a personal board. So the operator can neither see the board nor take it over through the app. 3. Removing or demoting the last owner of a private board is refused with `409 last_owner`, whoever asks. 4. The creator of a board may remove any member or grant from it, an instance owner included, whether it is private or not; `409 last_owner` still applies. |
+| C34 | (Stream B3, amends FR-078 for remote MCP connector anchors only.) A connector anchor is one session row per person, so a mark for life would close the connector for anyone who once read their own personal board, and no lasting mark would leave the likeliest leak unenforced. So: 1. Its transcript and messages stay readable only by the private board's members, for good. 2. The write refusals apply in full for 60 minutes from its last private read of that board; each new one restarts the window; after it, writes go through and it hands no mark to what it messages or delegates to. 3. `session_private_marks.last_at` records that read. 4. The refusal says when writing opens again, and names a board only to a caller who may read it. 5. Every other session keeps its marks for life; an anchor is told by the source the gateway gave its row. 6. What the remote client still remembers after the window is bound by instructions only. |
+| C35 | (Stream D4.) The settings form changes single settings of the config file in place, through `PATCH /api/calendar/config` and the `yaml` document API that `shared/config-document.ts` already uses, because the file's own parser (`js-yaml`) drops comments when it writes. 1. The result is read back with the file's own parser: unless every setting outside `set` is equal and the Markdown below is the same byte for byte, nothing is written. 2. `set` takes only the settings the contract lists, each checked by that parser; a setting that may be off is turned off with an explicit `null`. 3. While the file has problems that hold runs the form is read-only and points to the file editor, and the route answers 422. 4. Version check and atomic write are the `PUT`'s own code. 5. `GET` also gives the settings in force, each problem's line and the run limits with what is used; what the operator allows goes to the operator only, never to a member or a session. |
+| C36 | (Stream F, uses C31's test.) Changing a Todo's scheduling fields changes the calendar it is on, so a session may do it only where it may use that calendar (spec A4: it acts for the owner with their full access, the owner granted its employee, or the calendar is the operator's), else `403 calendar_owner_forbidden`. One exception: a session the gateway started for that one Todo may write that Todo's schedule, whoever's calendar it is on. That is the Todo's Dispatcher, the session that Dispatcher handed the Todo to, or one a person handed it to directly, read from the gateway's own records and only while the session is on the Todo. A link a session makes for itself, or a hand-off by any other session, is no exception, and acting for someone on one board opens none of that board's other Todos. It opens the Todo's scheduling fields only: not the calendar, its blocks or its busy time. The schedule route and the undo of a schedule change share the check (`G/calendar/schedule-access.ts`). Due and start dates set through the normal Todo edit, and a Todo with no calendar owner, are unaffected. |
+| C37 | (Stream D5, amends C15.) A scheduler run starts only if its cost can be counted, because the monthly limit does nothing for a run that records none. 1. Its model has a price in `shared/model-pricing.ts` (a free local model's is zero), or its engine reports each turn's cost itself (opencode). A runner with no model of its own is on its engine's configured one. 2. Otherwise the run is held: skip reason `unpriced_model`, and a problem that names the model and says the monthly limit can't be applied to it. The problem is `runsHeld` of `GET /api/calendar/settings` and of `GET /api/calendar/config`, apart from the file's own problems, so the file is not blamed and can still be edited. The operator is told once a day for each user, as with the caps. 3. `calendar.runs.allowUnpricedModels: true` lets such runs start; the daily limit still applies to them. 4. A run stopped early counts what it had spent by then, and one a usage limit paused what its first attempt had (every session's stopped turns are costed now, so runs have no path of their own). A response cut off partway may not be counted, nor is what a later attempt had spent when the limit stopped that too. Nor is a run counted whose priced model Claude turns out to have withdrawn, if the model the gateway retries it on has no price. |
+| C38 | (Stream K, amends FR-078 and B3's marks for scheduler runs.) 1. The session of a scheduler run on a member's calendar is read only by that member, in the app, and by the run itself. The instance owner, employees (a session acting for the member included) and other members are refused, whatever boards the run touched, because its prompt holds the member's rules before it has read anything. 2. A run on `@operator`'s calendar keeps the private-board rules, marks included, since employees work on that calendar (A4); no member reads one, in the app or through a remote connector. 3. It is decided from the `calendar_runs` row (`owner`, `session_id`), which the gateway writes in the transaction that creates the session and never deletes, so it holds before the first message or frame, after the run ends, with the calendar off, and once the account is gone. 4. It is asked in `canReadSession` and `hiddenSessionIds`, which every session route, list, search, log, socket and tool goes through; a refused session answers as one that does not exist. 5. Nobody else messages, renames, copies, resets, archives or deletes one, tags it in a comment or makes it a parent, and nobody at all copies one, since a copy would be no run's session. The operator may stop one that is running: the answer, and `gateway.log`, give its ids, employee, engine, cost and times only. The gateway's own deadline stop is untouched. 6. Its title and excerpt name the trigger, never the prompt. An estimate it changes says in the Todo's history only that the scheduler changed it; the reason stays in the run's record. |
+| C39 | (Stream H, narrows FR-045, FR-046 and FR-071.) Skipping an occurrence cancels its Todo, so live work is not skipped by machine. 1. To an agent session a skip is refused with 409 when the occurrence is `in_review` (`calendar_occurrence_in_review`); is `executing`, unless it is the Todo the gateway gave that session to work by dispatching or delegating it (`calendar_occurrence_executing`; as in C31, what a session can do for itself grants nothing: starting the Todo, landing a capture on it, or handing it to itself; nor does being woken by a comment); or has an open sub-Todo, at any depth and in any status (`calendar_occurrence_sub_todos`). 2. Deleting a series with `closeOpen` follows the same rule for a session: those stay open and are counted in `left`. 3. The calendar's own skip of a skippable occurrence leaves one open, and overdue, while it is `in_review` or `executing` or has open sub-Todos; once that is over the next sweep skips it. 4. People are unaffected: a person may skip any, except that a Todo with open sub-Todos cannot be closed by anyone, which is why that refusal is everybody's. |
+| C40 | (Stream F, amends FR-072.) Changes to a repeating Todo (made, edited, deleted) and skips of its Todos are in the owner's recent changes, but are not undone from there: they have `undoable: false`, and an undo answers `409 calendar_change_not_undoable` saying what to do instead. Undoing one would reopen a cancelled Todo or work out again which periods are owed, and so could create or remove real Todos, which is worse than putting it right by hand. The way back by hand: after an edit, the owner edits the repeating Todo; after a skip, they open the skipped Todo again, and the calendar then neither skips it again nor makes a second one for that period; after a deletion, they make it again, which is also the way back for the open Todos closed with it (the operator can open one of those by itself). A member may do that for a Todo a repeating Todo on their own calendar made, when a skip cancelled it, whether their own, an agent's or the calendar's: the one cancelled Todo a member may open again (`cancelled → backlog`, `G/calendar/series-reopen.ts`). It is told from the mark the calendar leaves on the Todo's status change when it closes one, `skipped` or `closedWithSeries`, so one cancelled by hand (no mark) or closed with its repeating Todo stays closed to them. The role and the member-only tree are still needed, so one the operator has since assigned is the operator's to open. Opening one starts nobody on it, and a session may not. `memberCanReopen` on `GET /api/member/todos/:id` says when, and the app shows Reopen only then. |
+| C41 | (Stream I, amends FR-054.) For a calendar that belongs to a member, a board hook's payload says whose calendar it is, which event happened and how many changes there were (`summary`), and nothing of them: `changes` is empty, so no block times, Todo titles, busy times, days off or reasons, whatever board the Todo is on. The operator can't open that calendar, and a hook must not hand over what is on it. The envelope every hook gets (fire id, time, who made the change, chain) stays. The operator's own calendar keeps the full payload, and so does the calendar of an instance owner's account, who is the operator; an account that is gone or no longer an owner is a member's. What was left out before is still left out: a change in the at-risk list that is only about Todos on private boards the hook may not read fires nothing. |
+| C42 | (Stream H, amends FR-032.) The warning margin of a repeating Todo's occurrence is dropped only when it would reach back to the start of that occurrence's own period. A daily one's margin covers its whole day, so it would be at risk wherever it was placed. It still warns when the work does not fit before its deadline or is late already, and a longer period keeps its margin. Other Todos are unchanged. (Stream N.) The deadline is stored and shown as the period's last day, and its margin still counts back from the moment the period ends, not from the end of that day as any other whole-day deadline's does. The two differ when the period ends on a day off: a week from Monday is due on Sunday, and work placed on its Friday is still at risk. |
+| C43 | (Stream M, narrows FR-015.) A start date begins at its instant when it has a time, and when it is a whole day at 00:00 of that day in the zone of the calendar the Todo is on: the one chosen for it, else its human assignee's, else the operator's; an owner with no zone has the instance's, then the host's. 1. A dispatch armed on the date fires then. It is worked out when needed and never stored, so a new day, zone or calendar moves the dispatch. 2. The hold on starting a Todo lifts at the same instant, armed or not, with the calendar on or off. It used to lift at midnight UTC, so this differs from before by the zone's offset. 3. Arming with a bare date stores a whole day, and with a time clears the whole-day flag; a day or time that has begun starts the Todo now, as does moving an armed Todo to one. The order rule reads both flags, so a dispatch may fall on the day of a whole-day deadline. 4. The backfill of date-only values leaves out a Todo armed when it runs, so a dispatch scheduled before the upgrade fires at the instant its maker was shown; it runs once, so no later boot flags that date. 5. The instant a whole day begins tells what time zone its calendar keeps, so nobody is sent it: payloads, the Todo's history, the hold's refusal and the board walk name the day. How late a dispatch started is said of a time only, since with the event's own time it would give the instant away. 6. The ticker is woken by each write that can bring an instant nearer (the date, its flag, the calendar, the person, their zone, a config reload), not only by its 30-second pass. 7. An occurrence of a repeating Todo that closes (done, cancelled, skipped, or closed with its series) drops the dispatch scheduled on it in the same transaction, and its history says so, so opening it again does not bring the old schedule back. A Todo that does not repeat keeps its schedule, as before: it starts nothing while the Todo is closed. 8. Scheduling, moving or cancelling a dispatch, or starting one early, fires `todo.scheduling_changed` once when it changes the start date or whether that is a whole day, as an edit of the date does, and as made by whoever did it. Scheduling one on the date already set does not, nor does a cancel that keeps the date, the dispatch starting at its time, or an occurrence closing. |
+| C44 | (Stream N, amends FR-078 on calendars.) A session that has read a calendar with external events carries its owner's personal board, and must still be able to keep busy time. 1. Busy time needs no title. None is stored as null, never as the word, and reads as "Busy" in the app, the tool, recent changes, quick fixes and the scheduler's input; a title can be given later. 2. Words on a member's calendar (a title, a reason or a schedule's name) are judged as if they went to that member's personal board, because only the member, sessions acting for them and the employees granted on that board open that calendar. The calendar judged is the one the thing written is stored on, not one named beside it. 3. `@operator`'s calendar is read by any employee, so a marked session's words are still refused there, as they are on an instance owner's own calendar, which board hooks are told of as the operator's, whether or not that account is still on. 4. Since such words may now be on it, a session given the words on a member's calendar is marked with that member's personal board, as it is for an event's title, and so is a scheduler run's. The answer to a write counts: it can give words somebody else put there. Words the calendar writes itself (Busy, Time off, the two schedules it starts with, the reasons it records such as "Placed by hand") mark nobody. The placer's reasons say which schedule it used, so one marks only when it holds a name somebody gave a schedule of that calendar, now or before. 5. A refusal says "send the change without it" only where that works. A schedule has to have a name, so that is left to the calendar's owner, and so is making a new one, whose id everyone who reads a Todo planned in it sees. |
+| C45 | (Stream M, applies FR-070, FR-073, FR-078, C34 and C38 to work scheduled for later.) 1. A scheduled message or dispatch is judged by the same rules as one made now, when it is scheduled or changed and again when its time comes, since the board, its members and the session's marks may have changed. A dispatch refused then starts nothing, and the Todo's history says why, naming no private board but the Todo's own. 2. A waiting message is its sender's content: whoever may not read the sender's session does not see, change, send or cancel it, though they may read the session it is for. 3. A connector anchor schedules and edits no message while its window is open (C34), because the message would go out after the marks had lapsed, with nothing to mark its reader. 4. Nobody schedules a message to a member's scheduler run. |
+| C46 | (Stream N, completes FR-072 for external events.) 1. Ignoring an external event, unlinking one and making one a Todo are recorded under whoever did it, with any reason, and listed for the calendar's owner when that was somebody else. What a sync or a rule does stays `google`'s. 2. Ignoring and unlinking are entity `event` and are undone from the list while the event is still as they left it. An unlinked event is tied to its Todo again only while that Todo is open, on this calendar, and has the title and time the two last agreed on: otherwise the next sync would write what changed here to the event in Google, which no undo should do. 3. A made Todo is its own `todo_schedule` change (`before` null, `after.fromEvent`), listed without undo, since undoing it would remove a real Todo, as in C40: the way back is to unlink the event and close the Todo. 4. A change to an event is listed, and can be undone, only for a reader of that calendar's events who may read the Todo it names; the record holds the event's ids and never its title. 5. A session carrying private content may give a reason with one only where the owner's personal board may take that content, since that board's members are who reads it. |
+| C47 | (Stream M, applies FR-070, FR-073, FR-078 and C38 to main's decision prompts, login retry and stop.) 1. A decision is read, answered and withdrawn by whoever may read the Todo it is asked on, or the session whose chat it is asked in; to anyone else it does not exist, on every route, feed and call. 2. A marked session asks only on a Todo it may write to, and not in its own chat when nobody who answers as the operator may open it, because the question would wait for ever. 3. Asking on a private board's Todo marks the session. An asker the board is closed to by the time of the answer counts as gone: the answer goes to the Todo's owner if the board is open to them, and the asker's card says only that it was answered. 4. A scheduler run's turn refused for a signed-out login is not owed and is never restarted: the refusal closed the run, its tools would refuse the turn, and the next run plans from the calendar as it then is. 5. A stopped session the reader may not open is not named on the Limits page, which says only that there are some; the retry restarts it with the rest. 6. Whoever may stop a session but not read it is told its background tasks' ids, kinds and start times, and nothing of what they ran. 7. A connection that goes on streaming one session, a terminal or a voice call, is judged as long as it lasts and not only as it opens, by one shared check (`G/calendar/privacy/session-watch.ts`). When the session closes to its viewer, because it was given private content or because they lost the board, it closes with 4401 and says why: nothing more is sent, a saved screen included, and nothing typed or said is taken. A check that cannot be made counts as closed. A decision a call holds is let go of, unsaid, once its listener may no longer read it. |
+| C48 | (Closing, narrows FR-037.) Block-start notifications and the daily plan go in the web app and, for the operator, through the operator's connector. In the mobile shell they show on the page while it is open and are not phone notifications in this release. `docs/calendar.md` says so. |
+| C49 | (Stream O, amends FR-078.) A session carrying private content may change a Todo's scheduling fields (`PATCH /api/work-items/:id/schedule`, the tool's `set_todo`) on a board whose readers are not all members, when the body carries no `reason`. Reading a calendar with external events marks the session (C44), and saying how long a Todo takes is what it does next. 1. No other field there carries words: each is a number, a flag, one of a fixed set, a time stored as the instant it is read as, a person's calendar or a schedule that calendar already has, and a marked session can't make a schedule (C44). A value that is refused is kept nowhere: not in the Todo's history, the calendar's record or the log. 2. A reason is refused, with a message to send the change without it, unless the Todo's board may take it. 3. Only the marks rule is lifted: which calendars the session may use (C36), the board's own access and department scope still apply. 4. Only this route: other edits of the Todo, its due and start dates included, comments and new Todos stay refused. |
+| C50 | (Stream O, amends FR-057 and FR-072.) An undo of a delete that says it put a block back has put it back where it was, with its work planned once. By then the calendar has usually placed that work again, and repair drops the latest of a Todo's blocks first, so the one put back was often the one to go. 1. What the calendar placed for the same Todo since, or stretched to cover the work, makes way: one in the block's place, then as many as the Todo has too much planned, up to the minutes of the block, in the order they were placed. Those placed before this delete, for another block taken away earlier, come last. One longer than that goes whole, and what is left is placed again. 2. A block never makes way when it is pinned, partly done, at a fixed time, begun, or at a time a person or an employee chose, which a block put back by an undo is. So no undo takes away what another put back, and several deletes of what was planned are undone in any order; but once a block that stood in for a deleted one has itself been deleted and put back, the first is refused, since its work is planned. Nor does one the calendar would not plan again, its Todo being no longer auto-scheduled, except for a block of the same Todo that brings back as much. Another Todo's block in its place goes too if it may, and is placed again. 3. The placer is then asked, in the same transaction, whether it would leave the block there, and the Todo's others that were put there by hand or by an undo. If it would not, or the time has passed since the delete, the undo is refused with `409 calendar_block_no_room` and the reason, and nothing changes. A pinned or partly done block, which the placer never moves, is refused over another block that can't make way, a meeting, busy time or time off. 4. One that was already over when it was deleted goes back as the record it is. 5. The block is as it was and has no mark for this: ordinary planning treats it as any other, and still drops the latest first. 6. Undoing a run follows the same rules, for the blocks it moved as for those it removed. A block that could not stay is left as the run put it, listed under `notRestored` with the reason, and the rest goes back; the preview says the same. 7. On a calendar that is turned off nothing is placed, so the block simply goes back, and only what was placed in its stead goes. 8. Undoing a move made by hand is as it was: the block goes back, and repair may then move it, as it may any other. |
+| C51 | (After release, the operator's call; amends the default in T001, C18 and principle IV's row.) The calendar is on unless `calendar.enabled` is `false`. 1. One reader, `calendarOn` (`G/shared/calendar-config.ts`), answers for every route, tool, hook, timer and page. 2. Each person still turns on their own calendar. Until somebody does, nothing is placed and no run starts, so an upgrade alone spends nothing. Turning the first one on, a member's included, starts the hourly job within the limits per person (FR-052). 3. The default manifest gains the `calendar` tool, 55 tools and 5123 tokens on pi (+178), the total its own budget case pins. 4. A feature read that fails still hides the calendar. 5. A session can turn no calendar on or off, since turning one on is the owner's consent to its runs. On a calendar that is not turned on, a session's writes are `409 calendar_not_enabled`, except a Todo's own scheduling fields, and the tool's `read` and `set_todo` say in their reply that the calendar is not turned on. |
+
+## Phases
+
+The build order, waves and streams are in [tasks.md](tasks.md) (calls C20 to C22). In
+short: wave 1 builds the foundations, the pure placer and the web shell side by side; wave 2
+the privacy read side, the placer's storage and repair service, the Todo time fields and
+Google's OAuth and client; wave 3 the rest of privacy, the calendar views, scheduler runs
+and Google sync; wave 4 the agent tool, repeating Todos, hooks and notifications, settings
+and the conformance pass. No wave runs more than five streams. Streams B2, B3, E, G1 and G2
+are reviewed by principal QA, the rest by senior QA, and every stream's PR is checked by
+the principal before it merges into `feat/todo-calendar`.
+
+## Risks
+
+| # | Risk | Mitigation |
+|---|---|---|
+| R-a | Google may expire grants of unverified production apps, or tighten sensitive scopes. | The sync health check tells the user once; the dedicated-calendar design still works with fewer scopes; verified in the first sync task on a test account. |
+| R-b | The privacy gate misses a route. | SC-010 red tests per route; the write gate is table-driven and checked against `SCOPED_ROUTES`, and a read inventory test fails on any `GET` route without a reader rule. |
+| R-c | Hourly sessions cost more than expected. | Time passing never starts a session; the fingerprint skip; per-user daily run and monthly cost caps; an instance concurrency cap; the operator's allow-list of engines, models and employees; the repair placer doing most work without a session. |
+| R-d | Session adjustments fight the repair placer. | Repair never moves a valid block; only replan does, and only inside a run. |
+| R-e | OAuth tokens in `secrets/` are included in backups. | Stated in the docs; a backup option to exclude `secrets/calendar/` is a task. Security sign-off by the operator before the release reaches `main` (G2 may merge into the integration branch first; there is no staging branch, so nothing is deployed before then). |
+| R-f | Personal boards use Todo-id prefix space. | 17,576 prefixes; one per user is negligible. |
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/013-todo-calendar/
+├── spec.md
+├── plan.md            # this file
+├── research.md        # decisions R1 to R13
+├── data-model.md      # side tables, states, owners
+├── quickstart.md      # how to try each phase on a sandbox
+├── contracts/
+│   ├── calendar-api.md      # HTTP routes
+│   ├── mcp-calendar.md      # the gated tool and the run toolset
+│   └── config-file.md       # the per-user config file
+├── checklists/requirements.md
+└── tasks.md           # /speckit-tasks
+```
+
+### Source Code (repository root)
+
+```text
+packages/hundredfold/src/
+├── calendar/
+│   ├── schema.ts            # side-table DDL, soundness checks
+│   ├── store.ts             # reads and writes, change records
+│   ├── time.ts              # zones, date-only, 5-minute grid
+│   ├── placer/              # pure placement, deadline states
+│   ├── repair-service.ts    # debounced per-owner repair, deadline sweep
+│   ├── runs/                # cron action, fingerprint, session start, validate, undo
+│   ├── series.ts            # repeating Todos
+│   ├── privacy/             # board privacy, readable boards, marks, gate
+│   ├── google/              # OAuth, REST client, sync loop, two-way rules
+│   └── routes.ts            # /api/calendar/*
+├── mcp/calendar-tools.ts, mcp/calendar-run-tools.ts
+└── (edits) work-items/, gateway/, board-walk/, board-hooks/, accounts/, cron/
+packages/hundredfold/template/
+├── calendar.md              # config template, seeded per user with wx
+├── skills/calendar-scheduler/SKILL.md   # the run's instructions
+└── skills/calendar/SKILL.md             # args per op of the calendar tool
+packages/web/src/routes/calendar/   # view, blocks, strip, drawer, sheets, settings
+docs/calendar.md                    # user documentation, Google setup
+```
+
+**Structure Decision**: one new gateway module, `calendar/`, owns the feature; edits to
+existing modules are limited to the hook points in the tables above.

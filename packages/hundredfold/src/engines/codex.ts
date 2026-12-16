@@ -1,5 +1,5 @@
-import { extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
-export { extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
+import { NO_CODEX_USAGE, codexTurnSpend, extractCodexContextTokens, extractCodexTokenUsage, lastCodexTranscriptContextTokens, lastCodexTranscriptTotalUsage, type CodexTokenUsage } from './codex-usage.js';
+export { NO_CODEX_USAGE, codexRolloutTotalUsage, extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, codexTurnSpend, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,7 +9,6 @@ import { logger } from "../shared/logger.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { CODEX_HOMES_DIR } from "../shared/paths.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
-import { costOfUsage } from "../shared/model-pricing.js";
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { CodexNativeAgents } from "./codex-native-agents.js";
@@ -478,10 +477,22 @@ export function codexChildEnv(
 }
 
 
+/**
+ * The thread's counters before a turn. They are the thread's, not the session's and not this process's: Codex keeps
+ * them in the thread's rollout, which the interactive engine and a restarted gateway write and read as well, so a
+ * turn counts on from there. A new thread starts from zero. Undefined when a resumed thread's rollout cannot be read.
+ */
+function usageBefore(resumeThreadId: string | undefined, sessionsDir: string): CodexTokenUsage | undefined {
+  return resumeThreadId ? lastCodexTranscriptTotalUsage(resumeThreadId, sessionsDir) : NO_CODEX_USAGE;
+}
+
+function codexCountersEqual(a: CodexTokenUsage, b: CodexTokenUsage): boolean {
+  return a.inputTokens === b.inputTokens && a.cachedInputTokens === b.cachedInputTokens && a.outputTokens === b.outputTokens;
+}
+
 export class CodexEngine implements InterruptibleEngine {
   name = "codex" as const;
   private liveProcesses = new Map<string, LiveProcess>();
-  private totalUsage = new Map<string, CodexTokenUsage>();
 
   constructor(private readonly opts: CodexEngineOpts = {}) {}
 
@@ -557,6 +568,7 @@ export class CodexEngine implements InterruptibleEngine {
 
     const cleanEnv = this.buildCleanEnv(sessionId, sessionHome?.home);
     const nativeAgents = new CodexNativeAgents(transcriptSessionsDir, opts.resumeSessionId);
+    const usageAtTurnStart = usageBefore(opts.resumeSessionId, transcriptSessionsDir);
 
     return new Promise((resolve, reject) => {
       const proc = spawn(bin, args, {
@@ -579,8 +591,6 @@ export class CodexEngine implements InterruptibleEngine {
       let terminalSeen = false;
       let turnError: string | null = null;
       let lastContextTokens: number | undefined;
-      const usageAtTurnStart = this.totalUsage.get(sessionId)
-        ?? { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
       let latestTotalUsage: CodexTokenUsage | undefined;
       let lineBuf = "";
       let hardTimeout: NodeJS.Timeout | undefined;
@@ -597,10 +607,15 @@ export class CodexEngine implements InterruptibleEngine {
         if (nativeAgentTimer) { clearInterval(nativeAgentTimer); nativeAgentTimer = undefined; }
       };
       const resetTextBlockRun = () => { lastStreamedTextBlock = null; };
-      const turnCost = (): number | undefined => {
-        if (!latestTotalUsage) return undefined;
-        this.totalUsage.set(sessionId, latestTotalUsage);
-        return costOfUsage(opts.model, codexUsageDelta(usageAtTurnStart, latestTotalUsage));
+      // What the turn added to its thread's counters. A turn cut off before its terminal event has no counters of its
+      // own to report, but the rollout has kept what it spent so far.
+      const turnSpend = (): Pick<EngineResult, "cost" | "usage"> => {
+        if (!usageAtTurnStart) return {}; // The turn's share of the counters is unknown, which is not zero.
+        if (latestTotalUsage) return codexTurnSpend(opts.model, usageAtTurnStart, latestTotalUsage);
+        const thread = threadId || opts.resumeSessionId || "";
+        const sofar = thread ? lastCodexTranscriptTotalUsage(thread, transcriptSessionsDir) : undefined;
+        if (!sofar || codexCountersEqual(usageAtTurnStart, sofar)) return {};
+        return codexTurnSpend(opts.model, usageAtTurnStart, sofar);
       };
       const streamTextBlock = (delta: StreamDelta) => {
         if (!onStream) return;
@@ -643,7 +658,7 @@ export class CodexEngine implements InterruptibleEngine {
         }
 
         logger.info(`Codex turn settled on terminal event (thread: ${threadId || "none"}, turns: ${numTurns})`);
-        const cost = turnCost();
+        const spend = turnSpend();
         const settledError = terminationReason || (nativeInterrupted ? "Native agent work stopped before completion" : resultText.trim() ? undefined : (turnError ?? undefined));
         resolve({
           sessionId: resolvedThreadId,
@@ -651,7 +666,7 @@ export class CodexEngine implements InterruptibleEngine {
           error: settledError,
           numTurns: numTurns || undefined,
           ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
-          ...(cost === undefined ? {} : { cost }),
+          ...spend,
           ...codexRateLimitFor(settledError, resolvedThreadId, transcriptSessionsDir),
         });
       };
@@ -825,6 +840,7 @@ export class CodexEngine implements InterruptibleEngine {
             error: terminationReason,
             numTurns: numTurns || undefined,
             ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
+            ...turnSpend(),
           });
           return;
         }
@@ -833,7 +849,7 @@ export class CodexEngine implements InterruptibleEngine {
           // A non-empty agent message means the turn genuinely succeeded — don't
           // surface a transient/benign error item (e.g. the `web_search_request`
           // deprecation notice that codex emits before the answer) as a failure.
-          const cost = turnCost();
+          const spend = turnSpend();
           const settledError = nativeInterrupted ? "Native agent work stopped before completion" : resultText.trim() ? undefined : (turnError ?? undefined);
           resolve({
             sessionId: resolvedThreadId,
@@ -841,7 +857,7 @@ export class CodexEngine implements InterruptibleEngine {
             error: settledError,
             numTurns: numTurns || undefined,
             ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
-            ...(cost === undefined ? {} : { cost }),
+            ...spend,
             ...codexRateLimitFor(settledError, resolvedThreadId, transcriptSessionsDir),
           });
           return;
@@ -862,6 +878,7 @@ export class CodexEngine implements InterruptibleEngine {
           result: resultText,
           error: errMsg,
           ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
+          ...turnSpend(),
           ...codexRateLimitFor(errMsg, resolvedThreadId, transcriptSessionsDir),
         });
       });

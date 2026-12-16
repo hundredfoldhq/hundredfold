@@ -307,7 +307,9 @@ describe("OpencodeEngine turns on an OpenCode 2 server", { timeout: 30_000 }, ()
     expect(result.result).toBe("tool done");
     expect(result.numTurns).toBe(2);
     expect(result.cost).toBeCloseTo(0.02);
-    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "text"]);
+    // Each step also reports how full the context window is, for the chat to follow the turn.
+    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "context", "text", "context"]);
+    expect(deltas.filter((d) => d.type === "context").map((d) => Number(d.content) > 0)).toEqual([true, true]);
     expect(deltas[0]).toMatchObject({ toolName: "shell", content: "shell: echo hi-from-tool" });
     expect(deltas[1]).toMatchObject({ toolName: "shell", content: "hi-from-tool\n" });
     expect(deltas[0]!.toolId).toMatch(/^call_/);

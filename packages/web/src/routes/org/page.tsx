@@ -23,8 +23,21 @@ const OrgMapFallback = (
   </div>
 );
 
+/** The map's top node: the gateway itself, which no employee file describes. */
+function cooNode(portalName: string | null | undefined): Employee {
+  return {
+    name: (portalName ?? LEGACY_PORTAL_NAME).toLowerCase(), // internal COO slug, not a display string
+    displayName: portalName ?? PRODUCT_NAME,
+    department: "",
+    rank: "executive",
+    engine: "claude",
+    model: "opus",
+    persona: "COO and AI gateway daemon",
+  };
+}
+
 export default function OrgPage() {
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [written, setWritten] = useState<Employee[]>([]);
   const [hierarchy, setHierarchy] = useState<OrgHierarchy | undefined>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,9 +48,13 @@ export default function OrgPage() {
   const selectedName = params.get("employee");
   // A department's panel is linkable the same way, and the two never show together.
   const selectedDepartment = params.get("department");
+  const { settings } = useSettings();
+  const coo = useMemo(() => cooNode(settings.portalName), [settings.portalName]);
+  const employees = useMemo(() => [coo, ...written], [coo, written]);
+  // An employee of the COO node's name is the one with a file behind it.
   const selected = useMemo(
-    () => employees.find((e) => e.name === selectedName) ?? null,
-    [employees, selectedName],
+    () => [...written, coo].find((e) => e.name === selectedName) ?? null,
+    [written, coo, selectedName],
   );
   const openPanel = useCallback(
     (key: "employee" | "department" | null, value?: string) => {
@@ -47,6 +64,7 @@ export default function OrgPage() {
           const next = new URLSearchParams(current);
           next.delete("employee");
           next.delete("department");
+          next.delete("edit");
           if (key && value) next.set(key, value);
           return next;
         },
@@ -55,6 +73,16 @@ export default function OrgPage() {
     },
     [setParams],
   );
+  // `edit=fallback` beside `employee` opens the editor at the fallback chain (the chat inspector's "Edit chain").
+  // It is spent once the editor is up, so the same link opens it again and a reload does not.
+  const editFallback = params.get("edit") === "fallback";
+  const takeEditRequest = useCallback(() => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("edit");
+      return next;
+    }, { replace: true });
+  }, [setParams]);
   const setSelected = useCallback(
     (emp: Employee | null) => openPanel(emp ? "employee" : null, emp?.name),
     [openPanel],
@@ -71,7 +99,6 @@ export default function OrgPage() {
   }, [departments.data]);
   const panelOpen = !!selected || !!selectedDepartment;
   const closeRef = useRef<HTMLButtonElement>(null);
-  const { settings } = useSettings();
 
   const loadData = useCallback(() => {
     setLoading(true);
@@ -79,21 +106,12 @@ export default function OrgPage() {
     api
       .getOrg()
       .then((data: OrgData) => {
-        const coo: Employee = {
-          name: (settings.portalName ?? LEGACY_PORTAL_NAME).toLowerCase(), // internal COO slug, not a display string
-          displayName: settings.portalName ?? PRODUCT_NAME,
-          department: "",
-          rank: "executive",
-          engine: "claude",
-          model: "opus",
-          persona: "COO and AI gateway daemon",
-        };
-        setEmployees([coo, ...data.employees]);
+        setWritten(data.employees);
         setHierarchy(data.hierarchy);
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [settings.portalName]);
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -116,7 +134,7 @@ export default function OrgPage() {
   // a reportsTo change) and refresh the open panel with the saved employee.
   const handleEmployeeUpdated = useCallback(
     (emp: Employee) => {
-      setEmployees((current) => current.map((e) => (e.name === emp.name ? emp : e)));
+      setWritten((current) => current.map((e) => (e.name === emp.name ? emp : e)));
       loadData();
       setSelected(emp);
     },
@@ -191,8 +209,10 @@ export default function OrgPage() {
                 {selected ? (
                   <EmployeeDetail
                     name={selected.name}
-                    prefetched={selected.rank === "executive" ? selected : undefined}
+                    unwritten={selected === coo ? coo : undefined}
                     onUpdated={handleEmployeeUpdated}
+                    editFallback={editFallback}
+                    onEditFallbackTaken={takeEditRequest}
                   />
                 ) : (
                   <DepartmentPanel

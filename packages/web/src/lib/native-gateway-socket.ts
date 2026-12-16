@@ -1,8 +1,28 @@
-import { type GatewaySocketConnection } from "./gateway-transport"
+import { GATEWAY_SOCKET_CLOSED, type GatewaySocketConnection } from "./gateway-transport"
 
 export class StaleGatewayGenerationError extends DOMException {
   constructor() {
     super("The gateway changed before this response arrived", "AbortError")
+  }
+}
+
+/**
+ * What a page that is about to start again gets for a socket: one that never connects and never says
+ * anything, so the old app tree cannot reach the gateway it is being replaced on.
+ */
+export function quietSocket(): GatewaySocketConnection {
+  return {
+    readyState: GATEWAY_SOCKET_CLOSED,
+    binaryType: "blob",
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    onerror: null,
+    addEventListener() {},
+    send() {
+      throw new StaleGatewayGenerationError()
+    },
+    close() {},
   }
 }
 
@@ -12,7 +32,6 @@ export class StaleGatewayGenerationError extends DOMException {
  * `release` lets the owner forget this socket once it can no longer deliver.
  */
 export class GuardedSocket implements GatewaySocketConnection {
-  binaryType: BinaryType = "blob"
   onopen: ((event: Event) => void) | null = null
   onmessage: ((event: MessageEvent) => void) | null = null
   onclose: ((event: CloseEvent) => void) | null = null
@@ -38,6 +57,12 @@ export class GuardedSocket implements GatewaySocketConnection {
   }
 
   get readyState() { return this.inner.readyState }
+
+  // The inner socket is the one that decides what a binary frame arrives as, so the page's choice goes to it. Kept
+  // here instead, it would leave the inner socket on "blob" and a consumer that reads bytes (the terminal) would get
+  // a Blob and see no data.
+  get binaryType(): BinaryType { return this.inner.binaryType }
+  set binaryType(value: BinaryType) { this.inner.binaryType = value }
 
   addEventListener(type: "message", listener: (event: MessageEvent) => void): void {
     if (type === "message") this.#listeners.add(listener)

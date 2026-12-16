@@ -25,7 +25,7 @@ const fixtures = JSON.parse(fs.readFileSync(path.join(sandboxHome, 'ui-capture-f
 // A screen that needs the padded thread is only part of the default set when it was asked for.
 const screens = only.length
   ? SCREENS.filter((s) => only.includes(s.name))
-  : SCREENS.filter((s) => !s.longThread || process.env.HUNDREDFOLD_CAPTURE_MESSAGES)
+  : SCREENS.filter((s) => (!s.longThread || process.env.HUNDREDFOLD_CAPTURE_MESSAGES) && (!s.calendar || process.env.HUNDREDFOLD_CAPTURE_SEED_CALENDAR))
 fs.mkdirSync(outDir, { recursive: true })
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i

@@ -279,7 +279,9 @@ const backup = program.command("backup").description("Snapshot and restore insta
 withJson(backup.command("run").description("Snapshot every registered instance home, then prune")
   .option("--root <dir>", "Where snapshots are written")
   .option("--retention-days <days>", "Days of snapshots to keep")
-  .option("--max-total-gb <gb>", "Total size cap across every home")).action(backupAction("runBackup"));
+  .option("--max-total-gb <gb>", "Total size cap across every home")
+  .option("--without-calendar-secrets", "Leave the calendar's Google tokens out; a restore must connect Google again"))
+  .action(backupAction("runBackup"));
 withJson(backup.command("list").description("List the snapshots on disk").option("--root <dir>", "Where snapshots are written"))
   .action(backupAction("runBackupList"));
 withJson(backup.command("verify <snapshot>").description("Re-hash a snapshot against its manifest"))

@@ -60,7 +60,7 @@ function useNoticeStack() {
 
   useEffect(() => {
     const pending = timers.current
-    const show = (notice: Omit<Notice, 'id'>) => {
+    const show = ({ dismissAfterMs, ...notice }: Omit<Notice, 'id'> & { dismissAfterMs?: number }) => {
       const id = (nextId.current += 1)
       setNotices((current) => capSource([...current, { ...notice, id }], notice.source))
       // Per notice rather than one clock for the stack: a notice that arrives
@@ -68,7 +68,7 @@ function useNoticeStack() {
       const timer = setTimeout(() => {
         pending.delete(timer)
         setNotices((current) => current.filter((notice) => notice.id !== id))
-      }, DISMISS_AFTER_MS)
+      }, dismissAfterMs ?? DISMISS_AFTER_MS)
       pending.add(timer)
     }
     const unregisterApp = registerNoticeSink((notice) => show({ ...notice, source: 'app' }))
@@ -138,7 +138,7 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
           {notice.title}
         </p>
         {notice.description && (
-          <p className="break-words text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+          <p className="whitespace-pre-line break-words text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             {notice.description}
           </p>
         )}
@@ -148,7 +148,7 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
         aria-label="Dismiss"
         onClick={onDismiss}
         className={cn(
-          'size-[34px] shrink-0 cursor-pointer rounded-full bg-[var(--fill-tertiary)]',
+          'size-[34px] shrink-0 max-md:size-11 cursor-pointer rounded-full bg-[var(--fill-tertiary)]',
           'text-[length:var(--text-subheadline)] text-[var(--text-secondary)]',
           'transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] active:scale-[0.97]',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',

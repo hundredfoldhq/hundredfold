@@ -21,9 +21,10 @@ import { exitCodeFor, spawnLowPriority } from "./low-priority.mjs";
  * decision is a second place to get it wrong.
  */
 
-/** The turbo subcommand for this environment: serial in CI, default locally. */
+/** The turbo subcommand for this environment: serial in CI, default locally; `--continue` so one
+ * package's failure does not cut off the remaining suites. */
 export function turboArgs({ env = process.env } = {}) {
-  return env.CI ? ["run", "test", "--concurrency=1"] : ["run", "test"];
+  return env.CI ? ["run", "test", "--concurrency=1", "--continue"] : ["run", "test", "--continue"];
 }
 
 function main() {

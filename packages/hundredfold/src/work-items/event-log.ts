@@ -54,7 +54,13 @@ export type WorkItemEventKind =
   | 'recovery_exhausted'
   | 'anomaly_observed'
   | 'quiet_nudged'
-  | 'quiet_escalated';
+  | 'quiet_escalated'
+  // A scheduled dispatch (work-items/dispatch-schedule.ts): armed, cancelled, fired, skipped or failed at its time.
+  | 'dispatch_scheduled'
+  | 'dispatch_schedule_cancelled'
+  | 'dispatch_schedule_fired'
+  | 'dispatch_schedule_skipped'
+  | 'dispatch_schedule_failed';
 
 /** Actor recorded on the reconciler's own derived writes. */
 export const RECONCILER_ACTOR = 'reconciler';
@@ -308,6 +314,28 @@ export function hasDelegationEventBy(workItemId: string, actor: string): boolean
     )
     .get(workItemId, actor);
   return row !== undefined;
+}
+
+/**
+ * Who has delegated this Todo to `sessionId`, by the actors of the hand-offs that hold: one the session has since
+ * undone by linking itself to the Todo some other way (after a detach, or by starting it) no longer counts.
+ */
+export const delegationActorsTo = (workItemId: string, sessionId: string): string[] => handOffActorsTo(workItemId, sessionId, ['delegation']);
+
+/** The same for hand-offs made in any of these ways. A link recorded without one is the session's own doing, or older than the record. */
+export function handOffActorsTo(workItemId: string, sessionId: string, ways: ReadonlyArray<'delegation' | 'dispatch'>): string[] {
+  return initDb()
+    .prepare(
+      `WITH links AS (
+         SELECT rowid AS seq, actor, kind = 'delegation_landed' OR COALESCE(json_extract(detail, '$.via') IN (SELECT value FROM json_each(?)), 0) AS delegated
+           FROM work_item_events
+          WHERE work_item_id = ? AND kind IN ('session_linked', 'delegation_landed')
+            AND (CASE WHEN json_valid(detail) THEN json_extract(detail, '$.sessionId') END) = ?)
+       SELECT DISTINCT actor FROM links
+        WHERE delegated AND actor IS NOT NULL AND seq > COALESCE((SELECT MAX(seq) FROM links WHERE NOT delegated), 0)`,
+    )
+    .pluck()
+    .all(JSON.stringify(ways), workItemId, sessionId) as string[];
 }
 
 /** The later of two instants, either of which may be absent. ISO-8601 strings sort as time does. */

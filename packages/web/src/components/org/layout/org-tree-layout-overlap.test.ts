@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { getSmoothStepPath } from "@xyflow/react"
 import { buildTreeLayout, NODE_H, NODE_W } from "./d3-tree-layout"
+import { buildHierarchyLayout } from "./dagre-fallback"
 import type { Employee, OrgHierarchy } from "@/lib/api"
 
 /* A department with several managers and a child tier, a second department,
@@ -213,6 +214,26 @@ describe("org tree layout with several managers per department", () => {
 
       for (let i = 1; i < points.length; i++) {
         expectSegmentClear(edge, [points[i - 1], points[i]], employeeNodes, boxes, departmentOf)
+      }
+    }
+  })
+
+  it.each([
+    ["tidy tree", () => buildTreeLayout(employees, hierarchy, null)],
+    ["dagre fallback", () => buildHierarchyLayout(employees, hierarchy, null)],
+  ] as const)("%s paints opaque department wells below the edge layer, and cards above it", (_engine, build) => {
+    const { nodes, edges } = build()
+    const wells = nodes.filter((n) => n.type === "departmentGroup")
+    const cards = nodes.filter((n) => n.type === "employeeNode")
+    expect(wells.length).toBeGreaterThan(0)
+    expect(edges.length).toBeGreaterThan(0)
+    for (const edge of edges) {
+      const edgeZ = edge.zIndex ?? 0
+      for (const well of wells) {
+        expect(well.zIndex ?? 0, `${well.id} covers ${edge.id}`).toBeLessThan(edgeZ)
+      }
+      for (const card of cards) {
+        expect(card.zIndex ?? 0, `${card.id} falls behind ${edge.id}`).toBeGreaterThanOrEqual(edgeZ)
       }
     }
   })

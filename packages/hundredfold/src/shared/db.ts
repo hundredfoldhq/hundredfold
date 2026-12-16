@@ -9,13 +9,19 @@ import { assertLocalDatabasePath } from './local-db-guard.js';
 import { getPackageVersion } from './version.js';
 import { logger } from './logger.js';
 import { migrateWorkItemsSchema, preflightWorkItemsDatabase, UNSUPPORTED_PRERELEASE_TODO_DATA, WORK_ITEMS_BACKUP_SUFFIX } from '../work-items/migrate.js';
+import { backfillDateOnly } from "../calendar/backfill.js";
 import type { WorkItemSchemaPreflight } from '../work-items/migrate.js';
 import { migrateWorkItemSearchIndex } from '../work-items/search-index.js';
 import { migrateHeartbeatsSchema } from '../heartbeats/migrate.js';
 import { migrateBoardHooksSchema } from '../board-hooks/migrate.js';
+import { LOGIN_STOPS_DDL } from '../sessions/login-stops-schema.js';
 import { migratePluginsSchema } from '../plugins/migrate.js';
 import { migrateFilesSchema } from '../sessions/migrate-files.js';
 import { CREATE_ENGINE_SPEND_TABLE } from '../sessions/engine-spend.js';
+import { CREATE_SESSION_COST_MARKS_TABLE } from '../sessions/cost-marks.js';
+import { migrateUsageLedger } from '../sessions/usage-ledger.js';
+import { ensureUsageAnalyticsIndexes } from '../sessions/usage-analytics-store.js';
+import { CREATE_SCHEDULED_MESSAGES_TABLE } from '../sessions/scheduled-messages-schema.js';
 import { CREATE_TABLE, CREATE_MESSAGES_TABLE, CREATE_MESSAGES_INDEX, CREATE_META_TABLE, CREATE_MESSAGES_ORDER_INDEX, CREATE_MESSAGES_PARTIAL_INDEX, CREATE_SESSION_KEY_INDEX, CREATE_DELEGATION_IDEMPOTENCY_INDEX, CREATE_LAST_ACTIVITY_INDEX, CREATE_PARENT_INDEX, CREATE_WORKFLOW_RUN_INDEX, CREATE_STATUS_INDEX, CREATE_WORK_ITEM_SESSION_INDEX, CREATE_QUEUE_ITEMS_TABLE, CREATE_FILES_TABLE, CREATE_CHAT_PINS_TABLE, CREATE_TOOL_DETAILS_TABLE, migrateMessagesSchema, migrateFtsSchema, migrateSessionsSchema, migrateQueueItemsSchema, migrateCallbackDeliveriesSchema, runImmediateMigrationWithRetry, runSqliteBusyRetry } from '../sessions/migrate.js';
 
 let db: Database.Database | undefined;
@@ -260,6 +266,7 @@ export function initDb(): Database.Database {
     // The next public release is the first Todo release: create the clean model
     // directly, or replace only a read-only-preflighted empty prerelease shape.
     migrateWorkItemsSchema(database, todoPreflight);
+    backfillDateOnly(database); // once: flags the date-only values the date picker wrote
     migrateWorkItemSearchIndex(database);
     migrateHeartbeatsSchema(database);
     migrateBoardHooksSchema(database);
@@ -272,11 +279,16 @@ export function initDb(): Database.Database {
     database.exec(CREATE_QUEUE_ITEMS_TABLE);
     migrateQueueItemsSchema(database);
     migrateCallbackDeliveriesSchema(database);
+    database.exec(LOGIN_STOPS_DDL);
     database.exec(CREATE_FILES_TABLE);
     migrateFilesSchema(database);
     database.exec(CREATE_CHAT_PINS_TABLE);
     database.exec(CREATE_TOOL_DETAILS_TABLE);
     database.exec(CREATE_ENGINE_SPEND_TABLE);
+    migrateUsageLedger(database);
+    ensureUsageAnalyticsIndexes(database);
+    database.exec(CREATE_SESSION_COST_MARKS_TABLE);
+    database.exec(CREATE_SCHEDULED_MESSAGES_TABLE);
   });
   try {
     runImmediateMigrationWithRetry(initialize);

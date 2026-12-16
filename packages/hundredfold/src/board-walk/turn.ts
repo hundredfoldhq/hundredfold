@@ -1,5 +1,4 @@
-import { getWorkItem } from "../work-items/store.js";
-import { digestTodo, listOpenTodos, OPEN_STATUSES } from "./board.js";
+import { digestTodo, listOpenTodos, OPEN_STATUSES, walkableTodo } from "./board.js";
 import { boardLine, renderTodo } from "./board-render.js";
 import { readStartDecision, readTodoDecision } from "./decisions.js";
 import { applyTodo, pruneFlags, startTodo, type ApplyDeps } from "./apply.js";
@@ -117,7 +116,7 @@ export class WalkTools {
 
   private async todo(args: Record<string, unknown>): Promise<WalkToolResult> {
     const id = typeof args.id === "string" ? args.id.trim() : "";
-    const item = id ? getWorkItem(id) : undefined;
+    const item = id ? walkableTodo(id) : undefined;
     if (!item) return { ok: false, text: `there is no Todo ${JSON.stringify(id)}` };
     if (!OPEN.has(item.status)) return { ok: false, text: `${item.id} is ${item.status}; the walk only handles open Todos` };
     const todo = await digestTodo(item, { resolveLink: this.opts.apply.resolveLink, flagged: this.opts.flagged, now: this.opts.apply.now() });

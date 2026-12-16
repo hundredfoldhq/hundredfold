@@ -37,8 +37,15 @@ url = "2"
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 
+# One OS-backed credential store per desktop OS, each a distinct keyring backend: the
+# Keychain on Apple platforms, Windows Credential Manager, and the freedesktop Secret
+# Service on Linux (`crypto-rust` keeps OpenSSL out of the build). Android has no
+# backend, so it keeps the in-memory store; see `credentials.rs`.
 [target.'cfg(target_vendor = "apple")'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 
 # The gateway socket verifies TLS against the OS root store, except on iOS where
 # rustls cannot read one (it reports "no native root CA certificates found"): there it
@@ -54,6 +61,9 @@ jni = "0.21"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+# The web view the shell runs on; the version and feature level wry (inside tauri) pins, so this adds nothing to the build.
+webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+keyring = { version = "3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3"

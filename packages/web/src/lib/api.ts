@@ -2,6 +2,7 @@ import { authFetch, isMemberSession } from "@/lib/auth"
 import { toolDetailFromWire, type ToolDetailView } from "@/lib/tool-summary"
 import { memberAttachmentPath } from "@/lib/member-source"
 import type { TodoStopCauseWire } from "@/lib/parked"
+import type { DecisionWire } from "@/lib/decision-wire"
 import type {
   CreateNoteInput,
   NoteDocumentResponse,
@@ -14,7 +15,7 @@ import { createVoiceApi } from "@/lib/api-voice"
 import { createTodoCaptureApi } from "@/lib/api-todo-capture"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
-export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, ProviderUsage } from "@/lib/api-engine-limits"
+export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, LoginRetry, ProviderUsage, StoppedSession } from "@/lib/api-engine-limits"
 export type { TodoCaptureWire, TodoCaptureStageWire, TodoCaptureRouteWire } from "@/lib/api-todo-capture"
 import type { StaleChatPolicy } from "@/lib/stale-chat"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
@@ -49,6 +50,25 @@ export interface QueueItem {
   createdAt: string;
   /** The transcript row this item will run, when the enqueuing path had one. */
   messageId: string | null;
+}
+
+/** A message the operator (or a session) scheduled to be sent later: `GET /api/sessions/:id/scheduled-messages`. */
+export interface ScheduledMessageWire {
+  id: string
+  sessionId: string
+  message: string
+  /** File ids, as the message route takes them. */
+  attachments: string[]
+  /** ISO instant it is due. */
+  sendAt: string
+  /** `sending` is the instant between the claim and the answer; `sent` and `cancelled` rows are not listed. */
+  status: 'pending' | 'sending' | 'sent' | 'cancelled' | 'failed'
+  /** Why a `failed` row did not go. */
+  error?: string
+  sentAt?: string
+  from: { kind: 'operator' } | { kind: 'session'; sessionId: string; employee: string | null }
+  createdAt: string
+  updatedAt: string
 }
 
 export interface WorkspaceInfo {
@@ -392,6 +412,13 @@ export interface WorkItemRelationWire {
   createdAt: string
 }
 
+/** A Todo armed to start its Dispatcher when its start date arrives. */
+export interface ScheduledDispatchWire {
+  /** An instant, or the day (`2026-12-20`) when the start date is a whole day. */
+  at: string
+  by: string
+}
+
 /** Who a Todo's review is addressed to (gateway `reviewAddressee`): the operator, or the employee that owns its parent. */
 export type ReviewAddresseeWire = { kind: "operator" } | { kind: "employee"; employee: string }
 
@@ -406,6 +433,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** The person slot: `@operator`, `user:<id>`, or on a member's reads `member` for someone off their boards. Optional: older gateways omit it, which reads as nobody. */
   humanAssignee?: string | null
   department: string | null
+  /** Present on a Todo whose board (its root's) is a personal one: it is never given to an employee, so nothing offers to. */
+  personalBoard?: true
   source: WorkItemSourceWire
   sourceRef: string | null
   sessionRef?: WorkItemSessionRefWire | null
@@ -416,6 +445,11 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** Whether each date names a whole day rather than a time; false without the date. Read-only; older gateways omit them. */
+  dueDateOnly?: boolean
+  startDateOnly?: boolean
+  /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). `by` is who armed it. */
+  scheduledDispatch?: ScheduledDispatchWire | null
   /** Board wire data (optional: older gateways omit them). `blocked` is true
    *  while an incoming `blocks` relation originates from an open Todo; `kept`
    *  is true while the Todo sits on the operator's Home board. */
@@ -424,6 +458,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   sprint?: WorkItemSprintRefWire | null
   blocked?: boolean
   kept?: boolean
+  /** False when the Todo opted out of the board walk's automatic starts. Optional: older gateways omit it, which reads as on. */
+  autoStart?: boolean
   /** Optional: older gateways omit it, which reads as the operator. */
   reviewAddressee?: ReviewAddresseeWire
   /** A dependency wait only (blocked on other work): the open blockers, then the open sub-tasks, at most five Todo ids. Absent otherwise, and on a member's read when they may read none of them. */
@@ -435,6 +471,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   updatedAt: string
   /** Manual sort rank (design-todos §7.3). Null until the operator reorders. */
   rank?: number | null
+  /** While a decision is open on this Todo: the whole decision, with what this reader may do. Absent otherwise. */
+  openDecision?: DecisionWire
 }
 
 /** GET /api/work-items and /api/search/work-items page payload
@@ -460,6 +498,8 @@ export interface WorkItemFullWire {
   body: string | null
   status: WorkItemStatusWire
   department: string | null
+  /** As on the compact row. */
+  personalBoard?: true
   assignee: string | null
   /** The person slot, as on the compact row. */
   humanAssignee?: string | null
@@ -477,12 +517,17 @@ export interface WorkItemFullWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** As on the compact row. */
+  dueDateOnly?: boolean
+  startDateOnly?: boolean
   /** On tree nodes and the detail payload; optional: older gateways omit it. */
   reviewAddressee?: ReviewAddresseeWire
   /** A board member's read only: the Todo left the board they filed it on and they read it as its creator. Never says where it went. */
   movedToAnotherBoard?: boolean
   /** With `movedToAnotherBoard`: whether their role on the board they filed it on lets them comment. */
   memberCanComment?: boolean
+  /** A board member's read of one Todo only: it is cancelled because it was skipped on their own calendar, and they may open it again. */
+  memberCanReopen?: boolean
   createdAt: string
   updatedAt: string
   closedAt: string | null
@@ -574,6 +619,8 @@ export interface WorkItemBlockReasonWire {
  *  match what the compact row carries for the same Todo. */
 export interface WorkItemDetailWire extends TodoStopCauseWire {
   workItem: WorkItemFullWire
+  /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). Beside `workItem` here; on a list row it is on the row. */
+  scheduledDispatch?: ScheduledDispatchWire | null
   kept?: boolean
   /** Who this Todo's review is addressed to (optional: older gateways omit it). */
   reviewAddressee?: ReviewAddresseeWire
@@ -594,6 +641,8 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   runs?: WorkItemRunWire[]
   /** Why it is blocked; null unless the Todo is blocked (optional: older gateways omit it). */
   blockReason?: WorkItemBlockReasonWire | null
+  /** As on the compact row: present while a decision is open on this Todo. */
+  openDecision?: DecisionWire
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */
@@ -631,7 +680,7 @@ export const api = {
     post<NoteDocumentResponse>("/api/notes", input),
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
-  getFeatures: () => get<{ notesEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
+  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */
   getEngines: () => get<EnginesResponse>("/api/engines"),
@@ -647,6 +696,8 @@ export const api = {
     get<EngineLimitsResponse>(`/api/engine-limits${engine ? `?engine=${encodeURIComponent(engine)}` : ""}`, init),
   refreshEngineLimits: (engine?: string) =>
     post<EngineLimitsResponse>(`/api/engine-limits/refresh${engine ? `?engine=${encodeURIComponent(engine)}` : ""}`, {}),
+  /** Read a login again and restart the sessions its sign-out stopped. Answers at once; the login's `retry` carries the run. */
+  retryLogin: (key: string) => post<{ key: string; retry: unknown }>("/api/engine-limits/logins/retry", { key }),
   getSessions: () => get<SessionsResponse>("/api/sessions"),
   getPinnedSessions: async () => {
     const payload = await get<unknown>("/api/sessions?pinned=1")
@@ -748,6 +799,20 @@ export const api = {
   ...createDictationApi({ authFetch }),
   ...createVoiceApi({ get, post }),
   ...createTodoCaptureApi({ get, post }),
+  /** Pending messages, and failed ones from the last week, scheduled to this session. */
+  listScheduledMessages: (sessionId: string) =>
+    get<{ scheduledMessages: ScheduledMessageWire[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-messages`),
+  scheduleMessage: (sessionId: string, body: { message: string; sendAt: string; attachments?: string[] }) =>
+    post<{ scheduledMessage: ScheduledMessageWire }>(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-messages`, body),
+  /** Pending rows only: the text, the time, or both. */
+  updateScheduledMessage: (id: string, body: { message?: string; sendAt?: string }) =>
+    patch<{ scheduledMessage: ScheduledMessageWire }>(`/api/scheduled-messages/${encodeURIComponent(id)}`, body),
+  /** A pending row is cancelled and comes back; a failed one is dismissed. */
+  deleteScheduledMessage: (id: string) =>
+    del<{ scheduledMessage: ScheduledMessageWire } | { id: string; dismissed: true }>(`/api/scheduled-messages/${encodeURIComponent(id)}`),
+  /** A refused send answers the message route's status (502 when it has none) with `{error}`. */
+  sendScheduledMessageNow: (id: string) =>
+    post<{ scheduledMessage: ScheduledMessageWire }>(`/api/scheduled-messages/${encodeURIComponent(id)}/send`, {}),
   getSessionQueue: (id: string) => get<QueueItem[]>(`/api/sessions/${id}/queue`),
   cancelQueueItem: (sessionId: string, itemId: string) => del<{ status: string; messageId?: string }>(`/api/sessions/${sessionId}/queue/${itemId}`),
   editQueueItem: (sessionId: string, itemId: string, prompt: string) => patch<{ status: string; item: QueueItem }>(`/api/sessions/${sessionId}/queue/${itemId}`, { prompt }),
@@ -841,6 +906,7 @@ export const api = {
     try {
       const result = await patch<unknown>(`/api/work-items/${encodeURIComponent(id)}`, {
         ...input.patch,
+        ...(input.confirm ? { confirm: true } : {}),
         expectedVersion: input.expectedVersion,
         idempotencyKey: input.idempotencyKey,
       })
@@ -881,10 +947,10 @@ export const api = {
   assignWorkItem: (id: string, assignee: string) =>
     post<{ workItem: WorkItemFullWire }>(`/api/work-items/${encodeURIComponent(id)}/assign`, { assignee }),
   /** Make a Todo a sub-task of another (`parentId`), or detach it to top level (null). Its own sub-tasks move with it; the gateway refuses cycles and the other unsafe moves with a 4xx whose message says why. */
-  reparentWorkItem: (id: string, parentId: string | null) =>
+  reparentWorkItem: (id: string, parentId: string | null, confirm = false) =>
     put<{ id: string; parentId: string | null; rootId: string; depth: number; version: number; changed: boolean; moved: string[] }>(
       `/api/work-items/${encodeURIComponent(id)}/parent`,
-      { parentId },
+      confirm ? { parentId, confirm } : { parentId },
     ),
   /** Non-deleting archive: the row and its audit survive as `cancelled`. */
   archiveWorkItem: (id: string) =>
@@ -923,6 +989,9 @@ export const api = {
       `/api/work-items/${encodeURIComponent(id)}/dispatch`,
       {},
     ),
+  /** Start the Dispatcher at `at` (an ISO instant; a past or nearly-now one starts it now). A repeat call reschedules. */
+  scheduleDispatch: (id: string, at: string) =>
+    post<{ scheduled: boolean; workItemId: string; at?: string }>(`/api/work-items/${encodeURIComponent(id)}/dispatch`, { at }),
   /** Todos v2 slice 2: the comment thread, chronological with limit/offset. */
   listWorkItemComments: (id: string, opts?: { limit?: number; offset?: number }) => {
     const params = new URLSearchParams()

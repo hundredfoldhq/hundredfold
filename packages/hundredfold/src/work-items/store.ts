@@ -7,10 +7,11 @@ import { assertDepartmentTakesNewTodos, usableDefaultDepartment } from './depart
 import { assertTodoDepartmentAllowed, resolveTodoDepartmentPolicy, type TodoDepartmentPolicy } from '../shared/todo-departments-config.js';
 import { parseTodoId, resolveTodoIdPrefix } from './id.js';
 import { resolveDepartmentPrefix, resolveSubtaskDepartment } from './departments.js';
+import { isPrivacyBoard } from '../calendar/privacy/private-board.js';
 import { assertCreateMayHold, assertSessionMayLink, guardWorkItemUpdate } from './department-guard.js';
 import { canonicalUpdateFingerprint, idempotencyKeyDigest, UPDATE_FIELD_COLUMNS, updateChangesItem } from './update-fields.js';
 import { allocateWorkItemId, useWorkItemAllocationClaim } from './migrate.js';
-import { createdEventDetail, type WriteOrigin } from './origin.js';
+import { actorSession, createdEventDetail, onBehalfOf, type WriteOrigin } from './origin.js';
 import { HOME_SCOPE_SQL, KEPT_EXISTS_SQL } from './kept.js';
 import { sprintFilterCondition } from './sprints-schema.js';
 import { isNoSprint, placeNewTodoInTxn, subTaskSprintRefusal } from './sprint-membership.js';
@@ -25,7 +26,11 @@ import { tapBoardEvent } from './board-event-tap.js';
 import { REVIEW_ADDRESSEE_REASON_PREFIX } from './recovery.js';
 import { dependencyWaitSql } from './dependency-wait.js';
 import { DETACHED_SPEND_ROWS_SQL } from './todo-detachments-schema.js';
+import { applyDateOnly, dateOnlyChanges } from '../calendar/precision.js';
+import { deadlineAttentionSql } from '../calendar/attention.js';
+import { keepLinkMark } from "../calendar/privacy/marks.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
+import { decisionsTableExists } from '../decisions/store.js';
 
 /**
  * Work-item store — the substrate of the Todos ledger (GRS-002, elevated by
@@ -124,6 +129,11 @@ export interface CreateWorkItemInput {
   dueAt?: string | null;
   /** Optional ISO 8601 instant before which nothing starts it. */
   startAt?: string | null;
+  /** `dueAt` or `startAt` names a whole day, not a time (calendar/precision.ts). */
+  dueDateOnly?: boolean;
+  startDateOnly?: boolean;
+  /** The zone of whoever is writing the dates, which the order rule reads a time's day in (start-date.ts). UTC when absent. */
+  dateZone?: () => string;
   priority?: number;
   source?: WorkItemSource;
   /**
@@ -172,6 +182,8 @@ export interface ListWorkItemsFilter {
   descendantOf?: string;
   /** Only Todos whose root sits in this department: a Todo's scope is its root's (FR-002). */
   rootDepartment?: string;
+  /** Boards to leave out, by their root's department: the private boards this reader may not see. */
+  excludeBoards?: readonly string[];
   /** Only tree roots (parentless items). */
   rootsOnly?: boolean;
   /** Board scopes — `kept`: pinned. `home`: pinned OR operator-created. */
@@ -262,6 +274,8 @@ export interface WorkItemEvent {
   /** Parsed JSON payload (critique text, session id, policy note, …). */
   detail: Record<string, unknown> | null;
   createdAt: string;
+  /** As `AppendWorkItemEventInput.startMoved`: only on the event as it is written, never on one read back. */
+  startMoved?: boolean;
 }
 
 export interface AppendWorkItemEventInput {
@@ -271,6 +285,9 @@ export interface AppendWorkItemEventInput {
   toStatus?: WorkItemStatus | null;
   actor?: string | null;
   detail?: Record<string, unknown> | null;
+  /** The write behind a scheduled dispatch's event moved the Todo's start date too. Told to whoever follows the trail
+   * (the board hooks) and not stored, so the history reads as it did. */
+  startMoved?: boolean;
   /** `state` advances the Todo revision for a standalone operator-visible note
    * or verification result. `companion` records the audit for a row mutation
    * that already advanced it. `audit` is telemetry/visibility only. */
@@ -293,6 +310,7 @@ export function appendWorkItemEvent(input: AppendWorkItemEventInput): WorkItemEv
     actor: input.actor ?? null,
     detail: input.detail ?? null,
     createdAt: now,
+    ...(input.startMoved ? { startMoved: true } : {}),
   };
   const versionEffect = input.versionEffect
     ?? (input.kind === 'note' || input.kind === 'verify_result' ? 'state' : 'companion');
@@ -354,7 +372,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   const now = new Date().toISOString();
   // Before the allocator: a refused create must not burn a Todo number.
   const startAt = startAtInstant(input.startAt);
-  assertTodoDateOrder(startAt, input.dueAt);
+  assertTodoDateOrder({ startAt, dueAt: input.dueAt, startDateOnly: input.startDateOnly, dueDateOnly: input.dueDateOnly }, input.dateZone?.());
   // The burn commits before the create. An idempotent hit or a lost race discards the
   // claim and leaves a permanent gap in the company Todo sequence, which is valid by design.
   // A configless disposable/test home retains the historical JIN default. Once a
@@ -382,7 +400,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   // Only a department the caller names is checked: a sub-task inheriting a
   // parent classified before the policy existed stays with its parent. Under a
   // policy with a default, nothing lands unclassified in the company namespace.
-  if (input.department !== undefined) assertTodoDepartmentAllowed(departmentPolicy, input.department);
+  if (input.department !== undefined && !(input.department && isPrivacyBoard(db, input.department))) assertTodoDepartmentAllowed(departmentPolicy, input.department);
   const named = resolveSubtaskDepartment(parent, input.department, getWorkItem);
   const department = named ?? usableDefaultDepartment(db, departmentPolicy?.defaultDepartment);
   // Every create path lands here — routes, MCP, delegation, cron, plugins — and a
@@ -448,6 +466,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
       throw err;
     }
     if (startAt) writeWorkItemStartAt(db, id, startAt);
+    applyDateOnly(db, id, input);
     appendWorkItemEvent({ workItemId: id, kind: 'created', toStatus: status, actor: source, detail: createdEventDetail(sourceRef, input.origin, input.createdOnBoard) });
     // Only a Todo this call inserted is placed: the early returns above hand back an existing one untouched.
     if (!parent) placeNewTodoInTxn(db, id, input.sprint, todoDefaultSprintEnabled, { actor: input.sprintActor ?? input.createdBy ?? source, origin: input.origin });
@@ -591,6 +610,10 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     conditions.push('work_items.root_id IN (SELECT scope_root.id FROM work_items scope_root WHERE scope_root.department = ?)');
     values.push(filter.rootDepartment);
   }
+  if (filter.excludeBoards && filter.excludeBoards.length > 0) {
+    conditions.push('work_items.root_id NOT IN (SELECT hidden_root.id FROM work_items hidden_root WHERE hidden_root.department IN (SELECT value FROM json_each(?)))');
+    values.push(JSON.stringify(filter.excludeBoards));
+  }
   if (filter.rootsOnly) conditions.push('parent_id IS NULL');
   if (filter.kept) conditions.push(KEPT_EXISTS_SQL);
   if (filter.home) conditions.push(HOME_SCOPE_SQL);
@@ -613,10 +636,16 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     // A recovery row only counts while the Todo is in a status the sweep visits — the sweep
     // statuses are RECOVERY_SWEPT_STATUSES in work-items/recovery.ts; keep this list in step with it.
     // A dependency wait (`dependency-wait.ts`) is on other work, not on a person, and is left out whatever recovery says of it.
+    // A Todo blocked on an open decision waits on the operator whoever it is assigned to: only the operator can answer it.
+    // A read never creates the table: until a decision has been asked there is none, and nothing is waiting on one.
+    const openDecision = decisionsTableExists(initDb())
+      ? "EXISTS (SELECT 1 FROM decisions dec WHERE dec.work_item_id = work_items.id AND dec.state = 'open')"
+      : '0';
     conditions.push(
-      `(((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})`,
+      `((((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR (? = 1 AND status = 'blocked' AND ${openDecision}) OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})${filter.needsAttentionOperator ? ` OR ${deadlineAttentionSql()}` : ''})`,
     );
-    values.push(filter.needsAttentionFor, filter.needsAttentionOperator ? OPERATOR_ASSIGNEE : filter.needsAttentionFor, filter.needsAttentionOperator ? 1 : 0, `${REVIEW_ADDRESSEE_REASON_PREFIX}%`, new Date().toISOString());
+    const operatorQueue = filter.needsAttentionOperator ? 1 : 0;
+    values.push(filter.needsAttentionFor, filter.needsAttentionOperator ? OPERATOR_ASSIGNEE : filter.needsAttentionFor, operatorQueue, operatorQueue, `${REVIEW_ADDRESSEE_REASON_PREFIX}%`, new Date().toISOString());
   }
   if (filter.since) {
     conditions.push('updated_at >= ?');
@@ -781,12 +810,19 @@ export interface UpdateWorkItemInput {
   startAt?: string | null;
   /** The person responsible, `@operator` or `user:<id>`; held in `todo_people` (todo-people.ts). Changes nothing about the agent. */
   humanAssignee?: string | null;
+  /** The date written beside it names a whole day; held in `todo_time_precision` (calendar/precision.ts). A write that names the date without this clears it. */
+  dueDateOnly?: boolean;
+  startDateOnly?: boolean;
 }
 
 export interface ConditionalWorkItemUpdateOptions {
   expectedVersion: number;
   idempotencyKey?: string;
   actor?: string | null; origin?: WriteOrigin;
+  /** The session that made the edit, which `actor` does not say when it names the session's employee. */
+  sessionId?: string;
+  /** As `CreateWorkItemInput.dateZone`. */
+  dateZone?: () => string;
 }
 
 export interface ConditionalWorkItemUpdateResult {
@@ -847,12 +883,12 @@ export function updateWorkItemConditional(
     }
     // Leaving a pre-policy department in place is not a reclassification.
     if (typeof input.department === 'string' && input.department !== current.department) {
-      assertTodoDepartmentAllowed(resolveTodoDepartments(), input.department);
+      if (!(input.department && isPrivacyBoard(db, input.department))) assertTodoDepartmentAllowed(resolveTodoDepartments(), input.department);
       assertDepartmentTakesNewTodos(db, input.department);
     }
 
     let item = current;
-    if (updateChangesItem(current, input)) {
+    if (updateChangesItem(current, input) || dateOnlyChanges(db, id, input)) {
       // Both slots move by the ownership rules (person-write.ts): an edit of one can move the other, never by a second writer.
       const plan = planOwnership(current, storedTodoPerson(db, id), input);
       const assignee = plan.assignee !== current.assignee ? plan.assignee : undefined;
@@ -861,7 +897,8 @@ export function updateWorkItemConditional(
         .filter((key) => owned[key] !== undefined)
         .map((key) => ({ column: UPDATE_FIELD_COLUMNS[key], name: key, value: owned[key] }));
       guardWorkItemUpdate(db, current, owned, opts.actor, appendWorkItemEvent);
-      const startDateEdited = applyStartAtEdit(db, current, input);
+      const startDateEdit = applyStartAtEdit(db, current, input, opts.dateZone);
+      applyDateOnly(db, id, input);
       if (typeof input.department === 'string') ensureDepartmentRegistered(input.department);
       const now = new Date().toISOString();
       const result = db
@@ -876,8 +913,18 @@ export function updateWorkItemConditional(
       // The person is a label beside the agent: its own `person_changed` event, never `metadata_edited`, which a board hook reads.
       // An assignee the person slot cleared is not an assignment either; one it set (the operator chosen with no agent) is.
       const clearedByPerson = input.assignee === undefined && owned.assignee !== undefined && owned.assignee !== OPERATOR_ASSIGNEE;
-      const updatedFields = [...fields.map((field) => field.name).filter((name) => !(name === 'assignee' && clearedByPerson)), ...(startDateEdited ? ['startAt'] : [])];
+      const updatedFields = [...fields.map((field) => field.name).filter((name) => !(name === 'assignee' && clearedByPerson)), ...(startDateEdit.edited ? ['startAt'] : [])];
       writeOwnership(db, current, plan, { actor: opts.actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+      // Clearing the start date took a scheduled dispatch with it: say so, since nothing will start the Todo now.
+      if (startDateEdit.disarmed) {
+        appendWorkItemEvent({
+          workItemId: id,
+          kind: 'dispatch_schedule_cancelled',
+          actor: opts.actor ?? null,
+          detail: { at: startDateEdit.disarmed, reason: 'start date cleared' },
+          versionEffect: 'companion',
+        });
+      }
       if (updatedFields.length > 0 || input.humanAssignee === undefined) {
         appendWorkItemEvent({
           workItemId: id,
@@ -885,6 +932,7 @@ export function updateWorkItemConditional(
           actor: opts.actor ?? null,
           detail: {
             updatedFields,
+            ...actorSession(opts.sessionId),
             ...(opts.origin ? { origin: opts.origin } : {}),
             ...(releasedSessions.length > 0 ? { releasedSessions } : {}),
           },
@@ -908,9 +956,9 @@ export function updateWorkItemConditional(
 /** Internal compatibility write for migration and trusted non-HTTP callers.
  * Public operator edits use updateWorkItemConditional. Status is deliberately
  * absent: lifecycle changes belong to the guarded transitions module. */
-export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: string | null): WorkItem | undefined {
+export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: string | null, person?: string): WorkItem | undefined {
   const db = initDb();
-  const fields: Array<{ column: string; name: keyof UpdateWorkItemInput; value: unknown }> = [];
+  const fields: Array<{ column: string; name: keyof typeof UPDATE_FIELD_COLUMNS; value: unknown }> = [];
   if (input.title !== undefined) fields.push({ column: 'title', name: 'title', value: input.title });
   if (input.body !== undefined) fields.push({ column: 'body', name: 'body', value: input.body });
   if (input.assignee !== undefined) fields.push({ column: 'assignee', name: 'assignee', value: input.assignee });
@@ -943,7 +991,7 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
       workItemId: id,
       kind: 'note',
       actor: actor ?? null,
-      detail: { updatedFields: changedFields.map((field) => field.name), ...(releasedSessions.length > 0 ? { releasedSessions } : {}) },
+      detail: { updatedFields: changedFields.map((field) => field.name), ...onBehalfOf(person), ...(releasedSessions.length > 0 ? { releasedSessions } : {}) },
       versionEffect: 'companion',
     });
     return getWorkItem(id);
@@ -978,8 +1026,8 @@ export function getWorkItemSpend(id: string): number {
  * redundant re-link (e.g. a cron re-fire re-linking the same item to the same session)
  * does not churn `work_items.updated_at` or the event log.
  *
- * `via` (`delegation` | `dispatch`) is recorded on the event: board hooks key on it.
- * Returns whether the link was written (false for a redundant re-link, which records nothing).
+ * `via` (`delegation` | `dispatch` | `hook`) is recorded on the event: board hooks key on it (a `hook` link, which
+ * names the hook as `hook`, fires none). Returns whether the link was written (false for a redundant re-link, which records nothing).
  *
  * `selfStarted` marks the link as one a session made by starting its own Todo
  * with no dispatch (`gateway/todo-self-start.ts`); any other link clears the
@@ -991,7 +1039,7 @@ export function linkSession(
   sessionId: string,
   actor?: string | null,
   role: WorkItemLinkRole = 'execute',
-  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' } = {},
+  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' | 'hook'; hook?: string } = {},
 ): boolean {
   const db = initDb();
   const todoId = parseTodoId(workItemId);
@@ -1011,6 +1059,7 @@ export function linkSession(
     const meta = opts.selfStarted
       ? `json_set(COALESCE(transport_meta, '{}'), '$.${SELF_STARTED_META_KEY}', ?)`
       : `json_remove(transport_meta, '$.${SELF_STARTED_META_KEY}')`;
+    keepLinkMark(db, sessionId);
     db.prepare(`UPDATE sessions SET work_item_id = ?, work_item_role = ?, transport_meta = ${meta} WHERE id = ?`)
       .run(todoId, role, ...(opts.selfStarted ? [todoId] : []), sessionId);
     db.prepare('UPDATE work_items SET updated_at = ?, version = version + 1 WHERE id = ?').run(now, todoId);
@@ -1020,7 +1069,7 @@ export function linkSession(
       workItemId: todoId,
       kind: 'session_linked',
       actor,
-      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}) },
+      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.hook ? { hook: opts.hook } : {}) },
     });
     return true;
   });
@@ -1054,7 +1103,10 @@ export function releaseSelfStartedLinks(
   const release = db.prepare(
     `UPDATE sessions SET work_item_id = NULL, work_item_role = NULL, transport_meta = json_remove(transport_meta, '$.${SELF_STARTED_META_KEY}') WHERE id = ?`,
   );
-  for (const row of rows) release.run(row.id);
+  for (const row of rows) {
+    keepLinkMark(db, row.id);
+    release.run(row.id);
+  }
   return rows.map((row) => row.id);
 }
 

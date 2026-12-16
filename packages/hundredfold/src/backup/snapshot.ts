@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createHomeArchive } from "./archive.js";
+import { createHomeArchive, type ArchiveOptions } from "./archive.js";
 import { resolveArchiveCodec, type ArchiveCodec } from "./codec.js";
 import { describeFile, verifyManifest, writeManifest, type BackupManifest } from "./manifest.js";
 import { backupSqliteDatabase } from "./sqlite-backup.js";
@@ -30,9 +30,10 @@ async function writeSnapshotInto(
   target: BackupTarget,
   codec: ArchiveCodec,
   createdAt: Date,
+  options: ArchiveOptions,
 ): Promise<number> {
   const archiveName = `home.${codec.extension}`;
-  const archive = await createHomeArchive(target.home, path.join(directory, archiveName), codec);
+  const archive = await createHomeArchive(target.home, path.join(directory, archiveName), codec, options);
 
   const files = [describeFile(directory, archiveName)];
   const registrySource = path.join(target.home, "sessions", REGISTRY_DB_FILE);
@@ -70,6 +71,7 @@ export async function createSnapshot(
   root: string,
   createdAt: Date,
   codec: ArchiveCodec = resolveArchiveCodec(),
+  options: ArchiveOptions = {},
 ): Promise<SnapshotReport> {
   const instanceRoot = path.join(root, target.name);
   const finalPath = path.join(instanceRoot, snapshotDateStamp(createdAt));
@@ -81,7 +83,7 @@ export async function createSnapshot(
     // every target queued behind it.
     fs.mkdirSync(instanceRoot, { recursive: true, mode: 0o700 });
     fs.mkdirSync(temporary, { mode: 0o700 });
-    const bytes = await writeSnapshotInto(temporary, target, codec, createdAt);
+    const bytes = await writeSnapshotInto(temporary, target, codec, createdAt, options);
     fs.rmSync(finalPath, { recursive: true, force: true });
     fs.renameSync(temporary, finalPath);
     return { name: target.name, status: "ok", bytes, path: finalPath };

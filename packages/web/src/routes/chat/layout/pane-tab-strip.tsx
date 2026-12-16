@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
-import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { useScrollEdgeFade } from '@/hooks/use-scroll-edge-fade'
 import { handKeyboardOn } from '@/components/chat/strip-keyboard-focus'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
@@ -8,6 +7,7 @@ import { PaneTabFace } from './pane-tab-face'
 import { PaneTabMenu, TAB_FACE_CLASS, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
 import { isAppTabId } from '@/components/shell/tabs/registry'
+import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
 import { QUIET_TAB_STATUS, tabStatusPhrases, type TabStatus } from './tab-status'
 import { TabPreview, TabPreviewTrigger } from './tab-preview'
 import {
@@ -34,7 +34,7 @@ export interface PaneTabItem {
   filePath?: string
   /** False for a tab that cannot be closed: no close button, and middle-click and Delete do nothing. */
   closable?: boolean
-  /** A pinned tab: full width like the rest, its pin glyph (which unpins) shown on hover or touch, and never closed by the user. */
+  /** A pinned tab: full width like the rest, its unpin X shown on hover or touch, and never closed by the user. */
   pinned?: boolean
   /** The tooltip, when it says more than the title (a chat's, with its employee). */
   tooltip?: string
@@ -66,8 +66,6 @@ export interface PaneTabStripProps {
   onRename?: (tabId: string, title: string) => void
   /** Whether this strip's group is the focused one; only its shown tab carries the marker, in the accent. */
   focused?: boolean
-  /** Closes every open tab. Offered by the focused strip only: one bar carries the action. */
-  onCloseAll?: () => void
   /** The layout menu (layout-menu.tsx), at the end of the focused strip only. */
   layoutMenu?: ReactNode
 }
@@ -540,7 +538,7 @@ function StripTabs(props: PaneTabStripProps & { tabStop: number; dropSlot: numbe
 }
 
 export function PaneTabStrip(props: PaneTabStripProps) {
-  const { groupId, tabs, activeId, onCloseAll } = props
+  const { groupId, tabs, activeId } = props
   const listRef = useRef<HTMLDivElement>(null)
   const drop = useStripDrop(listRef, props)
   const setFocusId = useTabVisibility(listRef, groupId, activeId, tabs)
@@ -549,12 +547,11 @@ export function PaneTabStrip(props: PaneTabStripProps) {
   const onKeyDown = (event: KeyboardEvent, index: number) => handleTabKey(event, index, props, setFocusId)
 
   const tabStop = Math.max(0, tabs.findIndex((tab) => tab.id === activeId))
-  // The button is a sibling of the tablist, not a child: a tablist's children are its tabs.
-  const showCloseAll = Boolean(onCloseAll && props.focused)
   return (
-    <div className="flex h-full min-w-0 flex-1 items-stretch">
+    <div {...dragRegionProps()} className="flex h-full min-w-0 flex-1 items-stretch">
       <div
         ref={listRef}
+        {...dragRegionProps()}
         role="tablist"
         aria-orientation="horizontal"
         data-testid="pane-tab-strip"
@@ -568,7 +565,6 @@ export function PaneTabStrip(props: PaneTabStripProps) {
         <StripTabs {...props} tabStop={tabStop} dropSlot={drop.dropSlot} onKeyDown={onKeyDown} />
       </div>
       {props.focused && props.layoutMenu ? props.layoutMenu : null}
-      {showCloseAll && onCloseAll ? <CloseAllTabsButton onClick={onCloseAll} /> : null}
     </div>
   )
 }

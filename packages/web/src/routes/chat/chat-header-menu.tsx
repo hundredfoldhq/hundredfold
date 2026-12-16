@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Copy, ExternalLink, MoreHorizontal, PanelRightOpen, Pin, PinOff, Search, Share2, Trash2 } from '@/components/ui/icon'
+import { Archive, ArchiveRestore, Copy, ExternalLink, ListTree, MoreHorizontal, PanelRightOpen, Pin, PinOff, Search, Share2, Trash2 } from '@/components/ui/icon'
 import { sessionUrl } from '@/components/chat/chat-route-helpers'
 import { useChildSessionsMenu } from '@/components/chat/child-sessions-menu'
 import { ViewModeItems } from '@/components/chat/view-mode-items'
 import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPARATOR_CLASS } from '@/components/chat/session-row-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { revealInspectorSection } from '@/components/chat/inspector/inspector-store'
 import { usePins, useTogglePin } from '@/hooks/use-pins'
+import { usePrincipal } from '@/hooks/use-principal'
+import { isTerminalSession } from '@/lib/terminal-session'
 import { openExternal } from '@/platform'
+import { commandKeyLabel } from '@/lib/commands'
 import type { ViewMode } from '@/lib/view-mode'
 
 const EMPTY_PINS = new Set<string>()
@@ -90,6 +94,7 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
   const { open, onOpenChange, selectedId } = props
   const { triggerRef, shown } = usePlacedPopup(open, onOpenChange)
   const childSessions = useChildSessionsMenu(selectedId)
+  const quickOpenKey = commandKeyLabel('quick-open')
 
   return (
     <>
@@ -108,13 +113,13 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
-        {/* PRIMARY group — Search (⌘K), the Chat/CLI view toggle, Open beside, then Open in
+        {/* PRIMARY group — Search (quick open), the Chat/CLI view toggle, Open beside, then Open in
             new tab, Pin and Duplicate (only when a session is selected). */}
-        {/* D4: Search lives at the very top — the only visible ⌘K entry point on desktop. */}
+        {/* D4: Search lives at the very top, with the key that opens quick open on this host. */}
         <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.openGlobalSearch}>
           <Search aria-hidden />
           <span className="flex-1">Search…</span>
-          <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">⌘K</kbd>
+          {quickOpenKey && <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">{quickOpenKey}</kbd>}
         </DropdownMenuItem>
         <ViewModeItems viewMode={props.effectiveViewMode} cliModeAvailable={props.cliModeAvailable} viewSwitchLocked={props.viewSwitchLocked} cliTitle={props.cliTitle} onChange={props.setAndPersistViewMode} />
         <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.onOpenChatBeside}>
@@ -146,6 +151,7 @@ function SelectedChatItems(props: SelectedChatProps) {
         <span className="flex-1">{props.duplicatePending ? 'Duplicating...' : 'Duplicate...'}</span>
       </DropdownMenuItem>
       {props.childSessionsItem}
+      <SessionTreeItem {...props} />
 
       <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />
       <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => { if (archived) props.onUnarchive(selectedId); else props.onArchive(selectedId) }}>
@@ -167,6 +173,19 @@ function SelectedChatItems(props: SelectedChatProps) {
         <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">⌫</kbd>
       </DropdownMenuItem>
     </>
+  )
+}
+
+// The way to the session tree from a phone's header, which has no room for the desktop's Sessions button. Absent where
+// there is no tree to show: a console, and a board member, who reads no session.
+function SessionTreeItem({ selectedId, sessionMeta }: Pick<SelectedChatProps, 'selectedId' | 'sessionMeta'>) {
+  const principal = usePrincipal()
+  if (isTerminalSession(sessionMeta) || principal?.kind === 'member') return null
+  return (
+    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => revealInspectorSection(selectedId, 'sessions')}>
+      <ListTree aria-hidden />
+      <span className="flex-1">Sessions</span>
+    </DropdownMenuItem>
   )
 }
 

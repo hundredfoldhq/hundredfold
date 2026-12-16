@@ -18,7 +18,8 @@ Cloudflare Access application in front of its hostname. Placeholders used throug
 
 The connector is the operator's own door into Hundredfold, so it acts with the operator's
 standing on the Todo ledger. It sees **reads** (Todos, sessions metadata, org, Notes,
-cron, cost, managed files), **ledger writes**, and **session control**:
+cron, cost, managed files), **ledger writes**, **session control** and, while calendars are on,
+**the calendar**:
 
 - create, edit, comment on, label and link any Todo, and assign it (`assign_work_item`);
 - write and update Notes anywhere under `knowledge/`;
@@ -32,6 +33,8 @@ cron, cost, managed files), **ledger writes**, and **session control**:
   Both `delegate_task` and `spawn_session` take `notifyParent: false` to create the child
   already detached from the caller, and `stop_session` takes `detach` to detach from a child or
   re-attach to it (see [Detaching a session from its children](session-detach.md)).
+- read and change a calendar (`calendar`), served unless `calendar.enabled` is `false`. It is the
+  calendar of the account behind the verified email, and the operator's for an email with no account;
 - move a Todo to any status (`update_work_item`) and archive one (`archive_work_item`).
   `cascade` closes (`done`) or cancels (archive) the open sub-Todos with it. The connector
   has no confirmation dialog, so a cascade over open sub-Todos is refused first, with
@@ -66,6 +69,10 @@ gateway:
     # deniedEmails: []      # per-request cut-off (see "Cutting it off")
     # allowedOrigins: []    # leave empty; no real client sends an Origin
 ```
+
+`allowedEmails` is a trust list. A call acts for the account with that email, and for the
+operator when the email is an instance owner's or has no account: it reads what the operator
+reads, private boards included.
 
 Config reloads live, so no restart is needed. With `enabled: false` (the default), `/mcp`
 answers `404`. With `enabled: true` but the Access pair or allow-list missing, every

@@ -2,11 +2,12 @@
 // the code block's hover, two panes side by side, the phone's chat list and its session tabs, and the
 // header's menu. They sit in their own file so screens.mjs stays small; it spreads
 // them into SCREENS.
+import { openChatMenu } from './chat-menu.mjs'
 const PLAN_READY = 'Add a step for the changelog'
 const CARDS_READY = 'Review the release checklist for gaps'
 
 async function openBeside(page) {
-  await page.getByRole('button', { name: 'More options' }).first().click()
+  await openChatMenu(page)
   await page.getByText('Open beside').first().click()
   await page.locator('[data-testid="session-picker-row"]').filter({ hasText: 'Delegation flow' }).first().click()
   await page.getByText(CARDS_READY).first().waitFor({ timeout: 10_000 })
@@ -28,19 +29,19 @@ export const CHAT_SCREENS = [
     ready: 'Ask the changelog reviewer for a wording pass',
   },
   {
-    // The message this session sent, scrolled into view: its text under "Messaged session", long ones clipped.
+    // The message this session sent, scrolled into view.
     name: 'chat-session-messages-sent',
-    title: 'Chat with a session-to-session message sent, long text clipped',
+    title: 'Chat with a session-to-session message sent',
     url: (f) => `/?session=${f.sessionMessagesSession}`,
     ready: 'Ask the changelog reviewer for a wording pass',
     prepare: async (page) => {
       // A build before the named row has only the generic line.
-      await page.getByText('Messaged session').or(page.getByText(/another session/)).first().scrollIntoViewIfNeeded()
+      await page.locator('[data-exchange]').or(page.getByText('Messaged session')).or(page.getByText(/another session/)).first().scrollIntoViewIfNeeded()
       await page.waitForTimeout(500)
     },
   },
   {
-    // A follow-up into a delegated session, recorded by the gateway as a dispatch block: the same inline row as the others.
+    // A follow-up into a delegated session, recorded by the gateway as a dispatch block: the same card as the others.
     name: 'chat-session-messages-followup',
     title: 'Chat with a follow-up into a delegated session',
     url: (f) => `/?session=${f.sessionMessagesSession}`,
@@ -52,13 +53,15 @@ export const CHAT_SCREENS = [
     },
   },
   {
-    // The long reply opened in place with Show more; the row stays where it is.
+    // The exchange cards opened, and the long reply opened in place with Show more.
     name: 'chat-session-messages-expanded',
     title: 'Chat with session-to-session messages, long reply expanded',
     url: (f) => `/?session=${f.sessionMessagesSession}`,
     ready: 'Ask the changelog reviewer for a wording pass',
     prepare: async (page) => {
-      // A build before the inline rows has no Show more: the screen is then the click-through it always was.
+      // A build before the exchange cards has no chevron, and one before the inline rows no Show more either.
+      const closed = page.getByRole('button', { name: /^Show the exchange with/ })
+      while (await closed.count()) await closed.first().click()
       const more = page.getByRole('button', { name: 'Show more' })
       while (await more.count()) await more.first().click()
       await page.waitForTimeout(500)
@@ -111,8 +114,7 @@ export const CHAT_SCREENS = [
   },
   {
     // Two tabs in one pane: the chat and the Todo its last message names. A plain click on the
-    // mention opens it beside the chat in the same group, which is what draws the strip — the tab
-    // bar the close-all rides in.
+    // mention opens it beside the chat in the same group, which is what draws the strip.
     name: 'chat-pane-tabs',
     viewports: ['desktop'],
     title: 'Chat, a Todo tab beside it',
@@ -122,6 +124,22 @@ export const CHAT_SCREENS = [
       await page.getByText('SAN-1', { exact: true }).first().click()
       await page.getByTestId('pane-tab-strip').waitFor({ timeout: 10_000 })
       await page.waitForTimeout(700)
+    },
+  },
+  {
+    // The pane header's trailing controls with the actions cluster focused, so its focus-revealed controls show
+    // (headless capture has no hover media).
+    name: 'chat-pane-header-controls',
+    viewports: ['desktop'],
+    title: 'Pane header controls, actions cluster focused',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    prepare: async (page) => {
+      const bar = page.getByTestId('chat-pane-title-bar').first()
+      await bar.waitFor({ timeout: 10_000 })
+      // Headless capture has no hover media, so focus a control inside the actions cluster to reveal its focus-within controls.
+      await bar.locator('button[aria-label^="Actions for "]').focus()
+      await page.waitForTimeout(300)
     },
   },
   {
@@ -139,9 +157,91 @@ export const CHAT_SCREENS = [
     url: () => '/',
     ready: 'Delegation flow',
     prepare: async (page) => {
+      // Open the Todo the chat's last message names beside it: a second preview from the phone's list
+      // would take the chat's place, leaving no strip to photograph.
       await openFromList(page, 'Chat layout QA')
-      await page.getByRole('button', { name: /back|chats/i }).first().click()
-      await openFromList(page, 'Delegation flow')
+      await page.getByText('SAN-1', { exact: true }).first().click()
+      await page.locator('[data-mobile-session-tabs]').waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    // A chat that sits in a tree of chats, one of them working: the context bar's Sessions tab shows the tree.
+    name: 'chat-sessions-tree',
+    title: 'Chat with its session tree, one session working',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    prepare: async (page) => {
+      // The rail's Sessions icon at the right edge. A build from before it has nothing to press: the screen is then the chat as it was.
+      const icon = page.locator('[data-inspector-rail-button="sessions"]').locator('visible=true').first()
+      if (await icon.count()) {
+        await icon.click()
+        await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
+      } else {
+        // A phone has no rail: its way in is the header's menu.
+        await openChatMenu(page)
+        const item = page.getByRole('menuitem', { name: 'Sessions' }).locator('visible=true').first()
+        if (await item.count()) {
+          await item.click()
+          await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
+        } else await page.keyboard.press('Escape')
+      }
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    // The same chat with its bar hidden: the rail stays, with a dot for the session that is working.
+    name: 'chat-rail-closed',
+    viewports: ['desktop'],
+    title: 'Chat with its context bar hidden, the rail still there',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    prepare: async (page) => {
+      await page.locator('[data-inspector-rail-button="context"][aria-pressed="true"]').first().click()
+      await page.locator('[data-chat-inspector]').first().waitFor({ state: 'detached', timeout: 10_000 })
+      // Off the icon, so it is drawn at rest rather than hovered.
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    // A message held behind a turn typed in the terminal: the bar says so, with the Stop that cancels it in reach.
+    name: 'chat-rail-terminal-wait',
+    viewports: ['desktop'],
+    title: 'Chat waiting for a turn typed in the terminal',
+    serviceWorkers: 'block',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    setup: async (page) => {
+      await page.route(/\/api\/sessions\/[^/?]+(\?.*)?$/, async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...(await response.json()), status: 'running', turnProgress: { waitingForTerminalTurn: true } } })
+      })
+    },
+    prepare: async (page) => {
+      const stop = page.getByTestId('terminal-wait-status').getByRole('button', { name: 'Stop' })
+      await stop.waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(400)
+      const past = await stop.evaluate((button) => {
+        const bar = button.closest('[data-chat-inspector]')
+        return Math.round(button.getBoundingClientRect().right - bar.getBoundingClientRect().right)
+      })
+      if (past > 0) throw new Error(`Stop runs ${past}px past the context bar`)
+    },
+  },
+  {
+    // Two panes, each too narrow for the bar beside the chat: a rail icon opens its view over the chat, against the rail.
+    name: 'chat-rail-overlay',
+    viewports: ['desktop'],
+    title: 'Narrow pane, the session tree opened over the chat',
+    url: (f) => `/?session=${f.sessionTreeSession}`,
+    ready: 'Which endpoint shape do you prefer',
+    prepare: async (page) => {
+      await openBeside(page)
+      await page.locator('[data-inspector-rail-button="sessions"]').locator('visible=true').first().click()
+      await page.locator('[data-chat-inspector="overlay"] [data-sessions-tree]').first().waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
     },
   },
   {
@@ -204,7 +304,7 @@ export const CHAT_SCREENS = [
       })
     },
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'More options' }).first().click()
+      await openChatMenu(page)
       await page.getByText('Open beside').first().click()
       await page.getByTestId('session-picker-search').waitFor({ timeout: 10_000 })
       await page.getByText('Padded chat 1', { exact: true }).first().waitFor({ timeout: 10_000 })
@@ -216,13 +316,13 @@ export const CHAT_SCREENS = [
     },
   },
   {
-    // The header's More options menu.
+    // The open chat's menu: the pane's on a wide window, the header's on a phone.
     name: 'chat-header-menu',
-    title: 'Chat header menu',
+    title: 'Chat menu',
     url: (f) => `/?session=${f.chatSession}`,
     ready: PLAN_READY,
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'More options' }).locator('visible=true').first().click()
+      await openChatMenu(page)
       await page.getByText('Open beside').locator('visible=true').first().waitFor({ timeout: 5_000 })
       await page.waitForTimeout(500)
     },

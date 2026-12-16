@@ -11,7 +11,7 @@
       "path": "CLAUDE.md",
       "operation": "modify",
       "baseSha256": "92e89f2320a11c89f5fbae41c28df1920467d53d7e6e6308c83a42e758d0425a",
-      "targetSha256": "1ba8102877249d9d8a48c6d40449e76e0a91ded9d4e34f920947e5c404635e45",
+      "targetSha256": "d730b198ab5c1953ff5334e4ddf55ab5c1f2a309d82e1b7c944ce07cd947770a",
       "basePayload": "files/base/CLAUDE.md",
       "targetPayload": "files/target/CLAUDE.md"
     },
@@ -22,6 +22,14 @@
       "targetSha256": "5db0f2df1bd54d053e596a5a7fb64122317903e1798d50e17aa1856a230ae13e",
       "basePayload": null,
       "targetPayload": "files/target/board-walk.md"
+    },
+    {
+      "path": "calendar.md",
+      "operation": "add",
+      "baseSha256": null,
+      "targetSha256": "7c9d6230dd922e2c15a677d0db5e6ef6d7cc5248adb7c65cff95c4eda39aaa12",
+      "basePayload": null,
+      "targetPayload": "files/target/calendar.md"
     },
     {
       "path": "docs/architecture.md",
@@ -91,7 +99,7 @@
       "path": "docs/skills.md",
       "operation": "modify",
       "baseSha256": "f5e252061ff70903a284ac085e34ce2372c40eb5f4058d456c3b3acaf2b62296",
-      "targetSha256": "39dfb9317a563072cf2a6e5df73b453882e703afbc381cf6183da8e63f4375c8",
+      "targetSha256": "2d4321d62c90f5ca8ce0f20b130183ad6bfbecca2fd50bd8e63974bbfb2aebee",
       "basePayload": "files/base/docs/skills.md",
       "targetPayload": "files/target/docs/skills.md"
     },
@@ -102,6 +110,22 @@
       "targetSha256": null,
       "basePayload": "files/base/scripts/workflow-triggers/README.md",
       "targetPayload": null
+    },
+    {
+      "path": "skills/calendar-scheduler/SKILL.md",
+      "operation": "add",
+      "baseSha256": null,
+      "targetSha256": "21ddb15b15960220d4e2ea032944e028d5951a86566621cea118a4b2efce90da",
+      "basePayload": null,
+      "targetPayload": "files/target/skills/calendar-scheduler/SKILL.md"
+    },
+    {
+      "path": "skills/calendar/SKILL.md",
+      "operation": "add",
+      "baseSha256": null,
+      "targetSha256": "29500c4bb6e0c7a32970a00bc3364a17a4a5f44ea0ed92efcf0ee93d982e5b2a",
+      "basePayload": null,
+      "targetPayload": "files/target/skills/calendar/SKILL.md"
     },
     {
       "path": "skills/cron-manager/SKILL.md",

@@ -17,7 +17,7 @@ function RefreshButton({ reading, onClick }: { reading: boolean; onClick: () => 
 }
 
 export default function LimitsPage() {
-  const { data, phase, refreshing, error, now, forceRefresh } = useEngineLimits()
+  const { data, phase, refreshing, error, now, refresh, forceRefresh } = useEngineLimits()
   // Either a request is out, or the gateway is still reading behind the last answer.
   const reading = refreshing || (!error && data?.refreshing === true)
 
@@ -51,7 +51,7 @@ export default function LimitsPage() {
             <EngineCards data={data} now={now} />
           )}
 
-          {phase !== "loading" && <LoginsSection logins={data?.logins} pending={data?.loginsPending} now={now} />}
+          {phase !== "loading" && <LoginsSection logins={data?.logins} pending={data?.loginsPending} now={now} onRetry={refresh} />}
         </div>
       </PageScaffold>
     </PageLayout>

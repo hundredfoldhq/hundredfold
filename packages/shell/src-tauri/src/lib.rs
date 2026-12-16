@@ -11,6 +11,8 @@ mod display;
 mod ios;
 #[cfg(target_os = "linux")]
 mod linux_keys;
+#[cfg(target_os = "linux")]
+mod linux_media;
 #[cfg(desktop)]
 mod menu;
 mod navigation;
@@ -21,6 +23,7 @@ mod probe;
 mod shortcuts;
 mod stream;
 mod voice;
+mod window_chrome;
 mod workspace_state;
 
 #[cfg(desktop)]
@@ -37,11 +40,28 @@ const BRIDGE_SCRIPT: &str = r#"
 (() => {
   const internals = window.__TAURI_INTERNALS__;
   if (!internals || window.__HUNDREDFOLD_NATIVE__) return;
+  // A Tauri channel numbers what it sends, and a message over 8 KB (a terminal snapshot) reaches the page by
+  // a fetch that finishes after the small messages sent behind it. Tauri's own JS channel puts them back in
+  // order by that number; this one has to, or a console's `ready` and first output would arrive ahead of the
+  // snapshot they follow, and the snapshot would then overwrite them.
   class Channel {
     constructor(onmessage) {
-      this.id = internals.transformCallback((event) => {
+      let next = 0;
+      const pending = new Map();
+      const deliver = (event) => {
         if (Object.prototype.hasOwnProperty.call(event, 'message')) onmessage(event.message);
         if (Object.prototype.hasOwnProperty.call(event, 'end')) internals.unregisterCallback(this.id);
+      };
+      this.id = internals.transformCallback((event) => {
+        // Without a number (a shell older than the numbering) the message is delivered as it arrives.
+        if (typeof event.index !== 'number') { deliver(event); return; }
+        pending.set(event.index, event);
+        while (pending.has(next)) {
+          const ready = pending.get(next);
+          pending.delete(next);
+          next += 1;
+          deliver(ready);
+        }
       });
     }
     toJSON() { return `__CHANNEL__:${this.id}`; }
@@ -61,9 +81,11 @@ const BRIDGE_SCRIPT: &str = r#"
         return internals.invoke('stream', { input, onEvent: on_event });
       },
       forget: (input) => invoke('forget', input),
+      credentialStoreStatus: () => internals.invoke('credential_store_status', {}),
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
       /*voice*/
+      /*window*/
     }),
   });
 })();
@@ -79,20 +101,56 @@ const VOICE_METHODS: &str = r#"voiceStart: (input, onFrame) => {
       },
       voiceStop: (input) => internals.invoke('voice_stop', input ? { input } : {}),
       voicePtt: (input) => invoke('voice_ptt', input),
+      voiceDecisionReply: (input) => invoke('voice_decision_reply', input),
       voicePause: () => internals.invoke('voice_pause', {}),
       voiceResume: () => internals.invoke('voice_resume', {}),
       voiceStatus: () => internals.invoke('voice_status', {}),"#;
 #[cfg(not(mobile))]
 const VOICE_METHODS: &str = "";
 
+/// The main window's controls and state, which the page needs where it draws its own title bar
+/// (window_chrome.rs). Desktop only, and through the window plugin's own commands: the main
+/// window's capability grants exactly the ones used here. `state()` reads the real maximised and
+/// fullscreen state; `onState` calls back whenever the window is resized, which is every time either
+/// changes, and resolves to the function that stops listening.
+#[cfg(desktop)]
+const WINDOW_METHODS: &str = r#"windowControls: Object.freeze({
+        minimize: () => internals.invoke('plugin:window|minimize'),
+        toggleMaximize: () => internals.invoke('plugin:window|toggle_maximize'),
+        close: () => internals.invoke('plugin:window|close'),
+        state: async () => ({
+          maximized: await internals.invoke('plugin:window|is_maximized'),
+          fullscreen: await internals.invoke('plugin:window|is_fullscreen'),
+        }),
+        onState: async (onChange) => {
+          const event = 'tauri://resize';
+          const target = { kind: 'Window', label: internals.metadata.currentWindow.label };
+          const handler = internals.transformCallback(() => { onChange(); });
+          const eventId = await internals.invoke('plugin:event|listen', { event, target, handler });
+          return () => {
+            internals.unregisterCallback(handler);
+            internals.invoke('plugin:event|unlisten', { event, eventId }).catch(() => {});
+          };
+        },
+      }),"#;
+#[cfg(not(desktop))]
+const WINDOW_METHODS: &str = "";
+
 /// The OS the shell runs on, which the page reads to decide Command or Control as the primary modifier
 /// (a WebView's user agent names its engine, not always the OS). One of `macos`, `windows`, `linux`, `ios`, `android`.
 const PLATFORM: &str = std::env::consts::OS;
+
+/// Everything the window-state plugin saves and restores except the window frame.
+#[cfg(desktop)]
+fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
+    tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS
+}
 
 fn bridge_script() -> String {
     BRIDGE_SCRIPT
         .replace("/*platform*/", PLATFORM)
         .replace("/*voice*/", VOICE_METHODS)
+        .replace("/*window*/", WINDOW_METHODS)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -105,18 +163,26 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init());
 
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
+    let builder = builder.plugin(
+        tauri_plugin_window_state::Builder::default()
+            // The frame is the shell's to set (window_chrome.rs): a saved `decorated: true` from
+            // before the page drew its own title bar must not put the native one back.
+            .with_state_flags(window_state_flags())
+            .build(),
+    );
     #[cfg(desktop)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         commands::pair,
         commands::request,
         stream::stream,
         commands::forget,
+        commands::credential_store_status,
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
         voice::voice_start,
         voice::voice_stop,
         voice::voice_ptt,
+        voice::voice_decision_reply,
         voice::voice_pause,
         voice::voice_resume,
         voice::voice_status,
@@ -128,11 +194,13 @@ pub fn run() {
         commands::request,
         stream::stream,
         commands::forget,
+        commands::credential_store_status,
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
         voice::voice_start,
         voice::voice_stop,
         voice::voice_ptt,
+        voice::voice_decision_reply,
         voice::voice_pause,
         voice::voice_resume,
         voice::voice_status
@@ -144,7 +212,12 @@ pub fn run() {
             match payload.event() {
                 PageLoadEvent::Started => display::announce_refresh_rate(window),
                 PageLoadEvent::Finished if window.label() == probe::LABEL => probe::run(window),
-                PageLoadEvent::Finished => {}
+                PageLoadEvent::Finished => {
+                    #[cfg(not(target_os = "macos"))]
+                    if window.label() == MAIN_WINDOW {
+                        menu::hide_bar(&window.window());
+                    }
+                }
             }
             #[cfg(mobile)]
             let _ = (window, payload);
@@ -161,6 +234,8 @@ pub fn run() {
             let builder = builder
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(390.0, 480.0);
+            #[cfg(desktop)]
+            let builder = window_chrome::apply(builder);
             let window = builder
                 .initialization_script(bridge_script())
                 .on_navigation(move |url| match navigation::decide(url) {
@@ -184,7 +259,10 @@ pub fn run() {
             {
                 menu::install(app.handle(), &window)?;
                 #[cfg(target_os = "linux")]
-                linux_keys::install(&window);
+                {
+                    linux_keys::install(&window);
+                    linux_media::install(&window);
+                }
                 if probe::requested() {
                     probe::open(app.handle())?;
                 }
@@ -212,6 +290,27 @@ mod tests {
         assert_eq!(script.contains("voicePause"), cfg!(mobile));
         assert_eq!(script.contains("voiceResume"), cfg!(mobile));
         assert!(!script.contains("/*voice*/"));
+    }
+
+    #[test]
+    fn the_bridge_exposes_window_controls_on_desktop_only() {
+        let script = bridge_script();
+        assert_eq!(script.contains("windowControls"), cfg!(desktop));
+        assert_eq!(script.contains("plugin:window|toggle_maximize"), cfg!(desktop));
+        assert!(!script.contains("/*window*/"));
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn a_saved_window_frame_is_never_restored() {
+        // The plugin applies and records `decorated` only when DECORATIONS is in the flags it is
+        // given (checked against tauri-plugin-window-state's restore and save paths), so a file from
+        // an older build holding `decorated: true` is never applied. The mock window cannot report a
+        // frame change, so the flags are what this test can pin.
+        use tauri_plugin_window_state::StateFlags;
+        let flags = super::window_state_flags();
+        assert!(!flags.contains(StateFlags::DECORATIONS));
+        assert!(flags.contains(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN));
     }
 
     #[test]

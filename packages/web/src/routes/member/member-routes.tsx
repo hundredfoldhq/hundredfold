@@ -2,12 +2,16 @@ import { Navigate, Route, Routes, useParams } from "react-router-dom"
 import { lazyRoute } from "@/lib/lazy-route"
 import { parseBoardParam } from "@/routes/todos/board/board-route"
 import { useMemberGrants } from "@/hooks/use-principal"
+import { useFeatures } from "@/hooks/use-features"
+import { RouteLoading } from "@/components/route-loading"
 import { MemberHome } from "./member-home"
 import { BoardNotShared } from "./board-not-shared"
 
 const BoardPage = lazyRoute(() => import("@/routes/todos/board/board-page"), "member-board")
 const SubBoardPage = lazyRoute(() => import("./member-sub-board"), "member-sub-board")
 const TaskPage = lazyRoute(() => import("@/routes/todos/task-page/task-page"), "member-todo")
+const CalendarPage = lazyRoute(() => import("@/routes/calendar/calendar-page"), "member-calendar")
+const CalendarSettingsPage = lazyRoute(() => import("@/routes/calendar/member-calendar-settings"), "member-calendar-settings")
 
 function MemberBoardRoute() {
   const { board } = useParams()
@@ -20,8 +24,16 @@ function MemberBoardRoute() {
   return <BoardPage />
 }
 
-/** A member has four places: their boards, a board, a Todo, and a Todo's sub-board. Everything else, the operator's routes
- *  included, sends them back to their boards. */
+/** The calendar, only where it is on: otherwise its address goes home, as any address a member has no page at does. */
+function MemberCalendarRoute({ settings = false }: { settings?: boolean }) {
+  const { data: features, isPending } = useFeatures()
+  if (isPending) return <RouteLoading />
+  if (features?.calendarEnabled !== true) return <Navigate to="/" replace />
+  return settings ? <CalendarSettingsPage /> : <CalendarPage />
+}
+
+/** A member has six places: their boards, a board, a Todo, a Todo's sub-board, the calendar and its settings. Everything else,
+ *  the operator's routes included, sends them back to their boards. */
 export function MemberRoutes() {
   return (
     <Routes>
@@ -29,6 +41,8 @@ export function MemberRoutes() {
       <Route path="/todos/b/:board" element={<MemberBoardRoute />} />
       <Route path="/todos/:todoId/board" element={<SubBoardPage />} />
       <Route path="/todos/:todoId" element={<TaskPage />} />
+      <Route path="/calendar" element={<MemberCalendarRoute />} />
+      <Route path="/calendar/settings" element={<MemberCalendarRoute settings />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

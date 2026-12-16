@@ -2,19 +2,21 @@ import { Check, RotateCcw } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import type { WorkItemStatusWire } from "@/lib/api"
 
-/** A member's two status moves, in the only trees they may write: To do → Done and Done → To do.
- *  It stands in for the status picker, which offers edges a member does not have. Done is refused
- *  while sub-tasks are open: members have no cascade. */
+/** A member's status moves, in the only trees they may write: To do → Done and Done → To do, and back to To do from
+ *  a Todo skipped on their own calendar, which is the gateway's to say (`canReopen`). It stands in for the status
+ *  picker, which offers edges a member does not have. Done is refused while sub-tasks are open: members have no cascade. */
 export function MemberCloseControl({
   status,
   openChildren,
+  canReopen,
   onSet,
 }: {
   status: WorkItemStatusWire
+  canReopen: boolean
   openChildren: number
   onSet: (status: WorkItemStatusWire) => void
 }) {
-  if (status !== "backlog" && status !== "done") return null
+  if (status !== "backlog" && status !== "done" && !canReopen) return null
   const closing = status === "backlog"
   const blocked = closing && openChildren > 0
   return (

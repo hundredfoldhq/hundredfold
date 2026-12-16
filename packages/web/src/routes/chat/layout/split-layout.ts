@@ -1,5 +1,5 @@
 import type { ChatWorkingSet } from '../working-set'
-import { isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
+import { isCalendarTabId, isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
 import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst } from './pinned-order'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 import { isSubagentTabId } from './subagent-tab'
@@ -103,16 +103,16 @@ export function findSplit(layout: SplitLayout, splitId: string): LayoutSplit | n
   return found
 }
 
-/** The focused group's tabs and shown tab when it holds more than one, else null: the list the
- * tab shortcuts (Cmd+Opt+1-9, Cmd+Shift+[ / ], Cmd+W) act on beside a visible strip. */
+/** The focused group's tabs and shown tab, else null when no group has focus: the list the tab
+ * shortcuts (Cmd+Opt+1-9, Cmd+Shift+[ / ], Cmd+W) act on, which is the strip its pane shows. */
 export function focusedGroupTabs(layout: SplitLayout): { tabs: string[]; active: string } | null {
   const group = focusedGroup(layout)
-  return group && group.tabs.length > 1 ? { tabs: group.tabs, active: group.activeTab } : null
+  return group && group.tabs.length > 0 ? { tabs: group.tabs, active: group.activeTab } : null
 }
 
-/** Whether any group holds more than one tab, so its pane shows a tab strip. */
-export function hasTabbedGroup(layout: SplitLayout): boolean {
-  return groupsOf(layout).some((group) => group.tabs.length > 1)
+/** Whether the layout holds a group with a tab: every such group's pane shows a tab strip, whether it holds one tab or several. */
+export function hasPaneGroup(layout: SplitLayout): boolean {
+  return groupsOf(layout).some((group) => group.tabs.length > 0)
 }
 
 export function focusedGroup(layout: SplitLayout): LayoutGroup | null {
@@ -418,7 +418,7 @@ function focusGroupOn(layout: SplitLayout, owner: LayoutGroup, activeTab: string
  * Opens a document (a file preview, a Todo) as a tab beside a chat: in the group holding
  * `ownerSessionId`, else the focused group, just after its shown tab, and shows it. A document
  * already open anywhere is shown where it is. With no group to hold it the layout is returned
- * unchanged, except for the Todos board, a Todo's sub-board and an app page, which make a group of their own.
+ * unchanged, except for the Todos board, the calendar, a Todo's sub-board and an app page, which make a group of their own.
  */
 export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, docTabId: string): SplitLayout {
   if (!isDocTabId(docTabId)) return layout
@@ -430,10 +430,10 @@ export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, d
   return opensAlone(docTabId) ? appendGroup(layout, docTabId) : layout
 }
 
-/** The tabs that need no chat to sit beside, and open a pane of their own with none on screen: the Todos board, a Todo's
- *  sub-board, an app page, and a sub-agent's conversation, which has nowhere else to open (use-subagent-tab-opener.ts). */
+/** The tabs that need no chat to sit beside, and open a pane of their own with none on screen: the Todos board, the
+ *  calendar, a Todo's sub-board, an app page, and a sub-agent's conversation, which has nowhere else to open (use-subagent-tab-opener.ts). */
 function opensAlone(docTabId: string): boolean {
-  return isTodosTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) || isSubagentTabId(docTabId)
+  return isTodosTabId(docTabId) || isCalendarTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) || isSubagentTabId(docTabId)
 }
 
 /**
@@ -441,10 +441,13 @@ function opensAlone(docTabId: string): boolean {
  * shown tab) and shows it, as a browser opens a new tab: it covers the chat it opened over rather than
  * splitting the grid, and is dragged out to a pane of its own like any tab. A new chat for the same
  * employee already open is shown instead, so pressing New chat twice does not stack blank composers.
- * With no pane in the layout nothing changes: the route's own composer is the new chat then.
+ * With no pane in the layout nothing changes: the route's own composer is the new chat then, unless the
+ * workspace was emptied on purpose (`fromEmpty`), which opens it as the layout's first tab.
  */
-export function openNewChatTab(layout: SplitLayout, employee: string | null = null): SplitLayout {
-  if (!canOpenNewChatTab(layout)) return layout
+export function openNewChatTab(layout: SplitLayout, employee: string | null = null, { fromEmpty = false }: { fromEmpty?: boolean } = {}): SplitLayout {
+  // On the empty workspace (empty-workspace.ts) there is no pane because the operator closed the last one, and
+  // the new chat is the first tab of the layout rather than the route's own composer.
+  if (!canOpenNewChatTab(layout) && !fromEmpty) return layout
   const existing = newChatTabFor(layout, employee)
   if (existing) return showTab(layout, existing)
   const target = openTargetGroup(layout)
@@ -728,6 +731,16 @@ function parentOf(node: LayoutNode, childId: string): { parent: LayoutSplit; ind
 export function splitGroup(layout: SplitLayout, targetGroupId: string, side: SplitSide, rawSessionId: string): SplitLayout {
   const sessionId = rawSessionId.trim()
   return keepingFiles(layout, sessionId, (current) => splitOnly(current, targetGroupId, side, sessionId))
+}
+
+/**
+ * Splits `targetGroupId` with a new chat's composer in the new pane, the focused one. A pane holding one tab
+ * has none to give the new pane, so this is how it splits: the layout itself when there is no such pane.
+ */
+export function splitWithNewChat(layout: SplitLayout, targetGroupId: string, side: SplitSide): SplitLayout {
+  if (!findGroup(layout, targetGroupId)) return layout
+  const tabId = newChatTabId({ serial: layout.nextId, employee: null })
+  return splitGroup({ ...layout, nextId: layout.nextId + 1 }, targetGroupId, side, tabId)
 }
 
 function splitOnly(layout: SplitLayout, targetGroupId: string, side: SplitSide, sessionId: string): SplitLayout {

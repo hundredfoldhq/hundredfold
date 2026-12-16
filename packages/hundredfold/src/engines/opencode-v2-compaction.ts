@@ -1,9 +1,10 @@
-import type { CompactionStats, EngineResult, EngineRunOpts } from "../shared/types.js";
+import type { EngineResult, EngineRunOpts } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import type { OpencodeServer } from "./opencode-server.js";
 import { promptModel } from "./opencode-server-turn.js";
 import { COMPACTION_TIMEOUT_MS, retryReseed } from "./opencode-server-compaction.js";
-import { contextTokensFromStep, type StepTokens } from "./opencode-protocol.js";
+import { contextTokensFromStep, recordedCostField, usageOfStepTokens, type StepTokens } from "./opencode-protocol.js";
+import { usageField } from "../shared/turn-usage.js";
 import { record, str, type V2Message } from "./opencode-v2-events.js";
 import { sessionRoute, v2Headers, v2Messages, v2Request, v2UpdateSessionNotes } from "./opencode-v2-api.js";
 import { parseSseEvent } from "./opencode-v2-turn.js";
@@ -28,14 +29,14 @@ import { parseSseEvent } from "./opencode-v2-turn.js";
  */
 
 /** Context the compaction item, the summary and the reply before them carry. */
-function compactionReport(newestFirst: V2Message[], inputId: string): { cost?: number; compaction: CompactionStats } {
+export function compactionReport(newestFirst: V2Message[], inputId: string): Pick<EngineResult, "cost" | "usage" | "compaction"> {
   const at = newestFirst.findIndex((m) => str(m.id) === inputId);
   const item = at >= 0 ? newestFirst[at] : undefined;
   const replaced = at >= 0 ? newestFirst.slice(at + 1).find((m) => m.type === "assistant" && m.tokens) : undefined;
   const preTokens = contextTokensFromStep(record(replaced?.tokens) as StepTokens | undefined)
     ?? contextTokensFromStep(record(item?.tokens) as StepTokens | undefined);
-  const cost = item?.cost;
-  return { ...(typeof cost === "number" && cost > 0 ? { cost } : {}), compaction: preTokens ? { preTokens } : {} };
+  // The item's own tokens are the summarizing request's, as its cost is.
+  return { ...recordedCostField(item?.cost), ...usageField(usageOfStepTokens(item?.tokens)), compaction: preTokens ? { preTokens } : {} };
 }
 
 export class OpencodeV2ServerCompaction {

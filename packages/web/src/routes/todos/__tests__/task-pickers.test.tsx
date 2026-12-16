@@ -280,8 +280,8 @@ describe("the other pickers", () => {
     expect(screen.getByTestId("task-props-rail").textContent).not.toMatch(/Review policy|Round \d+ of/)
   })
 
-  it("the due picker commits an ISO day and can clear", async () => {
-    const item = full("TSK-12", { dueAt: "2026-08-08T12:00:00.000Z" })
+  it("the due picker keeps a date-only deadline date-only: it commits a bare date", async () => {
+    const item = full("TSK-12", { dueAt: "2026-08-08T12:00:00.000Z", dueDateOnly: true })
     getWorkItem.mockResolvedValue(detailOf(item))
     updateWorkItem.mockResolvedValue({ workItem: { ...item, version: 4 }, replayed: false })
     renderTask()
@@ -290,11 +290,34 @@ describe("the other pickers", () => {
     fireEvent.click(await screen.findByTestId("due-day-9"))
     await waitFor(() => expect(updateWorkItem).toHaveBeenCalled())
     const [, request] = updateWorkItem.mock.calls[0]
-    expect(request.patch.dueAt).toContain("2026-08-09")
+    expect(request.patch).toEqual({ dueAt: "2026-08-09" })
+  })
+
+  it("the due picker sends a typed time without an offset, for the gateway to read in the user's zone", async () => {
+    const item = full("TSK-12", { dueAt: "2026-08-08T00:00:00.000Z", dueDateOnly: true })
+    getWorkItem.mockResolvedValue(detailOf(item))
+    updateWorkItem.mockResolvedValue({ workItem: { ...item, version: 4 }, replayed: false })
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-due"))
+    fireEvent.change(await screen.findByTestId("due-time"), { target: { value: "09:30" } })
+    fireEvent.click(screen.getByTestId("due-day-9"))
+    await waitFor(() => expect(updateWorkItem).toHaveBeenCalled())
+    expect(updateWorkItem.mock.calls[0][1].patch).toEqual({ dueAt: "2026-08-09T09:30" })
+  })
+
+  it("the due picker drops a time to make the deadline the whole day", async () => {
+    const item = full("TSK-12", { dueAt: "2026-08-08T12:00:00.000Z" })
+    getWorkItem.mockResolvedValue(detailOf(item))
+    updateWorkItem.mockResolvedValue({ workItem: { ...item, version: 4 }, replayed: false })
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-due"))
+    fireEvent.click(await screen.findByTestId("due-all-day"))
+    await waitFor(() => expect(updateWorkItem).toHaveBeenCalled())
+    expect(updateWorkItem.mock.calls[0][1].patch).toEqual({ dueAt: "2026-08-08" })
   })
 
   it("the start picker commits startAt on its own row, beside the due date", async () => {
-    const item = full("TSK-12", { startAt: "2026-08-03T12:00:00.000Z", dueAt: "2026-08-08T12:00:00.000Z" })
+    const item = full("TSK-12", { startAt: "2026-08-03T00:00:00.000Z", startDateOnly: true, dueAt: "2026-08-08T12:00:00.000Z", dueDateOnly: true })
     getWorkItem.mockResolvedValue(detailOf(item))
     updateWorkItem.mockResolvedValue({ workItem: { ...item, version: 4 }, replayed: false })
     renderTask()
@@ -302,8 +325,8 @@ describe("the other pickers", () => {
     fireEvent.click(screen.getByTestId("rail-start"))
     fireEvent.click(await screen.findByTestId("start-day-4"))
     await waitFor(() => expect(updateWorkItem).toHaveBeenCalled())
-    // The start of the day, as a date-only `startAt` means; a due date lands at midday.
-    expect(updateWorkItem.mock.calls[0][1].patch).toEqual({ startAt: "2026-08-04T00:00:00.000Z" })
+    // A whole day, which the gateway keeps as date-only.
+    expect(updateWorkItem.mock.calls[0][1].patch).toEqual({ startAt: "2026-08-04" })
   })
 
   it("department rows carry the mono prefix and the birth-prefix footnote", async () => {

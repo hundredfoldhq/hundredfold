@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useSyncExternalStore, type MouseEvent, ty
 import { NavigationType, useNavigate } from "react-router-dom"
 import { useFileLinkSession } from "@/components/chat/file-link-session-context"
 import { useOpenTodo } from "@/components/chat/file-open-context"
+import { onGatewayLayoutSwitch } from "@/lib/native-gateway-layout"
 import { todoPath } from "@/lib/todo-id"
 import { BoardLocationContext, type BoardLocation } from "./board-location"
 import { boardKey, parseBoardParam, type BoardId } from "./board-route"
@@ -88,6 +89,12 @@ export function readTodosTabLocation(): { board: BoardId; search: string } {
 }
 export { subscribe as subscribeTodosTabLocation }
 
+// Another gateway's layout is now live: a location held in memory is not this one's.
+onGatewayLayoutSwitch(() => {
+  memoryRaw = null
+  listeners.forEach((listener) => listener())
+})
+
 /** Test-only: forget a location held in memory because storage refused it. */
 export function clearTodosTabLocationMemory(): void {
   memoryRaw = null
@@ -152,7 +159,7 @@ export function TodosTabLocationProvider({ children }: { children: ReactNode }) 
       <div
         data-testid="todos-tab-view"
         onClick={onClick}
-        className="relative flex h-full min-h-0 flex-1 flex-col [&_[data-slot=large-title-header]]:flex-wrap [&_[data-slot=large-title-header]>div]:min-w-40"
+        className="relative flex h-full min-h-0 flex-1 flex-col [&_[data-slot=large-title-header]]:flex-wrap [&_[data-slot=large-title-heading]]:min-w-40"
       >
         {children}
       </div>

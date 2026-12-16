@@ -72,10 +72,13 @@ function ReadonlyValue({ children, testId, tall }: {
 
 export function EmployeeEditor({
   employee,
+  showFallback = false,
   onCancel,
   onSaved,
 }: {
   employee: Employee
+  /** Open at the fallback chain rather than the top. */
+  showFallback?: boolean
   onCancel: () => void
   onSaved: (emp: Employee) => void
 }) {
@@ -295,7 +298,7 @@ export function EmployeeEditor({
         </div>
       </Field>
 
-      <EmployeeFallbackRow employee={employee} engine={selector.engine ?? employee.engine} model={selector.model ?? employee.model} value={fallback} onChange={setFallback} onBlockedChange={setFallbackBlocked} locked={isSystem} />
+      <EmployeeFallbackRow employee={employee} engine={selector.engine ?? employee.engine} model={selector.model ?? employee.model} value={fallback} onChange={setFallback} onBlockedChange={setFallbackBlocked} locked={isSystem} reveal={showFallback} />
 
       <Field label="Persona / instructions" htmlFor={isSystem ? undefined : `${ids}-persona`}>
         {isSystem ? (

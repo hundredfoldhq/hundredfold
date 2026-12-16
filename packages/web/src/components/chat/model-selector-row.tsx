@@ -1,10 +1,11 @@
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { EnginesResponse } from '@/lib/api'
-import { useModelRegistry, engineList, effortLevelsFor, findModel, defaultEffort, clampEffort, contextWindowFor } from '@/hooks/use-model-registry'
+import { useModelRegistry, effortLevelsFor, findModel, defaultEffort, clampEffort, contextWindowFor } from '@/hooks/use-model-registry'
 import { fmtK, formatContextUsage, type ContextUsage } from '@/lib/context-usage'
 import { ModelPicker } from './model-picker'
 import { usePrimaryProfiles } from './use-primary-profiles'
+import { useResolvedEngine } from './use-resolved-engine'
 import { useOpencodeAccounts } from './use-opencode-accounts'
 import { accountOfModelId, accountSelection, opencodeAvailable, type OpencodeAccountChoice } from './opencode-accounts'
 import { engineDisplayName } from '@/lib/engine-names'
@@ -29,6 +30,8 @@ interface ModelSelectorRowProps {
   /** Shown in 'existing' mode when a model/effort update is rejected. */
   errorNote?: string
   disabled?: boolean
+  /** Put the engine and account on a line of their own: the inspector's column is too narrow for one line to name the model whole. */
+  twoLine?: boolean
   /** Most recent turn's input-context token count (session.lastContextTokens),
    *  for the in-dropdown context meter. Omitted/0 → fresh chat (window-only). */
   contextTokens?: number | null
@@ -40,41 +43,9 @@ interface ModelSelectorRowProps {
   employee?: string
   /** An existing chat: its record says the operator chose the own login unbalanced (`sessionChoseOwnLogin`). With a home group on its chain that is Main login. */
   ownLoginChosen?: boolean
-  /** Told the profile the new chat may actually start on: confirmed declared, employee local; undefined otherwise. */
-  onEffectiveProfile?: (profile: string | undefined) => void
 }
 
 const effortLabelOf = (lvl: string) => lvl.charAt(0).toUpperCase() + lvl.slice(1)
-
-/**
- * The engine to display. Keep the chosen/default one, unless it's an uninstalled engine on a NEW
- * chat — then fall back to the first installed one. Existing chats stay pinned to their
- * (possibly hidden) engine. A NEW chat whose selection resolved to a different (installed) engine
- * because the chosen one is unavailable syncs that back, so the created session is valid.
- */
-function useResolvedEngine(registry: EnginesResponse | undefined, mode: 'new' | 'existing', value: SelectorValue, onChange: (next: SelectorValue) => void): string {
-  const engines = engineList(registry)
-  const preferred = value.engine ?? registry?.default
-  const engine =
-    mode === 'new' && engines.length > 0 && !engines.some((e) => e.name === preferred)
-      ? engines[0].name
-      : (preferred ?? '')
-
-  useEffect(() => {
-    if (mode !== 'new' || !registry) return
-    const pref = value.engine ?? registry.default
-    if (engines.length === 0 || engines.some((e) => e.name === pref)) return
-    const ne = registry.engines[engine]
-    if (!ne) return
-    onChange({
-      engine,
-      model: ne.defaultModel,
-      effortLevel: defaultEffort(effortLevelsFor(registry, engine, ne.defaultModel)),
-      ...(engine === 'claude' && value.profile ? { profile: value.profile } : {}),
-    })
-  }, [registry, mode, engine, value.engine])
-  return engine
-}
 
 /** The model the selector shows: the chosen one, else the engine's current/default. */
 function shownModelId(registry: EnginesResponse, engine: string, value: SelectorValue): string {
@@ -95,13 +66,45 @@ function describeSelection(registry: EnginesResponse, engine: string, value: Sel
 }
 
 /** The chip: `✦ Model · Effort ▾`. */
-function SelectorTrigger({ engineLabel, profileLabel, modelLabel, effortLabel, disabled }: { engineLabel?: string; profileLabel?: string; modelLabel: string; effortLabel: string | undefined; disabled?: boolean }) {
+interface TriggerProps { engineLabel?: string; profileLabel?: string; modelLabel: string; effortLabel: string | undefined; disabled?: boolean }
+
+function triggerName({ engineLabel, profileLabel, modelLabel, effortLabel }: TriggerProps): string {
+  return `Model and effort: ${[engineLabel, profileLabel, modelLabel].filter(Boolean).join(' · ')}${effortLabel ? ` · ${effortLabel}` : ''}`
+}
+
+/** The inspector's trigger: the model and effort on one line, the engine and account beneath, as the fallback chain below it writes each target. */
+function TwoLineTrigger(props: TriggerProps) {
+  const { engineLabel, profileLabel, modelLabel, effortLabel, disabled } = props
   return (
     <PopoverTrigger asChild disabled={disabled}>
       <button
         type="button"
         disabled={disabled}
-        aria-label={`Model and effort: ${[engineLabel, profileLabel, modelLabel].filter(Boolean).join(' · ')}${effortLabel ? ` · ${effortLabel}` : ''}`}
+        aria-label={triggerName(props)}
+        className="group flex min-h-11 md:min-h-0 min-w-0 max-w-full items-baseline gap-1.5 rounded-[var(--radius-sm)] border-none bg-transparent px-1.5 py-1 text-left text-[length:var(--text-footnote)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:opacity-60 cursor-pointer"
+      >
+        <span aria-hidden className="w-3 shrink-0 text-center text-[var(--accent)] text-[11px] leading-none">✦</span>
+        <span className="flex min-w-0 flex-col">
+          <span className="[overflow-wrap:anywhere] text-[var(--text-tertiary)]">
+            <span className="font-[var(--weight-semibold)] text-[var(--text-primary)]">{modelLabel}</span>
+            {effortLabel && ` · ${effortLabel}`}
+            <span aria-hidden className="ml-1.5 text-[8px] text-[var(--text-quaternary)] group-hover:text-[var(--text-tertiary)]">▾</span>
+          </span>
+          <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{[engineLabel, profileLabel].filter(Boolean).join(' · ')}</span>
+        </span>
+      </button>
+    </PopoverTrigger>
+  )
+}
+
+function SelectorTrigger(props: TriggerProps) {
+  const { engineLabel, profileLabel, modelLabel, effortLabel, disabled } = props
+  return (
+    <PopoverTrigger asChild disabled={disabled}>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={triggerName(props)}
         className="group inline-flex min-h-11 md:min-h-0 min-w-0 max-w-full items-center gap-1.5 rounded-[var(--radius-sm)] border-none bg-transparent px-1.5 py-1 text-[length:var(--text-footnote)] transition-colors hover:bg-[var(--fill-secondary)] disabled:cursor-default disabled:opacity-60 cursor-pointer"
       >
         <span aria-hidden className="shrink-0 text-[var(--accent)] text-[11px] leading-none">✦</span>
@@ -258,7 +261,7 @@ function chipProfileLabel(o: { engine: string; modelId: string; accounts: Openco
  * The model list, search and engine panel are the shared `ModelPicker`; this adds
  * the effort row, notes and context footer around it.
  */
-export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote, disabled, contextTokens, allowProfiles, employeeRemote, employee, ownLoginChosen, onEffectiveProfile }: ModelSelectorRowProps) {
+export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote, disabled, contextTokens, allowProfiles, employeeRemote, employee, ownLoginChosen, twoLine }: ModelSelectorRowProps) {
   const { data: registry, isLoading } = useModelRegistry()
   const [open, setOpen] = useState(false)
   const engine = useResolvedEngine(registry, mode, value, onChange)
@@ -267,7 +270,6 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
   const opencodeAccounts = useOpencodeAccounts(opencodeAvailable(registry))
   // Only a new chat starts a session the balancer picks for; an existing chat shows the account it is on.
   const balancedAccount = mode === 'new' ? opencodeAccounts.find((a) => a.provider === balancedProvider)?.name : undefined
-  useEffect(() => { onEffectiveProfile?.(effectiveProfile) }, [onEffectiveProfile, effectiveProfile])
   if (isLoading || !registry) return null
 
   const { modelId, efforts, effort, effortLabel, modelLabel } = describeSelection(registry, engine, value)
@@ -283,9 +285,11 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
 
   const profileLabel = chipProfileLabel({ engine, modelId, accounts: opencodeAccounts, balancedAccount, claude: { mode, employeeRemote, effective: effectiveProfile, own: value.profile, balanced, ownLoginLabel, ownLoginChosen } })
 
+  const Trigger = twoLine ? TwoLineTrigger : SelectorTrigger
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <SelectorTrigger engineLabel={engineDisplayName(engine)} profileLabel={profileLabel} modelLabel={modelLabel} effortLabel={effortLabel} disabled={disabled} />
+      <Trigger engineLabel={engineDisplayName(engine)} profileLabel={profileLabel} modelLabel={modelLabel} effortLabel={effortLabel} disabled={disabled} />
       <PopoverContent
         aria-label="Model and effort"
         side="top"

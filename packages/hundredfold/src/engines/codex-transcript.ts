@@ -39,7 +39,7 @@ function codexSessionIdFromTranscript(filePath: string): string | undefined {
   }
 }
 
-function latestCodexTranscript(sessionId: string, root: string): string | undefined {
+export function latestCodexTranscript(sessionId: string, root: string): string | undefined {
   return walkJsonl(root)
     .map((file) => {
       try { return { file, mtimeMs: fs.statSync(file).mtimeMs }; }
@@ -61,6 +61,58 @@ function tokenCountPayload(line: string): any | undefined {
     return msg?.type === "event_msg" && msg?.payload?.type === "token_count" ? msg.payload : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** The `token_count` payload `accept` takes last among the complete lines of `text`. */
+function lastAcceptedTokenCount(text: string, accept: (payload: any) => boolean): any | undefined {
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const payload = tokenCountPayload(lines[i]!);
+    if (payload && accept(payload)) return payload;
+  }
+  return undefined;
+}
+
+/** A chunk read backwards: the lines it holds whole, and the front of the line it begins inside, which the chunk
+ *  before it completes. The first chunk of a file begins at a line. */
+function splitAtFirstBreak(chunk: Buffer, beginsMidLine: boolean): { carry: Buffer; whole?: Buffer } {
+  if (!beginsMidLine) return { carry: Buffer.alloc(0), whole: chunk };
+  const lineBreak = chunk.indexOf(0x0a);
+  return lineBreak < 0 ? { carry: chunk } : { carry: chunk.subarray(0, lineBreak), whole: chunk.subarray(lineBreak + 1) };
+}
+
+function lastTokenCountBefore(fd: number, end: number, accept: (payload: any) => boolean): any | undefined {
+  const CHUNK = 64 * 1024;
+  let pos = end;
+  let carry: Buffer = Buffer.alloc(0);
+  while (pos > 0) {
+    const start = Math.max(0, pos - CHUNK);
+    const read = Buffer.alloc(pos - start);
+    fs.readSync(fd, read, 0, read.length, start);
+    const split = splitAtFirstBreak(Buffer.concat([read, carry]), start > 0);
+    carry = split.carry;
+    pos = start;
+    const found = split.whole && lastAcceptedTokenCount(split.whole.toString("utf-8"), accept);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * The newest `token_count` payload `accept` takes, looking back from byte `end` of the rollout at `file` (its whole
+ * length when omitted). It reads backwards in chunks, so a long thread costs its last turn and not its whole history.
+ * A line cut off at `end`, or still being written, does not parse and is skipped. Undefined when the file cannot be read.
+ */
+export function findLastCodexTokenCount(file: string, end: number | undefined, accept: (payload: any) => boolean): any | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(file, "r");
+    return lastTokenCountBefore(fd, Math.min(end ?? Infinity, fs.fstatSync(fd).size), accept);
+  } catch {
+    return undefined; // A missing or half-written rollout is a missing reading, not a failure.
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* already closed */ }
   }
 }
 

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { PrimaryAction } from "@/components/shell/primary-action"
-import { ApiError, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
+import { ApiError, type Employee, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
 import {
   activeFilterCount,
   compareRank,
@@ -16,6 +16,7 @@ import {
   STATUS_LABEL,
 } from "@/lib/todos"
 import { useDepartments } from "@/hooks/use-departments"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import {
   useEmployeesByName,
   useNeedsAttentionItems,
@@ -33,10 +34,11 @@ import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
 import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
-import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archive-done-button"
+import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
+import { useAutoDispatchWorkItem } from "./use-auto-dispatch"
 import {
   BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, OPEN_COLUMN_ORDER, PIPELINE_STATUSES, visibleItemCount,
 } from "./status-scope"
@@ -54,7 +56,10 @@ import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
-import { useBoardCardMenu } from "./card-menu"
+import { LIST_ROW_ANCHORS, useBoardCardMenu } from "./card-menu"
+import { useAssignWorkItem } from "./use-assign-todo"
+import type { CardAssign } from "./assign-menu"
+import { AssignTriggersContext } from "./assign-triggers"
 import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
@@ -74,6 +79,8 @@ const ROUTE_FRAME: ComponentType<{ children: ReactNode }> = PageLayout
 const TAB_FRAME: ComponentType<{ children: ReactNode }> = Fragment
 
 const TREE_OPEN_KEY = "hundredfold-board-tree-open"
+
+const NO_EMPLOYEES: Employee[] = []
 
 function loadExpandedTrees(): Set<string> {
   try {
@@ -113,7 +120,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [showSubTodosChoice, chooseShowSubTodos] = useShowSubTodos()
   const subRoot = useSubBoardRoot(board)
   const gate = useBoardMemberView(board)
-  // "Archive all" on Done is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
+  // The "Archive Done Sessions…" command is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
   const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention
     ? undefined
     : { department: board.kind === "department" ? board.slug : undefined }
@@ -125,6 +132,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // never touches the ones the main board remembers.
   const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree)
   const now = useMemo(() => Date.now(), [filters.date, filters.due])
+  const zone = useTimeZone()
 
   // The desktop shows the columns. A phone shows them too, swiped one at a time,
   // with the grouped list one tap away; the choice is remembered per device.
@@ -187,7 +195,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
         })
         // The due window is the ONE client-side dimension (review F1: no
         // server param) — it filters the loaded columns.
-        .filter((item) => matchesDueFilter(item.dueAt, filters.due, now))
+        .filter((item) => matchesDueFilter(item, filters.due, now, zone))
         .map(withRank)
       // A closed column keeps the order the gateway returned (newest-closed first); manual rank is for open work.
       if (!isClosedStatus(status)) base.sort(compareRank)
@@ -213,7 +221,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       counts[status] = Math.max(0, (column?.total ?? 0) + (out[status]?.length ?? 0) - (column?.items.length ?? 0))
     }
     return { itemsByStatus: out, countByStatus: counts }
-  }, [data.columns, moves, rankOverrides, filters.due, now, key, showSubTodos])
+  }, [data.columns, moves, rankOverrides, filters.due, now, zone, key, showSubTodos])
 
   // Drop an optimistic move once the server agrees (poll/refetch landed).
   useEffect(() => {
@@ -533,21 +541,34 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
+  const autoDispatch = useAutoDispatchWorkItem(announce)
+  const assignTodo = useAssignWorkItem(announce)
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
+  const scopeOfList = useCallback(() => listScrollRef.current, [listScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
-  const cardMenu = useBoardCardMenu({
+  const employees = org.data?.employees
+  const assignOptions = useMemo<CardAssign>(
+    () => ({ employees: employees ?? NO_EMPLOYEES, onEmployee: assignTodo.employee, onPerson: assignTodo.person, sheet: mobile }),
+    [employees, assignTodo.employee, assignTodo.person, mobile],
+  )
+  const cardMenuEnabled = !gate.member && (!mobile || phoneMoves)
+  const cardMenuOptions = {
     itemsByStatus,
-    enabled: !gate.member && (!mobile || phoneMoves),
+    enabled: cardMenuEnabled,
     openChildrenOf,
-    scope: scopeOfBoard,
     onViewAsBoard: viewAsBoard,
     subTodosOf,
     onOpen,
     onMove: moveCard,
     onKeep: keep.mutate,
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
+    autoDispatch: autoDispatch.mutate,
     sprints: sprintTools.cardSprints,
-  })
+    assign: assignOptions,
+  }
+  // The same menu for the board's cards and the phone list's rows: each surface names its own anchors and gives focus back inside itself.
+  const cardMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfBoard })
+  const listMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfList, anchors: LIST_ROW_ANCHORS })
   // Clearing goes through the same setter as any other change, so the cleared
   // set is persisted and the storage fallback cannot restore it.
   const clearAllFilters = useCallback(() => setFilters({ status: "open" }), [setFilters])
@@ -620,7 +641,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     )
   }
 
+  // The filter bar leaves a gap below it so the sticky column heads, which stick
+  // to the top of the scroller, never land flush against it. The board's own top
+  // padding gives that gap back so the resting layout is unchanged.
+  const showFilterBar = !isAttention && !mobile && !gate.member
+
   return (
+    <AssignTriggersContext.Provider value={cardMenuEnabled}>
     <Frame>
       <PageScaffold
         scroll="external"
@@ -664,12 +691,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           />
         }
       >
+        {archiveDone && <ArchiveDoneCommand scope={archiveDone} />}
         {sprintTools.planner}
         {/* The planner takes the board's body while it is open; the board stays mounted behind it, so its scroll and
             loaded columns are where they were on the way back. */}
         <div hidden={!!sprintTools.planner} className={sprintTools.planner ? undefined : "contents"} data-testid="board-body">
-        {!isAttention && !mobile && !gate.member && (
-          <div className="flex-none px-[var(--space-3)] md:px-[var(--space-10)]">
+        {showFilterBar && (
+          <div className="flex-none px-[var(--space-3)] pb-3 md:px-[var(--space-10)]">
             <FilterBar
               filters={filters}
               onChange={setFilters}
@@ -750,6 +778,9 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           <div
             ref={listScrollRef}
             onScroll={onListScroll}
+            onContextMenu={listMenu.onContextMenu}
+            onClick={listMenu.onClick}
+            onKeyDown={listMenu.onKeyDown}
             hidden={!mobile || mobileView !== "list"}
             data-testid="todo-list-scroll"
             data-scrollable
@@ -778,7 +809,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                 now={now}
                 onOpen={onOpen}
                 onKeep={gate.member ? undefined : keep.mutate}
-                archiveDone={archiveDone}
                 onQuickAdd={!gate.canCreate ? undefined : startCreate}
               />
             )}
@@ -787,6 +817,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             ref={boardScrollRef}
             onScroll={onBoardScroll}
             onContextMenu={cardMenu.onContextMenu}
+            onClick={cardMenu.onClick}
             onKeyDown={cardMenu.onKeyDown}
             hidden={mobile && mobileView !== "board"}
             data-testid="todo-board-scroll"
@@ -795,13 +826,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             className="min-h-0 flex-1 overflow-auto pb-[var(--hundredfold-scaffold-bottom)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 lg:pb-10"
           >
             {data.isError ? (
-              <BoardErrorCard error={data.error} />
+              <BoardErrorCard error={data.error} belowFilterBar={showFilterBar} />
             ) : data.isLoading ? (
-              <BoardSkeleton embedded={embedded} />
+              <BoardSkeleton embedded={embedded} belowFilterBar={showFilterBar} />
             ) : filteredEmpty ? (
-              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} />
+              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} belowFilterBar={showFilterBar} />
             ) : (
-            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
+            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 ${showFilterBar ? "pt-2" : "pt-5"} max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
               {CLOSED_STATUSES.some(listStatusInScope) && (closedOpen ? (
                 <section
@@ -819,7 +850,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                       hasMore={data.columns[status]?.hasMore ?? false}
                       loadMore={data.columns[status]?.loadMore ?? (() => {})}
                       loadingMore={data.columns[status]?.loadingMore ?? false}
-                      action={status === "done" && archiveDone ? <ArchiveDoneButton scope={archiveDone} /> : undefined}
                     >
                       <div ref={registerColumn(status)} className="flex flex-col gap-2">
                         {renderCards(status)}
@@ -917,6 +947,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       )}
 
       {cardMenu.menu}
+      {listMenu.menu}
     </Frame>
+    </AssignTriggersContext.Provider>
   )
 }

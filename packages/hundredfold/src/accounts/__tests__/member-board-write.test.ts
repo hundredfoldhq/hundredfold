@@ -139,6 +139,13 @@ describe("member-only trees", () => {
     expect((await edit(sub.id)).status).toBe(403);
     h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(session.id);
     expect((await edit(sub.id)).status).toBe(200);
+
+    // A board hook's session is only recorded on the Todo; once it works the Todo it counts.
+    const hook = sessions.createSession({ engine: "claude", source: "hook", sourceRef: "hook:f1", employee: "alice" } as any);
+    store.linkSession(sub.id, hook.id, "hook:triage", "consult", { via: "hook", hook: "triage" });
+    expect((await edit(sub.id)).status).toBe(200);
+    store.linkSession(sub.id, hook.id, "operator", "execute");
+    expect((await edit(sub.id)).status).toBe(403);
   });
 
   it("a Todo the operator created is never member-only, whatever its status", async () => {
@@ -265,6 +272,17 @@ describe("comments", () => {
     expect(h.db.prepare("SELECT COUNT(*) FROM work_item_comments").pluck().get()).toBe(before);
     // A `~` that names no session is only text.
     expect((await h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: "about ~10000000 tokens" })).status).toBe(201);
+  });
+
+  it("read a ~ tag naming a member's scheduler run as text, as one naming no session", async () => {
+    const registry = await import("../../sessions/registry.js");
+    const { insertRun, updateRun } = await import("../../calendar/runs/store.js");
+    const session = registry.createSession({ engine: "claude", source: "calendar", sourceRef: `run:${crypto.randomUUID()}` });
+    const tag = () => h.as(collab, "POST", `/api/member/todos/${operatorRoot}/comments`, { body: `~${session.id.slice(0, 8)} what are the rules?` });
+    expect((await tag()).status).toBe(403);
+    const run = insertRun(h.db, { owner: `user:${other.userId}`, trigger: "manual", status: "applied", fingerprint: "", startedAt: new Date().toISOString() });
+    updateRun(h.db, run, { sessionId: session.id });
+    expect((await tag()).status).toBe(201);
   });
 
   it("threads under a parent comment", async () => {

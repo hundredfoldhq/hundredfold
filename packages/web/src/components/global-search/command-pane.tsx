@@ -94,7 +94,7 @@ function NewForm({ title, onCreate }: { title: string; onCreate: () => void }) {
       <p className={QUIET}>
         {title
           ? "Opens the create dialog with this title, so the rest can be filled in there."
-          : "Type a title after the verb, or fill it in the dialog."}
+          : "Type a title in the field above, or fill it in the dialog."}
       </p>
       <button type="button" data-command-primary="" data-testid="command-new-open" onClick={onCreate} className={PRIMARY}>
         <Plus size={14} aria-hidden="true" />
@@ -152,29 +152,31 @@ function CommandForm({ verb, mode, workbench, onCreateTodo }: CommandPaneProps &
     return <CommandObjectPicker kind={verb.object} onPick={mode.chooseObject} />
   }
   if (verb.name === "new") {
-    const title = mode.command.argument
+    const title = mode.argument
     return <NewForm title={title} onCreate={() => onCreateTodo(title)} />
   }
   if (verb.name === "run") return mode.object ? <RunForm row={mode.object} /> : null
   return workbench ? <TodoForm verb={verb} workbench={workbench} /> : null
 }
 
+/** The pane beside a command, before any verb is picked. */
+export function CommandHint() {
+  return (
+    <Notice>
+      <p data-testid="command-hint">
+        Press Enter to run the selected command. The ones ending in … open a form here, and act on the row
+        you last had selected in search.
+      </p>
+    </Notice>
+  )
+}
+
 export function CommandPane({ mode, workbench, onCreateTodo }: CommandPaneProps) {
-  const { verb, command, object } = mode
-  if (!verb) {
-    return (
-      <Notice>
-        <p data-testid="command-hint">
-          Pick a command. Each one acts on the row you last had selected, and asks which one if there
-          is none.
-        </p>
-      </Notice>
-    )
-  }
+  const { verb, argument, object } = mode
   // A verb still waiting for its object has nothing to be titled after; the
   // picker's own label carries the pane instead.
   const heading = object ? object.result.title
-    : verb.name === "new" ? command.argument || "New Todo"
+    : verb.name === "new" ? argument || "New Todo"
     : null
   return (
     <div className={PANE} data-command-form="" data-testid="command-pane">

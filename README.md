@@ -46,7 +46,7 @@ Everything in the project Hundredfold was forked from still applies. On top of i
 | Workspace | VS Code-style split panes you can resize, per-pane tabs with preview and pinned tabs, drag a chat from the sidebar to split, mobile session tabs, teal theme | auto-arranged chat grid, single tab list, no resizing |
 | Terminal / CLI mode | type straight into the engine's TUI (stdin, paste, mouse, scroll); standalone shells on the gateway or a remote host in the sidebar | display-only CLI view with a composer and key bar |
 | opencode | opencode engine, server mode with a live terminal, usage metering | not supported |
-| Muse Code | Muse Code engine over its session protocol, model discovery, subscription usage on the Limits page | not supported |
+| Muse Code | Muse Code engine over its session protocol, model discovery, subscription usage on the Engines page | not supported |
 | Remote hosts | Claude, Pi and opencode employees run over SSH on another machine | not supported |
 | Remote MCP connector | use your instance as a custom connector in claude.ai, Claude Desktop and Claude Code (opt-in) | not supported |
 | Sessions | self-compaction (`compact_session`), engine-aware `/compact`, auto-compaction of long sessions (past a context budget, or cache-cold; both on by default for Claude, opt-in for opencode), fuller restart resume, Claude auth outage handling | Claude-only `/compact`, basic restart resume |
@@ -232,7 +232,7 @@ Fallback labels include **Opus (Latest)**, **Sonnet (Latest)**, **Fable (Latest)
 
 > **Hermes cost note.** Unlike the subscription-wrapped engines, Hermes owns its own model loop and bills **per token** on the provider configured in `~/.hermes`. It streams over the Agent Client Protocol (ACP) and runs fully auto-approved. See [`docs/engines-hermes.md`](docs/engines-hermes.md).
 
-> **Muse Code.** Driven over its own session protocol (one `muse serve` per turn). Sign in with `muse login` or `META_API_KEY`; its subscription window and weekly block show on the Limits page, and a spent window moves new sessions to the fallback engine. See [`docs/engines-musecode.md`](docs/engines-musecode.md).
+> **Muse Code.** Driven over its own session protocol (one `muse serve` per turn). Sign in with `muse login` or `META_API_KEY`; its subscription window and weekly block show on the Engines page, and a spent window moves new sessions to the fallback engine. See [`docs/engines-musecode.md`](docs/engines-musecode.md).
 
 <details>
 <summary><b>How the Claude engine runs on your subscription</b> (the PTY details)</summary>

@@ -2,12 +2,17 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "declaration": false,
     "declarationMap": false,
     "allowJs": true,
     "checkJs": true,
     "strict": false,
-    "types": ["node"]
+    "types": ["node"],
+    // Capture drivers import pure helpers from the web source, which names the wire types by the web package's alias.
+    "paths": {
+      "@hundredfold/usage-analytics-wire": ["./packages/hundredfold/src/shared/usage-analytics-wire.ts"]
+    }
   },
   "include": [
     "scripts/**/*.mjs",

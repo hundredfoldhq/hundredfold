@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { isNavLinkActive, openTodosFromLink } from '@/components/nav-surface'
+import { isNavLinkActive, openTabFromLink } from '@/components/nav-surface'
 import { navigationFor } from '@/lib/nav'
 import { staticPagesFor } from '@/components/global-search'
 import { openSearchResult, searchDestination } from '@/components/global-search/static-pages'
@@ -48,7 +48,7 @@ describe('a click on the Todos link inside the chat page', () => {
   it('opens the tab in place instead of navigating', () => {
     const open = vi.fn()
     const event = click()
-    openTodosFromLink(event, open)
+    openTabFromLink(event, open)
     expect(open).toHaveBeenCalledOnce()
     expect(event.preventDefault).toHaveBeenCalledOnce()
   })
@@ -56,14 +56,14 @@ describe('a click on the Todos link inside the chat page', () => {
   it.each(['metaKey', 'ctrlKey', 'shiftKey', 'altKey'] as const)('leaves a %s click to the link (a new browser tab)', (key) => {
     const open = vi.fn()
     const event = click({ [key]: true })
-    openTodosFromLink(event, open)
+    openTabFromLink(event, open)
     expect(open).not.toHaveBeenCalled()
     expect(event.preventDefault).not.toHaveBeenCalled()
   })
 
   it('leaves the link to navigate on a page with no chat layout around it', () => {
     const event = click()
-    openTodosFromLink(event, null)
+    openTabFromLink(event, null)
     expect(event.preventDefault).not.toHaveBeenCalled()
   })
 })

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import React, { lazy, Suspense, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { keyboardOnTabStrip } from './strip-keyboard-focus'
 import { useDepartmentName } from '@/hooks/use-department-name'
 import type { MediaAttachment } from '@/lib/conversations'
@@ -6,12 +6,32 @@ import { MediaPreview } from './media-preview'
 import { useOrg } from '@/hooks/use-employees'
 import { useSkills } from '@/hooks/use-skills'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
-import { CHAT_COMPOSER_MEASURE, composerCardPresentation } from './chat-composer-presentation'
+import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
+import {
+  COMPOSER_ATTACH_BUTTON_CLASS, COMPOSER_PLUS_GLYPH, COMPOSER_SEND_ARROW, COMPOSER_SEND_BASE_CLASS, COMPOSER_SEND_IDLE_CLASS,
+  COMPOSER_SEND_READY_CLASS, COMPOSER_TEXTAREA_CLASS, COMPOSER_TOOLBAR_CLASS, ComposerCard,
+} from './composer-parts'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
-import { Clock, Send, X } from '@/components/ui/icon'
-import { SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
+import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
+import { DeliverySelect } from './delivery-select'
+import { isPlainlyImage, pastedFileCandidates, resolvePastedImages } from './pasted-images'
+import { readUnreportedImages } from '@/platform'
 import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
+
+// The calendar and the picker load when the first one is opened, not with every chat.
+const SchedulePopoverBody = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.SchedulePopoverBody })))
+const ScheduleSheet = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.ScheduleSheet })))
+
+/** The Schedule segment attached to Send (the mock-up's split button): where the row has room for it. The model chip and the status
+ *  line now live in the inspector, so the row is +, Send and this (and voice or terminal keys when on); below 220px it is hidden
+ *  and never pushes Send out. */
+const SCHEDULE_SEGMENT_CLASS = 'hidden @min-[220px]/composer:flex h-11 w-11 md:h-[38px] md:w-[30px] pointer-coarse:w-11 shrink-0 items-center justify-center rounded-l-[6px] rounded-r-full border-none transition-colors duration-200'
+const SCHEDULE_SEGMENT_ON = 'cursor-pointer bg-[var(--accent)] text-[var(--accent-contrast)] hover:bg-[color-mix(in_oklab,var(--foreground)_18%,var(--accent))] aria-expanded:bg-[color-mix(in_oklab,var(--foreground)_18%,var(--accent))]'
+const SCHEDULE_SEGMENT_OFF = 'cursor-default bg-[var(--fill-tertiary)] text-[var(--text-quaternary)]'
 
 interface Employee {
   name: string
@@ -74,6 +94,9 @@ interface ChatInputProps {
   terminalActionsSlot?: React.ReactNode
   /** Voice-mode control, beside Send. Absent unless the gateway has voice on. */
   voiceSlot?: React.ReactNode
+  /** Sends the draft at `at` (an ISO instant) instead of now. Rejects with the gateway's words when it is refused, and the
+   *  picker says them. Absent (a chat that does not exist yet) = the composer offers no scheduling. */
+  onSchedule?: (message: string, media: MediaAttachment[] | undefined, at: string) => Promise<void>
 }
 
 /* ── File to MediaAttachment ─────────────────────────────── */
@@ -168,8 +191,9 @@ export function ChatInput({
   statusSlot,
   terminalActionsSlot,
   voiceSlot,
+  onSchedule,
 }: ChatInputProps) {
-  const { value, setValue, pendingSend } = useChatDraft(sessionId)
+  const { value, setValue, pendingSend, restored, clearRestored } = useChatDraft(sessionId)
   const [employees, setEmployees] = useState<Employee[]>([])
   const departmentName = useDepartmentName()
   const [showMentions, setShowMentions] = useState(false)
@@ -180,10 +204,19 @@ export function ChatInput({
   const [commandFilter, setCommandFilter] = useState('')
   const [commandIndex, setCommandIndex] = useState(0)
   const [pendingAttachments, setPendingAttachments] = useState<MediaAttachment[]>([])
+  // A pasted image the composer could not attach: said where the person is looking, until they type or attach again.
+  const [attachError, setAttachError] = useState<string | null>(null)
   // While a turn runs, a sent message either waits for it or cuts it off.
   // The standing choice is remembered across sessions.
   const [sendDelivery, setSendDelivery] = useState<SendDelivery>(() => readSendDelivery(typeof localStorage === 'undefined' ? null : localStorage))
   useEffect(() => { writeSendDelivery(typeof localStorage === 'undefined' ? null : localStorage, sendDelivery) }, [sendDelivery])
+  // The schedule picker: a popover from the chevron on a pointer device, a sheet from a long press or the + menu on touch.
+  const [scheduleShell, setScheduleShell] = useState<'popover' | 'sheet' | null>(null)
+  const [scheduleError, setScheduleError] = useState<string | null>(null)
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false)
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const longPressed = useRef(false)
+  const chevronRef = useRef<HTMLButtonElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   // An input that mounts in a pane that is not active (a split remounts its panes) finds a request
   // already raised for the input before it: that one is spent, and must not fire when the pane is
@@ -248,6 +281,7 @@ export function ChatInput({
       for (const file of droppedFiles) {
         newAttachments.push(await fileToAttachment(file))
       }
+      setAttachError(null)
       setPendingAttachments((prev) => [...prev, ...newAttachments])
       onDroppedFilesConsumed?.()
     })()
@@ -320,6 +354,8 @@ export function ChatInput({
   function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const val = e.target.value
     setValue(val)
+    clearRestored()
+    setAttachError(null)
 
     // Detect slash commands: text starts with / and has no space yet (still typing the command name)
     if (val.startsWith('/') && !val.includes(' ')) {
@@ -462,6 +498,72 @@ export function ChatInput({
     void sendText(value, pendingAttachments)
   }
 
+  /** Schedules the draft for `at`. The draft stays until the gateway has taken it, and is then cleared as a send clears it
+   *  (Slack's way); a refusal leaves it where it was and is said in the picker. */
+  async function scheduleText(at: string): Promise<boolean> {
+    const text = valueRef.current.trim()
+    const media = pendingAttachmentsRef.current
+    if (!onSchedule || (!text && media.length === 0) || disabledRef.current || submittingRef.current) return false
+    // The gateway takes a scheduled message as it takes a sent one, and a sent one needs text: files alone cannot be scheduled.
+    if (!text) {
+      setScheduleError(SCHEDULE_NEEDS_TEXT)
+      return false
+    }
+    if (resolveClientCommand(text)) {
+      setScheduleError('Commands run now and cannot be scheduled.')
+      return false
+    }
+    submittingRef.current = true
+    setScheduleError(null)
+    const rawText = valueRef.current
+    const acknowledgeDraft = pendingSend()
+    try {
+      await onSchedule(text, media.length > 0 ? [...media] : undefined, at)
+      acknowledgeDraft()
+      if (valueRef.current === rawText) {
+        valueRef.current = ''
+        if (textareaRef.current) textareaRef.current.style.height = 'auto'
+      }
+      pendingAttachmentsRef.current = pendingAttachmentsRef.current.filter((attachment) => !media.includes(attachment))
+      setPendingAttachments((current) => current.filter((attachment) => !media.includes(attachment)))
+      setScheduleShell(null)
+      return true
+    } catch (cause) {
+      setScheduleError(cause instanceof Error && cause.message ? cause.message : 'Could not schedule it, try again.')
+      return false
+    } finally {
+      submittingRef.current = false
+    }
+  }
+
+  function openSchedule(shell: 'popover' | 'sheet') {
+    setScheduleError(null)
+    setPlusMenuOpen(false)
+    setScheduleShell(shell)
+  }
+  function closeSchedule() {
+    setScheduleShell(null)
+    setScheduleError(null)
+  }
+  function cancelLongPress() {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current)
+    longPressTimer.current = null
+  }
+  useEffect(() => cancelLongPress, [])
+  // Escape on the popover hands focus back to the chevron it opened from (the keyboard user is not left on the body). Heard in
+  // capture on the document and acted on after the popover has closed; an outside press or a pick closes without it.
+  useEffect(() => {
+    if (scheduleShell !== 'popover') return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') queueMicrotask(() => chevronRef.current?.focus())
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [scheduleShell])
+  // The draft is gone (sent, or edited away) with the schedule picker open: nothing left to schedule.
+  const draftEmpty = value.trim().length === 0 && pendingAttachments.length === 0
+  useEffect(() => { if (draftEmpty) { setScheduleShell(null); setPlusMenuOpen(false) } }, [draftEmpty])
+
   async function handleFileAttach(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files
     if (!files || files.length === 0) return
@@ -470,6 +572,7 @@ export function ChatInput({
     for (let i = 0; i < files.length; i++) {
       newAttachments.push(await fileToAttachment(files[i]))
     }
+    setAttachError(null)
     setPendingAttachments((prev) => [...prev, ...newAttachments])
     e.target.value = ''
   }
@@ -479,19 +582,21 @@ export function ChatInput({
   }
 
   async function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
-    const items = e.clipboardData?.items
-    if (!items) return
-
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.startsWith('image/')) {
-        e.preventDefault()
-        const file = items[i].getAsFile()
-        if (file) {
-          const att = await fileToAttachment(file)
-          setPendingAttachments((prev) => [...prev, att])
-        }
-        return
-      }
+    // The clipboard is only readable during the event: take the files now, decode them after.
+    const candidates = pastedFileCandidates(e.clipboardData)
+    const unreported = candidates.length === 0 ? readUnreportedImages(e.clipboardData, e.currentTarget) : null
+    if (candidates.length === 0 && !unreported) return
+    if (candidates.some(isPlainlyImage)) e.preventDefault()
+    try {
+      const images = unreported ? await unreported : await resolvePastedImages(candidates)
+      if (images.length === 0) return
+      // A file the browser says is an image but cannot decode is refused as a whole, never half attached.
+      const attachments: MediaAttachment[] = []
+      for (const image of images) attachments.push(await fileToAttachment(image))
+      setAttachError(null)
+      setPendingAttachments((prev) => [...prev, ...attachments])
+    } catch {
+      setAttachError('An image could not be attached. Try the attach button instead.')
     }
   }
 
@@ -513,6 +618,11 @@ export function ChatInput({
   )
 
   const hasContent = value.trim().length > 0 || pendingAttachments.length > 0
+  const sendMode = sendButtonMode({ running: loading, canInterrupt: !!onInterrupt, hasContent, delivery: sendDelivery })
+  const hasText = value.trim().length > 0
+  const canSchedule = !!onSchedule && !disabled && canScheduleSend({ mode: sendMode, hasSession: !!sessionId, clientCommand: resolveClientCommand(value.trim()) !== null, hasText })
+  const scheduleBlockedHint = scheduleHint({ hasText, hasAttachments: pendingAttachments.length > 0 })
+  const touch = isCoarsePointer()
 
   return (
     <div data-chat-composer className="pt-[var(--space-3)] pb-[max(var(--keyboard-inset),var(--safe-bottom),var(--space-3))] bg-[var(--bg)] shrink-0 relative">
@@ -594,40 +704,27 @@ export function ChatInput({
         </div>
       )}
 
+      {/* The schedule sheet (touch): a sibling of the card, so the card's click-to-focus does not swallow its presses. The
+          popover is the app's, beside the chevron below; the + menu is the app's menu, on the + button. */}
+      {scheduleShell === 'sheet' && onSchedule && (
+        <Suspense fallback={null}>
+          <ScheduleSheet error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
+        </Suspense>
+      )}
+
       {/* Composer card — borderless: soft fill + shadow do the separating, no
           hairline at rest. A low-opacity accent ring (not a 1px border) marks
           the streaming state. */}
-      <div
-        {...composerCardPresentation(isActive, loading)}
-        onPointerDown={(e) => {
-          // Click-to-focus: tapping anywhere in the card (including the gaps
-          // between toolbar buttons) lands the caret in the textarea. Real
-          // controls stopPropagation so this never fires for them.
-          if (disabled) return
-          e.preventDefault() // don't steal/blur an existing selection
-          textareaRef.current?.focus()
-        }}
-      >
-        {/* Delivery choice — only meaningful while a turn is running: queue
-            waits for it, send-now cuts it off. Remembered across sessions. */}
-        {loading && (
-          <div className="flex items-center gap-[var(--space-2)] px-1 pb-[var(--space-2)]" role="group" aria-label="Delivery for the next message">
-            <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Next message:</span>
-            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--surface)] p-0.5">
-            {(['queue', 'now'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={sendDelivery === mode}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => setSendDelivery(mode)}
-                className={`h-11 md:h-7 shrink-0 cursor-pointer rounded-full border-none px-[var(--space-3)] text-[length:var(--text-caption1)] transition-colors ${sendDelivery === mode ? 'bg-[var(--fill-primary)] font-[var(--weight-medium)] text-[var(--text-primary)]' : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'}`}
-              >
-                {mode === 'queue' ? 'Queue' : 'Send now'}
-              </button>
-            ))}
-            </span>
-          </div>
+      <ComposerCard active={isActive} loading={loading} disabled={disabled} textareaRef={textareaRef}>
+        {attachError && (
+          <p role="alert" data-testid="attach-error" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+            {attachError}
+          </p>
+        )}
+        {restored && (
+          <p role="status" data-testid="draft-restored-notice" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+            That scheduled message is no longer scheduled. Your edit is back here as a draft.
+          </p>
         )}
         {/* Textarea */}
         <textarea
@@ -647,7 +744,7 @@ export function ChatInput({
           }
           rows={1}
           disabled={disabled}
-          className={`block w-full bg-transparent border-none outline-none resize-none overflow-y-auto text-[var(--text-primary)] text-[length:var(--text-subheadline)] leading-6 min-h-6 px-1 pt-1 pb-2 m-0 ${disabled ? 'opacity-50' : 'opacity-100'}`}
+          className={`${COMPOSER_TEXTAREA_CLASS} ${disabled ? 'opacity-50' : 'opacity-100'}`}
           onInput={(e) => {
             resize(e.target as HTMLTextAreaElement)
           }}
@@ -662,19 +759,50 @@ export function ChatInput({
         />
 
         {/* Toolbar: [+ attach] · [model chip] · spacer · [terminal keys] · [voice mode] · [send]. A container, so the chip degrades against THIS composer's width — a pane in a 3-column grid is narrow while the viewport is not. */}
-        <div className="@container/composer flex items-center gap-[var(--space-2)]">
-          {/* Attach */}
-          <button
-            aria-label="Attach file"
-            title="Attach file"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => fileInputRef.current?.click()}
-            className="size-11 md:size-9 shrink-0 rounded-full flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
+        <div className={COMPOSER_TOOLBAR_CLASS}>
+          {/* Attach. On touch with scheduling, + is a menu (attach, or schedule the draft): a long press on Send is not
+              discoverable on its own. A pointer device keeps its one-tap attach. */}
+          {touch && onSchedule ? (
+            <DropdownMenu open={plusMenuOpen} onOpenChange={setPlusMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  aria-label="Attach or schedule"
+                  title="Attach or schedule"
+                  data-testid="plus-menu-trigger"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className={COMPOSER_ATTACH_BUTTON_CLASS}
+                >
+                  {COMPOSER_PLUS_GLYPH}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" data-testid="plus-menu" aria-label="Composer actions" className="min-w-[220px]">
+                <DropdownMenuItem data-testid="plus-menu-attach" className="min-h-11" onSelect={() => { setScheduleShell(null); fileInputRef.current?.click() }}>
+                  Attach file
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  data-testid="plus-menu-schedule"
+                  className="min-h-11"
+                  disabled={!canSchedule}
+                  onSelect={() => openSchedule('sheet')}
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span>Schedule message…</span>
+                    {!canSchedule && <span className="text-[length:var(--text-caption1)] font-normal text-[var(--text-tertiary)]">{scheduleBlockedHint}</span>}
+                  </span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <button
+              aria-label="Attach file"
+              title="Attach file"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => { setScheduleShell(null); fileInputRef.current?.click() }}
+              className={COMPOSER_ATTACH_BUTTON_CLASS}
+            >
+              {COMPOSER_PLUS_GLYPH}
+            </button>
+          )}
 
           {/* Model chip — wrapped so clicks on the trigger (and its inline popover)
               don't re-trigger card focus. The cap bounds a long model label, and
@@ -739,10 +867,32 @@ export function ChatInput({
                 'data-active': on ? 'true' : 'false',
               }
             }
+            const scheduleTitle = canSchedule ? 'Schedule message…' : scheduleBlockedHint === SCHEDULE_NEEDS_TEXT ? SCHEDULE_NEEDS_TEXT : 'Write a message to schedule it'
+            const segmentClass = `${SCHEDULE_SEGMENT_CLASS} ${canSchedule ? SCHEDULE_SEGMENT_ON : SCHEDULE_SEGMENT_OFF}`
             return (
+              <span className="inline-flex shrink-0 items-stretch gap-0.5">
+              {/* Delivery for the next message: the rounded left end of the send button, only while a turn runs (queue waits for it,
+                  send-now cuts it off). Remembered across sessions. */}
+              {loading && <DeliverySelect value={sendDelivery} onChange={setSendDelivery} />}
               <button
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  // Touch: a finger that stays on Send opens the schedule sheet instead of sending.
+                  longPressed.current = false
+                  if (!touch || !canSchedule || e.pointerType === 'mouse') return
+                  cancelLongPress()
+                  longPressTimer.current = setTimeout(() => {
+                    longPressTimer.current = null
+                    longPressed.current = true
+                    openSchedule('sheet')
+                  }, SCHEDULE_LONG_PRESS_MS)
+                }}
+                onPointerUp={cancelLongPress}
+                onPointerCancel={cancelLongPress}
+                onPointerLeave={cancelLongPress}
+                onContextMenu={(e) => { if (touch && canSchedule) e.preventDefault() }}
                 onClick={() => {
+                  if (longPressed.current) { longPressed.current = false; return }
                   if (mode === 'stop') onInterrupt?.()
                   else if (mode !== 'idle') handleSubmit()
                 }}
@@ -750,7 +900,7 @@ export function ChatInput({
                 aria-label={SEND_BUTTON_LABEL[mode]}
                 title={SEND_BUTTON_HINT[mode]}
                 data-send-mode={mode}
-                className={`relative size-11 md:size-[38px] rounded-full border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
+                className={`${COMPOSER_SEND_BASE_CLASS} ${loading ? '@min-[220px]/composer:rounded-l-[6px]' : ''} ${onSchedule ? '@min-[220px]/composer:rounded-r-[6px]' : ''} ${
                   mode === 'stop'
                     ? 'bg-[var(--danger)] text-[var(--danger-foreground)] cursor-pointer'
                     : mode === 'interrupt'
@@ -758,16 +908,13 @@ export function ChatInput({
                       : mode === 'queue'
                         ? 'bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)] shadow-[inset_0_0_0_1.5px_var(--accent)] cursor-pointer'
                         : mode === 'send'
-                          ? 'bg-[var(--accent)] text-[var(--accent-contrast)] cursor-pointer'
-                          : 'bg-[var(--fill-tertiary)] text-[var(--text-quaternary)] cursor-default'
+                          ? COMPOSER_SEND_READY_CLASS
+                          : COMPOSER_SEND_IDLE_CLASS
                 }`}
               >
                 {/* Send arrow */}
                 <span {...glyph('arrow', ['idle', 'send'])}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="12" y1="19" x2="12" y2="5" />
-                    <polyline points="5 12 12 5 19 12" />
-                  </svg>
+                  {COMPOSER_SEND_ARROW}
                 </span>
                 {/* Stop square */}
                 <span {...glyph('stop', ['stop'])}>
@@ -789,21 +936,61 @@ export function ChatInput({
                   </span>
                 </span>
               </button>
+              {/* Schedule: the segment beside Send. A popover from the chevron on a pointer device, the sheet from the clock on
+                  touch (which also has the long press on Send and the + menu). */}
+              {onSchedule && (touch ? (
+                <button
+                  type="button"
+                  data-testid="schedule-clock"
+                  aria-label="Schedule message…"
+                  title={scheduleTitle}
+                  aria-haspopup="dialog"
+                  aria-expanded={scheduleShell === 'sheet'}
+                  disabled={!canSchedule}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => openSchedule('sheet')}
+                  className={segmentClass}
+                >
+                  <Clock size={16} aria-hidden />
+                </button>
+              ) : (
+                <Popover open={scheduleShell === 'popover'} onOpenChange={(next) => (next ? openSchedule('popover') : closeSchedule())}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      ref={chevronRef}
+                      data-testid="schedule-chevron"
+                      aria-label="Schedule message…"
+                      title={scheduleTitle}
+                      disabled={!canSchedule}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={segmentClass}
+                    >
+                      <ChevronUp size={15} aria-hidden />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    side="top"
+                    align="end"
+                    aria-label="Schedule message"
+                    data-testid="schedule-popover"
+                    // Portalled, but a React child of the card: its press-to-focus must not take the focus the time field holds.
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="max-h-[min(640px,calc(100dvh-96px))] w-[328px] max-w-[calc(100vw-16px)] overflow-y-auto p-3"
+                  >
+                    <Suspense fallback={null}>
+                      <SchedulePopoverBody error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
+                    </Suspense>
+                  </PopoverContent>
+                </Popover>
+              ))}
+              </span>
             )
           })()}
         </div>
-      </div>
+      </ComposerCard>
       </div>{/* /centered measure wrapper */}
-
-      <style>{`
-        /* Idle base shadow + soft accent ring when the composer holds focus.
-           Not a 1px border — a 4px --accent-fill wash. Overridden inline while
-           streaming so the brighter loading ring takes precedence. */
-        .composer-card-active { box-shadow: var(--shadow-card); }
-        .composer-card-active:focus-within { box-shadow: var(--shadow-card), 0 0 0 4px var(--accent-fill); }
-        .composer-card-active.composer-card-loading,
-        .composer-card-active.composer-card-loading:focus-within { box-shadow: var(--shadow-card), 0 0 0 1.5px color-mix(in srgb, var(--accent) 38%, transparent); }
-      `}</style>
     </div>
   )
 }

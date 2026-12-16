@@ -8,9 +8,14 @@ import { usageFixture } from '@/components/chat/session-status/__tests__/fixture
 import type { ContextUsageWire } from '@/lib/api-context-usage'
 import { ChatInspector } from '../chat-inspector'
 import type { SessionInspectorWire } from '../inspector-api'
-import { resetInspectorStoreForTest, revealInspectorSection } from '../inspector-store'
+import { inspectorTabOf, pendingInspectorReveal, resetInspectorStoreForTest, revealInspectorSection, setInspectorTab } from '../inspector-store'
+import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
+import { takeScheduledEdit, useScheduledEditRequest } from '@/components/chat/scheduled-edit-request'
 
 const fetchMock = vi.fn()
+// The tree itself is covered by its own tests; here only that the tab shows it.
+vi.mock('../sessions-panel', () => ({ SessionsPanel: () => <div data-testid="sessions-panel" /> }))
+const sessionActions = { pinnedIds: new Set<string>() } as unknown as PaneSessionActions
 vi.mock('@/lib/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/auth')>()), authFetch: (...a: unknown[]) => fetchMock(...a) }))
 
 const json = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), headers: new Headers({ 'content-type': 'application/json' }) })
@@ -55,7 +60,7 @@ beforeEach(() => {
   })
 })
 
-function renderInspector(extra: { loading?: boolean } = {}) {
+function renderInspector(extra: { loading?: boolean; layout?: 'column' | 'overlay' | 'sheet'; onClose?: () => void; statusControl?: ReactNode; tabs?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = (node: ReactNode) => (
     <QueryClientProvider client={client}>
@@ -69,12 +74,14 @@ function renderInspector(extra: { loading?: boolean } = {}) {
   return render(ui(
     <ChatInspector
       sessionId="S1"
-      layout="column"
+      layout={extra.layout ?? 'column'}
       loading={extra.loading ?? false}
       status="idle"
       modelControl={<button type="button">Opus · High</button>}
       fallbackControl={<button type="button">Fallback</button>}
-      onClose={() => {}}
+      statusControl={extra.statusControl}
+      sessionActions={extra.tabs ? sessionActions : undefined}
+      onClose={extra.onClose ?? (() => {})}
     />,
   ))
 }
@@ -111,14 +118,91 @@ describe('the context inspector', () => {
     expect(within(other).getAllByText('In review')).toHaveLength(1)
   })
 
-  it('shows the engine, the chooser that switches the model, the fallback and the profile', async () => {
+  it('shows the chooser that switches the model and the fallback block it is given', async () => {
     renderInspector()
     const model = await section('Model')
-    await waitFor(() => expect(within(model).getByText('Claude')).toBeTruthy())
     expect(within(model).getByRole('button', { name: 'Opus · High' })).toBeTruthy()
     expect(within(model).getByRole('button', { name: 'Fallback' })).toBeTruthy()
-    expect(within(model).getByTestId('inspector-fallback-chain').textContent).toContain('codex · gpt-5.5')
-    expect(within(model).getByText('Own login')).toBeTruthy()
+  })
+
+  it("tells what the session is working on above the sections, and draws no block when it is idle", async () => {
+    const working = renderInspector({ statusControl: <span role="status">Senior Developer working</span> })
+    await section('Model')
+    const status = document.querySelector('[data-inspector-status]') as HTMLElement
+    expect(within(status).getByRole('status').textContent).toBe('Senior Developer working')
+    expect(status.nextElementSibling?.getAttribute('data-inspector-section')).not.toBeNull()
+    working.unmount()
+    renderInspector({ statusControl: null })
+    await section('Model')
+    expect((document.querySelector('[data-inspector-status]') as HTMLElement).childElementCount).toBe(0)
+  })
+
+  it('in the phone sheet has a Context tab and a Sessions tab, and shows the one pressed', async () => {
+    renderInspector({ tabs: true, layout: 'sheet' })
+    await section('Model')
+    expect(screen.getByRole('tab', { name: 'Context' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByTestId('sessions-panel')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    expect(screen.getByRole('tab', { name: 'Sessions' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByTestId('sessions-panel')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Model' })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
+    expect(await section('Model')).toBeTruthy()
+  })
+
+  it('closes the phone sheet when the tab already shown is pressed again', async () => {
+    const onClose = vi.fn()
+    renderInspector({ tabs: true, layout: 'sheet', onClose })
+    await section('Model')
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens on the Sessions tab when the Sessions button asks, and takes the request', async () => {
+    renderInspector({ tabs: true })
+    await section('Model')
+    act(() => { revealInspectorSection('S1', 'sessions') })
+    expect(await screen.findByTestId('sessions-panel')).toBeTruthy()
+    await waitFor(() => expect(pendingInspectorReveal('S1')).toBeNull())
+    act(() => { revealInspectorSection('S1', 'teammates') })
+    expect(inspectorTabOf('S1')).toBe('context')
+    expect(await section('Model')).toBeTruthy()
+  })
+
+  it('beside the chat draws no tabs (the rail chooses the view) and titles the view shown', async () => {
+    const column = renderInspector({ tabs: true })
+    await section('Model')
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Context' })).toBeTruthy()
+    act(() => { setInspectorTab('S1', 'sessions') })
+    expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeTruthy()
+    expect(screen.getByTestId('sessions-panel')).toBeTruthy()
+    act(() => { setInspectorTab('S1', 'context') })
+    column.unmount()
+  })
+
+  it('names itself and its close button after the view shown', async () => {
+    const onClose = vi.fn()
+    renderInspector({ onClose, tabs: true })
+    expect(await screen.findByRole('button', { name: 'Hide Context' })).toBeTruthy()
+    expect(screen.getByRole('complementary', { name: 'Context inspector' })).toBeTruthy()
+    act(() => setInspectorTab('S1', 'sessions'))
+    expect(screen.getByRole('complementary', { name: 'Sessions inspector' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Sessions' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('draws the tabs in the phone sheet, and has none where there are no session actions', async () => {
+    const sheet = renderInspector({ tabs: true, layout: 'sheet' })
+    await section('Model')
+    expect(screen.getByRole('tablist', { name: 'Inspector views' })).toBeTruthy()
+    sheet.unmount()
+    renderInspector()
+    await section('Model')
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Context' })).toBeTruthy()
   })
 
   it('shows the context used with Compact now, and why it cannot run while the turn does', async () => {
@@ -155,13 +239,10 @@ describe('the context inspector', () => {
     inspector = fixture({ todos: { main: null, others: [] }, attachments: [], skills: [], mcpServers: [], spendUsd: null, engine: { engine: 'codex', model: null, effort: null, fallback: null, profile: null } })
     usage = usageFixture({ engine: 'codex', contextTokens: null, compact: { available: false, reason: { code: 'unsupported', message: 'no' } } })
     renderInspector()
-    const model = await section('Model')
-    await waitFor(() => expect(within(model).getByText('Codex')).toBeTruthy())
-    for (const name of ['Todos', 'Attachments', 'Skills and MCP servers', 'Spend', 'Context window', 'Teammates']) {
+    await section('Model')
+    for (const name of ['Todos', 'Attachments', 'Skills and MCP servers', 'Spend', 'Scheduled sends', 'Context window', 'Teammates']) {
       expect(screen.queryByRole('region', { name })).toBeNull()
     }
-    expect(within(model).queryByText('Own login')).toBeNull()
-    expect(within(model).queryByTestId('inspector-fallback-chain')).toBeNull()
   })
 
   it('lists the teammates when the chat has child sessions', async () => {
@@ -178,5 +259,87 @@ describe('the context inspector', () => {
     expect(within(attachments).queryByRole('link')).toBeNull()
     act(() => { revealInspectorSection('S1', 'attachments') })
     await waitFor(() => expect(within(attachments).getByRole('link', { name: /shot\.png/ })).toBeTruthy())
+  })
+
+  describe('scheduled sends', () => {
+    const sends = [
+      { id: 'sm-1', at: new Date(2026, 11, 9, 9, 0).toISOString(), preview: 'Send the weekly report' },
+      { id: 'sm-2', at: new Date(2026, 11, 9, 14, 30).toISOString(), preview: 'Ping the reviewer' },
+    ]
+
+    it('is hidden when nothing is scheduled, and when the gateway answers null', async () => {
+      inspector = fixture({ scheduledSends: [] })
+      const first = renderInspector()
+      await section('Spend')
+      expect(screen.queryByRole('region', { name: 'Scheduled sends' })).toBeNull()
+      first.unmount()
+      inspector = fixture({ scheduledSends: null })
+      renderInspector()
+      await section('Spend')
+      expect(screen.queryByRole('region', { name: 'Scheduled sends' })).toBeNull()
+    })
+
+    it('lists each send in the order given, with its count, time and preview, after Spend', async () => {
+      inspector = fixture({ scheduledSends: sends })
+      renderInspector()
+      const region = await section('Scheduled sends')
+      const rows = within(region).getAllByRole('button').filter((b) => b.hasAttribute('data-inspector-scheduled'))
+      expect(rows.map((row) => row.getAttribute('data-inspector-scheduled'))).toEqual(['sm-1', 'sm-2'])
+      expect(rows[0].textContent).toMatch(/09:00.*Send the weekly report/)
+      expect(rows[1].textContent).toMatch(/14:30.*Ping the reviewer/)
+      expect(within(region).getByRole('heading').textContent).toContain('2')
+      const order = [...document.querySelectorAll('[data-inspector-section]')].map((el) => el.getAttribute('data-inspector-section'))
+      expect(order.indexOf('scheduled')).toBeGreaterThan(order.indexOf('spend'))
+    })
+
+    it("asks the strip to open that row's editor when it is clicked", async () => {
+      inspector = fixture({ scheduledSends: sends })
+      const seen: Array<string | undefined> = []
+      function Watch() {
+        seen.push(useScheduledEditRequest('S1')?.id)
+        return null
+      }
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <Watch />
+            <ChatInspector sessionId="S1" layout="column" loading={false} status="idle" modelControl={<span />} fallbackControl={<span />} onClose={() => {}} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      const region = await section('Scheduled sends')
+      fireEvent.click(within(region).getByText('Ping the reviewer'))
+      await waitFor(() => expect(seen.at(-1)).toBe('sm-2'))
+      act(() => { takeScheduledEdit('S1', 1e9) }) // a stale take changes nothing
+      expect(seen.at(-1)).toBe('sm-2')
+    })
+
+    it.each(['sheet', 'overlay'] as const)('closes the inspector in the %s layout so the editor is not left behind it', async (layout) => {
+      inspector = fixture({ scheduledSends: sends })
+      const onClose = vi.fn()
+      renderInspector({ layout, onClose })
+      const region = await section('Scheduled sends')
+      fireEvent.click(within(region).getByText('Ping the reviewer'))
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('stays open in the column layout, beside the strip', async () => {
+      inspector = fixture({ scheduledSends: sends })
+      const onClose = vi.fn()
+      renderInspector({ layout: 'column', onClose })
+      const region = await section('Scheduled sends')
+      fireEvent.click(within(region).getByText('Ping the reviewer'))
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('breaks a long unbroken run in a preview instead of widening the column', async () => {
+      inspector = fixture({ scheduledSends: [{ id: 'sm-9', at: sends[0].at, preview: `https://example.test/${'a'.repeat(150)}` }] })
+      renderInspector()
+      const region = await section('Scheduled sends')
+      const preview = within(region).getByText(/https:\/\/example\.test\//)
+      expect(preview.className).toContain('[overflow-wrap:anywhere]')
+      expect(preview.className).toContain('max-w-full')
+    })
   })
 })

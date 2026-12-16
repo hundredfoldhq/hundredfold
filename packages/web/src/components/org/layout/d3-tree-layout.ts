@@ -1,7 +1,7 @@
 import { stratify, tree } from "d3-hierarchy"
 import type { Node, Edge } from "@xyflow/react"
 import type { Employee, OrgHierarchy } from "@/lib/api"
-import { NODE_W, NODE_H } from "./constants"
+import { DEPARTMENT_Z, NODE_W, NODE_H } from "./constants"
 export { NODE_W, NODE_H } from "./constants"
 
 // Tidy-tree spacing within a department subtree.
@@ -249,6 +249,7 @@ export function buildTreeLayout(
       data: { label: b.dept },
       position: { x: b.x, y: b.y },
       style: { width: b.w, height: b.h, padding: 0 },
+      zIndex: DEPARTMENT_Z,
       selectable: false,
       draggable: false,
     })

@@ -1,7 +1,7 @@
 import { logger } from "../shared/logger.js";
 import type { Session } from "../shared/types.js";
 import { getSession } from "../sessions/registry.js";
-import { toWorkItemLinkRole } from "../work-items/link-role.js";
+import { isHookConsultation, toWorkItemLinkRole } from "../work-items/link-role.js";
 import { openWorkItemRun } from "../work-items/runs.js";
 import { getWorkItem, linkSession, STICKY_STATUSES, type WorkItem } from "../work-items/store.js";
 import type { WorkItemCaller } from "./work-item-arming.js";
@@ -70,6 +70,8 @@ function mayLinkAsExecutor(session: Session, item: WorkItem): boolean {
   // execution attempt. Left as a consultation it would not count as running, and
   // the quiet watch would report the Todo as stalled.
   if (session.workItemId === item.id || !session.workItemId) return true;
+  // A board hook's link to the Todo it fired for is a record, not an attempt: it does not hold the session there.
+  if (isHookConsultation(session)) return true;
   const current = getWorkItem(session.workItemId);
   if (!current || current.status === "in_review" || STICKY_STATUSES.has(current.status)) return true;
   logger.info(`Todo ${item.id}: session ${session.id} stays linked to ${current.id} (${current.status}); not relinked`);

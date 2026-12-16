@@ -1,3 +1,4 @@
+import { isPrivateBoard } from '../calendar/privacy/private-board.js';
 import { initDb } from '../shared/db.js';
 import { isNonOpenDepartment, scopeDepartmentOfItem } from './department-scope.js';
 import { assertMayHold } from './department-guard.js';
@@ -93,10 +94,12 @@ function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | 
   // assignee's non-open department. Whether that assignee may hold the Todo at all is
   // FR-015 (`mayHoldTodo`), which `assignWorkItem` checks before this.
   if (isNonOpenDepartment(rootDepartment)) return item.department;
+  const db = initDb();
+  // A private board's Todo stays on it (FR-073): following an assignee granted on it would move it off.
+  if (isPrivateBoard(db, rootDepartment)) return item.department;
   const policy = resolveTodoDepartments();
   // An archived department takes no Todos, so assignment never carries one into it: the
   // Todo stays where it is, and the assignee works it from there.
-  const db = initDb();
   // Under a closed policy the department is a classification: an empty one is filled with the default, even for a scoped assignee.
   if (policy) return item.department ?? usableDefaultDepartment(db, policy.defaultDepartment);
   if (assigneeDepartment === null) return item.department;

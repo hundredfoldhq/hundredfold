@@ -55,10 +55,14 @@ in the implementation it hands off:
 2. **Switching section never swaps the open tabs.** The rail and the section sidebar (chat list,
    consoles list, and so on) change what you can *open*. The open tab set (panes, their tabs and
    splits) stays exactly the same when you move from Chats to Consoles to Calendar to Settings;
-   only the active tab changes, and only when you open something. Only Chats and Consoles have a
-   sidebar. Opening any other rail page leaves the sidebar (and its open or folded state) and the
+   only the active tab changes, and only when you open something. Only Chats, Consoles and Calendar
+   (section 9) have a sidebar. Opening any other rail page leaves the sidebar (and its open or folded state) and the
    active rail item exactly as they were, so nothing shifts; a link or reload on a page address
    shows the last used sidebar, Chats if none.
+   The Calendar tab is opened by View all in the Calendar sidebar: `calendar`, `cal-risk`, `cal-moved`, `cal-dayoff` and `cal-series` draw the tab
+   set after that, with the Calendar tab at the end of pane 1's strip. Every other screen, `cal-side` included, is drawn
+   before it was opened, so its strip has no Calendar tab. In the product, switching section keeps an open
+   Calendar tab like any other tab; nothing here removes it.
 
 3. **Todo detail: one tab row.** No second row of tabs under Activity. The single top-level row is
    **Overview · Comments · Activity · Sub-tasks · Sessions · Files** (`todoTabsV41`). Comments is its
@@ -82,7 +86,7 @@ shared definition), with that screen's own tab active. For example, the console 
 the Settings tab beside them.
 
 v4.1 layout of the shared tab set (supersedes the v4 screen notes where they differ): the left pane
-(two thirds) holds the app tabs (Todos, Calendar, Settings, Org, Cron, Limits) and the PLT-214 group
+(two thirds) holds the app tabs (Todos, Settings, Org, Cron, Limits; the Calendar is a regular tab, section 9) and the PLT-214 group
 (its chat, its "export tests" console and the PLT-214 Todo tab); the right pane (one third) holds the
 Triage chat, memory-profile.png and staging-timeout.log. The chat screen's right pane shows the
 Triage chat; the todo screen shows the Todo at two-thirds width; chat-solo is the one screen with a
@@ -149,7 +153,7 @@ scroll inside themselves; the first viewport looks finished. Desktop rail uses `
 
 Every link is a relative `href(screen)` so it works at `http://<host>:8828/<id>/<screen>.html`.
 - Desktop: rail items; chat-list rows → chat; the Todo link chip PLT-214 → todo; board card PLT-214
-  → todo; an attachment chip → viewer; the Consoles rail item → console; Calendar → calendar.
+  → todo; an attachment chip → viewer; the Consoles rail item → console; the Calendar rail item → cal-side (its View all → calendar).
 - Phone: tab bar Chat → m-chat, Todos → m-board, Calendar → m-calendar, More → m-console (stands in
   for the More sheet); m-board card PLT-214 → m-todo; the Todo chip in m-chat → m-todo; ‹ in m-todo
   → m-board; the attachment row in m-todo → m-viewer; ‹ in m-viewer → m-todo; ‹ in m-console →
@@ -192,7 +196,7 @@ short). Every screen here is an **Operate** surface. In particular:
   `overused-font` (Inter is HeroUI's pinned face). Any other finding you
   keep must be argued in your report, one line each.
 
-- 36 renders (18 screens × light/dark): zero page errors, zero failed requests, no
+- 56 renders (28 screens × light/dark): zero page errors, zero failed requests, no
   document scroll (`HSCROLL`/`VSCROLL` flags), zero AA contrast failures (4.5:1 text, 3:1
   large). Exceptions only for decorative glyphs, explained in your report.
 - Look at every PNG yourself (`shots/<id>/*.png`): nothing clipped, overlapping, cut off or
@@ -224,3 +228,98 @@ node build/check.mjs hero-plus     # screenshots + overflow + contrast into shot
 
 Index: `?c=hero-plus&s=<screen>&t=light|dark|both`. On a phone-width window the index turns into a
 list of direct links; every page also works opened on its own.
+
+## 8. Calendar states (spec 013), added after v4.1
+
+Eight more screens draw the calendar states the first 18 do not. They use the same shell, open tab
+set, tab strip and primitives (one dialog, popover, menu, tabs, switch, select), Hero tokens only,
+and meet the same quality bar (`node build/check.mjs hero-plus` covers all 28 screens). Where they
+differ from an earlier item, this section wins. In particular the scheduler banner reads
+**"Scheduler moved N blocks · Review / Undo"** everywhere (runs apply their change set and are
+undone, spec call C17); the earlier "proposes … Accept all" wording no longer applies.
+
+| Screen | Shows |
+|---|---|
+| `cal-risk` | A deadline warning open on a block: state "Will miss", why (work left against free time before the deadline, what took the time), shortfall, five quick fixes (FR-032, FR-033). One day over capacity with "Move lowest-priority work" (FR-035). |
+| `cal-moved` | The banner with Review open: what moved, was added and removed, each with its reason; the run's trigger, cost and what it decided against; Undo run (FR-034, FR-039, FR-057). |
+| `cal-google` | Settings → Calendar with a failing Google sync: last sync time, the fix as the reconnect steps (open Google, paste the address from the browser bar), calendars to read, ignore or turn off, hide titles, rules for events that become Todos (FR-009, FR-060 to FR-069). |
+| `cal-series` | The repeating-series editor in the shared dialog (rule, fixed time, must-do or skippable in one line each, stack limit, pause, end date) over the calendar, with a stacked "Weekly review ×2" and a faded skipped occurrence behind it (FR-040 to FR-048). |
+| `cal-dayoff` | The single-day override menu (Start later today, Stop early, Block 13:00–15:00, No tasks today, Reset) and the busy block editor with repeat and per-event buffers (FR-025, FR-029a). |
+| `board-private` | A private board: lock badge and "Private" in text, the personal board listed apart in the board switcher, the confirm when making a board not private (FR-073, FR-075, FR-076). |
+| `m-cal-sheet` | Phone: the block action sheet: Mark done, Mark 30m done, Move to (day and 5-minute time steps), Re-plan from now (FR-008, FR-036). |
+| `m-cal-risk` | Phone: the deadline warning with its fixes, pushed from the calendar with the tab bar. |
+
+Sample data is `calendarStates` in `build/data-v4.mjs` (invented content only). The screens are
+`concepts/hero-plus/calstates.mjs`; the calendar renderer in `calendar.mjs` takes options so every
+state reuses the same blocks, day heads, deadline strip and tray.
+
+## 9. The Calendar sidebar and the Calendar as a regular tab (operator feedback, after section 8)
+
+Two operator asks, drawn in `calside.mjs`, `calendar.mjs` and `calstates.mjs`. Where this section differs
+from sections 1 to 8, this section wins. Each call below is a design call and is
+reversible; the file to change is named.
+
+**A. Calendar section sidebar (desktop).** With the Calendar rail item current the shell shows a sidebar
+in the Chats and Consoles slot (same 280px width, `h-list surface`). It only opens things: the panes keep
+whatever tabs they had. Top to bottom:
+
+1. Header: "Today" and the date, previous / next day, and a Today button when the sidebar is on another day.
+2. Compact scheduler line: status, and "Scheduler moved N blocks" with Review / Undo (C17). With deadline
+   warnings open it reads "N Todos will miss their deadlines" with Review.
+3. Day view: a deadline row (or "No deadlines today · Next: …") and the early row, then a time column over
+   work hours with the now line, Todo blocks (at-risk flag, chunk "2 of 3"), busy and Google blocks, Done
+   blocks struck through. It is drawn at a readable scale (52px an hour, 08:00 to 19:00) with no inner scroll. A block is a
+   button that opens its Todo as a tab; the mock-up shows the hover and picked states, no popover.
+4. At risk (n), Unscheduled (n) and Repeating (n), further down the column: the items and wording of the old bottom
+   trays; Unscheduled keeps its drag grip and "Add estimate".
+5. View all: full-width button pinned to the bottom. It opens, or focuses, the Calendar tab.
+
+**B. The Calendar is a regular tab.** Same markup and styling as the Todo, chat and console tabs (icon, title
+"Calendar", close button), placed after the existing tabs because it was opened last. It is no longer an app
+icon tab at the front of the strip; Settings, Org, Cron and Limits are unchanged. It only exists in the strip
+once opened (View all), so `cal-side` and every other screen show the strip without it. Its content is the
+standard in-tab page: `largeTitle` header (title "Calendar", sub the date range; actions previous / next,
+Today, the Day / Week / 7 days / Month switch, the Google sync status), `h-page h-intab`. The scheduler
+banner (C17), grid, deadline rows and block popover stay. The At risk / Unscheduled / Repeating trays are gone
+from the tab; they live in the sidebar.
+
+**C. Phone.** No sidebar. `m-calendar` is the same daily home: the day view, then At risk / Unscheduled /
+Repeating, then View all (opens the week view). Phone has no drag: Unscheduled shows a Place button that opens
+the move sheet (the board's phone rule), and its hint reads "Tap Place to pick a time". The bottom tab bar is unchanged (C18). `m-cal-home` draws the home scrolled to the lists
+(the first viewport of `m-calendar` is the day view); `m-cal-sheet` opens over
+the home with the picked block behind the scrim; `m-cal-risk` carries an "At risk · 1 of 2" row back to the list.
+
+| Screen | Shows |
+|---|---|
+| `cal-side` (new) | The moment after clicking the rail item: Calendar current, the sidebar on today, the panes untouched (the chat tabs, no Calendar tab yet). |
+| `calendar` | The sidebar plus the Calendar tab active in pane 1 (opened by View all). |
+| `cal-risk` | Sidebar on Mon 16: warning line, "Will miss" on the block, both Todos under At risk. The tab holds the warning card (one column now) and the over-capacity notice. |
+| `cal-moved` | Sidebar scheduler line with Review open; today's moved block flagged. The tab holds the review panel. |
+| `cal-dayoff` | Sidebar day view shows the early-stop hours; the tab holds the hours menu and the busy block editor. |
+| `cal-series` | The series dialog over the sidebar and tab; the skipped Gym is in the sidebar's early row. |
+| `m-calendar`, `m-cal-home`, `m-cal-sheet`, `m-cal-risk` | The phone home at the top of the day; the same home scrolled to At risk / Unscheduled / Repeating / View all (`m-cal-home`, new); the block sheet over it; the warning. |
+
+`cal-google` and `board-private` are unchanged. Every other screen is pixel-identical to before except its
+pane 1 tab strip, which no longer has the Calendar icon at the front (nothing below the strip changes).
+
+**Calls made (all reversible):**
+
+1. *Sidebar slot:* Calendar reuses the Chats/Consoles slot, width and surface, rather than a new region.
+   Reverse: drop `sidebar` from `calendarScreen`.
+2. *Tab default view:* beside the sidebar the pane is about 720px, where seven columns leave about 105px per
+   weekday, too narrow for block titles. The tab opens on **Week** (working days only, about 125px each; the
+   non-working weekend is hidden), and the switch shows Week selected. 7 days stays one click away and keeps the
+   weekend as two 40px strips (`view: "7 days"` in `calendarScreen`). Work week over 3 days because the sample
+   week has only one working day before the weekend and every state (Mon over capacity, Tue deadline, Wed off) fits.
+3. *Calendar tab only when opened:* it is not part of the shared tab set (`openTabs({ cal: true })`), so the
+   other screens lose the front icon rather than gain an end tab. The phone strip on `m-chat` keeps its
+   Calendar tab unchanged.
+4. *Sidebar day shown:* today by default; `cal-risk` shows Mon 16 so the Today button and a flagged block are
+   drawn. The at-risk flag on today's own blocks needs an at-risk Todo scheduled today, which the sample data has none of.
+5. *Day view and lists:* the sidebar is one scrolling column (header and scheduler line, then the day view, then the lists, with View all pinned outside the scroll). The day view takes the top of the column at 52px an hour so 08:00 to 19:00 shows without an inner scroll at 900px tall; shorter windows scroll the column. `cal-risk` is drawn scrolled to the At risk list.
+6. *Close button reachable:* the active tab's close button is a tab stop (the others stay out of the tab order,
+   as before), for every tab kind.
+7. *Risk card:* the deadline warning card is one column, 372px, docked right so the Mon block it describes stays visible.
+8. *Phone View all:* opens the week view (not drawn as its own screen); the home opens at the top of the day, with
+   the lists below the fold, so the check renders a tall copy as evidence.
+
