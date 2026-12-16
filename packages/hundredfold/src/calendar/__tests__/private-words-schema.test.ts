@@ -95,3 +95,23 @@ describe("the table of private words", () => {
     db.close();
   });
 });
+
+describe("the indexes of private words", () => {
+  const plan = (db: import("better-sqlite3").Database, sql: string, ...args: unknown[]) =>
+    (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as Array<{ detail: string }>).map((row) => row.detail).join(" | ");
+
+  it("serve each lookup of what a change holds, and of a calendar's live words, without scanning the table", async () => {
+    const { SQL } = await import("../privacy/words.js");
+    const { db } = freshDatabase("plans.db");
+    for (let i = 0; i < 50; i++) {
+      db.prepare(
+        `INSERT INTO calendar_private_words (id, owner, entity, entity_id, field, side, change_id, words, boards, created_at)
+         VALUES (?, '@operator', 'busy', ?, 'title', 'before', ?, 'w', '["home"]', 'x')`,
+      ).run(`pw_${i}`, `busy_${i}`, `chg_${i}`);
+    }
+    db.exec("ANALYZE");
+    const held = [[SQL.held, "chg_1", "before"], [SQL.reason, "chg_1"], [SQL.drop, "chg_1"], [SQL.ofChanges, '["chg_1"]']] as const;
+    for (const [sql, ...args] of held) expect(plan(db, sql, ...args), sql).toContain("idx_calendar_private_words_held");
+    expect(plan(db, SQL.liveOf, "@operator", "busy")).toContain("idx_calendar_private_words_owner");
+  });
+});

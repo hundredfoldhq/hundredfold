@@ -59,6 +59,20 @@ interface Row {
 
 const COLUMNS = "entity, entity_id AS entityId, field, words, boards";
 
+/**
+ * The statements that look words up by a change or by a calendar. A partial index serves a query only when the query
+ * states its condition too, so each says `side <> 'live'` (the index on held words) or `side = 'live'` (the one by
+ * owner); `private-words-schema.test.ts` checks the plans.
+ */
+export const SQL = {
+  held: `SELECT ${COLUMNS} FROM calendar_private_words WHERE change_id = ? AND side = ? AND side <> 'live'`,
+  reason: `SELECT ${COLUMNS} FROM calendar_private_words WHERE change_id = ? AND side = 'reason' AND side <> 'live'`,
+  ofChanges: `SELECT w.change_id AS changeId, w.side, w.entity, w.entity_id AS entityId, w.field, w.words, w.boards
+    FROM json_each(?) AS asked JOIN calendar_private_words AS w ON w.change_id = asked.value AND w.side <> 'live'`,
+  drop: "DELETE FROM calendar_private_words WHERE change_id = ? AND side IN ('before', 'after') AND side <> 'live'",
+  liveOf: `SELECT ${COLUMNS} FROM calendar_private_words WHERE side = 'live' AND owner = ? AND entity = ?`,
+} as const;
+
 const wordsOf = (row: Row): Words => ({ words: row.words, boards: JSON.parse(row.boards) as string[] });
 
 const asSet = (rows: Row[]): WordSet => new Map(rows.map((row) => [row.field, wordsOf(row)]));
@@ -84,7 +98,7 @@ export const liveWords = (db: DatabaseType, entity: string, id: string): WordSet
 
 /** Every thing of one kind on a calendar that has live words, by id. */
 export function liveWordsOf(db: DatabaseType, owner: string, entity: string): Map<string, WordSet> {
-  const rows = db.prepare(`SELECT ${COLUMNS} FROM calendar_private_words WHERE side = 'live' AND owner = ? AND entity = ?`).all(owner, entity) as Row[];
+  const rows = db.prepare(SQL.liveOf).all(owner, entity) as Row[];
   const byId = new Map<string, Row[]>();
   for (const row of rows) byId.set(row.entityId, [...byId.get(row.entityId) ?? [], row]);
   return new Map([...byId].map(([id, found]) => [id, asSet(found)]));
@@ -132,20 +146,22 @@ export function keepSides(db: DatabaseType, change: RecordedChange, held: Held):
 export const keepReason = (db: DatabaseType, change: RecordedChange, given: Words): void => keep(db, change, "reason", "reason", given);
 
 /**
+ * Held words are read with `side <> 'live'` so that the partial index on them (placement-schema.ts) is the one used.
+ *
  * Let go of what a change held for undoing it, once it can no longer be undone (C57.2). Its own reason stays: that is
  * part of what the record says, and Recent changes still lists it.
  */
 export function dropHeld(db: DatabaseType, changeId: string): void {
-  db.prepare("DELETE FROM calendar_private_words WHERE change_id = ? AND side IN ('before', 'after')").run(changeId);
+  db.prepare(SQL.drop).run(changeId);
 }
 
 /* ── Reading what a change held ─────────────────────────────────────────────── */
 
 export const heldWords = (db: DatabaseType, changeId: string, side: "before" | "after"): WordSet =>
-  asSet(db.prepare(`SELECT ${COLUMNS} FROM calendar_private_words WHERE change_id = ? AND side = ?`).all(changeId, side) as Row[]);
+  asSet(db.prepare(SQL.held).all(changeId, side) as Row[]);
 
 export function reasonWords(db: DatabaseType, changeId: string): Words | undefined {
-  const row = db.prepare(`SELECT ${COLUMNS} FROM calendar_private_words WHERE change_id = ? AND side = 'reason'`).get(changeId) as Row | undefined;
+  const row = db.prepare(SQL.reason).get(changeId) as Row | undefined;
   return row && wordsOf(row);
 }
 
@@ -158,9 +174,7 @@ export interface ChangeWords {
 /** What each of these changes holds beside its record, by change; a change that holds none is not in it. */
 export function wordsOfChanges(db: DatabaseType, ids: readonly string[]): Map<string, ChangeWords> {
   if (ids.length === 0) return new Map();
-  const rows = db.prepare(
-    `SELECT change_id AS changeId, side, ${COLUMNS} FROM calendar_private_words WHERE change_id IN (SELECT value FROM json_each(?))`,
-  ).all(JSON.stringify(ids)) as Array<Row & { changeId: string; side: Side }>;
+  const rows = db.prepare(SQL.ofChanges).all(JSON.stringify(ids)) as Array<Row & { changeId: string; side: Side }>;
   const held = new Map<string, ChangeWords>();
   for (const row of rows) {
     const at: ChangeWords = held.get(row.changeId) ?? { before: new Map(), after: new Map() };

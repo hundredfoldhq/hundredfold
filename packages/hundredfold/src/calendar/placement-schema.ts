@@ -145,7 +145,7 @@ export const PRIVATE_WORDS_TABLES: ReadonlyArray<{ name: string; tableDdl: strin
     ddl: `${CALENDAR_PRIVATE_WORDS_TABLE_DDL};
 CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_private_words_live ON calendar_private_words(entity, entity_id, field) WHERE side = 'live';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_private_words_held ON calendar_private_words(change_id, side, field) WHERE side <> 'live';
-CREATE INDEX IF NOT EXISTS idx_calendar_private_words_owner ON calendar_private_words(owner, entity)`,
+CREATE INDEX IF NOT EXISTS idx_calendar_private_words_owner ON calendar_private_words(owner, entity) WHERE side = 'live'`,
   },
 ];
 
