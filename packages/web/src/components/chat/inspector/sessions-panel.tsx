@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useOrg } from '@/hooks/use-employees'
 import { useSessions } from '@/hooks/use-sessions'
@@ -88,6 +88,18 @@ function useRowActions(actions: PaneSessionActions) {
   return { renamingSessionId, renameCancelledRef, setRenamingSessionId, updateSessionTitle, handleArchive, setDeleteTarget }
 }
 
+/** How much of the tree is shown, in the app's in-page tabs, with the tree as their panel. A phone's targets are 44px tall. */
+function ScopeTabs({ scope, onScope, children }: { scope: SessionsScope; onScope: (scope: SessionsScope) => void; children: ReactNode }) {
+  return (
+    <Tabs value={scope} onValueChange={(value) => onScope(value as SessionsScope)}>
+      <TabsList aria-label="Sessions shown">
+        {SCOPE_OPTIONS.map((option) => <TabsTrigger key={option.value} value={option.value} className="max-md:min-h-11">{option.label}</TabsTrigger>)}
+      </TabsList>
+      <TabsContent value={scope} className="flex flex-col gap-2 !px-0">{children}</TabsContent>
+    </Tabs>
+  )
+}
+
 export function SessionsPanel({ sessionId, current, actions }: {
   sessionId: string
   /** The chat's own record, for a chat the loaded list does not hold. */
@@ -112,34 +124,29 @@ export function SessionsPanel({ sessionId, current, actions }: {
   const workingCount = family.working.size
   return (
     <div data-inspector-sessions className="pt-1">
-      <Tabs value={scope} onValueChange={(value) => setScope(value as SessionsScope)}>
-        <TabsList aria-label="Sessions shown">
-          {SCOPE_OPTIONS.map((option) => <TabsTrigger key={option.value} value={option.value}>{option.label}</TabsTrigger>)}
-        </TabsList>
-        <TabsContent value={scope} className="flex flex-col gap-2 !px-0">
-          <p className="m-0 flex items-center gap-2 px-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-            <span className="tabular-nums">{family.size} {family.size === 1 ? 'session' : 'sessions'}</span>
-            {workingCount > 0 ? <WorkingCount count={workingCount} /> : null}
-          </p>
-          {rows.length === 0 ? (
-            <p className="m-0 px-1 text-[var(--text-tertiary)]">This chat is not in the loaded session list yet.</p>
-          ) : (
-            <ul data-sessions-tree={scope} className="m-0 flex list-none flex-col p-0">
-              {rows.map((row) => (
-                <PanelRow
-                  key={row.node.session.id}
-                  row={row}
-                  current={row.node.session.id === sessionId}
-                  working={family.working.has(row.node.session.id)}
-                  treeMeta={treeMetaFor(row, { loadedIds, readSessions, employeeData, toggleFold })}
-                  identity={identify(row.node.session)}
-                  rowProps={{ ...rowActions, selectedId: sessionId, readSessions, pinnedSessions: actions.pinnedIds, fixTitle, onSelect: openSession, togglePin: actions.togglePin, handleDuplicate: actions.duplicate, handleStop: actions.stop }}
-                />
-              ))}
-            </ul>
-          )}
-        </TabsContent>
-      </Tabs>
+      <ScopeTabs scope={scope} onScope={setScope}>
+        <p className="m-0 flex items-center gap-2 px-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+          <span className="tabular-nums">{family.size} {family.size === 1 ? 'session' : 'sessions'}</span>
+          {workingCount > 0 ? <WorkingCount count={workingCount} /> : null}
+        </p>
+        {rows.length === 0 ? (
+          <p className="m-0 px-1 text-[var(--text-tertiary)]">This chat is not in the loaded session list yet.</p>
+        ) : (
+          <ul data-sessions-tree={scope} className="m-0 flex list-none flex-col p-0">
+            {rows.map((row) => (
+              <PanelRow
+                key={row.node.session.id}
+                row={row}
+                current={row.node.session.id === sessionId}
+                working={family.working.has(row.node.session.id)}
+                treeMeta={treeMetaFor(row, { loadedIds, readSessions, employeeData, toggleFold })}
+                identity={identify(row.node.session)}
+                rowProps={{ ...rowActions, selectedId: sessionId, readSessions, pinnedSessions: actions.pinnedIds, fixTitle, onSelect: openSession, togglePin: actions.togglePin, handleDuplicate: actions.duplicate, handleStop: actions.stop }}
+              />
+            ))}
+          </ul>
+        )}
+      </ScopeTabs>
     </div>
   )
 }

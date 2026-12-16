@@ -177,6 +177,14 @@ export const CHAT_SCREENS = [
       if (await icon.count()) {
         await icon.click()
         await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
+      } else {
+        // A phone has no rail: its way in is the header's menu.
+        await openChatMenu(page)
+        const item = page.getByRole('menuitem', { name: 'Sessions' }).locator('visible=true').first()
+        if (await item.count()) {
+          await item.click()
+          await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
+        } else await page.keyboard.press('Escape')
       }
       await page.waitForTimeout(600)
     },
