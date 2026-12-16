@@ -16,7 +16,7 @@ const choices = [{ id: "ada", displayName: "Ada" }, { id: "bo", displayName: "Bo
 const view = (patch: Partial<OperatorAccountWire> = {}): OperatorAccountWire => ({ accountId: null, lapsed: false, state: "unset", keptFor: [], choices, ...patch })
 
 function show() {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><OperatorAccountSection /></QueryClientProvider>)
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><OperatorAccountSection asked /></QueryClientProvider>)
 }
 
 beforeEach(() => vi.clearAllMocks())

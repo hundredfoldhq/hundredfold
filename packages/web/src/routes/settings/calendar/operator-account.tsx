@@ -19,20 +19,23 @@ function explain(data: OperatorAccountWire): string {
     : "Until you choose, each owner account keeps its own calendar beside the Operator's."
 }
 
+/** With one owner account there is nothing to choose, unless it is being kept on for what is typed on it. */
+const worthShowing = (data: OperatorAccountWire): boolean => data.choices.length > 1 || data.state === "kept" || data.lapsed
+
 /**
  * Which owner account is the operator. "Operator" and an owner's own name are one person in the app's eyes, but an
  * instance may have several owner accounts, who are different people, so the gateway is told which one is you (call C60).
  */
-export function OperatorAccountSection() {
+export function OperatorAccountSection({ asked }: { asked: boolean }) {
   const qc = useQueryClient()
-  const { data } = useOperatorAccount()
+  // Only the operator's page has it: a board member's own calendar settings are not asked who the operator is.
+  const { data } = useOperatorAccount(asked)
   const choose = useMutation({
     mutationFn: (accountId: string | null) => setOperatorAccount(accountId),
     onSuccess: (next) => qc.setQueryData(OPERATOR_ACCOUNT_KEY, next),
     onSettled: () => qc.invalidateQueries({ queryKey: ["work-items"] }),
   })
-  // With one owner account there is nothing to choose, unless it is being kept on for what is typed on it.
-  if (!data || (data.choices.length < 2 && data.state !== "kept" && !data.lapsed)) return null
+  if (!asked || !data || !worthShowing(data)) return null
   return (
     <Section title="Which account is the operator?">
       <FieldBlock>

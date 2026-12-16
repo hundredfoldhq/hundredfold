@@ -34,14 +34,17 @@ export function useCalendarOwner(): { owner: string | undefined; options: Calend
   const principal = useAuthOptional()?.principal
   const { owner } = useCalendarUi()
   const account = principal?.kind === "operator" ? principal.user : undefined
+  const options = useOwnerOptions(account)
+  // A choice left over from someone who signed out is nobody's to make.
+  return { owner: options.some((option) => option.value === owner) ? owner : undefined, options }
+}
+
+function useOwnerOptions(account: { id: string; displayName: string } | undefined): CalendarOwnerOption[] {
   const operatorAccount = useOperatorAccount(account !== undefined)
   const known = operatorAccount.data !== undefined || operatorAccount.isError
   const folded = operatorAccount.data?.accountId === account?.id && operatorAccount.data?.state === "merged"
-  const options: CalendarOwnerOption[] = account && known && !folded
-    ? [{ value: undefined, label: "Operator" }, { value: `user:${account.id}`, label: account.displayName }]
-    : []
-  // A choice left over from someone who signed out is nobody's to make.
-  return { owner: options.some((option) => option.value === owner) ? owner : undefined, options }
+  if (!account || !known || folded) return []
+  return [{ value: undefined, label: "Operator" }, { value: `user:${account.id}`, label: account.displayName }]
 }
 
 /** The calendar from `first`, the first day shown, read again when the gateway says it changed. */

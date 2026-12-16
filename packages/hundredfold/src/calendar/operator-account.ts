@@ -245,27 +245,29 @@ export interface Reconciler {
  */
 export function reconcile(db: DatabaseType, calendars: Reconciler, config: CalendarConfigSource, home?: string): void {
   const chosen = operatorAccountOf(db);
-  const row = readRow(db);
   const owners = new Set<string>([OPERATOR_ASSIGNEE]);
-  const earlier = row?.ownOffUserId ?? undefined;
+  const earlier = readRow(db)?.ownOffUserId ?? undefined;
   if (earlier !== undefined && earlier !== chosen) {
     updateOwnerSettings(db, `user:${earlier}`, { enabled: true }, config);
     db.prepare("UPDATE calendar_operator_account SET own_off_user_id = NULL WHERE id = 1").run();
     owners.add(`user:${earlier}`);
   }
   if (chosen !== undefined) {
-    const own = `user:${chosen}`;
-    owners.add(own);
-    if (readCalendarOwner(db, own)?.enabled === true) {
-      calendars.repair(own);
-      if (typedOnCalendar(db, own, home).length === 0) {
-        updateOwnerSettings(db, own, { enabled: false }, config);
-        db.prepare("UPDATE calendar_operator_account SET own_off_user_id = ? WHERE id = 1").run(chosen);
-      }
-    }
+    owners.add(`user:${chosen}`);
+    foldOwnCalendar(db, chosen, calendars, config, home);
   }
   for (const owner of owners) calendars.request(owner);
   // A Todo's start date begins in the zone of the calendar it is on, so what is armed to start work may now start elsewhen.
   notifyDispatchScheduleChanged();
   for (const listener of appliedListeners) listener([...owners]);
+}
+
+/** Places the chosen account's own-name calendar once, and turns it off if nothing typed is left on it. */
+function foldOwnCalendar(db: DatabaseType, chosen: string, calendars: Reconciler, config: CalendarConfigSource, home?: string): void {
+  const own = `user:${chosen}`;
+  if (readCalendarOwner(db, own)?.enabled !== true) return;
+  calendars.repair(own);
+  if (typedOnCalendar(db, own, home).length > 0) return;
+  updateOwnerSettings(db, own, { enabled: false }, config);
+  db.prepare("UPDATE calendar_operator_account SET own_off_user_id = ? WHERE id = 1").run(chosen);
 }

@@ -47,7 +47,6 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
       </>
     )
   }
-
   const { settings, status } = data
   const canSetUpClient = client !== undefined && onSaveClient !== undefined
   return (
@@ -65,7 +64,7 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
           </FieldBlock>
         </Section>
       )}
-      {client !== undefined && <OperatorAccountSection />}
+      <OperatorAccountSection asked={client !== undefined} />
       <ConnectionCard status={status} actions={actions} canSetUpClient={canSetUpClient} />
       {status.connected && (
         <>
