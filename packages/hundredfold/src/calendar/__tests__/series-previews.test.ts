@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { config, context, home } from "../../gateway/__tests__/todo-route-harness.js";
 import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
-import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, readCalendar, sent, settle, startCalendar, stopCalendar } from "./placement-harness.js";
+import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, sent, settle, startCalendar, stopCalendar } from "./placement-harness.js";
 
 /**
  * The days a repeating Todo has to come, before its Todo is made (call C65): previews in `GET /api/calendar`. The clock is
@@ -374,4 +374,74 @@ describe("reading 42 days with many daily repeats", () => {
     expect(runs[0]!.previews).toBeGreaterThan(50 * 40);
     expect(best).toBeLessThan(2500);
   }, 60_000);
+});
+
+describe("nothing in the past, and nothing that blocks a Todo", () => {
+  it("shows no day before today, though a must-do still owes some, and no fixed time that has ended today", async () => {
+    const owing = await make({ stackLimit: 20, template: { title: "Owing", estimateMin: 30 } });
+    const timed = await make({ startsOn: "2027-01-05", fixedTime: "09:00", stackLimit: 20, template: { title: "Early", estimateMin: 30 } });
+    // Four days on and nobody swept: the Todos for the 5th, 6th and 7th are still owed, and are not previews.
+    vi.setSystemTime(new Date(at("2027-01-08", "14:00")));
+    const view = await readCalendar("2027-01-01", "2027-01-12");
+    const shown = (view.previews as Preview[]).map((preview) => [preview.seriesId === owing.id ? "owing" : "timed", preview.date]);
+    expect(shown.filter(([, date]) => date! < "2027-01-08")).toEqual([]);
+    expect(shown).toContainEqual(["owing", "2027-01-08"]);
+    // Today's 09:00 is over: its day is not shown, the next is.
+    expect(shown.filter(([which]) => which === "timed").map(([, date]) => date)).toEqual(["2027-01-09", "2027-01-10", "2027-01-11", "2027-01-12"]);
+    expect((view.previews as Preview[]).every((preview) => preview.end === null || preview.end > new Date().toISOString())).toBe(true);
+    expect(timed.id).toBeDefined();
+  });
+
+  it("shows two repeats at one time, and each makes its own Todo with its own fixed block", async () => {
+    const [first, second] = [
+      await make({ startsOn: "2027-01-05", fixedTime: "10:00", stackLimit: 20, template: { title: "Twin A", estimateMin: 30 } }),
+      await make({ startsOn: "2027-01-05", fixedTime: "10:00", stackLimit: 20, template: { title: "Twin B", estimateMin: 30 } }),
+    ];
+    const view = (await readCalendar(MONDAY, "2027-01-06")).previews as Preview[];
+    expect(view.filter((preview) => preview.date === "2027-01-05").map((preview) => preview.title).sort()).toEqual(["Twin A", "Twin B"]);
+    vi.setSystemTime(new Date(at(MONDAY, "23:00")));
+    series.sweepSeries(db, context.getConfig(), Date.now());
+    await settle();
+    const todos = [first, second].map((one) => db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? AND period_start = '2027-01-05'").pluck().get(one.id) as string);
+    expect(todos.every(Boolean)).toBe(true);
+    const blocks = (await readCalendar(MONDAY, "2027-01-06")).blocks as Array<{ todoId: string; start: string; source: string }>;
+    for (const todo of todos) expect(blocks.filter((block) => block.todoId === todo)).toEqual([expect.objectContaining({ start: at("2027-01-05", "10:00"), source: "fixed" })]);
+  });
+
+  it("never lets a run's change onto the time, and its refusal names no title for a private repeat", async () => {
+    const SECRET = "zebrafish ledger";
+    await make({ board: "home", startsOn: "2027-01-05", fixedTime: "11:00", stackLimit: 20, template: { title: SECRET, estimateMin: 60 } });
+    makePrivate(db, "home");
+    const work = await planned("Heads down", { estimateMin: 60, estimateKind: "confirmed" }, { department: "platform" });
+    await settle();
+    const [block] = await blocksOf(work);
+    const { buildSnapshot } = await import("../snapshot.js");
+    const { checkChanges } = await import("../runs/validate.js");
+    const { snapshot } = buildSnapshot(db, "@operator", context.getConfig(), undefined, Date.now());
+    expect(snapshot.reserved).toEqual(expect.arrayContaining([{ start: at("2027-01-05", "11:00"), end: at("2027-01-05", "12:00") }]));
+    const checked = checkChanges({
+      snapshot, now: Date.now(), readable: () => true, unchanged: new Set([block!.id]),
+      changes: [{ op: "move", todoId: work, blockId: block!.id, start: at("2027-01-05", "11:00"), end: at("2027-01-05", "12:00"), why: "w" }],
+    });
+    expect(checked.accepted).toEqual([]);
+    expect(checked.rejected).toEqual([expect.objectContaining({ reason: expect.stringContaining("reserved") })]);
+    expect(JSON.stringify(checked.rejected)).not.toContain(SECRET);
+  });
+
+  it("is no bar to a person: a block placed by hand on the time stays, and the Todo that comes is a conflict with it", async () => {
+    const rep = await make({ startsOn: "2027-01-05", fixedTime: "10:00", stackLimit: 20, template: { title: "Standup", estimateMin: 60 } });
+    const work = await planned("Mine", { estimateMin: 60, estimateKind: "confirmed" }, { department: "platform" });
+    const placed = await expectStatus(call("POST", "/api/calendar/blocks", { todoId: work, start: at("2027-01-05", "10:00"), end: at("2027-01-05", "11:00") }), 201);
+    await settle();
+    expect((await blocksOf(work)).map((block) => [block.id, block.start, block.pinned])).toEqual([[placed.block.id, at("2027-01-05", "10:00"), true]]);
+    vi.setSystemTime(new Date(at(MONDAY, "23:00")));
+    series.sweepSeries(db, context.getConfig(), Date.now());
+    await settle();
+    const todo = db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ?").pluck().get(rep.id) as string;
+    const view = await readCalendar(MONDAY, "2027-01-06");
+    const onIt = (view.blocks as Array<{ todoId: string; start: string; source: string }>).filter((block) => block.start === at("2027-01-05", "10:00"));
+    // As any fixed time over a pinned block: both stay where they are.
+    expect(onIt.map((block) => block.todoId).sort()).toEqual([todo, work].sort());
+    expect(view.atRisk).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "conflict" })]));
+  });
 });

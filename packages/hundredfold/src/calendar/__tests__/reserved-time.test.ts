@@ -70,6 +70,17 @@ describe("a reserved time", () => {
     expect(result.unplaced).toEqual([expect.objectContaining({ todoId: "a" })]);
   });
 
+  it("never keeps a Todo of its own, or of a twin repeat, from its fixed time", () => {
+    const twin = snapshot({
+      reserved,
+      todos: [todo("a", { autoSchedule: false, estimateMin: 60, fixed: { start: at(4, "10:00"), durationMin: 60 } }), todo("b", { autoSchedule: false, estimateMin: 60, fixed: { start: at(4, "10:00"), durationMin: 60 } })],
+    });
+    const { result } = run(twin);
+    expect(result.adds.map((add) => [add.todoId, add.start, add.source]).sort()).toEqual([["a", at(4, "10:00"), "fixed"], ["b", at(4, "10:00"), "fixed"]]);
+    expect(result.moves).toEqual([]);
+    expect(result.removes).toEqual([]);
+  });
+
   it("is refused to a scheduler run, whatever it was told", () => {
     const input = snapshot({ reserved, todos: [todo("a", { estimateMin: 60 })], blocks: [block("k", "a", at(4, "13:00"), at(4, "14:00"))] });
     const verdict = (change: ProposedChange) => checkChanges({
