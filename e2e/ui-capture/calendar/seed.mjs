@@ -119,7 +119,7 @@ async function operatorTime(call) {
   await call('POST', '/api/calendar/time-off', { from: workday(4), to: workday(4), note: 'Away', reason: 'Away' })
   // A Block time with a note, and a Fixed event, which each have an editor of their own.
   await call('POST', '/api/calendar/busy', { kind: 'block', ...span(workday(1), '14:00', '15:30'), note: 'Deep work on the report' })
-  await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Team standup', ...span(workday(3), '09:30', '09:45'), repeat: { freq: 'weekly', interval: 1, days: ['thu'] }, note: 'Same room every week' })
+  await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Team standup', ...span(workday(3), '09:30', '09:45'), repeat: { freq: 'weekly', interval: 1, days: [['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${workday(3)}T12:00:00Z`).getUTCDay()]] }, note: 'Same room every week' })
   await call('PUT', `/api/calendar/overrides/${workday(3)}`, { kind: 'stop_early', ranges: [['00:00', '15:00']] })
 }
 
