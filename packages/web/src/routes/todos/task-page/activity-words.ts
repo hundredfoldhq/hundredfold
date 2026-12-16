@@ -1,0 +1,116 @@
+import { memberActorWord, type Viewer } from "../util"
+
+/* Who or what made a Todo, and who an Activity line names, in plain words (plan call C64). Only what a Todo already
+ * says is used: its `source`, the `sourceRef` it was made under and its `createdBy`. A name or a link goes only to a
+ * reader who may see that thing: the operator may see a cron job, a plugin, a session, and a member the people on
+ * their boards; a board member sees what is theirs to see, and everything else is said more generally. */
+
+export interface CreationFacts {
+  /** `human`, `session`, `connector`, `cron`, `delegation`, `workflow` or `goal`; any other is one this version does not know. */
+  source: string
+  sourceRef: string | null | undefined
+  createdBy: string | null | undefined
+}
+
+/** How a Todo's line about its making is drawn. `lead` names the maker; `text` follows it. */
+export type Creation =
+  | { kind: "operator" }
+  | { kind: "member"; identity: string }
+  | { kind: "employee"; employee: string | null; how: string; sessionId: string | null }
+  | { kind: "plain"; text: string; sessionId?: string | null }
+
+const CONNECTOR_NAMES: Readonly<Record<string, string>> = {
+  telegram: "Telegram", whatsapp: "WhatsApp", slack: "Slack", discord: "Discord",
+}
+
+const MEMBER_PREFIX = "user:"
+const isMember = (value: string | null | undefined): boolean => typeof value === "string" && value.startsWith(MEMBER_PREFIX)
+
+/** The session a `session:<id>:…` or `delegate:<id>:…` reference names; none for `delegate:operator:…`. */
+function sessionIn(ref: string | null | undefined): string | null {
+  const match = /^(?:session|delegate):([^:]+):/.exec(ref ?? "")
+  return match && match[1] !== "operator" ? match[1]! : null
+}
+
+const sessionOfActor = (actor: string | null | undefined): string | null => (actor?.startsWith("session:") ? actor.slice("session:".length) || null : null)
+
+/** The employee a `createdBy` names: not a person, a cron job or a session. Null for a raw session, which has none. */
+function employeeOf(createdBy: string | null | undefined): string | null {
+  if (!createdBy || createdBy === "operator" || createdBy === "@operator" || createdBy === "agent" || createdBy === "system") return null
+  if (isMember(createdBy) || createdBy.startsWith("session:") || createdBy.startsWith("cron:")) return null
+  return createdBy
+}
+
+function connectorCreation({ sourceRef, createdBy }: CreationFacts, viewer: Viewer): Creation {
+  const ref = sourceRef ?? ""
+  if (isMember(createdBy) || ref.startsWith(MEMBER_PREFIX)) {
+    return { kind: "member", identity: createdBy && isMember(createdBy) ? createdBy : `${MEMBER_PREFIX}${ref.slice(MEMBER_PREFIX.length).split(":")[0]}` }
+  }
+  if (ref.startsWith("calendar-series:")) return { kind: "plain", text: "Created by a repeating Todo" }
+  const plugin = /^plugin:([^:]+):/.exec(ref)
+  if (plugin) return { kind: "plain", text: viewer === "operator" ? `Created by the plugin ${plugin[1]}` : "Created by a plugin" }
+  const named = CONNECTOR_NAMES[ref.split(":")[0]!.toLowerCase()]
+  return { kind: "plain", text: named ? `Created from ${named}` : "Created from an outside service" }
+}
+
+function sessionCreation(facts: CreationFacts, viewer: Viewer): Creation {
+  const sessionId = viewer === "operator" ? sessionIn(facts.sourceRef) ?? sessionOfActor(facts.createdBy) : null
+  const employee = employeeOf(facts.createdBy)
+  // A session with no employee is the chat the operator is having.
+  if (employee === null && !isMember(facts.createdBy)) return { kind: "plain", text: "Created in chat", sessionId }
+  return facts.createdBy && isMember(facts.createdBy) ? { kind: "member", identity: facts.createdBy } : { kind: "employee", employee, how: "from a session", sessionId }
+}
+
+/** What a Todo says of its making, from where it was made. */
+export function describeCreation(facts: CreationFacts, viewer: Viewer): Creation {
+  const { source, createdBy } = facts
+  switch (source) {
+    case "human":
+      return createdBy && isMember(createdBy) ? { kind: "member", identity: createdBy } : { kind: "operator" }
+    case "session":
+      return sessionCreation(facts, viewer)
+    case "connector":
+      return connectorCreation(facts, viewer)
+    case "cron": {
+      const job = createdBy?.startsWith("cron:") ? createdBy.slice("cron:".length) : ""
+      return { kind: "plain", text: job && viewer === "operator" ? `Created by the cron job ${job}` : "Created by a scheduled job" }
+    }
+    case "delegation":
+      return { kind: "employee", employee: employeeOf(createdBy), how: "by delegating work", sessionId: viewer === "operator" ? sessionIn(facts.sourceRef) : null }
+    case "workflow":
+      return { kind: "plain", text: "Created by a workflow" }
+    case "goal":
+      return { kind: "plain", text: "Created by a goal" }
+    default:
+      return { kind: "plain", text: "Created by something this version does not recognise" }
+  }
+}
+
+/**
+ * Whom an Activity line names when the actor is not a person, an employee or a session: the parts of Hundredfold that write
+ * on a Todo on their own, in words a reader can place. The operator reads the gateway; a member reads Hundredfold.
+ */
+const AUTOMATIC: Readonly<Record<string, string>> = {
+  system: "the gateway", reconciler: "the gateway", "quiet-watch": "the gateway", "todo-recovery": "the gateway", migration: "the gateway",
+  calendar: "A repeating Todo", placer: "The calendar", google: "Google Calendar",
+  delegation: "A delegation", human: "A person", cron: "A scheduled job", workflow: "A workflow", goal: "A goal",
+  connector: "An outside service", session: "A session", agent: "An employee",
+}
+
+/** The words for an actor that is none of the named ones, or null when `actor` is not one of these. */
+export function automaticActor(actor: string, viewer: Viewer): string | null {
+  const word = AUTOMATIC[actor]
+  if (word === undefined) return null
+  const text = word === "the gateway" ? (viewer === "member" ? "Hundredfold" : "The gateway") : word
+  return text
+}
+
+/**
+ * Whom a comment or a line of the tab names when the gateway wrote it in a generic word, which a reader should not meet bare:
+ * `agent` and `system` are an employee and the gateway. A member reads the operator as the operator.
+ */
+export function activityActorWord(actor: string | null | undefined, viewer: Viewer): string | null {
+  if (!actor) return null
+  if (viewer === "member" && memberActorWord(actor, viewer) && actor !== "agent" && actor !== "system") return memberActorWord(actor, viewer)
+  return automaticActor(actor, viewer)
+}
