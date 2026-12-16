@@ -14,7 +14,7 @@ import { employeeIsMember, privateBoardOfTodo, Visibility } from "./readable.js"
 
 export const PERSONAL_BOARD_CODE = "personal_board";
 export const NOT_A_BOARD_MEMBER_CODE = "private_board_member";
-export const MOVE_OFF_SIGHT_CODE = "private_board_move";
+export const MOVE_OFF_SIGHT_CODE = "private_board_unseen";
 
 export interface DispatchRefusal {
   code: typeof PERSONAL_BOARD_CODE | typeof NOT_A_BOARD_MEMBER_CODE;
@@ -51,6 +51,8 @@ export function dispatchRefusal(db: DatabaseType, item: TodoRef, employee: strin
 export function moveRefusal(
   db: DatabaseType, item: WorkItem, assigneeDepartment: string | null, seen: Visibility,
 ): { code: typeof MOVE_OFF_SIGHT_CODE; message: string } | undefined {
+  // A sub-Todo is on its root's board, which assigning it does not change, so what the caller reads stays as it was.
+  if (item.rootId !== item.id) return undefined;
   const board = departmentAfterAssignment(item, assigneeDepartment);
   if (board === null || board === item.department || !isPrivateBoard(db, board) || seen.canReadBoard(board)) return undefined;
   return {

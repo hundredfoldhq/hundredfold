@@ -152,7 +152,7 @@ describe("delegating a Todo moves it to the delegate's board", () => {
   it("is refused for a new task too, which would be made on that board", async () => {
     await boardOfOthers();
     const reply = await call("POST", "/api/delegations", { employee: "resident", task: "paint it" });
-    expect([reply.status, reply.body.code], JSON.stringify(reply.body)).toEqual([409, "private_board_move"]);
+    expect([reply.status, reply.body.code], JSON.stringify(reply.body)).toEqual([409, "private_board_unseen"]);
     expect(JSON.stringify(reply.body)).not.toContain("household");
     expect(registry.listSessions().filter((session) => session.employee === "resident")).toEqual([]);
   });
@@ -172,6 +172,17 @@ describe("delegating a Todo moves it to the delegate's board", () => {
       expect(reply.status, `${assignee}: ${JSON.stringify(reply.body)}`).toBe(200);
       expect((await todoOf(id)).department).toBe("platform");
     }
+  });
+
+  it("does not refuse a sub-Todo, which is on its root's board whoever it is given to, and stays readable", async () => {
+    const { id: root } = await boardOfOthers();
+    const step = (await call("POST", "/api/work-items", { title: "prime", parentId: root })).body.workItem.id as string;
+    const assigned = await call("POST", `/api/work-items/${step}/assign`, { assignee: "resident" });
+    expect(assigned.status, JSON.stringify(assigned.body)).toBe(200);
+    const other = (await call("POST", "/api/work-items", { title: "paint", parentId: root })).body.workItem.id as string;
+    const delegated = await call("POST", "/api/delegations", { workItemId: other, employee: "resident", task: "paint it" });
+    expect(delegated.status, JSON.stringify(delegated.body)).toBe(201);
+    for (const id of [step, other]) expect((await call("GET", `/api/work-items/${id}`)).status, id).toBe(200);
   });
 
   it("is refused to a session that is not on that board either", async () => {
@@ -219,6 +230,21 @@ describe("a Todo the caller may not read is answered as one that is not there", 
     const missing = missingLike(id);
     const lost = { [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE };
     same(await call("POST", `/api/work-items/${id}/capture-landing`, {}, lost), await call("POST", `/api/work-items/${missing}/capture-landing`, {}, lost), [id, missing]);
+  });
+
+  // The named answer belongs to the one method whose handler gives it: another method answers as for any Todo that is not there.
+  it.each([
+    ["/dispatch", "POST"], ["/dispatch-schedule", "DELETE"], ["/sessions/x/detach", "POST"], ["/sessions/x/reattach", "POST"], ["/capture-landing", "POST"],
+  ])("on %s, by every method but %s", async (suffix, own) => {
+    makePrivate(db, "household", { personalOwner: "user:u1" });
+    const { id } = await createTodo({ title: "mine", department: "household" });
+    const missing = missingLike(id);
+    const caller = asSession(newSession("insider"));
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"].filter((candidate) => candidate !== own)) {
+      for (const headers of [{}, caller]) {
+        same(await call(method, `/api/work-items/${id}${suffix}`, {}, headers), await call(method, `/api/work-items/${missing}${suffix}`, {}, headers), [id, missing]);
+      }
+    }
   });
 
   it("still answers the operator who can read the Todo that capture-landing needs a session", async () => {

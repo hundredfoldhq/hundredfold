@@ -239,6 +239,7 @@ is on their own `status` (`status: "error"`, `lastError`); only the operator's c
 | `POST /api/boards` | `{name}` | a user creates a board; private by default, the user its owner (FR-076) |
 | `POST /api/departments/:slug/archive`, `POST /api/boards/:slug/invites` | | `409 personal_board` on a personal board (FR-075) |
 | `POST /api/work-items/:id/department`, `PUT /api/work-items/:id/parent` | gain `confirm` | moving a Todo off a private board to one with other readers needs the board's owner and `confirm: true`, else `409 private_board_move`; onto a personal board, only its owner (FR-073) |
+| `POST /api/work-items/:id/assign`, `POST /api/delegations` | unchanged | giving a root Todo, or making a new one, for an employee of a private board the caller is not on is `409 private_board_unseen` (call C55); it cannot be confirmed, and names no board |
 | `POST /api/work-items/:id/capture-landing` | | `409 personal_board` on a personal board |
 | `PATCH /api/departments/:slug` | gains `private: boolean` | owner of the board or operator; making a board not private needs `confirm: true` |
 | `PUT /api/boards/:slug/employees/:employee` | | grant an employee on a private board; `409 system_employee` for one of the gateway's own |
