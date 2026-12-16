@@ -23,14 +23,46 @@ export interface GateEntry {
   version: string;
   status: GateStatus;
   detail: string | null;
+  /** When the row was last written, ISO; absent for a version never tried. */
+  checkedAt?: string;
 }
 
-interface GateRow { engine: string; version: string; status: GateStatus; detail: string | null }
+interface GateRow { engine: string; version: string; status: GateStatus; detail: string | null; checked_at: string }
 
 export function readGate(engine: string, version: string, revision: string = currentRevision()): GateEntry {
-  const row = initDb().prepare("SELECT engine, version, status, detail FROM held_engine_checks WHERE engine = ? AND version = ? AND revision = ?")
+  const row = initDb().prepare("SELECT engine, version, status, detail, checked_at FROM held_engine_checks WHERE engine = ? AND version = ? AND revision = ?")
     .get(engine, version, revision) as GateRow | undefined;
-  return row ?? { engine, version, status: "unchecked", detail: null };
+  return row ? { engine: row.engine, version: row.version, status: row.status, detail: row.detail, checkedAt: row.checked_at } : { engine, version, status: "unchecked", detail: null };
+}
+
+/**
+ * A check that could not be finished stores no pass and no failure: the version goes back to unchecked, with how many
+ * checks in a row were unfinished and why, so that the next one waits longer.
+ */
+const UNFINISHED = /^unfinished:(\d+):/;
+
+export function unfinishedChecks(entry: GateEntry): number {
+  const match = entry.status === "unchecked" ? UNFINISHED.exec(entry.detail ?? "") : null;
+  return match ? Number(match[1]) : 0;
+}
+
+/** Puts the version back to unchecked, as the `count`th unfinished check in a row. */
+export function writeUnfinished(engine: string, version: string, reason: string, count: number, now: string = new Date().toISOString()): void {
+  writeGate(engine, version, "unchecked", `unfinished:${count}:${reason}`, { now });
+}
+
+const FIRST_RETRY_MS = 60_000;
+const LONGEST_RETRY_MS = 60 * 60_000;
+
+/** How long after an unfinished check the next may start: a minute, then twice as long each time, at most an hour. */
+export function retryDelayMs(unfinished: number): number {
+  return unfinished <= 0 ? 0 : Math.min(LONGEST_RETRY_MS, FIRST_RETRY_MS * 2 ** (unfinished - 1));
+}
+
+export function mayTryAgain(entry: GateEntry, now: number = Date.now()): boolean {
+  const count = unfinishedChecks(entry);
+  if (count === 0 || !entry.checkedAt) return true;
+  return now >= Date.parse(entry.checkedAt) + retryDelayMs(count);
 }
 
 export function writeGate(engine: string, version: string, status: GateStatus, detail: string | null = null, when: { revision?: string; now?: string } = {}): void {
@@ -42,7 +74,7 @@ export function writeGate(engine: string, version: string, status: GateStatus, d
 
 /** A check found "checking" when the gateway started was cut off by it: it is tried again. */
 export function forgetInterruptedChecks(): void {
-  initDb().prepare("DELETE FROM held_engine_checks WHERE status = 'checking'").run();
+  initDb().prepare("UPDATE held_engine_checks SET status = 'unchecked' WHERE status = 'checking'").run();
 }
 
 export const BEING_CHECKED = "This assistant is being checked and cannot answer yet. Try again in a few minutes.";
