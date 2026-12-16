@@ -13,10 +13,14 @@ const isNamed = (value: unknown): value is string => typeof value === "string" &
 /** The titles and names the calendar gives. */
 const OWN_NAMES: ReadonlySet<string> = new Set(["Busy", "Time off", "Days off", "Work hours", "Any time"]);
 
+/** What a block brought over from the operator's other calendar says of itself: the reason it had there is not carried (call C80). */
+export const BROUGHT_OVER_REASON = "Brought over from the other calendar";
+
 /** The reasons it records for what a person or an employee did without giving one. */
-const OWN_REASONS: ReadonlySet<string> = new Set([
+export const OWN_REASONS: ReadonlySet<string> = new Set([
   "Placed by hand", "Moved by hand", "Quick fix", "Undone", "Run undone", "Made room to undo a run", "Moved to a later day to lighten this one",
   "Re-planned from now", "Re-planned from now: kept the part marked done", "The repeating Todo was deleted", "New personal Todos are auto-scheduled",
+  BROUGHT_OVER_REASON,
 ]);
 const SKIPPED = /^Skipped \d{4}-\d{2}-\d{2}$/;
 

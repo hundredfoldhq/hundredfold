@@ -1,4 +1,5 @@
-import { del, get, patch, post, put } from "./api"
+import { ApiError, del, get, patch, post, put } from "./api"
+import { authFetch } from "./auth"
 
 /* The calendar's HTTP surface as the views read it (specs/013-todo-calendar/contracts/calendar-api.md). The
  * routes answer only while the calendar is enabled. A request with no owner is about the caller's own calendar:
@@ -458,6 +459,54 @@ export const getOperatorClosing = (accountId: string) =>
 /** `confirm` closes what is personal; `share` is the say-so for unsetting a confirmed choice; `signOutOthers` ends the account's other browsers. */
 export const setOperatorAccount = (accountId: string | null, options: { confirm?: boolean; share?: boolean; signOutOthers?: boolean } = {}) =>
   patch<OperatorAccountWire>("/api/calendar/operator-account", { accountId, ...options })
+
+/** What Bring over would do, or has done, to what was typed on the operator's account's other calendar (call C80). Never a word that was typed. */
+export interface BringOverWire {
+  /** The plan as a hash: sent with the button, so that what is done is what was read. */
+  fingerprint: string
+  from: string
+  /** What moves, by table. */
+  moves: Record<string, number>
+  /** Rows that go, being the calendar's own to write again. */
+  deleted: Record<string, number>
+  left: Array<{ what: string; why: string }>
+  /** What others can read afterwards: the names of working hours, and the calendar file. */
+  named: { schedules: string[]; file?: { text: string; replaces: boolean } }
+  /** Typed words that become private words, which everybody but their owner reads as "Busy". */
+  privateWords: number
+  zones: { from: string; to: string; differ: boolean }
+  keepsClockTime: { workHours: string[]; changedDays: number; repeats: number }
+  /** The Operator's calendar is turned on by it. */
+  turnsOnOperator: boolean
+  /** Nothing is carried: the calendar is only turned off, and what keeps it on stays where it is. */
+  closesOnly: boolean
+  /** Reasons on blocks that move, which a block's one sentence of the calendar's own replaces: they are not kept. */
+  replacedReasons: number
+  /** The Operator's calendar, turned on, takes this calendar's zone; false when it keeps one of its own. */
+  takesZone: boolean
+}
+
+export type BringOverAnswer =
+  | { kind: "ready"; preview: BringOverWire }
+  /** There is nothing to move; what stays behind is still told. */
+  | { kind: "nothing"; preview: BringOverWire }
+  /** What would be done is no longer what was read: nothing moved, and this is what it is now. */
+  | { kind: "changed"; preview: BringOverWire }
+  | { kind: "moved"; preview: BringOverWire }
+
+async function bringOverCall(body: Record<string, unknown>): Promise<BringOverAnswer> {
+  const res = await authFetch("/api/calendar/bring-over", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  })
+  const answer = (await res.json().catch(() => ({}))) as Partial<BringOverWire> & { error?: string; code?: string; preview?: BringOverWire; moved?: boolean }
+  if (res.ok) return { kind: answer.moved ? "moved" : "ready", preview: answer as BringOverWire }
+  if (answer.preview && answer.code === "nothing_to_bring") return { kind: "nothing", preview: answer.preview }
+  if (answer.preview && answer.code === "bring_over_changed") return { kind: "changed", preview: answer.preview }
+  throw new ApiError(res.status, answer.error ?? `API error: ${res.status}`, answer.code)
+}
+
+export const previewBringOver = () => bringOverCall({ preview: true })
+export const bringOver = (fingerprint: string) => bringOverCall({ fingerprint })
 
 export const enableCalendar = (owner?: string) =>
   patch<CalendarSettingsWire>("/api/calendar/settings", { ...(owner ? { owner } : {}), enabled: true })

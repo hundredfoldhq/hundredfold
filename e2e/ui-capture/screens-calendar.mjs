@@ -78,6 +78,35 @@ const CONFIRMED = operatorAccount({
   events: [{ id: 2, at: '2026-12-16T09:00:00.000Z', kind: 'confirmed', by: 'user:sample-owner', accountId: 'sample-owner', detail: null }],
 })
 
+/** The operator's own account, confirmed, while its own-name calendar is kept for what was typed on it. */
+const KEPT = operatorAccount({
+  ...CONFIRMED, state: 'kept', keptFor: ['busy time', 'changed days', 'schedules you changed', 'a Google connection'], ownCalendarOn: false,
+})
+
+/** What Bring over would do, as the gateway lists it: counts, names and a file, and never a word anybody typed. */
+const BRING_OVER_PREVIEW = {
+  fingerprint: '0123456789abcdef0123456789abcdef',
+  from: 'user:sample-owner',
+  moves: {
+    calendar_busy_blocks: 4, calendar_busy_kinds: 2, calendar_day_overrides: 2, calendar_schedules: 1, calendar_work_blocks: 1,
+    calendar_series: 1, calendar_connections: 1, calendar_external_events: 12, calendar_google_events: 3, calendar_private_words: 5,
+  },
+  deleted: { calendar_deadline_states: 1, calendar_causes: 0 },
+  left: [
+    { what: 'The changed day 2026-12-24', why: "The Operator's calendar has one that day, which stays" },
+    { what: 'Past scheduler runs', why: 'They are never moved: they stay readable through your own name' },
+    { what: 'The record of earlier changes', why: 'It is not moved, and undoing one of them is refused afterwards' },
+  ],
+  named: { schedules: ['Mornings'], file: { text: '---\nruns:\n  hourly: false\n---\nPlan deep work before lunch.\n', replaces: true } },
+  privateWords: 5,
+  zones: { from: 'Asia/Tokyo', to: 'Europe/London', differ: true },
+  keepsClockTime: { workHours: ['Mornings'], changedDays: 2, repeats: 1 },
+  turnsOnOperator: false,
+  closesOnly: false,
+  replacedReasons: 1,
+  takesZone: true,
+}
+
 /**
  * Settings → Calendar in one of the states the limits and the AI runs switch have. The sandbox has spent nothing, so what the
  * gateway would say of a month's spend is routed in; `limit` is the instance's monthly limit (null: none, a number: that), and
@@ -545,6 +574,32 @@ export const CALENDAR_SCREENS = [
     prepare: async (page) => {
       await page.getByRole('button', { name: /Confirm this is my account/ }).click()
       await page.getByTestId('closing-list').waitFor({ timeout: 10_000 })
+    },
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-bring-over',
+    calendar: true,
+    title: 'Settings, calendar: Bring over, offered to the operator\'s own account while its other calendar holds what was typed',
+    url: () => '/settings/calendar',
+    ready: 'Bring over what you typed on your other calendar',
+    setup: asOwnerAccount(KEPT),
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-bring-over-dialog',
+    calendar: true,
+    title: 'Settings, calendar: what Bring over will do, before its button: what moves, what becomes private, what others read, what stays',
+    url: () => '/settings/calendar',
+    ready: 'Bring over what you typed on your other calendar',
+    setup: async (page) => {
+      await asOwnerAccount(KEPT)(page)
+      await page.route('**/api/calendar/bring-over', (route) => route.fulfill({ json: BRING_OVER_PREVIEW }))
+    },
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Bring over…' }).click()
+      await page.getByTestId('bring-over-plan').waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(400)
     },
     serviceWorkers: 'block',
   },

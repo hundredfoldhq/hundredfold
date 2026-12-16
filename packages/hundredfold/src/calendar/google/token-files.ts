@@ -68,3 +68,37 @@ export function writeTokens(home: string, owner: string, tokens: GoogleTokens): 
 export function removeTokens(home: string, owner: string): void {
   fs.rmSync(tokenFilePath(home, owner), { force: true });
 }
+
+/**
+ * Copy one owner's token file to another's as it is, bytes and all, so that a file this does not understand is not lost
+ * by the move of a connection (Bring over, call C80). The copy is written whole and then put in place, readable by the
+ * gateway's user alone. False when there is no file to copy. The original is left: its owner removes it once the rows
+ * have followed.
+ */
+export function copyTokens(home: string, from: string, to: string): boolean {
+  let bytes: Buffer;
+  try {
+    bytes = fs.readFileSync(tokenFilePath(home, from));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw err;
+  }
+  const file = tokenFilePath(home, to);
+  const directory = path.dirname(file);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  fs.chmodSync(directory, 0o700);
+  const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    const handle = fs.openSync(temporary, "wx", 0o600);
+    try {
+      fs.writeFileSync(handle, bytes);
+      fs.fsyncSync(handle);
+    } finally {
+      fs.closeSync(handle);
+    }
+    fs.renameSync(temporary, file);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+  return true;
+}

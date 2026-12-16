@@ -4,8 +4,9 @@ import { Button } from "@/components/ui/button"
 import { setOperatorAccount, type OperatorAccountWire } from "@/lib/calendar-api"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useAuthOptional } from "@/routes/auth-provider"
-import { OPERATOR_ACCOUNT_KEY, useOperatorAccount } from "@/routes/calendar/use-calendar"
+import { CALENDAR_KEY, OPERATOR_ACCOUNT_KEY, useOperatorAccount } from "@/routes/calendar/use-calendar"
 import { FieldBlock, Section } from "../shared"
+import { BringOverDialog } from "./bring-over-dialog"
 import { ClosingDialog, type ClosingAction } from "./operator-closing-dialog"
 
 const NOBODY = "nobody"
@@ -169,6 +170,26 @@ function Folding({ data }: { data: OperatorAccountWire }) {
 }
 
 /**
+ * Beside the operator's account, while its own-name calendar is kept for what is typed on it: the button that moves it to the
+ * Operator's (call C80). Only that account is offered it, and where several owners share the instance, only once confirmed.
+ */
+function BringOver({ data, me, open }: { data: OperatorAccountWire; me: { id: string } | undefined; open: () => void }) {
+  if (data.state !== "kept" || me === undefined || data.accountId !== me.id) return null
+  const waits = data.choices.length > 1 && !data.confirmed
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-[var(--space-3)]" data-testid="bring-over-row">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-[length:var(--text-subheadline)] text-[var(--text-primary)]">Bring over what you typed on your other calendar</span>
+        <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+          {waits ? "Confirm that this is your account first: until then every owner account reads the Operator's calendar, and what you typed would reach them." : `It holds ${data.keptFor.join(", ")}. Moving it shows you first exactly what will move.`}
+        </span>
+      </div>
+      {!waits && <Button variant="secondary" onClick={open}>Bring over…</Button>}
+    </div>
+  )
+}
+
+/**
  * Which owner account is the operator. "Operator" and an owner's own name are one person in the app's eyes, but an
  * instance may have several owner accounts, who are different people, so the gateway is told which one is you (call C60)
  * and, once you have seen what it closes to the others, confirms it (call C79).
@@ -180,6 +201,7 @@ export function OperatorAccountSection({ asked }: { asked: boolean }) {
   // Only the operator's page has it: a board member's own calendar settings are not asked who the operator is.
   const { data } = useOperatorAccount(asked)
   const [closing, setClosing] = useState<ClosingAction | null>(null)
+  const [bringing, setBringing] = useState(false)
   if (!asked || !data || !worthShowing(data)) return null
   const done = (next: OperatorAccountWire) => {
     qc.setQueryData(OPERATOR_ACCOUNT_KEY, next)
@@ -191,8 +213,10 @@ export function OperatorAccountSection({ asked }: { asked: boolean }) {
       <FieldBlock>
         {data.confirmed ? <Confirmed data={data} me={me} open={setClosing} /> : <Choosing data={data} me={me} open={setClosing} />}
         <Folding data={data} />
+        <BringOver data={data} me={me} open={() => setBringing(true)} />
         <History data={data} />
       </FieldBlock>
+      {bringing && <BringOverDialog onClose={() => setBringing(false)} onDone={() => { setBringing(false); void qc.invalidateQueries({ queryKey: CALENDAR_KEY }) }} />}
       {closing && <ClosingDialog action={closing} accounts={data.choices} onClose={() => setClosing(null)} onDone={done} />}
     </Section>
   )
