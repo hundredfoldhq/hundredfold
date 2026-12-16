@@ -18,6 +18,9 @@ with other employees, both ways; the scheduler is one of them.
 | `G/calendar/privacy/readable.ts:71` | `operatorIsMember`: the operator is on a private board any owner account made private | Amended by C78 |
 | `G/calendar/privacy/requesters.ts:57` | A remote connector of any active owner account acts for `@operator` | Amended by C78, or a second owner's connector would still read everything |
 | `G/accounts/request-account.ts:16` | `requestAccountId`: a paired browser, the bearer token and an unreadable accounts table all give no account, and no account reads as `@operator` | Split by C79: the gateway's own token stays the operator, and a browser with no account stops being one. Otherwise any browser another owner once paired would still read everything |
+| `G/calendar/notices.ts:115`, `warnings.ts:53`, `recent-changes.ts:70`, `google/wanted.ts:43`, `google/boards.ts:16`, `privacy/readable.ts:98` and `:125`, `privacy/session-calendars.ts:29`, `privacy/decision-access.ts:27`; `G/gateway/todo-board-move.ts:26` | The gateway's own work, where `personSlots` with no account means the operator | Must not close. The split is made where a request is identified (C79) |
+| `G/sessions/scheduled-message-fire.ts:61` | A message set for later is sent with the gateway's own token, and who set it is dropped | Sent as whoever set it, or another owner's would arrive as the operator's (C79, C85) |
+| `G/gateway/private-session-gate.ts:46` | `mayMessageSession`: a person may message any chat, one they can't read included | A person who can't read a chat can't message it (C78) |
 | `G/accounts/routes-people.ts:85`, `:97`, `:113` | Any owner may demote, disable or delete any account, and is handed the link that resets its password | Refused for the operator's account, or another owner could take its place (C79) |
 | `G/gateway/api.ts:1752` | A pairing code is made only on the gateway's own machine | Used as it is: an owner elsewhere can't pair a browser to get round C79 |
 | `G/calendar/caller.ts:25` | `ownerForPerson`: a signed-in owner who names no calendar means `@operator`'s | The default becomes their own for another owner (C78) |
@@ -62,7 +65,7 @@ works both ways: the operator loses sight of what is personal to them.
 | The operator's calendar page, Google events, scheduler runs, notices and live updates | Nothing |
 | Their own calendar, personal board, Google account, personal department | Theirs alone, as a member's are |
 | A private board | Only with a role on it, as for a member. One they made private themselves gives them the owner role, in the same step for those made before |
-| A chat of theirs that had read the operator's private things | Closes to them, and an open one is cut off at once, as when anyone loses a board |
+| A chat that has read the operator's private things | Closes to them, and an open one is cut off at once, as when anyone loses a board. They can't message it either, now or by one set for later, or they could write blind into it and have it change private Todos |
 | Their remote connector | Acts for them, not for `@operator` |
 | A browser with no account (paired by code), or a connector whose email has none | The company as now, and nobody's personal things until someone signs in on it |
 
@@ -109,21 +112,31 @@ the account being confirmed, so at least that one goes on working.
 | A messaging connector, and a voice call through it | As now: it acts for the operator. The list says who each one answers, since anyone on it acts for the operator | Nothing to do, or take somebody off it |
 | A cron job, a board hook, the board walk | As now: each acts for nobody, and has never read the personal board unless its employee was lent to it | Nothing to do |
 | A scheduler run, and a session dispatched on a Todo whose person is the operator | As now: the calendar's own, and that Todo's board only | Nothing to do |
-| A chat somebody opened from a browser with no account, and what it started (listed by number) | Acts for nobody. It goes on working for the company and reads nothing more that is personal, since nobody can say which owner opened it | Open a new chat once signed in |
-| A dispatch set for later from such a browser | Starts on a shared board as set. On the personal board it is refused, with a notice | Set it again |
+| A chat opened from a browser with no account, and work any chat of the operator's had handed out (listed by number) | Acts for nobody. It goes on working for the company and reads nothing more that is personal, since nobody can say which owner opened it | Open a new chat once signed in |
+| A dispatch set for later from such a browser | Starts on a shared board as set. On the personal board it is refused, with a notice. The same where the account that set it has since been deleted | Set it again |
+| A message set for later from such a browser | Sent as set. It is refused, with a notice, to a chat that has read something private | Set it again |
+| The operator's time zone, and making a department private, from such a browser | Refused, with the sign-in form: one would change the operator's calendar, the other would record the operator as having done it | Sign in on it |
+| A script that uses the gateway's own token | As now: it acts for the operator | Nothing to do |
 
-A chat is judged by the one it came from, at the time of asking, and never by its own date: whatever an old chat starts
-afterwards acts for nobody too, and what a messaging connector's chat started goes on acting for the operator. So a child
-asks what its parent acts for now, instead of copying what was stored. A chat that the gateway's own token starts acts for
-the operator.
+What such a chat acts for is settled by one rule, since the stored row keeps its own date and not where its access
+came from. Every `started` or `inherited` row for `@operator` dated before the confirmation acts for nobody. Rows from
+a connector, a dispatch or a scheduler run stay as they are. A session made afterwards inherits what its caller acts
+for **as judged then**, never the stored row. The cost is that work a messaging chat had handed out before the
+confirmation loses the personal things too; what it hands out afterwards doesn't.
 
-**Getting back in.** One command on the gateway's machine, in the documentation and at the foot of the page that confirms:
-`hundredfold operator-account recover [<email>]`. It makes the chosen account an active owner again if it had been disabled
-or demoted, and prints a link, good once and for a day, that sets a new password and signs in. The choice and its
-confirmation stay. With the email of another owner account it makes that one the operator's, which is the way when the
-chosen account was deleted, and it says what that opens before it does it. Each use is recorded, and shown beside who chose
-and when, so nobody can run it unseen. It proves it is on the machine as
-`hundredfold pair` does, and refuses when run inside an agent's session.
+**`@operator` itself keeps its meaning.** In the gateway's own work, `personSlots` with no account means the operator:
+for notices, warnings, recent changes, what goes to Google, decisions, and what a messaging connector's chat may read.
+None of that closes. What changes is where a **request** is identified: `requestAccountId` has to tell apart the
+gateway's own token, no account, and an account that can't be read or is no active owner's, and only the first stands
+for the operator. Closing it inside `personSlots` would silence the operator's own notices.
+
+**Getting back in.** One command on the gateway's machine, in the documentation and at the foot of the page that
+confirms: `hundredfold operator-account recover [<email>]`. It makes the chosen account an active owner again if it
+had been disabled or demoted, and prints a link, good once and for a day, that sets a new password and signs in. The
+choice and its confirmation stay. With the email of another owner account it makes that one the operator's, which is
+the way when the chosen account was deleted, and it says what that opens before it does it. Each use is recorded, and
+shown beside who chose and when, so nobody can run it unseen. It proves it is on the machine as `hundredfold pair`
+does, and refuses when run inside an agent's session.
 
 **What it can't stop.** An owner runs the company, and so can reach round this: on the gateway's machine, in its database or
 its configuration (who a messaging connector answers to, for one), or by asking an employee that has a shell to look there.
