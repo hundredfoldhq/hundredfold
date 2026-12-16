@@ -19,7 +19,7 @@ export function useHistory(detail: WorkItemDetailWire | undefined, sessions?: Li
   const { comments } = useTodoComments(detail)
   const items = useMemo(
     () => (detail ? buildActivity({
-      events: withCreatorActor(detail.events, detail.workItem.createdBy),
+      events: withCreatorActor(detail.events, detail.workItem),
       runs: detail.runs ?? [],
       comments,
       sessions,

@@ -227,7 +227,7 @@ function CreationText({ made, byName }: { made: ReturnType<typeof describeCreati
 function CreatedLine({ event, byName }: { event: WorkItemEventWire; byName: Map<string, Employee> }) {
   const detail = event.detail ?? {}
   const text = (value: unknown) => (typeof value === "string" ? value : null)
-  const made = describeCreation({ source: event.actor ?? "", sourceRef: text(detail.sourceRef), createdBy: text(detail.createdBy) }, useViewer())
+  const made = describeCreation({ source: text(detail.source) ?? event.actor ?? "", sourceRef: text(detail.sourceRef), createdBy: text(detail.createdBy) }, useViewer())
   return (
     <FeedLine icon={<Plus size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
       <span className="font-semibold text-[var(--text-secondary)]"><CreationText made={made} byName={byName} /></span>

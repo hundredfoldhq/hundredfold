@@ -125,6 +125,43 @@ describe("what a board member is told", () => {
   })
 })
 
+/** What the member route returns of a Todo and its birth event: `source` stays, `sourceRef` is gone, and the event's actor and the
+ *  Todo's `createdBy` are the creator as a member may be told (operator, an employee, a person on their boards, `agent`, `system`). */
+function memberLine(source: string, createdBy: string) {
+  show(detailOf({ source: source as never, sourceRef: null, createdBy }, [event("wie_1", "created", AT, { actor: createdBy, detail: null })]))
+  return screen.getByTestId("whisper-wie_1")
+}
+
+describe("what a board member is told, from what the member route returns", () => {
+  beforeEach(() => {
+    auth.value = MEMBER
+  })
+
+  it.each([
+    ["the operator, by hand", "human", "operator", "Operator created this Todo"],
+    ["the operator, in a chat", "session", "operator", "Operator created this Todo"],
+    ["an employee, from a session", "session", "mason", "Mason created this Todo from a session"],
+    ["a session that has no employee", "session", "agent", "An employee created this Todo from a session"],
+    ["a cron job", "cron", "system", "Created by a scheduled job"],
+    ["a plugin", "connector", "system", "Created from an outside service"],
+    ["Telegram, which a member is not told", "connector", "operator", "Created from an outside service"],
+    ["a delegation", "delegation", "mason", "Mason created this Todo by delegating work"],
+    ["a delegation by an employee they are not told", "delegation", "agent", "An employee created this Todo by delegating work"],
+    ["a workflow", "workflow", "system", "Created by a workflow"],
+    ["a goal", "goal", "system", "Created by a goal"],
+    ["a source this version does not know", "teleporter", "system", "Created by something this version does not recognise"],
+  ])("when %s made it", (_name, source, createdBy, text) => {
+    const line = memberLine(source, createdBy)
+    expect(line.textContent).toBe(`${text}20 Jul`)
+    expect(line.querySelector("[data-session-id]")).toBeNull()
+  })
+
+  it("names a member who made it, by their name", async () => {
+    show(detailOf({ source: "connector", sourceRef: null, createdBy: "user:ada1" }, [event("wie_1", "created", AT, { actor: "user:ada1", detail: null })]))
+    await waitFor(() => expect(screen.getByTestId("whisper-wie_1").textContent).toContain("Ada Lovelace created this Todo"))
+  })
+})
+
 describe("describeCreation", () => {
   it("says a source it does not know in general words, and never the source itself", () => {
     expect(describeCreation({ source: "teleporter", sourceRef: "t:1", createdBy: "operator" }, "operator"))

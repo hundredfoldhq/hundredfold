@@ -23,9 +23,15 @@ export function scheduleBody(db: DatabaseType, config: HundredfoldConfig, caller
   };
 }
 
-/** The change Auto-schedule going off made, which one Undo takes back with the blocks that went with it (C63). */
-export function undoOf(db: DatabaseType, todoId: string, updatedFields: readonly string[]): { changeId?: string } {
+/**
+ * The change Auto-schedule going off made, which one Undo takes back with the blocks that went with it (C63). Only for a
+ * caller who may use that calendar: the Undo is theirs to press, and the change is the calendar owner's to see.
+ */
+export function undoOf(
+  db: DatabaseType, todoId: string, updatedFields: readonly string[], mayUse: (owner: string) => boolean,
+): { changeId?: string } {
   if (!updatedFields.some((field) => field === "autoSchedule" || field === "blocks")) return {};
-  const changeId = db.prepare("SELECT id FROM calendar_changes WHERE entity = 'todo_schedule' AND entity_id = ? ORDER BY rowid DESC LIMIT 1").pluck().get(todoId) as string | undefined;
-  return changeId ? { changeId } : {};
+  const change = db.prepare("SELECT id, owner FROM calendar_changes WHERE entity = 'todo_schedule' AND entity_id = ? ORDER BY rowid DESC LIMIT 1")
+    .get(todoId) as { id: string; owner: string } | undefined;
+  return change && mayUse(change.owner) ? { changeId: change.id } : {};
 }

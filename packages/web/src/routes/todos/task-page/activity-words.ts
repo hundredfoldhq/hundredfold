@@ -24,6 +24,7 @@ const CONNECTOR_NAMES: Readonly<Record<string, string>> = {
 }
 
 const MEMBER_PREFIX = "user:"
+const isOperator = (value: string | null | undefined): boolean => value === "operator" || value === "@operator"
 const isMember = (value: string | null | undefined): boolean => typeof value === "string" && value.startsWith(MEMBER_PREFIX)
 
 /** The session a `session:<id>:…` or `delegate:<id>:…` reference names; none for `delegate:operator:…`. */
@@ -56,8 +57,11 @@ function connectorCreation({ sourceRef, createdBy }: CreationFacts, viewer: View
 function sessionCreation(facts: CreationFacts, viewer: Viewer): Creation {
   const sessionId = viewer === "operator" ? sessionIn(facts.sourceRef) ?? sessionOfActor(facts.createdBy) : null
   const employee = employeeOf(facts.createdBy)
-  // A session with no employee is the chat the operator is having.
-  if (employee === null && !isMember(facts.createdBy)) return { kind: "plain", text: "Created in chat", sessionId }
+  // A session with no employee is the chat the operator is having; a member is told only that the operator or an employee made it.
+  if (employee === null && !isMember(facts.createdBy)) {
+    if (viewer === "operator") return { kind: "plain", text: "Created in chat", sessionId }
+    return isOperator(facts.createdBy) ? { kind: "operator" } : { kind: "employee", employee: null, how: "from a session", sessionId: null }
+  }
   return facts.createdBy && isMember(facts.createdBy) ? { kind: "member", identity: facts.createdBy } : { kind: "employee", employee, how: "from a session", sessionId }
 }
 

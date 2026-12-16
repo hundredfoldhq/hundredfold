@@ -83,12 +83,13 @@ export async function patchSchedule(ctx: MemberRouteContext): Promise<void> {
   if (!patch) return;
   const db = initDb();
   const caller = callerOf(ctx);
+  const mayUse = (owner: string): boolean => resolveCalendarOwner(caller, owner).ok;
   const written = writeSchedule(db, granted.item.id, patch, {
     expectedVersion: precondition.expectedVersion,
     actor: memberIdentity(ctx.principal.userId),
     person: true,
     zone: (owner) => entryTimeZone(db, ctx.deps.getConfig(), caller, owner),
-    mayChooseOwner: (owner) => resolveCalendarOwner(caller, owner).ok,
+    mayChooseOwner: mayUse,
     self: memberIdentity(ctx.principal.userId),
     // Read again with the write: the role may have been withdrawn, or the Todo moved, since the request was routed.
     refuse: (item): Refusal | undefined => {
@@ -100,5 +101,5 @@ export async function patchSchedule(ctx: MemberRouteContext): Promise<void> {
   });
   if (!written.ok) return answerRefusal(ctx.res, written);
   if (written.updatedFields.length > 0) announce(ctx, written.item.id, "metadata-updated", true);
-  json(ctx.res, { ...memberSchedule(ctx, written.item), ...undoOf(db, granted.item.id, written.updatedFields) });
+  json(ctx.res, { ...memberSchedule(ctx, written.item), ...undoOf(db, granted.item.id, written.updatedFields, mayUse) });
 }

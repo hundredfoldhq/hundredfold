@@ -147,7 +147,7 @@ describe("audit lines", () => {
     const later = event("b", "status_change", "2026-07-20T10:00:00.000Z", { actor: "operator" })
     expect(lastMemberToucher([mine])).toBe("user:ada1")
     expect(lastMemberToucher([mine, later])).toBeNull()
-    expect(withCreatorActor([event("c", "created", "x", { actor: "connector" })], "operator")[0].actor).toBe("connector")
+    expect(withCreatorActor([event("c", "created", "x", { actor: "connector" })], { createdBy: "operator" })[0].actor).toBe("connector")
   })
 })
 

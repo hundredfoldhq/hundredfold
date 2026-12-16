@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asSession, emptyRuns, resetSettings, sized, startRuns, stopRuns, type RunsHarness } from "./runs-harness.js";
 import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, settle, spans } from "./placement-harness.js";
-import { clearPrivacy } from "./private-boards-fixture.js";
+import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
 import { NOT_SCHEDULED_WORDS, OWN_REASONS, type NotScheduledWhy } from "../not-scheduled.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
@@ -214,6 +214,16 @@ describe("turning Auto-schedule off", () => {
     expect(set).toEqual([{ entity: "todo_schedule", reason: "not now" }, { entity: "block", reason: "not now" }]);
   });
 
+  it("names the change in the reply, which is the one to Undo", async () => {
+    const todoId = await threeBlocks();
+    const reply = await patch(todoId, { autoSchedule: false });
+    expect(reply.changeId).toBe(lastChange("entity = 'todo_schedule' AND entity_id = ?", todoId));
+    expect((await undo(reply.changeId)).status).toBe(200);
+    expect(remaining(todoId)).toBe(3);
+    const plain = await patch(todoId, { estimateMin: 200 });
+    expect(plain.changeId).toBeUndefined();
+  });
+
   it("is not placed again by the repair that follows", async () => {
     const todoId = await threeBlocks();
     await patch(todoId, { autoSchedule: false });
@@ -408,6 +418,18 @@ describe("the next block of each Todo, for a board's cards", () => {
     await blocksOf(placed);
     expect(Object.keys(await nextOf([closed, none, placed]))).toEqual([placed]);
     expect(await nextOf([placed], await stranger())).toEqual({});
+  });
+
+  it("leaves out a Todo on a private board the reader is not on, though they may read the calendar", async () => {
+    makePrivate(h.db, "home");
+    const open = await planned("Open", { estimateMin: 30 });
+    const hidden = await planned("Hidden", { estimateMin: 30 }, { department: "home" });
+    await blocksOf(open);
+    await blocksOf(hidden);
+    const worker = await asSession(h.registry.createSession({ engine: "codex", source: "web", sourceRef: "web:worker-cards", employee: "route-worker" } as never).id);
+    // The same reader is let read the Todo's calendar, so it is the board that keeps one from them.
+    expect(Object.keys(await nextOf([open, hidden]))).toEqual(expect.arrayContaining([open, hidden]));
+    expect(Object.keys(await nextOf([open, hidden], worker))).toEqual([open]);
   });
 });
 

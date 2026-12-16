@@ -107,12 +107,21 @@ export function EventActor({ actor, byName, children }: { actor: string | null; 
   return <MemberChip identity={actor} />
 }
 
-/** A Todo's birth event names its source (`connector`, `session`, `cron`…) as its actor, which says what kind of thing made
- *  it and not which. The person or employee is `createdBy`, so the event carries that too, and the first line of the trail
- *  can say who made the Todo and from where (`task-page/activity-words.ts`). The actor is left as it was recorded. */
-export function withCreatorActor(events: WorkItemEventWire[], createdBy: string | undefined): WorkItemEventWire[] {
-  if (!createdBy) return events
-  return events.map((event) => (event.kind === "created" ? { ...event, detail: { ...event.detail, createdBy } } : event))
+/** A Todo's birth event names its source (`connector`, `session`, `cron`…) as its actor for the operator, and its creator for a
+ *  board member, so the event alone says neither which thing made the Todo nor, for a member, what kind. The Todo does: its
+ *  `source`, `createdBy` and, to the operator, `sourceRef`. The event carries them, so the first line of the trail can say who
+ *  made the Todo and from where (`task-page/activity-words.ts`) on either wire. The actor is left as it was recorded. */
+export function withCreatorActor(
+  events: WorkItemEventWire[],
+  made: { createdBy?: string; source?: string; sourceRef?: string | null },
+): WorkItemEventWire[] {
+  const facts = {
+    ...(made.createdBy ? { createdBy: made.createdBy } : {}),
+    ...(made.source ? { source: made.source } : {}),
+    ...(made.sourceRef ? { sourceRef: made.sourceRef } : {}),
+  }
+  if (Object.keys(facts).length === 0) return events
+  return events.map((event) => (event.kind === "created" ? { ...event, detail: { ...facts, ...event.detail } } : event))
 }
 
 /** The most recent member to write on a Todo, from its audit trail; null when the last hand was not a member's. */

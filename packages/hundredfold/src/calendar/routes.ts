@@ -242,10 +242,11 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   const parsed = parseSchedulePatch(body);
   if (!parsed.ok) return answerRefusal(r.res, parsed);
   const db = initDb();
-  const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
+  const context = scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion);
+  const written = writeSchedule(db, item.id, parsed.patch, context);
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
-  json(r.res, { ...scheduleReply(r, db, caller, written.item), ...undoOf(db, item.id, written.updatedFields) });
+  json(r.res, { ...scheduleReply(r, db, caller, written.item), ...undoOf(db, item.id, written.updatedFields, context.mayChooseOwner) });
 }
 
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */

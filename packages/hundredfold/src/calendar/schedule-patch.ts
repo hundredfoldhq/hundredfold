@@ -280,6 +280,8 @@ function blocksTaken({ db, item, patch, current, next, ctx }: Draft): WorkBlock[
   const now = ctx.now ?? Date.now();
   // A Todo that moves to another calendar in the same write is let go of there by the calendar itself.
   if (scheduleOwnerOf(current, item) !== scheduleOwnerOf(next, item)) return [];
+  // Blocks are on a calendar, and a caller takes them off one only as Remove from calendar lets them (removeRule).
+  if (!ctx.mayChooseOwner(scheduleOwnerOf(current, item))) return [];
   return listBlocks(db, scheduleOwnerOf(current, item)).filter((block) =>
     block.todoId === item.id && Date.parse(block.start) > now && block.source !== "fixed" && block.source !== "google"
     && (patch.removeFromCalendar !== undefined || !block.pinned));
