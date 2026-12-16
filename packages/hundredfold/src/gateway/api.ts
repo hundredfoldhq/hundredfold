@@ -181,7 +181,7 @@ import { clearDelegationCompletionContract, DELEGATION_COMPLETION_TRACKED_META_K
 import { callerMayActOnSession, coordinatorSessionId, isAboveSession, sessionIsWithinReach } from "./session-reach-guard.js";
 import { handleAccountsApi } from "../accounts/routes.js";
 import { buildAuthState } from "../accounts/state.js";
-import { accountEmailOf, requestAccountId, requestUserId } from "../accounts/request-account.js";
+import { accountEmailOf, requestPerson, requestUserId } from "../accounts/request-account.js";
 import { PUBLIC_ACCOUNT_POST_PATHS } from "../accounts/public-paths.js";
 import { signOutUserSession } from "../accounts/logout.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
@@ -425,7 +425,9 @@ import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import { forgetConfig } from "../calendar/runs/config.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
-import { readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
+import { accountStandsForOperator } from "../calendar/operator-mode.js";
+import { standsForNobody } from "../calendar/privacy/request-person.js";
+import { instanceTimeZone, readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
 import { forgetOwner } from "../calendar/google/disconnect.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
 import { GoogleSync } from "../calendar/google/sync.js";
@@ -668,14 +670,25 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
   return { kind: 'session', callerId: identity.callerId, session, origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
 }
 
-/** The calendar's view of a Todo caller: a person with a slot of their own, or a session. */
-function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller {
+/**
+ * The calendar's view of a Todo caller: a person with a slot of their own, or a session. `operator` says whether the
+ * person stands for `@operator`, so that their request is about `@operator`'s calendar unless it names theirs: every
+ * owner account until the operator's is confirmed, that account alone after, and the gateway's own token. Undefined for
+ * a browser with no account once the operator's is confirmed, which has no calendar of its own and must not read
+ * the operator's.
+ */
+function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller | undefined {
   const { actor } = resolveTodoEditAuthority(caller);
   if (caller.kind === "session") {
     return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor, sessionId: caller.callerId };
   }
-  const account = requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
-  return { kind: "person", slot: account ? memberIdentity(account) : OPERATOR_ASSIGNEE, operator: true, actor };
+  const db = initDb();
+  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  if (person.kind === "account") {
+    return { kind: "person", slot: memberIdentity(person.userId), operator: accountStandsForOperator(db, person.userId), actor };
+  }
+  if (standsForNobody(db, person)) return undefined;
+  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, actor };
 }
 
 /** The zone a date-time without an offset is read in on a Todo route; `todoId` is undefined on create. */
@@ -683,7 +696,9 @@ function dateEntryZone(req: HttpRequest, context: ApiContext, caller: WorkItemCa
   const db = initDb();
   const item = todoId ? getWorkItem(todoId) : undefined;
   const owner = item ? scheduleOwnerOf(readScheduleFields(db, item.id), item) : OPERATOR_ASSIGNEE;
-  return entryTimeZone(db, context.getConfig(), calendarCallerOf(req, caller, context), owner);
+  const person = calendarCallerOf(req, caller, context);
+  // A browser with no account has no calendar of its own: a date it types is read in the instance's zone.
+  return person ? entryTimeZone(db, context.getConfig(), person, owner) : instanceTimeZone(context.getConfig());
 }
 
 /** The gateway's one Google sync, and what it works with. */
@@ -728,7 +743,9 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     getConfig: context.getConfig,
     caller: () => {
       caller = resolveWorkItemCaller(req, res, context);
-      return caller && calendarCallerOf(req, caller, context);
+      const person = caller && calendarCallerOf(req, caller, context);
+      if (caller && !person) json(res, { error: "Sign in to an account to use a calendar", code: "calendar_sign_in_required" }, 403);
+      return person;
     },
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     mayClose: (todoId) => !!caller && !isDetachedCaller(caller, todoId),
@@ -856,8 +873,8 @@ function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
 }
 
 function requestReader(req: HttpRequest, context: ApiContext): Reader {
-  const account = () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
-  return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), account);
+  const person = () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), person);
 }
 
 function scopedOperatorAuthenticated(
@@ -2529,7 +2546,7 @@ export async function handleApiRequest(
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
         inheritMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, though not its Todo link
-        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
+        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through
         //    the interactive PTY fork (no `-p`) so the duplicate bills as
@@ -4283,7 +4300,7 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
-        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
+        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
         chargeAccountStart(selection);
       } catch (spawnErr) {
         claim.release();
@@ -4446,7 +4463,7 @@ export async function handleApiRequest(
         parentSessionId: body.parentSessionId,
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
-        requester: requesterFromCaller(initDb(), spawnCaller, () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)),
+        requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)),
         attachments: body.attachments,
         interactive: body.mode === "interactive",
         speech: body.speech === true,

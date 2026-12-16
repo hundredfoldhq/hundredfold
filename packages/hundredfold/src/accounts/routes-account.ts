@@ -4,7 +4,8 @@ import {
 import { json } from "../gateway/route-helpers.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { requestAccountId } from "./request-account.js";
+import { refuseNoAccount } from "../gateway/no-account-refusal.js";
+import { requestPerson } from "./request-account.js";
 import { timeZoneBody, writeTimeZone } from "./time-zone.js";
 import { checkAttemptLimits, releaseAttempt, reserveAttempt } from "./login-attempts.js";
 import { PASSWORD_MAX_LENGTH, passwordProblem, verifyPassword } from "./passwords.js";
@@ -113,8 +114,10 @@ const ROUTES: readonly OperatorRoute[] = [
  */
 async function ownTimeZone(ctx: AccountRouteContext): Promise<void> {
   if (!ctx.deps.isOperator(ctx.req)) return json(ctx.res, { error: "Only the operator can set this time zone" }, 403);
-  const account = requestAccountId(ctx.req, ctx.rt.home, ctx.rt);
-  const owner = account ? memberIdentity(account) : OPERATOR_ASSIGNEE;
+  const person = requestPerson(ctx.req, ctx.rt.home, ctx.rt);
+  // A browser with no account would be changing the operator's own zone once the operator is confirmed.
+  if (refuseNoAccount(ctx.res, ctx.rt.getDb(), person)) return;
+  const owner = person.kind === "account" ? memberIdentity(person.userId) : OPERATOR_ASSIGNEE;
   if (ctx.route.method === "PATCH") {
     const body = await readObjectBody(ctx);
     if (!body) return;

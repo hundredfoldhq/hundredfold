@@ -2,7 +2,8 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
-import { personSlots, privateBoards, Visibility, type Reader } from "./readable.js";
+import { privateBoards, Visibility, type Reader } from "./readable.js";
+import { slotsOfPerson, type PersonInput } from "./request-person.js";
 import { opensRunsOf, runOwner } from "./run-sessions.js";
 
 /**
@@ -62,9 +63,10 @@ export function privateFrameFilter(db: DatabaseType, event: string, data: unknow
 }
 
 /** Who is behind an operator socket: a person in the app when the upgrade was trusted as the operator, else nobody. */
-export function socketReader(db: () => DatabaseType, trusted: boolean, accountUserId: string | undefined): () => Reader {
+export function socketReader(db: () => DatabaseType, trusted: boolean, person: PersonInput): () => Reader {
   if (!trusted) return () => ({ kind: "nobody" });
-  return () => ({ kind: "person", slots: personSlots(db(), accountUserId) });
+  // Judged on each frame, so a confirmation closes what an open socket is sent at once.
+  return () => ({ kind: "person", slots: slotsOfPerson(db(), person), owner: true });
 }
 
 /** Whether a socket's reader is sent what is addressed to this calendar's owner. */

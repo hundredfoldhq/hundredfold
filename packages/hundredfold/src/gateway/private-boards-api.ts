@@ -1,5 +1,7 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
-import { requestAccountId } from "../accounts/request-account.js";
+import { requestPerson } from "../accounts/request-account.js";
+import { refuseNoAccount } from "./no-account-refusal.js";
+import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { readJsonBody } from "./http-helpers.js";
 import { createBoard, listEmployeesOn, operatorActor, personalBoard, setEmployeeOn, type BoardHost } from "./private-boards.js";
@@ -41,8 +43,11 @@ export async function handlePrivateBoardsApi(req: HttpRequest, res: ServerRespon
   const { method, pathname } = route;
   if (!pathname.startsWith("/api/boards")) return false;
   const host: BoardHost = { getConfig: () => context.getConfig(), emit: context.emit };
-  const actor = () => operatorActor(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts));
+  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  const actor = () => operatorActor(person);
   const answer: Answer = (result) => (json(res, result.body, result.status), true);
+  // A board of one's own is a person's: from a browser with no account it would be recorded as the operator's.
+  if (refuseNoAccount(res, initDb(), person)) return true;
 
   if (method === "GET" && pathname === "/api/boards/personal") return answer(personalBoard(host, actor()));
   if (method === "POST" && pathname === "/api/boards") return createFromRequest(req, res, (name) => createBoard(host, actor(), name), answer);

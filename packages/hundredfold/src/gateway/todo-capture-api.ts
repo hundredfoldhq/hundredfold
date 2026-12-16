@@ -6,9 +6,9 @@ import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
 import { getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
 import { logger } from "../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
-import { requestAccountId, requestUserId } from "../accounts/request-account.js";
+import { requestPerson, requestUserId } from "../accounts/request-account.js";
 import { dispatchRefusal, PERSONAL_BOARD_CODE } from "../calendar/privacy/dispatch-refusal.js";
-import { recordRequester, startedRequester } from "../calendar/privacy/requesters.js";
+import { recordRequester, startedRequesterOf } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
 import { readJsonBody } from "./http-helpers.js";
 import { resolveCallerIdentity } from "./session-comm-guards.js";
@@ -118,7 +118,7 @@ function readyShaper(
 /** A capture is a person's sentence in the app, so its Shaper acts for them; a tool call names no person here. */
 function actForCapturer(req: HttpRequest, context: ApiContext, sessionId: string): void {
   if (req.headers[CALLER_SESSION_HEADER] !== undefined || req.headers[TOOL_CALL_HEADER] !== undefined) return;
-  recordRequester(initDb(), sessionId, startedRequester(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
+  recordRequester(initDb(), sessionId, startedRequesterOf(initDb(), requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
 }
 
 async function startCapture(req: HttpRequest, res: ServerResponse, context: ApiContext): Promise<void> {
