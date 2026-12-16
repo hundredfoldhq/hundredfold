@@ -186,11 +186,24 @@ export function patchTo(entity: string, set: WordSet): WordPatch {
 /* ── Who may read them ──────────────────────────────────────────────────────── */
 
 /** A board still holds words only while it is private and, for a person's own, while that person's account is. */
-function holdsWords(db: DatabaseType, board: string, boards: ReadonlyMap<string, { personalOwner: string | null }>): boolean {
-  const held = boards.get(board);
+function holdsWords(db: DatabaseType, board: string): boolean {
+  const held = privateBoards(db).get(board);
   if (!held) return false;
   const person = held.personalOwner === null ? undefined : memberIdOf(held.personalOwner);
   return person === undefined || getUserById(db, person)?.status === "active";
+}
+
+/** What each reader was told of each board, so a calendar with many words asks once per board. */
+const OPENED = new WeakMap<Visibility, Map<string, boolean>>();
+
+function opens(db: DatabaseType, visibility: Visibility, board: string): boolean {
+  const asked = OPENED.get(visibility) ?? new Map<string, boolean>();
+  OPENED.set(visibility, asked);
+  const known = asked.get(board);
+  if (known !== undefined) return known;
+  const answer = holdsWords(db, board) && visibility.canReadBoard(board);
+  asked.set(board, answer);
+  return answer;
 }
 
 /**
@@ -198,8 +211,7 @@ function holdsWords(db: DatabaseType, board: string, boards: ReadonlyMap<string,
  * one is still private and has its account. Boards that were deleted or made open read to nobody (call C56.3).
  */
 export function mayReadWords(db: DatabaseType, visibility: Visibility, given: Words): boolean {
-  const boards = privateBoards(db);
-  return given.boards.length > 0 && given.boards.every((board) => holdsWords(db, board, boards) && visibility.canReadBoard(board));
+  return given.boards.length > 0 && given.boards.every((board) => opens(db, visibility, board));
 }
 
 /** The boards a reply's words came from, kept for the notice the reply opens with (`calendar-replies.ts`), by the set `heard`. */
