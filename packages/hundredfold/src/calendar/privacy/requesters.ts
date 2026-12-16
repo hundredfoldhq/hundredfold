@@ -124,7 +124,7 @@ export function requesterOf(db: DatabaseType, sessionId: string): Requester | un
     const mode = operatorMode(db);
     if (mode.closed && row.created_at < mode.confirmedAt) return undefined;
   }
-  // A chat another owner has written in no longer acts for this person on personal things (call C85, the gap G9.1 left).
+  // A chat another owner has written in no longer acts for this person on personal things (call C85, the gap the one-operator change left).
   if (personIsActiveOwner(db, row.person) && anotherAccountBehind(db, sessionId, row.person)) return undefined;
   return { person: row.person, source: row.source, scopeBoard: row.scope_board };
 }
