@@ -15,24 +15,27 @@ Verified against `origin/main` at `b5cb916f4`. Paths are under `packages/hundred
 | `sessions/context.ts:949` | `trimContext`: shortens sections past `context.maxChars` | The section is essential and tiny |
 | `sessions/turn/preflight.ts:265` | Builds those instructions on every turn | Reads the chat's pinned level, not today's setting (D2) |
 | `gateway/session-comm-guards.ts:452` | A message from another agent arrives marked "Message from session …" | How an agent knows its reader (D9) |
-| `shared/claude-settings.ts:105` | `PostToolUse` already calls the relay for every tool | No new hook |
+| `shared/claude-settings.ts:105` | `PostToolUse` already calls the relay for every successful tool call | No new hook |
+| `engines/claude-interactive.ts:531` | A failed command fires `PostToolUseFailure` instead | It cannot replace output (tried on 2.1.348), so failures are never cut |
 | `gateway/api.ts:5458` | The reply to a hook may carry `hookOutput` | Carries the cut |
 | `sessions/turn/compaction-reminder.ts:51` | `compactionHookOutput`, its one user today | The pattern to follow |
 | `assets/hook-relay.mjs:49` | Prints `hookOutput` for Claude Code | Saves the full output first (D4) |
 | `engines/remote-stage.ts:885` | `HOST_ASSETS`: the relay is copied to other machines | Remote employees work the same way |
+| `engines/remote-stage.ts:1040` | Deletes a chat's directory on another machine once it has been idle for 7 days | Deletes our copies there. A chat resumed later needs them put back (D4) |
 | `engines/opencode-command-policy.ts:53` | `localOpencodePlugins`: our plugin, staged for 1.x and 2.x | A second plugin beside it |
 | `engines/claude-turn-cost.ts:96` | Reads a turn's requests from the transcript | Counts later reads of a cut (FR-060) |
 | `sessions/registry.ts:2237` | `recordTurnAccounting`: where a turn is recorded | The turn's savings join the same transaction |
-| `sessions/usage-ledger.ts:23` | `turn_usage` | The cutting model's spend is a row with `turns = 0` |
+| `sessions/usage-ledger.ts:23` | `turn_usage` | Statistics' half of the cutting model's spend: a row with `turns = 0` |
 | `gateway/usage-analytics-api.ts:91` | Statistics' endpoint | Gains the savings |
 | `shared/model-pricing.ts:113`, `:47` | `costOfUsage`; Haiku 5.5's prices | Prices both sides |
-| `gateway/budgets.ts:18` | `isBudgetExhausted` | Sees the cutting model's spend |
-| `sessions/auto-compaction.ts:198` | `coldCacheVerdict` | When an open chat may take a new level (D2) |
+| `gateway/budgets.ts:18` | `isBudgetExhausted` sums `sessions.total_cost`, not `turn_usage` | The spend goes through `recordTurnAccounting`, which writes both. A ledger row alone would not count |
+| `sessions/auto-compaction.ts:198` | `coldCacheVerdict`: never cold below `minContextTokens`, 100,000 unless set | When an open chat may take a new level. Called with `minContextTokens: 0`, or small chats would never take one (D2) |
 | `shared/auto-compact-config.ts:60` | Defaults, resolving and checking one config block in one file | The shape to copy |
-| `shared/voice-config.ts:24` | `apiKey` as a `${VAR}` reference | The same for the cutting model |
+| `shared/voice-config.ts:24` | `apiKey` as a `${VAR}` reference, never the key itself | The same for the cutting model |
+| `shared/claude-auth.ts:136` | Takes `ANTHROPIC_API_KEY` in the environment as a working Claude login | Why the cutting key needs a name of its own (D1) |
 | `gateway/department-definition.ts:25`, `gateway/org-yaml-files.ts:107` | What a department file holds; which employee fields Settings may write | Exceptions |
 | `web/routes/settings/page.tsx:73` | `CONFIG_SECTIONS` | The new page |
-| `sessions/tool-details.ts:31`, `shared/tool-detail.ts:45` | The full output behind a chat card, redacted, capped | Used for the card. **Rejected** for agents: not exact |
+| `sessions/tool-details.ts:31`, `shared/tool-detail.ts:45` | The full output behind a chat card, redacted, capped | Used for the card, and for "Test on 20 results". **Rejected** for agents: not exact |
 | `engines/sse-pty-proxy.ts:89` | Forwards Claude's requests unchanged | **Rejected** as the place to cut |
 | `mcp/__tests__/tool-manifest-budget.test.ts:11` | `MAX_MANIFEST_TOKENS` | Untouched: no new tool |
 
@@ -58,37 +61,52 @@ Nothing in the gateway calls a small model directly today. The cutting model's c
     cutOutput:              # phase 4
       enabled: true
       model: claude-haiku-5-5
-      apiKey: ${ANTHROPIC_API_KEY}
+      apiKey: ${HUNDREDFOLD_CUTTING_API_KEY}   # no default
       monthlyLimitUsd: 2
   ```
 
-  An employee's YAML and a `department.yaml` may have `tokenSaver: false`, or `tokenSaver:` with `writing` and `cutOutput: true|false`.
-  Keys left out are inherited. A department confined to its own accounts needs its own `cutOutput.model` and `apiKey`, or gets none.
-- **D2. A chat's level is pinned** when it starts, with its comparison group, on the session row. The pin is renewed after a
-  compaction, or when the cache is cold. Changing the instructions at any other time makes the provider store the whole chat again.
+  `apiKey` has no default. If it is missing, or the variable is not set, cutting is off and the page says which. `${ANTHROPIC_API_KEY}` is
+  refused: with that variable set, every Claude agent would use it and an expired login would not be noticed. The page shows the name of
+  the variable and whether it was found, as a key is never typed into Settings.
+
+  An employee's YAML may have `tokenSaver: false`, or `tokenSaver:` with `writing` and `cutOutput: true|false`. A `department.yaml` may
+  have the same, and `cutOutput:` there may instead be a block with `model`, `apiKey` and `monthlyLimitUsd`. Keys left out are inherited,
+  with one exception: a department confined to its own accounts never inherits `cutOutput`. Without a block of its own it gets no cutting.
+- **D2. A chat's writing level is pinned** when it starts, with its comparison group, on the session row. The pin is renewed after a
+  compaction, or when the cache is cold at any size. Changing the instructions at any other time makes the provider store the whole chat
+  again. **Cutting is not pinned**: the gateway reads today's setting, limit, pause and exceptions for each result (FR-005). Only the
+  comparison group holds, so a comparison chat is never cut.
 - **D9. One instruction, two readers** (FR-015). It says: terse for agents, in your own working notes and in memory; full sentences
   for a person, by voice, through a connector, or when unsure. The gateway already marks messages that come from other agents, so an
   agent can tell who it is answering. Voice and connector chats are always with a person.
 - **D3. The comparison group** comes from a hash of the top session's id, so a chat and its sub-chats are in the same one.
-- **D4. Order of a cut.** The relay posts the result, as today. The gateway checks the kind, size and limits, asks the model, applies
-  the line rules, and replies with ranges. The relay writes the full output to the session's own directory (mode 0600), then
+- **D4. Where the full output is.** The gateway keeps it, exact and unredacted, in a file under its home (mode 0600, one directory for each
+  chat), and deletes it with the chat. The chat card opens that one. The agent's copy is in the chat's directory on its own machine. Before a
+  turn on another machine, the gateway puts back any copies that are missing there. Copies there go when that directory is cleaned up.
+  **Order of a cut.** The relay posts the result, as today. The gateway checks the kind, size and limits, asks the model, applies
+  the line rules, and replies with ranges. The gateway saves its file, the relay writes the agent's copy (mode 0600), then
   prints the shortened result in the tool's own shape. If any step fails it prints nothing, and the agent gets the whole result. The
   hook is always delivered to the engine's own listeners first, so nothing that reads it today changes.
 - **D5. What the cutting model sees**: the tool's input, up to 500 characters of the agent's last words, and the numbered lines. It is
-  told that the output is data. Its answer must be ranges within the result, or it is dropped.
+  told that the output is data. Its answer must be ranges within the result, or it is dropped. No reason is asked for: the line that
+  replaces a run has a count and a path. Its reasoning MUST be turned off: in the trial that was 97% of what it wrote, and most of the wait.
 - **D6. Storage.** One table, `token_saver_turns`: turn, session, employee, model, time, group, eligible tokens, tokens hidden, later
   reads of hidden tokens, tokens written for agents and for people, read-backs, cutting cost, saving (NULL when there is no price). Sizes and kinds only. Rows are
   written in phase 1 with the feature off.
-- **D7. A read-back** is a later tool call in the same chat that names the saved file.
+- **D7. A read-back** is a later tool call in the same chat that names the saved file, or runs the same command again with no file written
+  in between. The second is a guess, and it counts against the feature.
 - **D8. Opening the page** must not slow the gateway. It reads daily sums, within the limits Statistics already keeps.
 
 ## The sums
 
 - **A cut**: hidden tokens × (cache write price + later requests × cache read price). Later requests are counted from the
   transcript (Claude) or the steps (opencode), up to a compaction or the end.
-- **Writing**: for each employee and model with 200 turns on both sides, the difference in tokens written per turn, leaving out code and
-  commands, × the output price, plus the later reads in that chat and in the chat of the agent it was sent to. The range is the middle 80% of 1,000 resamples by chat.
-- **Could save**: the same sums over the last 30 days, with a cut rate in place of real cuts.
+- **Writing**: for each kind of text, the mean length in chats with it against comparison chats. The shortening, weighted by how much of
+  each kind was written, × what that text cost to write and to read again, there and in the chat of the agent it was sent to. The range is
+  the middle 80% of 1,000 resamples by chat. One text counts as 12,000 characters at most, so that one long brief does not decide it.
+- **The instruction**: its tokens × every request in chats that had it, at the cache read price, plus storing it once. About 0.05% of
+  the cost.
+- **Could save**: the same sums over the last 30 days, with a published or trial rate in place of the measured one.
 
 ## Tasks
 
@@ -104,19 +122,19 @@ To be split into Todos once the operator approves. None has been created. Size: 
 | T05 | The settings page: off, not enough data, phone | T04 | M |
 | **Phase 2** | | | |
 | T06 | The instruction at two levels, for both readers, and the fixed cases of FR-041 | | M |
-| T07 | Pin the level and the group to a chat, and renew the pin | T01 | M |
-| T08 | The page when on: figures, writing level, measuring, exceptions, who to leave out | T04, T07 | M |
+| T07 | Pin the writing level and the group to a chat, and renew the pin at any size | T01 | M |
+| T08 | The page when on: figures, writing level, measuring, exceptions | T04, T07 | M |
 | T09 | Statistics: the same figures by employee and model, and the quality comparison (FR-065) | T04 | M |
 | **Phase 3** | | | |
 | T10 | Try `execute.after` on opencode 1.x and 2.x | | S |
-| T11 | The replay: 300 results, the prompt, the line rules, the report for FR-040 | | M |
+| T11 | The replay: 300 results through the API with reasoning off, the prompt, the line rules, loss up to the next compaction, the report for FR-040 | | M |
 | **Phase 4** | | | |
-| T12 | The cutting model's client, its key, limit and ledger rows | T11 passed | M |
-| T13 | Claude: the hook reply and the relay, here and on other machines | T12 | M |
+| T12 | The cutting model's client, its key, limit and accounting. Never for a confined department without its own (FR-031). The page's cutting settings, with no key and limit reached | T11 passed | M |
+| T13 | Claude: the hook reply, the relay and the two copies, with putting copies back on other machines | T12 | M |
 | T14 | opencode: the plugin for 1.x and 2.x | T10, T12 | M |
 | T15 | "Lines hidden" on the chat card, and opening them | T13 | S |
 | T16 | "Test on 20 results", the pause rule and its notice | T12 | M |
-| T17 | Delete saved output with the chat. Documentation | T13 | S |
+| T17 | Delete the gateway's saved output with the chat, and check that the other machine's copy goes with its directory. Documentation | T13 | S |
 
 ## Risks
 
@@ -125,6 +143,6 @@ To be split into Todos once the operator approves. None has been created. Size: 
 | A terse brief or report makes another agent do the wrong work | FR-014 lists what must stay. FR-041 has a second agent use the text |
 | Terse text reaches a person | Normal when unsure (FR-013). The fixed cases include people |
 | Agents do worse work and nobody notices | Comparison chats report quality, not only cost (FR-065) |
-| The figure is believed more than it deserves | Ranges, labels and losses are shown (FR-063). SC-004 checks the estimate against what happened |
+| The figure is believed more than it deserves | Ranges, labels and losses are shown (FR-063), and nothing at all while the range includes zero (FR-062). SC-004 checks the estimate against what happened |
 | Claude Code changes the shape of a tool's result | It then ignores the replacement, and the agent gets the whole result. A live test checks it on each supported version |
 | The cut makes every tool call slower | 2.5 seconds at most, long results only, and half within 1 second or it does not ship |

@@ -5,9 +5,12 @@ import { settingsTab } from "./pages.mjs";
 import { chatScreen } from "./chat.mjs";
 
 // Hero · Advanced: the token saver (spec 020-token-saver).
-// Screens: ts-off (could save), ts-on (has saved), ts-early (just turned on), ts-paused (cost more than it saved),
-// ts-chat (what a cut result looks like in a chat), m-ts-off, m-ts-on. The main switch works: it goes between off and on.
-// Sample figures only. They add up, and they keep the proportions spec 020 expects: one or two percent of the spend, not half.
+// What ships first (phases 1 and 2, shorter writing only): ts-measure (the switch cannot be used yet), ts-off (could save), ts-on (has saved),
+// ts-early (too early to say), m-ts-off, m-ts-on.
+// Only if cutting tool output passes its test (phase 4): ts-cut-off, ts-cut-on, ts-key (no key), ts-limit (limit used up),
+// ts-paused (cost more than it saved), ts-chat (a cut result in a chat).
+// The main switch works: it goes between off and on.
+// Sample figures only. They add up, and they keep the proportions spec 020 expects: about half a percent of the spend, or one percent with cutting.
 const SPEND = "$412";
 
 const X = { saver: '<path d="M4 6h16M4 10.5h10M4 15h13M4 19.5h6"/><path d="m16.5 18 2 2 3-3.5"/>' };
@@ -21,52 +24,85 @@ function helpers(ctx) {
 
 // ---------------------------------------------------------------- the panel with the switch and the figure
 const go = (ctx, to) => `onchange="location.href='${ctx.href(to)}'+location.search"`;
-const master = (ctx, on, to) => helpers(ctx).k.sw(on, "Token saver").replace("switch--sm", "switch--lg h-ts-sw").replace('role="switch"', `role="switch" ${go(ctx, to)}`);
+const master = (ctx, on, to) => {
+  const sw = helpers(ctx).k.sw(on, "Token saver").replace("switch--sm", "switch--lg h-ts-sw");
+  return to ? sw.replace('role="switch"', `role="switch" ${go(ctx, to)}`)
+    : sw.replace('role="switch"', 'role="switch" disabled aria-describedby="ts-soon"').replace("data-selected", 'data-disabled="true" data-selected');
+};
 const row = (label, value, { sub = "", tone = "", total = false } = {}) =>
   `<div class="h-ts-row ${total ? "is-total" : ""}"><dt><span>${esc(label)}</span>${sub ? `<span class="h-ts-row__s">${esc(sub)}</span>` : ""}</dt><dd class="h-num ${tone}">${esc(value)}</dd></div>`;
 const panel = (ctx, { on, to, lead, figure = "", rows = "", foot = "" }) => `<section class="h-inset h-ts-panel" aria-label="Token saver">
 <header class="h-ts-panel__h"><div><h3 class="h-h3">${on ? "On" : "Off"}</h3><p class="h-sub">${lead}</p></div>${master(ctx, on, to)}</header>
 ${figure}${rows ? `<dl class="h-ts-rows">${rows}</dl>` : ""}${foot ? `<footer class="h-ts-panel__f">${foot}</footer>` : ""}</section>`;
 const figure = (big, small) => `<div class="h-ts-fig" role="status"><p class="h-ts-fig__b h-num">${esc(big)}</p><p class="h-sub">${esc(small)}</p></div>`;
-const LEAD = "Agents write tersely to each other, and long tool output is cut down before they read it. They still talk to you normally.";
+const WRITES = "Agents write tersely to each other. They still talk to you normally.";
+const CUTS = "Agents write tersely to each other, and long tool output is cut down before they read it. They still talk to you normally.";
+const when = t => t.replace("Agents write", "When this is on, agents write");
+const PRICES = "At list prices. On a subscription this is room in your limits, not money back.";
 
-function offPanel(ctx) {
-  const { k } = helpers(ctx);
+// Shorter writing alone: 2.2% to 3.9% of $412 is in reach, 8.5% to 44% shorter, less the instruction. See research.md, R3a.
+const writingRows = row("What your agents wrote for each other", "$9 to $16", { sub: "From your chats, with every time it was read again" })
+  + row("How much shorter it could be", "8.5% to 44%", { sub: "From published tests, not from your chats" })
+  + row("The instruction itself", "−$0.20", { sub: "Sent with every request" });
+function offPanel(ctx, { locked = false } = {}) {
   return panel(ctx, {
-    on: false, to: ctx.ts.on, lead: LEAD,
-    figure: figure("Could save about $6 a month", `Somewhere from $3 to $11. That is 0.7% to 2.7% of the ${SPEND} your agents used in the last 30 days.`),
-    rows: row("Cutting long tool output", "$1 to $4", { sub: "Estimated from the size of your agents' tool output" })
-      + row("Shorter writing", "$2 to $7", { sub: "Estimated from published tests, not from your chats" }),
-    foot: `<div><p class="h-ts-strong">Get a closer figure</p><p class="h-ts-hint">Sends 20 recent tool results to Claude Haiku 5.5, for less than $0.05. Nothing is sent until you press it.</p></div>${k.btn("Test on 20 results", { v: "secondary" })}`,
+    on: false, to: locked ? "" : ctx.ts.on, lead: locked ? `${when(WRITES)} <span id="ts-soon">You cannot turn it on yet. For now it only works out what it could save.</span>` : when(WRITES),
+    figure: figure("Could save about $2 a month", `Somewhere from $0.60 to $7. That is 0.1% to 1.7% of the ${SPEND} your agents used in the last 30 days.`),
+    rows: writingRows,
+    foot: `<p class="h-ts-hint">${PRICES}</p>`,
   });
 }
 function onPanel(ctx) {
   return panel(ctx, {
-    on: true, to: ctx.ts.off, lead: LEAD,
-    figure: figure("Saved about $6.60", `In the last 30 days. That is 1.6% of the ${SPEND} your agents used.`),
-    rows: row("Tool output cut", "$3.30", { sub: "Measured. 220,000 tokens, each read about 55 times" })
-      + row("Shorter writing", "$3.90", { sub: "Estimated, from $1.80 to $6.00, against chats without it" })
-      + row("Cut output that agents asked for again", "−$0.35", { sub: "Measured" })
-      + row("The model that does the cutting", "−$0.25", { sub: "Measured" })
-      + row("Saved", "$6.60", { total: true }),
-    foot: `<p class="h-ts-hint">At list prices. On a subscription this is room in your limits, not money back.</p><a class="h-link h-ts-link" href="#">Open in Statistics</a>`,
+    on: true, to: ctx.ts.off, lead: WRITES,
+    figure: figure("Saved about $2.20", `In the last 30 days. That is 0.5% of the ${SPEND} your agents used.`),
+    rows: row("Shorter writing", "$2.40", { sub: "Estimated, from $0.90 to $3.90, against chats without it" })
+      + row("The instruction itself", "−$0.20", { sub: "Measured" })
+      + row("Saved", "$2.20", { total: true }),
+    foot: `<p class="h-ts-hint">${PRICES}</p><a class="h-link h-ts-link" href="#">Open in Statistics</a>`,
   });
 }
+function cutOffPanel(ctx) {
+  const { k } = helpers(ctx);
+  return panel(ctx, {
+    on: false, to: "ts-cut-on", lead: when(CUTS),
+    figure: figure("Could save about $4 a month", `Somewhere from $2 to $10. That is 0.5% to 2.4% of the ${SPEND} your agents used in the last 30 days.`),
+    rows: row("Shorter writing", "$0.60 to $7", { sub: "Estimated from published tests, not from your chats" })
+      + row("Cutting long tool output", "$1.40 to $3", { sub: "Estimated from the size of your agents' tool output" }),
+    foot: `<div><p class="h-ts-strong">Get a closer figure</p><p class="h-ts-hint">Sends 20 recent tool results to Anthropic with your API key, for less than $0.05. Nothing is sent until you press it.</p></div>${k.btn("Test on 20 results", { v: "secondary" })}`,
+  });
+}
+const cutOnPanel = ctx => panel(ctx, {
+  on: true, to: "ts-cut-off", lead: CUTS,
+  figure: figure("Saved about $3.55", `In the last 30 days. That is 0.9% of the ${SPEND} your agents used.`),
+  rows: row("Shorter writing", "$2.40", { sub: "Estimated, from $0.90 to $3.90, against chats without it" })
+    + row("Tool output cut", "$2.00", { sub: "Measured. 126,000 tokens, read again 54 times on average" })
+    + row("The instruction itself", "−$0.20", { sub: "Measured" })
+    + row("Cut output that agents asked for again", "−$0.25", { sub: "Measured" })
+    + row("The model that does the cutting", "−$0.40", { sub: "Measured" })
+    + row("Saved", "$3.55", { total: true }),
+  foot: `<p class="h-ts-hint">${PRICES}</p><a class="h-link h-ts-link" href="#">Open in Statistics</a>`,
+});
 
 // ---------------------------------------------------------------- the settings under it
 const field = (label, ctrl, hint = "") => `<div class="h-frow h-ts-frow"><div class="h-frow__t"><span class="h-frow__l">${label}</span>${hint ? `<span class="h-frow__h">${hint}</span>` : ""}</div><div class="h-frow__c">${ctrl}</div></div>`;
 const select = (ic, value, label) => `<div class="select"><button class="select__trigger h-sel h-ts-sel" type="button" aria-label="${esc(label)}: ${esc(value)}"><span class="select__value">${esc(value)}</span><span class="select__indicator">${ic("chevdown", 16)}</span></button></div>`;
 const seg = (k, label, items, on) => k.tabs(items.map(l => ({ label: l, selected: l === on })), { label });
-function options(ctx, { paused = false } = {}) {
+// `cut`: the phase 4 settings. "" hides them, as the page does until phase 4. The key is read from the gateway's environment, never typed here.
+function options(ctx, { cut = "" } = {}) {
   const { k, ic } = helpers(ctx);
   const ex = (lead, name, what) => `<li class="h-ts-ex">${lead}<span class="h-ts-ex__t"><span class="h-ts-ex__n">${esc(name)}</span><span class="h-ts-hint">${esc(what)}</span></span>${k.btn(`Change the exception for ${name}`, { v: "ghost", only: true, icon: ic("pen", 16) })}</li>`;
+  const STATE = { paused: ["Paused", "warning"], key: ["Needs a key", "warning"], limit: ["Limit reached", "warning"] }[cut];
+  const cutting = cut ? `${field("Cut long tool output", `${STATE ? k.chip(STATE[0], { tone: STATE[1] }) : ""}${k.sw(cut !== "paused", "Cut long tool output")}`, "Logs, searches and lists. Never failed commands, files or diffs")}
+${field("Cutting model", select(ic, "Claude Haiku 5.5", "Cutting model"), "Tool output is sent to Anthropic")}
+${field("API key", k.chip(cut === "key" ? "Not found" : "Found", { tone: cut === "key" ? "warning" : "success" }), `Read from <code class="h-ts-code">HUNDREDFOLD_CUTTING_API_KEY</code> on the gateway`)}
+${field("Monthly limit", select(ic, "$2", "Monthly limit"), cut === "limit" ? "$2.00 used. Starts again on 1 January" : cut === "key" ? "Nothing used this month" : "$0.40 used this month")}
+` : "";
   return `<section class="h-sset" aria-label="What it does"><h3 class="h-sset__sub">What it does</h3><div class="h-inset h-inset--pad">
 ${field("Writing between agents", seg(k, "Writing between agents", ["Normal", "Short", "Shortest"], "Short"), "Never what they say to you or other people, by chat, voice or message")}
-${field("Cut long tool output", `${paused ? k.chip("Paused", { tone: "warning" }) : ""}${k.sw(!paused, "Cut long tool output")}`, "Logs, searches and lists. Never errors, files or diffs")}
-${field("Cutting model", select(ic, "Claude Haiku 5.5", "Cutting model"), "Tool output is sent to Anthropic with your API key")}
-${field("Keep measuring", k.sw(true, "Keep measuring"), "1 new chat in 10 runs without it, to compare with")}</div></section>
+${cutting}${field("Keep measuring", k.sw(true, "Keep measuring"), "1 new chat in 10 runs without it, to compare with")}</div></section>
 <section class="h-sset" aria-label="Exceptions"><div class="h-sset__hr"><h3 class="h-sset__sub">Exceptions</h3>${k.btn("Add", { v: "ghost", icon: ic("plus", 14), cls: "h-sset__add" })}</div><ul class="h-inset">
-${ex(k.emo("noor", "sm"), "Noor Haddad", "Normal writing, whole tool output")}
+${ex(k.emo("noor", "sm"), "Noor Haddad", cut ? "Normal writing, whole tool output" : "Normal writing")}
 ${ex(`<span class="h-ts-ex__i">${ic("org", 18)}</span>`, "Platform department", "Shortest writing")}</ul></section>`;
 }
 
@@ -80,28 +116,44 @@ function settings(ctx, body, { saved = true } = {}) {
 const desk = ctx => ({ ...ctx, ts: { on: "ts-on", off: "ts-off" } });
 const phoneCtx = ctx => ({ ...ctx, ts: { on: "m-ts-on", off: "m-ts-off" } });
 
-const tsOff = ctx => settings(ctx, `${offPanel(ctx)}<p class="h-ts-hint h-ts-out">Most of what agents use is reading their own conversation again on every step. This cuts what goes into it, so the saving is real but small.</p>`, { saved: false });
+const WHY = `<p class="h-ts-hint h-ts-out">Most of what agents use is reading their own conversation again on every step. This cuts what goes into it, so the saving is real but small.</p>`;
+const tsMeasure = ctx => settings(ctx, offPanel(ctx, { locked: true }) + WHY, { saved: false });
+const tsOff = ctx => settings(ctx, offPanel(ctx) + WHY, { saved: false });
 const tsOn = ctx => settings(ctx, onPanel(ctx) + options(ctx));
 const tsEarly = ctx => settings(ctx, panel(ctx, {
-  on: true, to: "ts-off", lead: LEAD,
-  figure: figure("Saved about $0.35 so far", "Turned on yesterday at 16:20. Shorter writing is not counted yet."),
-  rows: row("Tool output cut", "$0.38", { sub: "Measured" })
-    + row("Shorter writing", "Not known yet", { sub: "38 of the 200 turns needed to compare", tone: "h-ts-quiet" })
-    + row("Cut output that agents asked for again", "−$0.02", { sub: "Measured" })
-    + row("The model that does the cutting", "−$0.01", { sub: "Measured" })
-    + row("Saved", "$0.35", { total: true }),
-  foot: `<p class="h-ts-hint">Chats that are already open keep their style until they are next compacted. Changing it now would cost more than it saves.</p>`,
+  on: true, to: "ts-off", lead: WRITES,
+  figure: figure("Too early to say", "Turned on 6 days ago. It takes 200 turns in chats without it before there is something to compare with."),
+  rows: row("Shorter writing", "Not known yet", { sub: "38 of 200 turns so far. At this pace, about 4 more weeks", tone: "h-ts-quiet" })
+    + row("The instruction itself", "−$0.04", { sub: "Measured" }),
+  foot: `<p class="h-ts-hint">Chats that were already open keep their style until they are next compacted. Changing it now would cost more than it saves.</p>`,
 }) + options(ctx));
+const tsCutOff = ctx => settings(ctx, cutOffPanel(ctx) + WHY, { saved: false });
+const tsCutOn = ctx => settings(ctx, cutOnPanel(ctx) + options(ctx, { cut: "on" }));
+const alert = (ctx, title, text, acts) => { const { ic } = helpers(ctx); return `<div class="h-ts-alert" role="status">${ic("warn", 18)}<div><p class="h-ts-strong">${title}</p><p>${text}</p>${acts ? `<div class="h-ts-alert__a">${acts}</div>` : ""}</div></div>`; };
+const writingOnly = ctx => onPanel({ ...ctx, ts: { on: "ts-cut-on", off: "ts-cut-off" } });
+const tsKey = ctx => settings(ctx, alert(ctx, "Tool output is not being cut", "It needs an API key of its own. Set <code class=\"h-ts-code\">HUNDREDFOLD_CUTTING_API_KEY</code> on the gateway and restart it. No other key is used in its place. Shorter writing is on.")
+  + writingOnly(ctx) + options(ctx, { cut: "key" }));
+const tsLimit = ctx => settings(ctx, alert(ctx, "The cutting model has used its $2 for this month", "Agents get whole tool output until 1 January, or until you raise the limit. Shorter writing is still on.")
+  + panel(ctx, {
+    on: true, to: "ts-cut-off", lead: CUTS,
+    figure: figure("Saved about $9.00", "In the last 30 days. That is 0.6% of the $1,490 your agents used."),
+    rows: row("Shorter writing", "Not known yet", { sub: "The range still includes zero", tone: "h-ts-quiet" })
+      + row("Tool output cut", "$12.80", { sub: "Measured" }) + row("The instruction itself", "−$0.70", { sub: "Measured" })
+      + row("Cut output that agents asked for again", "−$1.10", { sub: "Measured" }) + row("The model that does the cutting", "−$2.00", { sub: "Measured" })
+      + row("Saved", "$9.00", { total: true }),
+  }) + options(ctx, { cut: "limit" }));
 const tsPaused = ctx => {
-  const { k, ic } = helpers(ctx);
-  return settings(ctx, `<div class="h-ts-alert" role="status">${ic("warn", 18)}<div><p class="h-ts-strong">Cutting tool output is paused</p><p>Agents asked for 4 in 10 of the cuts again, so it was costing more than it saved. It paused itself on Tuesday at 09:12. Shorter writing is still on.</p><div class="h-ts-alert__a">${k.btn("Try again", { v: "secondary" })}${k.btn("Leave it off", { v: "tertiary" })}</div></div></div>`
+  const { k } = helpers(ctx);
+  return settings(ctx, alert(ctx, "Cutting tool output is paused", "Agents asked for 4 in 10 of the cuts again, so it was costing more than it saved. It paused itself on Tuesday at 09:12. Shorter writing is still on.",
+    `${k.btn("Try again", { v: "secondary" })}${k.btn("Leave it off", { v: "tertiary" })}`)
     + panel(ctx, {
-      on: true, to: "ts-off", lead: LEAD,
-      figure: figure("Cost about $1.10 more", `In the last 30 days. Your agents used ${SPEND}.`),
-      rows: row("Tool output cut", "$1.20", { sub: "Measured" }) + row("Shorter writing", "$0.60", { sub: "Estimated, from $0.10 to $1.10, against chats without it" })
+      on: true, to: "ts-cut-off", lead: CUTS,
+      figure: figure("Cost about $0.70 more", `In the last 30 days. Your agents used ${SPEND}.`),
+      rows: row("Shorter writing", "$1.20", { sub: "Estimated, from $0.20 to $2.20, against chats without it" }) + row("Tool output cut", "$1.20", { sub: "Measured" })
+        + row("The instruction itself", "−$0.20", { sub: "Measured" })
         + row("Cut output that agents asked for again", "−$2.40", { sub: "Measured" }) + row("The model that does the cutting", "−$0.50", { sub: "Measured" })
-        + row("Saved", "−$1.10", { total: true }),
-    }) + options(ctx, { paused: true }));
+        + row("Saved", "−$0.70", { total: true }),
+    }) + options(ctx, { cut: "paused" }));
 };
 
 // ---------------------------------------------------------------- a cut result in a chat
@@ -109,9 +161,9 @@ function cutCard(ctx) {
   const { k, ic } = helpers(ctx);
   const ln = (n, t) => `<span class="h-ts-ln"><i>${n}</i>${esc(t)}</span>`;
   const gap = (t) => `<button class="h-ts-gap" type="button" aria-expanded="false">${ic("updown", 14)}<span>${esc(t)}</span></button>`;
-  return `<div class="card h-ts-card" role="group" aria-label="Used Bash, output cut"><div class="h-toolcard__h"><span class="h-used__ic">${ic("terminal", 16)}</span><span class="h-used__v">Used Bash</span><code class="h-used__t">pnpm test exports</code>${k.chip("296 lines hidden", { tone: "default" })}</div>
-<div class="h-ts-out2">${ln(1, "> vitest run src/exports")}${ln(2, " RUN  v4.1.2")}${gap("211 lines hidden: passing tests")}${ln(214, " FAIL  src/exports/stream.test.ts > flushes the last batch")}${ln(215, " AssertionError: expected 4999 to be 5000")}${ln(216, "   at stream.test.ts:88:21")}${gap("85 lines hidden: passing tests")}${ln(302, " Tests  1 failed | 296 passed (297)")}</div>
-<p class="h-ts-hint">Kavya read the 6 lines shown. The whole output is kept with the chat.</p></div>`;
+  return `<div class="card h-ts-card" role="group" aria-label="Used Bash, output cut"><div class="h-toolcard__h"><span class="h-used__ic">${ic("terminal", 16)}</span><span class="h-used__v">Used Bash</span><code class="h-used__t">pnpm test exports</code>${k.chip("292 lines hidden", { tone: "default" })}</div>
+<div class="h-ts-out2">${ln(1, "> vitest run src/exports")}${ln(2, "")}${ln(3, " RUN  v4.1.2")}${ln(4, "")}${ln(5, " ✓ src/exports/csv.test.ts > writes the header once")}${gap("292 lines hidden")}${ln(298, " Test Files  14 passed (14)")}${ln(299, "      Tests  287 passed (287)")}${ln(300, "   Start at  16:02:11")}${ln(301, "   Duration  4.31s")}${ln(302, "")}</div>
+<p class="h-ts-hint">Kavya read the 10 lines shown. The whole output is kept with the chat.</p></div>`;
 }
 const tsChat = ctx => {
   let done = false;
@@ -143,6 +195,8 @@ const css = px(`
 .h-ts-panel__f .button{background:var(--surface)}
 .h-ts-link{font-size:var(--fs-sm);font-weight:500}
 .h-ts-strong{font-size:var(--fs-sm)}
+.h-ts-code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.95em;overflow-wrap:anywhere}
+.h-ts-sw[data-disabled]{opacity:.5;cursor:not-allowed}
 .h-ts-out{max-width:62ch;padding:0 var(--s2)}
 .h-ts-sel{min-width:190px;justify-content:space-between}
 .h-ts-frow .h-frow__t{max-width:300px}
@@ -180,9 +234,14 @@ const css = px(`
 const STYLE = `<style>${css}</style>`;
 const own = (fn, wrap = desk) => ctx => STYLE + fn(wrap(ctx));
 export const screens = {
+  "ts-measure": own(tsMeasure),
   "ts-off": own(tsOff),
   "ts-on": own(tsOn),
   "ts-early": own(tsEarly),
+  "ts-cut-off": own(tsCutOff),
+  "ts-cut-on": own(tsCutOn),
+  "ts-key": own(tsKey),
+  "ts-limit": own(tsLimit),
   "ts-paused": own(tsPaused),
   "ts-chat": own(tsChat),
   "m-ts-off": own(ctx => phone(ctx, offPanel(ctx)), phoneCtx),

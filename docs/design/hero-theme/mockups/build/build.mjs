@@ -11,7 +11,7 @@ export const SCREENS = ["chat", "chat-solo", "viewer", "console", "board", "todo
   // calendar states (spec 013) the first 18 screens do not draw
   "cal-side", "cal-risk", "cal-moved", "cal-google", "cal-series", "cal-dayoff", "board-private", "m-cal-home", "m-cal-sheet", "m-cal-risk"];
 // the token saver (spec 020)
-SCREENS.push("ts-off", "ts-on", "ts-early", "ts-paused", "ts-chat", "m-ts-off", "m-ts-on");
+SCREENS.push("ts-measure", "ts-off", "ts-on", "ts-early", "ts-cut-off", "ts-cut-on", "ts-key", "ts-limit", "ts-paused", "ts-chat", "m-ts-off", "m-ts-on");
 export const MOBILE = new Set(SCREENS.filter(s => s.startsWith("m-")));
 
 const RESET = `*,*::before,*::after{box-sizing:border-box}html,body{height:100%;margin:0}body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
