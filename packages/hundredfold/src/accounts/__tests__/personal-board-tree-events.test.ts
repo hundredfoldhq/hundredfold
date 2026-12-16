@@ -54,12 +54,12 @@ describe("a tree that changes board is announced Todo by Todo", () => {
     }
   });
 
-  it("by assigning the root to an employee whose department is the board", async () => {
-    const t = tree();
-    store.ensureDepartmentRegistered("ops");
+  it("by assigning the root to an employee whose department is another board", async () => {
+    const t = tree("design");
     h.broadcasts.length = 0;
-    await h.operator("POST", `/api/work-items/${t.root.id}/assign`, { assignee: "alice" });
-    expect(await told()).toEqual(expect.arrayContaining([t.root.id]));
+    expect((await h.operator("POST", `/api/work-items/${t.root.id}/assign`, { assignee: "alice" })).status).toBe(200);
+    expect(store.getWorkItem(t.root.id)!.department).toBe("ops");
+    expect(await told()).toEqual(t.all);
   });
 
   it("by making the root a sub-Todo of one on the board, and by detaching it again", async () => {
