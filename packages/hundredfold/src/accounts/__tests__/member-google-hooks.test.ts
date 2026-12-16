@@ -177,6 +177,9 @@ it("an instance owner's own calendar is the operator's: making, skipping, openin
   // The promotion signed them out.
   const boss = await h.join("boss@example.test", "collaborator");
   const whose = `user:${boss.userId}`;
+  // The only owner account is the operator's by itself, and its own-name calendar is then not turned on; this is about
+  // one that is, so the choice is cleared first.
+  expect((await h.operator("PATCH", "/api/calendar/operator-account", { accountId: null })).status).toBe(200);
   expect((await h.as(boss, "PATCH", "/api/calendar/settings", { owner: whose, enabled: true })).status).toBe(200);
   const told = async () => {
     await settle();
