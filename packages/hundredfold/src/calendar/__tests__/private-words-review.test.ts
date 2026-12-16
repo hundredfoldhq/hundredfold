@@ -3,6 +3,7 @@ import {
   at, busyBy, call, changesAs, everyRowOf, expectStatus, leaks, MONDAY, readAs, REASON, resetCast, send, startCast, TITLE, type Cast,
 } from "./private-words-harness.js";
 import { mcpClient } from "./mcp-client.js";
+import { grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
 import { planned, settle, stopCalendar } from "./placement-harness.js";
 
 /**
@@ -221,5 +222,26 @@ describe("the whole entry sent back with only the time changed", () => {
     expect(liveFields()).toEqual(["reason", "title"]);
     expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(false);
     expect((await readAs()).busy).toContainEqual(expect.objectContaining({ id, title: TITLE, start: at(MONDAY, "17:00") }));
+  });
+});
+
+describe("words from more than one board", () => {
+  it("are shown only to a reader of every one of them", async () => {
+    makePrivate(cast.db, "attic");
+    grantEmployee(cast.db, "attic", "resident");
+    markSession(cast.db, cast.markedId, "attic");
+    const { id } = await busyBy(cast.marked);
+    expect(cast.db.prepare("SELECT DISTINCT boards FROM calendar_private_words WHERE side = 'live'").pluck().all()).toEqual(['["attic","home"]']);
+    const titleAs = async (who?: Record<string, string>) =>
+      (await readAs(who)).busy.find((busy: { id: string }) => busy.id === id).title;
+    // On `home` only: reads one of the two boards, so is shown "Busy" and nothing says more.
+    const one = await readAs(cast.unmarked);
+    expect(leaks(one)).toBe(false);
+    expect(await titleAs(cast.unmarked)).toBeNull();
+    expect(leaks(await changesAs(cast.unmarked))).toBe(false);
+    // The operator, and a session of the employee on both boards, read both.
+    expect(await titleAs()).toBe(TITLE);
+    expect(await titleAs(cast.marked)).toBe(TITLE);
+    expect(leaks(await changesAs())).toBe(true);
   });
 });
