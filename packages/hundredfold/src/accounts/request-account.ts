@@ -22,6 +22,7 @@ export function requestPerson(
   req: AccountRequest,
   hundredfoldHome: string,
   accounts: Pick<AccountsRuntime, "getDb"> | undefined,
+  gatewayToken?: string,
 ): RequestPerson {
   try {
     const userId = authSessionUserId(hundredfoldHome, verifiedAuthDeviceId(req.headers, hundredfoldHome));
@@ -30,7 +31,7 @@ export function requestPerson(
       const user = getUserById(accounts.getDb(), userId);
       return user && user.status === "active" && user.instanceRole === "owner" ? { kind: "account", userId: user.id } : NO_ACCOUNT_PERSON;
     }
-    if (!hasGatewayBearerAuth(req.headers, readGatewayAuthToken(hundredfoldHome))) return NO_ACCOUNT_PERSON;
+    if (!hasGatewayBearerAuth(req.headers, gatewayToken ?? readGatewayAuthToken(hundredfoldHome))) return NO_ACCOUNT_PERSON;
     return actingAs(req, accounts) ?? GATEWAY_PERSON;
   } catch {
     return NO_ACCOUNT_PERSON;

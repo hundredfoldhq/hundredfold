@@ -118,7 +118,7 @@ function readyShaper(
 /** A capture is a person's sentence in the app, so its Shaper acts for them; a tool call names no person here. */
 function actForCapturer(req: HttpRequest, context: ApiContext, sessionId: string): void {
   if (req.headers[CALLER_SESSION_HEADER] !== undefined || req.headers[TOOL_CALL_HEADER] !== undefined) return;
-  recordRequester(initDb(), sessionId, startedRequesterOf(initDb(), requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
+  recordRequester(initDb(), sessionId, startedRequesterOf(initDb(), requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken)));
 }
 
 async function startCapture(req: HttpRequest, res: ServerResponse, context: ApiContext): Promise<void> {

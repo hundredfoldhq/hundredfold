@@ -1125,7 +1125,7 @@ export async function startGateway(
     const identified = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
     const trusted = !identified && (authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME)
       || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
-    return socketReader(initDb, trusted, requestPerson(req, HUNDREDFOLD_HOME, accounts));
+    return socketReader(initDb, trusted, requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken));
   };
 
   const server = http.createServer(createGatewayRequestHandler({

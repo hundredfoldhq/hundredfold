@@ -251,7 +251,7 @@ function reloadAfterWrite(context: ApiContext): void {
 
 /** `{ private, confirm }`: whether the department's board is private (private-boards.ts). */
 function patchPrivacy(req: HttpRequest, res: ServerResponse, slug: string, context: ApiContext, body: Record<string, unknown>): void {
-  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
   if (refuseNoAccount(res, initDb(), person)) return;
   const actor = operatorActor(person);
   const answer = setBoardPrivacy({ getConfig: () => context.getConfig(), emit: context.emit }, actor, slug, body);

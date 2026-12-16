@@ -43,7 +43,7 @@ export async function handlePrivateBoardsApi(req: HttpRequest, res: ServerRespon
   const { method, pathname } = route;
   if (!pathname.startsWith("/api/boards")) return false;
   const host: BoardHost = { getConfig: () => context.getConfig(), emit: context.emit };
-  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
+  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
   const actor = () => operatorActor(person);
   const answer: Answer = (result) => (json(res, result.body, result.status), true);
   // A board of one's own is a person's: from a browser with no account it would be recorded as the operator's.

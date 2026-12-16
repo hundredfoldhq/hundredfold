@@ -21,7 +21,7 @@ import type { ApiContext } from "./api.js";
 function moverSlots(req: HttpRequest, context: ApiContext, caller: WorkItemCaller): string[] {
   const db = initDb();
   if (caller.kind === "operator") {
-    return slotsOfPerson(db, requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts));
+    return slotsOfPerson(db, requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken));
   }
   const requester = operatorIsAsking(caller) ? requesterOf(db, caller.callerId) : undefined;
   return requester ? personSlots(db, memberIdOf(requester.person)) : [];

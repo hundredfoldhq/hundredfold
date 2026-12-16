@@ -86,7 +86,7 @@ function settleAccess(ctx: AccountRouteContext, before: UserRecord, after: UserR
 
 /** Writes the refusal and returns true when this request may not touch that account like that. */
 function refusedForOperatorAccount(ctx: AccountRouteContext, targetId: string, change: AccountChange): boolean {
-  const refusal = protectedAccountRefusal(ctx.rt.getDb(), requestPerson(ctx.req, ctx.rt.home, ctx.rt), targetId, change);
+  const refusal = protectedAccountRefusal(ctx.rt.getDb(), requestPerson(ctx.req, ctx.rt.home, ctx.rt, ctx.deps.gatewayToken?.()), targetId, change);
   return refusal ? answerGuard(ctx, refusal) : false;
 }
 

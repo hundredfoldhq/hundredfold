@@ -117,7 +117,7 @@ const ROUTES: readonly OperatorRoute[] = [
  */
 async function ownTimeZone(ctx: AccountRouteContext): Promise<void> {
   if (!ctx.deps.isOperator(ctx.req)) return json(ctx.res, { error: "Only the operator can set this time zone" }, 403);
-  const person = requestPerson(ctx.req, ctx.rt.home, ctx.rt);
+  const person = requestPerson(ctx.req, ctx.rt.home, ctx.rt, ctx.deps.gatewayToken?.());
   // A browser with no account would be changing the operator's own zone once the operator is confirmed.
   if (refuseNoAccount(ctx.res, ctx.rt.getDb(), person)) return;
   const owner = person.kind === "account" ? memberIdentity(person.userId) : OPERATOR_ASSIGNEE;
