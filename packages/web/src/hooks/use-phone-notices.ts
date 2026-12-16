@@ -21,7 +21,8 @@ export async function readUpcomingNotices(signal?: AbortSignal): Promise<Upcomin
   try {
     return { ...(await get<UpcomingNoticesWire>("/api/calendar/notices/upcoming", { signal })), epoch }
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) void cancelPhoneNotices()
+    // Only if the read still belongs to the session in use: a slow 401 from one that has ended must not take back the next one's.
+    if (error instanceof ApiError && error.status === 401 && phoneNoticeEpoch() === epoch) void cancelPhoneNotices()
     if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return { owner: "", asked: false, notices: [], epoch }
     throw error
   }
