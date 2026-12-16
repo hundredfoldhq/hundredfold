@@ -84,6 +84,8 @@ interface Placing {
   kept: Set<string>;
   /** The private words of a field that this caller may read. */
   readable(field: string): string | undefined;
+  /** Whether the field has private words, whoever may read them. */
+  holds(field: string): boolean;
 }
 
 /** The thing is `entity`/`id`, or new when there is none yet. */
@@ -92,6 +94,7 @@ function placing(write: Write, owner: string, thing?: { entity: string; id: stri
   const visibility = write.r.deps.visibility();
   return {
     patch: new Map(), boards: wordsBoards(write.db, write.caller, owner), kept: new Set(),
+    holds: (field) => live.has(field),
     readable: (field) => {
       const given = live.get(field);
       return given && mayReadWords(write.db, visibility, given) ? given.words : undefined;
@@ -102,8 +105,9 @@ function placing(write: Write, owner: string, thing?: { entity: string; id: stri
 /**
  * Where a field's words go; undefined when the write leaves the field as it is. A caller who carries private content
  * that the calendar's other readers may not read gives them as private words (the row holds null, plan call C56);
- * anyone else's go on the row and replace any private ones. Words equal to the private ones the caller reads are what
- * a client sends back untouched, so they change nothing.
+ * anyone else's go on the row and replace any private ones. What a client sends back untouched changes nothing: the
+ * private words the caller reads, or, for a caller who may not read them, none (it cannot clear what it cannot see, and
+ * what the reply shows is the same either way).
  */
 function placeWords(p: Placing, field: string, words: string | null | undefined): { value: string | null } | undefined {
   if (words === undefined) return undefined;
@@ -111,6 +115,7 @@ function placeWords(p: Placing, field: string, words: string | null | undefined)
     p.kept.add(field);
     return undefined;
   }
+  if (words === null && p.holds(field) && p.readable(field) === undefined) return undefined;
   const private_ = p.boards !== undefined && words !== null;
   p.patch.set(field, private_ ? { words, boards: p.boards! } : null);
   return { value: private_ ? null : words };

@@ -60,8 +60,10 @@ describe("what the calendar keeps", () => {
     // A marked session writing it again makes it private again, and the row holds null.
     await patch(id, cast.marked, { title: `${TITLE} two` });
     expect(rowOf(id)).toEqual({ title: null, reason: null });
-    // Clearing the field clears the words. (An unmarked session that was shown them would be marked, so this is one off the board.)
+    // Clearing the field clears the words, for someone who may read them. One who may not cannot clear what they cannot see.
     await patch(id, cast.outsider, { title: null });
+    expect(words()).toEqual([{ entity: "busy", field: "reason", words: REASON }, { entity: "busy", field: "title", words: `${TITLE} two` }]);
+    await patch(id, undefined, { title: null });
     expect(words()).toEqual([{ entity: "busy", field: "reason", words: REASON }]);
     // A marked session's reason is replaced by an unmarked one's too.
     await patch(id, cast.outsider, { reason: "ordinary" });

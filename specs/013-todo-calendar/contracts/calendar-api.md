@@ -142,7 +142,7 @@ where its Todo's board may take it, and never on `@operator`'s calendar, which a
 title and reason, time off's reason, a day change's reason, and the reason on re-plan from now, lighten a day, deleting busy
 time and resetting a day are taken from it as **private words** (call C56): the row, the change record's `before`, `after` and
 `reason` hold none, and a reader sees them only if it may read every board they came from; anyone else reads "Busy" or no
-reason, and nothing in a reply says more was kept. A title or reason sent back exactly as a reader reads it changes nothing.
+reason, and nothing in a reply says more was kept. A title or reason sent back exactly as a reader reads it changes nothing, and an empty one from a caller who may not read the words leaves them.
 
 | Method and path | Body | Notes |
 |---|---|---|
