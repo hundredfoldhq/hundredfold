@@ -1,4 +1,4 @@
-import { boardMemberIdOf } from "../calendar/privacy/readable.js";
+import { actingMemberIdOf } from "../calendar/privacy/readable.js";
 import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import type { WorkItemComment } from "../work-items/comments.js";
@@ -43,7 +43,7 @@ function isOperator(event: WorkItemEvent, comment: WorkItemComment | undefined):
  */
 function memberBehind(event: WorkItemEvent, raw: string | null | undefined, sessionId: string | undefined): string | undefined {
   const db = initDb();
-  return boardMemberIdOf(db, raw) ?? (sessionId ? undefined : boardMemberIdOf(db, stringDetail(event, "onBehalfOf")));
+  return actingMemberIdOf(db, raw) ?? (sessionId ? undefined : actingMemberIdOf(db, stringDetail(event, "onBehalfOf")));
 }
 
 /**
@@ -91,7 +91,7 @@ export function creatorOf(event: WorkItemEvent, item: WorkItem): HookActor {
   const sessionId = creatingSessionId(item);
   const base = { raw: event.actor, ...(sessionId ? { sessionId } : {}) };
   // A member's create records the source as its actor; the member is on the Todo's `created_by`.
-  const member = boardMemberIdOf(initDb(), item.createdBy);
+  const member = actingMemberIdOf(initDb(), item.createdBy);
   if (member) return { ...base, kind: "member", member };
   if (item.createdBy === HUMAN_CREATOR || item.source === "human" || memberIdOf(item.createdBy)) return { ...base, kind: "operator" };
   const employee = creatingEmployee(item, sessionId);

@@ -32,10 +32,16 @@ export interface RepeatWire {
   until?: string
 }
 
+/** What a busy row is: Unavailable (and, all day, Days off), a Block time, or a Fixed event. */
+export type BusyKindWire = "unavailable" | "block" | "event"
+
 export interface BusyWire {
   id: string
+  kind: BusyKindWire
   /** Null when it was given none, and it reads as "Busy". */
   title: string | null
+  /** Why it is blocked, or null: none, or one the reader is not shown. */
+  note: string | null
   start: string
   end: string
   allDay: boolean
@@ -396,10 +402,40 @@ export interface OperatorAccountWire {
   ownCalendarOn?: boolean
   /** `turnsOnOperator`: this account's own calendar is on while the Operator's is off, so choosing it turns the Operator's on. */
   choices: Array<{ id: string; displayName: string; turnsOnOperator?: boolean }>
+  /** `never`: nobody chose. `unset`: chosen to be nobody, which shares everything. `lapsed`: the chosen account is no longer an active owner. */
+  choice: "never" | "unset" | "chosen" | "lapsed"
+  /** Who chose and when: an account's slot (`user:<id>`), `gateway-token` or `auto`. */
+  chosenBy: string | null
+  chosenAt: string | null
+  /** Confirmed: every other owner account has lost sight of what is personal to the operator. Until then nothing is closed (call C79). */
+  confirmed: boolean
+  confirmedAt: string | null
+  /** What was done to the setting lately, newest first, so nobody changes who the operator is unseen. */
+  events: Array<{ id: number; at: string; kind: "chosen" | "confirmed" | "handed_over" | "unset" | "recovered"; by: string; accountId: string | null; detail: string | null }>
+  /** Another owner account cannot be made until this is decided. */
+  secondOwnerBlocked: boolean
+}
+
+/** What confirming an account would close and to whom, which the page lists before its button (call C79). */
+export interface OperatorClosingWire {
+  accountId: string
+  otherOwners: Array<{ id: string; displayName: string }>
+  boards: Array<{ department: string; kind: "personal" | "private"; closesTo: "other-owners" | "operator" }>
+  browsers: Array<{ id: string; name: string; kind: string; lastSeenAt: string }>
+  connectors: Array<{ email: string }>
+  messaging: Array<{ id: string; type: string; answers: string }>
+  chatsActingForNobody: number
+  resetLinks: number
+  ownBrowsers: Array<{ id: string; name: string; lastSeenAt: string }>
+  cannotStop: string
 }
 
 export const getOperatorAccount = () => get<OperatorAccountWire>("/api/calendar/operator-account")
-export const setOperatorAccount = (accountId: string | null) => patch<OperatorAccountWire>("/api/calendar/operator-account", { accountId })
+export const getOperatorClosing = (accountId: string) =>
+  get<OperatorClosingWire>(`/api/calendar/operator-account/closing?accountId=${encodeURIComponent(accountId)}`)
+/** `confirm` closes what is personal; `share` is the say-so for unsetting a confirmed choice; `signOutOthers` ends the account's other browsers. */
+export const setOperatorAccount = (accountId: string | null, options: { confirm?: boolean; share?: boolean; signOutOthers?: boolean } = {}) =>
+  patch<OperatorAccountWire>("/api/calendar/operator-account", { accountId, ...options })
 
 export const enableCalendar = (owner?: string) =>
   patch<CalendarSettingsWire>("/api/calendar/settings", { ...(owner ? { owner } : {}), enabled: true })
@@ -411,8 +447,12 @@ export const putSchedule = ({ id, ...schedule }: ScheduleWire) => put(`/api/cale
 export const deleteSchedule = (id: string) => del(`/api/calendar/schedules/${encodeURIComponent(id)}`)
 
 export interface BusyInput {
+  /** Which kind a new one is; a stored one keeps its own. */
+  kind?: BusyKindWire
   /** Left out when it was not edited: the gateway then keeps the words it has. */
   title?: string | null
+  /** The same for the note: null clears it. */
+  note?: string | null
   start: string
   end: string
   allDay: boolean
@@ -427,8 +467,8 @@ export const createBusy = (owner: string | undefined, input: BusyInput) => post(
 export const patchBusy = (id: string, input: Partial<BusyInput>) => patch(`/api/calendar/busy/${enc(id)}`, input)
 export const deleteBusy = (id: string) => del(`/api/calendar/busy/${enc(id)}`)
 
-export const createTimeOff = (owner: string | undefined, from: string, to: string) =>
-  post("/api/calendar/time-off", owned(owner, { from, to }))
+export const createTimeOff = (owner: string | undefined, from: string, to: string, note?: string) =>
+  post("/api/calendar/time-off", owned(owner, { from, to, ...(note ? { note } : {}) }))
 
 export const putOverride = (owner: string | undefined, date: string, kind: OverrideKind, ranges: WallRange[]) =>
   put(`/api/calendar/overrides/${enc(date)}`, owned(owner, { kind, ranges }))

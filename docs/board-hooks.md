@@ -242,8 +242,8 @@ the at-risk list changed or a Google sync brings changes in), on the next turn o
 
 | Event | Fires when | Carries |
 |---|---|---|
-| `calendar.time_off_changed` | an all-day busy block or a day override is added, changed or removed | `busy` and `override` entries |
-| `calendar.busy_changed` | a timed busy block is added, changed or removed | `busy` entries |
+| `calendar.time_off_changed` | Days off (an all-day busy block), a Block time or a day override is added, changed or removed | `busy` and `override` entries |
+| `calendar.busy_changed` | an Unavailable or a Fixed event (a timed busy block that is not a Block time) is added, changed or removed | `busy` entries, each with its `kind` (`unavailable`, `block` or `event`) and never its note |
 | `calendar.block_changed` | a work block is pinned, unpinned or moved by anyone but the placer | `block` entries, each with `ops` (`pinned`, `unpinned`, `moved`) and, for a move, `from` |
 | `calendar.synced` | a Google sync brought changes in | none |
 | `calendar.at_risk_changed` | a Todo entered or left the at-risk list (`at_risk`, `will_miss`) when the calendar was placed | `deadline` entries with `from` and `to` |

@@ -149,6 +149,22 @@ CREATE INDEX IF NOT EXISTS idx_calendar_private_words_owner ON calendar_private_
   },
 ];
 
+/**
+ * Which kind of busy time a row is (plan call C68). No row means an Unavailable made before kinds existed: its `reason`
+ * column is an old reason, never a note. A row means the row's `reason` column is its note, and `kind` says whether it
+ * is Unavailable, a Block time or a Fixed event. New side table: `calendar_busy_blocks` does not change shape.
+ */
+export const CALENDAR_BUSY_KINDS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_busy_kinds (
+  busy_id TEXT PRIMARY KEY,
+  kind    TEXT NOT NULL CHECK (kind IN ('unavailable', 'block', 'event'))
+)`;
+
+/** Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
+export const BUSY_KIND_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
+  { name: "calendar_busy_kinds", tableDdl: CALENDAR_BUSY_KINDS_TABLE_DDL, ddl: `${CALENDAR_BUSY_KINDS_TABLE_DDL};` },
+];
+
 const isInstant = (value: string): boolean => Number.isFinite(Date.parse(value));
 
 const CLOCK = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;

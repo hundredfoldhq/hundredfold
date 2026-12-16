@@ -163,12 +163,12 @@ import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
-import { hidePrivateSession, mayMessageSession } from "./private-session-gate.js";
+import { hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
 import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
 import { inheritMarks } from "../calendar/privacy/marks.js";
-import { isClosedRun, sessionReader } from "../calendar/privacy/session-access.js";
+import { sessionReader } from "../calendar/privacy/session-access.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -184,7 +184,7 @@ import { clearDelegationCompletionContract, DELEGATION_COMPLETION_TRACKED_META_K
 import { callerMayActOnSession, coordinatorSessionId, isAboveSession, sessionIsWithinReach } from "./session-reach-guard.js";
 import { handleAccountsApi } from "../accounts/routes.js";
 import { buildAuthState } from "../accounts/state.js";
-import { accountEmailOf, requestAccountId, requestUserId } from "../accounts/request-account.js";
+import { accountEmailOf, requestPerson, requestUserId } from "../accounts/request-account.js";
 import { PUBLIC_ACCOUNT_POST_PATHS } from "../accounts/public-paths.js";
 import { signOutUserSession } from "../accounts/logout.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
@@ -229,7 +229,7 @@ import { retiredTodoFieldError } from "../work-items/retired-fields.js";
 import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "../work-items/operator-assignee.js";
 import { resolveTodoEditAuthority, todoEditRefusal } from "./todo-edit-authority.js";
 import { ownershipEditProblem } from "../accounts/todo-person.js";
-import { PersonalBoardPersonError } from "../work-items/board-person.js";
+import { PersonalBoardPersonError, personalOwnerOfBoard } from "../work-items/board-person.js";
 import { announceTreeBelow } from "../work-items/tree-announce.js";
 import { isTodoId, resolveTodoIdPrefix } from "../work-items/id.js";
 import {
@@ -430,7 +430,9 @@ import { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import { forgetConfig } from "../calendar/runs/config.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
-import { readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
+import { accountStandsForOperator } from "../calendar/operator-mode.js";
+import { standsForNobody } from "../calendar/privacy/request-person.js";
+import { instanceTimeZone, readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
 import { forgetOwner } from "../calendar/google/disconnect.js";
 import { GoogleAuth } from "../calendar/google/oauth.js";
 import { GoogleSync } from "../calendar/google/sync.js";
@@ -673,14 +675,25 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
   return { kind: 'session', callerId: identity.callerId, session, origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
 }
 
-/** The calendar's view of a Todo caller: a person with a slot of their own, or a session. */
-function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller {
+/**
+ * The calendar's view of a Todo caller: a person with a slot of their own, or a session. `operator` says whether the
+ * person stands for `@operator`, so that their request is about `@operator`'s calendar unless it names theirs: every
+ * owner account until the operator's is confirmed, that account alone after, and the gateway's own token. Undefined for
+ * a browser with no account once the operator's is confirmed, which has no calendar of its own and must not read
+ * the operator's.
+ */
+function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller | undefined {
   const { actor } = resolveTodoEditAuthority(caller);
   if (caller.kind === "session") {
     return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor, sessionId: caller.callerId };
   }
-  const account = requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
-  return { kind: "person", slot: account ? memberIdentity(account) : OPERATOR_ASSIGNEE, operator: true, actor };
+  const db = initDb();
+  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
+  if (person.kind === "account") {
+    return { kind: "person", slot: memberIdentity(person.userId), operator: accountStandsForOperator(db, person.userId), owner: true, actor };
+  }
+  if (standsForNobody(db, person)) return undefined;
+  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, owner: true, actor, ...(person.kind === "gateway" ? { gateway: true } : {}) };
 }
 
 /** The zone a date-time without an offset is read in on a Todo route; `todoId` is undefined on create. */
@@ -688,7 +701,9 @@ function dateEntryZone(req: HttpRequest, context: ApiContext, caller: WorkItemCa
   const db = initDb();
   const item = todoId ? getWorkItem(todoId) : undefined;
   const owner = item ? scheduleOwnerOf(readScheduleFields(db, item.id), item) : OPERATOR_ASSIGNEE;
-  return entryTimeZone(db, context.getConfig(), calendarCallerOf(req, caller, context), owner);
+  const person = calendarCallerOf(req, caller, context);
+  // A browser with no account has no calendar of its own: a date it types is read in the instance's zone.
+  return person ? entryTimeZone(db, context.getConfig(), person, owner) : instanceTimeZone(context.getConfig());
 }
 
 /** The gateway's one Google sync, and what it works with. */
@@ -733,7 +748,9 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     getConfig: context.getConfig,
     caller: () => {
       caller = resolveWorkItemCaller(req, res, context);
-      return caller && calendarCallerOf(req, caller, context);
+      const person = caller && calendarCallerOf(req, caller, context);
+      if (caller && !person) json(res, { error: "Sign in to an account to use a calendar", code: "calendar_sign_in_required" }, 403);
+      return person;
     },
     refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
     mayClose: (todoId) => !!caller && !isDetachedCaller(caller, todoId),
@@ -805,7 +822,7 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
     getConfig: context.getConfig,
     employees: () => orgRegistry(context.getConfig()).values(),
     isOperator: () => scopedOperatorAuthenticated(req, context),
-    isClosed: (sessionId) => isClosedRun(requestVisibility(req, context), sessionId),
+    isClosed: (sessionId) => !mayNameSession(requestVisibility(req, context), sessionId),
     serialize: (session) => serializeSessionResponse(session, context),
     onCreated: (session) => context.emit("session:created", { sessionId: session.id }),
   };
@@ -862,8 +879,8 @@ function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
 }
 
 function requestReader(req: HttpRequest, context: ApiContext): Reader {
-  const account = () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts);
-  return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), account);
+  const person = () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
+  return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), person);
 }
 
 function scopedOperatorAuthenticated(
@@ -1255,7 +1272,7 @@ function rejectScopedIdentityGrant(req: HttpRequest, res: ServerResponse, action
  */
 function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string, seen: Visibility): string | undefined {
   // A run's session the caller may not open is no parent of theirs: its children's replies would be messages to it.
-  const requestedId = typeof requested === "string" && !isClosedRun(seen, requested) ? requested : undefined;
+  const requestedId = typeof requested === "string" && mayNameSession(seen, requested) ? requested : undefined;
   if (caller.kind !== "session") return requestedId;
   if (requestedId && getSession(requestedId)) return requestedId;
   if (getSession(caller.callerId)) return caller.callerId;
@@ -1622,6 +1639,7 @@ export async function handleApiRequest(
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       visibility: () => requestVisibility(req, context),
       operatorUserId: () => requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+      operatorPerson: () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken),
       emit: context.emit,
     })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
@@ -1698,6 +1716,7 @@ export async function handleApiRequest(
       getConfig: context.getConfig,
       forgetCalendar: (owner) => forgetCalendarOf(context, owner),
       resumeCalendar: (owner) => context.calendarNotices?.resume(owner),
+      gatewayToken: () => context.gatewayAuthToken,
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.
@@ -2538,7 +2557,7 @@ export async function handleApiRequest(
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
         inheritMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, though not its Todo link
-        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
+        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken)));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through
         //    the interactive PTY fork (no `-p`) so the duplicate bills as
@@ -2594,7 +2613,7 @@ export async function handleApiRequest(
       const seen = requestVisibility(req, context);
       const sessions = ids.flatMap((id) => {
         const session = getSession(id);
-        return session && !isClosedRun(seen, id) ? [session] : [];
+        return session && mayDeleteInBulk(seen, session) ? [session] : [];
       });
       const preserved = sessions.filter((session) => session.workItemId || hasTodoDetachmentRow(session.id));
       const deletable = sessions.filter((session) => !preserved.includes(session));
@@ -2709,6 +2728,15 @@ export async function handleApiRequest(
       if (retired) return badRequest(res, retired);
       const title = typeof body.title === "string" ? stripControlChars(body.title).trim() : "";
       if (!title) return badRequest(res, "title is required");
+      // A Todo made on somebody's personal board by anyone else (a person, or a session acting for one) would be out of the
+      // maker's sight at once, and would say that the board is there: refused as a move onto one is, naming no board. Another
+      // private board, which anyone may file on, is not touched.
+      if (typeof body.department === "string") {
+        const board = body.department.trim();
+        if (personalOwnerOfBoard(initDb(), board) !== null && !requestVisibility(req, context).canReadBoard(board)) {
+          return json(res, { error: "This puts the Todo on a board you are not on, and you could no longer see it", code: "private_board_move" }, 409);
+        }
+      }
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
       // Placing work under a Todo is working it: a session detached from that Todo, or one above it, may not (T5).
       if (parentId && refuseDetachedCaller(res, caller, parentId)) return;
@@ -3297,7 +3325,7 @@ export async function handleApiRequest(
     if (await handleTodoSessionDetachApi(req, res, { method, pathname }, {
       context,
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
-      isClosed: (sessionId) => isClosedRun(requestVisibility(req, context), sessionId),
+      isClosed: (sessionId) => !mayNameSession(requestVisibility(req, context), sessionId),
       userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
       effectiveStatus: (session) => effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
       emitProjection: (id, action) => emitTodoProjectionEvent(context, id, action),
@@ -3330,7 +3358,8 @@ export async function handleApiRequest(
       const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id));
       if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
       if (verdict.kind === "later") {
-        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId);
+        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId,
+          caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken) : undefined);
         emitTodoProjectionEvent(context, item.id, "dispatch-scheduled");
         return json(res, scheduled);
       }
@@ -3434,7 +3463,8 @@ export async function handleApiRequest(
       }
       if (!getWorkItem(params.id)) return notFound(res);
       // A `~` session tag the caller may not deliver refuses the comment, before it is stored, with the reason.
-      const tagRefused = sessionTagRefusal(text, { ...workItemCommentAuthor(caller), sessionId: workItemCommentSession(caller).sessionId });
+      const tagSeen = requestVisibility(req, context);
+      const tagRefused = sessionTagRefusal(text, { ...workItemCommentAuthor(caller), sessionId: workItemCommentSession(caller).sessionId, mayName: (session) => mayNameSession(tagSeen, session.id) });
       if (tagRefused) return json(res, { error: tagRefused.error, code: "session_tag_refused" }, tagRefused.status);
       try {
         const comment = addComment({
@@ -4292,7 +4322,7 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
-        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)));
+        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken)));
         chargeAccountStart(selection);
       } catch (spawnErr) {
         claim.release();
@@ -4455,7 +4485,7 @@ export async function handleApiRequest(
         parentSessionId: body.parentSessionId,
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
-        requester: requesterFromCaller(initDb(), spawnCaller, () => requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts)),
+        requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken)),
         attachments: body.attachments,
         interactive: body.mode === "interactive",
         speech: body.speech === true,

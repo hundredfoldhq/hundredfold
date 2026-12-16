@@ -98,10 +98,16 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 | owner | text | |
 | title | text null | null = none given: it reads as "Busy" (call C44) |
 | start, end | text | instants; all-day blocks cover whole days in the owner's zone |
-| all_day | int 0/1 | an all-day busy block is time off |
+| all_day | int 0/1 | an all-day busy block is Days off |
 | repeat | json null | `{ "freq": "daily"\|"weekly"\|"monthly", "interval": n, "days": [...], "until": date? }` |
 | buffer_before_min, buffer_after_min | int null | null = the config's buffers (FR-025) |
-| created_by, reason, created_at, updated_at | text | |
+| created_by, reason, created_at, updated_at | text | `reason` is the block's note (call C69) when `calendar_busy_kinds` has a row for it, and an earlier release's reason, never shown, when it has none |
+
+### `calendar_busy_kinds` (calls C68, C69)
+| column | type | notes |
+|---|---|---|
+| busy_id | text PK | The busy block. No foreign key: a row without a block is ignored |
+| kind | text | `unavailable`, `block` (a Block time) or `event` (a Fixed event). A row says the block's `reason` column is its note. No row: an Unavailable from before kinds, whose `reason` is not a note |
 
 ### `calendar_work_blocks`
 | column | type | notes |
@@ -324,7 +330,7 @@ is decided from the employee when asked, not stored.
 |---|---|---|
 | id | text | PK |
 | owner | text | The calendar |
-| entity, entity_id, field | text | What the words are on: `busy` or `override`, its id (an override's is `owner/date`), and `title` or `reason`. Open on purpose: a new field is one entry in `PRIVATE_FIELDS`, not a new column |
+| entity, entity_id, field | text | What the words are on: `busy` or `override`, its id (an override's is `owner/date`), and `title` or `note` of a busy block, or the `reason` of an override. Open on purpose: a new field is one entry in `PRIVATE_FIELDS`, not a new column |
 | side | text | `live` (what the thing says now), `before` or `after` (what a change's two images left out), `reason` (the change's own reason) |
 | change_id | text | Null for `live`, the change for every other side |
 | words | text | |
@@ -373,14 +379,14 @@ Per user: the config file (contracts/config-file.md).
 
 ## One operator, personal departments and recurring work (proposed)
 
-Two new tables and no changed one. What each part stores:
+Three new tables and no changed one. What each part stores:
 
 | Part | Where |
 |---|---|
 | The operator's account, who chose it and when, and when that was confirmed (C79) | The setting's own small table, which the calendar's alias brings. Its row stays when the account stops being an active owner, so "never chosen", "unset on purpose" and "no longer valid" can be told apart. `confirmed_at` is null until somebody has been shown what closes, and again whenever the account changes without that |
 | Personal employees (C81) | Their files, `org/<personal board>/<name>.yaml`, like any employee's, and new `personal_employees`: `employee` (key), `department`, `person`, `fingerprint` of what the person last saved, `created_at`. Only the person's route writes it |
 | Who is behind a session (C85) | New `session_people`: `session_id`, `person`, `added_at`, keyed on the first two. `person` is `user:<id>` whenever the account is known, `@operator` for the gateway's own token and messaging connectors only, `unknown`, or `nobody`. Rows are only added, and who stands for the operator is resolved when read |
-| Each use of `recover` (C79) | One `calendar_changes` row: entity `config`, id `operator-account`, the time and the account ids, shown with the choice. No emails, since employees can read that calendar's changes |
+| Each choice, confirmation, hand-over, unset and use of `recover` (C79) | New `calendar_operator_events`: `id`, `at`, `kind`, `by`, `account_id`, `detail`. Rows are only added; the setting shows the latest beside who chose and when. Account ids only, no emails. It is not a `calendar_changes` row: every employee reads those for the calendar, they fire hooks and they offer undo, and none of that belongs to who the operator is |
 | What Bring over moved (C80) | One `calendar_changes` row: entity `config`, id `bring-over`, `after` the ids by table and what was left, no words. The rule for each table is in personal-department.md, section 2 |
 | A repeating Todo that starts its employee (C89) | `autoStart: true` in `calendar_series.template`, beside `assignee`. An older build ignores it, and starts nobody |
 | A cron job that keeps no Todo (C90) | `todo: false` on the job in `cron/jobs.json`. Absent means it keeps one. An older build ignores it, and makes one |

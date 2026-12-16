@@ -14,6 +14,9 @@ export const newId = (prefix: string): string => `${prefix}_${randomUUID().repla
 
 /* ── Busy time ──────────────────────────────────────────────────────────────── */
 
+/** What a busy row is (plan call C68): `unavailable` is the plain one, and all-day rows of it are Days off. */
+export type BusyKind = "unavailable" | "block" | "event";
+
 export interface BusyBlock {
   id: string;
   owner: string;
@@ -21,35 +24,49 @@ export interface BusyBlock {
   title: string | null;
   start: string;
   end: string;
-  /** An all-day busy block is time off. */
+  /** An all-day busy block is Days off. */
   allDay: boolean;
   repeat: PlacerRepeat | null;
   bufferBeforeMin: number | null;
   bufferAfterMin: number | null;
   createdBy: string;
-  reason: string | null;
+  kind: BusyKind;
+  /** Whether the row's `reason` column is its note: false for a row from before kinds, whose reason is never a note. */
+  noted: boolean;
+  /** Why it is blocked, for the person: stored in the `reason` column, null when the row has none or is not `noted`. */
+  note: string | null;
 }
 
-const BUSY_SELECT = `SELECT id, owner, title, "start" AS start, "end" AS "end", all_day AS allDay, repeat,
-  buffer_before_min AS bufferBeforeMin, buffer_after_min AS bufferAfterMin, created_by AS createdBy, reason
-  FROM calendar_busy_blocks`;
+const BUSY_SELECT = `SELECT b.id, b.owner, b.title, b."start" AS start, b."end" AS "end", b.all_day AS allDay, b.repeat,
+  b.buffer_before_min AS bufferBeforeMin, b.buffer_after_min AS bufferAfterMin, b.created_by AS createdBy, b.reason AS reason, k.kind AS kind
+  FROM calendar_busy_blocks b LEFT JOIN calendar_busy_kinds k ON k.busy_id = b.id`;
 
-type BusyRow = Omit<BusyBlock, "allDay" | "repeat"> & { allDay: number; repeat: string | null };
+type BusyRow = Omit<BusyBlock, "allDay" | "repeat" | "kind" | "noted" | "note"> & {
+  allDay: number; repeat: string | null; kind: BusyKind | null; reason: string | null;
+};
 
-const busyOf = (row: BusyRow): BusyBlock =>
-  ({ ...row, allDay: row.allDay === 1, repeat: row.repeat === null ? null : (JSON.parse(row.repeat) as PlacerRepeat) });
+function busyOf({ reason, kind, ...row }: BusyRow): BusyBlock {
+  return {
+    ...row, allDay: row.allDay === 1, repeat: row.repeat === null ? null : (JSON.parse(row.repeat) as PlacerRepeat),
+    kind: kind ?? "unavailable", noted: kind !== null, note: kind === null ? null : reason,
+  };
+}
 
 export function listBusy(db: DatabaseType, owner: string): BusyBlock[] {
-  return (db.prepare(`${BUSY_SELECT} WHERE owner = ? ORDER BY "start", id`).all(owner) as BusyRow[]).map(busyOf);
+  return (db.prepare(`${BUSY_SELECT} WHERE b.owner = ? ORDER BY b."start", b.id`).all(owner) as BusyRow[]).map(busyOf);
 }
 
 export function readBusy(db: DatabaseType, id: string): BusyBlock | undefined {
-  const row = db.prepare(`${BUSY_SELECT} WHERE id = ?`).get(id) as BusyRow | undefined;
+  const row = db.prepare(`${BUSY_SELECT} WHERE b.id = ?`).get(id) as BusyRow | undefined;
   return row && busyOf(row);
 }
 
-const busyImage = ({ title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin }: BusyBlock) =>
-  ({ title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin });
+/**
+ * What a change record says of busy time. `kind` and `note` are in every image written now; a change from before them
+ * has neither, and reads as Unavailable with the note left as it is (`isStill` looks only at what an image holds).
+ */
+const busyImage = ({ title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin, kind, note }: BusyBlock) =>
+  ({ title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin, kind, note });
 
 /** What a write left of a thing's private words, or nothing to keep when there were none before or after (C57). */
 function heldBy(before: ReturnType<typeof liveWords>, after: ReturnType<typeof liveWords>): Held | undefined {
@@ -58,7 +75,8 @@ function heldBy(before: ReturnType<typeof liveWords>, after: ReturnType<typeof l
 
 /**
  * Add a busy block, or write it over the one with its id. `words` is what the write does to the block's private words
- * (C56): the row holds null where they are, and a field it leaves out keeps the words it has.
+ * (C56): the row holds null where they are, and a field it leaves out keeps the words it has. The `reason` column is
+ * written only when the block is `noted`: an old row's reason is left as it was (C68).
  */
 export function writeBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock, words?: WordPatch): number {
   const before = readBusy(db, block.id);
@@ -69,10 +87,12 @@ export function writeBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock, wo
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, "start" = excluded."start", "end" = excluded."end",
        all_day = excluded.all_day, repeat = excluded.repeat, buffer_before_min = excluded.buffer_before_min,
-       buffer_after_min = excluded.buffer_after_min, reason = excluded.reason, updated_at = excluded.updated_at`,
+       buffer_after_min = excluded.buffer_after_min, reason = CASE WHEN ? = 1 THEN excluded.reason ELSE calendar_busy_blocks.reason END,
+       updated_at = excluded.updated_at`,
   ).run(block.id, block.owner, block.title, block.start, block.end, Number(block.allDay),
     block.repeat && JSON.stringify(block.repeat), block.bufferBeforeMin, block.bufferAfterMin, block.createdBy,
-    block.reason, set.at, set.at);
+    block.noted ? block.note : null, set.at, set.at, Number(block.noted));
+  if (block.noted) db.prepare("INSERT OR REPLACE INTO calendar_busy_kinds (busy_id, kind) VALUES (?, ?)").run(block.id, block.kind);
   if (words) setLiveWords(db, { owner: block.owner, entity: "busy", id: block.id }, words);
   return set.record("busy", block.id, before ? busyImage(before) : null, busyImage(block),
     { held: heldBy(wordsBefore, liveWords(db, "busy", block.id)) });
@@ -82,6 +102,7 @@ export function writeBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock, wo
 export function deleteBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock): number {
   const wordsBefore = liveWords(db, "busy", block.id);
   db.prepare("DELETE FROM calendar_busy_blocks WHERE id = ?").run(block.id);
+  db.prepare("DELETE FROM calendar_busy_kinds WHERE busy_id = ?").run(block.id);
   dropLiveWords(db, { owner: block.owner, entity: "busy", id: block.id });
   return set.record("busy", block.id, busyImage(block), null, { held: heldBy(wordsBefore, new Map()) });
 }

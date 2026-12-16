@@ -106,3 +106,18 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
     paused: form.paused,
   }
 }
+
+/** The last time of day a repeat can be set to, on the editor's five-minute steps. */
+const LAST_TIME = 23 * 60 + 55
+
+/**
+ * Four hours on, as far as the day allows: where a second time of day is likely to be, which the person then sets. It is
+ * always later than `time`, never the same: with no time left in the day there is none, and the editor offers no second
+ * press that would only save the same repeat again.
+ */
+export function laterTime(time: string): string | undefined {
+  const at = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+  const later = Math.min(at + 240, LAST_TIME)
+  if (later <= at) return undefined
+  return `${String(Math.floor(later / 60)).padStart(2, "0")}:${String(later % 60).padStart(2, "0")}`
+}

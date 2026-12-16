@@ -68,7 +68,7 @@ function noNewReader(db: DatabaseType, to: PrivateBoard, from: PrivateBoard, emp
 /** Why the request may not put a Todo onto `to`: only its owner moves one onto a personal board. */
 function ontoPersonalRefusal(to: PrivateBoard | undefined, mover: Mover): BoardMoveRefusal | undefined {
   if (!to || to.personalOwner === null || mover.slots.includes(to.personalOwner)) return undefined;
-  return refusal("personal_board", `Only the owner of the personal board "${to.department}" moves a Todo onto it`);
+  return refusal("personal_board", "Only the owner of a personal board moves a Todo onto it");
 }
 
 /** Why the move is refused, or undefined. */

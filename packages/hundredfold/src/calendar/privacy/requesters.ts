@@ -1,5 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserByEmail } from "../../accounts/users.js";
+import { accountStandsForOperator, isActiveOwner, operatorMode } from "../operator-mode.js";
+import { asPerson, type PersonInput } from "./request-person.js";
 import type { CallerIdentity } from "../../gateway/session-comm-guards.js";
 import { boardOfTodo } from "../../work-items/board-of.js";
 import { memberIdentity } from "../../work-items/member-identity.js";
@@ -26,6 +28,18 @@ export function startedRequester(accountUserId: string | undefined): Requester {
   return { person: accountUserId ? memberIdentity(accountUserId) : OPERATOR_ASSIGNEE, source: "started", scopeBoard: null };
 }
 
+/**
+ * What a session started over the web acts for, by who the request is (call C79): the signed-in account, the operator
+ * for the gateway's own token, and for a request with no account the operator until the operator's account is
+ * confirmed and nobody after, which is no requester at all.
+ */
+export function startedRequesterOf(db: DatabaseType, input: PersonInput): Requester | undefined {
+  const person = asPerson(input);
+  if (person.kind === "account") return startedRequester(person.userId);
+  if (person.kind === "none" && operatorMode(db).closed) return undefined;
+  return startedRequester(undefined);
+}
+
 /** A connector message or connector voice call: connectors are the operator's. */
 export const CONNECTOR_REQUESTER: Requester = { person: OPERATOR_ASSIGNEE, source: "connector", scopeBoard: null };
 
@@ -33,9 +47,9 @@ export const CONNECTOR_REQUESTER: Requester = { person: OPERATOR_ASSIGNEE, sourc
  * What a session started over HTTP acts for: the calling session's person for a spawn or delegation, the signed-in
  * person for one a person starts in the app, and nobody for a caller that could not be identified.
  */
-export function requesterFromCaller(db: DatabaseType, caller: CallerIdentity, accountUserId: () => string | undefined): Requester | undefined {
+export function requesterFromCaller(db: DatabaseType, caller: CallerIdentity, person: () => PersonInput): Requester | undefined {
   if (caller.kind === "session") return inheritedRequester(db, caller.callerId);
-  return caller.kind === "operator" ? startedRequester(accountUserId()) : undefined;
+  return caller.kind === "operator" ? startedRequesterOf(db, person()) : undefined;
 }
 
 /**
@@ -54,16 +68,35 @@ export function dispatchRequester(item: Pick<WorkItem, "id" | "rootId" | "depart
  */
 export function recordRemoteConnectorRequester(db: DatabaseType, sessionId: string, email: string): void {
   const user = getUserByEmail(db, email);
-  const operator = !user || (user.instanceRole === "owner" && user.status === "active");
+  let person: string | undefined;
+  if (user && isActiveOwner(db, user.id)) person = accountStandsForOperator(db, user.id) ? OPERATOR_ASSIGNEE : memberIdentity(user.id);
+  else if (user) person = memberIdentity(user.id);
+  // An email with no account stood for the operator, and stands for nobody once the operator's account is confirmed.
+  else person = operatorMode(db).closed ? undefined : OPERATOR_ASSIGNEE;
+  if (person === undefined) {
+    db.prepare("DELETE FROM session_requesters WHERE session_id = ? AND source = 'connector'").run(sessionId);
+    return;
+  }
   db.prepare(`INSERT INTO session_requesters (session_id, person, source, scope_board, created_at) VALUES (?, ?, 'connector', NULL, ?)
     ON CONFLICT(session_id) DO UPDATE SET person = excluded.person`)
-    .run(sessionId, operator ? OPERATOR_ASSIGNEE : memberIdentity(user.id), new Date().toISOString());
+    .run(sessionId, person, new Date().toISOString());
 }
 
+/**
+ * Who a session acts for. One rule settles what a chat from a browser with no account acts for, since the row keeps its
+ * own date and not where its access came from: every `started` or `inherited` row for `@operator` dated before the
+ * operator's account was confirmed acts for nobody. Rows from a connector, a dispatch or a scheduler run stay as they
+ * are, and a session made afterwards is judged then (call C79).
+ */
 export function requesterOf(db: DatabaseType, sessionId: string): Requester | undefined {
-  const row = db.prepare("SELECT person, source, scope_board FROM session_requesters WHERE session_id = ?").get(sessionId) as
-    { person: string; source: RequesterSource; scope_board: string | null } | undefined;
-  return row ? { person: row.person, source: row.source, scopeBoard: row.scope_board } : undefined;
+  const row = db.prepare("SELECT person, source, scope_board, created_at FROM session_requesters WHERE session_id = ?").get(sessionId) as
+    { person: string; source: RequesterSource; scope_board: string | null; created_at: string } | undefined;
+  if (!row) return undefined;
+  if (row.person === OPERATOR_ASSIGNEE && (row.source === "started" || row.source === "inherited")) {
+    const mode = operatorMode(db);
+    if (mode.closed && row.created_at < mode.confirmedAt) return undefined;
+  }
+  return { person: row.person, source: row.source, scopeBoard: row.scope_board };
 }
 
 /** Record who a session acts for; a session that already has a requester keeps it. */

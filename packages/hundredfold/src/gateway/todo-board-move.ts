@@ -1,7 +1,8 @@
 import type { IncomingMessage as HttpRequest } from "node:http";
-import { requestAccountId } from "../accounts/request-account.js";
+import { requestPerson } from "../accounts/request-account.js";
 import { boardMoveRefusal, type BoardMove, type BoardMoveRefusal } from "../calendar/privacy/board-move.js";
 import { personSlots } from "../calendar/privacy/readable.js";
+import { slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -20,7 +21,7 @@ import type { ApiContext } from "./api.js";
 function moverSlots(req: HttpRequest, context: ApiContext, caller: WorkItemCaller): string[] {
   const db = initDb();
   if (caller.kind === "operator") {
-    return personSlots(db, requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts));
+    return slotsOfPerson(db, requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken));
   }
   const requester = operatorIsAsking(caller) ? requesterOf(db, caller.callerId) : undefined;
   return requester ? personSlots(db, memberIdOf(requester.person)) : [];

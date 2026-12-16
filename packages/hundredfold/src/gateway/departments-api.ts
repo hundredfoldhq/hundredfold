@@ -4,7 +4,8 @@ import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { ownsBoard } from "../calendar/privacy/board-move.js";
 import { isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
 import { isMember, privateBoards, type Reader } from "../calendar/privacy/readable.js";
-import { requestAccountId } from "../accounts/request-account.js";
+import { requestPerson } from "../accounts/request-account.js";
+import { refuseNoAccount } from "./no-account-refusal.js";
 import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME, resolveHundredfoldHome } from "../shared/paths.js";
 import { isBuiltinMcpName } from "../mcp/builtin-name.js";
@@ -250,7 +251,9 @@ function reloadAfterWrite(context: ApiContext): void {
 
 /** `{ private, confirm }`: whether the department's board is private (private-boards.ts). */
 function patchPrivacy(req: HttpRequest, res: ServerResponse, slug: string, context: ApiContext, body: Record<string, unknown>): void {
-  const actor = operatorActor(requestAccountId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts));
+  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
+  if (refuseNoAccount(res, initDb(), person)) return;
+  const actor = operatorActor(person);
   const answer = setBoardPrivacy({ getConfig: () => context.getConfig(), emit: context.emit }, actor, slug, body);
   if (answer.status !== 200) return json(res, answer.body, answer.status);
   json(res, { department: definitionWire(slug, context) });

@@ -6,7 +6,7 @@ import { eventMayReturn, eventState, restoreEvent } from "./google/event-changes
 import {
   deleteBlock, deleteBusy, deleteOverride, deleteScheduleRow, insertBlock, readBlock, readBusy, readOverride,
   readScheduleRow, updateBlock, writeBusy, writeOverride, writeScheduleRow,
-  type BusyBlock, type DayOverride, type ScheduleRow, type WorkBlock,
+  type BusyBlock, type BusyKind, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
 import { addProgress } from "./progress.js";
 import { dropHeld, heldWords, liveWords, patchTo, PRIVATE_FIELDS, sameWords, type WordPatch, type WordSet } from "./privacy/words.js";
@@ -204,6 +204,30 @@ function restoreBlock(undo: Undo): void {
   verify?.(moved);
 }
 
+/**
+ * The busy block as the change's before-image had it. `kind` and `note` are in an image written since kinds were made;
+ * one from before has neither, and puts back an Unavailable with no note, or leaves a note a row has as it is (C68).
+ */
+function busyBefore(stored: BusyBlock | undefined, change: CalendarChange, actor: string): BusyBlock {
+  const before = change.before as Image;
+  const fresh: BusyBlock = {
+    id: change.entityId, owner: change.owner, createdBy: actor, title: null, start: "", end: "", allDay: false,
+    repeat: null, bufferBeforeMin: null, bufferAfterMin: null, kind: "unavailable", noted: false, note: null,
+  };
+  const block = { ...(stored ?? fresh), ...before } as BusyBlock;
+  block.kind = (stored?.kind ?? before.kind ?? "unavailable") as BusyKind;
+  return { ...block, ...noteBefore(stored, before, block.kind) };
+}
+
+/** A note the row already shows as the image says is not rewritten, so an old reason in the same column is not lost. */
+function noteBefore(stored: BusyBlock | undefined, before: Image, kind: BusyKind): Pick<BusyBlock, "noted" | "note"> {
+  const changed = "note" in before && (!stored || before.note !== stored.note);
+  return {
+    noted: changed || stored?.noted === true || kind !== "unavailable",
+    note: changed ? (before.note as string | null) : (stored?.note ?? null),
+  };
+}
+
 const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
   block: { read: (db, change) => readBlock(db, change.entityId), restore: restoreBlock },
   busy: {
@@ -211,9 +235,7 @@ const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
     restore: ({ db, set, change }) => {
       const stored = readBusy(db, change.entityId);
       if (!change.before) return void deleteBusy(db, set, stored!);
-      const fresh = { id: change.entityId, owner: change.owner, createdBy: set.actor, reason: null };
-      // A block that is still there keeps its reason, as it does without private words; one put back gets it back.
-      writeBusy(db, set, { ...(stored ?? fresh), ...change.before } as BusyBlock, wordsBefore(db, change, stored ? ["reason"] : []));
+      writeBusy(db, set, busyBefore(stored, change, set.actor), wordsBefore(db, change, "note" in change.before ? [] : ["note"]));
     },
   },
   override: {

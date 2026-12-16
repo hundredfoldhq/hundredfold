@@ -6,6 +6,7 @@ import {
 } from "../calendar/privacy/boards.js";
 import { ownerSlots } from "../calendar/google/boards.js";
 import { personSlots } from "../calendar/privacy/readable.js";
+import { accountOfPerson, slotsOfPerson, type PersonInput } from "../calendar/privacy/request-person.js";
 import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { resolveHundredfoldHome } from "../shared/paths.js";
@@ -28,8 +29,10 @@ export interface BoardHost {
   emit?: GatewayEmit;
 }
 
-export function operatorActor(userId: string | undefined): BoardActor {
-  return { by: userId ? `user:${userId}` : OPERATOR_ASSIGNEE, userId, slots: personSlots(initDb(), userId) };
+/** Who an operator-side request acts as on a board: the signed-in account, or the operator for the gateway's own token and, until the operator's account is confirmed, for a browser with none. */
+export function operatorActor(person: PersonInput): BoardActor {
+  const userId = accountOfPerson(person);
+  return { by: userId ? `user:${userId}` : OPERATOR_ASSIGNEE, userId, slots: slotsOfPerson(initDb(), person) };
 }
 
 export function memberActor(userId: string): BoardActor {
