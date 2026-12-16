@@ -170,6 +170,8 @@ export interface ChoiceOptions {
   /** The kind this is recorded as, when it is a hand-over or a recovery rather than a plain choice. */
   kind?: OperatorEventKind;
   detail?: string;
+  /** The caller records the event itself. */
+  silent?: boolean;
 }
 
 /**
@@ -208,7 +210,7 @@ export function setOperatorAccount(db: DatabaseType, userId: string | null, by: 
       revokeOpenResets(db, userId, Date.parse(at));
     }
     const kind = options.kind ?? (userId === null ? "unset" : options.confirm ? "confirmed" : "chosen");
-    recordEvent(db, kind, by, userId, at, options.detail);
+    if (!options.silent) recordEvent(db, kind, by, userId, at, options.detail);
   }).immediate();
 }
 
