@@ -317,6 +317,8 @@ import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
+import { readsUnreadablePersona } from "./org-file-read.js";
+import { personaReaderOfReader } from "../calendar/privacy/persona-reader.js";
 import { NOTE_FILE_MAX_BYTES, createNote, listNotes, readKnowledgeFile, readNote, searchKnowledge, updateNote, type NoteStoreResult } from "../notes/store.js";
 import { loadInstances, saveInstances, type Instance, type InstanceInput } from "../instances/directory.js";
 import { createInstance, type CreateInstanceInput, type CreateInstanceResult } from "../instances/create.js";
@@ -2207,6 +2209,11 @@ export async function handleApiRequest(
         if (result.reason === "forbidden") return json(res, { error: result.detail }, 403);
         if (result.reason === "not-found") return json(res, { error: result.detail }, 404);
         return badRequest(res, result.detail);
+      }
+      // A person's own employee's file carries its persona, which is its person's alone.
+      const head = result.offset > 0 ? readKnowledgeFile(rel, hundredfoldHome, 0) : result;
+      if (head.ok && readsUnreadablePersona(rel, head.content, personaReaderOfReader(requestReader(req, context)))) {
+        return json(res, { error: `no such instance file: ${rel}` }, 404);
       }
       const { ok: _ok, ...payload } = result;
       return json(res, payload);

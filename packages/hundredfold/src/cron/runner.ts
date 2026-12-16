@@ -1,4 +1,4 @@
-import { cronTargetRefusal } from "../work-items/department-scope.js";
+import { cronJobTargetRefusal } from "./job-target.js";
 import type { CronJob, Connector, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { appendRunLog } from "./jobs.js";
@@ -111,8 +111,8 @@ export async function runCronJob(
   // transaction. Because the spawn is irreversible and would run first, a crash before
   // the txn leaves an orphaned session with NO durable intent — strictly worse.
   let workItem: WorkItem | undefined;
-  // A job naming a department-scoped employee is refused below; it mints nothing first.
-  if (!cronTargetRefusal(job.employee)) try {
+  // A job naming a department-scoped or a personal employee is refused below; it mints nothing first.
+  if (!cronJobTargetRefusal(job.employee)) try {
     workItem = createWorkItem({
       title: job.name,
       body: job.prompt,
@@ -152,7 +152,7 @@ export async function runCronJob(
     if (job.employee) {
       employee = orgRegistry(config).get(job.employee);
       // A hand-edited jobs.json can name a scoped employee; the API refuses it, the run does too.
-      const scoped = cronTargetRefusal(job.employee);
+      const scoped = cronJobTargetRefusal(job.employee);
       if (scoped) throw new Error(scoped);
     }
 

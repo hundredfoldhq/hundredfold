@@ -250,7 +250,7 @@ describe("a shared Todo given to a personal employee", () => {
     expect([personalMintBoard(h.db, PERSONAL, off), personalMintBoard(h.db, PERSONAL, on), personalMintBoard(h.db, "alice", off)]).toEqual([null, s.opBoard, undefined]);
   });
 
-  it("is assigned, dispatched, tagged and answered by another owner: refused, or kept and waking nobody", async () => {
+  it("is assigned, dispatched and tagged by another owner: refused, or kept and waking nobody", async () => {
     const id = await todoFor("ops", undefined, "Shared and mine");
     const assign = await other("POST", `/api/work-items/${id}/assign`, { assignee: PERSONAL });
     expect([assign.status, assign.body.code]).toEqual([409, "personal_employee"]);
@@ -271,7 +271,7 @@ describe("a shared Todo given to a personal employee", () => {
     expect(employeesOn(id)).toEqual([]);
   });
 
-  it("is assigned, dispatched, tagged and answered by a board member: refused, or kept and waking nobody", async () => {
+  it("is assigned, dispatched and tagged by a board member: refused, or kept and waking nobody", async () => {
     const given = await todoFor("ops", PERSONAL, "Given on the shared board");
     for (const [method, url, body] of [
       ["POST", `/api/work-items/${given}/assign`, { assignee: PERSONAL }],

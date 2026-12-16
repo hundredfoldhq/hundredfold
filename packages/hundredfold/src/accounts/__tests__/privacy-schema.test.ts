@@ -18,7 +18,7 @@ beforeAll(async () => {
 const shape = (sql: string | undefined) =>
   (sql ?? "").replace(/\bIF\s+NOT\s+EXISTS\b/gi, "").replace(/\s+/g, " ").replace(/;\s*$/, "").trim().toLowerCase();
 
-const TABLES = ["board_privacy", "board_employee_grants", "session_requesters", "session_private_marks", "personal_employees"];
+const TABLES = ["board_privacy", "board_employee_grants", "session_requesters", "session_private_marks", "personal_employees", "personal_employee_sessions"];
 const AT = "2026-01-01T00:00:00.000Z";
 
 function freshDatabase(name: string) {

@@ -12,7 +12,7 @@ import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
 import { accountStandsForOperator, operatorMode, ownerRoleStandsForOperator } from "../operator-mode.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
-import { employeeStanding, NOBODY, personalSlots, type EmployeeStanding, type Starter } from "./personal-employees.js";
+import { employeeStanding, NOBODY, personalSlots, sessionStanding, type EmployeeStanding, type Starter } from "./personal-employees.js";
 import { asPerson, slotsOfPerson, type PersonInput } from "./request-person.js";
 import { requesterOf } from "./requesters.js";
 import { startedForTodo } from "./started-for.js";
@@ -150,7 +150,7 @@ export function employeeIsMember(db: DatabaseType, employee: string, board: Priv
 }
 
 function sessionIsMember(db: DatabaseType, reader: Extract<Reader, { kind: "session" }>, board: PrivateBoard): boolean {
-  const standing = employeeStanding(db, reader.employee);
+  const standing = sessionStanding(db, reader.sessionId, reader.employee);
   // A personal employee reads as its person and no one else, whoever started the session: the requester is never asked (C82).
   if (standing.kind === "personal") return personalEmployeeIsMember(db, standing, board);
   if (reader.employee && employeeIsMember(db, reader.employee, board)) return true;
@@ -184,7 +184,7 @@ export function readerFor(db: DatabaseType, identity: CallerIdentity, person: ()
 export function readsExternalEvents(db: DatabaseType, reader: Reader, owner: string): boolean {
   if (reader.kind === "person") return reader.slots.includes(owner);
   if (reader.kind !== "session") return false;
-  const standing = employeeStanding(db, reader.employee);
+  const standing = sessionStanding(db, reader.sessionId, reader.employee);
   if (standing.kind === "personal") return personalSlots(db, standing.person).includes(owner);
   const requester = standing.kind === "stray" ? undefined : requesterOf(db, reader.sessionId);
   if (requester && requester.scopeBoard === null && personSlots(db, memberIdOf(requester.person)).includes(owner)) return true;
@@ -275,7 +275,7 @@ export class Visibility {
   private ownPersonalBoard(): string | undefined {
     const reader = this.reader;
     if (reader.kind !== "session") return undefined;
-    const standing = employeeStanding(this.db, reader.employee);
+    const standing = sessionStanding(this.db, reader.sessionId, reader.employee);
     return standing.kind === "personal" ? standing.department : undefined;
   }
 }

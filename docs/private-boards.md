@@ -38,19 +38,30 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
 - **What it reads** is what its person reads, judged on every request: the requester of its session is never asked, so a
   private board its person is not on answers "not found" even when somebody else started the session, and once the account is
   disabled it reads nothing. Its plain lists show its person's personal board and no other private board. Every chat of
-  its own is marked with the personal board from its first moment, so only its person reads it.
-- **What it may do** is what any employee may. It reads as its person and does not decide as them.
-- **What starts it:** its person (Dispatch, a dispatch set for later, a mention) and their other personal employees, directly,
-  with no Todo Dispatcher between; a board hook on its person's personal board. The board walk, auto-start and every sweep never
-  do, and no other person, owner or employee does, whatever the route: assigning, delegating, tagging, answering and a new chat
-  are all refused, or kept and wake nobody. An employee whose person is not an active owner account is started by no route,
-  judged live from the account's role.
+  its own is marked with the personal board from its first moment, so only its person reads it, and the gateway records whose
+  employee it was: if the employee is removed, or its file is moved out of the department, the chat reads nothing from then on
+  rather than reading through whoever started it. An employee whose row names another department or person than its file does
+  is a stray too, so a file pointed at somebody else's personal department reads nothing there.
+- **What it may do** is what any employee may. It reads as its person and does not decide as them. It is lent to no board, and
+  a personal board lends none.
+- **What starts it:** its person (Dispatch, a dispatch set for later, a mention, a reply to its comment) and their other
+  personal employees, directly, with no Todo Dispatcher between; a board hook on its person's personal board. The board walk,
+  auto-start, every sweep, every cron job and every connector never do, and no other person, owner or employee does, whatever
+  the route: assigning, delegating, tagging, answering, messaging its chat and a new chat are all refused, or kept and wake
+  nobody. A cron job that names one is not saved, and one written by hand is refused when it fires, before it makes anything.
+  An employee whose person is not an active owner account is started by no route, judged live from the account's role.
+  Dispatch of a Todo it was already woken on (by a mention) makes it that Todo's executor, so a second press is refused.
+- **Its persona** is its person's alone, wherever the gateway would hand it on: the organisation's list and reads, search, the
+  knowledge file reader, the roster in every chat's prompt and what a plugin lists all leave out its persona and the role made
+  from it. Its name, display name and engine stay. An employee with a shell on the gateway's machine can still read the file;
+  this keeps it from the app's routes and from other employees' prompts, not from the disk.
 - **Where its Todos go.** A shared Todo given to one stays on its own board. One made by delegating to it goes on the
   personal board only when whoever asked can read that board.
 
 Not built here, and written down so nobody assumes it: an outside employee's session reaches one only once who is behind
 that session is recorded, so until then it reaches none; and what a personal employee may say to others is not
-yet freed from the private-board marks, so a chat of one still holds back its writes where others read.
+yet freed from the private-board marks, so a chat of one still holds back its writes where others read. A calendar run that
+names one is refused.
 
 The person on a personal board is always its owner, for every Todo there: a new one, an occurrence of a
 repeating Todo, one moved onto the board, a sub-Todo, and every Todo below a root that moves. It is shown

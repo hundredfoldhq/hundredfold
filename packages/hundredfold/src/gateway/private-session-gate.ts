@@ -1,4 +1,5 @@
-import { readerIsOwner, Visibility, type Reader } from "../calendar/privacy/readable.js";
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
@@ -39,6 +40,9 @@ const NO_SESSION = "00000000-0000-4000-8000-000000000000";
  */
 export function mayMessageSession(seen: Visibility, target: Session): boolean {
   if (isClosedRun(seen, target.id)) return false;
+  // A person's own employee is messaged only by that person and their other personal employees, whatever else the sender is
+  // to the chat: not its parent, not a child that names it as its parent (call C83).
+  if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader))) return false;
   // A person may write into a chat they may read, and into no other: they would write blind into one that has read
   // something private, and have it change what they cannot see (call C78). The gateway's own delivery is the gateway's.
   if (seen.reader.kind === "person") return canReadSession(seen, target);

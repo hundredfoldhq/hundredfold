@@ -10,7 +10,8 @@ import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from ".
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import { startDateHold } from "../work-items/start-date.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
-import { linkSession, STICKY_STATUSES, type WorkItem } from "../work-items/store.js";
+import { getWorkItem, linkSession, STICKY_STATUSES, type WorkItem } from "../work-items/store.js";
+import { transitionDerived } from "../work-items/transitions.js";
 import { canMessageSession } from "../work-items/employee-sessions.js";
 import { liveWorkItemClaim } from "../work-items/claims.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
@@ -302,6 +303,21 @@ function personalWake(item: WorkItem, employee: Employee, opts: StartTodoDispatc
   };
 }
 
+/**
+ * A live session of this Todo that Dispatch gave the work to becomes its executor, and the Todo shows as being worked: a session
+ * woken by a mention is linked as a consultation, which leaves the Todo where it was and lets the next press send the work again.
+ */
+function becomeExecutor(item: WorkItem, session: Session, actor: string | undefined): void {
+  const linked = getSession(session.id);
+  if (!linked || linked.workItemId !== item.id) return;
+  try {
+    if (!isExecutionAttempt(linked)) linkSession(item.id, session.id, actor, "execute", { via: "dispatch" });
+    if (getWorkItem(item.id)?.status === "backlog") transitionDerived(item.id, "executing", actor ?? "operator", { dispatch: true });
+  } catch (error) {
+    logger.warn(`Dispatch of ${item.id} could not make ${session.id} its executor: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
 /** Start the person's own employee the Todo is assigned to, directly: the same claim and link as a Dispatcher start. */
 function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartTodoDispatcherOptions): StartTodoDispatcherResult {
   const employee = orgRegistry(context.getConfig()).get(item.assignee!);
@@ -315,6 +331,8 @@ function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartT
     return { ok: false, status: 409, body: { error: woke.error, workItemId: item.id } };
   }
   claimed.claim.bind(woke.session.id);
+  // A session this Todo already had as a consultation (a mention woke it) becomes its executor: Dispatch gave it the work.
+  becomeExecutor(item, woke.session, opts.actor);
   try {
     reconcileWorkItem(item.id);
   } catch (error) {

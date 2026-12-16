@@ -72,14 +72,32 @@ function rowOf(db: DatabaseType, employee: string): Row | undefined {
     .get(employee) as Row | undefined;
 }
 
-/** What `employee` is. A null or unknown employee is an ordinary one. */
+/**
+ * What `employee` is. A null or unknown employee is an ordinary one. One that has a row is personal only while its file still
+ * names the department of that row and that board's owner is the row's person: a file moved out of the department, or
+ * removed, leaves the row standing for nothing, and the employee is a stray that reads nothing and is started by no route.
+ */
 export function employeeStanding(db: DatabaseType, employee: string | null | undefined): EmployeeStanding {
-  const department = employee ? employeeDepartment(employee) : undefined;
-  const owner = department ? personalOwnerOf(db, department) : undefined;
-  if (!employee || !department || owner === undefined) return ORDINARY;
+  if (!employee) return ORDINARY;
   const row = rowOf(db, employee);
+  const department = employeeDepartment(employee);
+  const owner = department ? personalOwnerOf(db, department) : undefined;
+  if (department === undefined || owner === undefined) return row ? { kind: "stray", department: row.department } : ORDINARY;
   if (!row || row.department !== department || row.person !== owner) return { kind: "stray", department };
   return { kind: "personal", department, person: owner, activeOwner: personIsActiveOwner(db, owner) };
+}
+
+/**
+ * What a session's employee is, for what the session reads. A session started as a person's own employee stays one of its
+ * person's: if its employee is no longer theirs (the row gone, the file moved or removed, a name given to another person) the
+ * session is a stray's, which reads as nothing but its own employee, whoever started it and whoever writes to it now.
+ */
+export function sessionStanding(db: DatabaseType, sessionId: string, employee: string | null | undefined): EmployeeStanding {
+  const standing = employeeStanding(db, employee);
+  const started = db.prepare("SELECT department, person FROM personal_employee_sessions WHERE session_id = ?")
+    .get(sessionId) as { department: string; person: string } | undefined;
+  if (!started || (standing.kind === "personal" && standing.person === started.person)) return standing;
+  return standing.kind === "stray" ? standing : { kind: "stray", department: started.department };
 }
 
 /** What a personal employee is for what it is judged on: its person, and whether that person is an active owner account now. */
@@ -114,6 +132,16 @@ export function personalEmployeeStartRefusal(db: DatabaseType, employee: string 
   if (standing.kind === "stray") return `"${employee}" is in a personal department without being one of its person's employees, and is started by nothing`;
   if (standing.kind === "personal" && !standing.activeOwner) return `"${employee}" belongs to a person who is not an active owner account, and is started by nothing`;
   return undefined;
+}
+
+/**
+ * Why no cron job or connector may name this employee, or undefined. A job or a connector is nobody's own start, and a
+ * personal employee (or one in a personal department with no row) is started only by its person, so both are refused until
+ * the route that makes one says who may talk to it.
+ */
+export function personalEmployeeJobRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
+  if (employeeStanding(db, employee).kind === "ordinary") return undefined;
+  return `"${employee}" is one of a person's own employees (or sits in a personal department), which only that person starts; no cron job or connector may name it`;
 }
 
 /** A hash of what the person last saved of an employee: its persona, engine and model. */

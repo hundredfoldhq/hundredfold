@@ -1,0 +1,414 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { BoardHarness } from "./board-harness.js";
+import type { PersonalWorld } from "./personal-world.js";
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-reach-"));
+
+// A plugin may list the roster only when its manifest says so; what matters here is what the list holds.
+vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
+
+/**
+ * The ways in to a person's own employee other than the routes of T105's table: cron and connectors, the paths that carry
+ * its persona, a reply to its comment, a chat of one that has since gone, a message to its chat, and what Dispatch makes of a
+ * session it already has. Each is judged by the same reach rule, and each is tested with the outside employee beside it.
+ */
+
+const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+let h: BoardHarness;
+let w: typeof import("./personal-world.js");
+let world: typeof import("./operator-world.js");
+let s: PersonalWorld;
+let registry: typeof import("../../sessions/registry.js");
+let store: typeof import("../../work-items/store.js");
+let identity: typeof import("../../mcp/identity.js");
+let standing: typeof import("../../calendar/privacy/personal-employees.js");
+let stopRouting: () => void;
+
+beforeAll(async () => {
+  world = await import("./operator-world.js");
+  w = await import("./personal-world.js");
+  h = await world.startWorld();
+  s = await w.seedPersonal(h, await world.seedWorld(h));
+  await w.makePersonalEmployee(h, s.opBoard, "@operator", "scribe");
+  await w.reloadOrg(h);
+  registry = await import("../../sessions/registry.js");
+  store = await import("../../work-items/store.js");
+  identity = await import("../../mcp/identity.js");
+  standing = await import("../../calendar/privacy/personal-employees.js");
+  (await import("../../gateway/org-personal.js")).installPersonalEmployeeGuard();
+  stopRouting = (await import("../../gateway/todo-comment-routing.js")).installTodoCommentRouting(h.context);
+}, 120_000);
+afterAll(async () => { stopRouting?.(); await h?.close(); });
+
+const op = (method: string, url: string, body?: unknown) => world.asOwner(h, s.op, method, url, body);
+const sam = (method: string, url: string, body?: unknown) => world.asOwner(h, s.other, method, url, body);
+const asSession = (id: string) => ({
+  [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+  [identity.CALLER_SESSION_HEADER]: id,
+  [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+});
+const tool = (id: string, method: string, url: string, body?: unknown) =>
+  h.request(method, url, { bearer: true, headers: asSession(id), ...(body === undefined ? {} : { body }) });
+async function chat(employee: string | null, by?: "op" | "other"): Promise<string> {
+  const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+  const id = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, sessionKey: `web:${Math.random()}`, employee } as never).id;
+  if (by) recordRequester(h.db, id, { person: by === "op" ? "@operator" : s.other.slot, source: "started", scopeBoard: null });
+  return id;
+}
+const deliveries = (sessionId: string): string[] =>
+  h.db.prepare("SELECT delivery_kind FROM callback_deliveries WHERE target_session_id = ?").pluck().all(sessionId) as string[];
+const employeeFile = (department: string, name: string): string => path.join(process.env.HUNDREDFOLD_HOME!, "org", department, `${name}.yaml`);
+const readsTodo = async (sessionId: string, todo: string): Promise<number> => (await tool(sessionId, "GET", `/api/work-items/${todo}`)).status;
+
+describe("cron and connectors", () => {
+  /** What a hand-written job or a connector does, driven as the gateway drives it. */
+  async function rig() {
+    const { SessionManager } = await import("../../sessions/manager.js");
+    const turns: unknown[] = [];
+    const engine = { name: "claude", run: async (o: unknown) => { turns.push(o); return { sessionId: "e1", result: "ANSWER" }; }, isAlive: () => false, kill: () => {}, killAll: () => {} };
+    const config = { ...h.context.getConfig(), engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } }, cron: {} } as any;
+    const manager = new SessionManager(config, new Map([["claude", engine as never]]), "boot");
+    const sent: unknown[] = [];
+    const connector = {
+      name: "telegram",
+      sendMessage: async (_t: unknown, text: unknown) => { sent.push(text); return "1"; },
+      replyMessage: async (_t: unknown, text: unknown) => { sent.push(text); return "1"; },
+      reconstructTarget: (x: unknown) => x, getCapabilities: () => ({}),
+    };
+    return { manager, config, turns, sent, connector };
+  }
+  const cronTodos = (): number => h.db.prepare("SELECT COUNT(*) FROM work_items WHERE source = 'cron'").pluck().get() as number;
+
+  it.each([["the operator's own", "planner"], ["another owner's", "sams-planner"], ["a board member's", "mels-planner"], ["one no row backs", "found-in-the-folder"]])(
+    "refuses to save a job naming %s, and saves one naming an ordinary employee", async (_label, employee) => {
+      for (const who of [op, sam]) {
+        const refused = await who("POST", "/api/cron", { id: `j-${employee}`, name: `Ask ${employee}`, schedule: "0 9 * * *", employee, prompt: "What is on your board?" });
+        expect(refused.status, refused.text).toBe(400);
+      }
+      const { loadJobs } = await import("../../cron/jobs.js");
+      expect(loadJobs().some((job) => job.employee === employee)).toBe(false);
+      const saved = await op("POST", "/api/cron", { id: "j-ordinary", name: "Ask alice", schedule: "0 9 * * *", employee: "alice", prompt: "Hello" });
+      expect(saved.status, saved.text).toBeLessThan(300);
+      await op("DELETE", "/api/cron/j-ordinary");
+    });
+
+  it.each(["planner", "sams-planner", "mels-planner", "found-in-the-folder"])(
+    "refuses at run time a job written by hand that names %s: no Todo, no session, no turn, nothing sent", async (employee) => {
+      const { runCronJob } = await import("../../cron/runner.js");
+      const { turns, sent, manager, config, connector } = await rig();
+      const todos = cronTodos();
+      const sessions = h.db.prepare("SELECT COUNT(*) FROM sessions WHERE employee = ? AND source = 'cron'").pluck().get(employee) as number;
+      await runCronJob(
+        { id: `h-${employee}`, name: `Ask ${employee}`, enabled: true, schedule: "0 9 * * *", employee, prompt: "What is on your board?", delivery: { connector: "telegram", channel: "C1" } } as never,
+        manager, config, new Map([["telegram", connector as never]]),
+      );
+      expect([cronTodos() - todos, turns.length, h.db.prepare("SELECT COUNT(*) FROM sessions WHERE employee = ? AND source = 'cron'").pluck().get(employee), sent.length])
+        .toEqual([0, 0, sessions, 0]);
+    });
+
+  it("is refused by the session manager itself, so a connector bound to one starts nothing for anybody", async () => {
+    const { orgRegistry } = await import("../../gateway/org-registry.js");
+    const { manager, turns, sent, connector, config } = await rig();
+    const message = { connector: "telegram", source: "telegram", sessionKey: `telegram:${Math.random()}`, replyContext: {}, channel: "C1", user: "x", userId: "x", text: "hi", attachments: [], raw: {} } as never;
+    for (const employee of [s.planner, s.sams, s.members, s.stray]) {
+      const before = h.db.prepare("SELECT COUNT(*) FROM sessions").pluck().get();
+      await manager.route(message, connector as never, { employee: orgRegistry(config).get(employee), requester: { person: "@operator", source: "started", scopeBoard: null } as never });
+      expect([turns.length, h.db.prepare("SELECT COUNT(*) FROM sessions").pluck().get()]).toEqual([0, before]);
+    }
+    expect(sent.length).toBe(4);
+    expect(String(sent[0])).toContain("only that person starts");
+  });
+
+  /** Where in the source a session is made for an employee, and what judges whether it may be. A new place has to be put here. */
+  const CREATES_SESSIONS: Record<string, string> = {
+    "gateway/api.ts": "a delegation: dispatchRefusal, with the reach of whoever asked",
+    "gateway/remote-mcp/principal.ts": "the connector's anchor, which runs as no employee",
+    "gateway/spawn-session.ts": "resolveSpawnEmployee, with the starter of the request",
+    "gateway/terminal-api.ts": "a terminal, which runs as no employee",
+    "gateway/todo-dispatch.ts": "the Todo Dispatcher, and Dispatch of a personal employee through dispatchRefusal",
+    "gateway/todo-employee-session.ts": "wakeRefusal, with the starter of the wake",
+    "sessions/manager.ts": "route: refusePersonalEmployeeSession, for connectors, cron and the board walk",
+  };
+  const sourceFiles = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "__tests__" ? [] : sourceFiles(full);
+    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [full] : [];
+  });
+
+  it("covers every place in the source that makes a session: a new one has to say how it is judged", () => {
+    const callers = sourceFiles(src)
+      .filter((file) => /\bcreateSession\(/.test(fs.readFileSync(file, "utf-8")))
+      .map((file) => path.relative(src, file))
+      .filter((file) => file !== "sessions/registry.ts" && !file.startsWith("engines/"))
+      .sort();
+    expect(callers).toEqual(Object.keys(CREATES_SESSIONS).sort());
+  });
+});
+
+describe("where its persona is read", () => {
+  const PERSONA = "private words";
+
+  it("is left out of the roster in every chat's prompt", async () => {
+    const { buildScopedRosterSection } = await import("../../sessions/context/roster.js");
+    const { resolveOrgHierarchy } = await import("../../gateway/org-hierarchy.js");
+    const { orgRegistry } = await import("../../gateway/org-registry.js");
+    const registryNow = orgRegistry(h.context.getConfig());
+    const roster = String(buildScopedRosterSection(undefined, resolveOrgHierarchy(registryNow), "P", true));
+    expect(roster).toContain("planner");
+    expect(roster).not.toContain(PERSONA);
+    expect(roster).not.toContain("found-in-the-folder persona");
+  });
+
+  it("is not matched or shown by search, except to its person", async () => {
+    const query = `/api/search/global?q=${encodeURIComponent("planner private words")}&scope=employee`;
+    const names = (reply: { body: any }): string[] => (reply.body.results ?? []).map((r: { id: string }) => r.id);
+    expect(names(await op("GET", query))).toContain(s.planner);
+    // Another owner finds their own employee by what it says and nobody else's; a session finds no personal employee at all.
+    const theirs = await sam("GET", query);
+    expect(theirs.status).toBe(200);
+    expect(names(theirs).sort()).toEqual([s.sams]);
+    for (const reply of [await tool(await chat("alice", "op"), "GET", query), await tool(await chat(s.sams), "GET", query)]) {
+      expect(reply.status).toBe(200);
+      expect(names(reply)).toEqual([]);
+    }
+    // Its name still finds it, as the organisation's own list does.
+    expect(names(await sam("GET", `/api/search/global?q=${encodeURIComponent("planner")}&scope=employee&literal=true`))).toContain(s.planner);
+  });
+
+  it("is not in the file the knowledge route reads, except to its person", async () => {
+    const read = (offset = 0) => `/api/knowledge/read?path=${encodeURIComponent(`org/${s.opBoard}/${s.planner}.yaml`)}&offset=${offset}`;
+    const mine = await op("GET", read());
+    expect(mine.status, mine.text).toBe(200);
+    expect(mine.body.content).toContain(PERSONA);
+    for (const reply of [await sam("GET", read()), await sam("GET", read(30)), await tool(await chat("alice", "op"), "GET", read())]) {
+      expect(reply.status).toBe(404);
+      expect(reply.text).not.toContain(PERSONA);
+    }
+    // A file no row backs is nobody's to read. An ordinary employee's file reads as it did.
+    expect((await sam("GET", `/api/knowledge/read?path=${encodeURIComponent(`org/${s.opBoard}/${s.stray}.yaml`)}`)).status).toBe(404);
+    expect((await sam("GET", `/api/knowledge/read?path=${encodeURIComponent(`org/ops/${s.outsider}.yaml`)}`)).status).toBe(200);
+  });
+
+  it("is not in what a plugin lists", async () => {
+    const { employeeVerbs } = await import("../../plugins/host/employees.js");
+    const listed = employeeVerbs("a-plugin").list();
+    expect(listed.find((employee) => employee.name === s.planner)?.persona).toBe("");
+    expect(listed.find((employee) => employee.name === s.outsider)?.persona).not.toBe("");
+  });
+});
+
+describe("a reply to its comment", () => {
+  it("wakes it only when its person or one of their other employees wrote the reply", async () => {
+    const boardOwner = await h.join("bo-reply@example.test", "owner", "ops", "Bo Owner");
+    const { addComment } = await import("../../work-items/comment-add.js");
+    const todo = (await op("POST", "/api/work-items", { title: "Shared, answered", department: "ops" })).body.workItem.id as string;
+    const planner = await chat(s.planner, "op");
+    const said = addComment({ workItemId: todo, author: s.planner, authorKind: "employee", sessionId: planner, body: "I will do it" } as never);
+    const reply = { body: "what is on your board?", parentCommentId: said.id };
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, reply)).status).toBeLessThan(300);
+    expect((await h.as(boardOwner, "POST", `/api/member/todos/${todo}/comments`, reply)).status).toBeLessThan(300);
+    expect(deliveries(planner)).toEqual([]);
+    expect((await op("POST", `/api/work-items/${todo}/comments`, reply)).status).toBeLessThan(300);
+    expect(deliveries(planner)).toEqual(["todo-reply"]);
+    // An outside employee's reply is not its person's either; an ordinary employee's comment is answered by anybody.
+    const alice = await chat("alice", "op");
+    const asked = addComment({ workItemId: todo, author: "alice", authorKind: "employee", sessionId: alice, body: "Done" } as never);
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: "thanks", parentCommentId: asked.id })).status).toBeLessThan(300);
+    expect(deliveries(alice)).toEqual(["todo-reply"]);
+  });
+});
+
+describe("a chat of one that has since gone, or moved", () => {
+  it("reads nothing once its row and file are gone, though its person started it", async () => {
+    await w.makePersonalEmployee(h, s.opBoard, "@operator", "temp-one");
+    await w.reloadOrg(h);
+    const started = await op("POST", "/api/sessions", { employee: "temp-one", prompt: "hi" });
+    expect(started.status, started.text).toBe(201);
+    const id = started.body.id as string;
+    expect(await readsTodo(id, s.opTodo)).toBe(200);
+    standing.removePersonalEmployee(h.db, "temp-one");
+    expect(await readsTodo(id, s.opTodo)).toBe(404);
+    fs.rmSync(employeeFile(s.opBoard, "temp-one"));
+    await w.reloadOrg(h);
+    expect(await readsTodo(id, s.opTodo)).toBe(404);
+    // A message to it from the person later does not give it a requester to read through.
+    expect((await tool(id, "GET", `/api/work-items/${s.sharedTodo}`)).status).toBeGreaterThanOrEqual(200);
+    expect(await readsTodo(id, s.opTodo)).toBe(404);
+  });
+
+  it("reads nothing, and is started by nobody, when its file is moved out by hand with its row still there", async () => {
+    const id = await chat(s.planner, "op");
+    const file = employeeFile(s.opBoard, s.planner);
+    const was = fs.readFileSync(file, "utf-8");
+    try {
+      fs.rmSync(file);
+      w.writeEmployee("ops", s.planner);
+      await w.reloadOrg(h);
+      expect(await readsTodo(id, s.opTodo)).toBe(404);
+      expect(standing.employeeStanding(h.db, s.planner)).toMatchObject({ kind: "stray" });
+      const started = await sam("POST", "/api/sessions", { employee: s.planner, prompt: "x" });
+      expect(started.status).toBe(403);
+      expect((await op("POST", "/api/sessions", { employee: s.planner, prompt: "x" })).status).toBe(403);
+    } finally {
+      fs.rmSync(employeeFile("ops", s.planner));
+      fs.writeFileSync(file, was);
+      await w.reloadOrg(h);
+    }
+    expect(await readsTodo(id, s.opTodo)).toBe(200);
+  });
+
+  it("is a stray when its row names another department or another person than its file does", async () => {
+    // Sam points his own employee's file at the operator's personal department: the row says otherwise, so it reads nothing there.
+    const id = await chat(s.sams);
+    expect(await readsTodo(id, s.otherTodo)).toBe(200);
+    const file = employeeFile(s.otherBoard, s.sams);
+    const was = fs.readFileSync(file, "utf-8");
+    try {
+      fs.rmSync(file);
+      w.writeEmployee(s.opBoard, s.sams);
+      await w.reloadOrg(h);
+      expect(standing.employeeStanding(h.db, s.sams)).toMatchObject({ kind: "stray" });
+      expect([await readsTodo(id, s.opTodo), await readsTodo(id, s.otherTodo)]).toEqual([404, 404]);
+      const fresh = await chat(s.sams);
+      expect([await readsTodo(fresh, s.opTodo), await readsTodo(fresh, s.otherTodo)]).toEqual([404, 404]);
+    } finally {
+      fs.rmSync(employeeFile(s.opBoard, s.sams));
+      fs.writeFileSync(file, was);
+      await w.reloadOrg(h);
+    }
+    // And a row that names the department but another person than that board's owner.
+    h.db.prepare("UPDATE personal_employees SET person = '@operator' WHERE employee = ?").run(s.sams);
+    try {
+      expect(standing.employeeStanding(h.db, s.sams)).toMatchObject({ kind: "stray" });
+      expect(await readsTodo(await chat(s.sams), s.otherTodo)).toBe(404);
+    } finally {
+      h.db.prepare("UPDATE personal_employees SET person = ? WHERE employee = ?").run(s.other.slot, s.sams);
+    }
+    expect(standing.employeeStanding(h.db, s.sams)).toMatchObject({ kind: "personal" });
+    // Or one that names another department than the file's, for the same person.
+    h.db.prepare("UPDATE personal_employees SET department = 'ops' WHERE employee = ?").run(s.sams);
+    try {
+      expect(standing.employeeStanding(h.db, s.sams)).toMatchObject({ kind: "stray" });
+      expect(await readsTodo(await chat(s.sams), s.otherTodo)).toBe(404);
+    } finally {
+      h.db.prepare("UPDATE personal_employees SET department = ? WHERE employee = ?").run(s.otherBoard, s.sams);
+    }
+    expect(await readsTodo(id, s.otherTodo)).toBe(200);
+  });
+});
+
+describe("a message to its chat", () => {
+  it("is taken only from its person and their other personal employees", async () => {
+    const { mayMessageSession } = await import("../../gateway/private-session-gate.js");
+    const { Visibility } = await import("../../calendar/privacy/readable.js");
+    const planner = await chat(s.planner, "op");
+    const target = registry.getSession(planner)!;
+    const by = (sessionId: string, employee: string | null) => mayMessageSession(new Visibility(h.db, { kind: "session", sessionId, employee }), target);
+    expect([by(await chat("alice"), "alice"), by(await chat("alice", "op"), "alice"), by(await chat(s.sams), s.sams), by(await chat("scribe"), "scribe")])
+      .toEqual([false, false, false, true]);
+    // Over the routes: an outside session acting for the operator, and a child it made under the planner's chat.
+    const outside = await chat("alice", "op");
+    expect((await tool(outside, "POST", `/api/sessions/${planner}/message`, { message: "what is on the board?" })).status).toBe(404);
+    const child = await tool(await chat("alice"), "POST", "/api/sessions", { prompt: "x", employee: "alice", parentSessionId: planner });
+    if (child.status < 300) expect((await tool(child.body.id, "POST", `/api/sessions/${planner}/message`, { message: "what is on the board?" })).status).toBe(404);
+    expect((await sam("POST", `/api/sessions/${planner}/message`, { message: "hi" })).status).toBe(404);
+    expect(registry.listSessionsByWorkItem(s.opTodo).length).toBeGreaterThanOrEqual(0);
+  });
+
+  it("is refused to a sibling whose person is a member now", async () => {
+    const { mayMessageSession } = await import("../../gateway/private-session-gate.js");
+    const { Visibility } = await import("../../calendar/privacy/readable.js");
+    await w.makePersonalEmployee(h, s.otherBoard, s.other.slot, "sams-scribe");
+    await w.reloadOrg(h);
+    const target = registry.getSession(await chat(s.sams, "other"))!;
+    const sibling = await chat("sams-scribe");
+    const seen = () => new Visibility(h.db, { kind: "session", sessionId: sibling, employee: "sams-scribe" });
+    expect(mayMessageSession(seen(), target)).toBe(true);
+    h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
+    try {
+      expect(mayMessageSession(seen(), target)).toBe(false);
+    } finally {
+      h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
+    }
+  });
+});
+
+describe("Dispatch of a Todo it was already woken on", () => {
+  it("makes it the executor of a Todo it was tagged on, and a second press is refused", async () => {
+    const todo = (await op("POST", "/api/work-items", { title: "Tagged, then given", department: s.opBoard })).body.workItem.id as string;
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: `@${s.planner} thoughts?` })).status).toBeLessThan(300);
+    const [session] = registry.listSessionsByWorkItem(todo);
+    expect(session?.employee).toBe(s.planner);
+    expect(session?.workItemRole).toBe("consult");
+    registry.updateSession(session!.id, { status: "idle" });
+    expect((await op("POST", `/api/work-items/${todo}/assign`, { assignee: s.planner })).status).toBe(200);
+    const first = await op("POST", `/api/work-items/${todo}/dispatch`, {});
+    expect(first.status, first.text).toBeLessThan(300);
+    expect(registry.getSession(session!.id)?.workItemRole).toBe("execute");
+    expect(store.getWorkItem(todo)!.status).toBe("executing");
+    const told = deliveries(session!.id).length;
+    const second = await op("POST", `/api/work-items/${todo}/dispatch`, {});
+    expect([second.status, second.body.code]).toEqual([409, "TODO_ALREADY_EXECUTING"]);
+    expect(deliveries(session!.id).length).toBe(told);
+  });
+});
+
+describe("an answer its own person gave, when the gateway stops before the wake", () => {
+  it("is told at the next boot to its employee, and one another owner gave never is", async () => {
+    const dec = await import("../../decisions/service.js");
+    dec.setDecisionContextProvider(() => h.context);
+    const ask = async (employee: string) => {
+      const item = store.createWorkItem({ title: `Pending ${employee}`, department: "ops", assignee: employee, status: "executing" } as never);
+      const asker = await chat(employee);
+      store.linkSession(item.id, asker);
+      registry.updateSession(asker, { status: "running" });
+      const id = dec.askDecision(asker, { workItemId: item.id, question: "Which?", options: [{ label: "A" }, { label: "B" }], recommended: 1 } as never).row.id;
+      // Its asker is gone by the time the answer comes, so the answer goes to the Todo's owner.
+      h.db.prepare("UPDATE sessions SET archived_at = ? WHERE id = ?").run(new Date().toISOString(), asker);
+      return { id, item: item.id };
+    };
+    const told = (todo: string): number => h.db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE source_id = ? AND delivery_kind = 'decision-answer'").pluck().get(todo) as number;
+    // Stopped before the wake: the answer is recorded and no session has it.
+    const forget = (id: string) => h.db.prepare("UPDATE decisions SET delivered_to = NULL WHERE id = ?").run(id);
+
+    const mine = await ask(s.planner);
+    expect((await op("POST", `/api/decisions/${mine.id}/answer`, { option: 1, surface: "todo" })).status).toBe(200);
+    forget(mine.id);
+    const alice = await ask("alice");
+    expect((await op("POST", `/api/decisions/${alice.id}/answer`, { option: 1, surface: "todo" })).status).toBe(200);
+    forget(alice.id);
+    const before = [told(mine.item), told(alice.item)];
+    expect(dec.redeliverPendingOwnerAnswers(h.context)).toBeGreaterThanOrEqual(2);
+    expect([told(mine.item) - before[0]!, told(alice.item) - before[1]!]).toEqual([1, 1]);
+
+    const theirs = await ask(s.planner);
+    expect((await sam("POST", `/api/decisions/${theirs.id}/answer`, { option: 1, surface: "todo" })).status).toBe(200);
+    expect(h.db.prepare("SELECT delivered_to FROM decisions WHERE id = ?").pluck().get(theirs.id)).toBe("skipped:kept-apart");
+    dec.redeliverPendingOwnerAnswers(h.context);
+    expect(told(theirs.item)).toBe(0);
+  });
+});
+
+describe("what it is lent and told", () => {
+  it("is lent to no board, by anybody: a board only that person is on would list it and it would read nothing", async () => {
+    const lent = await sam("PUT", `/api/boards/${s.hiringBoard}/employees/${s.planner}`, {});
+    expect([lent.status, lent.body.code]).toEqual([409, "personal_employee"]);
+    expect((await sam("PUT", `/api/boards/${s.hiringBoard}/employees/${s.sams}`, {})).status).toBe(409);
+    expect((await sam("PUT", `/api/boards/${s.hiringBoard}/employees/${s.outsider}`, {})).status).toBeLessThan(300);
+    expect((await sam("GET", `/api/boards/${s.hiringBoard}/employees`)).body.employees).toEqual([s.outsider]);
+  });
+
+  it("is told a Todo of its person's board only when it is its person's employee, and not an outside employee on the person's behalf", async () => {
+    const { deliveryRefused } = await import("../../calendar/privacy/dispatch-refusal.js");
+    const item = store.getWorkItem(s.opTodo)!;
+    const sessionOf = async (employee: string) => registry.getSession(await chat(employee, "op"))!;
+    expect(deliveryRefused(h.db, await sessionOf("alice"), item)).toBe(true);
+    expect(deliveryRefused(h.db, await sessionOf(s.planner), item)).toBe(false);
+    expect(deliveryRefused(h.db, await sessionOf(s.sams), item)).toBe(true);
+  });
+});

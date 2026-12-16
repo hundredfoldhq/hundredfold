@@ -14,6 +14,7 @@ import { isHumanTag } from "../work-items/blocker-addressee.js";
 import { getUserById } from "../accounts/users.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
@@ -101,11 +102,19 @@ export const MAX_AGENT_REPLIES_PER_TODO = 20;
  *  still be messaged. Never the author's own session or employee, and never a
  *  system employee's, which a mention cannot wake either. */
 function answeredSession(comment: WorkItemComment, authorEmployee: string | undefined, roster: Roster): Session | undefined {
+  const session = answeredCommentSession(comment);
+  if (!session || session.id === comment.sessionId || !scopedReplyAllowed(comment, session)) return undefined;
+  if (answersItself(session, authorEmployee, roster) || silencedByDetachment(comment, session)) return undefined;
+  // A reply is a start like a mention: a person's own employee answers only its person and their other personal employees.
+  if (reachRefusalFor(initDb(), session.employee, starterOfComment(initDb(), comment))) return undefined;
+  return session;
+}
+
+/** The session that wrote the comment this one replies to, when it can be messaged. */
+function answeredCommentSession(comment: WorkItemComment): Session | undefined {
   const answered = comment.repliedToId ? getComment(comment.repliedToId) : undefined;
   const session = answered?.sessionId ? getSession(answered.sessionId) : undefined;
-  if (!session || !canMessageSession(session) || session.id === comment.sessionId || !scopedReplyAllowed(comment, session)) return undefined;
-  if (answersItself(session, authorEmployee, roster) || silencedByDetachment(comment, session)) return undefined;
-  return session;
+  return session && canMessageSession(session) ? session : undefined;
 }
 
 /**

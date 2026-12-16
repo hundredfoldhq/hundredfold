@@ -5,7 +5,7 @@ import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import type { WorkItem } from "../../work-items/store.js";
 import { isCalendarRunSession } from "../runs/confine.js";
 import { isActiveOwner, operatorMode } from "../operator-mode.js";
-import { employeeStanding, personalSlots } from "./personal-employees.js";
+import { personalSlots, sessionStanding } from "./personal-employees.js";
 import { holdsOwnerRole, personSlots, readsExternalEvents, type Reader } from "./readable.js";
 import { requesterOf } from "./requesters.js";
 import { worksOnlyFor } from "./started-for.js";
@@ -67,7 +67,7 @@ const strayCalendars = (reader: SessionReader): SessionCalendars =>
   ({ own: undefined, opens: () => false, actsFor: () => false, actsForOwner: () => false, opensTodo: (item) => worksOnlyFor(reader.sessionId, item) });
 
 export function sessionCalendars(db: DatabaseType, reader: SessionReader): SessionCalendars {
-  const standing = employeeStanding(db, reader.employee);
+  const standing = sessionStanding(db, reader.sessionId, reader.employee);
   if (standing.kind === "personal") return personalCalendars(db, reader, standing.person);
   return standing.kind === "stray" ? strayCalendars(reader) : ordinaryCalendars(db, reader);
 }

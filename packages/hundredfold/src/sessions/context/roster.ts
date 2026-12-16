@@ -1,6 +1,7 @@
 import { compactEmployeeRole } from "../../shared/employee-role.js";
 import type { Employee, OrgHierarchy, OrgNode } from "../../shared/types.js";
 import { LEGACY_PORTAL_NAME } from "../../shared/brand.js";
+import { personaIsHidden } from "../../shared/personal-persona.js";
 
 const WORKING_ROSTER_HEADING = "## Working roster (scoped orientation; not exhaustive)";
 const FULL_ROSTER_HINT = "Use `find_employees` / `list_employees` for the full roster and `get_employee` for a finalist's full persona.";
@@ -22,7 +23,8 @@ interface RosterGroup {
 }
 
 function rosterRole(employee: Employee): string {
-  const role = compactEmployeeRole(employee.persona) ?? employee.displayName;
+  // A person's own employee is listed by name: its persona is its person's alone, and this roster goes into every chat.
+  const role = (personaIsHidden(employee.name) ? undefined : compactEmployeeRole(employee.persona)) ?? employee.displayName;
   return role.replace(/[`|]/g, "").replace(/\s+/g, " ").trim();
 }
 

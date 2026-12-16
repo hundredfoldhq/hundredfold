@@ -3,6 +3,8 @@ import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/pri
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { memberIdOf } from "../work-items/member-identity.js";
 import { recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
@@ -382,10 +384,25 @@ const answererOf = (caller: DecisionAnswerCaller): DecisionAnswerer => (caller.k
  * Who is told the answer. A person's own employee is told only by its person: another's answer is recorded and kept, and
  * wakes nobody (call C83), so the target is dropped and the Todo's owner is not woken for it either.
  */
-function answerGoesTo(caller: DecisionAnswerCaller, item: WorkItem | undefined, chosen: Session | undefined): { target: Session | undefined; wakeOwner: boolean } {
+function answerGoesTo(caller: DecisionAnswerCaller, item: WorkItem | undefined, chosen: Session | undefined): { target: Session | undefined; wakeOwner: boolean; deliveredTo: string | null } {
   const told = chosen ? chosen.employee : (item ? ownerEmployee(contextProvider?.(), item)?.name : undefined);
   const keptApart = !answerReaches(caller, told);
-  return { target: keptApart ? undefined : chosen, wakeOwner: !keptApart && chosen === undefined };
+  // An answer kept apart is stamped so the boot sweep never tells it to a person's own employee later.
+  const target = keptApart ? undefined : chosen;
+  return { target, wakeOwner: !keptApart && chosen === undefined, deliveredTo: target?.id ?? (keptApart ? KEPT_APART : null) };
+}
+
+/** What `delivered_to` holds for an answer kept from a person's own employee, which was never to be told it. */
+const KEPT_APART = "skipped:kept-apart";
+
+/**
+ * Who an answer already recorded was given by, as a start: the operator, or the member's own slots. An answer another
+ * owner gave was stamped as kept apart when it was recorded, so what is left here and said "the operator" was the operator's.
+ */
+function starterOfRecordedAnswer(row: DecisionRow): Starter {
+  if (row.answeredBy === "operator") return { kind: "person", slots: [OPERATOR_ASSIGNEE] };
+  const member = row.answeredBy ? memberIdOf(row.answeredBy) : undefined;
+  return member ? { kind: "person", slots: personSlots(initDb(), member) } : NOBODY;
 }
 
 /** The whole of an answer, run in one transaction. */
@@ -397,9 +414,9 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   assertAnswerFits(row, answer);
   const asker = getSession(row.askerSessionId);
   const gone = askerIsGone(row, asker);
-  const { target, wakeOwner } = answerGoesTo(caller, item, answerTarget(row, item, gone, asker));
+  const { target, wakeOwner, deliveredTo } = answerGoesTo(caller, item, answerTarget(row, item, gone, asker));
   const by = answererOf(caller);
-  if (!markAnswered(db, { id, version: row.version, option: answer.option, text: answer.text, by, surface: answer.surface, at: new Date().toISOString(), deliveredTo: target?.id ?? null })) {
+  if (!markAnswered(db, { id, version: row.version, option: answer.option, text: answer.text, by, surface: answer.surface, at: new Date().toISOString(), deliveredTo })) {
     throw resolvedRefusal(getDecision(db, id)!);
   }
   if (item) transition(item.id, "executing", by, { decision: id, detail: { decision: id, answeredBy: by, surface: answer.surface } });
@@ -509,7 +526,7 @@ export function redeliverPendingOwnerAnswers(context: ApiContext, now = Date.now
     if (lapse) {
       stampOwnerAnswerSkipped(db, row.id, lapse);
       logger.info(`decision ${row.id}: its answer is no longer delivered to the Todo's owner (${lapse})`);
-    } else if (deliverAnswerToOwner(context, row, NOBODY)) delivered += 1;
+    } else if (deliverAnswerToOwner(context, row, starterOfRecordedAnswer(row))) delivered += 1;
   }
   return delivered;
 }
