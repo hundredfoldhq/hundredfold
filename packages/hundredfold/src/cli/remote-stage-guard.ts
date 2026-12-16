@@ -25,6 +25,7 @@ export const COMMANDS_REFUSED_IN_REMOTE_STAGE: ReadonlySet<string> = new Set([
   "migrate",
   "nuke",
   "backup",
+  "operator-account",
 ]);
 
 /** Throws when the top-level command in `commandPath` (e.g. `["backup", "run"]`)

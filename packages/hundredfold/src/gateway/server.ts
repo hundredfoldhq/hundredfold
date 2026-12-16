@@ -91,7 +91,7 @@ import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
-import { requestAccountId } from "../accounts/request-account.js";
+import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
 import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
@@ -1125,7 +1125,7 @@ export async function startGateway(
     const identified = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
     const trusted = !identified && (authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME)
       || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
-    return socketReader(initDb, trusted, requestAccountId(req, HUNDREDFOLD_HOME, accounts));
+    return socketReader(initDb, trusted, requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken));
   };
 
   const server = http.createServer(createGatewayRequestHandler({

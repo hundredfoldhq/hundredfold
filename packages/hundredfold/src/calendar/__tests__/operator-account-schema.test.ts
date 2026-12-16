@@ -52,6 +52,40 @@ describe("the operator's account table is additive", () => {
     upgraded.close();
   });
 
+  it("boots from a home released without the setting or its log, with two owner accounts, and closes nothing (call C79)", async () => {
+    const file = path.join(tmp, "released-two-owners.db");
+    const released = new Database(file);
+    migrate.migrateWorkItemsSchema(released, "absent");
+    released.exec("DROP TABLE calendar_operator_account; DROP TABLE calendar_operator_events");
+    released.close();
+    expect(migrate.preflightWorkItemsDatabase(file)).toBe("current");
+    const upgraded = new Database(file);
+    expect(migrate.migrateWorkItemsSchema(upgraded, "current").rebuilt).toBe(false);
+    expect(() => migrate.verifyCurrentWorkItemSchema(upgraded)).not.toThrow();
+    const [, events] = account.CALENDAR_OPERATOR_TABLES;
+    expect(shape(storedSql(upgraded, events!.name))).toBe(shape(events!.tableDdl));
+    // Two owner accounts, nobody chose, nothing confirmed: every owner is the operator, as in the release.
+    for (const [id, email] of [["usr_aaaaaaaaaaaa", "a@example.test"], ["usr_bbbbbbbbbbbb", "b@example.test"]]) {
+      upgraded.prepare("INSERT INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at) VALUES (?, ?, ?, 'owner', 'active', 'then', 'x', 'then')").run(id, email, email);
+    }
+    const mode = await import("../operator-mode.js");
+    const { personSlots } = await import("../privacy/readable.js");
+    expect(mode.operatorMode(upgraded)).toEqual({ closed: false });
+    expect(personSlots(upgraded, "usr_aaaaaaaaaaaa")).toEqual(["user:usr_aaaaaaaaaaaa", "@operator"]);
+    expect(personSlots(upgraded, "usr_bbbbbbbbbbbb")).toEqual(["user:usr_bbbbbbbbbbbb", "@operator"]);
+    expect(mode.operatorDecisionPending(upgraded)).toBe(true);
+    upgraded.close();
+  });
+
+  it("answers open on a database that has no setting table at all, and closed on one it cannot read", async () => {
+    const mode = await import("../operator-mode.js");
+    const bare = new Database(":memory:");
+    expect(mode.operatorMode(bare)).toEqual({ closed: false });
+    bare.exec("CREATE TABLE calendar_operator_account (id INTEGER)");
+    // A table of another shape cannot be read: personal things close rather than open.
+    expect(mode.operatorMode(bare)).toMatchObject({ closed: true, account: null });
+  });
+
   it("refuses at preflight when it is present at another shape", () => {
     const file = path.join(tmp, "changed.db");
     const db = new Database(file);

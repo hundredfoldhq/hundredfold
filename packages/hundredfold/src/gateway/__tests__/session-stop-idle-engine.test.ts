@@ -71,19 +71,19 @@ describe("stopping an idle Claude session that holds background tasks", () => {
     expect((await stop(session.id)).body).toMatchObject({ noop: true, endingBackgroundTasks: [] });
   });
 
-  it("tells someone who may not read the session only that there were tasks", async () => {
+  it("is not there for someone who may not read the session: it answers as for an id that does not exist and stops nothing (call C78)", async () => {
     const { makePrivate, markSession, clearPrivacy } = await import("../../calendar/__tests__/private-boards-fixture.js");
     const db = (await import("../../shared/db.js")).initDb();
-    const { session } = parkedSession();
+    const { session, process } = parkedSession();
     makePrivate(db, "home", { personalOwner: "user:usr_member" });
     markSession(db, session.id, "home");
 
     const { status, body } = await stop(session.id);
     clearPrivacy(db);
 
-    expect(status).toBe(200);
-    expect(body.endingBackgroundTasks.map((task: object) => Object.keys(task))).toEqual([["id", "kind", "startedAt"], ["id", "kind", "startedAt"]]);
-    expect(JSON.stringify(body)).not.toMatch(/npm test|run\.log|suite/);
+    expect(status).toBe(404);
+    expect(JSON.stringify(body)).not.toMatch(/npm test|run\.log|suite|bash1|mon1/);
+    expect(process.killed).toBe(false);
   });
 
   it("starts no turn to report the loss, and tells the turn its owner starts next", async () => {
