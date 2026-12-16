@@ -56,10 +56,10 @@ const isPost = ({ method, pathname }: ParsedRoute, route: string): boolean => me
 /** Stopping a run is a power over the company, which every owner holds: not "holds the `@operator` slot". */
 const isOwner = ({ reader }: Visibility): boolean => readerIsOwner(reader);
 
-function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownSend: OwnSend): boolean {
+function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDelivery: OwnDelivery): boolean {
+  // The gateway's own delivery into this chat, a scheduler run's included: whoever made it was judged when it was made.
+  if (isPost(route, "/api/sessions/:id/message") && ownDelivery(session.id)) return true;
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
-  // The gateway's own delivery into this chat: claimed by the gateway and carrying its token for this chat alone.
-  if (isPost(route, "/api/sessions/:id/message") && ownSend(session.id)) return true;
   // A copy would be no run's session, and so open to everyone.
   if (isPost(route, "/api/sessions/:id/duplicate") && isMemberRun(initDb(), session.id)) return false;
   if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
@@ -69,10 +69,10 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownSend:
   return !answersWithContent(route) || canReadSession(seen, session);
 }
 
-/** Whether this request is the gateway making a send of its own into the named chat. */
-export type OwnSend = (sessionId: string) => boolean;
+/** Whether this request is the gateway making a delivery it claimed into the named chat (the ledger says so, not the request). */
+export type OwnDelivery = (sessionId: string) => boolean;
 
-export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility, ownSend: OwnSend = () => false): void {
+export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility, ownDelivery: OwnDelivery = () => false): void {
   if (!route.pathname.startsWith("/api/sessions/")) return;
   const at = 3;
   const named = route.pathname.split("/")[at];
@@ -84,7 +84,7 @@ export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibil
   }
   const session = id ? getSession(id) : undefined;
   if (!session) return;
-  if (mayUse(route, visibility(), session, ownSend)) return;
+  if (mayUse(route, visibility(), session, ownDelivery)) return;
   const parts = route.url.pathname.split("/");
   parts[at] = NO_SESSION;
   route.url.pathname = parts.join("/");

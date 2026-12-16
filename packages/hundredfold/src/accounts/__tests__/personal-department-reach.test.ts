@@ -455,19 +455,68 @@ describe("the gateway's own sends into a chat", () => {
     expect(await settled(live.id, "todo-mention")).toBe("accepted");
   });
 
-  it("is let in for the compaction turn, and the operator's own token is still not let into a chat it may not read", async () => {
+  it("is let in for the compaction turn: claimed like the resume turn, accepted by the route", async () => {
     await pointDeliveriesAtTheWorld();
     const id = await chat(s.sams, "other");
     const { enqueueViaMessageRoute } = await import("../../gateway/self-compaction-api.js");
     await expect(enqueueViaMessageRoute(id, "compact now", "Compacting")).resolves.toBeUndefined();
-    const { GATEWAY_TOKEN } = await import("./accounts-harness.js");
-    const gateway = (headers: Record<string, string>) => h.request("POST", `/api/sessions/${id}/message`, { bearer: true, headers, body: { message: "hello", role: "notification" } });
-    expect((await gateway({})).status).toBe(404);
-    expect(GATEWAY_TOKEN.length).toBeGreaterThan(0);
-    // A made-up token, or one made for another chat, opens nothing.
-    const { ownSendHeader, OWN_SEND_HEADER } = await import("../../sessions/own-sends.js");
-    expect((await gateway({ [OWN_SEND_HEADER]: "0".repeat(48) })).status).toBe(404);
-    expect((await gateway(ownSendHeader(await chat(s.sams)))).status).toBe(404);
+    expect(kinds(id)).toEqual([{ kind: "self-compaction-turn", status: "accepted" }]);
+  });
+
+  /** A delivery claimed and leased the way the gateway does it just before it sends, addressed to this chat. */
+  async function claimed(target: string, label: string): Promise<string> {
+    const { claimSessionDelivery, claimSessionDeliveryAttempt } = registry;
+    const { delivery } = claimSessionDelivery({
+      targetSessionId: target, sourceKind: "session", sourceId: target, sourceAttempt: `probe:${label}:${Math.random()}`,
+      sourceOutcome: "probe", sourceVersion: 1, deliveryKind: "parent-completion", payload: { message: "hello", displayMessage: "hello" },
+    } as never);
+    expect(claimSessionDeliveryAttempt(delivery.id, Date.now(), 60_000)).toBeDefined();
+    return delivery.id;
+  }
+  const send = (target: string, headers: Record<string, string>, body: Record<string, unknown> = {}) =>
+    h.request("POST", `/api/sessions/${target}/message`, { bearer: true, headers, body: { message: "hello", role: "notification", ...body } });
+
+  it("is let in only on a delivery the ledger shows claimed, in flight and addressed to that chat; the gateway's token alone is still the operator", async () => {
+    await pointDeliveriesAtTheWorld();
+    const { DELIVERY_ID_HEADER } = await import("../../gateway/own-delivery.js");
+    const samsChat = await chat(s.sams, "other");
+    const otherChat = await chat(s.sams, "other");
+    // The token alone, with no delivery: the operator, who may not read a second owner's chat.
+    expect((await send(samsChat, {})).status).toBe(404);
+    // A delivery id that names nothing, one for another chat, and one that is not in flight.
+    expect((await send(samsChat, { [DELIVERY_ID_HEADER]: "no-such-delivery" })).status).toBe(404);
+    const forOther = await claimed(otherChat, "other-chat");
+    expect((await send(samsChat, { [DELIVERY_ID_HEADER]: forOther }, { callbackDeliveryId: forOther })).status).toBe(404);
+    const idle = registry.claimSessionDelivery({
+      targetSessionId: samsChat, sourceKind: "session", sourceId: samsChat, sourceAttempt: `probe:unleased:${Math.random()}`,
+      sourceOutcome: "probe", sourceVersion: 1, deliveryKind: "parent-completion", payload: { message: "hello", displayMessage: "hello" },
+    } as never).delivery.id;
+    expect((await send(samsChat, { [DELIVERY_ID_HEADER]: idle }, { callbackDeliveryId: idle })).status).toBe(404);
+    // One claimed for this chat goes in, and is the one it is: sent again once accepted, it is the operator again.
+    const mine = await claimed(samsChat, "this-chat");
+    const accepted = await send(samsChat, { [DELIVERY_ID_HEADER]: mine }, { callbackDeliveryId: mine });
+    expect(accepted.status, accepted.text).toBeLessThan(300);
+    expect(kinds(samsChat).find((delivery) => delivery.status === "accepted")).toBeDefined();
+    expect((await send(samsChat, { [DELIVERY_ID_HEADER]: mine }, { callbackDeliveryId: mine })).status).toBe(404);
+    // The delivery's id with somebody else's credentials is nothing: it is the gateway's token and the ledger together.
+    const plannerChat = await chat(s.planner, "op");
+    const forPlanner = await claimed(plannerChat, "planner");
+    const byCookie = await h.request("POST", `/api/sessions/${plannerChat}/message`, {
+      cookie: s.other.cookie, headers: { [DELIVERY_ID_HEADER]: forPlanner }, body: { message: "hello", role: "notification", callbackDeliveryId: forPlanner },
+    });
+    expect(byCookie.status).toBe(404);
+  });
+
+  it("is let into a scheduler run's session on a member's calendar, which the operator may not open, and not without it", async () => {
+    await pointDeliveriesAtTheWorld();
+    const { DELIVERY_ID_HEADER } = await import("../../gateway/own-delivery.js");
+    const run = await chat(null);
+    h.db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id) VALUES (?, ?, 'manual', 'running', 'f', ?, ?)")
+      .run(`run_${Math.random()}`, s.other.slot, new Date().toISOString(), run);
+    expect((await send(run, {})).status).toBe(404);
+    const mine = await claimed(run, "run");
+    const accepted = await send(run, { [DELIVERY_ID_HEADER]: mine }, { callbackDeliveryId: mine });
+    expect(accepted.status, accepted.text).toBeLessThan(300);
   });
 
   it("is what a child's reply is, so an outside session cannot name a personal employee's chat as its child's parent", async () => {

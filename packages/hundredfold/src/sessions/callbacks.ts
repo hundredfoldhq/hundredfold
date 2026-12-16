@@ -34,7 +34,7 @@ export const CALLBACK_DELIVERY_MAX_ATTEMPTS = CALLBACK_DELIVERY_RETRY_DELAYS_MS.
 // Parent wakes travel through argv on cold spawns and bracketed paste on warm PTYs.
 // This is a transport ceiling with headroom under macOS ARG_MAX, not a preview budget.
 export const CALLBACK_REPLY_MAX_CHARS = 128_000;
-const CALLBACK_DELIVERY_ATTEMPT_LEASE_MS = 60_000;
+export const CALLBACK_DELIVERY_ATTEMPT_LEASE_MS = 60_000;
 setHeldReplyRelay({
   send: (child, text, attemptQualifier) => _sendNotification(child, { result: text }, {
     skipCompletionContract: true,
@@ -588,7 +588,7 @@ async function _sendRaw(
 
   const response = await fetch(`${gateway.baseUrl}/api/sessions/${parentSessionId}/message`, {
     method: "POST",
-    headers: internalGatewayHeaders(gateway, parentSessionId),
+    headers: internalGatewayHeaders(gateway, structured?.callbackDeliveryId),
     body: JSON.stringify({
       message,
       role: "notification",

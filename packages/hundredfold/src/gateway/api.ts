@@ -159,7 +159,7 @@ import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
-import { isOwnSend } from "../sessions/own-sends.js";
+import { claimedDeliveryInto } from "./own-delivery.js";
 import { hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
@@ -1615,7 +1615,7 @@ export async function handleApiRequest(
     if (identifiedCaller) armPrivateNotice(res, { method, pathname, url });
     // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
     if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
-    hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context), (id) => isOwnSend(req.headers, id));
+    hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context), (id) => verifyGatewayAuth(req.headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME) && claimedDeliveryInto(req.headers, id));
     filterPrivateReplies(res, { method, pathname: url.pathname, url }, () => requestVisibility(req, context));
     pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
     // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).

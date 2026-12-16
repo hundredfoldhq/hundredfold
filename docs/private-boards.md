@@ -52,8 +52,9 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   An employee whose person is not an active owner account is started by no route, judged live from the account's role.
   Dispatch of a Todo it was already woken on (by a mention) makes it that Todo's executor, so a second press is refused.
   A chat of one is named as a parent only by those who reach it, so an outside session cannot make it the parent of a child
-  (the child's reply would be a message into it); a reply the gateway itself is delivering into a chat, or the compaction turn, is let
-  into exactly that chat by a token made for the one send, and the gateway's token as a whole is exempt from nothing.
+  (the child's reply would be a message into it). A delivery the gateway itself makes into a chat (a child's reply, a mention,
+  the compaction turn, a scheduler run's included) is let in when the gateway's token comes with a delivery the ledger shows as
+  claimed, in flight and addressed to that very chat; the token alone is still the operator, who reads only what they may.
 - **Its persona** is its person's alone, wherever the gateway would hand it on: the organisation's list and reads, search, the
   knowledge file reader, the roster in every chat's prompt and what a plugin lists all leave out its persona and the role made
   from it. Its name, display name and engine stay. An employee with a shell on the gateway's machine can still read the file;

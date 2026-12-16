@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
@@ -5,11 +6,13 @@ import { readJsonBody } from "./http-helpers.js";
 import { json, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "../sessions/callback-connection.js";
-import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
+import { CALLBACK_DELIVERY_ATTEMPT_LEASE_MS, deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { stampSessionPause } from "../sessions/pause-notice.js";
 import {
   claimSelfCompaction,
   claimSessionDelivery,
+  claimSessionDeliveryAttempt,
+  deadLetterSessionDelivery,
   consumeChildReportedToParent,
   getSession,
   getSessionDelivery,
@@ -77,17 +80,33 @@ export class CompactionTurnRefusedAsStopped extends Error {
   }
 }
 
-/** Queue the compaction turn through the message route, as a notification: the
- *  route refuses it on a stopped session, so a stop that lands while this call
- *  is on its way is kept rather than lifted. */
+/**
+ * Queue the compaction turn through the message route, as a notification: the route refuses it on a stopped session, so a
+ * stop that lands while this call is on its way is kept rather than lifted. The turn is a delivery the gateway claims like
+ * the resume turn is, so the route can tell it from anybody typing into the chat (a chat the operator may not read takes it),
+ * and one that did not go through is given up on rather than left for the retry sweep to send after the session moved on.
+ */
 export async function enqueueViaMessageRoute(sessionId: string, message: string, displayMessage: string): Promise<void> {
   const gateway = internalGatewayConnection();
+  const { delivery } = claimSessionDelivery({
+    targetSessionId: sessionId,
+    sourceKind: "session",
+    sourceId: sessionId,
+    sourceAttempt: `compaction-turn:${Date.now()}:${crypto.randomUUID()}`,
+    sourceOutcome: "compaction-requested",
+    sourceVersion: 1,
+    deliveryKind: "self-compaction-turn",
+    payload: { message, displayMessage },
+  });
+  const attempt = claimSessionDeliveryAttempt(delivery.id, Date.now(), CALLBACK_DELIVERY_ATTEMPT_LEASE_MS);
+  if (!attempt) throw new Error("the compaction turn could not be claimed");
   const response = await fetch(`${gateway.baseUrl}/api/sessions/${encodeURIComponent(sessionId)}/message`, {
     method: "POST",
-    headers: internalGatewayHeaders(gateway, sessionId),
-    body: JSON.stringify({ message, role: "notification", displayMessage }),
+    headers: internalGatewayHeaders(gateway, delivery.id),
+    body: JSON.stringify({ message, role: "notification", displayMessage, callbackDeliveryId: delivery.id }),
   });
   if (response.ok) return;
+  deadLetterSessionDelivery(delivery.id, "the compaction turn was refused");
   const text = await response.text().catch(() => "");
   if (response.status === 409 && isNotDelivered(text)) throw new CompactionTurnRefusedAsStopped();
   throw new Error(`the session refused the compaction turn (${response.status}${text ? `: ${text.slice(0, 200)}` : ""})`);

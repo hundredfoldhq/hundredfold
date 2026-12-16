@@ -221,8 +221,9 @@ describe("a file in the department that no row backs, and an employee moved in b
   it("is not made by the organisation's route: nobody is moved in or out of a personal department, and a person's employee is not changed", async () => {
     const moved = await as("op", "PATCH", `/api/org/employees/${s.outsider}`, { department: s.opBoard });
     expect([moved.status, moved.body.code]).toEqual([409, "personal_department"]);
+    // A file no row backs is nobody's to change, moved out of the department or not.
     const out = await as("op", "PATCH", `/api/org/employees/${s.stray}`, { department: "ops" });
-    expect([out.status, out.body.code]).toEqual([409, "personal_department"]);
+    expect([out.status, out.body.code]).toEqual([409, "personal_employee"]);
     const changed = await as("op", "PATCH", `/api/org/employees/${s.planner}`, { persona: "rewritten" });
     expect([changed.status, changed.body.code]).toEqual([409, "personal_employee"]);
     expect(w.readEmployeeFile(s.opBoard, s.planner).persona).toBe(`${s.planner} persona, private words`);
