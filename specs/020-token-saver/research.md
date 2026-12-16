@@ -60,9 +60,25 @@ read for each later request, up to a compaction or the end. Tokens of one result
 | … builds, tests and logs, at least 2,000 | 0.5% |
 | … other shell output, at least 2,000 | 0.2% |
 | … everything under 2,000, and errors | 8.1% |
-| Reply text: 0.7% to write, 0.5% to read again | 1.2% |
+| What agents write, apart from code and commands (below) | 3.5% |
 | What a chat starts with, read on every request | up to 16% |
 
+Writing, with the cost of writing it and of reading it again in the same chat:
+
+| | Write | Read again | Total |
+|---|---|---|---|
+| Text in chats, to people and as working notes | 0.7% | 0.5% | 1.2% |
+| Briefs and messages to other agents | 0.6% | 0.4% | 1.0% |
+| Commits and pull requests | 0.3% | 0.2% | 0.5% |
+| Documents | 0.1% | 0.1% | 0.3% |
+| Memory | 0.2% | 0.1% | 0.3% |
+| Todo text | 0.1% | 0.1% | 0.2% |
+| For comparison: shell commands | 4.7% | 4.3% | 9.0% |
+| For comparison: code | 0.5% | 0.6% | 1.1% |
+| Reasoning and formatting, which transcripts do not show | 12.9% | | |
+
+- About 2.7% is in reach of FR-011 (chats, messages, memory and Todo text), less whatever is said to people, which transcripts do not
+  separate. A message is also read by the agent that gets it. That is not in the table, so the figure for messages is low.
 - A tool result is read again about 55 times, weighted by size. That, not its first reading, is most of its cost.
 - Output that FR-020 allows to be cut (1,000 tokens and up) is about **3.4%** of the cost.
 - **Limits.** The growth in context between requests suggests 2.3 characters per token, which would make tool output about 30%
@@ -91,9 +107,9 @@ hidden.
 **Limits.** One prompt, one model, through the command line, which adds to the wait. "Lost" counts any shared word of six characters
 or more, so some losses do not matter. Phase 3 repeats this against the API, with a better prompt, on 300 results.
 
-**Estimate.** 3.4% of the cost × the cut rates above is about 0.7% before costs, and the range is 0.25% to 1%. For replies: 20% off
-reply text is 0.25%, and JetBrains' 8.5% off all output is 1.7%. Together about **0.5% to 2.5%**, most likely between 1% and 2%. FR-011 leaves reports to other agents
-alone, so an installation whose agents mostly work for each other should expect the lower half.
+**Estimate.** 3.4% of the cost × the cut rates above is about 0.7% before costs, and the range is 0.25% to 1%. For writing: 20% off
+the 2.7% in reach is about 0.5%, and JetBrains' 8.5% off all output, which would include reasoning, is 1.7%. Together about **0.7% to
+2.7%**, most likely between 1% and 2%. An installation whose agents mostly talk to people should expect the lower half.
 
 ## R4. Cut on the way in, never later
 
@@ -141,3 +157,17 @@ long would this have been" is a guess at extra cost. LemonCrow's result shows th
 
 **Rationale**: running the Claude command for each result took about 4 seconds. Calling the API with a subscription's login is not
 something Hundredfold does, and the proxy is built to avoid it. At Haiku 5.5 prices the cost is about 0.05% of the total.
+
+## R9. The reader decides the style
+
+**Decision**: terse between agents, normal to people. The operator asked for this on 2026-12-16. It replaces the first draft, which
+was terse in chats and normal between agents.
+
+**Rationale**: messages between agents cost about as much as all text in chats, and no person has to read them. One instruction names
+both readers, because a chat can have both, and changing a chat's instructions part-way stores the whole chat again (plan.md, D2).
+
+**Risk**: a brief or a finding that is too short makes another agent do the wrong work, which costs more than the words. So FR-014 lists
+what must stay, FR-041 tests reports by having a second agent use them, and FR-065 compares how often work is sent back.
+
+**Rejected**: switching the instruction each turn by who wrote last (it breaks the cache); a small model that expands terse text for
+people (an extra cost and a second chance to lose a fact).
