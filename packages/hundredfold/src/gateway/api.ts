@@ -3791,6 +3791,7 @@ export async function handleApiRequest(
     if (await handleReparentApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
       boardMove: (caller, move, confirmed) => todoBoardMoveRefusal(req, context, caller, move, confirmed),
+      canReadBoard: (board) => requestVisibility(req, context).canReadBoard(board),
       emitProjection: (id, fromDepartment, fromRootId) => emitTodoProjectionEvent(context, id, "reparented", fromDepartment, fromRootId),
     })) return;
 

@@ -37,6 +37,8 @@ export interface ReparentApiOptions {
   resolveCaller: () => WorkItemCaller | undefined;
   /** The board-change rule for a move the reparent would make. */
   boardMove: (caller: WorkItemCaller, move: BoardMove, confirmed: boolean) => BoardMoveRefusal | undefined;
+  /** Whether the caller may read a board: a move onto one they may not would take the Todo out of their sight. */
+  canReadBoard: (board: string) => boolean;
   /** Tell the live surfaces these Todos' projections changed. */
   emitProjection: (id: string, fromDepartment?: string | null, fromRootId?: string) => void;
 }
@@ -135,14 +137,29 @@ function refuseDetachedEnd(res: ServerResponse, caller: WorkItemCaller, item: Wo
 /** Whether the move takes the Todo across boards in a way the private-board rule refuses; answers it itself. */
 function refuseBoardMove(
   res: ServerResponse,
-  boardMove: ReparentApiOptions["boardMove"],
+  { boardMove, canReadBoard }: Pick<ReparentApiOptions, "boardMove" | "canReadBoard">,
   caller: WorkItemCaller,
   { item, parent, confirmed }: { item: WorkItem; parent: WorkItem | undefined; confirmed: boolean },
 ): boolean {
   // Detached, a Todo's own department becomes its board.
-  const refused = boardMove(caller, { from: boardOfTodo(item), to: parent ? boardOfTodo(parent) : item.department }, confirmed);
+  const from = boardOfTodo(item);
+  const to = parent ? boardOfTodo(parent) : item.department;
+  const refused = boardMove(caller, { from, to }, confirmed);
   if (refused) json(res, refused.body, refused.status);
-  return refused !== undefined;
+  return refused !== undefined || refuseOutOfSight(res, canReadBoard, from, to);
+}
+
+/**
+ * A Todo given to an employee of a private board its giver is not on stays readable under its root (the assignment moves
+ * the board of a root only), but detached it would be on that board and out of the giver's sight. So would any move onto a
+ * board the caller may not read. Nothing is written, and the answer names no board: the caller may not know it is there.
+ */
+function refuseOutOfSight(res: ServerResponse, canReadBoard: ReparentApiOptions["canReadBoard"], from: string | null, to: string | null): boolean {
+  if (to === from || to === null || canReadBoard(to)) return false;
+  json(res, {
+    error: "This moves the Todo to a board you are not on, and you could no longer see it", code: "private_board_move",
+  }, 409);
+  return true;
 }
 
 /** The Todo and its new parent (if any), both standing-checked. Answers every refusal itself. */
@@ -151,7 +168,7 @@ async function resolveReparent(
   res: ServerResponse,
   caller: WorkItemCaller,
   id: string,
-  boardMove: ReparentApiOptions["boardMove"],
+  options: Pick<ReparentApiOptions, "boardMove" | "canReadBoard">,
 ): Promise<{ item: WorkItem; parentId: string | null } | undefined> {
   if (!isTodoId(id)) return badRequest(res, "Invalid Todo ID; expected <AAA>-N with a positive safe-integer suffix"), undefined;
   const item = getWorkItem(id);
@@ -162,7 +179,7 @@ async function resolveReparent(
   if (body.parentId !== null && !parent) return json(res, { error: `parent Todo ${body.parentId} not found` }, 404), undefined;
   if (refuseDetachedEnd(res, caller, item, parent)) return undefined;
   if (!mayReparent(res, caller, item, parent)) return undefined;
-  if (refuseBoardMove(res, boardMove, caller, { item, parent, confirmed: body.confirmed })) return undefined;
+  if (refuseBoardMove(res, options, caller, { item, parent, confirmed: body.confirmed })) return undefined;
   return { item, parentId: body.parentId };
 }
 
@@ -175,7 +192,7 @@ export async function handleReparentApi(
   const params = route.method === "PUT" ? matchRoute("/api/work-items/:id/parent", route.pathname) : null;
   if (!params) return false;
   const caller = options.resolveCaller();
-  const target = caller && (await resolveReparent(req, res, caller, params.id, options.boardMove));
+  const target = caller && (await resolveReparent(req, res, caller, params.id, options));
   if (!caller || !target) return true;
   try {
     // The board the moved Todos leave, read before the move: a board member's feed says the cards left it.
