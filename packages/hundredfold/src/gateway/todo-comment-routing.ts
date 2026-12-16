@@ -14,6 +14,10 @@ import { isHumanTag } from "../work-items/blocker-addressee.js";
 import { getUserById } from "../accounts/users.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { Visibility } from "../calendar/privacy/readable.js";
+import { mayNameSession } from "./private-session-gate.js";
+import { readerOfComment, starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
@@ -100,11 +104,19 @@ export const MAX_AGENT_REPLIES_PER_TODO = 20;
  *  still be messaged. Never the author's own session or employee, and never a
  *  system employee's, which a mention cannot wake either. */
 function answeredSession(comment: WorkItemComment, authorEmployee: string | undefined, roster: Roster): Session | undefined {
+  const session = answeredCommentSession(comment);
+  if (!session || session.id === comment.sessionId || !scopedReplyAllowed(comment, session)) return undefined;
+  if (answersItself(session, authorEmployee, roster) || silencedByDetachment(comment, session)) return undefined;
+  // A reply is a start like a mention: a person's own employee answers only its person and their other personal employees.
+  if (reachRefusalFor(initDb(), session.employee, starterOfComment(initDb(), comment))) return undefined;
+  return session;
+}
+
+/** The session that wrote the comment this one replies to, when it can be messaged. */
+function answeredCommentSession(comment: WorkItemComment): Session | undefined {
   const answered = comment.repliedToId ? getComment(comment.repliedToId) : undefined;
   const session = answered?.sessionId ? getSession(answered.sessionId) : undefined;
-  if (!session || !canMessageSession(session) || session.id === comment.sessionId || !scopedReplyAllowed(comment, session)) return undefined;
-  if (answersItself(session, authorEmployee, roster) || silencedByDetachment(comment, session)) return undefined;
-  return session;
+  return session && canMessageSession(session) ? session : undefined;
 }
 
 /**
@@ -161,6 +173,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     actor: comment.sessionId ? `session:${comment.sessionId}` : comment.author,
     title: `Tagged on ${item.id}: ${item.title}`,
     userId: commentAccountOf(comment),
+    by: starterOfComment(initDb(), comment),
     sourceAttempt: `mention:${comment.id}`,
     silencedFor: (session: Session) => silencedByDetachment(comment, session),
     deliveryKind: "todo-mention",
@@ -170,7 +183,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     ...(writtenByOperator(comment) ? { reachRunningTurn: true as const } : {}),
   };
   if (!employee) return wakeRootOnTodo(context, input);
-  const barred = wakeRefusal(item.id, employee.name);
+  const barred = wakeRefusal(item.id, employee.name, input.by);
   if (barred) return { ok: false, error: barred };
   const owner = owningEmployeeSession(item, employee.name);
   if (!owner || !scopedReplyAllowed(comment, owner)) return wakeEmployeeOnTodo(context, { ...input, employee });
@@ -259,7 +272,11 @@ function reportFailedTag(comment: WorkItemComment, prefix: string, error: string
  */
 function wakeTagged(item: WorkItem, comment: WorkItemComment, already: CommentWake[]): CommentWake[] {
   const wakes: CommentWake[] = [];
-  for (const tag of resolveSessionTags(comment.body, comment)) {
+  // The tag is judged by who wrote the comment, as the route judged it before storing it: a chat its author may not read, or
+  // may not reach, is named by nobody, so it wakes nobody and puts nothing on the thread, whoever else wrote it.
+  const seen = new Visibility(initDb(), readerOfComment(initDb(), comment));
+  const mayName = (session: Session): boolean => mayNameSession(seen, session.id);
+  for (const tag of resolveSessionTags(comment.body, { ...comment, mayName })) {
     if (tag.refusal) {
       reportFailedTag(comment, tag.prefix, tag.refusal.error);
       continue;

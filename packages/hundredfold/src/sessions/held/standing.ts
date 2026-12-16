@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../../accounts/users.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
+import { personalEmployeeRowPerson } from "../../calendar/privacy/personal-employees.js";
 import { HOLD_CHECK_PERSON, type HeldGrant, type HeldRecord, type HeldToolset } from "./held-sessions.js";
 import { heldToolNames } from "./tools.js";
 
@@ -51,28 +52,13 @@ export function holdStillApplies(db: DatabaseType, hold: Pick<HeldRecord, "perso
 }
 
 /**
- * Whose a personal employee is, for a session made for it, whatever started that session (a message, a cron job, a
- * hook, a Todo). The app has no such employee yet: the route that makes one supplies the resolver.
- */
-export type PersonalEmployeeResolver = (employee: string) => string | undefined;
-
-let resolver: PersonalEmployeeResolver = () => undefined;
-
-export function setPersonalEmployeeResolver(next: PersonalEmployeeResolver | undefined): void {
-  resolver = next ?? (() => undefined);
-}
-
-export function personOfEmployee(employee: string | null | undefined): string | undefined {
-  return employee ? resolver(employee) : undefined;
-}
-
-/**
  * What a session made for this employee is held as, whatever started it: the grant for a member's personal employee,
  * nothing for anyone else's, and a refusal (thrown) for a personal employee whose person is neither an active owner
  * nor an active member, or cannot be looked up: nothing of theirs is started.
  */
 export function heldGrantForEmployee(db: DatabaseType, employee: string | null | undefined): HeldGrant | undefined {
-  const person = personOfEmployee(employee);
+  // From the employee's row alone: what its file says now does not decide whether its sessions are held. A lookup that fails throws.
+  const person = personalEmployeeRowPerson(db, employee);
   if (person === undefined) return undefined;
   const decision = holdDecision(db, person, "held-chat");
   if (decision.kind === "refuse") throw new Error(`${employee} is not started: ${decision.reason}`);

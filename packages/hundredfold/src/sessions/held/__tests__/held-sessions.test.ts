@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createUser, updateUser } from "../../../accounts/users.js";
 import { initDb } from "../../../shared/db.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
@@ -7,7 +7,7 @@ import { createSession, deleteSession, deleteSessions } from "../../registry.js"
 import fs from "node:fs";
 import { ensureHeldFolder, ensureHeldOpencodeDirs, heldFolderPath } from "../folder.js";
 import { closeHold, getHold, isHeldSession } from "../held-sessions.js";
-import { heldGrantForEmployee, holdDecision, holdStillApplies, setPersonalEmployeeResolver, standingOf } from "../standing.js";
+import { holdDecision, holdStillApplies, standingOf } from "../standing.js";
 
 const db = () => initDb();
 const person = (role: "member" | "owner", email: string) => memberIdentity(createUser(db(), { email, displayName: email, passwordHash: null, instanceRole: role, createdBy: "test" }).id);
@@ -19,9 +19,7 @@ const session = (extra: Partial<Parameters<typeof createSession>[0]> = {}) => {
 };
 
 describe("which sessions are held", () => {
-  beforeEach(() => setPersonalEmployeeResolver(undefined));
   afterEach(() => {
-    setPersonalEmployeeResolver(undefined);
     for (const id of made.splice(0)) deleteSession(id);
   });
 
@@ -52,20 +50,6 @@ describe("which sessions are held", () => {
     expect(isHeldSession(held.id)).toBe(true);
     expect(getHold(held.id)).toMatchObject({ person: member, toolset: "held-chat", tools: ["held_check"], closedAt: null });
     expect(isHeldSession(session().id)).toBe(false);
-  });
-
-  it("holds a session of a member's employee whatever started it, and refuses an employee whose person is neither", () => {
-    const member = person("member", "member-d@example.test");
-    const gone = person("member", "member-e@example.test");
-    updateUser(db(), gone.slice("user:".length), { status: "disabled" });
-    setPersonalEmployeeResolver((employee) => ({ "members-one": member, "gone-one": gone })[employee]);
-    for (const source of ["web", "cron", "hook", "delegation"]) {
-      const created = session({ employee: "members-one", source, sourceRef: `${source}-${Math.random()}` });
-      expect(isHeldSession(created.id)).toBe(true);
-    }
-    expect(isHeldSession(session({ employee: "a-company-employee" }).id)).toBe(false);
-    expect(() => heldGrantForEmployee(db(), "gone-one")).toThrow(/not started/);
-    expect(() => session({ employee: "gone-one" })).toThrow(/not started/);
   });
 
   it("runs a held session only while its person is a member, and never lets one go", () => {

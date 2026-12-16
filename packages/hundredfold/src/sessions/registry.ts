@@ -1,9 +1,10 @@
 import { removeHeldFolders } from "./held/folder.js";
-import { recordHold, type HeldGrant } from './held/held-sessions.js';
+import { isHeldSession, recordHold, type HeldGrant } from './held/held-sessions.js';
 import { heldGrantForEmployee } from './held/standing.js';
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
 import { markDelivery } from "../calendar/privacy/marks.js";
+import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employee-marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
 import { pendingCompletionBatch } from "./completion-batching.js";
@@ -626,6 +627,8 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
       now,
       scopeDepartment,
     );
+    // A person's own employee's chats are readable only by its person and that department from their first moment, whoever started them.
+    markPersonalEmployeeSession(db, id, opts.employee);
     // Held or not is settled by the write that makes the session, so no session exists that is held and does not say so.
     const held = opts.held ?? heldGrantForEmployee(db, opts.employee);
     if (held) recordHold(db, id, held, now);
@@ -2401,6 +2404,9 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
   const source = getSession(sourceId);
   if (!source) throw new Error(`Session ${sourceId} not found`);
   if (!source.engineSessionId) throw new Error(`Session ${sourceId} has no engine session ID — cannot duplicate`);
+  // A copy is a session of its own, and whether it is held is settled as one is made: a held chat, or a chat of a member's
+  // employee, is not copied (a lookup that fails throws, and nothing is made).
+  if (isHeldSession(sourceId) || heldGrantForEmployee(db, source.employee)) throw new Error("a held chat is not copied");
 
   const now = new Date().toISOString();
   const newId = uuidv4();

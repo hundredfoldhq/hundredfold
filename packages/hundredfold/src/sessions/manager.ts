@@ -1,7 +1,7 @@
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
 import fs from "node:fs";
-import { refuseScopedConnectorSession } from "./scoped-connector.js";
+import { refusePersonalEmployeeSession, refuseScopedConnectorSession } from "./scoped-connector.js";
 import type {
   Connector,
   Employee,
@@ -139,6 +139,7 @@ export class SessionManager {
 
   async route(msg: IncomingMessage, connector: Connector, opts: RouteOptions = {}): Promise<{ sessionId: string } | void> {
     if (await this.handleCommand(msg, connector)) return;
+    if (refusePersonalEmployeeSession(msg, opts.employee?.name, connector)) return;
 
     let session = getSessionBySessionKey(msg.sessionKey);
     if (!session && refuseScopedConnectorSession(msg, opts.employee?.name, connector)) return;

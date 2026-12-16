@@ -1,3 +1,5 @@
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import type { HeldGrant } from "../sessions/held/held-sessions.js";
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
 import { logger } from "../shared/logger.js";
@@ -63,6 +65,11 @@ export interface SpawnSessionInput {
   /** The engine and model this session falls back to at a usage limit (`{ engine, model }`); default: the parent's when it passes its fallback on, else the config's chain. */
   fallbackTarget?: unknown;
   parentSessionId?: string;
+  /**
+   * Who is behind the start, which only a person's own employee asks about: it is reached only by its person and their other
+   * personal employees (call C83). A spawn that says nothing (a plugin, a calendar run) reaches none.
+   */
+  starter?: Starter;
   /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
   requester?: Requester;
   promptExcerpt?: string;
@@ -171,8 +178,8 @@ function engineChoice(
 
 /** The employee a spawn is for and the defaults it brings, or why there is none. */
 async function resolveSpawnEmployee(
-  config: HundredfoldConfig, employeeName: string | null,
-): Promise<{ ok: false; error: string } | { ok: true; employee?: Employee; defaults?: { engine: string; model?: string; effortLevel?: string; employee?: string } }> {
+  config: HundredfoldConfig, employeeName: string | null, by: Starter = NOBODY,
+): Promise<{ ok: false; error: string; status?: 403 } | { ok: true; employee?: Employee; defaults?: { engine: string; model?: string; effortLevel?: string; employee?: string } }> {
   if (!employeeName) return { ok: true };
   const { orgRegistry } = await import("./org-registry.js");
   const emp = orgRegistry(config).get(employeeName);
@@ -180,6 +187,9 @@ async function resolveSpawnEmployee(
   // employee spawn into a gateway-default session. Resolve the employee
   // first or fail closed, matching the delegation route.
   if (!emp) return { ok: false, error: `unknown employee "${employeeName}" — GET /api/org lists valid employees` };
+  // A person's own employee is started only by that person and their other personal employees (call C83).
+  const unreached = reachRefusalFor(initDb(), employeeName, by);
+  if (unreached) return { ok: false, error: unreached.message, status: 403 };
   // GRS-017f: carry the employee slug so an unregistered configured
   // model produces the same actionable, employee-named error the
   // delegation route surfaces (not a cryptic bare-engine string).
@@ -305,7 +315,7 @@ export async function spawnSession(
   const employeeName = input.employee ?? null;
   const fallbackMode = resolveFallbackMode(config, input);
   if (!fallbackMode.ok) return fallbackMode;
-  const who = await resolveSpawnEmployee(config, employeeName);
+  const who = await resolveSpawnEmployee(config, employeeName, input.starter);
   if (!who.ok) return who;
   // Everything that awaits is done: from the pick to the charge below runs in one synchronous stretch.
   const selection = resolveSelection(config, input, who, fallbackMode.mode);

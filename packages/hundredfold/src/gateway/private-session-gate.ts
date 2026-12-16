@@ -1,5 +1,6 @@
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
-import { readerIsOwner, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
@@ -40,6 +41,9 @@ const NO_SESSION = "00000000-0000-4000-8000-000000000000";
  */
 export function mayMessageSession(seen: Visibility, target: Session): boolean {
   if (isClosedRun(seen, target.id)) return false;
+  // A person's own employee is messaged only by that person and their other personal employees, whatever else the sender is
+  // to the chat: not its parent, not a child that names it as its parent (call C83).
+  if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader))) return false;
   // A person may write into a chat they may read, and into no other: they would write blind into one that has read
   // something private, and have it change what they cannot see (call C78). The gateway's own delivery is the gateway's.
   if (seen.reader.kind === "person") return canReadSession(seen, target);
@@ -53,7 +57,9 @@ const isPost = ({ method, pathname }: ParsedRoute, route: string): boolean => me
 /** Stopping a run is a power over the company, which every owner holds: not "holds the `@operator` slot". */
 const isOwner = ({ reader }: Visibility): boolean => readerIsOwner(reader);
 
-function mayUse(route: ParsedRoute, seen: Visibility, session: Session): boolean {
+function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDelivery: OwnDelivery): boolean {
+  // The gateway's own delivery into this chat, a scheduler run's included: whoever made it was judged when it was made.
+  if (isPost(route, "/api/sessions/:id/message") && ownDelivery(session.id)) return true;
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
   // A copy would be no run's session, and so open to everyone.
   if (isPost(route, "/api/sessions/:id/duplicate") && (isMemberRun(initDb(), session.id) || isHeldSession(session.id))) return false;
@@ -64,7 +70,10 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session): boolean
   return !answersWithContent(route) || canReadSession(seen, session);
 }
 
-export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility): void {
+/** Whether this request is the gateway making a delivery it claimed into the named chat (the ledger says so, not the request). */
+export type OwnDelivery = (sessionId: string) => boolean;
+
+export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility, ownDelivery: OwnDelivery = () => false): void {
   if (!route.pathname.startsWith("/api/sessions/")) return;
   const at = 3;
   const named = route.pathname.split("/")[at];
@@ -76,7 +85,7 @@ export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibil
   }
   const session = id ? getSession(id) : undefined;
   if (!session) return;
-  if (mayUse(route, visibility(), session)) return;
+  if (mayUse(route, visibility(), session, ownDelivery)) return;
   const parts = route.url.pathname.split("/");
   parts[at] = NO_SESSION;
   route.url.pathname = parts.join("/");
@@ -89,7 +98,8 @@ export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibil
  */
 export function mayNameSession(seen: Visibility, id: string): boolean {
   const session = getSession(id);
-  return !session || mayDeleteInBulk(seen, session);
+  // A person's own employee's chat is named as a parent only by those who reach it: a child's reply is a message into it.
+  return !session || (mayDeleteInBulk(seen, session) && !reachRefusalFor(initDb(), session.employee, starterOfReader(seen.reader)));
 }
 
 /** Bulk delete leaves out every chat the caller may not read, as it does a run they may not open (call C78). */

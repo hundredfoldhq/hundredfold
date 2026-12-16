@@ -10,6 +10,7 @@ import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
 import { deliveryRefused, dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
@@ -100,6 +101,8 @@ export interface WakeOnTodoInput extends TodoSessionDelivery {
   title: string;
   /** The account a new session is attributed to (the one who woke it); none leaves it unattributed. A delivery into a live session changes nothing. */
   userId?: string;
+  /** Who is behind the wake. A personal employee is reached only by its person and their other personal employees, so a wake that says nothing reaches none (call C83). */
+  by?: Starter;
   /** Whether the live session found must not be told: it detached from whoever sent this, so nothing is delivered and nothing is started. A new session is never judged, since it has detached from no one. */
   silencedFor?: (session: Session) => boolean;
 }
@@ -210,9 +213,9 @@ function existingSession(input: WakeOnTodoInput, employee: Employee | null): Ses
 }
 
 /** Why nobody may be woken on the Todo for `employee` (null: the org root), from a private board's rule (FR-070). */
-export function wakeRefusal(workItemId: string, employee: string | null): string | undefined {
+export function wakeRefusal(workItemId: string, employee: string | null, by: Starter = NOBODY): string | undefined {
   const item = getWorkItem(workItemId);
-  return item ? dispatchRefusal(initDb(), item, employee)?.message : undefined;
+  return item ? dispatchRefusal(initDb(), item, employee, by)?.message : undefined;
 }
 
 /** The wake delivered into a live session: silenced when the session detached from the Todo, so nothing reached it. */
@@ -224,7 +227,7 @@ function deliveredTo(session: Session, input: WakeOnTodoInput, started: boolean)
 
 function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
   // A private board closes the Todo to whoever is not on it, live session or new one (FR-070).
-  const barred = wakeRefusal(input.workItemId, employee?.name ?? null);
+  const barred = wakeRefusal(input.workItemId, employee?.name ?? null, input.by);
   return barred ? { ok: false, error: barred } : wakeAllowed(context, input, employee);
 }
 

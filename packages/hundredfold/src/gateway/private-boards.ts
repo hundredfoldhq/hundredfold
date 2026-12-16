@@ -5,6 +5,7 @@ import {
   type BoardActor, type BoardAnswer,
 } from "../calendar/privacy/boards.js";
 import { ownerSlots } from "../calendar/google/boards.js";
+import { employeeStanding } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
 import { accountOfPerson, slotsOfPerson, type PersonInput } from "../calendar/privacy/request-person.js";
 import { initDb } from "../shared/db.js";
@@ -129,18 +130,22 @@ export function setBoardPrivacy(host: BoardHost, actor: BoardActor, department: 
 
 export function listEmployeesOn(actor: BoardActor, department: string): BoardAnswer {
   const db = initDb();
-  return grantRefusal(db, actor, department) ?? { status: 200, body: { employees: boardEmployees(db, department) } };
+  return grantRefusal(db, actor, department, "revoke") ?? { status: 200, body: { employees: boardEmployees(db, department) } };
 }
 
 export function setEmployeeOn(host: BoardHost, actor: BoardActor, department: string, employee: string, granted: boolean): BoardAnswer {
   const db = initDb();
-  const refused = grantRefusal(db, actor, department);
+  const refused = grantRefusal(db, actor, department, granted ? "grant" : "revoke");
   if (refused) return refused;
   if (granted) {
     const known = orgRegistry(host.getConfig()).get(employee);
     if (!known) return { status: 404, body: { error: `There is no employee "${employee}"` } };
     if (known.system) {
       return { status: 409, body: { error: `"${employee}" is one of the gateway's own employees and cannot be added to a board`, code: "system_employee" } };
+    }
+    // A person's own employee works for that person and is lent to no board: it would be listed there and read nothing.
+    if (employeeStanding(db, employee).kind !== "ordinary") {
+      return { status: 409, body: { error: `"${employee}" is one of a person's own employees and cannot be added to a board`, code: "personal_employee" } };
     }
     grantEmployeeOn(db, actor, department, employee);
   } else {
