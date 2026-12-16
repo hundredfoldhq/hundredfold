@@ -252,6 +252,12 @@ export function noteAccountsChanged(db: DatabaseType): void {
 
 /* ── What is typed on the own-name calendar ──────────────────────────────────── */
 
+/**
+ * The blocks that are somebody's doing and not the placer's: set by hand, pinned (other than a Todo's fixed time, which
+ * follows the Todo), or with work marked done. The rest were released when the choice applied.
+ */
+export const TYPED_BLOCKS_SQL = "owner = ? AND (source = 'person' OR (pinned = 1 AND source <> 'fixed') OR done_min > 0)";
+
 const count = (db: DatabaseType, sql: string, owner: string): number => (db.prepare(sql).pluck().get(owner) as number) > 0 ? 1 : 0;
 
 function schedulesAreSeeded(db: DatabaseType, owner: string): boolean {
@@ -278,7 +284,7 @@ export const SHIPPED_CALENDAR_FILES: readonly string[] = [
 export const hashOfCalendarFile = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 /** Whether the calendar file is still the one it was given: a missing file is, and so is one nobody edited. */
-function fileIsSeeded(owner: string, home?: string): boolean {
+export function fileIsSeeded(owner: string, home?: string): boolean {
   const text = readConfigText(owner, home);
   return text === undefined || SHIPPED_CALENDAR_FILES.includes(hashOfCalendarFile(text));
 }
@@ -300,9 +306,8 @@ export function typedOnCalendar(db: DatabaseType, owner: string, config: Calenda
   if (count(db, "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 1", owner)) held.push("days off");
   if (count(db, "SELECT COUNT(*) FROM calendar_day_overrides WHERE owner = ?", owner)) held.push("changed days");
   if (count(db, "SELECT COUNT(*) FROM calendar_series WHERE owner = ?", owner)) held.push("repeating Todos");
-  if (count(db, "SELECT COUNT(*) FROM calendar_work_blocks WHERE owner = ? AND (source = 'person' OR (pinned = 1 AND source <> 'fixed'))", owner)) {
-    held.push("hand-placed blocks");
-  }
+  if (count(db, `SELECT COUNT(*) FROM calendar_work_blocks WHERE ${TYPED_BLOCKS_SQL} AND done_min = 0`, owner)) held.push("hand-placed blocks");
+  if (count(db, "SELECT COUNT(*) FROM calendar_work_blocks WHERE owner = ? AND done_min > 0", owner)) held.push("work marked done");
   if (count(db, "SELECT COUNT(*) FROM calendar_connections WHERE owner = ?", owner)) held.push("a Google connection");
   if (!schedulesAreSeeded(db, owner)) held.push("schedules you changed");
   if (!zoneIsSeeded(db, owner, config)) held.push("a time zone you set");

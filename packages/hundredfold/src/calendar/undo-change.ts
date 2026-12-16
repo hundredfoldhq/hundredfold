@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
+import { movedAwaySince, MOVED_AWAY } from "./bring-over-record.js";
 import { changeAfter, changeBefore, CHANGE_SELECT, laterFor } from "./change-log.js";
 import { commitChangeSet, parseChange, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { eventMayReturn, eventState, restoreEvent } from "./google/event-changes.js";
@@ -280,6 +281,7 @@ export function isUndoable(db: DatabaseType, named: CalendarChange): boolean {
 }
 
 function isAsLeft(db: DatabaseType, change: CalendarChange): boolean {
+  if (movedAwaySince(db, change.owner, change.at)) return false;
   if (change.entity === "todo_schedule") {
     const item = getWorkItem(change.entityId);
     return !!item && schedulePatch(db, change) !== undefined && isStill(readScheduleFields(db, item.id), change.after);
@@ -300,7 +302,7 @@ export interface UndoContext {
 /** Put it back, or throw why not. Answers the Todo whose own fields that changed. */
 export function undoChange(db: DatabaseType, named: CalendarChange, { author, actor, placing, schedule }: UndoContext): WorkItem | undefined {
   return db.transaction(() => {
-    if (!isUndoable(db, named)) throw refusal(named);
+    if (!isUndoable(db, named)) throw movedAwaySince(db, named.owner, named.at) ? new CalendarError(409, "calendar_change_superseded", MOVED_AWAY) : refusal(named);
     const change = leadOf(db, named);
     if (change.entity === "todo_schedule") {
       const item = restoreFields(db, change, schedule(getWorkItem(change.entityId)!.version));
