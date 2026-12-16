@@ -8,7 +8,7 @@ import type { WalkTurn } from "../walk.js";
 /**
  * One Claude account behaves exactly as before accounts (FR-078). On a fixed
  * clock and fixed fixtures, with no named profile and no remote employee, this
- * builds what the board walk and the Limits page build — the capacity
+ * builds what the board walk and the Engines page build — the capacity
  * snapshot, the walk's prompt (on a fixed rules file, the same on both sides),
  * the board as the walk's tools show it, the Dispatcher's prompt suffix, the
  * walk's decisions and the `/api/engine-limits` body — and compares them byte
@@ -128,7 +128,7 @@ beforeAll(async () => {
   });
   const tick = await walk.tick();
 
-  // The Limits page's body: the default account read from a stubbed usage API.
+  // The Engines page's body: the default account read from a stubbed usage API.
   vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ limits: [{ kind: "session", percent: 22, resets_at: new Date(secs(70) * 1000).toISOString() }] }) }) as unknown as Response);
   // The `logins` list is a separate, additive block (engine-logins.ts); the parity pinned here is the accounts-and-windows body.
   const { logins: _logins, ...limitsBody } = await collectEngineLimits(config, { engine: "claude" });

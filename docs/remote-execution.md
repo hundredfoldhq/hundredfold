@@ -326,7 +326,7 @@ usage limit and engine health are recorded under that key, so a spent operator
 account does not move remote sessions and a spent remote login holds back only
 its own.
 
-The Limits page reads it over SSH on the same refresh as the local accounts,
+The Engines page reads it over SSH on the same refresh as the local accounts,
 **only while the host answers**: a host that is asleep is never woken to be read,
 and its card shows the last reading and its age. The reading runs a small script
 with the host's own Node. The script reads the login where Claude Code keeps it
@@ -484,7 +484,7 @@ What is staged, and what is not:
 Image attachments are read on the gateway and sent inline, as locally; any
 other attachment is named in the prompt as the session's staged home sees it.
 
-The Limits page's Muse Code card is the gateway's own login: usage a remote
+The Engines page's Muse Code card is the gateway's own login: usage a remote
 host reports is not recorded there, since that host may be signed in to
 another account. A quota a remote turn hits still ends the turn as a usage
 limit, so the session moves along its fallback chain as usual.

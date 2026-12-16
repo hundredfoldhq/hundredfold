@@ -28,7 +28,7 @@ export interface ProviderUsage {
 }
 
 /**
- * One account's snapshot on the Limits page, for an engine with more than one
+ * One account's snapshot on the Engines page, for an engine with more than one
  * account. A leaf beside `api.ts`, which is at its size budget. Mirrors the
  * gateway's `accounts` block on `GET /api/engine-limits`.
  */
@@ -65,7 +65,7 @@ export interface EngineLimitAccountSnapshot extends EngineLimitEngineSnapshot {
 export type EngineLoginState = "ok" | "expiring" | "expired" | "refused" | "unknown"
 
 /**
- * One engine login on the Limits page: the engine, the profile or account it runs as, the host it
+ * One engine login on the Engines page: the engine, the profile or account it runs as, the host it
  * is signed in on, its state and, only when the engine itself states one, when it ends. Mirrors the
  * gateway's `logins` list; it carries no credential material.
  */

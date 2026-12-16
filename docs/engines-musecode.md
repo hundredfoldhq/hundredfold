@@ -2,7 +2,7 @@
 
 [Muse Code](https://dev.meta.ai) is Meta's terminal coding agent (the `muse` CLI). Hundredfold drives it as a batch engine over Muse's own session protocol: one `muse serve` per turn, JSON-RPC on stdio, no PTY for turns. The dashboard's CLI view is a separate, view-only TUI (see [Terminal view](#terminal-view)).
 
-> **Metered or subscription.** What a turn costs depends on how Muse is signed in. A Muse subscription has a five-hour window and a weekly block, which the [Limits page](#usage-limits) shows. An API key created outside onboarding bills pay-as-you-go. Check which one you are on before running Muse Code on high-volume work.
+> **Metered or subscription.** What a turn costs depends on how Muse is signed in. A Muse subscription has a five-hour window and a weekly block, which the [Engines page](#usage-limits) shows. An API key created outside onboarding bills pay-as-you-go. Check which one you are on before running Muse Code on high-volume work.
 
 ---
 
@@ -127,11 +127,11 @@ A subscription that runs out ends the turn with a typed error carrying `quota` a
 
 A transient 429 is different. Muse retries in place (up to ten attempts) and reports each as a retry; Hundredfold shows it as a status line ("Muse Code rate limited (HTTP 429); retry 2/10 in 1s") and the turn completes normally.
 
-### The Limits page
+### The Engines page
 
 Muse reports subscription usage as `usage/changed` during a turn: the plan tier, a window (five hours) and a weekly block, each with a percent used and a reset. Hundredfold writes the latest one to `tmp/musecode-usage.json` in the instance home (owner-only, written atomically, and a turn that observed an older state never replaces a newer one).
 
-The Limits page and `hundredfold limits` read it:
+The Engines page and `hundredfold limits` read it:
 
 | Field | From |
 | --- | --- |
@@ -141,7 +141,7 @@ The Limits page and `hundredfold limits` read it:
 
 The snapshot is the only source: its status is `snapshot`, and it is `stale` when the window has since reset or the reading is more than six hours old. With no snapshot yet, the card says usage appears after the first Muse Code turn.
 
-Muse Code also has a `usage/read` method, which answers only for usage the host process has itself observed. A host started just to be asked has observed none (checked on 1.4.8), so Hundredfold does not ask. Whether it answers against real credentials is unverified, and a live read is a follow-up; until it is checked, Muse Code is not one of the engines the Limits page treats as live.
+Muse Code also has a `usage/read` method, which answers only for usage the host process has itself observed. A host started just to be asked has observed none (checked on 1.4.8), so Hundredfold does not ask. Whether it answers against real credentials is unverified, and a live read is a follow-up; until it is checked, Muse Code is not one of the engines the Engines page treats as live.
 
 A window at 100% or more counts as spent until its reset, as it does for Claude and Codex. Hundredfold records Muse Code as exhausted, and a new session that would have started on it starts on the first healthy link of its chain instead, until the window reopens.
 
@@ -180,4 +180,4 @@ Other behaviour:
 - **Muse's OS sandbox is off.** Hundredfold passes `--disable-sandbox`, as the host's sandbox needs a capability many machines lack, and it runs its other unattended engines unsandboxed too.
 - **An MCP server that cannot start is skipped without a sign.** This covers every server, the company toolset included. Muse Code drops it and reports nothing: no notification, no item and no status, and the turn completes normally. A session can therefore run without its tools, and the model will not say so. To check, ask the session to list its MCP tools, or look at what the host sends the model: start the gateway with `MUSE_TRANSPORT_TRACE=1` in its environment and the log level at `debug`. Muse then writes each provider request to stderr, which Hundredfold logs as `[muse stderr]`. The request's `tools` array has one `mcp__<server>` namespace per server that started (for the company toolset, `mcp__hundredfold`); a server that failed has no namespace. The trace includes the full prompt, so turn it off again when you are done.
 - **Reminder agents add provider calls.** With them on (Muse's default), every turn makes two or three extra calls, and `turn/foregroundCompleted` arrives before the blocking reminders finish. Hundredfold waits for `turn/completed`. To turn them off, give the employee `cliFlags: ["-c", "run.reminder_roster=[]"]`.
-- **No usage until a turn has run.** The Limits card is empty until the first Muse Code turn reports usage.
+- **No usage until a turn has run.** The Engines card is empty until the first Muse Code turn reports usage.

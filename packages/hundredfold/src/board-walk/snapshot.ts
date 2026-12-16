@@ -20,7 +20,7 @@ import { snapshotAccounts, type AccountSnapshotDeps, type SnapshotAccount } from
  * only — no verdict. Whether any of it means "start something" is the rules
  * file's call, read by the model; nothing here compares a number to a limit.
  *
- *   - every engine's live limit readings (the collector the Limits page and
+ *   - every engine's live limit readings (the collector the Engines page and
  *     `hundredfold limits` use), with reset times and minutes to reset;
  *   - predictions for the Claude windows from the retained usage history;
  *   - per engine: sessions holding capacity now, and sessions started in the

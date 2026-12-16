@@ -20,7 +20,7 @@ import { useFeatures } from "@/hooks/use-features"
 // bar stays fully accessible and thumb-friendly.
 //
 // The More tab stays lit while the operator is on any of its overflow children
-// (Org/Cron/Skills/Activity/Limits/Settings), and while the chat route shows a
+// (Org/Cron/Skills/Activity/Engines/Settings), and while the chat route shows a
 // More destination of its own (the consoles list), so the bar always shows
 // where you are.
 // ---------------------------------------------------------------------------

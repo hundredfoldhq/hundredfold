@@ -3,7 +3,7 @@ import type { Employee } from "@/lib/api"
 type ClaudeProfileWire = NonNullable<Employee["claudeProfile"]>
 
 /** A profile is labelled by its directory name (`.claude-friend`), as the
- *  Limits page will label its account. */
+ *  Engines page will label its account. */
 export function claudeProfileLabel(profile: ClaudeProfileWire): string {
   const trimmed = profile.path.replace(/\/+$/, "")
   return trimmed.slice(trimmed.lastIndexOf("/") + 1) || trimmed

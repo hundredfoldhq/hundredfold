@@ -1,4 +1,4 @@
-/** Limits page — one card per opencode account, with a window row per metered model. */
+/** Engines page — one card per opencode account, with a window row per metered model. */
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, within } from "@testing-library/react"
 import type { EngineLimitAccountSnapshot, EngineLimitEngineSnapshot, EngineLimitsResponse } from "@/lib/api"
