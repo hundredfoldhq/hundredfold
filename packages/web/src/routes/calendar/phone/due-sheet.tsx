@@ -3,6 +3,8 @@ import type { CalendarWire, DeadlineWire } from "@/lib/calendar-api"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Flag, Repeat, TriangleAlert } from "@/components/ui/icon"
 import { boardLook } from "../board"
+import { Anchored } from "../detail/anchored"
+import { EventDetail } from "../detail/event-detail"
 import { anyTimeOf, type AnyTimeEntry } from "../grid/day-extras"
 import { useOpenRepeat } from "../grid/preview-card"
 import { dueTime } from "../grid/strip-chips"
@@ -25,6 +27,18 @@ function dueLine(deadline: DeadlineWire, day: DayModel, data: CalendarWire, zone
 function RepeatRow({ entry, owner, line }: { entry: Extract<AnyTimeEntry, { kind: "preview" }>; owner: string | undefined; line: string }) {
   const { open, disabled, editor } = useOpenRepeat(owner, true, entry.preview.seriesId)
   return <><button type="button" className="cal-mi" disabled={disabled} onClick={open}><Repeat size={20} aria-hidden /><span><b>{entry.title}</b><small>{line}</small></span></button>{editor}</>
+}
+
+/** An event that lasts all day, opening what can be done about it. */
+function EventRow({ entry, data, owner, line }: { entry: Extract<AnyTimeEntry, { kind: "event" }>; data: CalendarWire; owner: string | undefined; line: string }) {
+  return (
+    <Anchored
+      sheet label={entry.title}
+      trigger={<button type="button" className="cal-mi" data-testid="all-day-event"><b className="cal-dot mx-1.5" data-event="" aria-hidden /><span><b>{entry.title}</b><small>{line}</small></span></button>}
+    >
+      {(close) => <EventDetail event={entry.event} owner={owner} calendarZone={data.timeZone} sheet onClose={close} />}
+    </Anchored>
+  )
 }
 
 interface SheetProps { day: DayModel; data: CalendarWire; owner: string | undefined; zone: string; onClose: () => void }
@@ -53,14 +67,11 @@ export function DueSheet({ day, data, owner, zone, onClose }: SheetProps) {
           )
         })}
         {any.length > 0 && <h3 className="cal-sheet__h">Any time that day</h3>}
-        {any.map((entry) => (entry.kind === "preview"
-          ? <RepeatRow key={entry.key} entry={entry} owner={owner} line={anyLine(entry)} />
-          : (
-            <button key={entry.key} type="button" className="cal-mi" disabled={entry.kind === "event"} onClick={entry.kind === "todo" ? () => open(entry.todoId) : undefined}>
-              {entry.kind === "todo" ? <Repeat size={20} aria-hidden /> : <b className="cal-dot mx-1.5" data-event="" aria-hidden />}
-              <span><b>{entry.title}</b><small>{anyLine(entry)}</small></span>
-            </button>
-          )))}
+        {any.map((entry) => {
+          if (entry.kind === "preview") return <RepeatRow key={entry.key} entry={entry} owner={owner} line={anyLine(entry)} />
+          if (entry.kind === "event") return <EventRow key={entry.key} entry={entry} data={data} owner={owner} line={anyLine(entry)} />
+          return <button key={entry.key} type="button" className="cal-mi" onClick={() => open(entry.todoId)}><Repeat size={20} aria-hidden /><span><b>{entry.title}</b><small>{anyLine(entry)}</small></span></button>
+        })}
       </DialogContent>
     </Dialog>
   )

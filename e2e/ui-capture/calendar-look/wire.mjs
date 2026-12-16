@@ -116,6 +116,25 @@ export const MOVED = {
   ],
 }
 
+/** What real days hold and the mock-ups do not: long titles, many things at once, whole-day events, and a block kept where a
+ *  meeting landed on it. */
+export const FULL = (() => {
+  const { blocks, external: events, ...rest } = calendar()
+  const work = (day, [from, to], title, board, more = {}) => block(day, { kind: 'work', start: from * 60, end: to * 60, title, board, ...more })
+  const meeting = (day, from, to, title) => external(day, { start: from * 60, end: to * 60, title })
+  const clash = work(7, [13.5, 15.5], 'Write the onboarding guide for every new starter in the first quarter', 'studio', { pinned: true })
+  const many = ['Read the notes', 'Reply to the supplier', 'Check the totals', 'Update the plan', 'Call the venue', 'Draft the agenda', 'Sort the receipts', 'Book the room']
+  const boardNames = ['studio', 'support', 'research', 'personal']
+  const wholeDay = (day, title) => ({ ...external(day, { start: 0, end: 1440, title }), id: `all_${title.length}`, allDay: true, start: iso(day, 0), end: iso(day + 1, 0) })
+  return {
+    ...rest, deadlines: [...rest.deadlines, deadline(9, { title: 'A deadline whose title goes on for longer than any column', board: 'support', time: '12:00' })],
+    blocks: [...blocks.filter(({ start }) => ![iso(7, 810), iso(9, 810)].includes(start)), clash, ...many.map((title, index) => work(8, [18 + index * 0.25, 21], title, boardNames[index % 4])),
+      work(9, [13.5, 14.5], 'Prepare the quarterly report with figures from every department', 'research')],
+    external: [...events, meeting(7, 13.75, 14.75, 'Quarterly business review with the whole leadership team'), wholeDay(7, 'Company offsite'), wholeDay(10, 'Bank holiday')],
+    atRisk: [...rest.atRisk, { kind: 'conflict', board: 'studio', todoId: clash.todoId, title: clash.title, blockId: clash.id, with: { kind: 'external' } }],
+  }
+})()
+
 const series = (title, fixedTime, periodStart) => ({
   id: SERIES[title], owner: '@operator', board: 'personal', template: { title, estimateMin: fixedTime ? 30 : 10 }, rule: { freq: 'daily', interval: 1 }, fixedTime, kind: 'skippable', stackLimit: 3, leadMin: 720,
   startsOn: date(1), endsOn: null, paused: false, openCount: 1, overdueCount: 0, atRisk: null, problem: null, private: false, nextPeriod: date(7), version: 1,

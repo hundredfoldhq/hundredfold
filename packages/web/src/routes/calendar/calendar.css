@@ -41,7 +41,7 @@
 
 /* ── The tab: one row of controls, then the grid to the edges of the pane ───── */
 .cal-page { container: cal-page / inline-size; display: flex; flex: 1; min-height: 0; height: 100%; background: var(--surface); color: var(--foreground); }
-.cal-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.cal-main { container: cal-main / inline-size; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .cal-bar { display: flex; flex: none; align-items: center; gap: 8px; min-height: 52px; padding: 0 16px 0 20px; }
 .cal-bar h1 { overflow: hidden; text-overflow: ellipsis; font-size: 22px; font-weight: 600; line-height: 28px; letter-spacing: -0.015em; white-space: nowrap; }
 .cal-bar h1 span { font-weight: 400; color: var(--cal-ink2); }
@@ -49,11 +49,12 @@
 .cal-grow { flex: 1; }
 .cal-said { flex: none; padding: 0 20px 8px; font-size: 12.5px; color: var(--warning-soft-foreground); }
 /* A pane split beside another gives up words before it gives up controls. */
-@container cal-page (max-width: 860px) {
+@container cal-main (max-width: 860px) {
   .cal-bar h1 { font-size: 18px; }
-  .cal-bar__word { display: none; }
+  .cal-bar h1 span { display: none; }
 }
-@container cal-page (max-width: 700px) {
+@container cal-page (max-width: 860px) { .cal-bar__word { display: none; } }
+@container cal-main (max-width: 700px) {
   .cal-bar { flex-wrap: wrap; padding: 8px 12px; row-gap: 4px; }
   .cal-bar h1 { flex: 1 0 60%; }
 }
@@ -69,12 +70,20 @@
 .cal-hd__n { font-size: 18px; font-weight: 600; line-height: 24px; font-variant-numeric: tabular-nums; }
 .cal-hd[data-today] .cal-hd__wd { font-weight: 600; color: var(--foreground); }
 .cal-hd[data-today] .cal-hd__n { padding: 0 7px; border-radius: 8px; background: var(--foreground); color: var(--background); }
-.cal-hd__load { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; font-size: 11px; color: var(--cal-ink2); }
+/* What does not fit beside the date falls to a second line, which is not seen: the word first, then the figure, and the mark
+   last. Time that is left says nothing without its word, so it goes whole. */
+.cal-hd__row > h2 { flex: none; }
+.cal-hd__load > svg { margin-block: 2px; }
+.cal-hd__load { display: flex; flex-wrap: wrap; align-items: center; align-self: center; justify-content: flex-end; column-gap: 3px; min-width: 0; height: 16px; margin: 4px 0 0 auto; overflow: hidden; font-size: 11px; line-height: 16px; color: var(--cal-ink2); }
+.cal-hd__load:not([data-over])::before { content: ""; width: 1px; height: 16px; }
 .cal-hd__load[data-over] { font-weight: 600; color: var(--warning-soft-foreground); }
 @container (max-width: 134px) { .cal-hd__load[data-easy] { display: none; } }
-@container (max-width: 116px) { .cal-hd__w, .cal-hd__load:not([data-over], button) { display: none; } .cal-hd__row { gap: 4px; padding-inline: 6px 2px; } }
+@container (max-width: 116px) { .cal-hd__row { gap: 4px; padding-inline: 6px 4px; } button.cal-hd__load > span { display: none; } }
 /* The day's menu takes the place of its spare time, when the pointer or the keyboard is on the day. */
 .cal-hd__menu { position: absolute; top: 4px; right: 4px; border-radius: 8px; background: var(--surface); opacity: 0; }
+/* Off can be pressed, so there the menu is beside it. */
+.cal-hd:has(button.cal-hd__load) .cal-hd__menu { right: 46px; }
+@container (max-width: 116px) { .cal-hd .cal-hd__row:has(button.cal-hd__load) + .cal-hd__menu { right: 20px; } }
 .cal-hd:hover .cal-hd__menu, .cal-hd__menu:focus-within, .cal-hd__menu:has([aria-expanded="true"]) { opacity: 1; }
 @media (pointer: coarse) { .cal-hd__menu { position: static; opacity: 1; } }
 
@@ -123,7 +132,8 @@
 .cal-ev__one svg { flex: none; margin-right: 4px; }
 .cal-ev__one > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
 .cal-ev__one > em { flex: none; margin-left: 6px; font-size: 11px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; }
-.cal-ev[data-half] { padding-inline: 6px; font-size: 12px; }
+/* Half a column is narrower than some words. */
+.cal-ev[data-half] { padding-inline: 6px; font-size: 12px; hyphens: auto; }
 .cal-ev[data-over] { box-shadow: 0 0 0 2px var(--surface); }
 .cal-ev[data-tone="work"] { background: var(--b); color: #fff; }
 .cal-ev:is([data-tone="done"], [data-tone="skipped"]) { background: var(--cal-tint); color: var(--cal-tint-ink); }
@@ -255,8 +265,10 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ph__top { display: flex; flex: none; align-items: center; gap: 8px; padding: max(var(--safe-top, 0px), 8px) 16px 6px; }
 .cal-ph__top > div { flex: 1; min-width: 0; }
 .cal-ph__top h1 { overflow: hidden; font-size: 28px; font-weight: 600; line-height: 32px; letter-spacing: -0.02em; text-overflow: ellipsis; white-space: nowrap; }
-.cal-ph__sub { position: relative; display: block; max-width: 100%; overflow: hidden; font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; color: var(--cal-ink2); }
-button.cal-ph__sub[data-warn] { font-weight: 600; color: var(--warning-soft-foreground); }
+.cal-ph__sub { display: block; max-width: 100%; overflow: hidden; font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; color: var(--cal-ink2); }
+/* A thumb's height, of which the words are the middle. */
+.cal-ph__state { display: flex; align-items: center; max-width: 100%; height: 44px; margin-block: -12px; }
+.cal-ph__state[data-warn] > span { font-weight: 600; color: var(--warning-soft-foreground); }
 .cal-ph .cal-days { padding: 0 10px 6px; }
 .cal-ph .cal-days button { height: 54px; border-radius: 14px; }
 .cal-ph .cal-days b { font-size: 17px; line-height: 22px; }
@@ -273,7 +285,7 @@ button.cal-ph__sub[data-warn] { font-weight: 600; color: var(--warning-soft-fore
 .cal-ph .cal-ev { padding: 6px 10px; border-radius: 8px; font-size: 14px; line-height: 18px; }
 .cal-ph .cal-ev[data-tone="block"] { border-radius: 0; }
 .cal-ph .cal-ev[data-size="tiny"], .cal-ph .cal-ev[data-size="thin"] { padding-block: 0; overflow: visible; }
-.cal-ph .cal-ev[data-size="tiny"]::after, .cal-ph .cal-ev[data-size="thin"]::after { content: ""; position: absolute; right: 0; bottom: 0; left: 0; height: 44px; }
+.cal-ph .cal-ev[data-size="tiny"]::after, .cal-ph .cal-ev[data-size="thin"]::after { content: ""; position: absolute; inset: calc(50% - 22px) 0; }
 .cal-ph .cal-ev__meta { font-size: 12px; line-height: 18px; }
 .cal-ph .cal-ev__note { font-size: 12px; line-height: 16px; }
 .cal-pm { flex: none; padding: 0 10px; }
@@ -309,6 +321,7 @@ button.cal-ph__sub[data-warn] { font-weight: 600; color: var(--warning-soft-fore
 .cal-mi small { display: block; font-size: 12px; line-height: 16px; color: var(--cal-ink2); }
 .cal-mi[data-late] :is(b, small, svg) { color: var(--danger-soft-foreground); }
 .cal-sheet .cal-mi { min-height: 56px; }
+@media (max-width: 700px) { button.cal-li { min-height: 44px; } }
 .cal-sheet .cal-mi b { font-size: 16px; line-height: 22px; }
 .cal-sheet__h { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 10px 4px; font-size: 14px; font-weight: 600; }
 

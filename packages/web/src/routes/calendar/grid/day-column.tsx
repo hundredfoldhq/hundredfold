@@ -88,14 +88,26 @@ function upright({ window, pxPerHour }: ColumnProps, start: number, until: numbe
   return { top: `calc(${band(window, start, until).top} + ${gap}px)`, height: full - 2 * gap }
 }
 
-interface PlacedProps { item: CalendarItem; until: number; lane: number; lanes: number }
-
-/** What the card is told of the room it has. */
-function roomOf({ day, zone, now, alone, sheet }: ColumnProps, { item, lane, lanes }: PlacedProps, height: number): CardRoom {
-  return { height, roomy: alone, phone: sheet, half: lanes === 2, over: lanes > 2 && lane > 0, past: day.isToday && item.end <= zoned(now, zone).minute }
+/** The longest stretch of some blocked time that no card lies over, by what is covered above and below it. */
+export function coveredOf(start: number, end: number, cards: readonly { start: number; end: number }[], pxPerMinute: number): CardRoom["covered"] {
+  let [from, best] = [start, { from: start, to: start }]
+  for (const card of [...cards, { start: end, end }].sort((a, b) => a.start - b.start)) {
+    const to = Math.min(card.start, end)
+    if (to - from > best.to - best.from) best = { from, to }
+    from = Math.max(from, card.end)
+  }
+  if (best.from === best.to) return undefined
+  return { above: (best.from - start) * pxPerMinute, below: (end - best.to) * pxPerMinute }
 }
 
-function Placed({ item, until, lane, lanes, ...props }: ColumnProps & PlacedProps) {
+interface PlacedProps { item: CalendarItem; until: number; lane: number; lanes: number; covered?: CardRoom["covered"] }
+
+/** What the card is told of the room it has. */
+function roomOf({ day, zone, now, alone, sheet }: ColumnProps, { item, lane, lanes, covered }: PlacedProps, height: number): CardRoom {
+  return { height, covered, roomy: alone, phone: sheet, half: lanes === 2, over: lanes > 2 && lane > 0, past: day.isToday && item.end <= zoned(now, zone).minute }
+}
+
+function Placed({ item, until, lane, lanes, covered, ...props }: ColumnProps & PlacedProps) {
   const { day, sheet } = props
   const { top, height } = upright(props, item.start, until)
   const drag = dragOf(item, props)
@@ -111,7 +123,7 @@ function Placed({ item, until, lane, lanes, ...props }: ColumnProps & PlacedProp
       <ItemCard
         data={props.data} owner={props.owner} sheet={sheet} focusable={props.focusable}
         item={item}
-        room={roomOf(props, { item, until, lane, lanes }, height)}
+        room={roomOf(props, { item, until, lane, lanes, covered }, height)}
         className={drag?.move && "cursor-grab"}
         onPointerDown={drag?.move}
       />
@@ -160,8 +172,8 @@ function Shaded({ day, window, owner, sheet }: Pick<ColumnProps, "day" | "window
 export function DayColumn(props: ColumnProps) {
   const { day, window, pxPerHour, zone, slots } = props
   const inside = drawn(day.items.filter((item) => item.end > window.start && item.start < window.end), pxPerHour)
-  const ground = inside.filter(({ item }) => isGround(item)).map((one) => ({ ...one, lane: 0, lanes: 1 }))
-  const laned = layoutLanes(inside.filter(({ item }) => !isGround(item)))
+  const laned = layoutLanes(inside.filter(({ item }) => !isGround(item))).map((one) => ({ ...one, covered: undefined }))
+  const ground = inside.filter(({ item }) => isGround(item)).map((one) => ({ ...one, lane: 0, lanes: 1, covered: coveredOf(one.start, one.end, laned, pxPerHour / 60) }))
   return (
     <div
       data-cal-column={day.day}
@@ -175,7 +187,7 @@ export function DayColumn(props: ColumnProps) {
       <Shaded {...props} />
       {/* Before the cards, and so under them. */}
       {day.isToday && <NowLine window={window} zone={zone} now={props.now} />}
-      {[...ground, ...laned].map(({ item, end, lane, lanes }) => <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} />)}
+      {[...ground, ...laned].map(({ item, end, lane, lanes, covered }) => <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} covered={covered} />)}
       <SlotMark api={slots} day={day.day} />
       <Ghost day={day} window={window} />
     </div>

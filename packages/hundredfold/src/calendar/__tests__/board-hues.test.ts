@@ -7,7 +7,7 @@ import { boardHues, PERSONAL_HUE, SHARED_HUES } from "../board-hues.js";
 import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
 import { at, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, startCalendar, stopCalendar } from "./placement-harness.js";
 
-/** Which colour is which board (plan call C90): worked out over every board, and told only of what a reader may read. */
+/** Which colour is which board (plan call C98): worked out over every board, and told only of what a reader may read. */
 
 fs.writeFileSync(path.join(home, "org", "insider.yaml"),
   "name: insider\ndisplayName: insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");

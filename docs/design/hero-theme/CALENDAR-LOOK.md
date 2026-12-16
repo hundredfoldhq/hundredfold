@@ -1,5 +1,7 @@
 # The calendar's look: two directions
 
+**Boards was chosen, and is built.** Daylight stays here as the one that was not.
+
 The shipped calendar works and looks generic. These mock-ups redraw it twice, over the same invented
 fortnight, so that the only thing to compare is the design. They are pictures, not product code.
 
@@ -110,10 +112,11 @@ all of them (`cal-lists`). On a phone the same details open in a sheet, and the 
 
 ## For whoever builds it
 
-- **Board colours.** Boards store no colour today. Give the personal board violet and the others a hue
+- **Board colours.** Boards store no colour. The personal board is violet and the others take a hue
   each in the order they were made, so that adding a board never recolours another. After the last one
-  they repeat. Choosing a colour by hand can come later. There is no red, orange or yellow among them, because
-  those mean late and at risk.
+  they repeat. The gateway works it out (`calendar/board-hues.ts`) and the app draws `--board-0` to `--board-5`
+  (`globals.css`). Choosing a colour by hand can come later. There is no red, orange or yellow among them, because
+  those mean late and at risk. A Todo on no board is grey.
 
   | Token | Light | Dark |
   |---|---|---|
@@ -121,24 +124,32 @@ all of them (`cal-lists`). On a phone the same details open in a sheet, and the 
   | Green | `oklch(52% .095 178)` | `oklch(52% .095 178)` |
   | Plum | `oklch(41% .17 340)` | `oklch(42% .17 338)` |
   | Violet, personal | `oklch(55% .2 302)` | `oklch(56% .2 302)` |
+  | Moss | `oklch(55% .14 128)` | `oklch(55% .14 128)` |
+  | Forest | `oklch(41% .11 148)` | `oklch(44% .12 150)` |
 
-  These four pass `node build/hues.mjs`, which is rule 15. They differ in lightness as well as hue, because
+  These six pass `node build/hues.mjs`, which is rule 15. They differ in lightness as well as hue, because
   hue alone does not survive colour blindness: an earlier blue and violet were one colour to some people. There
-  is no plain blue, because the accent is one. Two more have to be picked when it is built, and pass
-  the same script. A deep forest green (28%, hue 138) is far enough from all four, but is hard to see on the
-  dark surface.
+  is no plain blue, because the accent is one. A slate was tried and is too near plum for colour-blind eyes, and a
+  brown is too near the ink of "at risk".
 - **Board colours as dots.** The values above are made to sit behind white text, so a small dot of one is
   under 3:1 on a dark surface. There, mix 30% white into it (3.8:1 or better). The picked day in a phone's
   month is the other way round: dark in the light theme, white in the dark one.
-- **The date picker needs a time field too.** `date-picker-content.tsx` draws its own month but still uses
-  the browser's `<input type="time">`. `cal-block` draws the replacement: a field that opens a list of
-  quarter hours, with the length beside each end time.
+- **Dates and times are the app's own.** `time-field.tsx` is the field `cal-block` draws: typed into, or opened on a
+  list of quarter hours, with the length beside each end time, and 24:00 as an end. `date-field.tsx` opens the app's month.
+  No calendar screen uses the browser's (`look-rules.test.ts`).
 - **Short blocks on a phone.** A 15 minute block is 22px tall at 88px an hour. Its touch area reaches up
   to 44px. Where another block ends right above it, the two areas overlap and the later one wins.
-- **`AGENTS.md` section 7 is out of date.** It describes glass stylesheets that have been removed. These
-  mock-ups follow what ships: HeroUI's default theme with the changes in `globals.css`, and no blur.
+- **What the mock-ups do not draw.** An event that lasts all day shares the Any time row, outlined, under the same limit of
+  one; when the row holds nothing else it is called All day. Off in a day's head opens the Days off it is from. Four or more
+  things at once are dealt at shorter steps, as far as they fit, and the one under the pointer or the focus comes to the front.
+  The sidebar says nothing of the scheduler until it has moved something or needs somebody, and then in a row at its foot.
+  On a phone the app's own header and tab strip stand down while the calendar is in front.
 
 ## Checks
+
+What shipped is held to the rules by `look-rules.test.ts` (2, 5, 6, 7, 14, 15, 16, from the sources) and by
+`e2e/ui-capture/calendar-look/measure.mjs` (1 to 5 and 7 to 16, in the page). The `look-*` screens of `scripts/capture-ui.sh` draw
+the app over the same fortnight as these mock-ups, so that the two can be laid side by side.
 
 `node build/check.mjs calendar-boards` and `calendar-daylight` render all 24 screens in both themes:
 no errors, no page scroll, no contrast failure. The checker used to skip text on a gradient. It now

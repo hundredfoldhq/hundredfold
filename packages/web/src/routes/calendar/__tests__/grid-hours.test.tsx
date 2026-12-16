@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
 import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
+import { coveredOf } from "../grid/day-column"
 import { calendarFixture, SETTINGS } from "./fixtures"
 
 /** The grid runs the whole day, opens where the day starts, and shows as many days as the pane holds (plan call C72). */
@@ -158,5 +159,17 @@ describe("how many days Week shows", () => {
     expect(screen.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent)).toEqual(["Day", "Week", "Month"])
     expect((screen.getByRole("radio", { name: "Week" }) as HTMLInputElement).checked).toBe(true)
     expect(columns().length).toBeGreaterThanOrEqual(7)
+  })
+})
+
+describe("the note of blocked time", () => {
+  it("goes in the longest stretch no card lies over", () => {
+    expect(coveredOf(840, 930, [], 1)).toEqual({ above: 0, below: 0 })
+    expect(coveredOf(840, 930, [{ start: 810, end: 870 }, { start: 840, end: 885 }], 1)).toEqual({ above: 45, below: 0 })
+    expect(coveredOf(840, 960, [{ start: 900, end: 915 }], 1)).toEqual({ above: 0, below: 60 })
+  })
+
+  it("stays where it was under cards that hide all of it", () => {
+    expect(coveredOf(840, 930, [{ start: 800, end: 1000 }], 1)).toBeUndefined()
   })
 })

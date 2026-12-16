@@ -1,0 +1,259 @@
+// Holds the drawn calendar to the rules of its look that need a page to be drawn (docs/design/hero-theme/CALENDAR-LOOK.md),
+// and times how long it takes to appear. The rules a stylesheet can be held to are in the web package's look-rules.test.ts.
+//
+//   HUNDREDFOLD_CAPTURE_TOOL=calendar-look/measure.mjs HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 scripts/capture-ui.sh <out-dir>
+//
+// Prints a line for each, writes <out-dir>/measure.json, and exits 1 when a rule is broken. With HUNDREDFOLD_MEASURE=times it
+// only takes the times, which is all a build from before the look can be asked.
+import fs from 'node:fs'
+import path from 'node:path'
+import { chromium } from '@playwright/test'
+import { answering, openSection, openTab, scrollTo } from '../screens-calendar-look.mjs'
+import { FULL, MOVED } from './wire.mjs'
+
+const [sandboxHome, baseUrl, outDir] = process.argv.slice(2)
+if (!outDir) throw new Error('usage: measure.mjs <sandbox-home> <base-url> <out-dir>')
+const { token } = JSON.parse(fs.readFileSync(path.join(sandboxHome, 'gateway.json'), 'utf8'))
+const fixtures = JSON.parse(fs.readFileSync(path.join(sandboxHome, 'ui-capture-fixtures.json'), 'utf8'))
+const browser = await chromium.launch()
+const results = []
+const say = (rule, ok, line) => {
+  results.push({ rule, ok, line })
+  console.log(`${ok ? '  ' : '! '}${rule}: ${line}`)
+}
+
+async function withPage({ theme = 'light', width = 1440, height = 900, data, slow, touch = false }, work) {
+  const context = await browser.newContext({
+    viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block', hasTouch: touch, extraHTTPHeaders: { authorization: `Bearer ${token}` },
+  })
+  await context.addInitScript((name) => { localStorage.setItem('hundredfold-theme', name); localStorage.setItem('hundredfold-onboarded', 'true') }, theme)
+  const page = await context.newPage()
+  await answering({ data, slow })(page)
+  try {
+    return await work(page, context)
+  } finally {
+    await context.close()
+  }
+}
+const openChat = async (page) => {
+  await page.goto(`${baseUrl}/?session=${fixtures.chatSession}`, { waitUntil: 'networkidle' })
+  await page.getByText('Add a step for the changelog').first().waitFor()
+}
+const topOf = (place) => place.getByTestId('hours-scroll').evaluate((el) => Math.round(el.getBoundingClientRect().top))
+
+/* ── How long until it is there (point 17) ───────────────────────────────────── */
+
+const RUNS = 5
+const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
+
+/** From the press on Calendar in the rail to the hours, and to the first block: every read takes 600ms and the scripts come
+ *  over a slow line, with nothing of the calendar fetched before. */
+async function timeOpening() {
+  const taken = { frame: [], block: [] }
+  for (let run = 0; run < RUNS; run += 1) {
+    await withPage({ slow: 600 }, async (page, context) => {
+      await openChat(page)
+      const line = await context.newCDPSession(page)
+      await line.send('Network.enable')
+      await line.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 400 * 1024, uploadThroughput: 200 * 1024 })
+      const seen = await page.evaluate(() => new Promise((resolve) => {
+        const times = { frame: 0, block: 0 }
+        const button = [...document.querySelectorAll('nav[aria-label="Primary"] button')].find((el) => el.getAttribute('aria-label') === 'Calendar' || el.textContent.includes('Calendar'))
+        const start = performance.now()
+        const look = () => {
+          const side = document.querySelector('[data-calendar-sidebar]')
+          const now = performance.now() - start
+          if (side && !times.frame && side.textContent.includes('12:00')) times.frame = now
+          if (side && !times.block && [...side.querySelectorAll('button')].some((el) => el.getAttribute('aria-label')?.startsWith('Write the onboarding guide'))) times.block = now
+          if ((times.frame && times.block) || now > 20_000) resolve(times)
+          else requestAnimationFrame(look)
+        }
+        button.click()
+        requestAnimationFrame(look)
+      }))
+      taken.frame.push(seen.frame)
+      taken.block.push(seen.block)
+    })
+  }
+  for (const [what, list] of Object.entries(taken)) say(`Point 17, to the ${what === 'frame' ? 'hours' : 'first block'}`, true, `${Math.round(median(list))}ms (median of ${RUNS}: ${list.map(Math.round).join(', ')})`)
+}
+
+/* ── The rules ───────────────────────────────────────────────────────────────── */
+
+async function ruleOne() {
+  await withPage({}, async (page) => {
+    await openChat(page)
+    const tab = await openTab(page)
+    const side = page.getByRole('complementary', { name: 'Calendar' })
+    const [tabTop, sideTop] = [await topOf(tab), await topOf(side)]
+    say('Rule 1, hours within 200px of the top', tabTop <= 200 && sideTop <= 200, `tab ${tabTop}px, sidebar ${sideTop}px, at 1440 by 900 with two rows of Due and one of Any time`)
+  })
+  await withPage({ width: 390, height: 844, touch: true }, async (page) => {
+    await page.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' })
+    const top = await page.getByTestId('hours-scroll').evaluate((el) => Math.round(el.getBoundingClientRect().top))
+    say('Rule 1, on a phone', top <= 200, `${top}px at 390 by 844, with the same rows`)
+    const small = await page.evaluate(() => [...document.querySelectorAll('[data-testid="calendar-page"] button')].filter((el) => {
+      const box = el.getBoundingClientRect()
+      // It may answer further out than it is drawn, so what counts is where a press lands.
+      const lands = (dy) => el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 + dy))
+      return box.width > 0 && box.height < 43.5 && lands(0) && !(lands(-21) && lands(21))
+    }).map((el) => `${el.getAttribute('aria-label') ?? el.textContent} (${Math.round(el.getBoundingClientRect().height)}px)`))
+    say('44px targets on a phone', small.length === 0, small.length ? small.join('; ') : 'every button of the day')
+  })
+}
+
+/* Each of these runs in the page, over the drawn week. */
+
+function ground(root) {
+  const clear = (value) => value === 'rgba(0, 0, 0, 0)'
+  const surface = getComputedStyle(root.querySelector('.cal-page')).backgroundColor
+  const holders = []
+  for (let el = root.querySelector('[data-cal-column]'); el && el !== root; el = el.parentElement) {
+    const { backgroundColor, borderRadius } = getComputedStyle(el)
+    if ((!clear(backgroundColor) && backgroundColor !== surface) || parseFloat(borderRadius)) holders.push(`${el.className} ${backgroundColor} ${borderRadius}`)
+  }
+  const accent = getComputedStyle(root.querySelector('.cal-bt--main')).backgroundColor
+  const filled = [...root.querySelectorAll('*')].filter((el) => el.getClientRects().length && getComputedStyle(el).backgroundColor === accent).map((el) => el.textContent)
+  // The line takes no pointer, so it is let take one while it is asked what is on top where it meets a card.
+  const now = root.querySelector('.cal-now')
+  now.style.pointerEvents = 'auto'
+  const line = now.getBoundingClientRect()
+  const boxes = [...now.parentElement.querySelectorAll('.cal-ev')].map((card) => card.getBoundingClientRect()).filter((box) => line.top > box.top && line.top < box.bottom)
+  const crossed = boxes.filter((box) => document.elementFromPoint(box.left + box.width / 2, line.top + 0.5) === now).length
+  now.style.pointerEvents = ''
+  return { holders, filled, crossed, met: boxes.length }
+}
+
+function cards(root) {
+  const work = [...root.querySelectorAll('.cal-ev[data-tone="work"]')]
+  const hourTall = [...root.querySelectorAll('.cal-slot')].filter((slot) => {
+    const box = slot.getBoundingClientRect()
+    const title = slot.querySelector('.cal-ev__t')
+    return title && box.width >= 112 && box.height >= 53 && title.textContent.trim().split(/\s+/).length <= 4
+  })
+  return {
+    work: work.length,
+    bordered: work.filter((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0 || getComputedStyle(el).boxShadow.includes('inset')).length,
+    unnamed: work.filter((el) => !el.dataset.board || !el.getAttribute('aria-label').includes(el.dataset.board)).length,
+    icons: [...root.querySelectorAll('.cal-ev')].filter((card) => card.querySelectorAll('svg').length > 1).length,
+    hourTall: hourTall.length,
+    cut: hourTall.filter((slot) => { const title = slot.querySelector('.cal-ev__t'); return title.scrollHeight > title.clientHeight + 1 }).map((slot) => slot.textContent),
+  }
+}
+
+function words(root) {
+  const sizes = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.textContent.trim() && node.parentElement.getClientRects().length) sizes.push(parseFloat(getComputedStyle(node.parentElement).fontSize))
+  }
+  const heavier = [...root.querySelectorAll('.cal-ev')].filter((card) => {
+    const [title, time] = [card.querySelector('.cal-ev__t, .cal-ev__one'), card.querySelector('.cal-ev__meta, em')].map((el) => el && getComputedStyle(el))
+    return title && time && (parseFloat(time.fontSize) > parseFloat(title.fontSize) || Number(time.fontWeight) > Number(title.fontWeight))
+  }).length
+  return { smallest: Math.min(...sizes), heavier }
+}
+
+/** Everything about the drawn week that can be asked of computed styles. */
+async function styles(theme) {
+  await withPage({ theme, data: FULL }, async (page) => {
+    await openChat(page)
+    const tab = await openTab(page)
+    await scrollTo(tab, 7.4)
+    const found = { ...await tab.evaluate(ground), ...await tab.evaluate(cards), ...await tab.evaluate(words) }
+    say(`Rule 2, one ground (${theme})`, found.holders.length === 0, found.holders.join('; ') || 'nothing that holds the grid has a ground or a corner of its own')
+    say(`Rule 7, no border (${theme})`, found.bordered === 0, `${found.bordered} of ${found.work} coloured blocks have one`)
+    say(`Rule 8, the title wins (${theme})`, found.cut.length === 0 && found.hourTall > 5, found.cut.join('; ') || `none of ${found.hourTall} titles of four words or fewer is cut in a block an hour tall and a column wide`)
+    say(`Rule 9, one icon at most (${theme})`, found.icons === 0, `${found.icons} blocks have more`)
+    say(`Rule 11, one filled button (${theme})`, found.filled.length === 1, found.filled.join(', '))
+    say(`Rule 12, now crosses no title (${theme})`, found.crossed === 0 && found.met > 0, `it meets ${found.met} block under way and passes behind ${found.met - found.crossed}`)
+    say(`Rule 14, text sizes (${theme})`, found.smallest >= 11 && found.heavier === 0, `smallest ${found.smallest}px, ${found.heavier} times larger or heavier than their title`)
+    say(`Rule 15, a block's name says its board (${theme})`, found.unnamed === 0, `${found.unnamed} of ${found.work} do not`)
+  })
+}
+
+async function quiet() {
+  await withPage({ data: MOVED }, async (page) => {
+    await openChat(page)
+    const tab = await openTab(page)
+    const status = await tab.getByTestId('scheduler-status').boundingBox()
+    const tinted = await tab.evaluate((root) => [...root.querySelectorAll('*')].filter((el) => {
+      const box = el.getBoundingClientRect()
+      const { backgroundColor } = getComputedStyle(el)
+      return box.width > root.clientWidth * 0.8 && box.height < 200 && box.height > 4 && backgroundColor !== 'rgba(0, 0, 0, 0)'
+    }).length)
+    say('Rule 3, no bands', tinted === 0 && Math.round(status.height) === 32, `${tinted} tinted rows over the grid; the scheduler is one button ${Math.round(status.height)}px tall`)
+  })
+  await withPage({}, async (page) => {
+    await openChat(page)
+    await openSection(page)
+    const side = page.getByRole('complementary', { name: 'Calendar' })
+    await side.getByRole('button', { name: /Write the onboarding guide/ }).first().waitFor()
+    const red = await side.evaluate((root) => {
+      const probe = document.body.appendChild(document.createElement('i'))
+      probe.style.color = 'var(--danger)'
+      const danger = getComputedStyle(probe).color
+      probe.remove()
+      return [...root.querySelectorAll('*')].filter((el) => [getComputedStyle(el).fill, getComputedStyle(el).color, getComputedStyle(el).backgroundColor].includes(danger) && el.closest('svg') === el).map((el) => el.closest('button')?.getAttribute('aria-label'))
+    })
+    say('Rules 4 and 5, red is for late', red.length === 1 && red[0].includes('will be missed'), `${red.length} red in the sidebar: ${red.join(', ')}`)
+    for (let step = 0; step < 4; step += 1) await side.getByRole('button', { name: 'Next day' }).click()
+    const strips = await side.getByTestId('strips').count()
+    say('Rule 10, nothing to say, nothing drawn', strips === 0 && !(await side.textContent()).includes('No deadline'), `${strips} rows over the hours on a day with nothing due`)
+  })
+}
+
+/** Where 12:00 is in the sidebar the moment it opens, and once it is filled. */
+async function steady() {
+  const noon = (side) => side.evaluate((root) => [...root.querySelectorAll('.cal-gut span')].find((el) => el.textContent === '12:00').getBoundingClientRect().top)
+  await withPage({ slow: 1500 }, async (page) => {
+    await openChat(page)
+    await openSection(page)
+    const side = page.getByRole('complementary', { name: 'Calendar' })
+    const before = await noon(side)
+    const said = await side.textContent()
+    await side.getByTestId('hours-scroll').waitFor({ timeout: 15_000 })
+    await side.getByTestId('strips').waitFor()
+    const after = await noon(side)
+    say('Rule 13, the frame does not move', Math.abs(before - after) < 1 && !/loading/i.test(said), `12:00 at ${before.toFixed(1)}px when it opens and ${after.toFixed(1)}px when it is filled; nothing says "Loading"`)
+  })
+}
+
+async function picked() {
+  await withPage({}, async (page) => {
+    await openChat(page)
+    const tab = await openTab(page)
+    await scrollTo(tab, 8.75)
+    const ink = await tab.evaluate((root) => getComputedStyle(root.querySelector('.cal-page')).color)
+    const rings = []
+    for (const name of [/^Write the onboarding guide/, /^Answer the refund queue/, /^Write up the pricing/, /^Book the offsite/]) {
+      const card = tab.getByRole('button', { name }).first()
+      await card.click()
+      await page.waitForTimeout(300)
+      rings.push(await card.evaluate((el) => { const { outlineColor, outlineWidth, outlineOffset } = getComputedStyle(el); return [outlineColor, outlineWidth, outlineOffset].join(' ') }))
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(200)
+    }
+    say('Rule 16, an ink ring with a gap', rings.every((ring) => ring === `${ink} 2px 1.5px`), `a block of each board: ${[...new Set(rings)].join(' / ')}`)
+  })
+}
+
+try {
+  await timeOpening()
+  if (process.env.HUNDREDFOLD_MEASURE !== 'times') {
+    await ruleOne()
+    await styles('light')
+    await styles('dark')
+    await quiet()
+    await steady()
+    await picked()
+  }
+} finally {
+  await browser.close()
+}
+fs.writeFileSync(path.join(outDir, 'measure.json'), `${JSON.stringify(results, null, 2)}\n`)
+const broken = results.filter(({ ok }) => !ok)
+if (broken.length) {
+  console.error(`${broken.length} broken`)
+  process.exit(1)
+}

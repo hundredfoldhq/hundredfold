@@ -3,7 +3,7 @@ import { departmentRecord } from "../gateway/department-registry.js";
 import { isPersonalBoard } from "./privacy/private-board.js";
 
 /**
- * Which colour is which board (plan call C90). Nothing is stored: a personal board is violet, and the others take a hue
+ * Which colour is which board (plan call C98). Nothing is stored: a personal board is violet, and the others take a hue
  * in the order they were made, so adding a board never recolours another. It is worked out over every board there is, so
  * that two people see one board in one colour whatever else each may read, and it is told only of what the reply already
  * names: this runs on the narrowed reply (privacy/calendar-replies.ts), and a thing with no Todo or title there gets none.

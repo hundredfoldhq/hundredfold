@@ -22,8 +22,7 @@ function Load({ load }: { load: DayLoadWire }) {
   return (
     <span data-testid="day-load" className="cal-hd__load" data-over={over ? "" : undefined} data-easy={easy ? "" : undefined} title={`${length} ${word}, ${formatMinutes(load.plannedMin)} planned`}>
       {over && <TriangleAlert size={12} aria-hidden />}
-      {/* A narrow column keeps the mark and the figure. */}
-      <span>{length}<span className="cal-hd__w"> {word}</span></span>
+      {over ? <><span>{length}</span> <span>{word}</span></> : <span>{length} {word}</span>}
     </span>
   )
 }
@@ -35,7 +34,7 @@ export function DayOff({ busy, calendarZone, owner, sheet }: { busy: BusyWire | 
   if (!busy) return <span className="cal-hd__load"><Moon size={12} aria-hidden /><span><span className="sr-only">Day </span>Off</span></span>
   return (
     <EditorAnchorProvider value={button}>
-      <button ref={button} type="button" className="cal-hd__load" aria-label={`Off: ${busyName(busy)}`} title={busyName(busy)} onClick={() => setEditing(true)}><Moon size={12} aria-hidden />Off</button>
+      <button ref={button} type="button" className="cal-hd__load" aria-label={`Off: ${busyName(busy)}`} title={busyName(busy)} onClick={() => setEditing(true)}><Moon size={12} aria-hidden /><span>Off</span></button>
       {editing && <BusyEditor busy={busy} owner={owner} zone={calendarZone} sheet={sheet} onClose={() => setEditing(false)} />}
     </EditorAnchorProvider>
   )

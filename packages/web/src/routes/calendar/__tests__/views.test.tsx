@@ -1,7 +1,7 @@
 import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -360,6 +360,33 @@ describe("the phone's daily home", () => {
     fireEvent.click(within(fields).getByRole("button", { name: "Later" }))
     fireEvent.click(within(fields).getByRole("button", { name: "Move" }))
     await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_1", { start: `${TODAY}T18:15:00.000Z` }))
+  })
+
+  it("steps a week, or a month in Month, for whoever does not swipe", async () => {
+    show(<PhoneCalendar />)
+    await userEvent.click(await screen.findByRole("button", { name: "View: Day" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Next week" }))
+    expect(screen.getByTestId("scheduler-status").textContent).toContain("13 March")
+    await choose("Month")
+    await userEvent.click(screen.getByRole("button", { name: "View: Month" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Previous month" }))
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("February")
+  })
+
+  it("shortens today's date before it cuts off what the scheduler says", async () => {
+    show(<PhoneCalendar />, { lastRun: null })
+    expect((await screen.findByTestId("scheduler-status")).textContent).toBe("Friday 6 March, not run yet")
+    cleanup()
+    show(<PhoneCalendar />, { lastRun: null, sync: { connected: true, lastSyncAt: null, status: "error", lastError: "timeout" } })
+    expect((await screen.findByTestId("scheduler-status")).textContent).toBe("Fri 6 Mar, Google isn't syncing")
+  })
+
+  it("opens an all-day event from the list of what can happen at any time", async () => {
+    const external = [{ id: "ev_1", title: "Team offsite", start: `${TODAY}T00:00:00.000Z`, end: "2026-03-07T00:00:00.000Z", allDay: true, busy: false }] as unknown as CalendarWire["external"]
+    show(<PhoneCalendar />, { external })
+    fireEvent.click(await screen.findByRole("button", { name: /Show the list$/ }))
+    fireEvent.click(await screen.findByTestId("all-day-event"))
+    expect((await screen.findByTestId("event-detail")).textContent).toContain("Team offsite")
   })
 
   it("steps between days and back to today", async () => {

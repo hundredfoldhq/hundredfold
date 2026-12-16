@@ -1,18 +1,22 @@
 // The calendar's screens over the days its mock-ups draw (calendar-look/wire.mjs), one for each of theirs, so that the two
 // can be laid side by side. What the gateway would say is answered in the browser, at that Tuesday's 10:40, and nothing is
 // written: they need no seed, and they read the same against a build from before the look.
-import { calendar, MOVED, NOW, SERIES_REPLY, SETTINGS, todoSchedule } from './calendar-look/wire.mjs'
+import { calendar, FULL, MOVED, NOW, SERIES_REPLY, SETTINGS, todoSchedule } from './calendar-look/wire.mjs'
 
 const PLAN_READY = 'Add a step for the changelog'
 
 /** Answers the calendar's reads. `data` patches the calendar, and `slow` holds it back, for what is drawn before it comes. */
-const answering = ({ data = {}, slow = 0 } = {}) => async (page) => {
+export const answering = ({ data = {}, slow = 0 } = {}) => async (page) => {
   await page.clock.setFixedTime(NOW)
-  const json = (url, body) => page.route(url, (route) => (route.request().method() === 'GET' ? route.fulfill({ json: body }) : route.abort()))
+  const late = () => new Promise((resolve) => { setTimeout(resolve, slow) })
+  const json = (url, body) => page.route(url, async (route) => {
+    if (slow) await late()
+    return (route.request().method() === 'GET' ? route.fulfill({ json: body }) : route.abort()).catch(() => {})
+  })
   await json('**/api/calendar/series**', SERIES_REPLY)
   await json('**/api/calendar/settings**', SETTINGS)
   await page.route(/\/api\/calendar(\?|$)/, async (route) => {
-    if (slow) await new Promise((resolve) => { setTimeout(resolve, slow) })
+    if (slow) await late()
     await route.fulfill({ json: calendar(data) }).catch(() => {})
   })
   await page.route(/\/api\/work-items\/(STU|SUP|RSH|MEE)-\d+\/schedule/, (route) => route.fulfill({ json: todoSchedule(route.request().url().split('/').at(-2)) }))
@@ -30,12 +34,12 @@ async function putDown(page) {
 
 const sidebar = (page) => page.getByRole('complementary', { name: 'Calendar' })
 
-async function openSection(page) {
+export async function openSection(page) {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Calendar' }).click()
   await sidebar(page).waitFor()
 }
 
-async function openTab(page) {
+export async function openTab(page) {
   await openSection(page)
   await page.getByRole('link', { name: 'View all: open the Calendar tab' }).click()
   const tab = page.getByTestId('pane-calendar-view')
@@ -50,7 +54,7 @@ const view = async (page, tab, name) => {
 }
 
 /** Puts an hour a little under the top of the hours. */
-const scrollTo = (place, hour) => place.getByTestId('hours-scroll').first().evaluate((el, at) => { el.scrollTop = (el.scrollHeight / 24) * at - 8 }, hour)
+export const scrollTo = (place, hour) => place.getByTestId('hours-scroll').first().evaluate((el, at) => { el.scrollTop = (el.scrollHeight / 24) * at - 8 }, hour)
 
 /** Where a minute of a day's column is on the screen. */
 async function atMinute(place, day, minute) {
@@ -70,6 +74,7 @@ async function dragSlot(page, tab) {
   await page.waitForTimeout(600)
 }
 
+export const PLAN = PLAN_READY
 const desktop = { calendar: true, url: (f) => `/?session=${f.chatSession}`, ready: PLAN_READY, viewports: ['desktop'], setup: answering(), serviceWorkers: 'block' }
 const phone = { calendar: true, url: () => '/calendar', readyLocator: (page) => page.getByTestId('hours-scroll'), viewports: ['narrow'], setup: answering(), serviceWorkers: 'block' }
 
@@ -139,7 +144,7 @@ export const CALENDAR_LOOK_SCREENS = [
       const tab = await openTab(page)
       const status = tab.getByTestId('scheduler-status')
       if (await status.count()) await status.click()
-      else await tab.getByRole('button', { name: 'Review' }).click()
+      else await tab.getByRole('button', { name: 'Review' }).first().click()
       await page.waitForTimeout(600)
     },
   },
@@ -157,6 +162,10 @@ export const CALENDAR_LOOK_SCREENS = [
   { ...desktop, name: 'look-side-late', title: 'Sidebar: one will be missed', prepare: (page) => stepSide(page, 2) },
   { ...desktop, name: 'look-side-none', title: 'Sidebar: nothing due', prepare: (page) => stepSide(page, 4) },
   { ...desktop, name: 'look-side-load', title: 'Sidebar, the moment it opens', setup: answering({ slow: 20_000 }), prepare: async (page) => { await openSection(page); await page.waitForTimeout(500); await putDown(page) } },
+  {
+    ...desktop, name: 'look-full', title: 'A full day: long titles, eight things at once, all-day events, and a block kept under a meeting', setup: answering({ data: FULL }),
+    prepare: async (page) => { const tab = await openTab(page); await scrollTo(tab, 7.4); await putDown(page) },
+  },
   { ...phone, name: 'look-phone-day', title: 'Phone: day' },
   { ...phone, name: 'look-phone-day-late', title: 'Phone: a day with a deadline that will be missed', prepare: (page) => pickDay(page, 2) },
   { ...phone, name: 'look-phone-day-none', title: 'Phone: a day with nothing due', prepare: (page) => pickDay(page, 4) },

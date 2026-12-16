@@ -118,6 +118,17 @@ function checkContrast(el, found) {
   if (ratio < (isLarge ? LARGE_RATIO : RATIO)) found.contrast.push(`${ratio.toFixed(2)} at ${size}px: ${nameOf(el)}`)
 }
 
+/** What gives up whole lines when there is no room for them, all of which are in its name. Half a line is still a fault. */
+const SHEDS_LINES = '.cal-ev__in, .cal-hd__load'
+
+/** Whether the foot of a box cuts through a line of its words, and does not only leave lines out. */
+function cutsALine(el) {
+  const foot = el.getBoundingClientRect().bottom
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return [...range.getClientRects()].some((line) => line.top < foot - 2 && line.bottom > foot + 2)
+}
+
 const hides = (value) => value === 'hidden' || value === 'clip'
 
 /** Words cut off by their own box: without a sign of it, or to an ellipsis where the mock-ups draw none. */
@@ -129,7 +140,7 @@ function checkClipped(el, found, ellipsis) {
     if (style.textOverflow !== 'ellipsis') found.clipped.push(`across by ${across}px: ${nameOf(el)}`)
     else if (!ellipsis.some((selector) => el.closest(selector))) found.ellipsis.push(nameOf(el))
   }
-  if (hides(style.overflowY) && down > 1 && style.getPropertyValue('-webkit-line-clamp') === 'none') found.clipped.push(`down by ${down}px: ${nameOf(el)}`)
+  if (hides(style.overflowY) && down > 1 && style.getPropertyValue('-webkit-line-clamp') === 'none' && !(el.matches(SHEDS_LINES) && !cutsALine(el))) found.clipped.push(`down by ${down}px: ${nameOf(el)}`)
 }
 
 /** How far an element's words run past its right edge. Its touch area may reach further out, and is no part of them. */

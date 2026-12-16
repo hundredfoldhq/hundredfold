@@ -187,7 +187,7 @@ function FieldList({ anchor, onClose, className, children }: {
       placement="bottom start"
       offset={6}
       containerPadding={8}
-      className={cn("popover overflow-hidden", className)}
+      className={cn("popover overflow-hidden ring-1 ring-[var(--border)]", className)}
     >
       {children}
     </AriaPopover>

@@ -7,12 +7,12 @@ const DIALOG = '[role=dialog], [role=alertdialog]'
 const MENU = '[role=menu]'
 /** The shell around the page is not the calendar's: its rail, its chats, its tabs, the bars of a phone and the member app's
  *  header. Named, since the chats beside it scroll too. */
-const PANE = '[data-scrollable][aria-label^=Calendar]'
+const PANE = '[data-testid=calendar-page]'
 /** Settings draws its phone rows at this height, everywhere and not only here. */
 const SETTINGS_TOUCH = 40
 
 /** The calendar on screen: the tab's pane on a desktop, the page itself on a phone. */
-const ready = (page) => page.getByTestId('scheduler-bar').first().waitFor()
+const ready = (page) => page.getByTestId('scheduler-status').first().waitFor()
 const settle = async (page) => {
   await page.mouse.move(2, 2)
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
@@ -20,13 +20,24 @@ const settle = async (page) => {
 const calendar = async (page) => { await ready(page); await settle(page) }
 const inDialog = (page) => page.getByRole('dialog').last()
 
-/** Scrolls what holds the calendar's lists so that the named one is at the top. */
+/** Opens the named list: in the panel beside the grid, or in a phone's sheet. */
 const toList = async (page, name) => {
-  const list = page.getByRole('region', { name, exact: true }).first()
-  await list.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  const phone = page.getByTestId('calendar-lists').getByRole('button', { name: new RegExp(`^${name}`) })
+  if (await phone.count()) await phone.click()
+  else await page.getByRole('button', { name: /^At risk, unscheduled and repeating/ }).click()
+  await page.waitForTimeout(500)
 }
+/** What holds the named list, once it is open. */
+const listOf = (page, name) => page.getByRole('region', { name, exact: true }).or(page.getByRole('dialog', { name, exact: true })).first()
 const pickView = (page, name) => page.getByRole('radiogroup', { name: 'Calendar view' }).getByText(name, { exact: true }).click()
-const step = async (page, name, times = 1) => { for (let i = 0; i < times; i += 1) await page.getByRole('button', { name }).first().click() }
+/** A phone steps from the menu that names its view. */
+const step = async (page, name) => {
+  const menu = page.getByRole('button', { name: /^View: / })
+  if (!await menu.count()) return page.getByRole('button', { name }).first().click()
+  await menu.click()
+  return page.getByRole('menuitem', { name }).click()
+}
+const phoneView = async (page, name) => { await calendar(page); await page.getByRole('button', { name: /^View: / }).click(); await page.getByRole('menuitemradio', { name, exact: true }).click(); await page.waitForTimeout(500); await settle(page) }
 
 /** A day's own view on a phone: its button in the strip. */
 const goToDay = async (page, day) => { await page.getByRole('group', { name: 'Day' }).getByRole('button', { name: new RegExp(`\\b${Number(day.slice(8))} `) }).click() }
@@ -67,39 +78,40 @@ const openDeadlines = async (page) => {
   await page.getByRole('button', { name: /^Show fewer deadlines/ }).first().waitFor()
   await settle(page)
 }
-const phoneWeek = async (page) => { await calendar(page); await page.getByRole('button', { name: 'Week', exact: true }).click(); await page.getByRole('heading', { name: 'Week' }).waitFor(); await settle(page) }
-const deadlineDay = async (page) => { await calendar(page); await goToDay(page, workday(2)); await page.getByRole('button', { name: /^\d+ more deadlines/ }).waitFor(); await settle(page) }
+const phoneWeek = (page) => phoneView(page, 'Week')
+const deadlineDay = async (page) => { await calendar(page); await goToDay(page, workday(2)); await page.getByRole('button', { name: /due.*Show the list$/ }).waitFor(); await settle(page) }
+const dueSheet = async (page) => { await deadlineDay(page); await page.getByRole('button', { name: /Show the list$/ }).click(); await inDialog(page).waitFor() }
 
 const calendarTab = { url: '/calendar' }
 const scene = (name, title, rest) => ({ name, title, root: PANE, ...calendarTab, open: calendar, ...rest })
 
 const sidebar = async (page) => {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Calendar' }).click()
-  await page.getByRole('complementary', { name: 'Calendar' }).getByTestId('scheduler-bar').waitFor()
+  await page.getByRole('complementary', { name: 'Calendar' }).getByTestId('hours-scroll').waitFor()
   await page.mouse.move(700, 450)
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
 }
 
 const VIEWS = [
   scene('tab-week', 'Week', {}),
-  scene('tab-7days', '7 days', { at: ['desktop'], open: async (page) => { await calendar(page); await pickView(page, '7 days'); await settle(page) } }),
+  scene('tab-month', 'Month', { at: ['desktop'], open: async (page) => { await calendar(page); await pickView(page, 'Month'); await page.getByTestId('month-grid').waitFor(); await settle(page) } }),
   scene('tab-day', 'Day', { at: ['desktop'], open: async (page) => { await calendar(page); await pickView(page, 'Day'); await settle(page) } }),
   scene('tab-next-week', 'The week after', { at: ['desktop'], open: async (page) => { await calendar(page); await step(page, 'Next week'); await page.waitForTimeout(800); await settle(page) } }),
-  scene('tab-lists', 'The lists under the grid', { at: ['desktop'], open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),
+  scene('tab-lists', 'The lists beside the grid', { at: ['desktop'], open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),
   scene('phone-week', 'Phone: the whole week', { at: ['phone'], open: phoneWeek }),
   scene('tab-week-deadlines', 'Week: the rest of a day\'s deadlines opened', { at: ['desktop'], open: async (page) => { await calendar(page); await openDeadlines(page) } }),
   scene('phone-deadlines', 'Phone: a day with more deadlines than it shows', { at: ['phone'], open: deadlineDay }),
-  scene('phone-deadlines-open', 'Phone: the rest of them opened', { at: ['phone'], open: async (page) => { await deadlineDay(page); await openDeadlines(page) } }),
-  scene('phone-week-deadlines', 'Phone: the same in the whole week', { at: ['phone'], open: async (page) => { await phoneWeek(page); await openDeadlines(page) } }),
+  scene('phone-due', 'Phone: everything due that day, and at any time', { at: ['phone'], root: DIALOG, open: dueSheet }),
+  scene('phone-month', 'Phone: the month', { at: ['phone'], open: async (page) => { await phoneView(page, 'Month'); await page.getByTestId('phone-month').waitFor() } }),
   scene('phone-day-off', 'Phone: a day off with an all-day event', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, workday(4)); await page.waitForTimeout(500) } }),
   scene('phone-day-full', 'Phone: tomorrow', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, dayFrom(1)); await page.waitForTimeout(500) } }),
-  scene('phone-risk', 'Phone: At risk', { at: ['phone'], open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),
-  scene('phone-unscheduled', 'Phone: Unscheduled', { at: ['phone'], open: async (page) => { await calendar(page); await toList(page, 'Unscheduled') } }),
-  scene('phone-repeating', 'Phone: Repeating', { at: ['phone'], open: async (page) => { await calendar(page); await toList(page, 'Repeating') } }),
+  scene('phone-risk', 'Phone: At risk', { at: ['phone'], root: DIALOG, open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),
+  scene('phone-unscheduled', 'Phone: Unscheduled', { at: ['phone'], root: DIALOG, open: async (page) => { await calendar(page); await toList(page, 'Unscheduled') } }),
+  scene('phone-repeating', 'Phone: Repeating', { at: ['phone'], root: DIALOG, open: async (page) => { await calendar(page); await toList(page, 'Repeating') } }),
   scene('rail', 'The rail: search at its head, and Calendar', { at: ['desktop'], url: '/', root: 'nav[aria-label=Primary]', floats: ['nav[aria-label=Primary] *'], open: async (page) => { await sidebar(page); await page.getByRole('button', { name: 'Search or run a command' }).hover(); await page.waitForTimeout(400) } }),
   scene('search', 'Finding the calendar by search', { at: ['desktop'], url: '/', root: DIALOG, open: async (page) => { await page.getByRole('button', { name: 'Search or run a command' }).click(); await inDialog(page).waitFor(); await page.keyboard.type('calendar'); await inDialog(page).getByText('Calendar', { exact: true }).first().waitFor(); await page.waitForTimeout(600) } }),
   scene('sidebar', 'The sidebar beside the chat', { at: ['desktop'], url: '/', open: sidebar, root: 'aside[aria-label=Calendar]' }),
-  scene('sidebar-lists', 'The sidebar: its lists', { at: ['desktop'], url: '/', root: 'aside[aria-label=Calendar]', open: async (page) => { await sidebar(page); await page.getByRole('complementary', { name: 'Calendar' }).locator('section').filter({ hasText: 'At risk' }).first().evaluate((el) => el.scrollIntoView({ block: 'start' })) } }),
+  scene('sidebar-lists', 'The sidebar: its lists', { at: ['desktop'], url: '/', root: 'aside[aria-label=Calendar]', open: async (page) => { await sidebar(page); for (const name of ['At risk', 'Unscheduled']) await page.getByRole('complementary', { name: 'Calendar' }).getByRole('button', { name: new RegExp(`^${name}`) }).click(); await page.waitForTimeout(500); await settle(page) } }),
 ]
 
 
@@ -127,21 +139,21 @@ const DETAILS = [
   over('event-free', 'An event marked free', openCard('Optional lunch talk', () => dayFrom(2)), { shows: 'marked free' }),
   over('event-all-day', 'An all-day event', async (page, { phone }) => {
     await calendar(page)
-    if (phone) await goToDay(page, dayFrom(2))
+    if (phone) { await goToDay(page, dayFrom(2)); await page.getByRole('button', { name: /Show the list$/ }).click() }
     await page.getByTestId('all-day-event').first().click()
     await page.getByTestId('event-detail').waitFor()
   }),
   over('risk-detail', 'A row of At risk, opened', async (page) => {
     await calendar(page)
     await toList(page, 'At risk')
-    await press(page, page.getByRole('region', { name: 'At risk' }).getByRole('button', { name: /quarterly report/ }))
+    await press(page, listOf(page, 'At risk').getByRole('button', { name: /quarterly report/ }))
     await page.getByTestId('risk-detail').waitFor()
     await page.waitForTimeout(800)
   }, { shows: 'Will miss' }),
   over('place', 'Placing an unscheduled Todo', async (page) => {
     await calendar(page)
     await toList(page, 'Unscheduled')
-    await press(page, page.getByRole('region', { name: 'Unscheduled' }).getByRole('button', { name: /^Place/ }).first())
+    await press(page, listOf(page, 'Unscheduled').getByRole('button', { name: /^Place/ }).first())
     await page.getByTestId('move-fields').waitFor()
   }),
   scene('drag', 'Dragging a block', { at: ['desktop'], open: async (page) => {
@@ -156,18 +168,25 @@ const DETAILS = [
   } }),
 ]
 
-const fromAddMenu = (item) => async (page) => {
+/** A menu on a desktop, and on a phone a sheet of the same things. */
+const openAdd = async (page, { phone }) => {
   await calendar(page)
   await page.getByRole('button', { name: 'Add to the calendar' }).click()
-  await page.getByRole('menuitem', { name: item }).click()
-  await inDialog(page).waitFor()
+  await (phone ? page.getByRole('dialog') : page.getByRole('menu')).waitFor()
 }
+const fromAddMenu = (item) => async (page, context) => {
+  await openAdd(page, context)
+  await (context.phone ? page.getByRole('dialog').getByRole('button', { name: item, exact: true }) : page.getByRole('menuitem', { name: item, exact: true })).click()
+  await page.getByRole('dialog', { name: new RegExp(`^(New )?${item}`, 'i') }).waitFor()
+}
+/** Beside the day's name, or on a phone in the menu that names the view. */
 const dayMenu = (day) => async (page, { phone }) => {
   await calendar(page)
   if (phone) await goToDay(page, day)
   const [, month, date] = day.split('-')
   const short = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, Number(month) - 1, 1)))
-  await page.getByRole('button', { name: new RegExp(`^Change \\w+ ${Number(date)} ${short}`) }).first().click()
+  if (phone) await page.getByRole('button', { name: /^View: / }).click()
+  else await page.getByRole('button', { name: new RegExp(`^Change \\w+ ${Number(date)} ${short}`) }).first().click()
   await page.getByRole('menu').waitFor()
 }
 const fromDayMenu = (item) => async (page, context) => {
@@ -178,26 +197,26 @@ const fromDayMenu = (item) => async (page, context) => {
 const openSeries = (title) => async (page) => {
   await calendar(page)
   await toList(page, 'Repeating')
-  await page.getByRole('region', { name: 'Repeating' }).getByRole('button', { name: new RegExp(title) }).click()
+  await press(page, listOf(page, 'Repeating').getByRole('button', { name: new RegExp(title) }))
   await inDialog(page).waitFor()
 }
 
 const EDITORS = [
-  scene('add-menu', 'The + menu', { root: MENU, open: async (page) => { await calendar(page); await page.getByRole('button', { name: 'Add to the calendar' }).click(); await page.getByRole('menu').waitFor() } }),
-  over('block-new', 'New Block time', fromAddMenu('Block time…')),
-  over('unavailable-new', 'New Unavailable', fromAddMenu('Unavailable…')),
-  over('event-new', 'New Fixed event', fromAddMenu('Fixed event…')),
-  over('days-off-new', 'New Days off', fromAddMenu('Days off…')),
-  over('block-edit', 'Editing a Block time with a note', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(1)); await press(page, card(page, 'Block time')); await inDialog(page).getByLabel('Note (optional)').waitFor() }),
+  scene('add-menu', 'What can be added', { root: `${MENU}, ${DIALOG}`, open: openAdd }),
+  over('block-new', 'New Block time', fromAddMenu('Block time')),
+  over('unavailable-new', 'New Unavailable', fromAddMenu('Unavailable')),
+  over('event-new', 'New Fixed event', fromAddMenu('Fixed event')),
+  over('days-off-new', 'New Days off', fromAddMenu('Days off')),
+  over('block-edit', 'Editing a Block time with a note', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(1)); await press(page, page.getByRole('button', { name: /^Block time,/ }).first()); await inDialog(page).getByLabel('Note (optional)').waitFor() }),
   over('event-edit', 'Editing a Fixed event that repeats', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(3)); await press(page, card(page, 'Team standup')); await inDialog(page).getByLabel('Note (optional)').waitFor() }),
   over('busy-edit', 'Editing a busy block that repeats', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(1)); await press(page, card(page, 'Lunch')); await inDialog(page).waitFor() }),
   over('busy-untitled', 'Editing busy time with no title', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(2)); await press(page, page.getByRole('button', { name: /^Busy, Unavailable/ }).first()); await inDialog(page).getByLabel('Title (optional)').waitFor() }),
-  scene('phone-day-untitled', 'Phone: a whole day blocked out with no title, which reads as Days off', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, saturday()); await page.getByRole('button', { name: 'Days off', exact: true }).waitFor(); await settle(page) } }),
+  scene('phone-day-untitled', 'Phone: a whole day blocked out with no title, which reads as Days off', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, saturday()); await page.getByText(/, day off/).waitFor(); await settle(page) } }),
   scene('day-menu', 'A day\'s menu', { root: MENU, open: dayMenu(workday(2)) }),
   scene('day-menu-changed', 'The menu of a day with changed hours', { root: MENU, open: dayMenu(workday(3)) }),
   over('day-block', 'Block time from a day\'s menu', fromDayMenu('Block time…')),
-  over('series-new', 'New repeating Todo', fromAddMenu('Repeating Todo…')),
-  over('series-invalid', 'New repeating Todo, saved with nothing in it', async (page) => { await fromAddMenu('Repeating Todo…')(page); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('alert').first().scrollIntoViewIfNeeded(); await page.mouse.move(2, 2) }),
+  over('series-new', 'New repeating Todo', fromAddMenu('Repeating Todo')),
+  over('series-invalid', 'New repeating Todo, saved with nothing in it', async (page, context) => { await fromAddMenu('Repeating Todo')(page, context); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('alert').first().scrollIntoViewIfNeeded(); await page.mouse.move(2, 2) }),
   over('series-edit', 'Editing a repeating Todo with its stack full', openSeries('Check the backups'), { shows: 'waiting for room' }),
   over('series-edit-foot', 'The same, its foot', async (page) => { await openSeries('Check the backups')(page); await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded() }),
   over('series-monthly', 'Editing a paused monthly one', openSeries('Send the newsletter')),
@@ -206,9 +225,11 @@ const EDITORS = [
 
 /* ── The scheduler ──────────────────────────────────────────────────────────── */
 
+/** The scheduler's panel, opened from its button if it is not open. */
 const bar = (page) => page.getByTestId('scheduler-bar').first()
+const openBar = async (page) => { await calendar(page); await page.getByTestId('scheduler-status').first().click(); await bar(page).waitFor() }
 const history = async (page) => {
-  await calendar(page)
+  await openBar(page)
   await bar(page).getByRole('button', { name: 'Calendar history' }).click()
   await page.getByTestId('runs-list').waitFor()
 }
@@ -236,7 +257,7 @@ const openRun = (words) => async (page) => {
   await page.getByTestId('runs-list').getByRole('button', { name: words }).first().click()
   await page.getByTestId('run-detail').waitFor()
 }
-const runNow = async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Run the scheduler now' }).click(); await bar(page).getByRole('alert').waitFor() }
+const runNow = async (page) => { await openBar(page); await bar(page).getByRole('button', { name: 'Run the scheduler now' }).click(); await bar(page).getByRole('alert').last().waitFor() }
 /** The gateway's answer with parts of it changed, for a state that would take hours to come about. */
 const answering = (pattern, change) => async (page) => {
   await page.route(pattern, async (route) => {
@@ -253,12 +274,12 @@ const lastRun = (run) => answering(CALENDAR_READ, (body) => ({ ...body, changedS
 
 /** Looked at before the rest: the gateway gives a run that says nothing up as failed some minutes after the seed starts it. */
 const RUN_GOING = [
-  scene('bar-running', 'The scheduler running, and Google to be reconnected', { who: 'ravi', shows: 'Running' }),
-  scene('bar-follow-up', 'Run now while a run is going', { who: 'ravi', open: runNow, shows: 'A run is already going' }),
+  over('bar-running', 'The scheduler running, and Google to be reconnected', openBar, { who: 'ravi', shows: 'Running' }),
+  over('bar-follow-up', 'Run now while a run is going', runNow, { who: 'ravi', shows: 'A run is already going' }),
 ]
 
 const SCHEDULER = [
-  over('review', 'What changed since you last looked', async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Review' }).click(); await page.getByTestId('changes-review').waitFor(); await page.waitForTimeout(500) }),
+  over('review', 'What changed since you last looked', async (page) => { await openBar(page); await page.getByTestId('changes-review').waitFor() }),
   over('runs', 'Calendar history: the runs', history),
   over('runs-foot', 'Calendar history: skipped runs', async (page) => { await history(page); await page.getByTestId('runs-list').locator('li').last().scrollIntoViewIfNeeded() }),
   over('changes', 'Recent changes by others', changes),
@@ -273,21 +294,21 @@ const SCHEDULER = [
   over('runs-member', 'Calendar history, a member', history, { who: 'mia' }),
   over('run-applied', 'A run that changed something', openRun(/2 changes|3 changes|4 changes|1 change/)),
   over('run-failed', 'A run stopped at its deadline', openRun(/Stopped at its deadline/), { shows: 'Stopped at its deadline' }),
-  over('undo', 'Undoing a run, told before it is done', async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Undo the last run' }).click(); await page.getByTestId('undo-preview').waitFor() }),
+  over('undo', 'Undoing a run, told before it is done', async (page) => { await openBar(page); await bar(page).getByRole('button', { name: 'Undo the last run' }).click(); await page.getByTestId('undo-preview').waitFor() }),
   over('undo-refused', 'An undo the gateway refuses', async (page) => {
-    await calendar(page)
+    await openBar(page)
     await bar(page).getByRole('button', { name: 'Undo the last run' }).click()
     await page.getByRole('button', { name: 'Undo run', exact: true }).click()
     await inDialog(page).getByRole('alert').waitFor()
     await page.mouse.move(2, 2)
   }, { setup: refusing('**/api/calendar/runs/*/undo*', 409, { error: 'A later run has changed the calendar since', code: 'calendar_run_not_latest' }), shows: 'A later run has changed' }),
-  scene('bar-held', 'Held: the model has no known price', { who: 'hana', shows: 'price is not known' }),
-  scene('bar-held-run-now', 'Held, after Run now', { who: 'hana', open: runNow, shows: 'Not started: it is on hold' }),
-  scene('bar-problem', 'Held by the config file, and Google failing', { who: 'priya', shows: 'config file has a problem' }),
-  scene('bar-not-run', 'Nothing on the calendar yet', { who: 'vic', shows: 'Not run yet' }),
-  scene('bar-failed', 'The last run failed', { setup: lastRun({ status: 'failed', failReason: 'no_submit' }), shows: 'Ended without a plan' }),
-  scene('bar-interrupted', 'The last run was cut off by a restart', { setup: lastRun({ status: 'interrupted', failReason: null }), shows: 'The gateway restarted during it' }),
-  over('runs-none', 'Calendar history with no runs', async (page) => { await calendar(page); await bar(page).getByRole('button', { name: 'Calendar history' }).click(); await inDialog(page).getByText('has not run yet').waitFor() }, { who: 'vic' }),
+  over('bar-held', 'Held: the model has no known price', openBar, { who: 'hana', shows: 'price is not known' }),
+  over('bar-held-run-now', 'Held, after Run now', runNow, { who: 'hana', shows: 'Not started: it is on hold' }),
+  over('bar-problem', 'Held by the config file, and Google failing', openBar, { who: 'priya', shows: 'config file has a problem' }),
+  over('bar-not-run', 'Nothing on the calendar yet', openBar, { who: 'vic', shows: 'Not run yet' }),
+  over('bar-failed', 'The last run failed', openBar, { setup: lastRun({ status: 'failed', failReason: 'no_submit' }), shows: 'Ended without a plan' }),
+  over('bar-interrupted', 'The last run was cut off by a restart', openBar, { setup: lastRun({ status: 'interrupted', failReason: null }), shows: 'The gateway restarted during it' }),
+  over('runs-none', 'Calendar history with no runs', async (page) => { await openBar(page); await bar(page).getByRole('button', { name: 'Calendar history' }).click(); await inDialog(page).getByText('has not run yet').waitFor() }, { who: 'vic' }),
 ]
 
 /* ── Off, empty and failing ─────────────────────────────────────────────────── */
@@ -330,11 +351,11 @@ const STATES = [
   scene('turn-on', 'A calendar its owner has not turned on', { who: 'ned', open: showing('Your calendar is not turned on') }),
   scene('load-failed', 'The calendar could not be read', { open: showing("Couldn't load the calendar"), setup: refusing(CALENDAR_READ, 500, { error: 'The calendar could not be read' }, 'GET') }),
   scene('write-refused', 'A re-plan the gateway refuses', {
-    at: ['desktop'], setup: refusing('**/api/calendar/replan-from-now', 409, { error: 'Your calendar is off', code: 'calendar_owner_off' }),
-    open: async (page) => { await calendar(page); await page.getByRole('button', { name: 'Re-plan from now' }).click(); await page.getByRole('alert').first().waitFor() },
+    at: ['desktop'], root: DIALOG, setup: refusing('**/api/calendar/replan-from-now', 409, { error: 'Your calendar is off', code: 'calendar_owner_off' }),
+    open: async (page) => { await openBar(page); await page.getByRole('button', { name: 'Re-plan from now' }).click(); await page.getByRole('alert').first().waitFor() },
   }),
   scene('member', 'A member\'s own calendar', { who: 'mia' }),
-  scene('member-lists', 'A member\'s lists', { who: 'mia', open: async (page) => { await calendar(page); await page.locator('section[aria-label]').last().evaluate((el) => el.scrollIntoView({ block: 'end' })) } }),
+  scene('member-lists', 'A member\'s lists', { who: 'mia', open: async (page) => { await calendar(page); await toList(page, 'Repeating') } }),
 ]
 
 /* ── Settings → Calendar ────────────────────────────────────────────────────── */
