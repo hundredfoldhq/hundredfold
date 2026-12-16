@@ -1630,6 +1630,7 @@ export async function handleApiRequest(
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       visibility: () => requestVisibility(req, context),
       operatorUserId: () => requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+      operatorPerson: () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts),
       emit: context.emit,
     })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
@@ -3338,7 +3339,8 @@ export async function handleApiRequest(
       const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id));
       if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
       if (verdict.kind === "later") {
-        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId);
+        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId,
+          caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts) : undefined);
         emitTodoProjectionEvent(context, item.id, "dispatch-scheduled");
         return json(res, scheduled);
       }

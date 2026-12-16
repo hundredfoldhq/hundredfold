@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { authSessionUserId, hasGatewayBearerAuth, readGatewayAuthToken, verifiedAuthDeviceId } from "../gateway/auth.js";
+import { ACT_AS_HEADER, authSessionUserId, hasGatewayBearerAuth, readGatewayAuthToken, verifiedAuthDeviceId } from "../gateway/auth.js";
 import { GATEWAY_PERSON, NO_ACCOUNT_PERSON, type RequestPerson } from "../calendar/privacy/request-person.js";
 import type { AccountsRuntime } from "./runtime.js";
 import { getUserById } from "./users.js";
@@ -30,10 +30,21 @@ export function requestPerson(
       const user = getUserById(accounts.getDb(), userId);
       return user && user.status === "active" && user.instanceRole === "owner" ? { kind: "account", userId: user.id } : NO_ACCOUNT_PERSON;
     }
-    return hasGatewayBearerAuth(req.headers, readGatewayAuthToken(hundredfoldHome)) ? GATEWAY_PERSON : NO_ACCOUNT_PERSON;
+    if (!hasGatewayBearerAuth(req.headers, readGatewayAuthToken(hundredfoldHome))) return NO_ACCOUNT_PERSON;
+    return actingAs(req, accounts) ?? GATEWAY_PERSON;
   } catch {
     return NO_ACCOUNT_PERSON;
   }
+}
+
+/** Whom the gateway's own replay names, if it names anyone: only ever read behind the gateway's own bearer. */
+function actingAs(req: AccountRequest, accounts: Pick<AccountsRuntime, "getDb"> | undefined): RequestPerson | undefined {
+  const raw = req.headers[ACT_AS_HEADER];
+  const named = Array.isArray(raw) ? raw[0] : raw;
+  if (named === undefined) return undefined;
+  if (!named.startsWith("user:") || !accounts) return NO_ACCOUNT_PERSON;
+  const user = getUserById(accounts.getDb(), named.slice("user:".length));
+  return user && user.status === "active" && user.instanceRole === "owner" ? { kind: "account", userId: user.id } : NO_ACCOUNT_PERSON;
 }
 
 /**

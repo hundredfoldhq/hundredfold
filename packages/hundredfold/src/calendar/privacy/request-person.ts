@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { operatorMode } from "../operator-mode.js";
+import { getUserById } from "../../accounts/users.js";
+import { isActiveOwner, operatorMode } from "../operator-mode.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { personSlots } from "./readable.js";
 
@@ -48,4 +49,30 @@ export function slotsOfPerson(db: DatabaseType, input: PersonInput): string[] {
   if (person.kind === "account") return personSlots(db, person.userId);
   if (person.kind === "gateway") return [OPERATOR_ASSIGNEE];
   return operatorMode(db).closed ? [] : [OPERATOR_ASSIGNEE];
+}
+
+/**
+ * What a dispatch or a message set for later keeps of who set it, in the column it already has for the account behind
+ * the request: that account's id, nothing for the gateway's own token, and this mark for a request with no account, so
+ * that when it is due the three can be told apart (call C79).
+ */
+export const NO_ACCOUNT_MARK = "no-account";
+
+/** What to store for the person who set something for later, given the account attribution the route already has. */
+export function recordedPerson(person: RequestPerson, attributed: string | undefined): string | undefined {
+  return attributed ?? (person.kind === "none" ? NO_ACCOUNT_MARK : undefined);
+}
+
+const ACCOUNT_ID = /^usr_[0-9a-f]{12}$/;
+
+/**
+ * Who set something for later, as it stands now: the account while it is still an active owner, the gateway's own token
+ * for no record (and for a forwarded identity that is not an account, as before), and nobody for a request with no
+ * account and for an account that has since been deleted, demoted or disabled.
+ */
+export function personRecorded(db: DatabaseType, recorded: string | null | undefined): RequestPerson {
+  if (!recorded) return GATEWAY_PERSON;
+  if (recorded === NO_ACCOUNT_MARK) return NO_ACCOUNT_PERSON;
+  if (getUserById(db, recorded)) return isActiveOwner(db, recorded) ? { kind: "account", userId: recorded } : NO_ACCOUNT_PERSON;
+  return ACCOUNT_ID.test(recorded) ? NO_ACCOUNT_PERSON : GATEWAY_PERSON;
 }

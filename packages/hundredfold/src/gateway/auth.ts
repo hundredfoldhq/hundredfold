@@ -26,6 +26,12 @@ export {
   parseCookieHeader,
 } from "./auth-cookies.js";
 export const LOCAL_BOOTSTRAP_GRANT_HEADER = wireHeader("bootstrap-grant");
+/**
+ * Whom the gateway's own replay of a request acts for, which only a request carrying the gateway's own bearer may name:
+ * `user:<id>` for an account, `none` for a browser with no account. A message set for later is sent this way, so it
+ * arrives as whoever set it and not as the operator (call C79).
+ */
+export const ACT_AS_HEADER = wireHeader("act-as");
 export const LOCAL_BOOTSTRAP_GRANT_TTL_MS = 60_000;
 const PAIRING_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const PAIRING_CODE_TTL_MS = 5 * 60 * 1000;

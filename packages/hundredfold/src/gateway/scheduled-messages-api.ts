@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { recordedPerson, type RequestPerson } from "../calendar/privacy/request-person.js";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import { fireScheduledMessage } from "../sessions/scheduled-message-fire.js";
 import { nudgeScheduledMessageTicker } from "../sessions/scheduled-message-ticker.js";
@@ -48,6 +49,8 @@ export interface ScheduledMessagesApiOptions {
   visibility: () => Visibility;
   /** The signed-in account behind an operator request, when there is one. */
   operatorUserId: () => string | undefined;
+  /** Who the operator-side request is, so that when the message is due it is sent as them (call C79). */
+  operatorPerson: () => RequestPerson;
   emit: ApiContext["emit"];
 }
 
@@ -191,7 +194,7 @@ async function createRoute(req: IncomingMessage, res: ServerResponse, targetId: 
   const created = insertScheduledMessage({
     targetSessionId: targetId,
     sender: actor,
-    userId: actor.kind === "operator" ? options.operatorUserId() : undefined,
+    userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson(), options.operatorUserId()) : undefined,
     ...send,
   });
   tellViews(options, created);
