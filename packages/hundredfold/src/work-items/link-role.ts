@@ -43,13 +43,18 @@ export function isExecutionAttempt(session: Session): boolean {
 }
 
 /**
- * A board hook's session that has only been linked to the Todo its hook fired for. It acts on the Todo without
- * taking it on, so it is neither its employee's session there nor a reason to call that employee the owner. Once
- * the session starts the Todo itself it is relinked as `execute`, and then it counts like any other.
+ * A board hook's session that has only been linked to the Todo its hook fired for. The link is there to be seen (the
+ * Todo lists the session, the session names the Todo) and decides nothing: the session is not its employee's session on
+ * the Todo, does not make that employee the owner, is free to take on another Todo, and leaves the Todo as editable and
+ * as watched as it was. Once the session starts the Todo itself it is relinked as `execute`, and then it counts like
+ * any other.
  */
 export function isHookConsultation(session: Pick<Session, 'source' | 'workItemRole'>): boolean {
   return session.source === 'hook' && toWorkItemLinkRole(session.workItemRole) === 'consult';
 }
+
+/** {@link isHookConsultation} for a query over `sessions`; never NULL, so it can be negated. */
+export const HOOK_CONSULTATION_SQL = "(sessions.source = 'hook' AND COALESCE(sessions.work_item_role, 'execute') = 'consult')";
 
 /**
  * The role a delegation's link should carry.

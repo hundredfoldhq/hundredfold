@@ -83,6 +83,9 @@ describe("GET /api/sessions/:id/inspector", () => {
     const { todos } = (await inspect(walked.id)).body;
     expect(todos.main).toBeNull();
     expect(todos.others.map((t: { id: string }) => t.id)).toEqual([parked.id, started.id]);
+    // However many ticks came after it, including those that did nothing.
+    for (let i = 0; i < 60; i++) appendTick({ at: "2026-12-16T00:00:00.000Z", trigger: "schedule", outcome: "busy", summary: "s", entries: [] });
+    expect((await inspect(walked.id)).body.todos.others.map((t: { id: string }) => t.id)).toEqual([parked.id, started.id]);
     // Only a walk's own turn reads the tick log: a chat that a tick happens to name is not one.
     expect((await inspect(chat.id)).body.todos).toEqual({ main: null, others: [] });
   });

@@ -139,6 +139,13 @@ describe("member-only trees", () => {
     expect((await edit(sub.id)).status).toBe(403);
     h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(session.id);
     expect((await edit(sub.id)).status).toBe(200);
+
+    // A board hook's session is only recorded on the Todo; once it works the Todo it counts.
+    const hook = sessions.createSession({ engine: "claude", source: "hook", sourceRef: "hook:f1", employee: "alice" } as any);
+    store.linkSession(sub.id, hook.id, "hook:triage", "consult", { via: "hook", hook: "triage" });
+    expect((await edit(sub.id)).status).toBe(200);
+    store.linkSession(sub.id, hook.id, "operator", "execute");
+    expect((await edit(sub.id)).status).toBe(403);
   });
 
   it("a Todo the operator created is never member-only, whatever its status", async () => {

@@ -118,17 +118,15 @@ function linkedTodos(session: Session, visible: (item: WorkItem) => boolean): Se
   return { main: main ? todoOf(main) : null, others: otherTodos(session.id, ids, main?.id, visible) };
 }
 
-/** How many ticks of the walk's log are searched for the one this session ran: a day and a half of hourly walks. */
-const WALK_TICKS_SEARCHED = 40;
-
 /**
  * The Todos a board walk's own turn acted on, in the order its tick recorded them: every decision the gateway carried
  * out or refused names its Todo there (board-walk/store.ts). The walk links no Todo to its session (one session
- * reaches the whole board, and a session links to one), so the tick log is where its scope is kept. Any other session: none.
+ * reaches the whole board, and a session links to one), so the tick log is where its scope is kept. The whole log is
+ * searched: how long it is kept is the only limit. Any other session: none.
  */
 function walkTodoIds(session: Session): string[] {
   if (!isBoardWalkTurn(session)) return [];
-  const tick = readTicks(WALK_TICKS_SEARCHED).find((record) => record.sessionId === session.id);
+  const tick = readTicks(Infinity).find((record) => record.sessionId === session.id);
   return tick ? tick.entries.flatMap((entry) => (entry.workItemId ? [entry.workItemId] : [])) : [];
 }
 

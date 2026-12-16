@@ -326,7 +326,9 @@ for it. With no operator channel set up, or `notifications.events.calendar: fals
   leaves the session running unlinked. A `via: "hook"` link fires no hook. While it only consults, a hook's session is
   not its employee's session on the Todo: a later delegation or mention starts the employee a session of their
   own. If the session starts the Todo itself (its employee is the assignee and it moves the Todo to `executing`),
-  it is relinked as `execute` and counts as that employee's session and as the Todo's executor.
+  it is relinked as `execute` and counts as that employee's session and as the Todo's executor. The hook's link
+  does not hold the session: if it starts a different Todo of its employee's, the link moves there. The first
+  Todo then keeps the `session_linked` event but no longer lists the session.
 - **command**: `/bin/sh -c <run>`, payload JSON on stdin; environment is the
   scrubbed child env plus `HUNDREDFOLD_HOOK_NAME`, `HUNDREDFOLD_HOOK_EVENT`, `HUNDREDFOLD_HOOK_FIRE_ID`,
   `HUNDREDFOLD_HOOK_TODO_ID`, `HUNDREDFOLD_HOOK_FROM`, `HUNDREDFOLD_HOOK_TO`, `HUNDREDFOLD_HOOK_ACTOR`,
