@@ -38,9 +38,13 @@ export function deliveryIdOf(headers: Record<string, string | string[] | undefin
 
 /** The Todo a delivery is about: the one it is sourced from, or the one a notice names (a manager's skip-level notice). */
 function subjectTodo(delivery: SessionDelivery): WorkItem | undefined {
-  if (delivery.sourceKind === "work-item") return getWorkItem(delivery.sourceId);
-  const named = delivery.payload.meta?.workItemId;
-  return typeof named === "string" ? getWorkItem(named) : undefined;
+  const named = delivery.sourceKind === "work-item" ? delivery.sourceId : delivery.payload.meta?.workItemId;
+  if (typeof named !== "string") return undefined;
+  try {
+    return getWorkItem(named);
+  } catch {
+    return undefined; // an id that is no Todo's names no Todo to protect
+  }
 }
 
 /**
