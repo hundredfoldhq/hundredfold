@@ -38,6 +38,7 @@ const figure = (big, small) => `<div class="h-ts-fig" role="status"><p class="h-
 const WRITES = "Agents write tersely to each other. They still talk to you normally.";
 const CUTS = "Agents write tersely to each other, and long tool output is cut down before they read it. They still talk to you normally.";
 const when = t => t.replace("Agents write", "When this is on, agents write");
+const KEEPS = "After you turn it off, chats that are already open keep their style until they are next compacted.";
 const PRICES = "At list prices. On a subscription this is room in your limits, not money back.";
 
 // Shorter writing alone: 2.7% to 3.4% of $412 is in reach, 8.5% to 44% shorter, less the instruction. See research.md, R3a.
@@ -49,14 +50,14 @@ function offPanel(ctx, { locked = false } = {}) {
     on: false, to: locked ? "" : ctx.ts.on, lead: locked ? `${when(WRITES)} <span id="ts-soon">You cannot turn it on yet. For now it only works out what it could save.</span>` : when(WRITES),
     figure: figure("Could save about $1.60 a month", `Somewhere from $0.30 to $5.60. That is 0.1% to 1.4% of the ${SPEND} your agents used in the last 30 days.`),
     rows: writingRows,
-    foot: `<p class="h-ts-hint">${PRICES}</p>`,
+    foot: `<p class="h-ts-hint">${PRICES}${locked ? "" : ` ${KEEPS}`}</p>`,
   });
 }
 function onPanel(ctx) {
   return panel(ctx, {
     on: true, to: ctx.ts.off, lead: WRITES,
     figure: figure("Saved about $1.70", `In the last 30 days. That is 0.4% of the ${SPEND} your agents used.`),
-    rows: row("Shorter writing", "$2.30", { sub: "Estimated, from $0.90 to $3.70, against chats without it" })
+    rows: row("Shorter writing", "$2.30", { sub: "Estimated, from $0.30 to $4.30, against chats without it" })
       + row("The instruction itself", "−$0.60", { sub: "Measured" })
       + row("Saved", "$1.70", { total: true }),
     foot: `<p class="h-ts-hint">${PRICES}</p><a class="h-link h-ts-link" href="#">Open in Statistics</a>`,
@@ -66,21 +67,21 @@ function cutOffPanel(ctx) {
   const { k } = helpers(ctx);
   return panel(ctx, {
     on: false, to: "ts-cut-on", lead: when(CUTS),
-    figure: figure("Could save about $4 a month", `Somewhere from $1.70 to $8.60. That is 0.4% to 2.1% of the ${SPEND} your agents used in the last 30 days.`),
+    figure: figure("Could save about $4.60 a month", `Somewhere from $2.30 to $9.60. That is 0.6% to 2.3% of the ${SPEND} your agents used in the last 30 days.`),
     rows: row("Shorter writing", "$0.30 to $5.60", { sub: "Estimated from published tests, not from your chats" })
-      + row("Cutting long tool output", "$1.40 to $3", { sub: "Estimated from the size of your agents' tool output" }),
+      + row("Cutting long tool output", "$2 to $4", { sub: "Estimated from the size of your agents' tool output" }),
     foot: `<div><p class="h-ts-strong">Get a closer figure</p><p class="h-ts-hint">Sends 20 recent tool results to Anthropic with your API key, for less than $0.05. Nothing is sent until you press it.</p></div>${k.btn("Test on 20 results", { v: "secondary" })}`,
   });
 }
 const cutOnPanel = ctx => panel(ctx, {
   on: true, to: "ts-cut-off", lead: CUTS,
-  figure: figure("Saved about $3.05", `In the last 30 days. That is 0.7% of the ${SPEND} your agents used.`),
-  rows: row("Shorter writing", "$2.30", { sub: "Estimated, from $0.90 to $3.70, against chats without it" })
-    + row("Tool output cut", "$2.00", { sub: "Measured. 126,000 tokens, read again 54 times on average" })
+  figure: figure("Saved about $4.30", `In the last 30 days. That is 1.0% of the ${SPEND} your agents used.`),
+  rows: row("Shorter writing", "$2.30", { sub: "Estimated, from $0.30 to $4.30, against chats without it" })
+    + row("Tool output cut", "$3.40", { sub: "Measured. 214,000 tokens, read again 54 times on average" })
     + row("The instruction itself", "−$0.60", { sub: "Measured" })
-    + row("Cut output that agents asked for again", "−$0.25", { sub: "Measured" })
+    + row("Cut output that agents asked for again", "−$0.40", { sub: "Measured" })
     + row("The model that does the cutting", "−$0.40", { sub: "Measured" })
-    + row("Saved", "$3.05", { total: true }),
+    + row("Saved", "$4.30", { total: true }),
   foot: `<p class="h-ts-hint">${PRICES}</p><a class="h-link h-ts-link" href="#">Open in Statistics</a>`,
 });
 
@@ -122,8 +123,8 @@ const tsOff = ctx => settings(ctx, offPanel(ctx) + WHY, { saved: false });
 const tsOn = ctx => settings(ctx, onPanel(ctx) + options(ctx));
 const tsEarly = ctx => settings(ctx, panel(ctx, {
   on: true, to: "ts-off", lead: WRITES,
-  figure: figure("Too early to say", "Turned on 6 days ago. It takes 200 turns in chats without it before there is something to compare with."),
-  rows: row("Shorter writing", "Not known yet", { sub: "38 of 200 turns so far. At this pace, about 4 more weeks", tone: "h-ts-quiet" })
+  figure: figure("Too early to say", "Turned on 6 days ago. It takes about 5,000 turns before a difference can be told from chance."),
+  rows: row("Shorter writing", "Not known yet", { sub: "620 of 5,000 turns so far. At this pace, about 6 more weeks", tone: "h-ts-quiet" })
     + row("The instruction itself", "−$0.12", { sub: "Measured" }),
   foot: `<p class="h-ts-hint">Chats that were already open keep their style until they are next compacted. Changing it now would cost more than it saves.</p>`,
 }) + options(ctx));
@@ -136,11 +137,11 @@ const tsKey = ctx => settings(ctx, alert(ctx, "Tool output is not being cut", "I
 const tsLimit = ctx => settings(ctx, alert(ctx, "The cutting model has used its $2 for this month", "Agents get whole tool output until 1 January, or until you raise the limit. Shorter writing is still on.")
   + panel(ctx, {
     on: true, to: "ts-cut-off", lead: CUTS,
-    figure: figure("Saved about $7.50", "In the last 30 days. That is 0.5% of the $1,490 your agents used."),
+    figure: figure("Saved about $10.00", "In the last 30 days. That is 0.5% of the $2,070 your agents used."),
     rows: row("Shorter writing", "Not known yet", { sub: "The range still includes zero", tone: "h-ts-quiet" })
-      + row("Tool output cut", "$12.80", { sub: "Measured" }) + row("The instruction itself", "−$2.20", { sub: "Measured" })
-      + row("Cut output that agents asked for again", "−$1.10", { sub: "Measured" }) + row("The model that does the cutting", "−$2.00", { sub: "Measured" })
-      + row("Saved", "$7.50", { total: true }),
+      + row("Tool output cut", "$17.00", { sub: "Measured" }) + row("The instruction itself", "−$3.00", { sub: "Measured" })
+      + row("Cut output that agents asked for again", "−$2.00", { sub: "Measured" }) + row("The model that does the cutting", "−$2.00", { sub: "Measured" })
+      + row("Saved", "$10.00", { total: true }),
   }) + options(ctx, { cut: "limit" }));
 const tsPaused = ctx => {
   const { k } = helpers(ctx);

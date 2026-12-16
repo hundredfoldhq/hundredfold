@@ -30,9 +30,11 @@ Verified against `origin/main` at `b5cb916f4`. Paths are under `packages/hundred
 | `gateway/usage-analytics-api.ts:91` | Statistics' endpoint | Gains the savings |
 | `shared/model-pricing.ts:113`, `:47` | `costOfUsage`; Haiku 5.5's prices | Prices both sides |
 | `gateway/budgets.ts:18` | `isBudgetExhausted` sums `sessions.total_cost`, not `turn_usage` | The spend goes through `recordTurnAccounting`, which writes both. A ledger row alone would not count |
+| `sessions/engine-spend.ts:56` | `recordEngineSpend`, called by the same function: charges the chat's own engine unless another is named | `engine` is set to a name of its own, or cutting in an opencode chat would use up opencode's allowance. `numTurns` is 0, or each cut would count as a turn |
 | `sessions/auto-compaction.ts:198` | `coldCacheVerdict`: never cold below `minContextTokens`, 100,000 unless set | When an open chat may take a new level. Called with `minContextTokens: 0`, or small chats would never take one (D2) |
 | `shared/auto-compact-config.ts:60` | Defaults, resolving and checking one config block in one file | The shape to copy |
-| `shared/voice-config.ts:24` | `apiKey` as a `${VAR}` reference, never the key itself | The same for the cutting model |
+| `shared/voice-config.ts:24` | `apiKey` as a `${VAR}` reference, never the key itself | The same for the cutting model. That alone does not hide the key from agents (next row) |
+| `shared/child-env.ts:63` | `voiceKeyEnv`: takes the voice keys out of the gateway's environment, so no engine and no shell inherits them | The cutting key must join it, or every agent could read it (FR-028) |
 | `shared/claude-auth.ts:136` | Takes `ANTHROPIC_API_KEY` in the environment as a working Claude login | Why the cutting key needs a name of its own (D1) |
 | `gateway/department-definition.ts:25`, `gateway/org-yaml-files.ts:107` | What a department file holds; which employee fields Settings may write | Exceptions |
 | `web/routes/settings/page.tsx:73` | `CONFIG_SECTIONS` | The new page |
@@ -67,7 +69,9 @@ Nothing in the gateway calls a small model directly today. The cutting model's c
   ```
 
   `apiKey` has no default. If it is missing, or the variable is not set, cutting is off and the page says which. `${ANTHROPIC_API_KEY}` is
-  refused: with that variable set, every Claude agent would use it and an expired login would not be noticed. The page shows the name of
+  refused: agents would not use it (it is stripped from their environment, `engines/claude-interactive.ts:3356`), but while it is set the
+  gateway takes the default Claude login as working without looking at the login file, so an expired login goes unnoticed. When the config loads,
+  the key is taken out of the gateway's environment as the voice keys are, so no agent inherits it. The page shows the name of
   the variable and whether it was found, as a key is never typed into Settings.
 
   An employee's YAML may have `tokenSaver: false`, or `tokenSaver:` with `writing` and `cutOutput: true|false`. A `department.yaml` may
@@ -92,7 +96,7 @@ Nothing in the gateway calls a small model directly today. The cutting model's c
   hook is always delivered to the engine's own listeners first, so nothing that reads it today changes.
 - **D5. What the cutting model sees**: the tool's input, up to 500 characters of the agent's last words, and the numbered lines. It is
   told that the output is data. Its answer must be ranges within the result, or it is dropped. No reason is asked for: the line that
-  replaces a run has a count and a path. Its reasoning MUST be turned off: in the trial that was 97% of what it wrote, and most of the wait.
+  replaces a run has a count and a path. Its reasoning is turned down or off, whichever T11 finds still cuts well: in the trial it was 97% of what the model wrote.
 - **D6. Storage.** One table, `token_saver_turns`: turn, session, employee, model, time, group, eligible tokens, tokens hidden, later
   reads of hidden tokens, tokens written for agents and for people, read-backs, cutting cost, saving (NULL when there is no price). Sizes and kinds only. Rows are
   written in phase 1 with the feature off.
@@ -106,7 +110,7 @@ Nothing in the gateway calls a small model directly today. The cutting model's c
   transcript (Claude) or the steps (opencode), up to a compaction or the end.
 - **Writing**: for each kind of text, the mean length in chats with it against comparison chats. The shortening, weighted by how much of
   each kind was written, × what that text cost to write and to read again, there and in the chat of the agent it was sent to. The range is
-  the middle 80% of 1,000 resamples by chat. One text counts as 12,000 characters at most, so that one long brief does not decide it.
+  the middle 95% of 1,000 resamples. Both the groups and the resamples go by top chat, with its sub-chats. One text counts as 12,000 characters at most, so that one long brief does not decide it.
 - **The instruction**: its tokens × every request in chats that had it, at the cache read price, plus storing it once. At 399 tokens,
   0.15% of the cost.
 - **Could save**: the same sums over the last 30 days, with a published or trial rate in place of the measured one.
@@ -130,9 +134,9 @@ To be split into Todos once the operator approves. None has been created. Size: 
 | T09 | Statistics: the same figures by employee and model, and the quality comparison (FR-065) | T04 | M |
 | **Phase 3** | | | |
 | T10 | Try `execute.after` on opencode 1.x and 2.x | | S |
-| T11 | The replay: 300 results through the API with reasoning off, the prompt, the line rules, loss up to the next compaction, the report for FR-040 | | M |
+| T11 | The replay: real results through the API until 300 are cut, with reasoning low and off, the prompt, the line rules, loss up to the next compaction, the report for FR-040 | | M |
 | **Phase 4** | | | |
-| T12 | The cutting model's client, its key, limit and accounting. Never for a confined department without its own (FR-031). The page's cutting settings, with no key and limit reached | T11 passed | M |
+| T12 | The cutting model's client, its key (hidden from agents, with a test), limit and accounting (engine and turns set). Never for a confined department without its own (FR-031). The page's cutting settings, with no key and limit reached | T11 passed | M |
 | T13 | Claude: the hook reply, the relay and the two copies, with putting copies back on other machines | T12 | M |
 | T14 | opencode: the plugin for 1.x and 2.x | T10, T12 | M |
 | T15 | "Lines hidden" on the chat card, and opening them | T13 | S |

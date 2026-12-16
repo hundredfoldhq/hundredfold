@@ -22,14 +22,14 @@ bring that to about 1%. Not 40%.**
 | | Likely | Range | On a $412 month | Ready to build? |
 |---|---|---|---|---|
 | Shorter writing (phases 1 and 2) | 0.4% | 0.1% to 1.4% | about $1.60, from $0.30 to $5.60 | Yes |
-| Cutting tool output (phases 3 and 4) | 0.3% to 0.7% more | | $1.40 to $3 more | No: the trials failed on size and speed |
+| Cutting tool output (phases 3 and 4) | 0.7% more if it just passes its test. The trial managed 0.3% | | about $3 more | No: the trials failed on size and speed |
 
 Four checks point the same way:
 
 | Check | Result |
 |---|---|
 | Where the money goes: about 1,300 Claude chats on one installation | What agents write for each other is about 2.7% of the cost (3.4% at most), counting every time it is read again. Tool output is 29%, but most of that is files and diffs an agent is working on. What may safely be cut is 3.3% |
-| Two trials of cutting with a small model, 80 real tool results each | 13% of the text went, and most results lost nothing. Half the cuts took over 3.6 seconds |
+| Two trials of cutting with a small model, 80 real tool results each | 13% of the text went. Of the 21 results that were cut in the second, 1 lost something the agent needed. Half the answers took over 3.6 seconds |
 | A first try of our own instruction, 18 answers | Reports and findings to agents 44% to 60% shorter, briefs 10%, memory no shorter. Answers to people stayed normal. One fact of 183 was dropped |
 | Other people's tests of caveman itself | Output 8.5% to 44% shorter. Total cost unchanged in the one test that reports it (300 runs a side, +0.06%) |
 
@@ -294,7 +294,8 @@ to Shortest.
 - **FR-027**: The agent MUST get the whole result if the cut is not back in 2.5 seconds, is unusable, or would remove less
   than 20%.
 - **FR-028**: The cutting model MUST use a key the operator gives it for this. It MUST NOT use a subscription login, or a key that
-  happens to be there for something else. Without one, cutting MUST stay off and the page MUST say what is missing. It MUST have a
+  happens to be there for something else. Without one, cutting MUST stay off and the page MUST say what is missing. No agent,
+  and no command an agent runs, may be able to read the key. It MUST have a
   monthly limit (default $2). At the limit, results are whole again and the page says so. Its cost MUST be in Statistics
   and count towards budgets like any other.
 - **FR-029**: The chat MUST show that a result was cut, how many lines went, and the full output on request.
@@ -306,12 +307,12 @@ to Shortest.
 **Before it ships**
 
 - **FR-040**: Cutting MUST pass this on at least 300 stored results from real work, all of kinds FR-020 allows, with FR-023 and
-  FR-027 applied. The report MUST be kept with the spec:
+  FR-027 applied. It goes on until 300 of them have been cut, so that 1% means something. The report MUST be kept with the spec:
 
   | Test | Needed | The second trial (80 results) |
   |---|---|---|
   | Share of the text removed | At least 25% | 13% |
-  | Results where the agent used something hidden, at any point before the chat was next compacted or ended, that it had not seen elsewhere | At most 1% | 1 of 80. Without FR-027's 20% floor, 3 of 80 |
+  | Cut results where the agent used something hidden, at any point before the chat was next compacted or ended, that it had not seen elsewhere | At most 1% | 1 of 21 (5%) |
   | Wait added | Half within 1 second, 95% within 2.5 | Half within 3.6, 95% within 8.6 |
   | Money saved, after its own cost | More than zero | About 0.3% of the total, if the wait were fixed |
 
@@ -343,9 +344,11 @@ to Shortest.
   token saver. Sub-chats follow the chat that started them. What is compared is the length of each text, kind by kind (message to an
   agent, text in an agents' chat, memory), not everything written in a turn, which varies too much to show anything (research.md, R7).
   A message to another agent counts in both chats: where it is written, and where it is read.
-- **FR-062**: A saving from comparison MUST be shown with its range, and only when there are 200 turns in comparison chats across the
-  installation and the range does not include zero. At 1 chat in 10 that is about 2,000 turns in all: three weeks at 100 turns a day,
-  over three months at 20. Until then it is *Not known yet*. Figures by employee or model follow the same rule, so most will say that.
+- **FR-062**: A saving from comparison MUST be shown with its 95% range, worked out once a week from all turns since the switch was turned
+  on. It MUST be shown only after 5,000 turns in all, with at least 500 in comparison chats, and only when the range does not include
+  zero. Until then it is *Not known yet*, and the page says how far along it is. That is about 7 weeks at 100 turns a day and over 8 months
+  at 20, so a small installation may never see this figure (research.md, R7). Figures by employee or model follow the same rule, so most
+  will say that.
 - **FR-063**: Each line MUST say *Measured* (counted from what happened in the operator's chats), *Estimated* (with a range) or
   *Not known yet*. The total MUST be the sum of the lines shown, and MUST be allowed to be negative.
 - **FR-064**: Statistics MUST show the same figures over any period, by employee and model.
@@ -398,6 +401,7 @@ Each has a recommendation, which the spec already follows.
    starts with (up to 16% of the cost) is worth more. The two do not depend on each other.
 2. **Off by default?** Recommended: yes. It changes how every agent writes, so it should be a choice.
 3. **May 1 new chat in 10 run without it, to compare with?** Recommended: yes. Otherwise "has saved" for writing is a guess.
+   Even so it takes about 5,000 turns to show anything, so a small installation may never see the figure.
    It costs a tenth of the saving, and can be switched off.
 4. **Cutting needs an API key, paid by use, because a Claude subscription login must not be used for it. Is that all right, with
    a limit of $2 a month?** Recommended: yes, but only if phase 3 passes. The key has a name of its own, so no other key is picked up.

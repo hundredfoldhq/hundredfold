@@ -111,14 +111,18 @@ to the next compaction or the end.
 | **All, leaving out cuts under 20% (FR-027)** | **13%** | **0%** | **0 of 80** | **1 of 80** |
 | Folding repeated lines, with no model (first trial) | 1% | | | |
 
+**Per cut, not per result.** With the 20% floor only 21 of the 80 were cut, so that is 1 loss in 21 cuts (5%). FR-040 counts it that way: 1% of
+all results would let 4% of the cuts lose something.
+
 **The wait.** Half took over 3.6 seconds of API time, 5% over 8.6. Only 18 of 80 made FR-027's 2.5 seconds. This is the API time that the command
 line reports, without its own start-up, so a direct call with the same prompt would take about as long. The answer itself is short. In a
-check on 20 more results, 97% of what the model wrote was hidden reasoning, which the command line did not let us turn off. Phase 3 turns it off.
+check on 20 more results, 97% of what the model wrote was hidden reasoning, which the command line did not let us turn off. Phase 3 tries it low and off. **The 13% and the single loss came with
+reasoning on, and nobody has measured how well the model cuts without it.**
 
 **Why so little is removed.** Agents already cut their own output with `head`, `tail` and `grep`. What is left is mostly wanted.
 
 **Limits.** One prompt, one model. A fact is any shared word of six characters or more, so some losses do not matter ("Outside", the one left
-after the floor, is an ordinary word). In the other direction, a conclusion drawn from something *not* being there is not caught. 80 results
+after the floor, is an ordinary word). In the other direction, a conclusion drawn from something *not* being there is not caught. 21 cuts
 cannot show a rate of 1%; that is what the 300 are for.
 
 **Failed commands cannot be cut at all on Claude Code.** A command that exits with an error fires a different hook, which cannot replace the
@@ -134,8 +138,8 @@ output: tried on 2.1.348, the model got all 400 lines. So a test run with a fail
 | Cutting, as the trial went | 3.3% × 13%, less the model (0.1%) | 0.3% |
 | Cutting, at FR-040's minimum | 3.3% × 25%, less 0.1% | 0.7% |
 
-- Phases 1 and 2 alone: **about 0.4%**. With phase 4: **about 1%**.
-- Cutting assumes that the wait is fixed. With the trial's wait, three results in four would be handed over whole.
+- Phases 1 and 2 alone: **about 0.4%**. With phase 4, if it just passes: **about 1%**.
+- Cutting assumes that the wait is fixed, and that the model cuts as well once it is. With the trial's wait, three results in four would be handed over whole.
 - Reasoning, code and commands are 24% of the cost and are not counted. Nothing we found shows that a terse style shortens them.
 - An installation whose agents mostly talk to people should expect less.
 
@@ -180,19 +184,25 @@ and capped at 1,000,000 characters, so are not exact.
 long would this have been" is a guess at extra cost. LemonCrow's result shows that only whole-cost comparison finds a net loss.
 **Rejected**: a fixed percentage. Caveman shipped one (65%) and withdrew it for lack of evidence.
 
-**How much it can show.** We split 1,400 real chats (11,000 turns, 34,100 texts) at random into two groups with nothing different about them,
-many times over, and looked at how different they seemed. The middle 80% of the differences:
+**How much it can show.** We took 1,437 real chats (11,000 turns), joined each to the chat that started it (825 top chats), and put 1 top chat in
+10 in a comparison group, with nothing different about the groups, 800 times over. This is how different they looked:
 
-| 1 chat in 10 compared, turns in all | Everything written in a turn | Length of each text, by kind |
-|---|---|---|
-| 2,000 | −24% to +47% | −13% to +18% |
-| 5,000 | −24% to +28% | −9% to +13% |
-| 10,000 | −22% to +22% | −9% to +9% |
+| Turns in all | Length of each text, by kind: 80% of the time | 95% of the time | Turns in comparison chats, 80% of the time |
+|---|---|---|---|
+| 2,000 | −18% to +25% | −28% to +71% | 20 to 559 |
+| 5,000 | −15% to +15% | −23% to +21% | 69 to 1,164 |
+| 10,000 | −11% to +11% | −17% to +15% | 250 to 2,995 |
 
-So the first measure, which an earlier draft used, would have shown savings that are not there. The second can show text that is 20% shorter from
-about 2,000 turns. It does not see agents writing *more* texts, or work getting longer. FR-065 looks for that, but whole-cost comparison is
-as noisy as the first column, so it can only catch something large. Comparing half of all chats instead of a tenth narrows the range to −5% to +6%
-at 10,000 turns, at the price of half the saving.
+- Text that really is 20% shorter would show as somewhere from 38% to 3% shorter at 5,000 turns. That just leaves out zero. At 2,000 it does not. So
+  FR-062 asks for 5,000.
+- The spread is wide because work comes in large trees: the ten largest hold 64% of the turns.
+- **95%, once a week**: with an 80% range, 1 installation in 5 would be shown a difference that is not there, and more if it were checked on every visit.
+- **Everything written in a turn**, which an earlier draft compared, is far worse: −24% to +47% at 2,000 turns for 80% of the time, even split by chat.
+- **Comparing half of the chats** is little better (−14% to +17% at 5,000) and costs half the saving.
+- **Splitting by single chat** is tighter (−13% to +22% at 5,000). Rejected: a terse brief that sends a sub-chat wrong would then count against either group,
+  and that is the harm FR-065 is there to catch.
+- It does not see agents writing *more* texts, or work getting longer. FR-065 looks for that, but whole-cost comparison is as noisy as the per-turn
+  one, so it can only catch something large.
 
 ## R8. An API key for the cutting model
 
@@ -201,8 +211,9 @@ at 10,000 turns, at the price of half the saving.
 **Rationale**: calling the API with a subscription's login is not something Hundredfold does, and the proxy is built to avoid it. Running the
 Claude command for each result is slow, and does not let us turn reasoning off. At Haiku 5.5 prices the cost is about 0.1% of the total.
 
-**Its own name, and no default**: `ANTHROPIC_API_KEY` in the gateway's environment also counts as a Claude login (`shared/claude-auth.ts:136`), so
-using it here could change which account every agent runs on.
+**Its own name, and no default**: while `ANTHROPIC_API_KEY` is in the gateway's environment, the status check on the default Claude login reports it as
+working without reading the login file (`shared/claude-auth.ts:136`), so an expired login would go unnoticed. Agents themselves never get that variable. The
+new one has to be kept from them too, as the voice keys are (`shared/child-env.ts:63`).
 
 ## R9. Where the text goes decides the style
 
