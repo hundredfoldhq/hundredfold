@@ -51,6 +51,9 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   nobody. A cron job that names one is not saved, and one written by hand is refused when it fires, before it makes anything.
   An employee whose person is not an active owner account is started by no route, judged live from the account's role.
   Dispatch of a Todo it was already woken on (by a mention) makes it that Todo's executor, so a second press is refused.
+  A chat of one is named as a parent only by those who reach it, so an outside session cannot make it the parent of a child
+  (the child's reply would be a message into it); a reply the gateway itself is delivering into a chat, or the compaction turn, is let
+  into exactly that chat by a token made for the one send, and the gateway's token as a whole is exempt from nothing.
 - **Its persona** is its person's alone, wherever the gateway would hand it on: the organisation's list and reads, search, the
   knowledge file reader, the roster in every chat's prompt and what a plugin lists all leave out its persona and the role made
   from it. Its name, display name and engine stay. An employee with a shell on the gateway's machine can still read the file;

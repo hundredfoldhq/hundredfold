@@ -4,7 +4,6 @@ import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-r
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { memberIdOf } from "../work-items/member-identity.js";
 import { recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
@@ -396,13 +395,13 @@ function answerGoesTo(caller: DecisionAnswerCaller, item: WorkItem | undefined, 
 const KEPT_APART = "skipped:kept-apart";
 
 /**
- * Who an answer already recorded was given by, as a start: the operator, or the member's own slots. An answer another
- * owner gave was stamped as kept apart when it was recorded, so what is left here and said "the operator" was the operator's.
+ * Who an answer already recorded was given by, as a start, for the retry at boot: the operator, or nobody. A board member's
+ * answer reaches no personal employee (one whose person is a member is started by no route, and an owner account answers by
+ * the operator's route), so for it "nobody" is the same as who it was. An answer another owner gave was stamped as kept apart
+ * when it was recorded, so what is left here and says "the operator" was the operator's.
  */
 function starterOfRecordedAnswer(row: DecisionRow): Starter {
-  if (row.answeredBy === "operator") return { kind: "person", slots: [OPERATOR_ASSIGNEE] };
-  const member = row.answeredBy ? memberIdOf(row.answeredBy) : undefined;
-  return member ? { kind: "person", slots: personSlots(initDb(), member) } : NOBODY;
+  return row.answeredBy === "operator" ? { kind: "person", slots: [OPERATOR_ASSIGNEE] } : NOBODY;
 }
 
 /** The whole of an answer, run in one transaction. */

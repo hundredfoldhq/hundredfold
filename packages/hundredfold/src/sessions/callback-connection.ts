@@ -1,5 +1,6 @@
 import { loadConfig } from "../shared/config.js";
 import { GATEWAY_INFO_FILE } from "../shared/paths.js";
+import { ownSendHeader } from "./own-sends.js";
 import { gatewayBaseUrl, readGatewayInfo } from "../gateway/gateway-info.js";
 
 export function internalGatewayConnection(): { baseUrl: string; token?: string } {
@@ -20,9 +21,11 @@ export function internalGatewayConnection(): { baseUrl: string; token?: string }
   };
 }
 
-export function internalGatewayHeaders(gateway: { token?: string }): Record<string, string> {
+/** `intoSession` names the chat a send is for when it is the gateway's own send into it (see `own-sends.ts`). */
+export function internalGatewayHeaders(gateway: { token?: string }, intoSession?: string): Record<string, string> {
   return {
     "Content-Type": "application/json",
     ...(gateway.token ? { authorization: `Bearer ${gateway.token}` } : {}),
+    ...(intoSession ? ownSendHeader(intoSession) : {}),
   };
 }

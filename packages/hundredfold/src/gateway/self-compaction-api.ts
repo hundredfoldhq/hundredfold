@@ -84,7 +84,7 @@ export async function enqueueViaMessageRoute(sessionId: string, message: string,
   const gateway = internalGatewayConnection();
   const response = await fetch(`${gateway.baseUrl}/api/sessions/${encodeURIComponent(sessionId)}/message`, {
     method: "POST",
-    headers: internalGatewayHeaders(gateway),
+    headers: internalGatewayHeaders(gateway, sessionId),
     body: JSON.stringify({ message, role: "notification", displayMessage }),
   });
   if (response.ok) return;

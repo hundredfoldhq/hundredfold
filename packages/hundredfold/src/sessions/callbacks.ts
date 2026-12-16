@@ -588,7 +588,7 @@ async function _sendRaw(
 
   const response = await fetch(`${gateway.baseUrl}/api/sessions/${parentSessionId}/message`, {
     method: "POST",
-    headers: internalGatewayHeaders(gateway),
+    headers: internalGatewayHeaders(gateway, parentSessionId),
     body: JSON.stringify({
       message,
       role: "notification",

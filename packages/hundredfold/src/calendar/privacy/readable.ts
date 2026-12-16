@@ -145,6 +145,11 @@ export function employeeIsMember(db: DatabaseType, employee: string, board: Priv
   const standing = employeeStanding(db, employee);
   if (standing.kind === "personal") return personalEmployeeIsMember(db, standing, board);
   if (standing.kind === "ordinary" && board.personalOwner === null && employeeDepartment(employee) === board.department) return true;
+  return isGranted(db, employee, board);
+}
+
+/** Whether the board lent this employee: a grant given before the board was a person's own, which stays. */
+function isGranted(db: DatabaseType, employee: string, board: PrivateBoard): boolean {
   return db.prepare("SELECT 1 FROM board_employee_grants WHERE department = ? AND employee = ?")
     .get(board.department, employee) !== undefined;
 }
@@ -153,9 +158,10 @@ function sessionIsMember(db: DatabaseType, reader: Extract<Reader, { kind: "sess
   const standing = sessionStanding(db, reader.sessionId, reader.employee);
   // A personal employee reads as its person and no one else, whoever started the session: the requester is never asked (C82).
   if (standing.kind === "personal") return personalEmployeeIsMember(db, standing, board);
+  // A stray (a file in a personal department that no row backs, or a chat of an employee that is not its person's any more)
+  // reads only what was lent to the employee, through the person who started it no more than as anybody else.
+  if (standing.kind === "stray") return !!reader.employee && isGranted(db, reader.employee, board);
   if (reader.employee && employeeIsMember(db, reader.employee, board)) return true;
-  // A file in a personal department that no row backs reads nothing, through the person who started it either.
-  if (standing.kind === "stray") return false;
   const requester = requesterOf(db, reader.sessionId);
   if (!requester || (requester.scopeBoard !== null && requester.scopeBoard !== board.department)) return false;
   return personSlots(db, memberIdOf(requester.person)).some((slot) => slotIsMember(db, slot, board));

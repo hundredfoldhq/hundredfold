@@ -309,7 +309,7 @@ function personalWake(item: WorkItem, employee: Employee, opts: StartTodoDispatc
  */
 function becomeExecutor(item: WorkItem, session: Session, actor: string | undefined): void {
   const linked = getSession(session.id);
-  if (!linked || linked.workItemId !== item.id) return;
+  if (!linked) return;
   try {
     if (!isExecutionAttempt(linked)) linkSession(item.id, session.id, actor, "execute", { via: "dispatch" });
     if (getWorkItem(item.id)?.status === "backlog") transitionDerived(item.id, "executing", actor ?? "operator", { dispatch: true });

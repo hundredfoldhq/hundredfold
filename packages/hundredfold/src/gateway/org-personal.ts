@@ -26,8 +26,10 @@ export const isPersonalEmployee = (employee: Employee): boolean => isPersonalDep
  */
 export function personalEmployeeUpdateRefusal(name: string, current: Employee, next: string | undefined): Record<string, unknown> | null {
   const db = initDb();
-  if (employeeStanding(db, name).kind === "personal") {
-    return { error: `${name} is one of a person's own employees: only that person changes it`, code: "personal_employee" };
+  const standing = employeeStanding(db, name).kind;
+  // A file in a personal department that no row backs is nobody's to change here either, and its answer would carry its persona.
+  if (standing !== "ordinary") {
+    return { error: `${name} is one of a person's own employees, or sits in a personal department: only that person changes it`, code: "personal_employee" };
   }
   if (next !== undefined && next !== current.department && (isPersonalDepartment(db, next) || isPersonalDepartment(db, current.department))) {
     return { error: "Nobody is moved into or out of a personal department here", code: "personal_department" };

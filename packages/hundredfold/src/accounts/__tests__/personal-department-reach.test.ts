@@ -412,3 +412,167 @@ describe("what it is lent and told", () => {
     expect(deliveryRefused(h.db, await sessionOf(s.sams), item)).toBe(true);
   });
 });
+
+describe("the gateway's own sends into a chat", () => {
+  const wait = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
+  const kinds = (sessionId: string) => h.db.prepare("SELECT delivery_kind AS kind, status FROM callback_deliveries WHERE target_session_id = ?").all(sessionId) as Array<{ kind: string; status: string }>;
+  /** The gateway's own delivery needs a gateway to deliver through: the one this world serves. */
+  async function pointDeliveriesAtTheWorld(): Promise<void> {
+    const { GATEWAY_INFO_FILE } = await import("../../shared/paths.js");
+    const { GATEWAY_TOKEN } = await import("./accounts-harness.js");
+    fs.writeFileSync(GATEWAY_INFO_FILE, JSON.stringify({ port: Number(new URL(h.baseUrl).port), host: "127.0.0.1", token: GATEWAY_TOKEN, pid: process.pid }));
+    const queue = h.context.sessionManager.getQueue();
+    // The world's idle queue knows only what a route that starts a session asks of it.
+    for (const name of ["releaseCallbackDrain", "holdForCallbackDrain", "hasInFlightItem", "isRunning", "isPaused", "clearCancelled"]) queue[name] ??= () => false;
+  }
+  async function settled(sessionId: string, kind: string): Promise<string | undefined> {
+    for (let i = 0; i < 20; i++) {
+      const found = kinds(sessionId).find((delivery) => delivery.kind === kind);
+      if (found?.status === "accepted") return found.status;
+      await wait();
+    }
+    return kinds(sessionId).find((delivery) => delivery.kind === kind)?.status;
+  }
+
+  it("is let into the chat it was claimed for: a second owner's employee, taking a tag while its chat is live", async () => {
+    await pointDeliveriesAtTheWorld();
+    const todo = (await sam("POST", "/api/work-items", { title: "Sam's, tagged twice", department: s.otherBoard })).body.workItem.id as string;
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: `@${s.sams} first` })).status).toBeLessThan(300);
+    const live = registry.listSessionsByWorkItem(todo)[0]!;
+    registry.updateSession(live.id, { status: "idle" });
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: `@${s.sams} second` })).status).toBeLessThan(300);
+    expect(await settled(live.id, "todo-mention")).toBe("accepted");
+  });
+
+  it("is let into an ordinary employee's chat on a private board the operator is not on", async () => {
+    await pointDeliveriesAtTheWorld();
+    expect((await sam("PUT", `/api/boards/${s.hiringBoard}/employees/${s.outsider}`, {})).status).toBeLessThan(300);
+    const todo = (await sam("POST", "/api/work-items", { title: "Hiring, tagged twice", department: s.hiringBoard })).body.workItem.id as string;
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: `@${s.outsider} first` })).status).toBeLessThan(300);
+    const live = registry.listSessionsByWorkItem(todo)[0]!;
+    registry.updateSession(live.id, { status: "idle" });
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: `@${s.outsider} second` })).status).toBeLessThan(300);
+    expect(await settled(live.id, "todo-mention")).toBe("accepted");
+  });
+
+  it("is let in for the compaction turn, and the operator's own token is still not let into a chat it may not read", async () => {
+    await pointDeliveriesAtTheWorld();
+    const id = await chat(s.sams, "other");
+    const { enqueueViaMessageRoute } = await import("../../gateway/self-compaction-api.js");
+    await expect(enqueueViaMessageRoute(id, "compact now", "Compacting")).resolves.toBeUndefined();
+    const { GATEWAY_TOKEN } = await import("./accounts-harness.js");
+    const gateway = (headers: Record<string, string>) => h.request("POST", `/api/sessions/${id}/message`, { bearer: true, headers, body: { message: "hello", role: "notification" } });
+    expect((await gateway({})).status).toBe(404);
+    expect(GATEWAY_TOKEN.length).toBeGreaterThan(0);
+    // A made-up token, or one made for another chat, opens nothing.
+    const { ownSendHeader, OWN_SEND_HEADER } = await import("../../sessions/own-sends.js");
+    expect((await gateway({ [OWN_SEND_HEADER]: "0".repeat(48) })).status).toBe(404);
+    expect((await gateway(ownSendHeader(await chat(s.sams)))).status).toBe(404);
+  });
+
+  it("is what a child's reply is, so an outside session cannot name a personal employee's chat as its child's parent", async () => {
+    await pointDeliveriesAtTheWorld();
+    const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
+    const planner = await chat(s.planner, "op");
+    const alice = await chat("alice", "op");
+    const started = await tool(alice, "POST", "/api/sessions", { prompt: "x", employee: "alice", parentSessionId: planner });
+    expect(started.status, started.text).toBeLessThan(300);
+    // The parent it was given is the session that asked, not the planner's chat.
+    expect(registry.getSession(started.body.id as string)?.parentSessionId).toBe(alice);
+    registry.updateSession(started.body.id as string, { attemptToken: "attempt-1" });
+    await notifyParentSessionAndWait(registry.getSession(started.body.id as string)!, { result: "what is on the board?" }, { alwaysNotify: true });
+    await wait(400);
+    expect(kinds(planner)).toEqual([]);
+    expect(kinds(alice).length).toBe(1);
+  });
+
+  it("brings the planner's own children's replies back to it, accepted", async () => {
+    await pointDeliveriesAtTheWorld();
+    const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
+    const planner = await chat(s.planner, "op");
+    // Its chat holds back its writes from anybody off the personal board, so the child that answers it is the person's own.
+    const started = await tool(planner, "POST", "/api/sessions", { prompt: "x", employee: "scribe" });
+    expect(started.status, started.text).toBeLessThan(300);
+    const child = registry.getSession(started.body.id as string)!;
+    expect(child.parentSessionId).toBe(planner);
+    registry.updateSession(child.id, { attemptToken: "attempt-1" });
+    await notifyParentSessionAndWait(registry.getSession(child.id)!, { result: "the board has three Todos" }, { alwaysNotify: true });
+    expect(await settled(planner, "parent-completion")).toBe("accepted");
+  });
+});
+
+describe("a chat of one that has gone, in the calendar", () => {
+  it("opens neither its starter's calendar nor the external event names once its row and file are gone", async () => {
+    await w.makePersonalEmployee(h, s.opBoard, "@operator", "temp-two");
+    await w.reloadOrg(h);
+    const started = await op("POST", "/api/sessions", { employee: "temp-two", prompt: "hi" });
+    expect(started.status, started.text).toBe(201);
+    const sessionId = started.body.id as string;
+    const reader = { kind: "session" as const, sessionId, employee: "temp-two" };
+    const { sessionCalendars } = await import("../../calendar/privacy/session-calendars.js");
+    const { readsExternalEvents } = await import("../../calendar/privacy/readable.js");
+    expect([sessionCalendars(h.db, reader).opens("@operator"), readsExternalEvents(h.db, reader, "@operator")]).toEqual([true, true]);
+    standing.removePersonalEmployee(h.db, "temp-two");
+    fs.rmSync(employeeFile(s.opBoard, "temp-two"));
+    await w.reloadOrg(h);
+    expect(sessionCalendars(h.db, reader).opens("@operator")).toBe(false);
+    expect(readsExternalEvents(h.db, reader, "@operator")).toBe(false);
+  });
+});
+
+describe("a name given to another person's employee", () => {
+  it("does not hand the old chat to the new person: a chat started as Sam's reads nothing once the name is the operator's", async () => {
+    const id = await chat(s.sams);
+    expect(await readsTodo(id, s.otherTodo)).toBe(200);
+    const file = employeeFile(s.otherBoard, s.sams);
+    const was = fs.readFileSync(file, "utf-8");
+    const row = h.db.prepare("SELECT * FROM personal_employees WHERE employee = ?").get(s.sams) as { department: string; person: string };
+    try {
+      fs.rmSync(file);
+      w.writeEmployee(s.opBoard, s.sams);
+      await w.reloadOrg(h);
+      h.db.prepare("UPDATE personal_employees SET department = ?, person = '@operator' WHERE employee = ?").run(s.opBoard, s.sams);
+      expect(standing.employeeStanding(h.db, s.sams)).toMatchObject({ kind: "personal", person: "@operator" });
+      expect([await readsTodo(id, s.opTodo), await readsTodo(id, s.otherTodo)]).toEqual([404, 404]);
+      // A chat of the new person's own, made now, reads as them.
+      expect(await readsTodo(await chat(s.sams), s.opTodo)).toBe(200);
+    } finally {
+      h.db.prepare("UPDATE personal_employees SET department = ?, person = ? WHERE employee = ?").run(row.department, row.person, s.sams);
+      fs.rmSync(employeeFile(s.opBoard, s.sams));
+      fs.writeFileSync(file, was);
+      await w.reloadOrg(h);
+    }
+  });
+});
+
+describe("a file in the department that no row backs, changed through the organisation's route", () => {
+  it("is refused, and the answer carries no persona", async () => {
+    for (const employee of [s.stray]) {
+      const changed = await sam("PATCH", `/api/org/employees/${employee}`, { persona: "mine now" });
+      expect([changed.status, changed.body.code]).toEqual([409, "personal_employee"]);
+      expect(JSON.stringify(changed.body)).not.toContain("private words");
+    }
+  });
+});
+
+describe("a renamed or linked file", () => {
+  it("is known by its own name: and a link to an employee's file reads as the file", async () => {
+    const { readsUnreadablePersona } = await import("../../gateway/org-file-read.js");
+    const hidesPlanner = (name: string) => name !== s.planner;
+    const home = process.env.HUNDREDFOLD_HOME!;
+    fs.mkdirSync(path.join(home, "org", "ops"), { recursive: true });
+    fs.writeFileSync(path.join(home, "org", "ops", "renamed-by-hand.yaml"), `name: ${s.planner}\npersona: x\n`);
+    expect(readsUnreadablePersona(home, "org/ops/renamed-by-hand.yaml", `name: ${s.planner}\npersona: x\n`, hidesPlanner)).toBe(true);
+    expect(readsUnreadablePersona(home, "org/ops/renamed-by-hand.yaml", "name: alice\npersona: x\n", hidesPlanner)).toBe(false);
+    fs.rmSync(path.join(home, "org", "ops", "renamed-by-hand.yaml"));
+    fs.mkdirSync(path.join(home, "knowledge"), { recursive: true });
+    const link = path.join(home, "knowledge", "zz-link.yaml");
+    fs.symlinkSync(employeeFile(s.opBoard, s.planner), link);
+    try {
+      expect((await sam("GET", `/api/knowledge/read?path=${encodeURIComponent("knowledge/zz-link.yaml")}`)).status).toBe(404);
+      expect((await op("GET", `/api/knowledge/read?path=${encodeURIComponent("knowledge/zz-link.yaml")}`)).status).toBe(200);
+    } finally {
+      fs.rmSync(link);
+    }
+  });
+});
