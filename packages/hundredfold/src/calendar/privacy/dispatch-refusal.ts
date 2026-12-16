@@ -33,6 +33,11 @@ const personalBoard = (id: string): DispatchRefusal => ({
   message: `Todo ${id} is on a personal board: only its owner's own employees take it, and no other employee, by any route`,
 });
 
+const employeeIsMemberOfPersonal = (db: DatabaseType, employee: string): boolean => {
+  const standing = employeeStanding(db, employee);
+  return standing.kind === "personal" && standing.activeOwner;
+};
+
 const unreachable = (message: string): DispatchRefusal => ({ code: PERSONAL_EMPLOYEE_CODE, message });
 
 /**
@@ -46,7 +51,9 @@ function personalRule(db: DatabaseType, item: TodoRef | undefined, employee: str
   if (standing.kind !== "personal") return undefined;
   if (!standing.activeOwner) return unreachable(`"${employee}" belongs to a person who is not an active owner account, and is started by nothing`);
   const board = item ? privateBoardOfTodo(db, item) : undefined;
-  const reached = reachRefusal(db, employee, standing.person, by, board !== undefined && board.personalOwner === standing.person);
+  // With no Todo in question, a hook was judged by the caller where its Todo is.
+  const onOwnBoard = item ? board !== undefined && board.personalOwner === standing.person : by.kind === "hook";
+  const reached = reachRefusal(db, employee, standing.person, by, onOwnBoard);
   return reached ? unreachable(reached) : undefined;
 }
 
@@ -141,7 +148,8 @@ export function dispatcherRefusal(db: DatabaseType, item: TodoRef & Pick<WorkIte
 export function deliveryRefused(db: DatabaseType, session: Pick<Session, "id" | "employee">, item: TodoRef): boolean {
   const board = privateBoardOfTodo(db, item);
   if (!board) return false;
-  if (board.personalOwner !== null && session.employee) return true;
+  // Only a person's own employee takes a message about a Todo of its person's personal board (call C83).
+  if (board.personalOwner !== null && session.employee && !employeeIsMemberOfPersonal(db, session.employee)) return true;
   const reader = { kind: "session" as const, sessionId: session.id, employee: session.employee ?? null };
   return !new Visibility(db, reader).canReadTodo(item.id);
 }

@@ -1,3 +1,5 @@
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
 import { logger } from "../shared/logger.js";
 import { initDb } from "../shared/db.js";
@@ -62,6 +64,11 @@ export interface SpawnSessionInput {
   /** The engine and model this session falls back to at a usage limit (`{ engine, model }`); default: the parent's when it passes its fallback on, else the config's chain. */
   fallbackTarget?: unknown;
   parentSessionId?: string;
+  /**
+   * Who is behind the start, which only a person's own employee asks about: it is reached only by its person and their other
+   * personal employees (call C83). A spawn that says nothing (a plugin, a calendar run) reaches none.
+   */
+  starter?: Starter;
   /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
   requester?: Requester;
   promptExcerpt?: string;
@@ -304,6 +311,8 @@ export async function spawnSession(
   if (!fallbackMode.ok) return fallbackMode;
   const who = await resolveSpawnEmployee(config, employeeName);
   if (!who.ok) return who;
+  const unreached = reachRefusalFor(initDb(), employeeName, input.starter ?? NOBODY);
+  if (unreached) return { ok: false, error: unreached.message, status: 403 };
   // Everything that awaits is done: from the pick to the charge below runs in one synchronous stretch.
   const selection = resolveSelection(config, input, who, fallbackMode.mode);
   if (!selection.ok) return selection;

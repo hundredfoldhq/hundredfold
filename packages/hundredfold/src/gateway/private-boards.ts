@@ -129,12 +129,12 @@ export function setBoardPrivacy(host: BoardHost, actor: BoardActor, department: 
 
 export function listEmployeesOn(actor: BoardActor, department: string): BoardAnswer {
   const db = initDb();
-  return grantRefusal(db, actor, department) ?? { status: 200, body: { employees: boardEmployees(db, department) } };
+  return grantRefusal(db, actor, department, "revoke") ?? { status: 200, body: { employees: boardEmployees(db, department) } };
 }
 
 export function setEmployeeOn(host: BoardHost, actor: BoardActor, department: string, employee: string, granted: boolean): BoardAnswer {
   const db = initDb();
-  const refused = grantRefusal(db, actor, department);
+  const refused = grantRefusal(db, actor, department, granted ? "grant" : "revoke");
   if (refused) return refused;
   if (granted) {
     const known = orgRegistry(host.getConfig()).get(employee);

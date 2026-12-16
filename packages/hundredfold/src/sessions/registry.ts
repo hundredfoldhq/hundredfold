@@ -1,6 +1,7 @@
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
 import { markDelivery } from "../calendar/privacy/marks.js";
+import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employee-marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
 import { pendingCompletionBatch } from "./completion-batching.js";
@@ -596,30 +597,35 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
       ?, ?, ?, ?, ?, 'idle', ?, ?, ?
     )
   `);
-  stmt.run(
-    id,
-    opts.engine,
-    opts.source,
-    opts.sourceRef,
-    connector,
-    sessionKey,
-    replyContext,
-    opts.messageId ?? null,
-    transportMeta,
-    opts.employee ?? null,
-    opts.model ?? null,
-    title,
-    promptExcerpt,
-    opts.parentSessionId ?? null,
-    userId,
-    opts.effortLevel ?? null,
-    opts.fallbackMode ?? null,
-    opts.fallbackTarget ? JSON.stringify(opts.fallbackTarget) : null,
-    opts.claudeConfigDir ?? null,
-    now,
-    now,
-    scopeDepartment,
-  );
+  const write = db.transaction(() => {
+    stmt.run(
+      id,
+      opts.engine,
+      opts.source,
+      opts.sourceRef,
+      connector,
+      sessionKey,
+      replyContext,
+      opts.messageId ?? null,
+      transportMeta,
+      opts.employee ?? null,
+      opts.model ?? null,
+      title,
+      promptExcerpt,
+      opts.parentSessionId ?? null,
+      userId,
+      opts.effortLevel ?? null,
+      opts.fallbackMode ?? null,
+      opts.fallbackTarget ? JSON.stringify(opts.fallbackTarget) : null,
+      opts.claudeConfigDir ?? null,
+      now,
+      now,
+      scopeDepartment,
+    );
+    // A person's own employee's chats are readable only by its person and that department from their first moment, whoever started them.
+    markPersonalEmployeeSession(db, id, opts.employee);
+  });
+  write();
 
   return {
     id,

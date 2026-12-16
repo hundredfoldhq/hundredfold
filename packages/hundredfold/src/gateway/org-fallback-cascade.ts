@@ -13,13 +13,14 @@ import type { FallbackWrittenEntry } from "../shared/fallback-chain-wire.js";
  * employees, so a report in another department keeps its own team's chains.
  * Built-in system employees are left out: their fallback is not writable.
  */
-export function fallbackCascadeReports(registry: Map<string, Employee>, name: string): string[] {
+export function fallbackCascadeReports(registry: Map<string, Employee>, name: string, skip: (employee: Employee) => boolean = () => false): string[] {
   const own = registry.get(name);
   if (!own) return [];
   const nodes = resolveOrgHierarchy(registry).nodes;
   const reachable = (who: string, direct: boolean): boolean => {
     const member = registry.get(who);
-    return !!member && !member.system && (direct || member.department === own.department);
+    // `skip` is a person's own employees, which keep what their person saved: a team's change reaches none of them (call C81).
+    return !!member && !member.system && !skip(member) && (direct || member.department === own.department);
   };
   const included: string[] = [];
   const seen = new Set<string>([name]);
@@ -91,8 +92,9 @@ export function splitApplyToReports(body: Record<string, unknown>): { ok: true; 
  */
 export function planFallbackCascade(
   config: HundredfoldConfig, registry: Map<string, Employee>, name: string, fallback: FallbackWrittenEntry[] | null,
+  skip: (employee: Employee) => boolean = () => false,
 ): { ok: true; updates: FallbackCascadeUpdates } | { ok: false; body: Record<string, unknown> } {
-  const checked = checkFallbackCascade(config, registry, fallbackCascadeReports(registry, name), fallback);
+  const checked = checkFallbackCascade(config, registry, fallbackCascadeReports(registry, name, skip), fallback);
   if (checked.ok) return checked;
   const why = checked.problems.map((p) => `${p.name}: ${p.error}`).join("; ");
   return { ok: false, body: { error: `the fallback cannot be applied to every report, so nothing was changed (${why})`, failed: checked.problems, changed: [] } };

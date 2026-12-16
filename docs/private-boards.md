@@ -6,10 +6,10 @@ alone. This page says what the gateway enforces about a private board, and what 
 ## Who is on a private board
 
 - A user with a role on it. On a personal board, its owner and nobody else.
-- An employee of its department, or one its owner added. A personal board has no department
-  employees: only the ones its owner added. Adding one to your personal board also [opens your
-  calendar](calendar.md#add-an-employee-to-your-personal-board) to it, with the titles of your
-  Google events.
+- An employee of its department, or one its owner added. A personal board's department is its
+  person's own [employees](#a-persons-own-employees); employees lent to it before that stay on it
+  and keep exactly the rights they had, and no new one is lent. Such an employee [can read your
+  calendar](calendar.md#add-an-employee-to-your-personal-board), with the titles of your Google events.
 - A session, through its employee, or through the person it acts for. A session a person starts
   acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
   the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
@@ -19,9 +19,38 @@ alone. This page says what the gateway enforces about a private board, and what 
 - The Todo Dispatcher the gateway starts for a Todo reads and acts on that one Todo, and nothing
   else on the board.
 
-Nothing on a personal board is given to an employee, by any route. Its Todos carry `personalBoard`,
-by the board of their root, and the app then offers no Dispatch, Dispatch later, auto-start, agent or
-mention on them. An agent a Todo had before it moved there can still be taken off it.
+Nothing on a personal board is given to an employee outside it, by any route; only [its person's own
+employees](#a-persons-own-employees) take them. Its Todos carry `personalBoard`, by the board of their
+root, and the app still offers no Dispatch, Dispatch later, auto-start, agent or mention on them (the screens for a
+person's own employees come with them). An agent a Todo had before it moved there can still be taken off it.
+
+## A person's own employees
+
+**Nothing opens yet.** The route that makes one of these employees ships with the rule for who may talk to
+them, so until it does they exist only in tests, and an instance with none behaves as it always has.
+
+A personal board's department holds employees that are its person's own. An employee is one only when its file
+names that department **and** the gateway's `personal_employees` table has its row, which only the person's own route
+writes. A file added by hand, or an employee moved there by the organisation's route, is on no board, reads nothing and starts
+nowhere. The organisation's routes change none of them and move nobody into or out of a personal department, and a change
+given to a whole team (a fallback) skips them. One whose file changed outside the app is labelled with what it now says.
+
+- **What it reads** is what its person reads, judged on every request: the requester of its session is never asked, so a
+  private board its person is not on answers "not found" even when somebody else started the session, and once the account is
+  disabled it reads nothing. Its plain lists show its person's personal board and no other private board. Every chat of
+  its own is marked with the personal board from its first moment, so only its person reads it.
+- **What it may do** is what any employee may. It reads as its person and does not decide as them.
+- **What starts it:** its person (Dispatch, a dispatch set for later, a mention) and their other personal employees, directly,
+  with no Todo Dispatcher between; a board hook on its person's personal board. The board walk, auto-start and every sweep never
+  do, and no other person, owner or employee does, whatever the route: assigning, delegating, tagging, answering and a new chat
+  are all refused, or kept and wake nobody. An employee whose person is not an active owner account is started by no route,
+  judged live from the account's role.
+- **Where its Todos go.** A shared Todo given to one stays on its own board. One made by delegating to it goes on the
+  personal board only when whoever asked can read that board.
+
+Not built here, and written down so nobody assumes it: an outside employee's session reaches one only once who is behind
+that session is recorded, so until then it reaches none; and what a personal employee may say to others is not
+yet freed from the private-board marks, so a chat of one still holds back its writes where others read.
 
 The person on a personal board is always its owner, for every Todo there: a new one, an occurrence of a
 repeating Todo, one moved onto the board, a sub-Todo, and every Todo below a root that moves. It is shown

@@ -499,9 +499,10 @@ What an agent changes is in [Recent changes](#what-others-changed) under its nam
 2. Press the people icon at the top, **Employees on this board**.
 3. Pick an employee from the list (or search by name or department) and press **Add**. **Remove** takes it off again.
 
-The employee can then read and change the Todos on that board, and sees the titles of your Google events. A board
-member's calendar is opened to it as well; the operator's is open to every employee already. It is never started on a Todo
-from a personal board: the app does not offer to assign or dispatch one.
+This applies to employees already added. A personal board now has [employees of its own](private-boards.md#a-persons-own-employees),
+and no new one is lent to it. An employee added before can read and change the Todos on that board, and sees the titles of
+your Google events; it is not started on a Todo from a personal board. A board member's calendar is opened to it as well; the
+operator's is open to every employee already.
 
 A board member can choose only employees that have worked on a board they are on.
 
