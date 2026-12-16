@@ -338,6 +338,11 @@ async function seedApi(baseUrl, repo) {
   const list = Array.isArray(sessions) ? sessions : sessions.sessions ?? []
   const personal = process.env.HUNDREDFOLD_CAPTURE_SEED_PERSONAL ? await seedPersonalBoard(call) : {}
   writeFixtures(repo, list, created, personal)
+  await seedCalendarScreens(repo, call)
+}
+
+// What only some calendar screens need, each asked for by its own variable.
+async function seedCalendarScreens(repo, call) {
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_PAGES) seedCalendarHookRuns(repo)
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_REPEATS) await seedRepeats(call)
 }
