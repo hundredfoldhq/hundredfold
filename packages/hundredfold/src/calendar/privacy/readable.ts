@@ -10,7 +10,7 @@ import { isTodoId } from "../../work-items/id.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
-import { accountStandsForOperator, operatorMode } from "../operator-mode.js";
+import { accountStandsForOperator, operatorMode, ownerRoleStandsForOperator } from "../operator-mode.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { asPerson, slotsOfPerson, type PersonInput } from "./request-person.js";
 import { requesterOf } from "./requesters.js";
@@ -75,7 +75,7 @@ export const readerIsOwner = (reader: Reader): boolean =>
  */
 export function boardMemberIdOf(db: DatabaseType, slot: string | null | undefined): string | undefined {
   const id = memberIdOf(slot);
-  return id !== undefined && !(isInstanceOwner(db, id) && accountStandsForOperator(db, id)) ? id : undefined;
+  return id !== undefined && !ownerRoleStandsForOperator(db, id) ? id : undefined;
 }
 
 /**

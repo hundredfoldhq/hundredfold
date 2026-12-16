@@ -46,6 +46,16 @@ export function operatorMode(db: DatabaseType): OperatorMode {
   }
 }
 
+/**
+ * Like {@link accountStandsForOperator}, but for the role alone: a calendar or a board belongs to the operator whether or
+ * not its account is switched on at the moment (hooks are still told of it as the operator's).
+ */
+export function ownerRoleStandsForOperator(db: DatabaseType, userId: string): boolean {
+  if (getUserById(db, userId)?.instanceRole !== "owner") return false;
+  const mode = operatorMode(db);
+  return !mode.closed || mode.account === userId;
+}
+
 /** Whether the account has the owner role and is active: what it takes to run the company, whoever is the operator. */
 export function isActiveOwner(db: DatabaseType, userId: string): boolean {
   const user = getUserById(db, userId);

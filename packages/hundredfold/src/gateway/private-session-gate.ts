@@ -60,18 +60,9 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session): boolean
   return !answersWithContent(route) || canReadSession(seen, session);
 }
 
-/**
- * Where a session id sits in a route: the fourth part of `/api/sessions/:id/...`, and the sixth of
- * `/api/work-items/:id/sessions/:sessionId/(detach|reattach)`, which name a chat by id as well.
- */
-function sessionIdPart(pathname: string): number | undefined {
-  if (pathname.startsWith("/api/sessions/")) return 3;
-  return matchRoute("/api/work-items/:id/sessions/:sessionId/:action", pathname) ? 5 : undefined;
-}
-
 export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility): void {
-  const at = sessionIdPart(route.pathname);
-  if (at === undefined) return;
+  if (!route.pathname.startsWith("/api/sessions/")) return;
+  const at = 3;
   const named = route.pathname.split("/")[at];
   let id: string | undefined;
   try {
