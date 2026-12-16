@@ -125,6 +125,24 @@ describe("nothing closes before a confirmation", () => {
   });
 });
 
+describe("what confirming gives the other owner", () => {
+  it("makes them the owner of every board they made private, in the same step, and takes the operator off it", async () => {
+    const { upsertGrant, getGrant } = await import("../board-members.js");
+    expect(upsertGrant).toBeTypeOf("function");
+    await state.chosenNotConfirmed();
+    // Before: the other owner makes a department private, and the operator, who is every owner, is on it.
+    expect((await as(other, "PATCH", "/api/departments/design", { private: true })).status).toBe(200);
+    const todo = (await as(other, "POST", "/api/work-items", { title: "Design-only", department: "design" })).body.workItem.id as string;
+    expect((await as(op, "GET", `/api/work-items/${todo}`)).status).toBe(200);
+    // Written before any grant existed, as in a home that was upgraded.
+    h.db.prepare("DELETE FROM board_members WHERE department = 'design'").run();
+    await state.confirmed();
+    expect(getGrant(h.db, other.id, "design")?.role).toBe("owner");
+    expect([(await as(other, "GET", `/api/work-items/${todo}`)).status, (await as(op, "GET", `/api/work-items/${todo}`)).status]).toEqual([200, 404]);
+    expect((await as(other, "PATCH", "/api/departments/design", { private: false, confirm: true })).status).toBe(200);
+  });
+});
+
 describe("who may choose, confirm, hand over and unset", () => {
   const asToken = (method: string, url: string, body?: unknown) => h.operator(method, url, body);
   const asSession = async (method: string, url: string, body?: unknown) => {
