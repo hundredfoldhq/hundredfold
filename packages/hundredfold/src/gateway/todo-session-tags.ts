@@ -2,6 +2,7 @@ import { parseSessionTags } from "../shared/gateway-events.js";
 import type { Session } from "../shared/types.js";
 import { memberRunSessions } from "../calendar/privacy/run-sessions.js";
 import { initDb } from "../shared/db.js";
+import { behindOfComment } from "./starter.js";
 import { getSession, listSessionsByIdPrefix } from "../sessions/registry.js";
 import { isRemoteMcpSession } from "../sessions/remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../terminals/session.js";
@@ -108,6 +109,7 @@ export function deliverSessionTag(session: Session, item: WorkItem, comment: Wor
     workItemId: item.id,
     sourceAttempt: `tag:${comment.id}`,
     deliveryKind: TODO_SESSION_TAG_DELIVERY_KIND,
+    behind: behindOfComment(initDb(), comment),
     message: tagPrompt(item, comment),
     displayMessage: `🏷️ ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
     // Only the operator can tag, and the operator's mention reaches a turn already running; so does their tag.

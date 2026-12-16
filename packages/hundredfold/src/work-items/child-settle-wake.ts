@@ -1,3 +1,4 @@
+import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
@@ -130,6 +131,8 @@ function claimWake(parent: WorkItem, target: Session, rows: readonly ChildSettle
     sourceOutcome: "children-settled",
     sourceVersion: 1,
     deliveryKind: "todo-child-settled",
+    // The gateway's own words about a Todo's children, said to its owner.
+    behind: NOBODY_BEHIND,
     payload: childSettlePayload(parent, rows),
   });
   return { id: delivery.id, accepted: delivery.status === "accepted", refused: isTodoDetachedRefusal(delivery) };

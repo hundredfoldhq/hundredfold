@@ -18,6 +18,8 @@ import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reaso
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
 import { mergePendingQueueItems } from "../sessions/queue-merge.js";
 import { getSession, updateSession } from "../sessions/registry.js";
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import { initDb } from "../shared/db.js";
 import { chatStandingRefusal } from "../gateway/own-delivery.js";
 import { registerSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
@@ -104,6 +106,8 @@ export async function deliverVoiceMessage(context: ApiContext, delivery: VoiceDe
   // What a person says into a chat is not on the delivery ledger, so the chat's standing is judged here as the ledger's are.
   const unstarted = chatStandingRefusal(found);
   if (unstarted) throw new Error(unstarted);
+  // The person speaking is behind the chat from now on (call C85).
+  recordWriters(initDb(), found.id, delivery.behind);
   const mode = effectiveMode(context, found, engine, delivery);
   const sessionKey = found.sessionKey || found.sourceRef || found.id;
   if (mode === "interrupt") supersedeRunningTurn(found);

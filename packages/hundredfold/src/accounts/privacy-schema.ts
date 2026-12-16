@@ -81,6 +81,22 @@ CREATE TABLE IF NOT EXISTS personal_employee_sessions (
   created_at TEXT NOT NULL
 )`;
 
+/**
+ * Everybody behind a session: who started, dispatched or woke it or wrote in it, and (copied in as they happen) everybody
+ * behind its parent and behind every session that sent it something. `person` is `user:<id>` whenever the account is
+ * known, `@operator` for the gateway's own token and the messaging connectors, `unknown` for a browser or connector with
+ * no account (or an account that could not be read), and `nobody` when the gateway started it by itself. Who of them is
+ * the operator is worked out when it is asked, so a later confirmation or hand-over needs no rewrite. Rows are only added.
+ * A new table: nothing existing changes. A session with no row here is one from before it, and reaches no personal employee.
+ */
+export const SESSION_PEOPLE_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS session_people (
+  session_id TEXT NOT NULL,
+  person     TEXT NOT NULL,
+  added_at   TEXT NOT NULL,
+  PRIMARY KEY (session_id, person)
+)`;
+
 export const PRIVACY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   {
     name: "board_privacy",
@@ -93,6 +109,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_board_privacy_personal_owner ON board_priva
   { name: "session_private_marks", tableDdl: SESSION_PRIVATE_MARKS_TABLE_DDL, ddl: `${SESSION_PRIVATE_MARKS_TABLE_DDL};` },
   { name: "personal_employees", tableDdl: PERSONAL_EMPLOYEES_TABLE_DDL, ddl: `${PERSONAL_EMPLOYEES_TABLE_DDL};` },
   { name: "personal_employee_sessions", tableDdl: PERSONAL_EMPLOYEE_SESSIONS_TABLE_DDL, ddl: `${PERSONAL_EMPLOYEE_SESSIONS_TABLE_DDL};` },
+  { name: "session_people", tableDdl: SESSION_PEOPLE_TABLE_DDL, ddl: `${SESSION_PEOPLE_TABLE_DDL};` },
 ];
 
 /** Boot verification of the rows the DDL's CHECK constraints cannot express: every person named is a person slot. */
@@ -100,5 +117,7 @@ export function privacyRowsAreSound(db: DatabaseType): boolean {
   const people = db.prepare(
     "SELECT personal_owner FROM board_privacy WHERE personal_owner IS NOT NULL UNION ALL SELECT person FROM session_requesters UNION ALL SELECT person FROM personal_employees UNION ALL SELECT person FROM personal_employee_sessions",
   ).pluck().all() as string[];
-  return people.every(isPersonSlot);
+  // A session's people may also be `unknown` or `nobody`, which are no person slot.
+  const behind = db.prepare("SELECT person FROM session_people").pluck().all() as string[];
+  return people.every(isPersonSlot) && behind.every((person) => person === "unknown" || person === "nobody" || isPersonSlot(person));
 }

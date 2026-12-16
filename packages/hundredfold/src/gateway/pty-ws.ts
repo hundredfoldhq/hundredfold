@@ -1,5 +1,8 @@
 import type { WebSocket } from "ws";
+import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Reader } from "../calendar/privacy/readable.js";
+import type { Behind } from "../calendar/privacy/session-people.js";
+import { initDb } from "../shared/db.js";
 import { watchSession } from "../calendar/privacy/session-watch.js";
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtyViewEngine } from "../engines/pty-view-engine.js";
 import { getSession, terminalResumeId } from "../sessions/registry.js";
@@ -33,6 +36,8 @@ interface AttachPtyWebSocketOptions {
   getConfig?: () => HundredfoldConfig;
   /** Who is behind the socket, under private boards, as it stands at each call; nobody when it is not said. */
   reader?: () => Reader;
+  /** Who is behind what is typed into the terminal view, as `session_people` keeps them (call C85); unknown when it is not said. */
+  behind?: () => Behind;
 }
 
 /** Attach a snapshot-first, per-session PTY WebSocket. */
@@ -213,6 +218,7 @@ export function attachPtyWebSocket(
     if (!viewer.open()) return;
     let message: any;
     try { message = JSON.parse(raw.toString()); } catch { return; }
+    if (message?.type === "stdin" || message?.type === "key" || message?.type === "input") recordWriters(initDb(), sessionId, options.behind?.());
     if (message?.type === "stdin" && typeof message.data === "string") {
       engine.writeStdin(sessionId, message.data);
     } else if (message?.type === "key" && typeof message.data === "string") {

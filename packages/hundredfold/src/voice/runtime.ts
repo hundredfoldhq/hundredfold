@@ -9,6 +9,7 @@
  * tee is part of `emit`, which the rest of the gateway holds from boot.
  */
 import { randomUUID } from "node:crypto";
+import type { Behind } from "../calendar/privacy/session-people.js";
 import fs from "node:fs";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
@@ -42,6 +43,8 @@ export interface VoiceRuntimeOptions {
   operatorAuthenticated(req: IncomingMessage): boolean;
   /** Who is behind an operator's socket, under private boards; nobody when it is not said. */
   readerOf?(req: IncomingMessage): () => Reader;
+  /** Who is behind an operator's socket, as `session_people` keeps them (call C85). */
+  behindOf?(req: IncomingMessage): () => Behind;
   /** Replace the speech providers (tests); the default is the provider registry. */
   providers?: (config: ResolvedVoiceConfig) => VoiceProviderSet;
 }
@@ -153,7 +156,7 @@ export function createVoiceRuntime(options: VoiceRuntimeOptions): VoiceRuntime |
   const hub = new VoiceHub(deps);
   const wss = new WebSocketServer({ noServer: true, maxPayload: VOICE_MAX_PAYLOAD_BYTES });
   const upgradeDeps: VoiceUpgradeDeps = {
-    hub, wss, enabled: () => deps.config() !== null, operatorAuthenticated: options.operatorAuthenticated, readerOf: options.readerOf,
+    hub, wss, enabled: () => deps.config() !== null, operatorAuthenticated: options.operatorAuthenticated, readerOf: options.readerOf, behindOf: options.behindOf,
   };
   return {
     hub,

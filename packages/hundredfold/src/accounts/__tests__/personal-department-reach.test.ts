@@ -573,6 +573,8 @@ describe("the gateway's own sends into a chat", () => {
     const { delivery } = registry.claimSessionDelivery({
       targetSessionId: target, sourceKind: about.sourceKind, sourceId: about.sourceId, sourceAttempt: `probe:${label}:${Math.random()}`,
       sourceOutcome: "probe", sourceVersion: 1, deliveryKind: about.deliveryKind,
+      // What these makers are: the gateway's own words, with nobody behind them.
+      behind: ["nobody"],
       payload: { message: "hello", displayMessage: "hello", ...(about.meta ? { meta: about.meta } : {}) },
     } as never);
     expect(registry.claimSessionDeliveryAttempt(delivery.id, Date.now(), 60_000)).toBeDefined();

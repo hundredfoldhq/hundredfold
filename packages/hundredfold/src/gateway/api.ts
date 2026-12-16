@@ -164,7 +164,7 @@ import { hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession 
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
 import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
-import { inheritMarks } from "../calendar/privacy/marks.js";
+import { copyMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
@@ -292,7 +292,9 @@ import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
 import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
-import { starterOfCaller } from "./starter.js";
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import { behindSession, behindStart, recordPeople, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { behindCaller, behindRequestOf, starterOfCaller } from "./starter.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -825,6 +827,7 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
     isClosed: (sessionId) => !mayNameSession(requestVisibility(req, context), sessionId),
     serialize: (session) => serializeSessionResponse(session, context),
     onCreated: (session) => context.emit("session:created", { sessionId: session.id }),
+    behind: () => behindRequestOf(req, context),
   };
 }
 
@@ -871,6 +874,13 @@ function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRe
       verifyGatewayAuth(headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME)
       || (!shouldRequireGatewayAuth(context.getConfig()) && !!request && isSameOriginBrowserRequest(request, context.getConfig())),
   });
+}
+
+/** Who is behind a write: everybody behind the session that makes it, or the person in the app (call C85). */
+function behindOfWrite(req: HttpRequest, context: ApiContext): Behind {
+  const caller = resolveScopedWriteCallerIdentity(req, context);
+  if (caller.kind === "session") return behindSession(initDb(), caller.callerId);
+  return caller.kind === "operator" ? behindRequestOf(req, context) : UNKNOWN_BEHIND;
 }
 
 /** What the private boards let this request see. */
@@ -1628,7 +1638,7 @@ export async function handleApiRequest(
     if (await handleTtsApi(req, res, pathname, context.getConfig())) return;
     if (!identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) return;
     if (await handleHeartbeatApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
-    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context), visibility: () => requestVisibility(req, context) })) return;
+    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context), visibility: () => requestVisibility(req, context), behind: () => behindRequestOf(req, context) })) return;
     if (await handleSelfCompactionApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       opencodeMode: () => context.getConfig().engines.opencode?.mode,
@@ -2565,8 +2575,10 @@ export async function handleApiRequest(
         // 1. Duplicate session + messages in the registry
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
-        inheritMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, though not its Todo link
-        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken)));
+        copyMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, all its marks, though not its Todo link
+        // The copy has everybody behind its source, and whoever copied it (call C85).
+        recordPeople(initDb(), newSession.id, [...behindSession(initDb(), params.id), ...behindOfWrite(req, context)]);
+        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), source.employee));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through
         //    the interactive PTY fork (no `-p`) so the duplicate bills as
@@ -2609,7 +2621,7 @@ export async function handleApiRequest(
       }
     }
 
-    if (await handleSessionQueueRoute(method, pathname, req, res, context)) return;
+    if (await handleSessionQueueRoute(method, pathname, req, res, context, () => behindOfWrite(req, context))) return;
 
     // POST /api/sessions/bulk-delete
     if (method === "POST" && pathname === "/api/sessions/bulk-delete") {
@@ -3382,6 +3394,7 @@ export async function handleApiRequest(
         actor: workItemActor(caller),
         // Who is behind the press: a person's own employee is started only for that person or their other employees (call C83).
         by: starterOfCaller(initDb(), req, context, caller),
+        behind: behindCaller(initDb(), req, context, caller),
         // The Dispatcher hands the Todo on with the presser's standing.
         ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
         // The Dispatcher is a root: it carries whoever pressed the button, the account or the pressing session's own.
@@ -4285,6 +4298,7 @@ export async function handleApiRequest(
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
               notListening: detachedFromDelegator,
+              behind: behindCaller(initDb(), req, context, delegationWorkItemCaller),
             });
           })();
         } catch (linkErr) {
@@ -4321,6 +4335,8 @@ export async function handleApiRequest(
           replyContext: { source: "web" },
           employee: employeeName ?? null,
           parentSessionId,
+          // Everybody behind the delegator and its parent are behind the delegate (call C85).
+          people: behindStart(initDb(), behindCaller(initDb(), req, context, delegationWorkItemCaller), parentSessionId),
           // A delegation asked for from the dashboard is the signed-in account's; from a tool it inherits its parent's.
           userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
           model: selection.model,
@@ -4344,7 +4360,7 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
-        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken)));
+        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
       } catch (spawnErr) {
         claim.release();
@@ -4506,9 +4522,10 @@ export async function handleApiRequest(
         fallbackTarget: body.fallbackTarget,
         parentSessionId: body.parentSessionId,
         starter: starterOfCaller(initDb(), req, context, spawnCaller.kind === "session" ? { kind: "session", session: getSession(spawnCaller.callerId)! } : { kind: "operator" }),
+        behind: behindCaller(initDb(), req, context, spawnCaller.kind === "session" ? { kind: "session", session: getSession(spawnCaller.callerId)! } : { kind: "operator" }),
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
-        requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken)),
+        requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName),
         attachments: body.attachments,
         interactive: body.mode === "interactive",
         speech: body.speech === true,
@@ -4975,6 +4992,8 @@ export async function handleApiRequest(
         endStopOnDeliberateSend(session);
         queueItemId = claim.queueItemId;
         incomingMessageId = claim.messageId;
+        // Whoever wrote it is behind the session from now on: the sender's own people, or the person in the app (call C85).
+        recordWriters(initDb(), session.id, msgCaller.kind === "session" ? behindSession(initDb(), msgCaller.callerId) : behindRequestOf(req, context));
       }
       // Every duplicate answer has returned above, so what reaches here is queued.
       chargeLateralSend?.();

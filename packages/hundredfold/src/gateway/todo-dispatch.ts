@@ -1,3 +1,4 @@
+import type { Behind } from "../calendar/privacy/session-people.js";
 import { dispatchRefusal, dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { BOARD_ONLY, employeeStanding, NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
@@ -77,6 +78,8 @@ export interface StartTodoDispatcherOptions {
    * start that says nothing (the board walk, a sweep) reaches none.
    */
   by?: Starter;
+  /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
+  behind?: Behind;
   /** Who asked for the start (`operator`, `session:<id>`, `board-walk`), recorded
    *  on the link's audit event so board hooks can tell, and loop-guard, a start
    *  a hook session made. */
@@ -201,7 +204,7 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   };
 }
 
-function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, transportMeta?: Record<string, string>, userId?: string): Session {
+function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, transportMeta?: Record<string, string>, userId?: string, behind?: Behind): Session {
   const sessionKey = todoDispatcherSessionKey(item.id);
   const pin = pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
   const session = createSession({
@@ -216,6 +219,7 @@ function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: 
     replyContext: { source: "web" },
     userId,
     employee: plan.dispatcher.name,
+    ...(behind ? { people: behind } : {}),
     model: pin.model ?? plan.model,
     effortLevel: plan.dispatcher.effortLevel,
     prompt: plan.prompt,
@@ -297,7 +301,7 @@ function personalPrompt(item: WorkItem, suffix: string | undefined): string {
 function personalWake(item: WorkItem, employee: Employee, opts: StartTodoDispatcherOptions): Parameters<typeof wakeEmployeeOnTodo>[1] {
   return {
     workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", title: `Dispatch ${item.id}`,
-    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY,
+    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind } : {}),
     sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
     message: personalPrompt(item, opts.promptSuffix), displayMessage: `Dispatch ${item.id}: ${item.title}`,
   };
@@ -390,7 +394,7 @@ export function startTodoDispatcher(
   if (!planned.ok) return planned.result;
   const { plan } = planned;
 
-  const session = createDispatcherSession(item, plan, context, opts.transportMeta, opts.userId);
+  const session = createDispatcherSession(item, plan, context, opts.transportMeta, opts.userId, opts.behind);
   insertMessage(session.id, "user", plan.prompt);
   try {
     linkSession(item.id, session.id, opts.actor, "execute", { via: "dispatch" });

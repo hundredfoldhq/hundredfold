@@ -1,4 +1,5 @@
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
+import { recordPeople, type Behind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
 import fs from "node:fs";
 import { refusePersonalEmployeeSession, refuseScopedConnectorSession } from "./scoped-connector.js";
@@ -55,6 +56,11 @@ export interface RouteOptions {
   onSessionReady?: (session: Session) => void;
   /** Who the session acts for, recorded once; a session that already has a requester keeps it. */
   requester?: Requester;
+  /**
+   * Who is behind this message (call C85): added to the session it starts or goes into. Absent leaves no row on a new
+   * session, which reaches no personal employee, and adds none to an existing one.
+   */
+  behind?: Behind;
 }
 
 export function mergeTransportMeta(
@@ -155,6 +161,7 @@ export class SessionManager {
         replyContext: msg.replyContext,
         messageId: msg.messageId,
         employee: opts.employee?.name ?? undefined,
+        ...(opts.behind ? { people: opts.behind } : {}),
         title: opts.title,
         prompt: msg.text,
         portalName: this.config.portal?.portalName,
@@ -175,6 +182,8 @@ export class SessionManager {
       }) ?? session;
     }
 
+    // Whoever wrote this message is behind the session, a new one's row already says so.
+    if (opts.behind) recordPeople(initDb(), session.id, opts.behind);
     // Only a session this source opened: a connector message reaching a cron or board-walk session does not adopt it.
     if (session.source === msg.source) recordRequester(initDb(), session.id, opts.requester);
     session = maybeRevertEngineOverride(session, opts.employee, this.config);

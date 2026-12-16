@@ -1,4 +1,5 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privacy/personal-employees.js";
 import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
@@ -43,12 +44,23 @@ export function mayMessageSession(seen: Visibility, target: Session): boolean {
   // A person's own employee is messaged only by that person and their other personal employees, whatever else the sender is
   // to the chat: not its parent, not a child that names it as its parent (call C83).
   if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader))) return false;
+  // And a person's own employee writes into no chat with somebody else behind it, its own children included: the chat is closed to
+  // the employee that started it, which still gets the reply (call C85).
+  if (seen.reader.kind === "session" && sentByPersonalEmployee(seen.reader, target)) return false;
   // A person may write into a chat they may read, and into no other: they would write blind into one that has read
   // something private, and have it change what they cannot see (call C78). The gateway's own delivery is the gateway's.
   if (seen.reader.kind === "person") return canReadSession(seen, target);
   if (seen.reader.kind !== "session" || canReadSession(seen, target)) return true;
   const asker = seen.reader.sessionId;
   return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
+}
+
+/** Whether a person's own employee is the one writing, and the chat has somebody else behind it. */
+function sentByPersonalEmployee(reader: Extract<Reader, { kind: "session" }>, target: Session): boolean {
+  const db = initDb();
+  const sender = personalEmployeeStanding(db, reader.employee);
+  if (!sender?.activeOwner) return false;
+  return writtenIntoRefusal(db, sender.person, target) !== undefined;
 }
 
 const isPost = ({ method, pathname }: ParsedRoute, route: string): boolean => method === "POST" && matchRoute(route, pathname) !== null;

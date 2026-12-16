@@ -682,6 +682,8 @@ export interface SessionDeliveryPayload {
    *  otherwise it runs next, ahead of anything queued earlier, without cutting
    *  the turn off. Set only by the gateway's own writers. */
   reachRunningTurn?: true;
+  /** Everybody behind what it says, as `session_people` keeps them, set when the delivery is claimed (call C85). */
+  behind?: string[];
 }
 
 export interface SessionDelivery extends SessionDeliveryIdentity {

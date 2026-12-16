@@ -14,6 +14,7 @@ import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js"
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
+import type { Behind } from "../calendar/privacy/session-people.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
@@ -46,6 +47,8 @@ export interface TodoSessionDelivery {
    *  anything queued earlier; the turn is never cut off. Only a delivery into a session that
    *  is already running can use it; a new session has no turn to reach. */
   reachRunningTurn?: true;
+  /** Who is behind what is said (call C85): recorded with the chat it goes into, a new one included. A delivery that says nothing is `unknown`. */
+  behind?: Behind;
 }
 
 /** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
@@ -74,6 +77,7 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
     sourceOutcome: delivery.deliveryKind,
     sourceVersion: 1,
     deliveryKind: delivery.deliveryKind,
+    behind: delivery.behind,
     payload: {
       message: notice + delivery.message,
       displayMessage: delivery.displayMessage,
@@ -169,6 +173,7 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
     replyContext: { source: "web" },
     userId: input.userId,
     employee: employee?.name,
+    ...(input.behind ? { people: input.behind } : {}),
     model: spawn.model,
     effortLevel: spawn.effortLevel,
     ...(spawn.pin.claudeConfigDir ? { claudeConfigDir: spawn.pin.claudeConfigDir } : {}),

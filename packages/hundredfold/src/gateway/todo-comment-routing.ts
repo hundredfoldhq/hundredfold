@@ -17,7 +17,7 @@ import { orgRegistry } from "./org-registry.js";
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import { mayNameSession } from "./private-session-gate.js";
-import { readerOfComment, starterOfComment } from "./starter.js";
+import { behindOfComment, readerOfComment, starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
@@ -174,6 +174,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     title: `Tagged on ${item.id}: ${item.title}`,
     userId: commentAccountOf(comment),
     by: starterOfComment(initDb(), comment),
+    behind: behindOfComment(initDb(), comment),
     sourceAttempt: `mention:${comment.id}`,
     silencedFor: (session: Session) => silencedByDetachment(comment, session),
     deliveryKind: "todo-mention",
@@ -303,6 +304,7 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
     workItemId: item.id,
     sourceAttempt: `reply:${comment.id}`,
     deliveryKind: comment.authorKind === "employee" ? "todo-agent-reply" : "todo-reply",
+    behind: behindOfComment(initDb(), comment),
     message: replyPrompt(item, comment),
     displayMessage: `💬 ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
   }, comment.authorKind === "employee" ? MAX_AGENT_REPLIES_PER_TODO : undefined);

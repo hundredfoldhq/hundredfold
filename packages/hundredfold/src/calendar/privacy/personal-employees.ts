@@ -6,6 +6,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getUserById } from "../../accounts/users.js";
 import { accountStandsForOperator, isActiveOwner, operatorMode } from "../operator-mode.js";
+import { BEHIND_NOBODY, BEHIND_OPERATOR, BEHIND_UNKNOWN, peopleOf } from "./session-people.js";
 
 /**
  * A person's own employees (spec 013, personal-department.md section 3; calls C81 to C83).
@@ -51,6 +52,45 @@ export function personalSlots(db: DatabaseType, person: string): string[] {
   const userId = memberIdOf(person);
   if (userId === undefined || getUserById(db, userId)?.status !== "active") return [];
   return accountStandsForOperator(db, userId) ? [person, OPERATOR_ASSIGNEE] : [person];
+}
+
+/**
+ * Whether one of the people behind a session is this person, or nobody. Asked when it is needed, from the account as it is
+ * now: `@operator` is whoever stands for it, `unknown` stands for it only while no choice is confirmed, and a disabled or
+ * deleted account stands for nobody (call C85).
+ */
+function standsFor(db: DatabaseType, token: string, slots: readonly string[]): boolean {
+  if (token === BEHIND_NOBODY) return true;
+  const operator = slots.includes(OPERATOR_ASSIGNEE);
+  if (token === BEHIND_OPERATOR) return operator;
+  if (token === BEHIND_UNKNOWN) return operator && !operatorMode(db).closed;
+  return memberIdOf(token) !== undefined && personalSlots(db, token).some((slot) => slots.includes(slot));
+}
+
+/**
+ * Whether nobody but this person is behind these people: every one of them is the person, or nobody. No people at all is no:
+ * a session with no row reaches no personal employee, and is reached by none.
+ */
+export function onlyPersonBehind(db: DatabaseType, behind: readonly string[], person: string): boolean {
+  if (behind.length === 0) return false;
+  const slots = personalSlots(db, person);
+  return slots.length > 0 && behind.every((token) => standsFor(db, token, slots));
+}
+
+/** The same for a session, by its rows as they are now. One indexed read, and no walk up the parents. */
+export function sessionHasOnlyPersonBehind(db: DatabaseType, sessionId: string, person: string): boolean {
+  return onlyPersonBehind(db, peopleOf(db, sessionId), person);
+}
+
+/**
+ * Whether another person's account is behind this session: an owner who started it, woke it or wrote in it who is not the
+ * person it acts for (call C85). A session with no row, and one only an unknown door or the gateway wrote in, is not judged
+ * so: it acts for whom it always did. A chat of the operator's that another owner writes in stops acting for the operator on
+ * personal things, and a company power the second owner holds as an owner is not touched.
+ */
+export function anotherAccountBehind(db: DatabaseType, sessionId: string, person: string): boolean {
+  const slots = personalSlots(db, person);
+  return peopleOf(db, sessionId).some((token) => memberIdOf(token) !== undefined && !standsFor(db, token, slots));
 }
 
 /** The person who owns the personal board `department`, or undefined when it is not one. */
@@ -205,8 +245,10 @@ export function changedOutside(db: DatabaseType, employee: Pick<Employee, "name"
  *
  *  - `person`: a person in the app or the gateway's own token, under the slots they hold. Reaches the employees of the
  *    person those slots name, and no one else's.
- *  - `session`: a session of an employee. Reaches the other personal employees of its own person. (An outside employee's
- *    session reaches one only once who is behind it is recorded, which a later child builds, so until then it reaches none.)
+ *  - `session`: a session of an employee. Reaches the other personal employees of its own person, and, whatever its employee,
+ *    any chat of its person's own with nobody else behind it (`session_people`, call C85); a session with no row reaches none.
+ *  - `behind`: what was written by those the gateway recorded (a comment, an answered decision): reaches while every one of
+ *    them is the person, or nobody.
  *  - `hook`: a board hook or a repeating Todo, which starts an employee on its own person's personal board and nowhere else.
  *  - `nobody`: the board walk, auto-start and every sweep. Reaches none.
  *  - `board`: no start at all, only a question of what the board allows (what a hook's payload may carry, what a marked
@@ -214,7 +256,8 @@ export function changedOutside(db: DatabaseType, employee: Pick<Employee, "name"
  */
 export type Starter =
   | { kind: "person"; slots: readonly string[] }
-  | { kind: "session"; employee: string | null }
+  | { kind: "session"; employee: string | null; sessionId?: string }
+  | { kind: "behind"; tokens: readonly string[] }
   | { kind: "hook" }
   | { kind: "nobody" }
   | { kind: "board" };
@@ -247,7 +290,9 @@ function reaches(db: DatabaseType, person: string, starter: Starter, onOwnBoard:
     case "board": return true;
     case "person": return starter.slots.includes(person);
     case "hook": return onOwnBoard;
-    case "session": return sessionIsOfPerson(db, person, starter.employee);
+    case "session": return sessionIsOfPerson(db, person, starter.employee)
+      || (starter.sessionId !== undefined && starter.sessionId !== "" && sessionHasOnlyPersonBehind(db, starter.sessionId, person));
+    case "behind": return onlyPersonBehind(db, starter.tokens, person);
     case "nobody": return false;
   }
 }
@@ -256,6 +301,18 @@ function reaches(db: DatabaseType, person: string, starter: Starter, onOwnBoard:
 function sessionIsOfPerson(db: DatabaseType, person: string, employee: string | null): boolean {
   const other = personalEmployeeStanding(db, employee);
   return !!other && other.activeOwner && samePerson(db, other.person, person);
+}
+
+/**
+ * Why this person's own employee may not write into this chat, or undefined (call C85): it messages no session with somebody
+ * else behind it, and none with no row. A chat of another of the person's own employees is theirs by its employee. `person` is
+ * the one whose employee is writing.
+ */
+export function writtenIntoRefusal(db: DatabaseType, person: string, target: { id: string; employee?: string | null }): string | undefined {
+  if (employeeStanding(db, target.employee).kind === "personal" && sessionIsOfPerson(db, person, target.employee ?? null)) return undefined;
+  return sessionHasOnlyPersonBehind(db, target.id, person)
+    ? undefined
+    : "that chat has somebody else behind it (or was started before it was kept who), and a personal employee messages no such chat";
 }
 
 /** A person's personal employees, as the roster's names, in name order: the department the person's board shows. */

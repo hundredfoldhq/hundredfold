@@ -37,7 +37,7 @@ export type Reader =
 /** A reader as who is behind a start, for a person's own employee (call C83): a person under their slots, a session by its employee. */
 export function starterOfReader(reader: Reader): Starter {
   if (reader.kind === "person") return { kind: "person", slots: reader.slots };
-  return reader.kind === "session" ? { kind: "session", employee: reader.employee } : NOBODY;
+  return reader.kind === "session" ? { kind: "session", employee: reader.employee, sessionId: reader.sessionId } : NOBODY;
 }
 
 export interface PrivateBoard {

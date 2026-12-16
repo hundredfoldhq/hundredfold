@@ -2,6 +2,8 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserByEmail } from "../../accounts/users.js";
 import { accountStandsForOperator, isActiveOwner, operatorMode } from "../operator-mode.js";
 import { asPerson, type PersonInput } from "./request-person.js";
+import { anotherAccountBehind, employeeStanding, personIsActiveOwner, sessionStanding } from "./personal-employees.js";
+import { UNKNOWN_BEHIND, type Behind } from "./session-people.js";
 import type { CallerIdentity } from "../../gateway/session-comm-guards.js";
 import { boardOfTodo } from "../../work-items/board-of.js";
 import { memberIdentity } from "../../work-items/member-identity.js";
@@ -47,8 +49,12 @@ export const CONNECTOR_REQUESTER: Requester = { person: OPERATOR_ASSIGNEE, sourc
  * What a session started over HTTP acts for: the calling session's person for a spawn or delegation, the signed-in
  * person for one a person starts in the app, and nobody for a caller that could not be identified.
  */
-export function requesterFromCaller(db: DatabaseType, caller: CallerIdentity, person: () => PersonInput): Requester | undefined {
-  if (caller.kind === "session") return inheritedRequester(db, caller.callerId);
+export function requesterFromCaller(
+  db: DatabaseType, caller: CallerIdentity, person: () => PersonInput,
+  /** The employee the new session is for. A person's own employee hands its person's standing to its own department's employees alone. */
+  forEmployee?: string | null,
+): Requester | undefined {
+  if (caller.kind === "session") return startedForOutsiderRefusal(db, caller.callerId, forEmployee) ? undefined : inheritedRequester(db, caller.callerId);
   return caller.kind === "operator" ? startedRequesterOf(db, person()) : undefined;
 }
 
@@ -83,6 +89,28 @@ export function recordRemoteConnectorRequester(db: DatabaseType, sessionId: stri
 }
 
 /**
+ * Whether a session a person's own employee starts for `forEmployee` acts for nobody (call C84, rule 5): handing out work
+ * hands out no access, so what it starts for an employee outside its own department can't open its person's things by naming
+ * them. An employee of the same personal department is its person's, and acts as they do.
+ */
+function startedForOutsiderRefusal(db: DatabaseType, parentSessionId: string, forEmployee: string | null | undefined): boolean {
+  const parentEmployee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(parentSessionId) as string | null | undefined;
+  const parent = sessionStanding(db, parentSessionId, parentEmployee);
+  if (parent.kind !== "personal") return false;
+  const child = employeeStanding(db, forEmployee);
+  return child.kind !== "personal" || child.department !== parent.department;
+}
+
+/**
+ * Who is behind a remote connector call, for `session_people` (call C85): the account its email names, whatever its role, and
+ * `unknown` for an email with no account, which stands for somebody else once a choice is confirmed.
+ */
+export function behindConnectorAccount(db: DatabaseType, email: string): Behind {
+  const user = getUserByEmail(db, email);
+  return user ? [`user:${user.id}`] : UNKNOWN_BEHIND;
+}
+
+/**
  * Who a session acts for. One rule settles what a chat from a browser with no account acts for, since the row keeps its
  * own date and not where its access came from: every `started` or `inherited` row for `@operator` dated before the
  * operator's account was confirmed acts for nobody. Rows from a connector, a dispatch or a scheduler run stay as they
@@ -96,6 +124,8 @@ export function requesterOf(db: DatabaseType, sessionId: string): Requester | un
     const mode = operatorMode(db);
     if (mode.closed && row.created_at < mode.confirmedAt) return undefined;
   }
+  // A chat another owner has written in no longer acts for this person on personal things (call C85, the gap G9.1 left).
+  if (personIsActiveOwner(db, row.person) && anotherAccountBehind(db, sessionId, row.person)) return undefined;
   return { person: row.person, source: row.source, scopeBoard: row.scope_board };
 }
 

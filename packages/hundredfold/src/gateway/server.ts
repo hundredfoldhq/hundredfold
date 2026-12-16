@@ -95,6 +95,7 @@ import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedU
 import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
 import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
+import { behindRequest, OPERATOR_BEHIND } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
@@ -814,7 +815,7 @@ export async function startGateway(
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
       // Connectors are the operator's, so a session they open acts for the operator.
-      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER };
+      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER, behind: OPERATOR_BEHIND };
       if (instance.employee) {
         const emp = employeeRegistry.get(instance.employee);
         if (emp) routeOpts.employee = emp;
@@ -878,6 +879,7 @@ export async function startGateway(
     operatorAuthenticated: (req) =>
       verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || (!authRequiredNow() && isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true })),
     readerOf: (req) => readerOfUpgrade(req),
+    behindOf: (req) => () => behindRequest(requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken)),
   });
   const emit = voice ? voice.wrapEmit(broadcast) : broadcast;
   sessionManager.setGatewayEmitter(emit);
@@ -1275,7 +1277,10 @@ export async function startGateway(
       ptyWss.handleUpgrade(req, socket, head, (ws) => {
         trackHeartbeat(ws);
         try {
-          attachPtyWebSocket(ws, sessionId, ptyEngine, { getConfig: () => currentConfig, reader: readerOfUpgrade(req) });
+          attachPtyWebSocket(ws, sessionId, ptyEngine, {
+            getConfig: () => currentConfig, reader: readerOfUpgrade(req),
+            behind: () => behindRequest(requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken)),
+          });
         } catch (err) {
           logger.warn(`PTY websocket attach failed for ${sessionId}: ${err instanceof Error ? err.message : err}`);
           ws.close();

@@ -17,6 +17,7 @@ import { readJsonlTail } from "./jsonl-tail.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
+import { behindRequestOf } from "./starter.js";
 
 function cronJobSummary(job: Record<string, unknown>, lastRun: unknown): Record<string, unknown> {
   return {
@@ -188,14 +189,14 @@ function deleteJob(res: ServerResponse, id: string): void {
   json(res, { deleted: removed.id, name: removed.name });
 }
 
-function triggerJob(res: ServerResponse, id: string, context: ApiContext): void {
+function triggerJob(req: HttpRequest, res: ServerResponse, id: string, context: ApiContext): void {
   const job = loadJobs().find((j) => j.id === id);
   if (!job) return notFound(res);
 
   logger.info(`Manual trigger for cron job "${job.name}" (${job.id})`);
 
   // Fire and forget — respond immediately, run in background.
-  runCronJob(job, context.sessionManager, context.getConfig(), context.connectors, { emit: context.emit, trigger: "manual" }).catch(
+  runCronJob(job, context.sessionManager, context.getConfig(), context.connectors, { emit: context.emit, trigger: "manual", behind: behindRequestOf(req, context) }).catch(
     (err) => logger.error(`Manual cron trigger failed for "${job.name}": ${err}`)
   );
 
@@ -246,7 +247,7 @@ async function handleCronWrites(
   }
   const trigger = matchRoute("/api/cron/:id/trigger", pathname);
   if (method === "POST" && trigger) {
-    triggerJob(res, trigger.id, context);
+    triggerJob(req, res, trigger.id, context);
     return true;
   }
   return false;
