@@ -1,7 +1,7 @@
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "../calendar/caller.js";
 import { answerRefusal, readCalendarBody, refuseCalendarDisabled } from "../calendar/routes.js";
 import { parseSchedulePatch, writeSchedule, type Refusal, type SchedulePatch } from "../calendar/schedule-patch.js";
-import { scheduleView } from "../calendar/todo-schedule.js";
+import { scheduleBody, undoOf } from "../calendar/schedule-reply.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { badRequest, json } from "../gateway/route-helpers.js";
 import { calendarOn } from "../shared/calendar-config.js";
@@ -12,7 +12,9 @@ import { getGrant } from "./board-members.js";
 import { boardOfTodo, grantedTodo, requireBoardRole, roleAtLeast, ROLE_REFUSAL } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import { memberHuman, viewerOf } from "./member-serialise.js";
+import { ownerVisibility } from "./member-visibility.js";
 import { announce } from "./member-writes.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 import { timeZoneBody, writeTimeZone } from "./time-zone.js";
 
 /**
@@ -48,7 +50,9 @@ export async function patchTimeZone(ctx: MemberRouteContext): Promise<void> {
 
 /** The scheduling fields as a member reads them: a calendar's owner they may not be told about reads as "member". */
 function memberSchedule(ctx: MemberRouteContext, item: WorkItem) {
-  const view = scheduleView(initDb(), item);
+  const db = initDb();
+  const identity = memberIdentity(ctx.principal.userId);
+  const view = scheduleBody(db, ctx.deps.getConfig() as HundredfoldConfig, callerOf(ctx), ownerVisibility(ctx.deps.accounts.getDb(), identity), item);
   return { ...view, owner: memberHuman(view.owner, viewerOf(ctx)) };
 }
 
@@ -96,5 +100,5 @@ export async function patchSchedule(ctx: MemberRouteContext): Promise<void> {
   });
   if (!written.ok) return answerRefusal(ctx.res, written);
   if (written.updatedFields.length > 0) announce(ctx, written.item.id, "metadata-updated", true);
-  json(ctx.res, memberSchedule(ctx, written.item));
+  json(ctx.res, { ...memberSchedule(ctx, written.item), ...undoOf(db, granted.item.id, written.updatedFields) });
 }

@@ -44,8 +44,8 @@ import {
 import { canonicalTimeZone } from "./time.js";
 import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
-import { mayReadCalendar, nextBlocksOf, plannedOf } from "./planned.js";
-import { repeatOf } from "./repeat-line.js";
+import { nextBlocksOf } from "./planned.js";
+import { scheduleBody, undoOf } from "./schedule-reply.js";
 
 /**
  * The calendar's HTTP surface (specs/013-todo-calendar/contracts/calendar-api.md): `/api/calendar*` and
@@ -214,20 +214,6 @@ function readNextBlocks(r: CalendarRequest): void {
   });
 }
 
-/** A Todo's scheduling fields and its Planned line, which says no more of the calendar than this reader may read (C62). */
-function scheduleBody(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
-  const view = scheduleView(db, item);
-  const readsCalendar = mayReadCalendar(db, caller, view.owner);
-  const repeat = repeatOf(db, caller, r.deps.visibility(), view.seriesId);
-  return {
-    // Which repeat made it is the repeat's to tell, to a reader of it (C64).
-    ...view,
-    seriesId: repeat ? view.seriesId : null,
-    planned: plannedOf({ db, config: r.deps.getConfig(), now: Date.now(), readsCalendar }, item),
-    repeat,
-  };
-}
-
 function readSchedule(r: CalendarRequest): void {
   const caller = r.deps.caller();
   if (!caller) return;
@@ -235,20 +221,13 @@ function readSchedule(r: CalendarRequest): void {
   if (!item) return;
   const db = initDb();
   r.deps.repair().flush(scheduleView(db, item).owner);
-  json(r.res, scheduleBody(r, db, caller, item));
+  json(r.res, scheduleBody(db, r.deps.getConfig(), caller, r.deps.visibility(), item));
 }
 
 /** An agent says what it did to whoever asked, so it is also told whether anything will come of it. */
 function scheduleReply(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
-  const view = scheduleBody(r, db, caller, item);
+  const view = scheduleBody(db, r.deps.getConfig(), caller, r.deps.visibility(), item);
   return caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view;
-}
-
-/** The change Auto-schedule going off made, which one Undo takes back with the blocks that went with it (C63). */
-function undoOf(db: DatabaseType, todoId: string, updatedFields: readonly string[]): { changeId?: string } {
-  if (!updatedFields.some((field) => field === "autoSchedule" || field === "blocks")) return {};
-  const changeId = db.prepare("SELECT id FROM calendar_changes WHERE entity = 'todo_schedule' AND entity_id = ? ORDER BY rowid DESC LIMIT 1").pluck().get(todoId) as string | undefined;
-  return changeId ? { changeId } : {};
 }
 
 async function patchSchedule(r: CalendarRequest): Promise<void> {

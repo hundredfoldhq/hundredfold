@@ -273,3 +273,36 @@ describe("a member's calendar", () => {
     }
   });
 });
+
+describe("a member and the Planned line (plan call C62)", () => {
+  it("is told where their own Todo is on their own calendar, and the next block for its card", async () => {
+    const { todoId } = await placed(mia, "gutters");
+    expect((await h.as(mia, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    const line = await h.as(mia, "GET", `/api/member/todos/${todoId}/schedule`);
+    expect(line.status, line.text).toBe(200);
+    expect(line.body.planned).toMatchObject({ state: "planned", timeZone: "Europe/London", removable: expect.any(Number) });
+    const next = await h.as(mia, "GET", `/api/calendar/planned?ids=${todoId}`);
+    expect(next.status, next.text).toBe(200);
+    expect(next.body.planned[todoId]).toMatchObject({ start, end, more: 0, timeZone: "Europe/London" });
+  });
+
+  it("is told nothing of the operator's time on a Todo of the operator's they may read, but what is about the Todo", async () => {
+    const todo = store.createWorkItem({ title: "scaffolding", department: "ops" });
+    const reply = await h.as(vic, "GET", `/api/member/todos/${todo.id}/schedule`);
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.planned).toEqual({ state: "not_scheduled", why: "auto_off", text: "Auto-schedule is off" });
+    const operatorBlock = await h.operator("POST", "/api/calendar/blocks", { todoId: todo.id, start, end });
+    expect(operatorBlock.status, operatorBlock.text).toBe(201);
+    const again = await h.as(vic, "GET", `/api/member/todos/${todo.id}/schedule`);
+    expect(again.body.planned).toEqual({ state: "not_scheduled", why: "auto_off", text: "Auto-schedule is off" });
+    expect(again.text).not.toContain(start);
+    // With Auto-schedule on, what is left to say is the operator's time, and none of it is said.
+    const current = await h.operator("GET", `/api/work-items/${todo.id}/schedule`);
+    const on = await h.operator("PATCH", `/api/work-items/${todo.id}/schedule`, { expectedVersion: current.body.version, autoSchedule: true, estimateMin: 60 });
+    expect(on.status, on.text).toBe(200);
+    const quiet = await h.as(vic, "GET", `/api/member/todos/${todo.id}/schedule`);
+    expect(quiet.body.planned).toBeNull();
+    expect(quiet.text).not.toContain(start);
+    expect((await h.as(vic, "GET", `/api/calendar/planned?ids=${todo.id}`)).body.planned).toEqual({});
+  });
+});
