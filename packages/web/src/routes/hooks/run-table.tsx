@@ -56,10 +56,14 @@ function RunDetail({ runId, detailId, colSpan }: { runId: string; detailId: stri
                 <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-md)] bg-surface p-2 font-mono text-[length:var(--text-caption1)]">{detail.data.output}</pre>
               </div>
             )}
+            {detail.data.kind === "calendar" ? (
+              <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">A calendar run keeps no payload: only a fingerprint of what the hook was sent is stored.</p>
+            ) : (
             <div>
               <p className="mb-1 text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">Payload</p>
               <pre data-testid="run-payload" className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-md)] bg-surface p-2 font-mono text-[length:var(--text-caption1)]">{JSON.stringify(detail.data.payload ?? null, null, 2)}</pre>
             </div>
+            )}
           </div>
         ) : (
           <p className="text-[length:var(--text-footnote)] text-[var(--system-red)]">Could not read this run.</p>
@@ -103,6 +107,11 @@ function RunRow({ run, now, expanded, controls, onToggle }: { run: HookRun; now:
       </Cell>
       <Cell label="Event">
         <span className="text-[var(--text-secondary)]">{run.event}</span>
+        {run.kind === "calendar" && (
+          <span data-testid={`run-kind-${run.id}`} className="ml-1.5 text-[var(--text-tertiary)]">
+            · calendar{run.owner ? ` of ${run.owner}` : ""}
+          </span>
+        )}
       </Cell>
       <Cell label="Action">
         <span className="text-[var(--text-secondary)]">{run.action}</span>

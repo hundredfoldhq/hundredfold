@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { initDb } from "../shared/db.js";
-import { calendarChainOfFire, lastCalendarRunOf } from "../calendar/hooks/run-store.js";
+import { calendarChainOfFire, calendarRunRowOf, lastCalendarRunOf, type CalendarRunRow } from "../calendar/hooks/run-store.js";
+import { boardMemberIdOf } from "../calendar/privacy/readable.js";
 import type { ActionOutcome, HookRun, HookRunAction, HookRunStatus } from "./types.js";
 
 /** Rows older than this, and rows beyond the newest {@link RETENTION_ROWS}, are pruned. */
@@ -32,6 +33,7 @@ export interface NewRun {
 
 function rowToRun(row: RunRow, detail: boolean): HookRun {
   const run: HookRun = {
+    kind: "todo", owner: null,
     id: row.id, fireId: row.fire_id, hook: row.hook, event: row.event, eventId: row.event_id, todoId: row.todo_id,
     action: row.action, status: row.status, sessionId: row.session_id, exitCode: row.exit_code, error: row.error,
     chain: JSON.parse(row.chain) as string[], startedAt: row.started_at, finishedAt: row.finished_at, startedMs: row.started_ms,
@@ -106,37 +108,69 @@ export interface RunFilter {
 export const RUN_PAGE_DEFAULT = 50;
 export const RUN_PAGE_MAX = 200;
 
+/** Both logs as one list, ordered by start time (milliseconds), then calendar runs after Todo runs, then insertion order. */
+const CALENDAR_MS = "(CAST(strftime('%s', started_at) AS INTEGER) * 1000 + CAST(substr(started_at, 21, 3) AS INTEGER))";
+const MERGED = `(SELECT started_ms AS ms, 0 AS src, rowid AS rid, id, hook, status, todo_id AS todo FROM board_hook_runs
+                 UNION ALL
+                 SELECT ${CALENDAR_MS} AS ms, 1 AS src, rowid AS rid, id, hook_id AS hook, status, NULL AS todo FROM calendar_hook_runs)`;
+
 function filterClause(filter: RunFilter): { where: string; args: unknown[] } {
   const conditions: string[] = [];
   const args: unknown[] = [];
-  for (const [column, value] of [["hook", filter.hook], ["status", filter.status], ["todo_id", filter.todo]] as const) {
+  for (const [column, value] of [["hook", filter.hook], ["status", filter.status], ["todo", filter.todo]] as const) {
     if (value === undefined) continue;
     conditions.push(`${column} = ?`);
     args.push(value);
   }
   if (filter.before) {
-    const cursor = initDb().prepare("SELECT started_ms, rowid AS rid FROM board_hook_runs WHERE id = ?").get(filter.before) as { started_ms: number; rid: number } | undefined;
+    const cursor = initDb().prepare(`SELECT ms, src, rid FROM ${MERGED} WHERE id = ?`).get(filter.before) as { ms: number; src: number; rid: number } | undefined;
     // An unknown cursor (pruned since the page was served) ends the listing rather than restarting it.
-    conditions.push(cursor ? "(started_ms, rowid) < (?, ?)" : "0");
-    if (cursor) args.push(cursor.started_ms, cursor.rid);
+    conditions.push(cursor ? "(ms, src, rid) < (?, ?, ?)" : "0");
+    if (cursor) args.push(cursor.ms, cursor.src, cursor.rid);
   }
   return { where: conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "", args };
 }
 
-/** Newest first. `nextBefore` is the cursor for the next page, or null at the end. List rows carry no payload or output. */
+/** A calendar run's row for the log. Its words are the hook's own: of a member's calendar the hook was told whose it is, what happened and how many changes (FR-054, C41). */
+function calendarRunToRun(row: CalendarRunRow, detail: boolean): HookRun {
+  const memberOwned = boardMemberIdOf(initDb(), row.owner) !== undefined;
+  const run: HookRun = {
+    kind: "calendar", owner: row.owner,
+    id: row.id, fireId: row.id, hook: row.hook_id, event: row.event, eventId: "", todoId: "",
+    action: row.action, status: row.status, sessionId: null, exitCode: null,
+    // What a failed action said can repeat what it was given or what its session answered; for a member's calendar that is not shown.
+    error: row.status === "error" && memberOwned ? "the action failed (its message is not shown for a member's calendar)" : row.error,
+    chain: JSON.parse(row.chain) as string[], startedAt: row.started_at, finishedAt: row.ended_at, startedMs: Date.parse(row.started_at),
+  };
+  return detail ? { ...run, output: null, payload: null } : run;
+}
+
+/** Newest first, from both logs. `nextBefore` is the cursor for the next page, or null at the end. List rows carry no payload or output. */
 export function listRuns(filter: RunFilter): { runs: HookRun[]; nextBefore: string | null } {
   const limit = Math.min(RUN_PAGE_MAX, Math.max(1, Math.floor(filter.limit ?? RUN_PAGE_DEFAULT)));
   const { where, args } = filterClause(filter);
-  const rows = initDb().prepare(
-    `SELECT * FROM board_hook_runs ${where} ORDER BY started_ms DESC, rowid DESC LIMIT ?`,
-  ).all(...args, limit + 1) as RunRow[];
-  const page = rows.slice(0, limit);
-  return { runs: page.map((row) => rowToRun(row, false)), nextBefore: rows.length > limit ? page[page.length - 1].id : null };
+  const db = initDb();
+  const keys = db.prepare(`SELECT id, src FROM ${MERGED} ${where} ORDER BY ms DESC, src DESC, rid DESC LIMIT ?`).all(...args, limit + 1) as Array<{ id: string; src: number }>;
+  const page = keys.slice(0, limit);
+  const runs = page.flatMap(({ id, src }) => {
+    const run = src === 1 ? runOfCalendar(id, false) : runOfBoard(id, false);
+    return run ? [run] : [];
+  });
+  return { runs, nextBefore: keys.length > limit ? page[page.length - 1].id : null };
+}
+
+function runOfBoard(id: string, detail: boolean): HookRun | undefined {
+  const row = initDb().prepare("SELECT * FROM board_hook_runs WHERE id = ?").get(id) as RunRow | undefined;
+  return row ? rowToRun(row, detail) : undefined;
+}
+
+function runOfCalendar(id: string, detail: boolean): HookRun | undefined {
+  const row = calendarRunRowOf(id);
+  return row ? calendarRunToRun(row, detail) : undefined;
 }
 
 export function getRun(id: string): HookRun | undefined {
-  const row = initDb().prepare("SELECT * FROM board_hook_runs WHERE id = ?").get(id) as RunRow | undefined;
-  return row ? rowToRun(row, true) : undefined;
+  return runOfBoard(id, true) ?? runOfCalendar(id, true);
 }
 
 /** The newest run a hook wrote, on a Todo or a calendar event, for the hooks list. */
