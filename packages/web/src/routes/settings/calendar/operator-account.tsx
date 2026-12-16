@@ -10,11 +10,11 @@ const NOBODY = "nobody"
 function explain(data: OperatorAccountWire): string {
   if (data.state === "merged") {
     return data.ownCalendarStaysOff
-      ? "The Todos assigned to that account are planned on the Operator's calendar. Its own calendar was off already, and choosing nobody does not turn it on."
+      ? "The Todos assigned to that account are planned on the Operator's calendar."
       : "That account's own calendar is part of the Operator's, and the Todos assigned to it are planned there. Nothing was deleted. Choosing nobody turns its own calendar back on, and the Operator's calendar stays on."
   }
   if (data.state === "kept" && data.ownCalendarOn === false) {
-    return `That account's own calendar still holds ${data.keptFor.join(", ")} but is turned off, so it is not planning. Turn it on in the calendar settings to use what is on it, and the calendar keeps its choice between the two. Its Todos are planned on the Operator's.`
+    return `That account's own calendar still holds ${data.keptFor.join(", ")} but is turned off, so it is not planning. Its owner can turn it on from the Calendar page, by picking their name there, to use what is on it, and the calendar keeps its choice between the two. Its Todos are planned on the Operator's.`
   }
   if (data.state === "kept") {
     return `That account's own calendar still holds ${data.keptFor.join(", ")}, so it stays beside the Operator's for now, and the calendar keeps its choice between the two. Its Todos are planned on the Operator's.`

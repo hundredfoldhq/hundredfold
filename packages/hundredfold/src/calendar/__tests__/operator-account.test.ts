@@ -222,11 +222,13 @@ describe("when only the own-name calendar plans", () => {
     operatorOff();
     const before = await expectStatus(call("GET", "/api/calendar/operator-account"), 200);
     expect(before.choices).toEqual(expect.arrayContaining([expect.objectContaining({ id: ana, turnsOnOperator: true }), expect.objectContaining({ id: ben, turnsOnOperator: false })]));
+    // As the ordinary switch turns a calendar on, so it has its settings file, made now and not found from before.
+    fs.rmSync(configFile("@operator"), { force: true });
+    expect(fs.existsSync(configFile("@operator"))).toBe(false);
     await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: ana }), 200);
     expect(operatorOn()).toBe(true);
     expect(ownOn(ana)).toBe(false);
-    // As the ordinary switch turns a calendar on, so it has its settings file.
-    expect((await import("../runs/config.js")).readConfigText("@operator")).toBeDefined();
+    expect(fs.existsSync(configFile("@operator"))).toBe(true);
   });
 
   it("is recorded as chosen by itself, and an unset leaves @operator's on and brings the own-name calendar back", async () => {
@@ -344,15 +346,12 @@ describe("turning the chosen account's own-name calendar on directly", () => {
     expect(account.viewOperatorAccount(h.db, config())).toMatchObject({ state: "merged", keptFor: [], ownCalendarOn: false });
   });
 
-  it("is refused by the settings route, with a pointer to the Operator's calendar, and turning off always works", async () => {
+  it("lets turning off through the settings route, whoever the account is", async () => {
     account.setOperatorAccount(h.db, ana, "@operator");
     reconcile();
-    const refused = await call("PATCH", "/api/calendar/settings", { owner: slot(ana), enabled: true });
-    expect([403, 409]).toContain(refused.status);
-    if (refused.status === 409) expect(refused.body).toMatchObject({ code: "calendar_is_operators", error: expect.stringContaining("Operator's calendar") });
-    expect(ownOn(ana)).toBe(false);
     await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
     store.updateOwnerSettings(h.db, "@operator", { enabled: true }, config());
+    // The refusal itself is asked of a signed-in owner in accounts/__tests__/operator-account-settings.test.ts.
   });
 });
 
@@ -508,6 +507,22 @@ describe("folding the own-name calendar in", () => {
     h.repair.run("@operator");
     const listed = (await expectStatus(call("GET", `/api/calendar?owner=%40operator&from=${MONDAY}&to=2027-01-10`), 200)).unscheduled as Array<{ todoId: string }>;
     expect(listed.find((item) => item.todoId === todo)).toBeUndefined();
+  });
+
+  it("counts a block as held elsewhere only for a Todo that is open and is @operator's now", async () => {
+    turnOnOwn(ana);
+    const put = (id: string, todo: string): void => void h.db.prepare("INSERT INTO calendar_work_blocks (id, todo_id, owner, \"start\", \"end\", source, pinned, reason, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'person', 1, 'Placed by hand', ?, ?)")
+      .run(id, todo, slot(ana), at(MONDAY, "15:00"), at(MONDAY, "16:00"), at(MONDAY, "08:00"), at(MONDAY, "08:00"));
+    const mine = await createTodo({ title: "Mine" });
+    const done = await createTodo({ title: "Done" });
+    const bens = await createTodo({ title: "Ben's" });
+    for (const [todo, who] of [[mine, ana], [done, ana], [bens, ben]] as const) await personOf(todo, who);
+    put("blk_mine", mine); put("blk_done", done); put("blk_bens", bens);
+    h.db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(done);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    const { buildSnapshot } = await import("../snapshot.js");
+    const held = buildSnapshot(h.db, "@operator", h.context.getConfig()).snapshot.elsewhere?.map((block) => block.id);
+    expect(held).toEqual(["blk_mine"]);
   });
 
   it("keeps it too, with other typed rows on the calendar", async () => {

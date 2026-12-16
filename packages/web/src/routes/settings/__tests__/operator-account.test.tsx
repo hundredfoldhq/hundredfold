@@ -41,7 +41,7 @@ describe("which account is the operator", () => {
     api.get.mockResolvedValue(view({ accountId: "ada", state: "merged", ownCalendarStaysOff: true, choices: [choices[0]!, choices[1]!] }))
     show()
     expect(await screen.findByText(/If you choose nobody or another account, the Todos assigned to it are not planned/)).toBeTruthy()
-    expect(screen.getByText(/choosing nobody does not turn it on/)).toBeTruthy()
+    expect(screen.getByText(/planned on the Operator's calendar\.$/)).toBeTruthy()
     expect(screen.queryByText(/Choosing nobody turns its own calendar back on, and the Operator's calendar stays on/)).toBeNull()
   })
 
@@ -61,7 +61,7 @@ describe("which account is the operator", () => {
   it("says what a kept calendar that is turned off still holds, and how to get back to it", async () => {
     api.get.mockResolvedValue(view({ accountId: "ada", state: "kept", keptFor: ["busy time"], ownCalendarOn: false, choices: [choices[0]!] }))
     show()
-    expect(await screen.findByText(/still holds busy time but is turned off, so it is not planning/)).toBeTruthy()
+    expect(await screen.findByText(/still holds busy time but is turned off, so it is not planning. Its owner can turn it on from the Calendar page, by picking their name there/)).toBeTruthy()
   })
 
   it("says nothing of it when no choice does", async () => {
