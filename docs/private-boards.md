@@ -57,6 +57,10 @@ feeds, live updates or the logs of runs, and every route about one of its Todos 
 Todo that does not exist. On a [calendar](calendar.md#privacy) its time shows as busy. Agent
 sessions on the board leave private boards out of their lists and searches unless they ask for one.
 
+**Giving work to someone on a board you are not on.** Assigning a Todo to an employee moves it to that employee's
+board, and delegating does the same, a new task included. If that board is private and you are not on it, the gateway
+refuses, because the Todo would leave your sight with no way back for you. The refusal does not name the board.
+
 **Usage and cost totals include private work.** The Statistics page and the cost report show the operator
 counts, times and costs by employee, model and day for every session, those on private boards
 included. They never name a Todo, a session or a board, or show any text.
@@ -78,7 +82,8 @@ session, with a reason, and records each refusal in the session:
 - writing shared notes, uploading shared files, writing skills, labels or sprints;
 - creating or changing a Todo, comment, relation or attachment on a board with a reader who is not
   on the private board (the company board and open boards always have). It may still change how a Todo
-  there is scheduled, such as its estimate, if it gives no reason;
+  there is scheduled, such as its estimate, if it gives no reason, and change its due or start date when the
+  edit is only the date;
 - spawning, delegating or messaging anyone who is not on it. It may still reply to the session that
   asked, and start work for the same person;
 - putting a title, reason or name on a calendar, unless it is about a Todo of a board it may write to,
