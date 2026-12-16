@@ -204,7 +204,8 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   };
 }
 
-function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, transportMeta?: Record<string, string>, userId?: string, behind?: Behind): Session {
+function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: Pick<StartTodoDispatcherOptions, "transportMeta" | "userId" | "behind">): Session {
+  const { transportMeta, userId, behind } = opts;
   const sessionKey = todoDispatcherSessionKey(item.id);
   const pin = pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
   const session = createSession({
@@ -394,7 +395,7 @@ export function startTodoDispatcher(
   if (!planned.ok) return planned.result;
   const { plan } = planned;
 
-  const session = createDispatcherSession(item, plan, context, opts.transportMeta, opts.userId, opts.behind);
+  const session = createDispatcherSession(item, plan, context, opts);
   insertMessage(session.id, "user", plan.prompt);
   try {
     linkSession(item.id, session.id, opts.actor, "execute", { via: "dispatch" });

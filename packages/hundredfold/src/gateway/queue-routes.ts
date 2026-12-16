@@ -199,8 +199,7 @@ const QUEUE_ROUTES: Array<{ method: string; pattern: string; run: (args: QueueRo
 
 /** Returns false when the request is not a queue route, so api.ts keeps matching. */
 export async function handleSessionQueueRoute(
-  method: string,
-  pathname: string,
+  { method, pathname }: { method: string; pathname: string },
   req: HttpRequest,
   res: ServerResponse,
   context: ApiContext,

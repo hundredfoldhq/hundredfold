@@ -79,6 +79,14 @@ async function readFields(req: HttpRequest, res: ServerResponse): Promise<Record
   return body;
 }
 
+/** What a new employee must have, or undefined: a name and a persona, in words. */
+function missingText(body: Record<string, unknown>): string | undefined {
+  for (const key of ["displayName", "persona"] as const) {
+    if (typeof body[key] !== "string" || !(body[key] as string).trim()) return `${key} must be a non-empty string`;
+  }
+  return undefined;
+}
+
 function textTooLong(body: Record<string, unknown>): string | undefined {
   if (typeof body.displayName === "string" && body.displayName.trim().length > DISPLAY_NAME_MAX) return `displayName is at most ${DISPLAY_NAME_MAX} characters`;
   if (typeof body.persona === "string" && body.persona.length > PERSONA_MAX) return `persona is at most ${PERSONA_MAX} characters`;
@@ -111,59 +119,77 @@ function list(ask: Ask): true {
   return true;
 }
 
-async function make(ask: Ask): Promise<true> {
-  const body = await readFields(ask.req, ask.res);
-  if (!body) return true;
-  const long = textTooLong(body);
-  if (long) return badRequest(ask.res, long), true;
-  if (typeof body.displayName !== "string" || !body.displayName.trim()) return badRequest(ask.res, "displayName must be a non-empty string"), true;
-  if (typeof body.persona !== "string" || !body.persona.trim()) return badRequest(ask.res, "persona must be a non-empty string"), true;
+type NewFields = { displayName: string; persona: string; engine: string; model?: string };
+
+/** What a new employee is made of once the body is checked against the engines, or why it is not good. */
+function checkedNew(ask: Ask, department: string, body: Record<string, unknown>): NewFields | string {
+  const text = body as { displayName: string; persona: string };
   const config = ask.context.getConfig();
+  const stub: Employee = { name: "new", displayName: text.displayName, department, rank: "employee", engine: config.engines.default, persona: text.persona };
+  const checked = validateEmployeeUpdate(config, stub, { ...body, displayName: text.displayName.trim() });
+  if (!checked.ok || !checked.updates) return checked.error ?? "invalid employee";
+  const { updates } = checked;
+  return { displayName: updates.displayName ?? text.displayName.trim(), persona: updates.persona ?? text.persona, engine: updates.engine ?? stub.engine, model: updates.model };
+}
+
+/** What a new employee is made of, from the body, or undefined once a 400 has been written. */
+async function newFields(ask: Ask, department: string): Promise<NewFields | undefined> {
+  const body = await readFields(ask.req, ask.res);
+  if (!body) return undefined;
+  const refusal = textTooLong(body) ?? missingText(body);
+  const fields = refusal ? refusal : checkedNew(ask, department, body);
+  if (typeof fields === "string") return badRequest(ask.res, fields), undefined;
+  return fields;
+}
+
+async function make(ask: Ask): Promise<true> {
   const department = personalBoard(ask.host, ask.actor).body.department as string;
-  const stub: Employee = { name: "new", displayName: body.displayName, department, rank: "employee", engine: config.engines.default, persona: body.persona };
-  const checked = validateEmployeeUpdate(config, stub, { ...body, displayName: body.displayName.trim() });
-  if (!checked.ok || !checked.updates) return badRequest(ask.res, checked.error ?? "invalid employee"), true;
+  const fields = await newFields(ask, department);
+  if (!fields) return true;
   const db = initDb();
   const roster = rosterNames(ask.context);
-  const name = freshPersonalEmployeeName(db, slugOf(body.displayName), (taken) => roster.has(taken.toLowerCase()));
-  const saved = { persona: checked.updates.persona ?? body.persona, engine: checked.updates.engine ?? stub.engine, model: checked.updates.model };
+  const name = freshPersonalEmployeeName(db, slugOf(fields.displayName), (taken) => roster.has(taken.toLowerCase()));
   const file = path.join(resolveHundredfoldHome(), "org", department, `${name}.yaml`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, yaml.dump({
-    name, displayName: checked.updates.displayName ?? body.displayName.trim(), department, rank: "employee", engine: saved.engine,
-    ...(saved.model ? { model: saved.model } : {}), persona: saved.persona,
+    name, displayName: fields.displayName, department, rank: "employee", engine: fields.engine,
+    ...(fields.model ? { model: fields.model } : {}), persona: fields.persona,
   }, { lineWidth: -1 }), "utf-8");
   // What it is saved as is what the roster reads of the file, defaults and all, so a fresh one is not "changed outside the app".
+  const config = ask.context.getConfig();
   refreshOrg(config);
   const made = orgRegistry(config).get(name);
-  if (!made) {
-    fs.rmSync(file, { force: true });
-    refreshOrg(config);
-    return json(ask.res, { error: "the employee could not be loaded from what was saved" }, 500), true;
-  }
   try {
+    if (!made) throw new Error("the employee could not be loaded from what was saved");
     recordPersonalEmployee(db, { employee: name, department, person: ask.person, fingerprint: fingerprintOf(made) });
   } catch (error) {
     fs.rmSync(file, { force: true });
     refreshOrg(config);
-    throw error;
+    return json(ask.res, { error: error instanceof Error ? error.message : String(error) }, 500), true;
   }
   ask.context.emit("company:changed", { entity: "department", action: "updated", id: department });
   json(ask.res, view(db, made, rowCreatedAt(db, name)), 201);
   return true;
 }
 
+/** The changes asked for an employee of theirs, or undefined once a 400 has been written. */
+async function changedFields(ask: Ask, current: Employee): Promise<EmployeeUpdate | undefined> {
+  const body = await readFields(ask.req, ask.res);
+  if (!body) return undefined;
+  const long = textTooLong(body);
+  if (long) return badRequest(ask.res, long), undefined;
+  const checked = validateEmployeeUpdate(ask.context.getConfig(), current, body);
+  if (!checked.ok || !checked.updates) return badRequest(ask.res, checked.error ?? "invalid employee"), undefined;
+  const updates: EmployeeUpdate = {};
+  for (const key of FIELDS) if (checked.updates[key] !== undefined) (updates as Record<string, unknown>)[key] = checked.updates[key];
+  return updates;
+}
+
 async function change(ask: Ask, name: string): Promise<true> {
   const current = theirs(ask, name);
   if (!current) return notFound(ask.res), true;
-  const body = await readFields(ask.req, ask.res);
-  if (!body) return true;
-  const long = textTooLong(body);
-  if (long) return badRequest(ask.res, long), true;
-  const checked = validateEmployeeUpdate(ask.context.getConfig(), current, body);
-  if (!checked.ok || !checked.updates) return badRequest(ask.res, checked.error ?? "invalid employee"), true;
-  const updates: EmployeeUpdate = {};
-  for (const key of FIELDS) if (checked.updates[key] !== undefined) (updates as Record<string, unknown>)[key] = checked.updates[key];
+  const updates = await changedFields(ask, current);
+  if (!updates) return true;
   // The route that made it is the only writer of its file, and the fingerprint moves with what it saved.
   if (!updateEmployeeYaml(name, updates, { personal: true })) return json(ask.res, { error: "the employee's file could not be written" }, 500), true;
   refreshOrg(ask.context.getConfig());

@@ -282,6 +282,9 @@ export type DecisionAnswerCaller =
   | { kind: "operator"; sees: SeesDecision; by?: Starter; /** The person who is answering, as `session_people` keeps them (call C85); unknown when it is not said. */ behind?: Behind }
   | { kind: "member"; userId: string };
 
+/** An answer whose giver was not said is `unknown`, which counts as somebody else: a way that forgets to say fails shut. */
+const saidOrUnknown = (behind: Behind | undefined): Behind => behind ?? UNKNOWN_BEHIND;
+
 /** Who is behind an answer, for `session_people`: a member's account, or the person the operator's route names. */
 function answererBehind(caller: DecisionAnswerCaller): Behind {
   return caller.kind === "member" ? [`user:${caller.userId}`] : caller.behind ?? UNKNOWN_BEHIND;
@@ -351,7 +354,8 @@ function answerTarget(row: DecisionRow, item: WorkItem | undefined, gone: boolea
   return live && !closedTo(row, live) ? live : undefined;
 }
 
-function claimAnswer(db: Database, answered: DecisionRow, target: Session, surface: DecisionSurface, ownerNote: string | undefined, behind: Behind) {
+function claimAnswer(db: Database, answered: DecisionRow, target: Session, told: { surface: DecisionSurface; ownerNote: string | undefined; behind: Behind }) {
+  const { surface, ownerNote, behind } = told;
   const view = textViewOf(answered);
   const phrase = answered.answerOption === null ? `"${answered.answerText}"` : optionName(answered.options.find((o) => o.n === answered.answerOption)!);
   const claim = claimSessionDelivery({
@@ -430,7 +434,7 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   assertCardCarries(db, answered);
   if (!target) return { row: answered, wakeOwner };
   const ownerNote = gone && item ? `You own ${item.id}; its asker session is gone.` : undefined;
-  return { row: answered, claimedDeliveryId: claimAnswer(db, answered, target, answer.surface, ownerNote, answererBehind(caller)) };
+  return { row: answered, claimedDeliveryId: claimAnswer(db, answered, target, { surface: answer.surface, ownerNote, behind: answererBehind(caller) }) };
 }
 
 /**
@@ -479,7 +483,7 @@ const toldSession = (woke: { session: Session; silenced?: true }): string | unde
  * session, else a new one linked to the Todo, else the org root's. Safe to repeat: the delivery's attempt key is
  * `decision:<id>`, so the outbox accepts it once.
  */
-export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: Starter, behind: Behind = UNKNOWN_BEHIND): string | undefined {
+export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: Starter, behind?: Behind): string | undefined {
   const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
   if (!item || row.state !== "answered" || row.answerSurface === null) return undefined;
   const view = textViewOf(row);
@@ -494,7 +498,7 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: 
     displayMessage: `Decision answered: ${answerPhrase(view)}`,
     reachRunningTurn: true as const,
     by,
-    behind,
+    behind: saidOrUnknown(behind),
   };
   const employee = ownerEmployee(context, item);
   let sessionId: string | undefined;

@@ -46,7 +46,6 @@ beforeAll(async () => {
 afterAll(async () => { stopRouting?.(); await h?.close(); });
 
 const op = (method: string, url: string, body?: unknown) => world.asOwner(h, s.op, method, url, body);
-const sam = (method: string, url: string, body?: unknown) => world.asOwner(h, s.other, method, url, body);
 const asSession = (id: string) => ({
   [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
   [identity.CALLER_SESSION_HEADER]: id,

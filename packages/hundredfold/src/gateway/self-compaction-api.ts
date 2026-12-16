@@ -375,6 +375,18 @@ interface QueuedCompaction {
   pending?: PendingSwitch;
 }
 
+/** The resume the route gave up on for good: the stop withdrew it, or it was refused for a reason of the chat's own. */
+const isGivenUp = (resume: ResumeDelivery): resume is "stopped" | { refused: string } => resume === "stopped" || typeof resume === "object";
+
+function refusedResume(res: ServerResponse, session: Session, resume: "stopped" | { refused: string }): void {
+  if (resume === "stopped") {
+    logger.info(`[self-compaction] ${session.id}: stopped before the resume was delivered; compaction withdrawn`);
+    return send(res, 409, STOPPED_REFUSAL);
+  }
+  logger.info(`[self-compaction] ${session.id}: the resume was refused (${resume.refused}); compaction withdrawn`);
+  return send(res, 409, { error: `nothing was scheduled: ${resume.refused}. Carry on without compacting.`, refused: true });
+}
+
 async function scheduleResume(
   res: ServerResponse,
   session: Session,
@@ -400,23 +412,14 @@ async function scheduleResume(
           + "End your turn with the handoff written out in your reply, so it is in the transcript the compaction summarizes.",
     });
   }
-  if (typeof resume === "object") {
+  if (isGivenUp(resume)) {
+    // The route gave up on the resume for good (the stop withdrew it, or a reason of the chat's own), so nothing was scheduled
+    // after all: give the claim back and say so, and why. The stopgap suppression goes with it, so the parent is not left waiting
+    // on a report that will never come.
     releaseSelfCompaction(session.id, claimedAt);
     if (pending) removePendingSwitch(session.id, claimedAt);
     if (suppressed) consumeChildReportedToParent(session.id, suppressed);
-    logger.info(`[self-compaction] ${session.id}: the resume was refused (${resume.refused}); compaction withdrawn`);
-    return send(res, 409, { error: `nothing was scheduled: ${resume.refused}. Carry on without compacting.`, refused: true });
-  }
-  if (resume === "stopped") {
-    // The stop withdrew the queued compaction and refused the resume for good,
-    // so nothing was scheduled after all: give the claim back and say so. The
-    // stopgap suppression goes with it, so the parent is not left waiting on a
-    // report that will never come.
-    releaseSelfCompaction(session.id, claimedAt);
-    if (pending) removePendingSwitch(session.id, claimedAt);
-    if (suppressed) consumeChildReportedToParent(session.id, suppressed);
-    logger.info(`[self-compaction] ${session.id}: stopped before the resume was delivered; compaction withdrawn`);
-    return send(res, 409, STOPPED_REFUSAL);
+    return refusedResume(res, session, resume);
   }
   logger.info(`[self-compaction] ${session.id} (${session.engine}) scheduled compaction + resume (resume ${resume})`);
   send(res, 202, {
