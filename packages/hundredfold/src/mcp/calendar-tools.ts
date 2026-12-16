@@ -205,23 +205,24 @@ async function replanFromNow(call: Call): Promise<string> {
  * `limits` are the instance's, in config.yaml, which the gateway lets only the operator write (plan call 12).
  */
 async function settings(call: Call): Promise<string> {
-  const { fields } = call;
-  const { set, limits, owner } = fields;
-  const what = "the calendar's settings";
-  const read = async (): Promise<SettingsReply> =>
-    await send(call, what, "GET", `/api/calendar/config?${query({ owner }, "owner")}`) as unknown as SettingsReply;
-  if (set === undefined && limits === undefined) return settingsText(await read());
+  const { set, limits, owner } = call.fields;
+  if (set === undefined && limits === undefined) return settingsText(await readSettings(call));
   if (limits !== undefined) await send(call, "changing the instance's limits", "PATCH", "/api/calendar/limits", { set: limits });
-  if (set !== undefined) {
-    for (let attempt = 0; ; attempt++) {
-      const current = await read();
-      const reply = await gatewayRequest(call.ctx, "PATCH", "/api/calendar/config", { owner, set, expectedVersion: current.version });
-      if (attempt === 0 && reply.status === 409 && (reply.body as Fields | null)?.code === "version_conflict") continue;
-      if (reply.status >= 400) throw gatewayFailure("changing the settings", reply.status, reply.body);
-      break;
-    }
-  }
+  if (set !== undefined) await changeSettings(call, set);
   return changedText(String(owner ?? "the calendar you act for"), set as Fields | undefined, limits as Fields | undefined);
+}
+
+const readSettings = async (call: Call): Promise<SettingsReply> =>
+  await send(call, "the calendar's settings", "GET", `/api/calendar/config?${query(call.fields, "owner")}`) as unknown as SettingsReply;
+
+async function changeSettings(call: Call, set: unknown): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const current = await readSettings(call);
+    const reply = await gatewayRequest(call.ctx, "PATCH", "/api/calendar/config", { owner: call.fields.owner, set, expectedVersion: current.version });
+    if (attempt === 0 && reply.status === 409 && (reply.body as Fields | null)?.code === "version_conflict") continue;
+    if (reply.status >= 400) throw gatewayFailure("changing the settings", reply.status, reply.body);
+    return;
+  }
 }
 
 const OPS: Readonly<Record<string, (call: Call) => Promise<string>>> = {

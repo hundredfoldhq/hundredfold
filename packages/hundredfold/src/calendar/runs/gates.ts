@@ -184,12 +184,17 @@ export const dailyLimit = (config: HundredfoldConfig): number => config.calendar
 /** The US dollars a month one person's runs may cost, or null for no limit (call C74). `0` is a limit: it stops every run. */
 export const monthlyLimit = (config: HundredfoldConfig): number | null => config.calendar?.runs?.monthlyUsdPerUser ?? null;
 
+/** Whether this month's cost has reached the limit. With none it never has; a limit of 0 always has. */
+function monthlyCapReached(db: DatabaseType, config: HundredfoldConfig, owner: string, month: string): boolean {
+  const limit = monthlyLimit(config);
+  return limit !== null && costSince(db, owner, month) >= limit;
+}
+
 /** The first cap this trigger is over, in the order FR-058 gives them, or null. */
 export function overCap({ db, config, owner, runner, now, timeZone }: CapInput): SkipReason | null {
   const { day, month } = periodStarts(now, timeZone);
   if (startedCount(db, owner, day) >= dailyLimit(config)) return "daily_cap";
-  const monthly = monthlyLimit(config);
-  if (monthly !== null && costSince(db, owner, month) >= monthly) return "monthly_cost_cap";
+  if (monthlyCapReached(db, config, owner, month)) return "monthly_cost_cap";
   // The operator's own cap on the employee stops the run too.
   if (runner.employee && isBudgetExhausted(runner.employee.name, config.budgets?.employees)) return "monthly_cost_cap";
   return runningRuns(db).length >= (config.calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY) ? "concurrency" : null;

@@ -338,7 +338,9 @@ export class CalendarRuns {
     if (this.runsOff(owner)) return this.turnedAway(owner);
     this.causes.note(owner, cause);
     await this.bringUpToDate(owner);
-    return ownerIsActive(initDb(), owner) ? this.decide(owner, trigger) : undefined;
+    if (!ownerIsActive(initDb(), owner)) return undefined;
+    // Asked again: the setting may have changed while the calendar was being brought up to date.
+    return this.runsOff(owner) ? this.turnedAway(owner) : this.decide(owner, trigger);
   }
 
   /** What is owed a calendar whose runs are off is forgotten, and no row is made: nothing was decided. */
@@ -360,8 +362,6 @@ export class CalendarRuns {
   private async decide(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
     const db = initDb();
     const config = this.options.config();
-    // Asked again: the setting may have changed while the calendar was being brought up to date.
-    if (this.runsOff(owner)) return this.turnedAway(owner);
     if (!isPlaced(db, owner, config)) return this.skip(owner, trigger, "disabled");
     if (runningRun(db, owner)) {
       setRunRequested(db, owner, this.at());

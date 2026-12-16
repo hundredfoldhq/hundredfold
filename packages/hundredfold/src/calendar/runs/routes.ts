@@ -147,6 +147,19 @@ async function patchConfig(r: CalendarRequest): Promise<void> {
   saveConfig(write, edited);
 }
 
+/** The limits a request names, each with a value it may have; a refusal otherwise. */
+function readLimits(body: Record<string, unknown>): Array<[string, unknown]> {
+  onlyFields(body, ["set"]);
+  const { set } = body;
+  if (typeof set !== "object" || set === null || Array.isArray(set) || Object.keys(set).length === 0) throw invalid("set must name at least one limit");
+  const entries = Object.entries(set);
+  const unknown = entries.find(([name]) => !LIMIT_NAMES.includes(name));
+  if (unknown) throw invalid(`set.${unknown[0]} is not a limit: ${LIMIT_NAMES.join(", ")}`);
+  const problems = entries.flatMap(([name, value]) => limitProblem(name, value) ?? []);
+  if (problems.length > 0) throw invalid(problems.join(". "));
+  return entries;
+}
+
 /**
  * The instance's limits on runs, written into `config.yaml` where the settings screen's own write puts them. They are the
  * operator's: a person who is an instance owner, or a session acting for one (call 12), and never a member, an employee that
@@ -160,14 +173,7 @@ async function patchLimits(r: CalendarRequest): Promise<void> {
   }
   const body = await readCalendarBody(r.req, r.res);
   if (!body) return;
-  onlyFields(body, ["set"]);
-  const { set } = body;
-  if (typeof set !== "object" || set === null || Array.isArray(set) || Object.keys(set).length === 0) throw invalid("set must name at least one limit");
-  const entries = Object.entries(set);
-  const unknown = entries.find(([name]) => !LIMIT_NAMES.includes(name));
-  if (unknown) throw invalid(`set.${unknown[0]} is not a limit: ${LIMIT_NAMES.join(", ")}`);
-  const problems = entries.flatMap(([name, value]) => limitProblem(name, value) ?? []);
-  if (problems.length > 0) throw invalid(problems.join(". "));
+  const entries = readLimits(body);
   patchConfigFile(CONFIG_PATH, entries.map(([name, value]) => ({ path: [...INSTANCE_CONFIG_PATH[`limits.${name}`]!], value })));
   r.deps.reloadConfig?.();
   json(r.res, { limits: Object.fromEntries(entries) });

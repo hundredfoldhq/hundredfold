@@ -46,8 +46,7 @@ function limitsText(reply: SettingsReply): string[] {
   ];
 }
 
-/** The reply to `op: "settings"` with nothing to change. */
-export function settingsText(reply: SettingsReply): string {
+function headerText(reply: SettingsReply): string[] {
   const may = reply.may ?? { changeSettings: false, changeLimits: false };
   return [
     `Settings of the calendar of ${reply.owner}, kept in the file ${reply.file} (version ${reply.version}), which its owner may also edit by hand.`,
@@ -57,16 +56,28 @@ export function settingsText(reply: SettingsReply): string {
     ...(reply.problems.length > 0 ? [`Problems in the file, which hold its runs: ${reply.problems.join("; ")}.`] : []),
     ...(reply.runsHeld ? [`Runs are on hold: ${reply.runsHeld}`] : []),
     ...(reply.warnings ?? []),
+  ];
+}
+
+const listText = (names: readonly string[]): string => names.join(", ") || "none";
+
+function allowedText(allowed: NonNullable<SettingsReply["allowed"]>): string {
+  return `Allowed by the operator: engines ${listText(allowed.engines)}; models ${listText(allowed.models)}; employees ${listText(allowed.employees)}.`;
+}
+
+/** The reply to `op: "settings"` with nothing to change. */
+export function settingsText(reply: SettingsReply): string {
+  const { changeLimits } = reply.may ?? { changeLimits: false };
+  return [
+    ...headerText(reply),
     "",
     ...FILE_SETTINGS.map((setting) => `- ${setting.key} = ${show(at(reply.settings, setting.key))}: ${setting.meaning}. (${setting.values})`),
-    ...(reply.allowed
-      ? [`Allowed by the operator: engines ${reply.allowed.engines.join(", ") || "none"}; models ${reply.allowed.models.join(", ") || "none"}; employees ${reply.allowed.employees.join(", ") || "none"}.`]
-      : []),
+    ...(reply.allowed ? [allowedText(reply.allowed)] : []),
     "",
     "The instance's limits on runs, in config.yaml:",
     ...limitsText(reply),
-    may.changeLimits
-      ? 'You may change them as the operator: args { limits: { monthlyUsd: null } } (null is no limit).'
+    changeLimits
+      ? "You may change them as the operator: args { limits: { monthlyUsd: null } } (null is no limit)."
       : "Only the operator, or a session acting for them, may change the limits.",
   ].join("\n");
 }
