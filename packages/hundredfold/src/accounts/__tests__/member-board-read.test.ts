@@ -52,12 +52,12 @@ describe("boards and people", () => {
   });
 
   it("says which of those employees are the gateway's own, so a member is not offered one for a board", async () => {
-    const id = store.createWorkItem({ title: "Shaped", department: "ops", createdBy: "todo-shaper" }).id;
+    const id = store.createWorkItem({ title: "System-created", department: "ops", createdBy: "todo-dispatcher" }).id;
     const { employees } = (await h.as(collab, "GET", "/api/member/people")).body;
-    expect(employees.find((one: any) => one.name === "todo-shaper")).toMatchObject({ system: true });
-    expect(employees.filter((one: any) => one.name !== "todo-shaper").some((one: any) => "system" in one)).toBe(false);
+    expect(employees.find((one: any) => one.name === "todo-dispatcher")).toMatchObject({ system: true });
+    expect(employees.filter((one: any) => one.name !== "todo-dispatcher").some((one: any) => "system" in one)).toBe(false);
     // Whose department is none of the member's boards is not named.
-    expect(employees.find((one: any) => one.name === "todo-shaper")).not.toHaveProperty("department");
+    expect(employees.find((one: any) => one.name === "todo-dispatcher")).not.toHaveProperty("department");
     (await import("../../shared/db.js")).initDb().prepare("DELETE FROM work_items WHERE id = ?").run(id);
   });
 });

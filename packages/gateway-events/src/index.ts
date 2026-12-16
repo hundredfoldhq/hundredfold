@@ -92,10 +92,6 @@ export interface GatewayEventMap {
   "company:changed": CompanyChangedEvent
   "pins:changed": Record<string, never>
   "notes:changed": { path: string; revision: string; action: "created" | "updated" }
-  /** A quick capture moved. The payload is a nudge, not the truth: the browser
-   *  re-reads GET /api/todo-captures/:id, which DERIVES the stage from real
-   *  state, so a reload recovers and no stage can be shown before its fact. */
-  "todo-capture:stage": { captureId: string; stage: string; workItemId: string | null }
   "org:changed": Record<string, never>
   "config:reloaded": Record<string, never>
   "skills:changed": Record<string, never>
@@ -140,7 +136,6 @@ export const GATEWAY_EVENTS = {
   companyChanged: "company:changed",
   pinsChanged: "pins:changed",
   notesChanged: "notes:changed",
-  todoCaptureStage: "todo-capture:stage",
   orgChanged: "org:changed",
   configReloaded: "config:reloaded",
   skillsChanged: "skills:changed",

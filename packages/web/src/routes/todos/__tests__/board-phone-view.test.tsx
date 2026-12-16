@@ -115,7 +115,6 @@ function renderTodos(path: string) {
 beforeAll(async () => {
   await Promise.all([
     import("../new-todo-dialog"),
-    import("../quick-add/capture-bar"),
     import("../todo-filter-sheet"),
   ])
 })

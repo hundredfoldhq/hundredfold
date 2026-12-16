@@ -1,5 +1,5 @@
 // The Todos screens the board, the Todo page and the dialogs' entries do not reach: Needs you, a Todo's other tabs,
-// its sub-board as a tab, quick capture, and an attachment opened in the viewer (a tab beside the Todo on a desktop,
+// its sub-board as a tab, and an attachment opened in the viewer (a tab beside the Todo on a desktop,
 // the full-screen `/view` page on a phone).
 const TODO_READY = 'Neutral fixture used for interface captures.'
 
@@ -43,17 +43,6 @@ export const TODOS_SCREENS = [
       await openTodoTab(page, 'Sub-tasks')
       await page.getByTestId('subtasks-view-board').locator('visible=true').first().click()
       await page.waitForTimeout(1500)
-    },
-  },
-  {
-    name: 'quick-capture',
-    title: 'Quick capture',
-    url: () => '/todos',
-    ready: 'Draft the release checklist',
-    prepare: async (page) => {
-      await page.getByTestId('todo-quick-capture').locator('visible=true').first().click()
-      await page.getByTestId('quick-capture').waitFor({ state: 'visible', timeout: 10_000 })
-      await page.waitForTimeout(500)
     },
   },
   {

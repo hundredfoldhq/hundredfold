@@ -25,9 +25,9 @@ export function hiddenTreeSignal(hidden: readonly Session[], readSessions: Set<s
 }
 
 // Session keys the gateway gives sessions it starts on its own: a Todo
-// dispatch, a capture being shaped, a delegation. These are recorded with
-// source "web" like a typed chat, so the source alone cannot tell them apart.
-const DISPATCHED_SOURCE_REF = /^(todo-dispatcher|todo-shaper|delegation):/
+// dispatch, a delegation. These are recorded with source "web" like a typed
+// chat, so the source alone cannot tell them apart.
+const DISPATCHED_SOURCE_REF = /^(todo-dispatcher|delegation):/
 
 /** A top-level session the operator did not start by typing into it: a system
  *  employee's run, a gateway-dispatched session, or any source the Focused

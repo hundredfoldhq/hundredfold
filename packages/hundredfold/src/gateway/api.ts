@@ -150,7 +150,6 @@ import { handleOrgApi } from "./org-api.js";
 import { handleFallbackChainsApi } from "./fallback-chains-api.js";
 import { handleUsageAnalyticsApi } from "./usage-analytics-api.js";
 import { unchangedDuplicates } from "../shared/fallback-chain-load.js";
-import { handleTodoCaptureApi } from "./todo-capture-api.js";
 import { handleSkillsApi } from "./skills-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
@@ -5064,7 +5063,6 @@ export async function handleApiRequest(
     if (await handleSessionFileRoutes(req, res, { method, pathname, url }, () => resolveScopedWriteCallerIdentity(req, context), context)) return;
 
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleTodoCaptureApi(req, res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
     if (await handleOrgApi(req, res, { method, pathname, url }, context)) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;

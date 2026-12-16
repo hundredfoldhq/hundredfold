@@ -359,7 +359,6 @@ export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
   "/api/tts": refuse("send text to a speech provider"),
   "/api/voice*": ({ pathname }) => (pathname === "/api/voice/end" || pathname === "/api/voice/transcribe" ? undefined : "change voice settings"),
   "/api/terminals*": refuse("open a terminal"),
-  "/api/todo-captures*": refuse("write to the capture inbox"),
   "/api/pins*": refuse("change pins"),
   "/api/auth*": refuse("change authentication"),
   "/api/logs": refuse("write logs"),

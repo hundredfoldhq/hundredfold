@@ -18,7 +18,6 @@ const NAMED_NOT_FOUND = [
   "/api/work-items/:id/dispatch-schedule",
   "/api/work-items/:id/sessions/:sessionId/detach",
   "/api/work-items/:id/sessions/:sessionId/reattach",
-  "/api/work-items/:id/capture-landing",
 ];
 
 interface BodyRule {

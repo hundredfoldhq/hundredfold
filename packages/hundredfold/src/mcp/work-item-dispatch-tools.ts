@@ -8,23 +8,17 @@ import { requireSkillNames, requireString, requireTodoId } from "./work-item-arg
  *
  * Both verbs answer the same question — what happens when this Todo is next
  * picked up — which is why they read together here rather than among the
- * content and relation verbs. They are also the pair a system employee reaches
- * for: the Shaper hands its Todo on with `dispatch_work_item`, and a caller
- * that needs the next attempt on another engine sets that first.
- *
- * `land_on_work_item` is the third way a capture ends, and it lives here for
- * the same reason: it is the Shaper's OTHER handoff. When the board already has
- * the Todo the capture restates, there is nothing to dispatch — but there is
- * still an answer to "where did my sentence go", and this is what records it.
+ * content and relation verbs. A caller that needs the next attempt on another
+ * engine sets that first, and `dispatch_work_item` starts the Dispatcher on it.
  */
 
 const TODO_ID_SCHEMA = { type: "string", pattern: "^[A-Z]{3}-[1-9][0-9]*$" } as const;
 
-/** The Shaper's handoff. Its whole job is to be a thin pipe: the route decides
- *  whether this caller may dispatch and whether the Todo is already claimed,
- *  and `gatewayFailure` puts that answer in front of the agent word for word —
- *  a claim conflict has to read as the claim conflict it is, not as a generic
- *  failure the agent might reasonably retry around. */
+/** Start the Dispatcher on a Todo. Its whole job is to be a thin pipe: the route
+ *  decides whether this caller may dispatch and whether the Todo is already
+ *  claimed, and `gatewayFailure` puts that answer in front of the agent word
+ *  for word — a claim conflict has to read as the claim conflict it is, not as
+ *  a generic failure the agent might reasonably retry around. */
 function dispatchTool(): HundredfoldMcpTool {
   return {
     name: "dispatch_work_item",
@@ -86,32 +80,6 @@ function dispatchConfigTool(): HundredfoldMcpTool {
   };
 }
 
-/** Where a capture landed when it created nothing.
- *
- *  Without this the shaping session leaves only prose — a comment saying "this
- *  restated ACM-12" — and prose is not something the capture's derived stage is
- *  allowed to read: matching on comment text would be exactly the guessing that
- *  deriving the stage exists to forbid. The link this writes is a fact, and the
- *  strip reads the fact. */
-function landOnTool(): HundredfoldMcpTool {
-  return {
-    name: "land_on_work_item",
-    description: "Record that your capture restated this Todo.",
-    inputSchema: {
-      type: "object",
-      properties: { id: TODO_ID_SCHEMA },
-      required: ["id"],
-    },
-    handler: async (args, ctx) => {
-      assertIdentity(ctx);
-      const id = requireTodoId(args);
-      const { status, body } = await gatewayRequest(ctx, "POST", `/api/work-items/${encodeURIComponent(id)}/capture-landing`, {});
-      if (status >= 400) throw gatewayFailure(`recording a capture landing on work item "${id}"`, status, body);
-      return mutationResult(body, "The capture is recorded as landing here; do not create a duplicate.");
-    },
-  };
-}
-
-export function workItemDispatchTools(): { dispatch: HundredfoldMcpTool; dispatchConfig: HundredfoldMcpTool; landOn: HundredfoldMcpTool } {
-  return { dispatch: dispatchTool(), dispatchConfig: dispatchConfigTool(), landOn: landOnTool() };
+export function workItemDispatchTools(): { dispatch: HundredfoldMcpTool; dispatchConfig: HundredfoldMcpTool } {
+  return { dispatch: dispatchTool(), dispatchConfig: dispatchConfigTool() };
 }
