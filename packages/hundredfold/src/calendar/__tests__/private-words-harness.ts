@@ -83,7 +83,7 @@ export const everyRowOf = (db: DatabaseType, table: string): unknown[] => db.pre
 
 export async function busyBy(who: Headers, fields: Record<string, unknown> = {}): Promise<{ id: string; version: number }> {
   const body = await expectStatus(call("POST", "/api/calendar/busy", {
-    owner: "@operator", start: at(MONDAY, "10:00"), end: at(MONDAY, "11:00"), title: TITLE, reason: REASON, ...fields,
+    owner: "@operator", start: at(MONDAY, "10:00"), end: at(MONDAY, "11:00"), title: TITLE, note: REASON, reason: REASON, ...fields,
   }, who), 201);
   return { id: body.busy.id as string, version: body.version as number };
 }

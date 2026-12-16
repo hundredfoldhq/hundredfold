@@ -7,7 +7,7 @@ import { onlyFields, readDay, readDayBound, readInteger, readReason, readText, r
 import { isDayRanges, isRepeatRule } from "./placement-schema.js";
 import {
   deleteBusy, deleteOverride, deleteScheduleRow, newId, overrideId, readBusy, readOverride, readScheduleRow, writeBusy,
-  writeOverride, writeScheduleRow, type BusyBlock, type DayOverride, type ScheduleRow,
+  writeOverride, writeScheduleRow, type BusyBlock, type BusyKind, type DayOverride, type ScheduleRow,
 } from "./placement-store.js";
 import type { OverrideKind, PlacerRepeat } from "./placer/types.js";
 import { busyReply, overrideReply } from "./privacy/calendar-replies.js";
@@ -17,14 +17,18 @@ import {
 } from "./request.js";
 import { refuseTakenName, refuseUsedSchedule } from "./schedule-rules.js";
 import { ownerTimeZone } from "./store.js";
-import { addDays, canonicalTimeZone, DAY_MS, parseWeekly, startOfDay } from "./time.js";
+import { addDays, canonicalTimeZone, DAY_MS, localDate, parseWeekly, startOfDay } from "./time.js";
 
 /** Busy time, time off, day overrides and schedules (contracts/calendar-api.md, "Calendar edits"). */
 
 const MAX_BUSY_DAYS = 366;
 const MAX_REPEATING_DAYS = 31;
 const MAX_BUFFER_MIN = 24 * 60;
-const BUSY_FIELDS = ["owner", "title", "start", "end", "allDay", "repeat", "bufferBeforeMin", "bufferAfterMin", "reason"];
+const BUSY_FIELDS = ["owner", "kind", "title", "start", "end", "allDay", "repeat", "bufferBeforeMin", "bufferAfterMin", "note", "reason"];
+const BUSY_KINDS: readonly BusyKind[] = ["unavailable", "block", "event"];
+const NOTE_MAX = 500;
+/** What a whole-day row is called (it was "Time off" before 0.34). */
+const DAYS_OFF = "Days off";
 
 interface Write {
   r: CalendarRequest;
@@ -121,20 +125,60 @@ function placeWords(p: Placing, field: string, words: string | null | undefined)
   return { value: private_ ? null : words };
 }
 
-/** A reason given as null is given to clear it; one left out is left. */
-const readReasonGiven = (value: unknown): string | null | undefined => (value === null ? null : readReason(value));
+/** A note sent as null or blank is sent to clear it; one left out is left. */
+const readNote = (value: unknown): string | null | undefined =>
+  (value === undefined ? undefined : value === null || (typeof value === "string" && value.trim() === "") ? null : readText(value, "note", NOTE_MAX));
+
+const KIND_NAMES: Record<BusyKind, string> = { unavailable: "Unavailable", block: "Block time", event: "A fixed event" };
+
+/** What a kind asks of a block, checked once the block's own fields are in (plan call C68). Throws what is wrong. */
+function checkKind(next: BusyBlock, zone: string, titled: boolean): void {
+  if (next.kind === "unavailable") return;
+  if (next.allDay) throw invalid(`${KIND_NAMES[next.kind]} is not for whole days: use Days off`);
+  if (next.kind === "block") {
+    if (next.repeat) throw invalid("Block time does not repeat: it is one stretch of one day");
+    if (localDate(Date.parse(next.start), zone) !== localDate(Date.parse(next.end) - 1, zone)) {
+      throw invalid("Block time is one stretch of one day: end it on the day it starts");
+    }
+    for (const [field, buffer] of [["bufferBeforeMin", next.bufferBeforeMin], ["bufferAfterMin", next.bufferAfterMin]] as const) {
+      if (buffer !== null && buffer !== 0) throw invalid(`Block time has no buffers: leave ${field} out or 0`);
+    }
+    return;
+  }
+  if (!titled) throw invalid("A fixed event needs a title");
+  if (next.bufferBeforeMin !== null || next.bufferAfterMin !== null) throw invalid("A fixed event uses the default buffers: leave them out");
+}
+
+/** The kind a body gives a new block, or holds a stored one to. */
+function readKind(body: Body, stored: BusyBlock | undefined): BusyKind {
+  const given = body.kind;
+  if (given !== undefined && (typeof given !== "string" || !BUSY_KINDS.includes(given as BusyKind))) {
+    throw invalid("kind must be unavailable, block or event");
+  }
+  if (!stored) return (given as BusyKind | undefined) ?? "unavailable";
+  if (given !== undefined && given !== stored.kind) throw invalid(`A block keeps its kind (${stored.kind}): delete it and add another`);
+  return stored.kind;
+}
+
+/** Whether the block has a title once this write is done, which may be private words the caller is not shown. */
+function isTitled(next: BusyBlock, p: Placing): boolean {
+  const patched = p.patch.get("title");
+  return next.title !== null || patched != null || (patched === undefined && p.holds("title"));
+}
 
 /** The block as the body leaves it, whole and checked. `p` collects what the write does to its private words. */
-function applyBusy(body: Body, block: BusyBlock, zone: string, p: Placing): BusyBlock {
+function applyBusy(body: Body, block: BusyBlock, zone: string, p: Placing, stored: BusyBlock | undefined): BusyBlock {
   onlyFields(body, BUSY_FIELDS);
-  const next: BusyBlock = { ...block, ...busyTimes(body, block, zone) };
+  const next: BusyBlock = { ...block, kind: readKind(body, stored), ...busyTimes(body, block, zone) };
   const title = placeWords(p, "title", body.title === undefined ? undefined : readTitle(body.title));
   if (title) next.title = title.value;
   if (body.repeat !== undefined) next.repeat = readRepeat(body.repeat);
   if (body.bufferBeforeMin !== undefined) next.bufferBeforeMin = readBuffer(body.bufferBeforeMin, "bufferBeforeMin");
   if (body.bufferAfterMin !== undefined) next.bufferAfterMin = readBuffer(body.bufferAfterMin, "bufferAfterMin");
-  const reason = placeWords(p, "reason", readReasonGiven(body.reason));
-  if (reason) next.reason = reason.value;
+  const note = placeWords(p, "note", readNote(body.note));
+  if (note) Object.assign(next, { note: note.value, noted: true });
+  checkKind(next, zone, isTitled(next, p));
+  if (next.kind === "block") Object.assign(next, { bufferBeforeMin: 0, bufferAfterMin: 0 });
   const days = (Date.parse(next.end) - Date.parse(next.start)) / DAY_MS;
   const longest = next.repeat ? MAX_REPEATING_DAYS : MAX_BUSY_DAYS;
   // An hour of slack for whole days across an autumn clock change.
@@ -143,8 +187,8 @@ function applyBusy(body: Body, block: BusyBlock, zone: string, p: Placing): Busy
 }
 
 function commitBusy(write: Write, block: BusyBlock, status: number, p: Placing): void {
-  // A reason sent back as it was read is not this write's own, and it is not put in the record.
-  const author = authorWithWords(write.db, write.caller, block.owner, p.kept.has("reason") ? undefined : readReason(write.body.reason));
+  // `reason` is the change's own and goes to the change log only: the note is the block's (C69).
+  const author = authorWithWords(write.db, write.caller, block.owner, readReason(write.body.reason));
   const version = commitChangeSet(write.db, block.owner, author, (set) => writeBusy(write.db, set, block, p.patch));
   json(write.r.res, busyReply(write.db, write.r.deps.visibility(), block, version), status);
 }
@@ -152,7 +196,8 @@ function commitBusy(write: Write, block: BusyBlock, status: number, p: Placing):
 function emptyBusy(write: Write, owner: string): BusyBlock {
   return {
     id: newId("busy"), owner, title: null, start: "", end: "", allDay: false, repeat: null,
-    bufferBeforeMin: null, bufferAfterMin: null, createdBy: authorOf(write.caller, owner).actor, reason: null,
+    bufferBeforeMin: null, bufferAfterMin: null, createdBy: authorOf(write.caller, owner).actor,
+    kind: "unavailable", noted: true, note: null,
   };
 }
 
@@ -164,7 +209,7 @@ async function createBusy(r: CalendarRequest): Promise<void> {
     if (write.body[field] === undefined) throw invalid(`${field} is required`);
   }
   const p = placing(write, owner);
-  commitBusy(write, applyBusy(write.body, emptyBusy(write, owner), zoneOfOwner(write, owner), p), 201, p);
+  commitBusy(write, applyBusy(write.body, emptyBusy(write, owner), zoneOfOwner(write, owner), p, undefined), 201, p);
 }
 
 /** The stored block a route names, if this caller may use its calendar. */
@@ -180,7 +225,7 @@ async function patchBusy(r: CalendarRequest): Promise<void> {
   if (!write || !block) return;
   if (write.body.owner !== undefined && write.body.owner !== block.owner) throw invalid("A busy block stays on its calendar: leave owner out");
   const p = placing(write, block.owner, { entity: "busy", id: block.id });
-  commitBusy(write, applyBusy(write.body, block, zoneOfOwner(write, block.owner), p), 200, p);
+  commitBusy(write, applyBusy(write.body, block, zoneOfOwner(write, block.owner), p, block), 200, p);
 }
 
 async function removeBusy(r: CalendarRequest): Promise<void> {
@@ -192,20 +237,20 @@ async function removeBusy(r: CalendarRequest): Promise<void> {
   json(r.res, { deleted: true, version });
 }
 
-/** An all-day busy block from one date to another, both included. */
+/** An all-day busy block from one date to another, both included: Days off. */
 async function createTimeOff(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const owner = write && ownerFor(r, write.caller, write.body.owner);
   if (!write || !owner) return;
-  onlyFields(write.body, ["owner", "from", "to", "reason"]);
+  onlyFields(write.body, ["owner", "from", "to", "note", "reason"]);
   const from = readDay(write.body.from, "from");
   const to = readDay(write.body.to, "to");
   if (to < from || to > addDays(from, MAX_BUSY_DAYS - 1)) throw invalid(`to must be on or after from, at most ${MAX_BUSY_DAYS} days`);
   const zone = zoneOfOwner(write, owner);
   const p = placing(write, owner);
   const block: BusyBlock = {
-    ...emptyBusy(write, owner), title: "Time off", allDay: true,
-    reason: placeWords(p, "reason", readReason(write.body.reason))?.value ?? null,
+    ...emptyBusy(write, owner), title: DAYS_OFF, allDay: true,
+    note: placeWords(p, "note", readNote(write.body.note))?.value ?? null,
     start: new Date(startOfDay(from, zone)).toISOString(), end: new Date(startOfDay(addDays(to, 1), zone)).toISOString(),
   };
   commitBusy(write, block, 201, p);

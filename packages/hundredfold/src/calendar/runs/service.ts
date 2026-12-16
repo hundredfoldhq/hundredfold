@@ -112,9 +112,16 @@ function editTrigger(change: CalendarChange): RunTrigger | null {
   return touches || readScheduleFields(initDb(), change.entityId).autoSchedule ? "edit" : null;
 }
 
+function triggerOfBusy(change: CalendarChange): RunTrigger {
+  const image = change.after ?? change.before;
+  if (image?.allDay) return "time_off";
+  return [change.before, change.after].some((one) => one?.kind === "block") ? "override" : "busy";
+}
+
 function triggerOfChange(change: CalendarChange): RunTrigger | null {
   switch (change.entity) {
-    case "busy": return (change.after ?? change.before)?.allDay ? "time_off" : "busy";
+    // A Block time is a change to the day, as the override it replaces was.
+    case "busy": return triggerOfBusy(change);
     case "override": return "override";
     case "schedule": return "edit";
     case "todo_schedule": return editTrigger(change);

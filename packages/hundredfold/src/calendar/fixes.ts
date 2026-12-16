@@ -28,7 +28,7 @@ export interface Fix {
 type Change = Omit<Fix, "state" | "shortfallMin">;
 
 /** A busy block as a fix names it. */
-export interface NamedBusy { id: string; title: string | null }
+export interface NamedBusy { id: string; title: string | null; kind?: "unavailable" | "block" | "event" }
 
 export interface FixInput {
   snapshot: PlacerSnapshot;
@@ -152,11 +152,14 @@ function unpinBlocks(search: Search): Fix[] {
 
 /**
  * A repeating block is not offered, since removing it would remove every occurrence and not only the one in the way;
- * nor is time off, which its owner took on purpose.
+ * nor is time off, which its owner took on purpose, nor a Fixed event, which is somebody else's time and not the
+ * owner's to give back (plan call C68). An Unavailable and a Block time may be.
  */
 function freeBusy(search: Search): Fix[] {
   const { snapshot, busyTitles } = search;
-  const inTheWay = snapshot.busy.filter((busy) => !busy.repeat && !busy.allDay && beforeDue(search, busy.start, busy.end));
+  const events = new Set(busyTitles.filter((named) => named.kind === "event").map((named) => named.id));
+  const inTheWay = snapshot.busy.filter((busy) =>
+    !busy.repeat && !busy.allDay && !events.has(busy.id) && beforeDue(search, busy.start, busy.end));
   return inTheWay.slice(0, MAX_BLOCKS_TRIED).map((busy) => {
     const title = busyTitles.find((named) => named.id === busy.id)?.title ?? undefined;
     const changed = { ...snapshot, busy: snapshot.busy.filter((other) => other.id !== busy.id) };

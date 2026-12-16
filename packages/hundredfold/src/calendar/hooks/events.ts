@@ -11,7 +11,7 @@ export type DeadlineState = "on_track" | "at_risk" | "will_miss" | "missed";
 
 export type RawEntry =
   | { entity: "block"; blockId: string; ops: string[]; todoId: string; start: string; end: string; from: { start: string; end: string } | null; pinned: boolean; reason: string | null }
-  | { entity: "busy"; id: string; op: "added" | "removed" | "changed"; title: string | null; start: string; end: string; allDay: boolean }
+  | { entity: "busy"; id: string; op: "added" | "removed" | "changed"; kind: "unavailable" | "block" | "event"; title: string | null; start: string; end: string; allDay: boolean }
   | { entity: "override"; date: string; op: "added" | "removed" | "changed"; kind: string | null }
   | { entity: "deadline"; todoId: string; from: DeadlineState | null; to: DeadlineState | null };
 
@@ -65,7 +65,9 @@ function blockEntry(change: CalendarChange): Extract<RawEntry, { entity: "block"
 
 function busyEntry(change: CalendarChange): Extract<RawEntry, { entity: "busy" }> {
   const now = change.after ?? change.before!;
-  return { entity: "busy", id: change.entityId, op: opOf(change), title: text(now.title), start: String(now.start), end: String(now.end), allDay: flag(now.allDay) };
+  // The note is not told to a hook: it is a person's own why, and a hook is told what happened, not why.
+  const kind = now.kind === "block" || now.kind === "event" ? now.kind : "unavailable";
+  return { entity: "busy", id: change.entityId, op: opOf(change), kind, title: text(now.title), start: String(now.start), end: String(now.end), allDay: flag(now.allDay) };
 }
 
 function overrideEntry(change: CalendarChange): Extract<RawEntry, { entity: "override" }> {
@@ -77,8 +79,12 @@ function overrideEntry(change: CalendarChange): Extract<RawEntry, { entity: "ove
 const wasOrIs = (change: CalendarChange, allDay: boolean): boolean =>
   change.entity === "busy" && [change.before, change.after].some((image) => image !== null && flag(image.allDay) === allDay);
 
-/** A day's time off is an all-day busy block, or a day override that closes the day or part of it. */
-const isTimeOff = (change: CalendarChange): boolean => change.entity === "override" || wasOrIs(change, true);
+/** A Block time is one stretch of one day: for hooks and run triggers it is a change to the day, as the override it replaces was. */
+const wasOrIsBlockTime = (change: CalendarChange): boolean =>
+  change.entity === "busy" && [change.before, change.after].some((image) => image !== null && image.kind === "block");
+
+/** A change to a day is Days off (an all-day busy block), a Block time, or a day override that closes part of it. */
+const isDayChange = (change: CalendarChange): boolean => change.entity === "override" || wasOrIs(change, true) || wasOrIsBlockTime(change);
 
 /** Counted once it is known which entries a hook is told, so the count gives away none that it is not. */
 const counted = (word: string, after = "") => (entries: number): string => `${entries} ${word}${entries === 1 ? "" : "s"}${after}`;
@@ -95,10 +101,10 @@ export function eventsOfSet(set: CommittedSet): RawEvent[] {
       runId: first.actor.startsWith("run:") ? first.actor.slice("run:".length) : null,
     });
   };
-  const timeOff = set.changes.filter((change) => isTimeOff(change));
+  const timeOff = set.changes.filter((change) => isDayChange(change));
   add("calendar.time_off_changed", timeOff, timeOff.map((change) => (change.entity === "override" ? overrideEntry(change) : busyEntry(change))),
-    counted("time off change"));
-  const busy = set.changes.filter((change) => wasOrIs(change, false));
+    counted("day change"));
+  const busy = set.changes.filter((change) => wasOrIs(change, false) && !wasOrIsBlockTime(change));
   add("calendar.busy_changed", busy, busy.map(busyEntry), counted("busy block change"));
   const blocks = set.changes.filter((change) => change.entity === "block");
   const entries = blocks.flatMap((change) => blockEntry(change) ?? []);

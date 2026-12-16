@@ -77,7 +77,18 @@ function blockText(block: Row): string {
   )}`;
 }
 
-const busyText = (busy: Row): string => `${oneLine(busy.title, "Busy")} ${tags(`busy ${busy.id}`, !!busy.repeat && "repeats")}`;
+/** What an untitled busy row is called, which is also what a reader who may not see its title is shown. */
+const busyName = (busy: Row): string => (busy.kind === "block" ? "Block time" : "Busy");
+
+/** Whole days are "Days off", whatever an older row's title says. */
+const busyTitle = (busy: Row): string => (busy.allDay === true && (busy.title === "Time off" || !busy.title) ? "Days off" : oneLine(busy.title, busyName(busy)));
+
+function busyText(busy: Row): string {
+  const note = typeof busy.note === "string" && busy.note.trim() ? ` (${oneLine(busy.note)})` : "";
+  return `${busyTitle(busy)} ${tags(
+    `busy ${busy.id}`, busy.kind === "event" && "fixed event", busy.kind === "block" && "block time", !!busy.repeat && "repeats",
+  )}${note}`;
+}
 
 function eventText(event: Row): string {
   return `${oneLine(event.title, "Busy")} ${tags(
