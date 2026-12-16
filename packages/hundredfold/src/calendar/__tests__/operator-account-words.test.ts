@@ -1,14 +1,15 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import {
-  at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, settle, startCalendar, stopCalendar,
+  at, call, emptyCalendar, expectStatus, MONDAY, planned, settle, startCalendar, stopCalendar,
 } from "./placement-harness.js";
 import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
 
 /**
- * Which account is the operator's (call C60): chosen once when there is one owner account, chosen in Settings → Calendar
- * when there are several, and then its own-name calendar folds into `@operator`'s unless something typed is on it.
+ * Private words on the calendar of an account that is, or stops being, the operator's (call C60): a row whose words are
+ * held privately still counts as typed, so the own-name calendar is kept; a choice, a change of account or an unset neither
+ * strands nor shows those words; and an undo after the fold brings them back.
  */
 
 // From source the template is not where `TEMPLATE_DIR` looks for it, which is for the built tree.
@@ -66,13 +67,6 @@ beforeEach(() => {
 const reconcile = (): void => account.reconcile(h.db, owners(), h.context.getConfig());
 const turnOnOwn = (id: string): void => store.updateOwnerSettings(h.db, slot(id), { enabled: true }, h.context.getConfig());
 const ownOn = (id: string): boolean => store.readCalendarOwner(h.db, slot(id))?.enabled === true;
-const blocksOn = (owner: string): number => h.db.prepare("SELECT COUNT(*) FROM calendar_work_blocks WHERE owner = ?").pluck().get(owner) as number;
-
-async function personOf(todoId: string, id: string): Promise<void> {
-  const { writeTodoPerson } = await import("../../work-items/todo-people.js");
-  writeTodoPerson(h.db, todoId, slot(id), "@operator", at(MONDAY, "08:00"));
-}
-
 
 const W = "zebrafish";
 async function words() {

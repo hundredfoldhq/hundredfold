@@ -93,7 +93,7 @@ function Timing({ form, change, another }: { form: SeriesForm; change: Change; a
       </div>
       <div className="grid grid-cols-2 gap-2">
         {fixed && <Field label="Time"><Input type="time" step={300} value={form.fixedTime} onChange={(event) => change({ fixedTime: event.target.value })} /></Field>}
-        {fixed && another && (
+        {fixed && another && laterTime(form.fixedTime) !== undefined && (
           <div className="col-span-2 flex flex-col gap-1">
             <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
             <p className="text-[11.5px] text-[var(--text-secondary)]">A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</p>
@@ -241,7 +241,7 @@ function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorP
         <Choice label="Board" value={board} options={boards.map((option) => [option.value, option.label])} onChange={(next) => change({ board: next })} />
         <Kind form={form} change={change} />
         <Rule form={form} change={change} />
-        <Timing form={form} change={change} another={laterTime(form.fixedTime) === undefined ? undefined : () => save({ ...form, board }, () => onAnother({ ...form, board }))} />
+        <Timing form={form} change={change} another={() => save({ ...form, board }, () => onAnother({ ...form, board }))} />
         {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
         {series && <Standing series={series} form={form} change={change} />}
         <EditorError>{error}</EditorError>

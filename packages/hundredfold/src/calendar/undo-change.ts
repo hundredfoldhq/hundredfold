@@ -216,11 +216,16 @@ function busyBefore(stored: BusyBlock | undefined, change: CalendarChange, actor
   };
   const block = { ...(stored ?? fresh), ...before } as BusyBlock;
   block.kind = (stored?.kind ?? before.kind ?? "unavailable") as BusyKind;
-  // A note the row already shows as the image says is not rewritten, so an old reason in the same column is not lost.
-  const noteChanged = "note" in before && (!stored || before.note !== stored.note);
-  block.noted = noteChanged || stored?.noted === true || block.kind !== "unavailable";
-  block.note = noteChanged ? (before.note as string | null) : (stored?.note ?? null);
-  return block;
+  return { ...block, ...noteBefore(stored, before, block.kind) };
+}
+
+/** A note the row already shows as the image says is not rewritten, so an old reason in the same column is not lost. */
+function noteBefore(stored: BusyBlock | undefined, before: Image, kind: BusyKind): Pick<BusyBlock, "noted" | "note"> {
+  const changed = "note" in before && (!stored || before.note !== stored.note);
+  return {
+    noted: changed || stored?.noted === true || kind !== "unavailable",
+    note: changed ? (before.note as string | null) : (stored?.note ?? null),
+  };
 }
 
 const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {

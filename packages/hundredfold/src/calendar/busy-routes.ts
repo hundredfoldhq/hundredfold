@@ -125,26 +125,33 @@ function placeWords(p: Placing, field: string, words: string | null | undefined)
   return { value: private_ ? null : words };
 }
 
+/** The buffers a body names; one it leaves out is left as it is. */
+const readBuffers = (body: Body): Partial<Pick<BusyBlock, "bufferBeforeMin" | "bufferAfterMin">> => ({
+  ...(body.bufferBeforeMin === undefined ? {} : { bufferBeforeMin: readBuffer(body.bufferBeforeMin, "bufferBeforeMin") }),
+  ...(body.bufferAfterMin === undefined ? {} : { bufferAfterMin: readBuffer(body.bufferAfterMin, "bufferAfterMin") }),
+});
+
 /** A note sent as null or blank is sent to clear it; one left out is left. */
 const readNote = (value: unknown): string | null | undefined =>
   (value === undefined ? undefined : value === null || (typeof value === "string" && value.trim() === "") ? null : readText(value, "note", NOTE_MAX));
 
 const KIND_NAMES: Record<BusyKind, string> = { unavailable: "Unavailable", block: "Block time", event: "A fixed event" };
 
+const noBuffer = (next: BusyBlock): boolean => [next.bufferBeforeMin, next.bufferAfterMin].every((buffer) => buffer === null || buffer === 0);
+
+function checkBlockTime(next: BusyBlock, zone: string): void {
+  if (next.repeat) throw invalid("Block time does not repeat: it is one stretch of one day");
+  if (localDate(Date.parse(next.start), zone) !== localDate(Date.parse(next.end) - 1, zone)) {
+    throw invalid("Block time is one stretch of one day: end it on the day it starts");
+  }
+  if (!noBuffer(next)) throw invalid("Block time has no buffers: leave bufferBeforeMin and bufferAfterMin out, or 0");
+}
+
 /** What a kind asks of a block, checked once the block's own fields are in (plan call C68). Throws what is wrong. */
 function checkKind(next: BusyBlock, zone: string, titled: boolean): void {
   if (next.kind === "unavailable") return;
   if (next.allDay) throw invalid(`${KIND_NAMES[next.kind]} is not for whole days: use Days off`);
-  if (next.kind === "block") {
-    if (next.repeat) throw invalid("Block time does not repeat: it is one stretch of one day");
-    if (localDate(Date.parse(next.start), zone) !== localDate(Date.parse(next.end) - 1, zone)) {
-      throw invalid("Block time is one stretch of one day: end it on the day it starts");
-    }
-    for (const [field, buffer] of [["bufferBeforeMin", next.bufferBeforeMin], ["bufferAfterMin", next.bufferAfterMin]] as const) {
-      if (buffer !== null && buffer !== 0) throw invalid(`Block time has no buffers: leave ${field} out or 0`);
-    }
-    return;
-  }
+  if (next.kind === "block") return checkBlockTime(next, zone);
   if (!titled) throw invalid("A fixed event needs a title");
   if (next.bufferBeforeMin !== null || next.bufferAfterMin !== null) throw invalid("A fixed event uses the default buffers: leave them out");
 }
@@ -173,8 +180,7 @@ function applyBusy(body: Body, block: BusyBlock, zone: string, p: Placing, store
   const title = placeWords(p, "title", body.title === undefined ? undefined : readTitle(body.title));
   if (title) next.title = title.value;
   if (body.repeat !== undefined) next.repeat = readRepeat(body.repeat);
-  if (body.bufferBeforeMin !== undefined) next.bufferBeforeMin = readBuffer(body.bufferBeforeMin, "bufferBeforeMin");
-  if (body.bufferAfterMin !== undefined) next.bufferAfterMin = readBuffer(body.bufferAfterMin, "bufferAfterMin");
+  Object.assign(next, readBuffers(body));
   const note = placeWords(p, "note", readNote(body.note));
   if (note) Object.assign(next, { note: note.value, noted: true });
   checkKind(next, zone, isTitled(next, p));
