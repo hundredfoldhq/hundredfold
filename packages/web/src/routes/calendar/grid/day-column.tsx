@@ -1,9 +1,11 @@
 import type { BlockWire, DeadlineWire } from "@/lib/calendar-api"
 import { cn } from "@/lib/utils"
-import { blockMinutes, isMovable, layoutLanes, type CalendarItem, type DayModel, type GridWindow } from "../model"
+import { blockMinutes, isDayOff, isMovable, layoutLanes, restHours, type CalendarItem, type DayModel, type GridWindow } from "../model"
 import { clock, clockRange, DAY_MIN, zoned } from "../time"
 import { startDrag, useCalendarDrag, type DragSpec, type DropTarget } from "./drag"
+import { ClosedHours } from "./closed-hours"
 import { ItemCard, type ItemContext } from "./item-card"
+import { SlotMark, type SlotApi } from "./slot-controller"
 
 export interface ColumnProps extends ItemContext {
   day: DayModel
@@ -12,9 +14,12 @@ export interface ColumnProps extends ItemContext {
   zone: string
   now: number
   onDrop: (spec: DragSpec, target: DropTarget) => void
+  /** Choosing an empty stretch of the day (call C72). */
+  slots: SlotApi
 }
 
-const HATCH = "bg-[repeating-linear-gradient(135deg,transparent,transparent_5px,var(--fill-secondary)_5px,var(--fill-secondary)_7px)]"
+/** Hours outside the working day, and all of a day off: shaded, never hatched (hatching is blocked time). */
+const SHADE = "bg-[color-mix(in_oklab,var(--foreground)_5%,transparent)]"
 
 /** Where a stretch of the day sits in the column, as percentages of it. */
 function band(window: GridWindow, start: number, end: number): React.CSSProperties {
@@ -69,6 +74,7 @@ function Placed({ item, until, lane, lanes, ...props }: ColumnProps & { item: Ca
       className="group absolute px-px pb-px"
       style={{ ...band(window, item.start, until), left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}
       data-testid={`cal-item-${item.key}`}
+      data-cal-item=""
       data-day={day.day}
     >
       <ItemCard {...props} item={item} compact={height < 40} time={height >= 56} className={cn("h-full", drag?.move && "cursor-grab")} onPointerDown={drag?.move} />
@@ -116,29 +122,39 @@ export function NowLine({ window, zone, now }: Pick<ColumnProps, "window" | "zon
 
 /** One day of the grid. */
 export function DayColumn(props: ColumnProps) {
-  const { day, window, pxPerHour, zone } = props
+  const { day, window, pxPerHour, zone, slots, owner, sheet } = props
   const hours = (window.end - window.start) / 60
   const inside = day.items.filter((item) => item.end > window.start && item.start < window.end)
+  // Hours an older day change closed are hatched and can be selected; anything else that closes hours is shaded.
+  const changed = !isDayOff(day) && day.override !== undefined && day.override.kind !== "off"
   return (
     <div
       data-cal-column={day.day}
       data-cal-from={window.start}
       data-cal-to={window.end}
-      className={cn("relative min-w-0 border-l border-[var(--separator)]", day.isToday && "bg-[var(--fill-quaternary)]")}
+      className={cn("relative min-w-0 select-none border-l border-[var(--separator)]", day.isToday && "bg-[var(--fill-quaternary)]")}
       style={{ height: hours * pxPerHour }}
+      onPointerDown={(event) => slots.press(event, day.day)}
+      onClick={(event) => slots.tap(event, day.day)}
     >
       {Array.from({ length: hours }, (_, index) => (
         <div key={index} aria-hidden className="absolute inset-x-0 border-t border-[var(--separator)]" style={{ top: index * pxPerHour }} />
       ))}
-      {day.closed.map(([start, end]) => (
-        <div key={start} data-testid="closed-hours" className={cn("absolute inset-x-0", HATCH)} style={band(window, start, end)} />
+      {restHours(day).map(([start, end]) => (
+        <div key={`rest-${start}`} aria-hidden data-testid="rest-hours" className={cn("pointer-events-none absolute inset-x-0", SHADE)} style={band(window, start, end)} />
       ))}
+      {changed
+        ? day.closed.map(([start, end]) => <ClosedHours key={start} day={day.day} owner={owner} sheet={sheet} style={band(window, start, end)} />)
+        : !isDayOff(day) && day.closed.map(([start, end]) => (
+          <div key={`closed-${start}`} aria-hidden data-testid="closed-hours" className={cn("pointer-events-none absolute inset-x-0", SHADE)} style={band(window, start, end)} />
+        ))}
       {layoutLanes(drawn(inside, pxPerHour)).map(({ item, end, lane, lanes }) => (
         <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} />
       ))}
       {day.deadlines.filter((deadline) => !deadline.dateOnly).map((deadline) => (
         <DeadlineMark key={deadline.todoId} deadline={deadline} window={window} zone={zone} />
       ))}
+      <SlotMark api={slots} day={day.day} />
       <Ghost day={day} window={window} />
       {day.isToday && <NowLine window={window} zone={zone} now={props.now} />}
     </div>

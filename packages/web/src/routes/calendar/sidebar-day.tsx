@@ -6,7 +6,7 @@ import type { CalendarWire } from "@/lib/calendar-api"
 import { TimeGrid } from "./grid/time-grid"
 import { useDrop } from "./grid/use-drop"
 import { CalendarLists } from "./lists/lists"
-import { dayModel, gridWindow, type DayModel } from "./model"
+import { dayModel, type DayModel } from "./model"
 import { DeadlineCard } from "./phone/deadline-card"
 import { ReadState } from "./read-state"
 import { SchedulerBar } from "./runs/scheduler-bar"
@@ -16,6 +16,8 @@ import { addDays, dayLong, dayMonth, weekdayShort } from "./time"
 import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "./use-calendar"
 
 const PX_PER_HOUR = 52
+/** The hours scroll inside this height, under the day's deadlines and the repeats that have no hour. */
+const HOURS_HEIGHT = "h-[min(560px,60dvh)]"
 
 function Heading({ day, today, onSelect }: { day: string; today: string; onSelect: (day: string | undefined) => void }) {
   return (
@@ -43,7 +45,7 @@ function Day({ data, day, owner }: { data: CalendarWire; day: DayModel; owner: s
       <DeadlineCard day={day} upcoming={data.deadlines} calendarZone={data.timeZone} owner={owner} sheet={false} />
       {error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{error}</p>}
       <div className="min-w-0 rounded-[var(--radius-lg)] bg-surface-secondary py-2 pr-1">
-        <TimeGrid days={[day]} window={gridWindow([day])} pxPerHour={PX_PER_HOUR} zone={zone} now={now} data={data} owner={owner} sheet={false} onDrop={drop} />
+        <TimeGrid days={[day]} pxPerHour={PX_PER_HOUR} zone={zone} now={now} data={data} owner={owner} sheet={false} onDrop={drop} hoursClassName={HOURS_HEIGHT} />
       </div>
       <CalendarLists data={data} owner={owner} sheet={false} />
     </div>

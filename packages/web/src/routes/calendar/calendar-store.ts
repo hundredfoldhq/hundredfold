@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react"
-import type { ViewMode } from "./model"
+import { parseView, type ViewMode } from "./model"
 
 /* What the sidebar and the tab share: whose calendar, and where the tab is looking. It lives as long as the
  * app does, so closing the tab and opening it again comes back to the same week. */
@@ -20,7 +20,8 @@ let state = START
 const listeners = new Set<() => void>()
 
 export function setCalendarUi(patch: Partial<CalendarUi>): void {
-  state = { ...state, ...patch }
+  // A view kept by an earlier release may be one that is gone: the 7-day view opens Week.
+  state = { ...state, ...patch, ...("mode" in patch ? { mode: parseView(patch.mode) } : {}) }
   for (const listener of listeners) listener()
 }
 
