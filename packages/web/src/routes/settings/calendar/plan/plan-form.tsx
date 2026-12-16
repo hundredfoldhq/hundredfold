@@ -133,7 +133,7 @@ export function Scheduler({ settings, locked, onChange, allowed }: Props & { all
         />
         <SwitchRow
           label="Run every hour"
-          hint={settings.runs.enabled ? "Only when something has changed. Time off and busy time start a run either way" : "Moot while AI runs are off"}
+          hint={settings.runs.enabled ? "Only when something has changed. Time off and busy time start a run either way" : "Has no effect while AI runs are off"}
           checked={settings.runs.hourly}
           disabled={locked || !settings.runs.enabled}
           onChange={(hourly) => onChange({ runs: { hourly } })}

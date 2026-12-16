@@ -294,7 +294,18 @@ export class CalendarRuns {
     }
     const results = [];
     for (const owner of owners) results.push(describe(await this.fireQuietly(owner, trigger)));
-    return results.length > 0 ? results.join(", ") : "no calendar is turned on";
+    return results.length > 0 ? results.join(", ") : this.nothingToCheck();
+  }
+
+  /** Why a check found no calendar: none is on, or those that are have switched AI runs off (or, for the hourly one, the hour). */
+  private nothingToCheck(): string {
+    const db = initDb();
+    const on = enabledOwners(db).filter((owner) => ownerIsActive(db, owner));
+    const off = on.filter((owner) => this.runsOff(owner));
+    if (off.length === 0) return "no calendar is turned on";
+    return off.length === on.length
+      ? "AI runs are off for every calendar that is turned on"
+      : "no calendar takes part: AI runs, or the hourly check, are off for each one that is turned on";
   }
 
   private fireLater(owner: string): void {
@@ -387,6 +398,8 @@ export class CalendarRuns {
 
   /** Why this calendar's runs are held although its config file has no problem, or null: the operator's to put right. */
   heldProblem(owner: string): string | null {
+    // With AI runs off nothing is held: no run is asked for, so the model it would use is no problem yet.
+    if (this.runsOff(owner)) return null;
     const config = this.options.config();
     return unpricedProblem(config, resolveRunner(config, checkConfig(config, owner).settings, this.options.job?.()));
   }

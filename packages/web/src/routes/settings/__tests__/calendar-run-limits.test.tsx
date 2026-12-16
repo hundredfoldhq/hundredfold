@@ -137,7 +137,7 @@ describe('AI runs', () => {
     expect((await runs()).checked).toBe(false)
     const hourly = screen.getByRole('switch', { name: 'Run every hour' }) as HTMLInputElement
     expect(hourly.disabled).toBe(true)
-    expect(screen.getByText('Moot while AI runs are off')).toBeTruthy()
+    expect(screen.getByText('Has no effect while AI runs are off')).toBeTruthy()
   })
 })
 

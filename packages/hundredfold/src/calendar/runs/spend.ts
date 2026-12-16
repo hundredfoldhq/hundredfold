@@ -24,12 +24,13 @@ export interface SpendRow {
   costUnknownRuns: number;
 }
 
-interface RunRow { engine: string | null; model: string | null; cost: number | null; running: number }
+/** `cost` is what the run recorded or the turn ledger holds for its session, whichever is more, as the monthly limit counts it. */
+interface RunRow { engine: string | null; model: string | null; cost: number; running: number }
 
 /** Whether a run that has finished says what it cost. A running one is not yet counted either way. */
 function costUnknown(run: RunRow): boolean {
   if (run.running === 1) return false;
-  if (run.cost !== null && run.cost > 0) return false;
+  if (run.cost > 0) return false;
   // Engines that report each turn's cost say so even when it is zero; a priced model's zero is a real zero.
   return run.engine !== "opencode" && !(run.model && priceFor(run.model));
 }
@@ -42,7 +43,9 @@ function nameOf(db: DatabaseType, owner: string): string {
 /** One calendar's row. */
 export function spendOf(db: DatabaseType, owner: string, since: string): SpendRow {
   const runs = db.prepare(
-    `SELECT engine, model, cost_usd AS cost, status = 'running' AS running FROM calendar_runs
+    `SELECT engine, model, status = 'running' AS running,
+            MAX(COALESCE(cost_usd, 0), COALESCE((SELECT SUM(cost) FROM engine_spend WHERE engine_spend.session_id = calendar_runs.session_id), 0)) AS cost
+       FROM calendar_runs
       WHERE owner = ? AND started_at >= ? AND status NOT IN ('skipped', 'refused')`,
   ).all(owner, since) as RunRow[];
   return {

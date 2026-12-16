@@ -199,28 +199,57 @@ async function replanFromNow(call: Call): Promise<string> {
   return `Planned again from now: ${(reply.released as unknown[]).length} unfinished blocks let go, ${reply.added} added, ${reply.moved} moved, ${reply.removed} removed.`;
 }
 
+/** What `settings` takes. Anything else is refused: a change sent outside `set` or `limits` would otherwise read as a read. */
+const SETTINGS_ARGS = ["owner", "set", "limits"];
+
 /**
  * `settings`: read a calendar's settings, or change them. A change is the form's own write, so the file's comments, unknown
  * keys and rules stay and a file with a mistake is refused; the version is read here, and once more if somebody wrote in between.
- * `limits` are the instance's, in config.yaml, which the gateway lets only the operator write (plan call 12).
+ * `limits` are the instance's, in config.yaml, which the gateway lets only the operator write (plan call 12). A call changes
+ * one or the other, never both: one that failed half way would leave the agent told of one and not the other.
  */
 async function settings(call: Call): Promise<string> {
   const { set, limits, owner } = call.fields;
+  const stray = Object.keys(call.fields).filter((name) => !SETTINGS_ARGS.includes(name));
+  if (stray.length > 0) {
+    throw new HundredfoldMcpToolError(
+      `settings does not take ${stray.join(", ")}. To change a calendar's settings send set: { "runs.enabled": false }; to change the instance's limits send limits: { monthlyUsd: 20 }; to read them send neither.`,
+    );
+  }
   if (set === undefined && limits === undefined) return settingsText(await readSettings(call));
+  if (set !== undefined && limits !== undefined) {
+    throw new HundredfoldMcpToolError("settings changes either set (the calendar's settings) or limits (the instance's), not both in one call; send two calls.");
+  }
   if (limits !== undefined) await send(call, "changing the instance's limits", "PATCH", "/api/calendar/limits", { set: limits });
-  if (set !== undefined) await changeSettings(call, set);
+  else await changeSettings(call, set);
   return changedText(owner === undefined ? undefined : String(owner), set as Fields | undefined, limits as Fields | undefined);
 }
 
 const readSettings = async (call: Call): Promise<SettingsReply> =>
   await send(call, "the calendar's settings", "GET", `/api/calendar/config?${query(call.fields, "owner")}`) as unknown as SettingsReply;
 
+interface Issue { message?: string; key?: string | null; line?: number | null }
+
+/**
+ * A refusal of a change to the file: why, then each problem with its line where there is one. The gateway says whether the
+ * value was the fault or the file already was, and an agent that is told which knows whether to try another value or to
+ * hand the file to its owner.
+ */
+function refusedChange(status: number, body: unknown): HundredfoldMcpToolError {
+  const reply = (body && typeof body === "object" ? body : {}) as { error?: string; problems?: string[]; issues?: Issue[] };
+  const found = Array.isArray(reply.issues) && reply.issues.length > 0
+    ? reply.issues.map((issue) => `${issue.line ? `line ${issue.line}: ` : ""}${issue.message ?? issue.key ?? "a problem"}`)
+    : Array.isArray(reply.problems) ? reply.problems : [];
+  if (status !== 422 || found.length === 0) return gatewayFailure("changing the settings", status, body);
+  return new HundredfoldMcpToolError(`changing the settings refused (422): ${reply.error ?? "the file would have problems"}. ${found.join("; ")}.`);
+}
+
 async function changeSettings(call: Call, set: unknown): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     const current = await readSettings(call);
     const reply = await gatewayRequest(call.ctx, "PATCH", "/api/calendar/config", { owner: call.fields.owner, set, expectedVersion: current.version });
     if (attempt === 0 && reply.status === 409 && (reply.body as Fields | null)?.code === "version_conflict") continue;
-    if (reply.status >= 400) throw gatewayFailure("changing the settings", reply.status, reply.body);
+    if (reply.status >= 400) throw refusedChange(reply.status, reply.body);
     return;
   }
 }

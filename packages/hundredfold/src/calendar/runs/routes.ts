@@ -4,7 +4,11 @@ import { isJsonMediaType } from "../../gateway/media-type.js";
 import { badRequest, json } from "../../gateway/route-helpers.js";
 import { LIMIT_NAMES, limitProblem } from "../../shared/calendar-config.js";
 import { INSTANCE_CONFIG_PATH } from "../../shared/calendar-settings.js";
-import { patchConfigFile } from "../../shared/config-document.js";
+import yaml from "js-yaml";
+import fs from "node:fs";
+import { validateConfigShape } from "../../shared/config.js";
+import { ConfigDocumentError, patchConfigFile, patchedConfigText } from "../../shared/config-document.js";
+import { unchangedDuplicates } from "../../shared/fallback-chain-load.js";
 import { initDb } from "../../shared/db.js";
 import { CONFIG_PATH } from "../../shared/paths.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
@@ -106,9 +110,13 @@ function refuseStale({ body, version }: ConfigWrite): void {
   if (body.expectedVersion !== version) throw new CalendarError(409, "version_conflict", "The config file changed since it was read");
 }
 
-function answerProblems(r: CalendarRequest, text: string, issues: ConfigIssue[]): void {
+/** `cause` tells a change that would break the file from a file that was already broken, which is the person's to put right first. */
+function answerProblems(r: CalendarRequest, text: string, issues: ConfigIssue[], cause: "change" | "file" = "change"): void {
   const problems = issues.map((issue) => issue.message);
-  json(r.res, { error: "The config file has problems", code: "calendar_config_invalid", problems, issues: locateIssues(text, issues) }, 422);
+  const error = cause === "file"
+    ? "The config file already has problems, so no setting can be changed until they are fixed"
+    : "That would give the config file problems, so nothing was written";
+  json(r.res, { error, code: "calendar_config_invalid", cause, problems, issues: locateIssues(text, issues) }, 422);
 }
 
 /** Write the whole file, unless it has problems that would hold runs. */
@@ -139,7 +147,7 @@ async function patchConfig(r: CalendarRequest): Promise<void> {
   const set = readConfigSet(write.body.set);
   refuseStale(write);
   const { issues } = checkConfigText(r.deps.getConfig(), write.text);
-  if (issues.length > 0) return answerProblems(r, write.text, issues);
+  if (issues.length > 0) return answerProblems(r, write.text, issues, "file");
   const edited = readsExactly(write.owner) ? editConfigText(write.text, set) : undefined;
   if (edited === undefined || edited.length > MAX_CONFIG_CHARS) {
     throw new CalendarError(422, "calendar_config_uneditable", "The form cannot change this file without touching the rest of it. Make the change in the config file itself");
@@ -173,10 +181,37 @@ async function patchLimits(r: CalendarRequest): Promise<void> {
   }
   const body = await readCalendarBody(r.req, r.res);
   if (!body) return;
-  const entries = readLimits(body);
-  patchConfigFile(CONFIG_PATH, entries.map(([name, value]) => ({ path: [...INSTANCE_CONFIG_PATH[`limits.${name}`]!], value })));
+  const named = readLimits(body);
+  const entries = named.map(([name, value]) => ({ path: [...INSTANCE_CONFIG_PATH[`limits.${name}`]!], value }));
+  refuseBadResult(entries);
+  patchConfigFile(CONFIG_PATH, entries);
   r.deps.reloadConfig?.();
-  json(r.res, { limits: Object.fromEntries(entries) });
+  json(r.res, { limits: Object.fromEntries(named) });
+}
+
+/**
+ * The write `PUT /api/config` makes, checked the same way: what the file would become must still load, or the gateway keeps
+ * the old limit while this answers that it changed. A mistake anywhere in the file is named and nothing is written.
+ */
+function refuseBadResult(entries: Array<{ path: string[]; value: unknown }>): void {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(CONFIG_PATH, "utf8");
+  } catch {
+    throw new CalendarError(500, "calendar_config_unreadable", "config.yaml could not be read, so no limit was changed");
+  }
+  let text: string;
+  try {
+    text = patchedConfigText(raw, entries).text;
+  } catch (err) {
+    if (!(err instanceof ConfigDocumentError)) throw err;
+    throw new CalendarError(422, "calendar_config_invalid", `${err.message}. Nothing was changed`);
+  }
+  const existing = yaml.load(raw);
+  const problems = validateConfigShape(yaml.load(text), { tolerateDuplicates: unchangedDuplicates(existing as Record<string, unknown>) });
+  if (problems.length > 0) {
+    throw new CalendarError(422, "calendar_config_invalid", `config.yaml has problems, so no limit was changed: ${problems.join("; ")}`);
+  }
 }
 
 /* ── Runs (FR-057) ──────────────────────────────────────────────────────────── */

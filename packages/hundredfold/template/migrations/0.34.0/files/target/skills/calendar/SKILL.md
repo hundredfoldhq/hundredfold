@@ -84,12 +84,13 @@ words, which you do not write.
 
 - `{ op: "settings" }` reads them, with what each means and who may change them. Anyone who may use a calendar may read its settings.
 - `{ op: "settings", args: { set: { "runs.enabled": false } } }` changes some: the same write the screen makes, so the file's
-  comments, rules and unknown lines stay, and a file with a mistake is refused, with the line. `null` turns off a setting that may be off.
+  comments, rules and unknown lines stay. A change that is refused says why, each problem with its line, and whether the value was
+  the fault or the file already had a mistake (then it is the owner's to put right first). `null` turns off a setting that may be off.
   Only a session that acts for the calendar's owner may write them. An employee the owner granted, one that acts for nobody, and a
   scheduler run may not. Change only what you were asked to, and say what you changed.
 - `runs.enabled: false` stops every AI run of that calendar and so what it costs; placement goes on. Missing means on.
 - The instance's limits are the operator's: `{ op: "settings", args: { limits: { monthlyUsd: null } } }`, written only by the operator or a
-  session acting for them. No monthly limit is the default; `monthlyUsd: 0` stops every run.
+  session acting for them. A call changes `set` or `limits`, not both; anything else in `args` is refused. No monthly limit is the default; `monthlyUsd: 0` stops every run.
 - Turning a calendar on, and naming the operator's account, stay a person's: neither is a setting here.
 
 | setting | what it is | may be |

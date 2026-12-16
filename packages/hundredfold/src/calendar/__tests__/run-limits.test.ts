@@ -24,6 +24,7 @@ beforeEach(() => {
   emptyCalendar(h.db);
   clearPrivacy(h.db);
   emptyRuns(h);
+  settings.beforeRun = undefined;
   fs.rmSync(path.join(home, "calendar"), { recursive: true, force: true });
 });
 
@@ -122,6 +123,15 @@ describe("a model with no known price (call C37, amended)", () => {
     }
   });
 
+  it("reports no held run while AI runs are off: none is asked for", async () => {
+    unpriced();
+    settings.calendar.runs = { monthlyUsdPerUser: 5 };
+    writeFile("runs:\n  enabled: false");
+    expect((await readConfig()).runsHeld).toBeNull();
+    writeFile("runs:\n  enabled: true");
+    expect((await readConfig()).runsHeld).toContain("monthly limit");
+  });
+
   it("names the limit when there is one, and the operator's own word when there is not", async () => {
     unpriced();
     settings.calendar.runs = { monthlyUsdPerUser: 5 };
@@ -145,6 +155,14 @@ describe("what each person has spent this month", () => {
     expect(spend).toEqual([{ owner: "@operator", name: "You", runs: 4, costUsd: 0.25, costUnknownRuns: 2 }]);
   });
 
+  it("takes a run's cost from the turn ledger when the run did not record it, so a run is not told as cost not known", async () => {
+    spent(0, { model: "claude-mystery", cost: null });
+    const session = h.registry.createSession({ engine: "claude", source: "calendar", sourceRef: "ledger", sessionKey: "ledger" } as never);
+    h.db.prepare("UPDATE calendar_runs SET session_id = ?").run(session.id);
+    h.db.prepare("INSERT INTO engine_spend (session_id, engine, model, cost, at_ms) VALUES (?, 'claude', 'claude-mystery', 1.5, ?)").run(session.id, Date.parse(at("2027-01-02", "07:30")));
+    expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 1, costUsd: 1.5, costUnknownRuns: 0 })]);
+  });
+
   it("counts a run of an engine that reports its cost, even at nothing", async () => {
     spent(0, { engine: "opencode", model: "provider/new", cost: 0 });
     expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 1, costUnknownRuns: 0 })]);
@@ -164,8 +182,8 @@ describe("AI runs off (call C75)", () => {
   it("starts nothing from the hourly job, and records nothing", async () => {
     off();
     await placedTodo();
-    expect(await h.runs.tick("hourly")).toBe("no calendar is turned on");
-    expect(await h.runs.tick("manual")).toBe("no calendar is turned on");
+    expect(await h.runs.tick("hourly")).toContain("AI runs are off");
+    expect(await h.runs.tick("manual")).toContain("AI runs are off");
     expect(h.spawned).toEqual([]);
     expect(rows()).toEqual([]);
   });
@@ -190,6 +208,36 @@ describe("AI runs off (call C75)", () => {
     expect(await h.runs.fire("@operator", "edit")).toEqual({ skipped: "runs_off" });
     expect(requested()).toBeNull();
     expect(rows()).toEqual([]);
+  });
+
+  it("reads nothing for a calendar whose runs are off: what comes from outside is not brought up to date", async () => {
+    off();
+    await placedTodo();
+    const asked: string[] = [];
+    settings.beforeRun = (owner) => void asked.push(owner);
+    expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "runs_off" });
+    expect(asked).toEqual([]);
+    // And the same calendar with them on is brought up to date, so the check above sees the hook at all.
+    writeFile("runs:\n  enabled: true");
+    expect(await h.runs.fire("@operator", "manual")).toHaveProperty("runId");
+    expect(asked).toEqual(["@operator"]);
+  });
+
+  it("starts nothing when it is switched off while the calendar is being brought up to date", async () => {
+    writeFile("runs:\n  enabled: true");
+    await placedTodo();
+    settings.beforeRun = () => off();
+    expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "runs_off" });
+    expect(h.spawned).toEqual([]);
+    expect(rows()).toEqual([]);
+    expect(requested()).toBeNull();
+  });
+
+  it("tells the hourly job that AI runs are off, and not that no calendar is on", async () => {
+    off();
+    await placedTodo();
+    expect(await h.runs.tick("hourly")).toBe("AI runs are off for every calendar that is turned on");
+    expect(await h.runs.tick("manual")).toBe("AI runs are off for every calendar that is turned on");
   });
 
   it("says why Run now cannot, through the route and not as a failure", async () => {

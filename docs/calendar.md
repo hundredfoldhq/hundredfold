@@ -603,7 +603,9 @@ Who may do what through the tool:
 - Only a **session acting for the calendar's owner** may **change** them. An employee the owner granted, a session that
   acts for nobody, and a scheduler run may not. A session that has read private content may not set `effort`, which is free
   text.
-- The instance's [limits](#costs-and-limits) are changed only by the operator, or by a session acting for them.
+- The instance's [limits](#costs-and-limits) are changed only by the operator, or by a session acting for them. A call changes
+  settings or limits, not both. A change that is refused says why, each problem with its line, and whether the value was at
+  fault or the file already had a mistake.
 - Turning a calendar on, and choosing which account is the operator, are a person's to do in the app, never a session's.
 
 ### Your rules

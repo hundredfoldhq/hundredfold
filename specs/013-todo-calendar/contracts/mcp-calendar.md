@@ -38,7 +38,7 @@ validated by the gateway, whose error names the missing or wrong field:
 | `work_block` (a Todo's placed block) | `id?` (omit to add for `todoId`), `start, end, pinned, doneMin, remove` |
 | `link_event` | `calendarId, eventId, board?, unlink?, ignore?` |
 | `run`, `replan_from_now`, `skip`, `time_off`, `read` | none beyond the top-level fields |
-| `settings` | none to read; to change, `set` (the settings of the owner's file, a nested one by its whole name, `runs.enabled`) and/or `limits` (`runsPerDay`, `monthlyUsd`, `concurrency`, `allowUnpricedModels`; the operator's alone). Call C75, C76 |
+| `settings` | none to read; to change, `set` (the settings of the owner's file, a nested one by its whole name, `runs.enabled`) or `limits` (`runsPerDay`, `monthlyUsd`, `concurrency`, `allowUnpricedModels`; the operator's alone), never both in one call, and no other argument. A refusal lists each problem with its line and says whether the change or the file already had it. Call C75, C76 |
 
 A field may be given beside `op` or inside `args`; the one beside `op` wins. `set_todo` acts on the
 calendar the Todo is on, and refuses an `owner` that is not it. `skip` acts on the calendar its repeating
