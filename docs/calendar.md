@@ -399,9 +399,9 @@ what it may write, so that nothing private reaches people who may not see it:
 |---|---|
 | The operator's calendar | Move and place blocks, add busy time and time off, change a day's hours and skip a repeating Todo, but without a title or a reason. Its busy time shows as **Busy**. It can also ignore or unlink an event, re-plan, and start a run |
 | A member's calendar | The same, with titles and reasons, if that member's calendar and personal board are the only private things it has read |
-| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Not its due or start date, and nothing else about it |
+| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Change its due or start date, as long as the edit is only the date. Nothing else about it: not its title, notes, person or priority, and no date with any of those beside it |
 
-So ask for new Todos, comments and new due dates before the agent reads the calendar, or start a new chat for them. A
+So ask for new Todos and comments before the agent reads the calendar, or start a new chat for them. A
 remote connector is free again [an hour after its last private read](private-boards.md#what-the-gateway-enforces).
 
 ### Hooks

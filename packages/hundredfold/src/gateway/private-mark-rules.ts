@@ -94,8 +94,29 @@ const scheduling: WriteRule = async (write) => {
   return (await pathTodo(write)) && SCHEDULING_REASON;
 };
 
-const todoEdit: WriteRule = (write) =>
-  (write.method === "PATCH" && idOn(write.pathname, "/api/work-items/:id/schedule") ? scheduling : todoWrite)(write);
+/** The fields of a Todo's own edit (`PATCH /api/work-items/:id`) that a body of dates may also carry: the version it is made against. */
+const DATE_EDIT_FIELDS: ReadonlySet<string> = new Set(["dueAt", "startAt", "expectedVersion"]);
+
+/**
+ * When a Todo is due or may start, like when it is worked on, may be changed whatever board it is on (plan call C49), by
+ * the body of a due or start date and nothing else. A date is a time the route parses, or null, and a value it does not
+ * parse is refused and kept nowhere, so it carries no words; every other field of the edit does (a title, a body, a person's
+ * name, a key kept as text, a reason). The version is the one field beside them, and a number. Which Todos the session
+ * may reach at all is still the access and scope gates' to decide.
+ */
+const datesOnly = (body: Record<string, unknown>): boolean => {
+  const fields = Object.keys(body);
+  return fields.some((field) => field !== "expectedVersion")
+    && fields.every((field) => DATE_EDIT_FIELDS.has(field))
+    && ((["dueAt", "startAt"] as const).every((field) => body[field] === undefined || body[field] === null || typeof body[field] === "string"))
+    && (body.expectedVersion === undefined || typeof body.expectedVersion === "number");
+};
+
+const todoEdit: WriteRule = async (write) => {
+  if (write.method !== "PATCH") return todoWrite(write);
+  if (idOn(write.pathname, "/api/work-items/:id/schedule")) return scheduling(write);
+  return idOn(write.pathname, "/api/work-items/:id") && datesOnly(await write.body()) ? undefined : todoWrite(write);
+};
 
 const todoCreate: WriteRule = async (write) => {
   const body = await write.body();

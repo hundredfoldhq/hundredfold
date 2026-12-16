@@ -87,7 +87,7 @@ export interface AssignWorkItemOptions {
  *  non-open department's boundary: a Todo whose ROOT sits in one keeps its
  *  department, for an employee elsewhere, `@operator` and an engine-only delegate
  *  alike. */
-function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | null): string | null {
+export function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | null): string | null {
   const rootDepartment = scopeDepartmentOfItem(item, getWorkItem);
   // FR-003: never move a Todo across a non-open boundary, in either direction. A root in a
   // non-open department keeps its Todo there; an open root keeps its Todo out of the

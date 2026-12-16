@@ -87,7 +87,9 @@ session gets `403 calendar_owner_forbidden` for a Todo on a calendar that is not
 calendar owner is anyone's to schedule.
 
 A session that carries private content may `PATCH` a Todo's schedule whatever board the Todo is on, as long as the
-body has no `reason`; with one it is `403 private_mark` unless that board may take the content (call C49).
+body has no `reason`; with one it is `403 private_mark` unless that board may take the content (call C49). The same
+session may `PATCH /api/work-items/:id` when the body is `dueAt`, `startAt` or both, with `expectedVersion` beside
+them and nothing else (call C54).
 
 ## Feature flag (existing route, one added key)
 

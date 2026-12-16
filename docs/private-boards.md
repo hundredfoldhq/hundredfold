@@ -57,6 +57,10 @@ feeds, live updates or the logs of runs, and every route about one of its Todos 
 Todo that does not exist. On a [calendar](calendar.md#privacy) its time shows as busy. Agent
 sessions on the board leave private boards out of their lists and searches unless they ask for one.
 
+**Giving work to someone on a board you are not on.** Assigning a Todo to an employee moves it to that employee's
+board, and delegating does the same, a new task included. If that board is private and you are not on it, the gateway
+refuses, because the Todo would leave your sight with no way back for you. The refusal does not name the board.
+
 **Usage and cost totals include private work.** The Statistics page and the cost report show the operator
 counts, times and costs by employee, model and day for every session, those on private boards
 included. They never name a Todo, a session or a board, or show any text.
