@@ -71,6 +71,19 @@ describe("the planner's own board", () => {
     expect(marks.carriesOnlyItsOwnBoard(h.db, s.opChat)).toBe(false);
   });
 
+  it("is carried by a copy of its chat, which takes every mark, and by no message it sends", async () => {
+    const planner = await chat(s.planner);
+    const copy = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice" } as never).id;
+    const sent = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice" } as never).id;
+    marks.copyMarks(h.db, planner, copy);
+    marks.inheritMarks(h.db, planner, sent);
+    expect([carried(copy), carried(sent)]).toEqual([[s.opBoard], []]);
+    // The duplicate route copies with the first, not the second.
+    const route = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "../../gateway/api.ts"), "utf-8");
+    expect(route).toContain("copyMarks(initDb(), params.id, newSession.id)");
+    expect(route).not.toContain("inheritMarks(initDb(), params.id, newSession.id)");
+  });
+
   it("is read with a calendar title and a Todo of the board, and still adds no other mark", async () => {
     const planner = await chat(s.planner);
     expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
@@ -193,6 +206,23 @@ describe("the standing places stay shut", () => {
     const after = await op("GET", `/api/work-items/${s.opTodo}`);
     expect(after.body.workItem.department ?? after.body.workItem.board).toBe(s.opBoard);
     expect((await op("GET", `/api/work-items/${sub}`)).body.workItem.parentId).toBe(s.opTodo);
+  });
+});
+
+describe("a move off the board", () => {
+  it("is refused to its employee in a chat the operator started, whatever it confirms: the board's own rule would have let the operator", async () => {
+    const { todoBoardMoveRefusal } = await import("../../gateway/todo-board-move.js");
+    const planner = await chat(s.planner);
+    const ordinary = await chat("alice");
+    const request = { headers: {} } as never;
+    const as = (id: string) => ({ kind: "session" as const, callerId: id, session: registry.getSession(id)! });
+    const move = { from: s.opBoard, to: null };
+    const refused = todoBoardMoveRefusal(request, h.context, as(planner), move, true);
+    expect(refused).toMatchObject({ status: 409, body: { code: "personal_board" } });
+    expect(refused?.body.error).toContain("does not move a Todo off its person's board");
+    // Moving something onto the board, or between two others, is none of this rule's.
+    expect(todoBoardMoveRefusal(request, h.context, as(planner), { from: null, to: s.opBoard }, true)?.body.error ?? "").not.toContain("does not move a Todo off");
+    expect(todoBoardMoveRefusal(request, h.context, as(ordinary), move, true)?.body.error ?? "").not.toContain("does not move a Todo off");
   });
 });
 

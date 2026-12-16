@@ -52,6 +52,7 @@ export function attachPtyWebSocket(
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
   let terminalReady = false;
   let lastGeometry: { cols: number; rows: number } | undefined;
+  let typed = false;
   const resumeDeadlineMs = options.resumeDeadlineMs ?? PTY_RESUME_DEADLINE_MS;
 
   // The upgrade only checked the viewer as the socket opened. The session can be given private content since, or the
@@ -218,7 +219,11 @@ export function attachPtyWebSocket(
     if (!viewer.open()) return;
     let message: any;
     try { message = JSON.parse(raw.toString()); } catch { return; }
-    if (message?.type === "stdin" || message?.type === "key" || message?.type === "input") recordWriters(initDb(), sessionId, options.behind?.());
+    if (!typed && (message?.type === "stdin" || message?.type === "key" || message?.type === "input")) {
+      // Whoever types is behind the chat from the first keystroke; one record for the socket, not one for each key.
+      typed = true;
+      recordWriters(initDb(), sessionId, options.behind?.());
+    }
     if (message?.type === "stdin" && typeof message.data === "string") {
       engine.writeStdin(sessionId, message.data);
     } else if (message?.type === "key" && typeof message.data === "string") {

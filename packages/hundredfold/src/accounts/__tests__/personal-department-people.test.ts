@@ -328,6 +328,32 @@ describe("a child's reply", () => {
     expect(await delivery()).toEqual({ kind: "parent-completion", status: "accepted" });
   });
 
+  it("carries the child's people to the session it replies to, and leaves a personal employee's own as they were", async () => {
+    const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
+    await pointDeliveriesAtTheWorld();
+    // An ordinary parent: a child somebody else has written in brings them to it when it replies.
+    const parent = await chat("alice", ["@operator"]);
+    const made = await tool(parent, "POST", "/api/sessions", { prompt: "x", employee: "alice" });
+    const child = registry.getSession(made.body.id as string)!;
+    expect((await sam("POST", `/api/sessions/${child.id}/message`, { message: "look at this" })).status).toBeLessThan(300);
+    registry.updateSession(child.id, { attemptToken: "attempt-parent" });
+    await notifyParentSessionAndWait(registry.getSession(child.id)!, { result: "done" }, { alwaysNotify: true });
+    for (let i = 0; i < 30 && !h.db.prepare("SELECT 1 FROM callback_deliveries WHERE target_session_id = ? AND status = 'accepted'").get(parent); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(behind(parent)).toEqual(["@operator", s.other.slot].sort());
+    expect(await reachesPlanner(() => Promise.resolve(parent))).toEqual(NONE);
+    // The planner's own chat: the same reply leaves its people as they were, so what it starts afterwards is its person's own.
+    const planner = await chat(s.planner);
+    const asked = await tool(planner, "POST", "/api/sessions", { prompt: "x", employee: "alice" });
+    const answering = registry.getSession(asked.body.id as string)!;
+    expect((await sam("POST", `/api/sessions/${answering.id}/message`, { message: "look at this" })).status).toBeLessThan(300);
+    registry.updateSession(answering.id, { attemptToken: "attempt-planner" });
+    await notifyParentSessionAndWait(registry.getSession(answering.id)!, { result: "done" }, { alwaysNotify: true });
+    for (let i = 0; i < 30 && !h.db.prepare("SELECT 1 FROM callback_deliveries WHERE target_session_id = ? AND status = 'accepted'").get(planner); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(behind(planner)).toEqual(["@operator"]);
+    const next = await tool(planner, "POST", "/api/sessions", { prompt: "y", employee: "alice" });
+    expect(behind(next.body.id as string)).toEqual(["@operator"]);
+  });
+
   it("still comes back when somebody else has written in the child, though the planner may write to it no more", async () => {
     const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
     await pointDeliveriesAtTheWorld();

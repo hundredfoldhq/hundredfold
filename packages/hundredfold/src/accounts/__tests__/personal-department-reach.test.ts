@@ -597,12 +597,12 @@ describe("the gateway's own sends into a chat", () => {
   });
 
   /** A delivery of any kind claimed and leased the way the gateway does it just before it sends. */
-  function claimedAbout(target: string, label: string, about: { sourceKind: "session" | "work-item"; sourceId: string; deliveryKind: string; meta?: Record<string, unknown> }): string {
+  function claimedAbout(target: string, label: string, about: { sourceKind: "session" | "work-item"; sourceId: string; deliveryKind: string; meta?: Record<string, unknown>; behind?: string[] }): string {
     const { delivery } = registry.claimSessionDelivery({
       targetSessionId: target, sourceKind: about.sourceKind, sourceId: about.sourceId, sourceAttempt: `probe:${label}:${Math.random()}`,
       sourceOutcome: "probe", sourceVersion: 1, deliveryKind: about.deliveryKind,
       // What these makers are: the gateway's own words, with nobody behind them.
-      behind: ["nobody"],
+      behind: about.behind ?? ["nobody"],
       payload: { message: "hello", displayMessage: "hello", ...(about.meta ? { meta: about.meta } : {}) },
     } as never);
     expect(registry.claimSessionDeliveryAttempt(delivery.id, Date.now(), 60_000)).toBeDefined();
@@ -648,6 +648,27 @@ describe("the gateway's own sends into a chat", () => {
     deliverHeartbeat(armHeartbeat({ ownerSessionId: strayChat, message: "keep going", everySeconds: 60 }), 1);
     expect(await afterwards(strayChat, "heartbeat")).toEqual(["dead_letter"]);
     expect(stored(strayChat)).toEqual([]);
+  });
+
+  it("carries a delivery into its chat only for those who were behind it when it was claimed: another owner's words are refused, the person's and the gateway's are not", async () => {
+    await pointDeliveriesAtTheWorld();
+    (await import("../../sessions/callbacks.js")).__resetCallbackRetrySweepForTest();
+    const { DELIVERY_ID_HEADER } = await import("../../gateway/own-delivery.js");
+    const plannerChat = await chat(s.planner, "op");
+    const todo = { sourceKind: "work-item" as const, sourceId: s.sharedTodo, deliveryKind: "todo-mention" };
+    const told = async (behind: string[], label: string): Promise<[number, string]> => {
+      const id = claimedAbout(plannerChat, label, { ...todo, behind });
+      const reply = await send(plannerChat, { [DELIVERY_ID_HEADER]: id }, { callbackDeliveryId: id });
+      return [reply.status < 300 ? 200 : reply.status, statusOf(id)];
+    };
+    expect(await told([s.other.slot], "another owner")).toEqual([409, "dead_letter"]);
+    expect(await told(["unknown"], "a browser with no account")).toEqual([409, "dead_letter"]);
+    expect(await told([`user:${s.member.userId}`], "a board member")).toEqual([409, "dead_letter"]);
+    expect(await told([s.op.slot], "the operator's account")).toEqual([200, "accepted"]);
+    expect(await told(["@operator"], "the operator's own token")).toEqual([200, "accepted"]);
+    expect(await told(["nobody"], "the gateway's own")).toEqual([200, "accepted"]);
+    // It was judged by who was behind it when it was claimed, which the ledger kept.
+    expect(h.db.prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? ORDER BY created_at LIMIT 1").pluck().get(plannerChat)).toContain(s.other.slot);
   });
 
   it("gives the real reason when the compaction turn is refused, and calls a stop a stop", async () => {
