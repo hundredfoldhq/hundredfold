@@ -152,6 +152,183 @@ async function showRepeating(place) {
   await place.getByRole('region', { name: 'Repeating' }).first().scrollIntoViewIfNeeded({ timeout: 3_000 }).catch(() => {})
 }
 
+
+/* ── The grid's screens: the 24-hour grid, its views, a slot, blocked time (seed.mjs, seedGrid) ───────────────────────── */
+
+/** The time in the browser is mid-morning, so the grid opens on the day's start whatever hour the capture runs at. */
+const midMorning = async (page) => {
+  const now = new Date()
+  now.setHours(10, 30, 0, 0)
+  await page.clock.setFixedTime(now)
+}
+
+/** The calendar's tab, opened by View all. */
+async function openTab(page) {
+  await openCalendarSection(page)
+  await page.getByRole('link', { name: 'View all: open the Calendar tab' }).click()
+  const tab = page.getByTestId('pane-calendar-view')
+  await showDay(tab)
+  await tab.getByRole('button', { name: /Write the quarterly summary/ }).first().waitFor({ timeout: 10_000 })
+  return tab
+}
+
+/** A view of the tab: a build before the Month view has no such radio and is left on its week. */
+async function chooseView(page, place, name) {
+  const radio = place.getByRole('radio', { name, exact: true })
+  if (await radio.count()) await radio.check({ force: true })
+  await page.waitForTimeout(800)
+}
+
+/** Where `minute` of a day's column is on screen, for the pointer. A grid that scrolls in its own area is scrolled to put it in view. */
+async function atMinute(place, index, minute, scroll = true) {
+  const column = place.locator('[data-cal-column]').nth(index)
+  const scroller = place.getByTestId('hours-scroll')
+  const [from, to] = await column.evaluate((el) => [Number(el.dataset.calFrom), Number(el.dataset.calTo)])
+  if (scroll && (await scroller.count())) {
+    const [height, view] = await Promise.all([column.evaluate((el) => el.getBoundingClientRect().height), scroller.evaluate((el) => el.clientHeight)])
+    await scroller.evaluate((el, top) => { el.scrollTop = top }, Math.max(0, ((minute - from) / (to - from)) * height - view / 2))
+  } else if (scroll) {
+    await column.scrollIntoViewIfNeeded()
+  }
+  const box = await column.boundingBox()
+  return { x: box.x + box.width / 2, y: box.y + ((minute - from) / (to - from)) * box.height }
+}
+
+const GRID = { calendar: true, url: (f) => `/?session=${f.chatSession}`, ready: PLAN_READY, setup: midMorning }
+
+export const GRID_SCREENS = [
+  {
+    ...GRID,
+    name: 'calendar-grid-week',
+    viewports: ['desktop'],
+    title: 'Calendar tab, week at 1440 wide: all 24 hours, opening at the day\'s start, with Due and Any time above the hours',
+    prepare: async (page) => {
+      await openTab(page)
+      await putDown(page)
+    },
+  },
+  {
+    ...GRID,
+    name: 'calendar-grid-week-wide',
+    viewports: ['desktop'],
+    widths: { desktop: 2200 },
+    title: 'Calendar tab, week at 2200 wide: as many days as fit at about 132px',
+    prepare: async (page) => {
+      await openTab(page)
+      await putDown(page)
+    },
+  },
+  {
+    ...GRID,
+    name: 'calendar-grid-day',
+    viewports: ['desktop'],
+    title: 'Calendar tab, day',
+    prepare: async (page) => {
+      const tab = await openTab(page)
+      await chooseView(page, tab, 'Day')
+      await putDown(page)
+    },
+  },
+  {
+    ...GRID,
+    name: 'calendar-grid-month',
+    viewports: ['desktop'],
+    title: 'Calendar tab, month: Monday first, a few lines in each day and "N more"',
+    prepare: async (page) => {
+      const tab = await openTab(page)
+      await chooseView(page, tab, 'Month')
+      await putDown(page)
+    },
+  },
+  {
+    ...GRID,
+    name: 'calendar-grid-slot-menu',
+    viewports: ['desktop'],
+    title: 'Calendar tab: a drag on empty hours, and the menu beside the slot',
+    prepare: async (page) => {
+      const tab = await openTab(page)
+      await atMinute(tab, 4, 11 * 60 + 40)
+      const from = await atMinute(tab, 4, 11 * 60, false)
+      const to = await atMinute(tab, 4, 12 * 60 + 20, false)
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, (from.y + to.y) / 2, { steps: 4 })
+      await page.mouse.move(to.x, to.y, { steps: 4 })
+      await page.mouse.up()
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    ...GRID,
+    name: 'calendar-grid-blocked',
+    viewports: ['desktop'],
+    title: 'Calendar tab: blocked time with its note, selected, beside a Fixed event and Unavailable',
+    prepare: async (page) => {
+      const tab = await openTab(page)
+      await tab.getByRole('button', { name: /^Writing/ }).first().focus()
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    ...GRID,
+    name: 'calendar-grid-side',
+    viewports: ['desktop'],
+    title: 'Calendar sidebar: the day, all 24 hours, scrolling under its deadlines',
+    prepare: async (page) => {
+      await openCalendarSection(page)
+      await page.getByRole('complementary', { name: 'Calendar' }).getByRole('button', { name: 'Next day' }).click()
+      await page.waitForTimeout(800)
+      await putDown(page)
+    },
+  },
+  {
+    calendar: true,
+    name: 'calendar-grid-phone-day',
+    viewports: ['narrow'],
+    title: 'Phone: the day as the grid, at 88px an hour',
+    url: () => '/calendar',
+    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    setup: midMorning,
+    prepare: async (page) => {
+      await showDay(page)
+      await page.waitForTimeout(600)
+    },
+  },
+  {
+    calendar: true,
+    name: 'calendar-grid-phone-month',
+    viewports: ['narrow'],
+    title: 'Phone: a small month, a mark on the days that hold something, and the picked day under it',
+    url: () => '/calendar',
+    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    setup: midMorning,
+    prepare: async (page) => {
+      await showDay(page)
+      await chooseView(page, page, 'Month')
+    },
+  },
+  {
+    calendar: true,
+    name: 'calendar-grid-phone-menu',
+    viewports: ['narrow'],
+    title: 'Phone: a tap on an empty hour opens the menu as a bottom sheet',
+    url: () => '/calendar',
+    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    setup: midMorning,
+    prepare: async (page) => {
+      await showDay(page)
+      await page.waitForTimeout(600)
+      // A build whose phone day is a list has no empty hours to tap.
+      if (await page.locator('[data-cal-column]').count()) {
+        const at = await atMinute(page, 0, 18 * 60)
+        await page.mouse.click(at.x, at.y)
+        await page.waitForTimeout(600)
+      }
+    },
+  },
+]
+
 export const CALENDAR_SCREENS = [
   {
     name: 'calendar-repeat-week',

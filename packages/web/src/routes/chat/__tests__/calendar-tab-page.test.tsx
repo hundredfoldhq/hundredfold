@@ -107,7 +107,8 @@ describe('the calendar tab on the chat page', () => {
     renderRoute('/calendar')
 
     await waitFor(() => expect(document.querySelector('[data-phone-tab="calendar:"]')).not.toBeNull())
-    expect(await screen.findByText('Nothing scheduled')).toBeTruthy()
+    // The phone's day is the grid, whose hours scroll in an area of their own.
+    expect(await screen.findByTestId('hours-scroll')).toBeTruthy()
     const bar = screen.getByRole('navigation', { name: 'Primary' })
     await waitFor(() => expect(within(bar).getByRole('link', { name: 'Calendar' }).getAttribute('aria-current')).toBe('page'))
   })

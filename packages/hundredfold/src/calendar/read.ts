@@ -133,8 +133,17 @@ function datesOf(range: Range, zone: string): { first: string; last: string } {
   return { first: localDate(range.from, zone), last: localDate(range.to - 1, zone) };
 }
 
+/**
+ * The block a linked event's Todo holds its time in. The read leaves it out, as the event and it are one thing seen twice, so
+ * "Mark done" on the event needs to be told which block that is, and how much of it is done.
+ */
+function fixedBlockOf(blocks: readonly PlacerBlock[], todoId: string, start: string, end: string): { blockId: string; doneMin: number } | undefined {
+  const own = blocks.find((block) => block.source === "fixed" && block.todoId === todoId && Date.parse(block.end) > Date.parse(start) && Date.parse(block.start) < Date.parse(end));
+  return own ? { blockId: own.id, doneMin: own.doneMin } : undefined;
+}
+
 /** The stored external events that fall in the range, as the placer read them (FR-063). */
-function externalIn(db: DatabaseType, owner: string, zone: string, range: Range) {
+function externalIn(db: DatabaseType, owner: string, zone: string, range: Range, blocks: readonly PlacerBlock[]) {
   const stored = new Map(listEvents(db, owner).map((event) => [externalId(event.calendarId, event.eventId), event]));
   const ignoredWhole = ignoredCalendars(db, owner);
   return readExternalEvents(db, owner, zone).filter(overlapping(range)).map((event) => {
@@ -143,7 +152,7 @@ function externalIn(db: DatabaseType, owner: string, zone: string, range: Range)
     // Ignored with its whole calendar, it cannot be brought back by itself.
     const calendarIgnored = ignoredWhole.has(calendarId);
     const row = { id, calendarId, eventId, title, start, end, allDay, busy, ignored, calendarIgnored, editable };
-    return { ...row, ...(linkedTodoId ? { todoId: linkedTodoId } : {}) };
+    return { ...row, ...(linkedTodoId ? { todoId: linkedTodoId, ...fixedBlockOf(blocks, linkedTodoId, start, end) } : {}) };
   });
 }
 
@@ -177,7 +186,7 @@ export function placementView(query: PlacementQuery): PlacementView {
   leaveUnmarked(db, states, snapshot.timeZone);
   const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
-  const external = externalIn(db, owner, snapshot.timeZone, range);
+  const external = externalIn(db, owner, snapshot.timeZone, range, snapshot.blocks);
   return {
     external,
     overrides: listOverrides(db, owner).filter((override) => override.date >= days.first && override.date <= days.last)

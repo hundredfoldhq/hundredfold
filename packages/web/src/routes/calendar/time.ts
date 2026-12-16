@@ -14,6 +14,17 @@ export function daysBetween(from: string, to: string): number {
   return parseDate(to).compare(parseDate(from))
 }
 
+/** The first of the month `day` is in. */
+export const monthStart = (day: string): string => parseDate(day).set({ day: 1 }).toString()
+
+/** The first of the month `amount` months from the one `day` is in. */
+export const addMonths = (day: string, amount: number): string => parseDate(monthStart(day)).add({ months: amount }).toString()
+
+export const daysInMonth = (day: string): number => daysBetween(monthStart(day), addMonths(day, 1))
+
+/** The Monday on or before `day`. */
+export const mondayOf = (day: string): string => addDays(day, -getDayOfWeek(parseDate(day), "en-GB", "mon"))
+
 export const weekdayKey = (day: string): Weekday => WEEKDAYS[getDayOfWeek(parseDate(day), "en-GB", "mon")]!
 
 /** The day and minute of day `zone` reads at an instant. */
@@ -63,6 +74,9 @@ export const dayShort = (day: string): string => `${weekdayShort(day)} ${dayNumb
 export const dayLong = (day: string): string => `${format(day, { weekday: "long" })} ${format(day, { day: "numeric", month: "short" })}`
 /** `13 Dec` */
 export const dayMonth = (day: string): string => format(day, { day: "numeric", month: "short" })
+
+/** `December 2026` */
+export const monthLabel = (day: string): string => format(day, { month: "long", year: "numeric" })
 
 /** `13 – 19 Dec`, or `30 Nov – 6 Dec` across a month. */
 export function spanLabel(first: string, last: string): string {

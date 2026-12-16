@@ -52,10 +52,13 @@ function useForPersonalBoard(parentId: string, department: string | null, depart
 export function NewTodoDialog({
   onClose,
   onCreated,
+  onTodoMade,
   defaults,
 }: {
   onClose: () => void
   onCreated: () => void
+  /** Told the id of each Todo as it is made (and its agent and person are set, or have failed to be), before the dialog closes. */
+  onTodoMade?: (todoId: string) => void
   defaults?: {
     /** Seeds the title, so a create started from the palette keeps its words. */
     title?: string
@@ -177,11 +180,13 @@ export function NewTodoDialog({
         await assignOnCreate(created.workItem, { assignee, person: personal ? null : person })
       } catch (caught) {
         // The Todo exists: clear the form so another click cannot create it again, and say which slot is still unset.
+        onTodoMade?.(created.workItem.id)
         reset()
         setBusy(false)
         setError(`Created ${created.workItem.id}, but couldn't set the ${caught instanceof AssignOnCreateError ? caught.slots.join(" and ") : "agent or person"}. Set it on the Todo.`)
         return
       }
+      onTodoMade?.(created.workItem.id)
       if (keepOpen) {
         reset()
         setBusy(false)
@@ -193,7 +198,7 @@ export function NewTodoDialog({
       setBusy(false)
       setError(operatorSafeTodoError(caught, "Failed to create"))
     }
-  }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId])
+  }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId, onTodoMade])
 
   const closePicker = () => setPicker(null)
   const togglePicker = (next: CreatePicker) => setPicker((current) => current === next ? null : next)
