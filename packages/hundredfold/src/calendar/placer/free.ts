@@ -41,6 +41,8 @@ export interface Calendar {
   away: Span[]
   /** Merged buffers around meetings. */
   buffers: Span[]
+  /** Merged time reserved for repeating Todos' occurrences that are not Todos yet: taken as fixed blocks are. */
+  reserved: Span[]
   /** Merged hours of one schedule; empty for one that does not exist. */
   scheduleSpans(scheduleId: string | null): Span[]
   /** Merged hours of every schedule together. */
@@ -183,6 +185,7 @@ export function buildCalendar(snapshot: PlacerSnapshot, now: number): Calendar {
     meetings: merge(meetings),
     away: merge([...timed.filter((time) => time.allDay), ...exclusions]),
     buffers: meetingBuffers(snapshot, meetings),
+    reserved: merge((snapshot.reserved ?? []).map((span) => ({ start: toMin(span.start), end: toMin(span.end) }))),
     ...scheduleReader(snapshot, zone, window),
   }
   return { ...calendar, openSpans: openReader(calendar, window) }

@@ -5,7 +5,9 @@ import type { WorkItem } from "../work-items/store.js";
 import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
 import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 import { dateOnlyFields, readDateOnly } from "./precision.js";
-import { ownsSchedule } from "./store.js";
+import { hasPeriodEndDue } from "./series-due.js";
+import { zoneConfig } from "./start-instant.js";
+import { ownerTimeZone, ownsSchedule } from "./store.js";
 
 /** `todo_schedule`: a Todo's scheduling fields, held beside it. */
 
@@ -112,6 +114,9 @@ function deadlineOf(db: DatabaseType, todoId: string): { deadlineState: string |
 export function scheduleView(db: DatabaseType, item: WorkItem) {
   const fields = readScheduleFields(db, item.id);
   const owner = scheduleOwnerOf(fields, item);
+  // A repeat's period end is no deadline of anybody's (C66): the Todo made with it is on track for nothing a person set.
+  const dueFromRepeat = hasPeriodEndDue(db, item.id, ownerTimeZone(db, owner, zoneConfig()));
+  const state = deadlineOf(db, item.id);
   return {
     todoId: item.id,
     owner,
@@ -130,7 +135,9 @@ export function scheduleView(db: DatabaseType, item: WorkItem) {
     fixedDurationMin: fields.fixedDurationMin,
     seriesId: fields.seriesId,
     ...dateOnlyFields(item, readDateOnly(db, item.id)),
-    ...deadlineOf(db, item.id),
+    ...(dueFromRepeat && state.deadlineState === "on_track" ? { ...state, deadlineState: null } : state),
+    /** Its due date is the end of its repeat's period, and nobody changed it. */
+    dueFromRepeat,
     version: item.version,
   };
 }

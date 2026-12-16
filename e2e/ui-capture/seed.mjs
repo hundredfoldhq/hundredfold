@@ -325,6 +325,27 @@ async function seedApi(baseUrl, repo) {
   const list = Array.isArray(sessions) ? sessions : sessions.sessions ?? []
   writeFixtures(repo, list, created)
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_PAGES) seedCalendarHookRuns(repo)
+  if (process.env.HUNDREDFOLD_CAPTURE_SEED_REPEATS) await seedRepeats(call)
+}
+
+// Repeats for the calendar-repeat screens: one habit three times a day (three repeats, as the editor makes them), one
+// with no set time, and two Todos the planner fits around them. Today and the next day's Todos are made at once, as the
+// gateway makes them; the days after are previews on the build that has them.
+async function seedRepeats(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
+  const board = (await call('GET', '/api/calendar/series')).boards?.[0]?.value ?? 'general'
+  const base = { board, kind: 'must_do', rule: { freq: 'daily', interval: 1 }, startsOn: today, stackLimit: 20 }
+  for (const fixedTime of ['09:00', '13:00', '17:00']) {
+    await call('POST', '/api/calendar/series', { ...base, fixedTime, template: { title: 'Stretch break', estimateMin: 15 } })
+  }
+  await call('POST', '/api/calendar/series', { ...base, template: { title: 'Water the plants', estimateMin: 10 } })
+  for (const [title, estimateMin] of [['Write the quarterly summary', 150], ['Review the design notes', 90]]) {
+    const { workItem } = await call('POST', '/api/work-items', { title, priority: 2, body: 'Neutral fixture used for interface captures.' })
+    const { version } = await call('GET', `/api/work-items/${workItem.id}/schedule`)
+    await call('PATCH', `/api/work-items/${workItem.id}/schedule`, { expectedVersion: version, autoSchedule: true, estimateMin, estimateKind: 'confirmed', minChunkMin: 30 })
+  }
 }
 
 // Runs of a hook on calendar events, beside the Todo runs the Hooks page already lists: one on the operator's calendar

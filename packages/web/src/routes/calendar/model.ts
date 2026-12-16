@@ -1,5 +1,5 @@
 import type {
-  BlockWire, BusyWire, CalendarWire, DayLoadWire, DeadlineWire, ExternalWire, OverrideWire, ScheduleWire,
+  BlockWire, BusyWire, CalendarWire, DayLoadWire, DeadlineWire, ExternalWire, OverrideWire, PreviewWire, ScheduleWire,
 } from "@/lib/calendar-api"
 import { addDays, DAY_MIN, instantAt, minuteOf, weekdayKey, zoned } from "./time"
 
@@ -17,6 +17,8 @@ export type CalendarItem =
   | (Timed & { kind: "block"; block: BlockWire })
   | (Timed & { kind: "busy"; busy: BusyWire })
   | (Timed & { kind: "external"; external: ExternalWire })
+  /** A repeat's next occurrence at a fixed time: not a Todo yet, so drawn dashed, and it holds its time. */
+  | (Timed & { kind: "preview"; preview: PreviewWire })
 
 export interface DayModel {
   day: string
@@ -29,6 +31,8 @@ export interface DayModel {
   timeOff: BusyWire[]
   /** All-day events from the external calendar, named beside it. */
   allDay: ExternalWire[]
+  /** Repeats with no set time that have no Todo for this day yet: lines on the day, never under Due. */
+  anyTime: PreviewWire[]
   override?: OverrideWire
   /** The working hours that fall on the day: the default schedule's. */
   work: Array<[number, number]>
@@ -55,21 +59,25 @@ function coversDay(busy: Pick<BusyWire, "start" | "end">, day: string, calendarZ
   return first <= day && day <= last
 }
 
-function timedItems(data: CalendarWire, day: string, zone: string): CalendarItem[] {
+/** What each kind of item is drawn from on the day, clipped to it. */
+function itemsOn(data: CalendarData, day: string, zone: string): CalendarItem[] {
   const items: CalendarItem[] = []
-  for (const block of data.blocks) {
-    const span = clip(block.start, block.end, day, zone)
-    if (span) items.push({ kind: "block", key: block.id, block, ...span })
+  const add = (item: { kind: CalendarItem["kind"]; key: string } & Record<string, unknown>, span: { start: number; end: number } | null) => {
+    if (span) items.push({ ...item, ...span } as CalendarItem)
   }
-  for (const busy of data.busy) {
-    const span = busy.allDay ? null : clip(busy.start, busy.end, day, zone)
-    if (span) items.push({ kind: "busy", key: `${busy.id}@${busy.start}`, busy, ...span })
+  for (const block of data.blocks) add({ kind: "block", key: block.id, block }, clip(block.start, block.end, day, zone))
+  for (const busy of data.busy) add({ kind: "busy", key: `${busy.id}@${busy.start}`, busy }, busy.allDay ? null : clip(busy.start, busy.end, day, zone))
+  for (const external of data.external) add({ kind: "external", key: external.id, external }, external.allDay ? null : clip(external.start, external.end, day, zone))
+  for (const preview of data.previews ?? []) {
+    add({ kind: "preview", key: `preview-${preview.seriesId}-${preview.date}`, preview }, preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null)
   }
-  for (const external of data.external) {
-    const span = external.allDay ? null : clip(external.start, external.end, day, zone)
-    if (span) items.push({ kind: "external", key: external.id, external, ...span })
-  }
-  return items.sort((a, b) => a.start - b.start || b.end - a.end || a.key.localeCompare(b.key))
+  return items
+}
+
+type CalendarData = Pick<CalendarWire, "blocks" | "busy" | "external" | "previews">
+
+function timedItems(data: CalendarWire, day: string, zone: string): CalendarItem[] {
+  return itemsOn(data, day, zone).sort((a, b) => a.start - b.start || b.end - a.end || a.key.localeCompare(b.key))
 }
 
 /** A date-only deadline names a day, the UTC date of its instant; a timed one falls where the reader's zone puts it. */
@@ -149,6 +157,8 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
     items: timedItems(data, day, zone),
     timeOff: timeOffOn(data, day),
     allDay: data.external.filter((event) => event.allDay && coversDay(event, day, data.timeZone)),
+    // A day by name: the day the repeat is for, wherever it is read from, as a whole-day deadline is.
+    anyTime: (data.previews ?? []).filter((preview) => preview.start === null && preview.date === day),
     override: overrideOn(data, day),
     work: workOn(data, day, zone, defaultScheduleId),
     closed: closedOn(data, day, zone),
@@ -186,7 +196,7 @@ export const isDayOff = (day: Pick<DayModel, "override" | "timeOff">): boolean =
 /** The week view leaves out a day with no working hours and nothing on it; the 7-day view keeps all seven. */
 export function weekColumns(days: DayModel[]): DayModel[] {
   const kept = days.filter((day) =>
-    day.isToday || day.items.length > 0 || day.deadlines.length > 0 || hasAllDay(day) || Boolean(day.override)
+    day.isToday || day.items.length > 0 || day.deadlines.length > 0 || day.anyTime.length > 0 || hasAllDay(day) || Boolean(day.override)
     || day.work.length > 0)
   return kept.length > 0 ? kept : days
 }

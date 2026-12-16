@@ -83,7 +83,7 @@ function Rule({ form, change }: { form: SeriesForm; change: Change }) {
   )
 }
 
-function Timing({ form, change }: { form: SeriesForm; change: Change }) {
+function Timing({ form, change, another }: { form: SeriesForm; change: Change; another?: () => void }) {
   const fixed = form.fixedTime !== ""
   return (
     <div className="flex flex-col gap-2.5">
@@ -93,6 +93,12 @@ function Timing({ form, change }: { form: SeriesForm; change: Change }) {
       </div>
       <div className="grid grid-cols-2 gap-2">
         {fixed && <Field label="Time"><Input type="time" step={300} value={form.fixedTime} onChange={(event) => change({ fixedTime: event.target.value })} /></Field>}
+        {fixed && another && (
+          <div className="col-span-2 flex flex-col gap-1">
+            <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
+            <p className="text-[11.5px] text-[var(--text-secondary)]">A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</p>
+          </div>
+        )}
         <div className={fixed ? undefined : "col-span-2"}>
           <Field label="Estimate (minutes)"><Input inputMode="numeric" placeholder="Your default" value={form.estimateMin} onChange={(event) => change({ estimateMin: event.target.value })} /></Field>
         </div>
@@ -106,11 +112,12 @@ function Timing({ form, change }: { form: SeriesForm; change: Change }) {
 function useSeriesSave(series: SeriesWire | undefined, owner: string | undefined, onClose: () => void) {
   const write = useCalendarWrite()
   const [invalid, setInvalid] = useState<string | null>(null)
-  const save = (form: SeriesForm) => {
+  /** `then` is what happens once it is saved: by default the editor closes. */
+  const save = (form: SeriesForm, then: () => void = onClose) => {
     const input = seriesInput(form)
     if (typeof input === "string") return setInvalid(input)
     setInvalid(null)
-    write.run(() => (series ? confirmingPrivateMove((confirm) => (confirm ? patchSeries(series.id, input, true) : patchSeries(series.id, input))) : createSeries(owner, input)), onClose)
+    write.run(() => (series ? confirmingPrivateMove((confirm) => (confirm ? patchSeries(series.id, input, true) : patchSeries(series.id, input))) : createSeries(owner, input)), then)
   }
   // Asked to close its open Todos too, and some could not be: that is said before the editor goes.
   const [left, setLeft] = useState(0)
@@ -195,16 +202,41 @@ function Standing({ series, form, change }: { series: SeriesWire; form: SeriesFo
   )
 }
 
-/** Make or change a repeating Todo (FR-040, FR-047, FR-048): a change reaches only what is not yet made. */
-export function SeriesEditor({ series, day, owner, sheet, onClose }: {
+/** Four hours on, as far as the day allows: where a second time of day is likely to be, which the person then sets. */
+function laterTime(time: string): string {
+  const minutes = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 240
+  const clamped = Math.min(minutes, 22 * 60)
+  return `${String(Math.floor(clamped / 60)).padStart(2, "0")}:${String(clamped % 60).padStart(2, "0")}`
+}
+
+interface EditorProps {
   series?: SeriesWire
   day: string
   owner: string | undefined
   sheet: boolean
   onClose: () => void
-}) {
+}
+
+/**
+ * Make or change a repeating Todo (FR-040, FR-047, FR-048): a change reaches only what is not yet made. A repeat has one
+ * time of day (call C67); three times a day is three repeats, and **Add another time** saves this one and opens a new
+ * editor with the same settings and a later time.
+ */
+export function SeriesEditor(props: EditorProps) {
+  const [next, setNext] = useState<{ form: SeriesForm; count: number } | undefined>()
+  if (!next) return <Editor {...props} onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) }, count: 1 })} />
+  // The same settings again, as a new repeat: its own editor, and it can be followed by another.
+  return (
+    <Editor
+      key={next.count} {...props} series={undefined} seed={next.form}
+      onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) }, count: next.count + 1 })}
+    />
+  )
+}
+
+function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
   const boards = useSeriesBoards(owner)
-  const [form, setForm] = useState(() => seriesForm(series, day, ""))
+  const [form, setForm] = useState(() => seed ?? seriesForm(series, day, ""))
   const board = form.board || boards[0]?.value || ""
   const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
   const { save, remove, left, pending, error } = useSeriesSave(series, owner, onClose)
@@ -216,7 +248,7 @@ export function SeriesEditor({ series, day, owner, sheet, onClose }: {
         <Choice label="Board" value={board} options={boards.map((option) => [option.value, option.label])} onChange={(next) => change({ board: next })} />
         <Kind form={form} change={change} />
         <Rule form={form} change={change} />
-        <Timing form={form} change={change} />
+        <Timing form={form} change={change} another={() => save({ ...form, board }, () => onAnother({ ...form, board }))} />
         {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
         {series && <Standing series={series} form={form} change={change} />}
         <EditorError>{error}</EditorError>

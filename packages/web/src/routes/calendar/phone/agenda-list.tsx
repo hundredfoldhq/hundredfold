@@ -3,6 +3,7 @@ import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { ItemCard, type ItemContext } from "../grid/item-card"
 import type { DayModel } from "../model"
 import { clock, zoned } from "../time"
+import { AnyTimeLine } from "../grid/preview-card"
 import { agenda, type AgendaRow } from "./agenda"
 
 /** The time it is, and a line from it unless it sits over an item's card. */
@@ -51,13 +52,18 @@ function Row({ row, ...context }: ItemContext & { row: AgendaRow }) {
 
 export function AgendaList({ day, zone, now, ...context }: ItemContext & { day: DayModel; zone: string; now: number }) {
   const rows = agenda(day, day.isToday ? zoned(now, zone).minute : null)
-  const listed = rows.some((row) => row.kind === "item")
+  const listed = rows.some((row) => row.kind === "item") || day.anyTime.length > 0
   return (
     <div className="flex flex-col gap-1.5">
       {day.closed.length > 0 && day.timeOff.length === 0 && (
         <p className="text-[12px] text-[var(--text-secondary)]">
           Closed {day.closed.map(([from, to]) => `${clock(from)}–${clock(to)}`).join(", ")}
         </p>
+      )}
+      {day.anyTime.length > 0 && (
+        <ul className="flex flex-col gap-1" aria-label="Any time" data-testid={`any-time-${day.day}`}>
+          {day.anyTime.map((preview) => <li key={`${preview.seriesId}-${preview.date}`}><AnyTimeLine preview={preview} owner={context.owner} sheet={context.sheet} /></li>)}
+        </ul>
       )}
       <ul className="flex flex-col gap-1.5" data-testid={`agenda-${day.day}`}>
         {rows.map((row) => <Row key={row.key} {...context} row={row} />)}

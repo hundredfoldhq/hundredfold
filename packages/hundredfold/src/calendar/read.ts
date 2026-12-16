@@ -7,6 +7,7 @@ import { listBusy, listOverrides, type BusyBlock, type DayOverride } from "./pla
 import { expandBusy, place } from "./placer/place.js";
 import type { PlacerBlock, PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
 import type { Range } from "./range.js";
+import { periodEndDues } from "./series-due.js";
 import { buildSnapshot } from "./snapshot.js";
 import type { CalendarConfigSource } from "./store.js";
 import { DAY_MS, localDate, MINUTE_MS, toInstant, zoneOf } from "./time.js";
@@ -161,13 +162,19 @@ export interface PlacementView {
   held: Set<string>;
 }
 
+/** The end of a repeat's period is no deadline of anybody's: an occurrence on track for it is not said to be (C66). */
+function leaveUnmarked(db: DatabaseType, states: Map<string, string>, zone: string): void {
+  for (const todoId of periodEndDues(db, [...states.keys()], zone)) if (states.get(todoId) === "on_track") states.delete(todoId);
+}
+
 export function placementView(query: PlacementQuery): PlacementView {
   const { db, owner, range, config, now } = query;
-  const { snapshot } = buildSnapshot(db, owner, config);
+  const { snapshot } = buildSnapshot(db, owner, config, undefined, now);
   const at = new Date(now).toISOString();
   // A calendar that is off is not placed, so the placer has nothing true to say about it.
   const result = isPlaced(db, owner, config) ? place(snapshot, at, "repair") : undefined;
   const states = new Map((result?.deadlines ?? []).map((status) => [status.todoId, status.state]));
+  leaveUnmarked(db, states, snapshot.timeZone);
   const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
   const external = externalIn(db, owner, snapshot.timeZone, range);

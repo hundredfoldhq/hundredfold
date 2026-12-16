@@ -90,6 +90,7 @@ function WeekHome({ data, owner, week }: Pick<HomeProps, "data" | "owner" | "wee
           <AgendaList day={day} zone={zone} now={now} data={data} owner={owner} sheet />
         </section>
       ))}
+      <CalendarLists data={data} owner={owner} sheet only="repeating" />
     </>
   )
 }

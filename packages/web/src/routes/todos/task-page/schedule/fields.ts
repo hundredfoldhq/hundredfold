@@ -115,7 +115,10 @@ function deadlineField({ deadlineKind }: TodoScheduleWire): ScheduleField {
   }
 }
 
-/** The fields in the order the rail lists them. A deadline's kind means nothing without a due date. */
+/**
+ * The fields in the order the rail lists them. A deadline's kind means nothing without a due date, nor when the due date
+ * is only the end of a repeat's period, which nobody set as a deadline: until a person changes it there is no "Soft".
+ */
 export function scheduleFields(view: TodoScheduleWire, schedules: CalendarScheduleWire[] | undefined, hasDueDate: boolean): ScheduleField[] {
   return [
     estimateField(view),
@@ -123,6 +126,6 @@ export function scheduleFields(view: TodoScheduleWire, schedules: CalendarSchedu
     chunkField(view),
     capField(view),
     namedScheduleField(view, schedules),
-    ...(hasDueDate ? [deadlineField(view)] : []),
+    ...(hasDueDate && !view.dueFromRepeat ? [deadlineField(view)] : []),
   ]
 }

@@ -176,7 +176,7 @@ export interface DeferRequest { date: string; config: CalendarConfigSource; now:
  * deadline stays where it is, and the next candidate is tried in its place.
  */
 export function deferDay(db: DatabaseType, set: ChangeSet, { date, config, now }: DeferRequest): Deferred {
-  const day = dayOf(buildSnapshot(db, set.owner, config).snapshot, date, now);
+  const day = dayOf(buildSnapshot(db, set.owner, config, undefined, now).snapshot, date, now);
   const done: Deferred = { date, moved: [], added: [] };
   const excess = excessOf(day);
   if (excess <= 0) return done;
