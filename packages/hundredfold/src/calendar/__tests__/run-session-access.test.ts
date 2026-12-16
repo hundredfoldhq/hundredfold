@@ -12,6 +12,7 @@ vi.mock("../../shared/models.js", async (original) => ({ ...await original<objec
 // A run on a member's calendar is held, and its turn runs on a version of the engine that passed the check (sessions/held):
 // these tests are about who may read it, so the version they run on has passed.
 vi.mock("../../engines/engine-version.js", () => ({ readEngineVersion: () => "1.0.0" }));
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
 /**
  * Plan call C38: a scheduler run on a member's calendar is read by that member and by the run itself. Everyone else,

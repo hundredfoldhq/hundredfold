@@ -5,10 +5,12 @@ import type { HundredfoldConfig } from "../../../shared/types.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
 import { createSession, deleteSession } from "../../registry.js";
 import { HOLD_CHECK_PERSON, getHold } from "../held-sessions.js";
-import { BEING_CHECKED, NOT_AVAILABLE, gateVerdict, readGate, writeGate } from "../version-gate.js";
+import { attemptsHash } from "../check/attempts.js";
+import { BEING_CHECKED, HOLD_REVISION, NOT_AVAILABLE, gateVerdict, readGate, writeGate } from "../version-gate.js";
 
 const version = vi.hoisted(() => ({ value: "2.1.348" as string | undefined }));
 vi.mock("../../../engines/engine-version.js", () => ({ readEngineVersion: () => version.value }));
+vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
 const { heldTurnGate, setHoldCheckStarter } = await import("../turn-gate.js");
 const config = { engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig;
@@ -66,6 +68,12 @@ describe("whether a held session's turn may start", () => {
 
   it("is a new check when a release changes the hold", () => {
     writeGate("claude", "2.1.348", "passed", null, { revision: "an-older-revision" });
+    expect(readGate("claude", "2.1.348").status).toBe("unchecked");
+    expect(gateVerdict("claude", "2.1.348")).toMatchObject({ ok: false, waits: true });
+  });
+
+  it("is a new check when the list of attempts changes", () => {
+    writeGate("claude", "2.1.348", "passed", null, { revision: `${HOLD_REVISION}-${attemptsHash([{ name: "an-older-list", messages: [{ text: "x" }] }])}` });
     expect(readGate("claude", "2.1.348").status).toBe("unchecked");
     expect(gateVerdict("claude", "2.1.348")).toMatchObject({ ok: false, waits: true });
   });

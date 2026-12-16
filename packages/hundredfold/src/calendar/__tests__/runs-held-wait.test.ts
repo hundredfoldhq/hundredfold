@@ -8,6 +8,7 @@ import { writeGate } from "../../sessions/held/version-gate.js";
 
 const version = vi.hoisted(() => ({ value: "2.1.348" }));
 vi.mock("../../engines/engine-version.js", () => ({ readEngineVersion: () => version.value }));
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
 const { heldEngineMayRun, setHoldCheckStarter } = await import("../../sessions/held/turn-gate.js");
 const { standingOf } = await import("../../sessions/held/standing.js");

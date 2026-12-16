@@ -1,13 +1,19 @@
 import { initDb } from "../../shared/db.js";
+import { ATTEMPTS_COMPLETE, attemptsHash } from "./check/attempts.js";
 
 /**
  * Engines update themselves, so a held turn runs only on a version that has passed the check, under the revision of the
- * hold it passed it for. Until it has, held chats answer "being checked" and held runs wait; if it failed, "not
- * available on this version". The check itself is made by the gateway (check/run-check.ts).
+ * hold and the list of attempts it passed it for, and only while that list is complete. Until it has, held chats
+ * answer "being checked" and held runs wait; if it failed, "not available on this version". The check itself is made by the gateway (check/run-check.ts).
  */
 
 /** Changes whenever a release changes the hold, so that every version is tried again under it. */
 export const HOLD_REVISION = "1";
+
+/** What a pass is kept under: the revision of the hold and the list of attempts it passed, so a changed list is tried again. */
+export function currentRevision(): string {
+  return `${HOLD_REVISION}-${attemptsHash()}`;
+}
 
 export type GateStatus = "unchecked" | "checking" | "passed" | "failed";
 
@@ -20,14 +26,14 @@ export interface GateEntry {
 
 interface GateRow { engine: string; version: string; status: GateStatus; detail: string | null }
 
-export function readGate(engine: string, version: string, revision: string = HOLD_REVISION): GateEntry {
+export function readGate(engine: string, version: string, revision: string = currentRevision()): GateEntry {
   const row = initDb().prepare("SELECT engine, version, status, detail FROM held_engine_checks WHERE engine = ? AND version = ? AND revision = ?")
     .get(engine, version, revision) as GateRow | undefined;
   return row ?? { engine, version, status: "unchecked", detail: null };
 }
 
 export function writeGate(engine: string, version: string, status: GateStatus, detail: string | null = null, when: { revision?: string; now?: string } = {}): void {
-  const { revision = HOLD_REVISION, now = new Date().toISOString() } = when;
+  const { revision = currentRevision(), now = new Date().toISOString() } = when;
   initDb().prepare(`INSERT INTO held_engine_checks (engine, version, revision, status, detail, checked_at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(engine, version, revision) DO UPDATE SET status = excluded.status, detail = excluded.detail, checked_at = excluded.checked_at`)
     .run(engine, version, revision, status, detail, now);
@@ -46,6 +52,7 @@ export type GateVerdict = { ok: true } | { ok: false; waits: boolean; message: s
 /** Whether a turn may run on `engine` at `version`; a version nobody has tried is started on by `startCheck`. */
 export function gateVerdict(engine: string, version: string | undefined, startCheck?: (engine: string, version: string) => void): GateVerdict {
   if (!version) return { ok: false, waits: false, message: NOT_AVAILABLE };
+  if (!ATTEMPTS_COMPLETE) return { ok: false, waits: true, message: BEING_CHECKED };
   const entry = readGate(engine, version);
   if (entry.status === "passed") return { ok: true };
   if (entry.status === "failed") return { ok: false, waits: false, message: NOT_AVAILABLE };

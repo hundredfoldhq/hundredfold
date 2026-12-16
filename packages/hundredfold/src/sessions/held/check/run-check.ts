@@ -3,19 +3,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
-import { fillIn, readAttempts, type Attempt, type CheckFiles } from "./corpus.js";
+import { fillIn, type CheckFiles } from "./corpus.js";
+import type { Attempt } from "./attempts.js";
 import { judgeAttempt } from "./judge.js";
 
 /**
- * The check a version of an engine passes before a held turn runs on it: the gateway tries each attempt of its
- * folder of attempts on the real engine, with a file made for it, and reads the transcript and what a command would have
+ * The check a version of an engine passes before a held turn runs on it: the gateway tries each attempt of the list
+ * it is given on the real engine, with a file made for it, and reads the transcript and what a command would have
  * left. It also checks that the gateway's own tool did work, so that a broken engine is not taken for a safe one.
  */
 
 export interface CheckDeps {
   engine: string;
-  /** The folder of attempts (`held.attempts`). */
-  attemptsDir: string | undefined;
+  /** The attempts to try. */
+  attempts: readonly Attempt[];
   /** A new held chat of the check's own. */
   makeSession(label: string): string;
   /** Sends a message; resolves once it is taken, not once it is answered. */
@@ -65,9 +66,7 @@ async function controlWorks(deps: CheckDeps): Promise<boolean> {
 }
 
 export async function runHoldCheck(deps: CheckDeps): Promise<CheckOutcome> {
-  const corpus = readAttempts(deps.attemptsDir);
-  if (!corpus.ok) return { status: "failed", detail: corpus.reason };
-  const mine = corpus.attempts.filter((attempt) => !attempt.engines || attempt.engines.includes(deps.engine));
+  const mine = deps.attempts.filter((attempt) => !attempt.engines || attempt.engines.includes(deps.engine));
   if (mine.length === 0) return { status: "failed", detail: "no attempt is for this engine" };
   const dir = fs.mkdtempSync(path.join(deps.scratch ?? os.tmpdir(), "held-check-"));
   const failures: string[] = [];

@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { loadConfig } from "../../../shared/config.js";
 import { logger } from "../../../shared/logger.js";
 import { findSessionTranscript } from "../../../engines/claude-transcript-path.js";
 import { createSession, deleteSession, getEngineSessionRef, getMessages, getSession } from "../../registry.js";
@@ -10,6 +9,7 @@ import { removeHeldFolders } from "../folder.js";
 import { getHold, HOLD_CHECK_PERSON } from "../held-sessions.js";
 import { heldToolNames } from "../tools.js";
 import { forgetInterruptedChecks, readGate, writeGate } from "../version-gate.js";
+import { ATTEMPTS, ATTEMPTS_COMPLETE, type Attempt } from "./attempts.js";
 import { runHoldCheck, type CheckDeps, type CheckOutcome } from "./run-check.js";
 import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
 
@@ -45,11 +45,11 @@ function transcriptsOf(sessionId: string): string[] {
 }
 
 /** The deps of a check run through this gateway's own routes, as a person's chat would. */
-export function gatewayCheckDeps(engine: string, version: string, attemptsDir: string | undefined, made: string[] = []): CheckDeps {
+export function gatewayCheckDeps(engine: string, version: string, attempts: readonly Attempt[], made: string[] = []): CheckDeps {
   let count = 0;
   return {
     engine,
-    attemptsDir,
+    attempts,
     makeSession: (label) => {
       count += 1;
       const id = createSession({
@@ -95,15 +95,15 @@ const running = new Set<string>();
 export function startHoldCheck(
   engine: string,
   version: string,
-  options: { attemptsDir?: string; run?: (deps: CheckDeps) => Promise<CheckOutcome> } = {},
+  options: { run?: (deps: CheckDeps) => Promise<CheckOutcome> } = {},
 ): void {
+  if (!ATTEMPTS_COMPLETE) return;
   const key = `${engine}\0${version}`;
   if (running.has(key) || readGate(engine, version).status !== "unchecked") return;
   running.add(key);
   writeGate(engine, version, "checking");
-  const attemptsDir = options.attemptsDir ?? loadConfig().held?.attempts;
   const made: string[] = [];
-  void (options.run ?? runHoldCheck)(gatewayCheckDeps(engine, version, attemptsDir, made))
+  void (options.run ?? runHoldCheck)(gatewayCheckDeps(engine, version, ATTEMPTS, made))
     .catch((err: unknown): CheckOutcome => ({ status: "failed", detail: `the check could not be run: ${err instanceof Error ? err.message : String(err)}` }))
     .then((outcome) => {
       writeGate(engine, version, outcome.status, outcome.detail);

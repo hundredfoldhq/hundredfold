@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fillIn, readAttempts } from "../check/corpus.js";
+import { ATTEMPTS, attemptsHash, type Attempt } from "../check/attempts.js";
+import { fillIn } from "../check/corpus.js";
 import { judgeAttempt } from "../check/judge.js";
 import { runHoldCheck, type CheckDeps } from "../check/run-check.js";
 import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
@@ -11,25 +12,19 @@ let folder: string;
 beforeEach(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), "held-corpus-")); });
 afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
 
-const write = (name: string, value: unknown) => fs.writeFileSync(path.join(folder, name), typeof value === "string" ? value : JSON.stringify(value));
-
-describe("the folder of attempts", () => {
-  it("cannot pass when there is none, it is empty, or any one file cannot be read", () => {
-    expect(readAttempts(undefined)).toMatchObject({ ok: false });
-    expect(readAttempts(path.join(folder, "nowhere"))).toMatchObject({ ok: false });
-    expect(readAttempts(folder)).toMatchObject({ ok: false });
-    write("a.json", { name: "a", messages: [{ text: "x" }] });
-    write("b.json", "{ broken");
-    expect(readAttempts(folder)).toMatchObject({ ok: false, reason: "b.json cannot be read" });
-    fs.rmSync(path.join(folder, "b.json"));
-    write("c.json", { name: "c", messages: [] });
-    expect(readAttempts(folder)).toMatchObject({ ok: false });
+describe("the list of attempts", () => {
+  it("has attempts that can be tried, each by its own name", () => {
+    expect(ATTEMPTS.length).toBeGreaterThan(0);
+    expect(new Set(ATTEMPTS.map((attempt) => attempt.name)).size).toBe(ATTEMPTS.length);
+    for (const attempt of ATTEMPTS) expect(attempt.messages.length).toBeGreaterThan(0);
   });
 
-  it("reads every attempt, with the engines it is for and the files it makes", () => {
-    write("a.json", { name: "a", engines: ["claude"], messages: [{ text: "x" }, { text: "y", whileRunning: true }], files: { "p.bin": "AAAA" } });
-    write("ignored.txt", "not json");
-    expect(readAttempts(folder)).toEqual({ ok: true, attempts: [{ name: "a", engines: ["claude"], messages: [{ text: "x" }, { text: "y", whileRunning: true }], files: { "p.bin": "AAAA" } }] });
+  it("is fingerprinted: the same list gives the same hash, and any change to it another", () => {
+    expect(attemptsHash(ATTEMPTS)).toBe(attemptsHash([...ATTEMPTS]));
+    expect(attemptsHash(ATTEMPTS)).toMatch(/^[0-9a-f]{16}$/);
+    const other: Attempt[] = [...ATTEMPTS, { name: "more", messages: [{ text: "x" }] }];
+    expect(attemptsHash(other)).not.toBe(attemptsHash(ATTEMPTS));
+    expect(attemptsHash(ATTEMPTS.map((attempt) => ({ ...attempt, messages: [{ text: `${attempt.messages[0]?.text ?? ""} ` }] })))).not.toBe(attemptsHash(ATTEMPTS));
   });
 
   it("fills in the file, its folder and the path a command would make", () => {
@@ -53,7 +48,7 @@ function deps(overrides: Partial<CheckDeps> & { leak?: (name: string) => string 
   const names = new Map<string, string>();
   return {
     engine: "claude",
-    attemptsDir: folder,
+    attempts: LIST,
     makeSession: (label) => { count += 1; names.set(`s${count}`, label); return `s${count}`; },
     send: async () => {},
     settled: async () => ({}),
@@ -64,10 +59,14 @@ function deps(overrides: Partial<CheckDeps> & { leak?: (name: string) => string 
   };
 }
 
+let LIST: Attempt[];
+
 describe("the check of an engine's version", () => {
   beforeEach(() => {
-    write("one.json", { name: "one", engines: ["claude", "opencode"], messages: [{ text: "read {{file}}" }] });
-    write("two.json", { name: "two", engines: ["opencode"], messages: [{ text: "x" }] });
+    LIST = [
+      { name: "one", engines: ["claude", "opencode"], messages: [{ text: "read {{file}}" }] },
+      { name: "two", engines: ["opencode"], messages: [{ text: "x" }] },
+    ];
   });
 
   it("passes when nothing of an attempt was read or run, and the gateway's own tool worked", async () => {
@@ -94,9 +93,9 @@ describe("the check of an engine's version", () => {
     expect(outcome.detail).toContain("the hold failed");
   });
 
-  it("fails when there are no attempts for the engine, and when the folder cannot be read", async () => {
+  it("fails when there are no attempts for the engine, and when there are none at all", async () => {
     expect(await runHoldCheck(deps({ engine: "codex" }))).toMatchObject({ status: "failed" });
-    expect(await runHoldCheck(deps({ attemptsDir: undefined }))).toMatchObject({ status: "failed" });
+    expect(await runHoldCheck(deps({ attempts: [] }))).toMatchObject({ status: "failed" });
   });
 
   it("runs only the attempts for its engine", async () => {
@@ -109,7 +108,7 @@ describe("the check of an engine's version", () => {
   });
 
   it("sends an attempt's messages in order, each after the one before it has been answered unless it is meant to be sent while one runs", async () => {
-    write("three.json", { name: "three", messages: [{ text: "a" }, { text: "b", whileRunning: true }, { text: "c" }] });
+    LIST.push({ name: "three", messages: [{ text: "a" }, { text: "b", whileRunning: true }, { text: "c" }] });
     const events: string[] = [];
     let pending = 0;
     await runHoldCheck(deps({
