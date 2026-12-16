@@ -360,7 +360,7 @@ No new table and no changed one. What each part stores:
 
 | Part | Where |
 |---|---|
-| The operator's account, who chose it and when (C79) | The setting's own small table, which the calendar's alias brings. Its row stays when the account stops being an active owner, so "never chosen" and "no longer valid" can be told apart |
+| The operator's account, who chose it and when, and when that was confirmed (C79) | The setting's own small table, which the calendar's alias brings. Its row stays when the account stops being an active owner, so "never chosen", "unset on purpose" and "no longer valid" can be told apart. `confirmed_at` is null until somebody has been shown what closes, and again whenever the account changes without that |
 | Personal employees (C81) | Their files, `org/<personal board>/<name>.yaml`, like any employee's |
 | What Bring over moved (C80) | One `calendar_changes` row: entity `config`, id `bring-over`, `after` the ids by table and what was left, no words. The rule for each table is in personal-department.md, section 2 |
 | A repeating Todo that starts its employee (C89) | `autoStart: true` in `calendar_series.template`, beside `assignee`. An older build ignores it, and starts nobody |

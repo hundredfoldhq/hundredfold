@@ -858,14 +858,17 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 
 **One operator** *(proposed; design in personal-department.md, sections 1 and 2)*
 
-- **FR-080**: Once an account is chosen as the operator's, every other owner account MUST find
+- **FR-080**: Once an account is confirmed as the operator's, every other owner account MUST find
   nothing of what is personal to the operator, nor the operator of theirs: personal board, calendar,
   Google events, scheduler runs, personal employees' chats, and private boards they hold no role on.
   What an owner may do with the company MUST not change. (C78)
-- **FR-081**: The choice MUST say, before it is saved, what closes and to whom. It MUST be recorded
-  with who made it. Only the chosen account or the gateway's own token may change it while that
-  account is an active owner. When the account stops being one, personal things MUST stay closed until
-  somebody chooses again. (C79)
+- **FR-081**: The choice MUST say, before it is confirmed, what closes and to whom, and what it can't
+  stop. Nothing may close before it is confirmed. It MUST be recorded with who made it. An owner may
+  first choose only their own account; once confirmed, only that account or the gateway's own token may
+  change or unset it, and no other owner may demote, disable, delete or reset the password of that
+  account. If it stops being an active owner, personal things MUST stay closed until the gateway's own
+  token chooses again. A browser or connector with no account MUST NOT stand for the operator once the
+  choice is confirmed. (C79)
 - **FR-082**: What was typed on the operator's account's other calendar MUST move only when its owner
   asks, after a preview, by the rule for each table in section 2. Its words MUST arrive as private
   words. No `calendar_runs` row may change owner. (C80)

@@ -17,6 +17,9 @@ with other employees, both ways; the scheduler is one of them.
 | `G/calendar/privacy/readable.ts:49`, `:61` | `isInstanceOwner`, and `personSlots`: **every** active owner account holds `@operator` beside its own slot | The one place that makes a second owner the operator. Changed by C78. Checked by running it: with two owner accounts, both read the board with `personal_owner = '@operator'` |
 | `G/calendar/privacy/readable.ts:71` | `operatorIsMember`: the operator is on a private board any owner account made private | Amended by C78 |
 | `G/calendar/privacy/requesters.ts:57` | A remote connector of any active owner account acts for `@operator` | Amended by C78, or a second owner's connector would still read everything |
+| `G/accounts/request-account.ts:16` | `requestAccountId`: a paired browser, the bearer token and an unreadable accounts table all give no account, and no account reads as `@operator` | Split by C79: the gateway's own token stays the operator, and a browser with no account stops being one. Otherwise any browser another owner once paired would still read everything |
+| `G/accounts/routes-people.ts:85`, `:97`, `:113` | Any owner may demote, disable or delete any account, and is handed the link that resets its password | Refused for the operator's account, or another owner could take its place (C79) |
+| `G/gateway/api.ts:1752` | A pairing code is made only on the gateway's own machine | Used as it is: an owner elsewhere can't pair a browser to get round C79 |
 | `G/calendar/caller.ts:25` | `ownerForPerson`: a signed-in owner who names no calendar means `@operator`'s | The default becomes their own for another owner (C78) |
 | `G/calendar/series-access.ts:21`, `G/calendar/google/boards.ts:20`, `G/calendar/privacy/boards.ts:100`, `G/gateway/private-session-gate.ts:50` | Powers over the company (write on every board they read, make a department private, stop a run) asked as "holds the `@operator` slot" | Have to ask for the owner role instead, or a second owner would lose them |
 | `G/board-hooks/actor.ts:46`, `:94`, `G/calendar/hooks/actor.ts:32`; `G/calendar/privacy/boards.ts:80`, `G/calendar/hooks/payload.ts:105`, `G/calendar/causes.ts:85` | `boardMemberIdOf` answers two questions: **who acted** (the first three) and **whose calendar it is** (the last three) | Split. Acting stays by role, or a second owner's work on a company board would stop setting off hooks. Whose calendar follows C78, so a hook is told of theirs as of a member's |
@@ -43,11 +46,11 @@ with other employees, both ways; the scheduler is one of them.
 
 ## 1. One operator (C78, C79)
 
-`@operator` is one person. The setting that names the operator's account decides it. Once an account is chosen, other
-owner accounts keep every power over the company and lose sight of what is personal to the operator. It works both ways:
-the operator loses sight of what is personal to them.
+`@operator` is one person. The setting that names the operator's account decides it. Once an account is chosen and
+confirmed, other owner accounts keep every power over the company and lose sight of what is personal to the operator. It
+works both ways: the operator loses sight of what is personal to them.
 
-| What | Another owner account, once the operator's is chosen |
+| What | Another owner account, once the operator's is confirmed |
 |---|---|
 | Open boards, the company board, sprints, hooks, cron, costs, engines, settings, people | As now |
 | Chats with employees that carry nothing private | As now: every owner reads them all |
@@ -57,26 +60,51 @@ the operator loses sight of what is personal to them.
 | A private board | Only with a role on it, as for a member. One they made private themselves gives them the owner role, in the same step for those made before |
 | A chat of theirs that had read the operator's private things | Closes to them, and an open one is cut off at once, as when anyone loses a board |
 | Their remote connector | Acts for them, not for `@operator` |
+| A browser with no account (paired by code), or a connector whose email has none | The company as now, and nobody's personal things until someone signs in on it |
 
 **What it does not hide.** The operator's calendar is open to every employee, so an employee another owner is chatting
 with can still read its times, the titles of shared Todos and those of busy blocks not kept as private words. It can't
-read private Todos or Google titles.
+read private Todos or Google titles. A chat the operator started that has read nothing private is open to every owner, as
+now. Another owner may write in it, and so have it change the operator's things; once it reads one, it closes to them.
 
-**Choosing is a privacy decision.** Before it is saved, the page lists what closes and to whom, the private boards
-included, and asks once. The gateway records who chose and when, and the page shows it. After that only the chosen
-account, or the gateway's own token on its host, changes or unsets it. Unsetting it on purpose shares everything again and
-says so first. If the chosen account is disabled, deleted or made a member, the operator's things stay **closed** to the
-others until one of them chooses again, which is recorded. So a hostile co-owner can still take the place by disabling the
-operator's account, as they can already issue its password-reset link. This is privacy between people who run an instance
-together, not a defence against one of them, and the documentation says so.
+**Choosing is a privacy decision.** Before it is saved, the page lists what closes and to whom, the private boards, the
+browsers and the connectors with no account included, and asks once. Nothing closes before that. An account the gateway
+chose by itself, because it was the only owner, or that somebody chose before this existed, folds the calendars and closes
+nothing until it is confirmed. `confirmed_at` on the setting's row is what tells them apart.
 
-Until an account is chosen on an instance with several owners, everything stays shared as it is today, except that nobody
-can add a personal employee: it would belong to two people.
+| Who may | While nothing is confirmed | Once it is |
+|---|---|---|
+| Choose and confirm | A signed-in owner, **their own account only**. The gateway's own token, any | The chosen account may hand over to another owner, after a list saying that everything personal goes to them. The gateway's own token |
+| Unset it, which shares everything again and says so first | Any signed-in owner, as a decision to share | The chosen account, or the gateway's own token |
+| Demote, disable or delete the chosen account, or make its reset link | Any owner, as now | The gateway's own token. The chosen account itself may make its own link, and the rest only after it has handed over or unset |
+| Sign the chosen account out of its browsers | Any owner | Any owner: it shows nothing, and helps when a browser is stolen |
+| Choose again when the chosen account is no longer an active owner | | The gateway's own token alone. Personal things stay **closed** to everybody else until then |
+
+- "The gateway's own token" means a person on its machine: `hundredfold operator-account` shows, sets and unsets the choice
+  and makes the reset link. No agent session may do any of it.
+- Confirming ends every open reset link of that account, since another owner may be holding one, and offers to sign out its
+  other browsers.
+- Every owner sees who is the operator, who chose it and when. So an owner who takes the place first, before the right
+  person does, is seen at once. They learn nothing they could not already read, and the machine puts it right.
+- A second owner can't be invited, promoted, re-enabled or set up until the only one has confirmed, or has chosen to
+  share. Otherwise the newcomer would read everything on the first day.
+- An account that can't be looked up reads nothing personal. Today that failure reads as the operator.
+- Where sign-in is turned off, everyone who reaches the app is the operator, so nothing can be confirmed. Turning it off
+  later leaves personal things closed.
+
+**What it can't stop.** An owner runs the company, and so can reach round this: on the gateway's machine, in its database or
+its configuration (who a messaging connector answers to, for one), or by asking an employee that has a shell to look there.
+This keeps things private between people who trust each other. It is no defence against an owner who sets out to read them;
+somebody like that should be a board member. The documentation and the page that confirms it say so in those words.
+
+Until an account is confirmed on an instance with several owners, everything stays shared as it is today, except that
+nobody can add a personal employee: it would belong to two people.
 
 **Where it lands.** `personSlots`, `operatorIsMember` and the connector's requester ask one function, "does this account
-stand for the operator". Checks about running the company ask for the owner role, and the four in the table above that read
-the slot today are changed to. Every use of either is listed in the pull request and tested from both sides, because one
-left on the wrong side either leaks or takes a power away.
+stand for the operator". Until the choice is confirmed it answers as today, yes for every owner. The calendar's alias asks
+something else, which account is chosen, so it works without a confirmation. Checks about running the company ask for the
+owner role, and the four in the table above that read the slot today are changed to. Every use of either is listed in the
+pull request and tested from both sides, because one left on the wrong side either leaks or takes a power away.
 
 ## 2. The operator's other calendar (C80)
 
