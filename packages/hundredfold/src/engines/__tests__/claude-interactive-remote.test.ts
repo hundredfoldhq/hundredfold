@@ -691,6 +691,33 @@ describe("a warm remote PTY and the profile directory a launch asks for", () => 
       expect(dirOf(1)).toBe(SPARE);
     });
 
+    /** The setting flips while the host is being staged, after the launch has read it. */
+    async function flipDuringStaging(to: string): Promise<void> {
+      const { ensureRemoteReady } = await import("../remote-stage.js");
+      const real = (ensureRemoteReady as any).getMockImplementation();
+      (ensureRemoteReady as any).mockImplementationOnce(async (...args: unknown[]) => {
+        const out = await real(...args);
+        shared = to;
+        return out;
+      });
+    }
+
+    it("records the directory a turn's spawn ran under when the setting flips during staging", async () => {
+      await flipDuringStaging(SPARE);
+      runInherited("one");
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+      expect(dirOf(0)).toBe(OWN);
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe(`remote:${OWN}`);
+    });
+
+    it("records the directory an idle spawn ran under when the setting flips during staging", async () => {
+      await flipDuringStaging(SPARE);
+      engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...TARGET } as any);
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+      expect(dirOf(0)).toBe(OWN);
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe(`remote:${OWN}`);
+    });
+
     it("leaves a PTY with its own directory alone when only the setting changes", async () => {
       await warmOn(SPARE);
       shared = "/home/builder/.claude-c";

@@ -3675,7 +3675,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       cwd: HUNDREDFOLD_HOME,
       env: this.buildPtyEnv(hundredfoldSessionId, { sshClient: true }),
     });
-    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts, this.readRemoteConfig()), companyTools: hasCompanyTools(opts) });
+    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts, remote), companyTools: hasCompanyTools(opts) });
     // No proxy argument: a remote session runs without the SSE forward proxy, so
     // there is nothing to tear down when the PTY exits.
     return this.wireProcToStream(hundredfoldSessionId, proc);
@@ -3820,7 +3820,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
             name: "xterm-256color", cols, rows, cwd: HUNDREDFOLD_HOME, env: this.buildPtyEnv(hundredfoldSessionId, { sshClient: true }),
           });
           const handle = this.wireProcToStream(hundredfoldSessionId, proc);
-          this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts, this.readRemoteConfig()) });
+          this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts, remote) });
           this.lifecycle.adopt(hundredfoldSessionId, handle, { hostKey: ptyHostKey(opts) });
           return;
         }
