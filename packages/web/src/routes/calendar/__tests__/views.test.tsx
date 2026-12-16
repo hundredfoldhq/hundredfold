@@ -287,6 +287,23 @@ describe("the phone's daily home", () => {
     expect(screen.getAllByTestId(/^agenda-/)).toHaveLength(7)
   })
 
+  it("keeps the now mark to the margin of an item going on now, with no line over its card", async () => {
+    show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T19:45:00.000Z`, end: `${TODAY}T20:30:00.000Z` })] })
+    const agenda = await screen.findByTestId(`agenda-${TODAY}`)
+    const mark = within(agenda).getByTestId("now-line")
+    expect(mark.textContent).toContain("20:00")
+    expect(mark.textContent).toContain("Now")
+    expect(mark.querySelector('[aria-hidden="true"]')).toBeNull()
+  })
+
+  it("keeps the full-width line on a now mark between items", async () => {
+    show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
+    const agenda = await screen.findByTestId(`agenda-${TODAY}`)
+    const mark = within(agenda).getByTestId("now-line")
+    expect(mark.textContent).toContain("20:00")
+    expect(mark.querySelector('[aria-hidden="true"]')).not.toBeNull()
+  })
+
   it("moves a block from its sheet, keeping its length", async () => {
     calls.patchBlock.mockResolvedValue({})
     show(<PhoneCalendar />, { blocks: [block()] })
