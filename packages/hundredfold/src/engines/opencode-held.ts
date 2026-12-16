@@ -66,9 +66,9 @@ export async function checkHeldOpencodeSession(
   }
 }
 
-/** Whether a call to this tool is outside the session's list: the second check, on the engine's own report of a call. */
+/** Whether a call to this tool is outside the session's list, a call whose name is not known being taken for one. */
 export function toolOutsideList(held: HeldTurn, name: string | undefined): boolean {
-  if (name === undefined) return false;
+  if (name === undefined) return true;
   return !opencodeToolNames(held.tools, held.serverName).includes(name);
 }
 

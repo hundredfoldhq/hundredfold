@@ -689,12 +689,22 @@ export class OpencodeV2ServerTurn {
     "form.created": (data) => this.dismissForm(record(data.form) ?? {}),
   };
 
-  /** The second check of a held session: a call to any tool outside its list ends the turn. */
+  /** The names of a held session's tool calls, by the call's id, as the engine announced them. */
+  private readonly heldCallNames = new Map<string, string>();
+
+  /**
+   * The second check of a held session. A model may ask for a tool outside its list, and the hold refuses it: that is the
+   * hold working. A call to such a tool that the engine carried out is not, and ends the turn.
+   */
   private checkHeldCall(event: V2Event, data: Record<string, unknown>): void {
     const held = this.opts.held;
     if (!held || this.heldViolation || !event.type.startsWith("session.tool.")) return;
-    if (!toolOutsideList(held, str(data.name))) return;
-    this.heldViolation = { kind: "loose", reason: "a call to a tool outside the session's list" };
+    const id = str(data.id);
+    const name = str(data.name);
+    if (id && name) this.heldCallNames.set(id, name);
+    if (event.type !== "session.tool.success") return;
+    if (!toolOutsideList(held, name ?? (id ? this.heldCallNames.get(id) : undefined))) return;
+    this.heldViolation = { kind: "loose", reason: "a tool outside the session's list was carried out" };
     void this.interrupt("Interrupted: the hold refused this turn");
   }
 

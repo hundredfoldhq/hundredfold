@@ -250,6 +250,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   }
 
   private steerableTurn(sessionId: string): OpencodeV2ServerTurn | undefined {
+    // A message sent to a held session while its turn runs waits for a turn of its own.
+    if (isHeldSession(sessionId)) return undefined;
     const turn = this.serverTurns.get(sessionId)?.turn;
     return turn instanceof OpencodeV2ServerTurn ? turn : undefined;
   }

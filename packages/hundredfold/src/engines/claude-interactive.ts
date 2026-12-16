@@ -4097,6 +4097,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *   cleared so the next turn's paste does not land behind it.
    */
   async steer(sessionId: string, prompt: string): Promise<SteerOutcome> {
+    // A message sent to a held session while its turn runs waits for a turn of its own.
+    if (isHeldSession(sessionId)) return "withdrawn";
     const entry = this.active.get(sessionId);
     if (!entry || !this.canSteer(sessionId)) return "withdrawn";
     // The rewind menu takes a CR as "confirm rewind" and drops the paste; a
