@@ -12,12 +12,14 @@ import type { ApiContext } from "./api.js";
 import { departmentScopeOf } from "./department-registry.js";
 import { departmentChangeRefusal, scopedEmployeeRefusal } from "./org-department-check.js";
 import { strandedByEmployeeMove, strandingMessage } from "./department-scope/stranding.js";
+import type { Starter } from "../calendar/privacy/personal-employees.js";
+import type { PersonaReader } from "./org-personal.js";
 import { fallbackCascadeReports, planFallbackCascade, splitApplyToReports, writeFallbackCascade, type FallbackCascadeOutcome, type FallbackCascadeUpdates } from "./org-fallback-cascade.js";
 
 /** Wire shape for the org list: the persona is replaced by its compact role. */
-function employeeView(node: OrgNode): Record<string, unknown> {
+function employeeView(node: OrgNode, mayReadPersona: PersonaReader): Record<string, unknown> {
   const { persona, ...rest } = node.employee;
-  const role = compactEmployeeRole(persona);
+  const role = mayReadPersona(node.employee.name) ? compactEmployeeRole(persona) : undefined;
   return {
     ...rest,
     claudeProfile: claudeProfileWire(node.employee),
@@ -30,7 +32,9 @@ function employeeView(node: OrgNode): Record<string, unknown> {
 }
 
 /** The `GET /api/org` body; the department-scope gate narrows it to one department's members. */
-export async function orgPayload(context: ApiContext) {
+export async function orgPayload(context: ApiContext, readsPersona?: PersonaReader) {
+  // Without a person behind the request nobody reads a personal employee's persona (call C81).
+  const mayReadPersona = readsPersona ?? (await import("./org-personal.js")).NO_PERSONAL_PERSONAS;
   const entries = fs.existsSync(ORG_DIR)
     ? fs.readdirSync(ORG_DIR, { withFileTypes: true })
     : [];
@@ -47,7 +51,7 @@ export async function orgPayload(context: ApiContext) {
     departments,
     // The scope the department-change check reads, so the editor offers only moves it allows.
     departmentScopes: Object.fromEntries(departments.map((slug) => [slug, departmentScopeOf(slug)])),
-    employees: hierarchy.sorted.map((name) => employeeView(hierarchy.nodes[name])),
+    employees: hierarchy.sorted.map((name) => employeeView(hierarchy.nodes[name], mayReadPersona)),
     hierarchy: {
       root: hierarchy.root,
       sorted: hierarchy.sorted,
@@ -58,12 +62,14 @@ export async function orgPayload(context: ApiContext) {
   };
 }
 
-async function getOrg(res: ServerResponse, context: ApiContext): Promise<void> {
-  json(res, await orgPayload(context));
+async function getOrg(res: ServerResponse, context: ApiContext, mayReadPersona: PersonaReader): Promise<void> {
+  json(res, await orgPayload(context, mayReadPersona));
 }
 
 /** The `GET /api/org/employees/:name` body, or null for an unknown name; the department-scope gate narrows it. */
-export async function employeePayload(name: string, context: ApiContext): Promise<Record<string, unknown> | null> {
+export async function employeePayload(name: string, context: ApiContext, readsPersona?: PersonaReader): Promise<Record<string, unknown> | null> {
+  const personal = await import("./org-personal.js");
+  const mayReadPersona = readsPersona ?? personal.NO_PERSONAL_PERSONAS;
   const { orgRegistry } = await import("./org-registry.js");
   const { resolveOrgHierarchy } = await import("./org-hierarchy.js");
   const roster = orgRegistry(context.getConfig());
@@ -72,19 +78,20 @@ export async function employeePayload(name: string, context: ApiContext): Promis
 
   // An employee the hierarchy never placed still reports its own edges.
   const node = resolveOrgHierarchy(roster).nodes[name];
+  const { persona: _persona, ...visible } = emp;
   return {
-    ...emp,
+    ...(mayReadPersona(name) ? emp : visible),
     claudeProfile: claudeProfileWire(emp),
     // Who `applyToReports` would write a changed fallback to.
-    fallbackReports: fallbackCascadeReports(roster, name),
+    fallbackReports: fallbackCascadeReports(roster, name, personal.isPersonalEmployee),
     ...(node
       ? { parentName: node.parentName, directReports: node.directReports, depth: node.depth, chain: node.chain }
       : { parentName: null, directReports: [], depth: 0, chain: [name] }),
   };
 }
 
-async function getEmployee(res: ServerResponse, name: string, context: ApiContext): Promise<void> {
-  const payload = await employeePayload(name, context);
+async function getEmployee(res: ServerResponse, name: string, context: ApiContext, mayReadPersona: PersonaReader): Promise<void> {
+  const payload = await employeePayload(name, context, mayReadPersona);
   if (!payload) return notFound(res);
   json(res, payload);
 }
@@ -99,7 +106,8 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
  * department through the field (FR-007), or a scoped employee off claude, or on a
  * remote host with a work area over the mount or the stage directories (FR-026, FR-061).
  */
-function employeeUpdateRefusal(name: string, current: Employee, updates: { department?: string; engine?: string }, remote: RemoteExecutionConfig | undefined): Record<string, unknown> | null {
+function employeeUpdateRefusal(name: string, current: Employee, updates: { department?: string; engine?: string }, remote: RemoteExecutionConfig | undefined, personal: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (personal) return personal;
   const next = updates.department;
   const holders = next !== undefined && next !== current.department ? strandedByEmployeeMove(name, next) : [];
   if (holders.length > 0) return { error: strandingMessage(`Moving ${name} to ${next}`, holders), code: "department-boundary", holders };
@@ -131,11 +139,12 @@ async function planEmployeePatch(context: ApiContext, name: string, body: Record
   const result = validateEmployeeUpdate(context.getConfig(), current, split.fields);
   if (!result.ok) return refusal(400, result.error || "invalid update");
 
-  const refused = employeeUpdateRefusal(name, current, result.updates!, context.getConfig().remote);
+  const personal = (await import("./org-personal.js")).personalEmployeeUpdateRefusal(name, current, result.updates!.department);
+  const refused = employeeUpdateRefusal(name, current, result.updates!, context.getConfig().remote, personal);
   if (refused) return { ok: false, status: 409, body: refused };
 
   if (!split.apply) return { ok: true, updates: result.updates!, cascade: undefined };
-  const cascade = planFallbackCascade(context.getConfig(), registry, name, result.updates!.fallback ?? null);
+  const cascade = planFallbackCascade(context.getConfig(), registry, name, result.updates!.fallback ?? null, (await import("./org-personal.js")).isPersonalEmployee);
   return cascade.ok ? { ok: true, updates: result.updates!, cascade: cascade.updates } : { ok: false, status: 400, body: cascade.body };
 }
 
@@ -181,16 +190,21 @@ async function respondUpdated(res: ServerResponse, context: ApiContext, name: st
   json(res, { status: partial ? "partial" : "ok", employee, cascade: outcome }, partial ? 207 : 200);
 }
 
-async function handleOrgReads(res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
+async function handleOrgReads(res: ServerResponse, route: ParsedRoute, context: ApiContext, starter: () => Starter): Promise<boolean> {
   const { method, pathname } = route;
   if (method !== "GET") return false;
+  // The person behind the request, from who the gateway verified it to be: a session reading through its tools is no person.
+  const reads = async (): Promise<PersonaReader> => {
+    const who = starter();
+    return (await import("./org-personal.js")).personaReaderFor(who.kind === "person" ? who.slots : undefined);
+  };
   if (pathname === "/api/org") {
-    await getOrg(res, context);
+    await getOrg(res, context, await reads());
     return true;
   }
   const employee = matchRoute("/api/org/employees/:name", pathname);
   if (employee) {
-    await getEmployee(res, employee.name, context);
+    await getEmployee(res, employee.name, context, await reads());
     return true;
   }
   return false;
@@ -218,6 +232,8 @@ export async function handleOrgApi(
   res: ServerResponse,
   route: ParsedRoute,
   context: ApiContext,
+  /** Who is behind the request, as a person's own employee judges it (a person in the app, or a session). */
+  starter: () => Starter = () => ({ kind: "nobody" }),
 ): Promise<boolean> {
-  return (await handleOrgReads(res, route, context)) || (await handleOrgWrites(req, res, route, context));
+  return (await handleOrgReads(res, route, context, starter)) || (await handleOrgWrites(req, res, route, context));
 }

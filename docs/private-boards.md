@@ -6,10 +6,10 @@ alone. This page says what the gateway enforces about a private board, and what 
 ## Who is on a private board
 
 - A user with a role on it. On a personal board, its owner and nobody else.
-- An employee of its department, or one its owner added. A personal board has no department
-  employees: only the ones its owner added. Adding one to your personal board also [opens your
-  calendar](calendar.md#add-an-employee-to-your-personal-board) to it, with the titles of your
-  Google events.
+- An employee of its department, or one its owner added. A personal board's department is its
+  person's own [employees](#a-persons-own-employees); employees lent to it before that stay on it
+  and keep exactly the rights they had, and no new one is lent. Such an employee [can read your
+  calendar](calendar.md#add-an-employee-to-your-personal-board), with the titles of your Google events.
 - A session, through its employee, or through the person it acts for. A session a person starts
   acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
   the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
@@ -19,9 +19,57 @@ alone. This page says what the gateway enforces about a private board, and what 
 - The Todo Dispatcher the gateway starts for a Todo reads and acts on that one Todo, and nothing
   else on the board.
 
-Nothing on a personal board is given to an employee, by any route. Its Todos carry `personalBoard`,
-by the board of their root, and the app then offers no Dispatch, Dispatch later, auto-start, agent or
-mention on them. An agent a Todo had before it moved there can still be taken off it.
+Nothing on a personal board is given to an employee outside it, by any route; only [its person's own
+employees](#a-persons-own-employees) take them. Its Todos carry `personalBoard`, by the board of their
+root, and the app still offers no Dispatch, Dispatch later, auto-start, agent or mention on them (the screens for a
+person's own employees come with them). An agent a Todo had before it moved there can still be taken off it.
+
+## A person's own employees
+
+**Nothing opens yet.** The route that makes one of these employees ships with the rule for who may talk to
+them, so until it does they exist only in tests, and an instance with none behaves as it always has.
+
+A personal board's department holds employees that are its person's own. An employee is one only when its file
+names that department **and** the gateway's `personal_employees` table has its row, which only the person's own route
+writes. A file added by hand, or an employee moved there by the organisation's route, is on no board, reads nothing and starts
+nowhere. The organisation's routes change none of them and move nobody into or out of a personal department, and a change
+given to a whole team (a fallback) skips them. One whose file changed outside the app is labelled with what it now says.
+
+- **What it reads** is what its person reads, judged on every request: the requester of its session is never asked, so a
+  private board its person is not on answers "not found" even when somebody else started the session, and once the account is
+  disabled it reads nothing. Its plain lists show its person's personal board and no other private board. Every chat of
+  its own is marked with the personal board from its first moment, so only its person reads it, and the gateway records whose
+  employee it was: if the employee is removed, or its file is moved out of the department, the chat reads nothing from then on
+  rather than reading through whoever started it. An employee whose row names another department or person than its file does
+  is a stray too, so a file pointed at somebody else's personal department reads nothing there.
+- **What it may do** is what any employee may. It reads as its person and does not decide as them. It is lent to no board, and
+  a personal board lends none.
+- **What starts it:** its person (Dispatch, a dispatch set for later, a mention, a reply to its comment) and their other
+  personal employees, directly, with no Todo Dispatcher between; a board hook on its person's personal board. The board walk,
+  auto-start, every sweep, every cron job and every connector never do, and no other person, owner or employee does, whatever
+  the route: assigning, delegating, tagging, answering, messaging its chat and a new chat are all refused, or kept and wake
+  nobody. A cron job that names one is not saved, and one written by hand is refused when it fires, before it makes anything.
+  An employee whose person is not an active owner account is started by no route, judged live from the account's role.
+  Dispatch of a Todo it was already woken on (by a mention) makes it that Todo's executor, so a second press is refused.
+  Every delivery the gateway makes (a heartbeat, a nudge, a Todo's wake, a child's reply, a decision's answer, a skip-level notice) is judged again when it is carried out, whoever made it: a chat whose employee is no longer its person's own, or whose person is not an active owner account, takes none, and a delivery about a Todo goes only to a chat that may be told of it. What a person says by voice is judged the same way. `personal-department-reach.test.ts` lists every place that makes one and how it is judged.
+  A `~` tag is judged again when the comment is delivered, by who wrote it recorded on the comment (what they may read and reach), not by the request that made it: a tag its author may not name wakes nobody and puts nothing on the thread.
+  A chat of one is named as a parent only by those who reach it, so an outside session cannot make it the parent of a child
+  (the child's reply would be a message into it). A delivery the gateway itself makes into a chat (a child's reply, a mention,
+  the compaction turn, a scheduler run's included) is let in when the gateway's token comes with a delivery the ledger shows as
+  claimed, holding its lease and addressed to that very chat, and only for that delivery's own message: the message route refuses
+  a request whose body does not name the delivery its header does, and stores the ledger's words, never the request's. The
+  token alone is still the operator, who reads only what they may.
+- **Its persona** is its person's alone, wherever the gateway would hand it on: the organisation's list and reads, search, the
+  knowledge file reader, the roster in every chat's prompt and what a plugin lists all leave out its persona and the role made
+  from it. Its name, display name and engine stay. An employee with a shell on the gateway's machine can still read the file;
+  this keeps it from the app's routes and from other employees' prompts, not from the disk.
+- **Where its Todos go.** A shared Todo given to one stays on its own board. One made by delegating to it goes on the
+  personal board only when whoever asked can read that board.
+
+Not built here, and written down so nobody assumes it: an outside employee's session reaches one only once who is behind
+that session is recorded, so until then it reaches none; and what a personal employee may say to others is not
+yet freed from the private-board marks, so a chat of one still holds back its writes where others read. A calendar run that
+names one is refused.
 
 The person on a personal board is always its owner, for every Todo there: a new one, an occurrence of a
 repeating Todo, one moved onto the board, a sub-Todo, and every Todo below a root that moves. It is shown

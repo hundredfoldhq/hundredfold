@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import { canReadDecision } from "../calendar/privacy/decision-access.js";
-import type { Visibility } from "../calendar/privacy/readable.js";
+import type { Starter } from "../calendar/privacy/personal-employees.js";
+import { starterOfReader, type Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import { answerDecision, askDecision, DecisionError, readDecision, withdrawDecision, type SeesDecision } from "../decisions/service.js";
 import { toWire } from "../decisions/wire.js";
@@ -50,6 +51,8 @@ interface DecisionCall {
   identity: CallerIdentity;
   id: string;
   sees: SeesDecision;
+  /** Who is behind an answer, as a person's own employee judges it. */
+  by: () => Starter;
 }
 
 type Handler = (req: IncomingMessage, res: ServerResponse, call: DecisionCall) => Promise<void>;
@@ -80,11 +83,11 @@ const withdraw: Handler = async (req, res, { identity, id }) => {
   await respond(req, res, 200, AGENT, () => withdrawDecision(id, identity.callerId));
 };
 
-const answer: Handler = async (req, res, { identity, id, sees }) => {
+const answer: Handler = async (req, res, { identity, id, sees, by }) => {
   if (identity.kind === "unauthenticated") return json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
   // Any agent, verified or not, is refused: a decision is answered by a person.
   if (identity.kind !== "operator") return json(res, { error: "agents cannot answer decisions; a person does", code: "decision_agents_cannot_answer" }, 403);
-  await respond(req, res, 200, OPERATOR, (body) => answerDecision(id, { kind: "operator", sees }, body).row);
+  await respond(req, res, 200, OPERATOR, (body) => answerDecision(id, { kind: "operator", sees, by: by() }, body).row);
 };
 
 const read: Handler = async (_req, res, { identity, id, sees }) => {
@@ -114,7 +117,7 @@ export async function handleDecisionApi(
     const params = method === route.method ? matchRoute(pattern, route.pathname) : null;
     if (!params) continue;
     const sees: SeesDecision = (decision) => canReadDecision(options.visibility(), decision);
-    await handler(req, res, { identity: options.resolveCaller(), id: params.id ?? "", sees });
+    await handler(req, res, { identity: options.resolveCaller(), id: params.id ?? "", sees, by: () => starterOfReader(options.visibility().reader) });
     return true;
   }
   return false;

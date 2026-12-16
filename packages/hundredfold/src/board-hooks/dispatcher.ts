@@ -7,6 +7,7 @@ import { getWorkItem, type WorkItemEvent } from "../work-items/store.js";
 import { standingOf } from "../calendar/causes.js";
 import { causeInSeries } from "../calendar/hooks/actor.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { employeeStanding } from "../calendar/privacy/personal-employees.js";
 import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
 import { stopHookCommands } from "./command-action.js";
 import { boardEventNames } from "./events.js";
@@ -34,9 +35,15 @@ function hooksFor(context: ApiContext, name: BoardHookEvent): BoardHookConfig[] 
 function allowedFor(todoId: string, hooks: BoardHookConfig[]): BoardHookConfig[] {
   const db = initDb();
   const item = getWorkItem(todoId);
-  if (!item || !privateBoardOfTodo(db, item)) return hooks;
+  if (!item) return hooks;
+  const onPrivateBoard = privateBoardOfTodo(db, item) !== undefined;
+  // A hook that starts a person's own employee is held to the rule for them wherever the Todo is (call C83): only on that
+  // person's own personal board, and never on a shared Todo, which would hand it to whoever wrote the hook.
+  const startsPersonal = (hook: BoardHookConfig): boolean =>
+    !!hook.action.spawn && employeeStanding(db, hook.action.spawn.employee).kind !== "ordinary";
+  if (!onPrivateBoard) return hooks.filter((hook) => !startsPersonal(hook) || !dispatchRefusal(db, item, hook.action.spawn!.employee, { kind: "hook" }));
   return hooks.flatMap(({ action, ...hook }) =>
-    action.spawn && !dispatchRefusal(db, item, action.spawn.employee) ? [{ ...hook, action: { spawn: action.spawn } }] : []);
+    action.spawn && !dispatchRefusal(db, item, action.spawn.employee, { kind: "hook" }) ? [{ ...hook, action: { spawn: action.spawn } }] : []);
 }
 
 /** A write inside a transaction that later rolled back left no row: it fires nothing. */

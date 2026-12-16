@@ -16,6 +16,8 @@ export async function runSpawnAction(context: ApiContext, spawn: BoardHookSpawn,
   const outcome = await spawnSession(context, {
     ...carrying(initDb(), [payload.todo.id], renderSpawnPrompt(spawn.prompt, payload)),
     employee: spawn.employee,
+    // Judged where the Todo is before it came here: a person's own employee only on its person's personal board (call C83).
+    starter: { kind: "hook" },
     ...(spawn.engine ? { engine: spawn.engine } : {}),
     ...(spawn.model ? { model: spawn.model } : {}),
     ...(spawn.effortLevel ? { effortLevel: spawn.effortLevel } : {}),

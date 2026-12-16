@@ -139,9 +139,13 @@ function writeChange(db: DatabaseType, actor: BoardActor, department: string, no
 }
 
 /** Why the request may not grant or revoke an employee on this board, or undefined. */
-export function grantRefusal(db: DatabaseType, actor: BoardActor, department: string): BoardAnswer | undefined {
+export function grantRefusal(db: DatabaseType, actor: BoardActor, department: string, change: "grant" | "revoke" = "grant"): BoardAnswer | undefined {
   const row = privacyRow(db, department);
   if (row?.private !== 1) return refused(409, "Employees are granted only on a private board", "board_not_private");
+  // A personal board has employees of its own, and lends none: those lent before keep their rights and can be taken off (call C81).
+  if (change === "grant" && row.personal_owner !== null) {
+    return refused(409, "A personal board has employees of its own and does not lend others", "personal_board");
+  }
   if (!ownsBoard(db, actor.slots, boardOf(department, row))) {
     return refused(403, "Only this private board's owner can change who is on it", "not_board_owner");
   }
