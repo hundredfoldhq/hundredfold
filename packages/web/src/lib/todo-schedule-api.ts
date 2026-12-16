@@ -1,9 +1,56 @@
 import { get, patch } from "./api"
+import type { SeriesRuleWire } from "./calendar-api"
 
 /* A Todo's scheduling fields (specs/013-todo-calendar/contracts/calendar-api.md, "Todo scheduling fields"). The
  * routes answer only while the calendar is enabled. */
 
 export type EstimateKindWire = "confirmed" | "suggested" | "default"
+
+/** One of a Todo's blocks that has not ended, as its Planned line reads it. */
+export interface PlannedBlockWire {
+  id: string
+  start: string
+  end: string
+  pinned: boolean
+  /** It is its Todo's fixed time. */
+  fixed: boolean
+  doneMin: number
+}
+
+/** The reasons a Todo has no time on the calendar; the gateway has the words, and sends them with each. */
+export type NotScheduledWhy =
+  | "auto_off" | "calendar_off" | "sprint_not_started" | "needs_estimate" | "no_free_time" | "beyond_horizon"
+  | "no_schedule" | "no_single_slot" | "waiting"
+
+/**
+ * Whether and when the Todo is on the calendar (plan call C62). Null where there is nothing to say: a Todo that is closed,
+ * or one whose reason is the calendar's own and the reader may not read that calendar.
+ */
+export type PlannedWire =
+  | {
+    state: "planned"
+    /** The calendar owner's zone, which the times are read in. */
+    timeZone: string
+    /** The blocks that have not ended, soonest first. */
+    blocks: PlannedBlockWire[]
+    atFixedTime: boolean
+    /** How many have not started, which Remove from calendar would take. */
+    removable: number
+    rest?: { min: number; why: string; text: string }
+  }
+  | { state: "not_scheduled"; why: NotScheduledWhy; text: string }
+
+/** The repeating Todo that made this one, as its reader may be told of it (plan call C64). */
+export interface RepeatWire {
+  seriesId: string
+  /** The calendar the repeat is on, which opens it. */
+  owner: string
+  rule: SeriesRuleWire
+  /** `HH:MM` in the owner's zone; null for a repeat the calendar places. */
+  fixedTime: string | null
+  paused: boolean
+  endsOn: string | null
+}
 
 export interface TodoScheduleWire {
   todoId: string
@@ -26,12 +73,19 @@ export interface TodoScheduleWire {
   riskReason?: string | null
   /** Its due date is the end of its repeat's period and nobody changed it: that is no deadline anybody set. */
   dueFromRepeat?: boolean
+  planned?: PlannedWire | null
+  repeat?: RepeatWire | null
+  /** On a write that turned Auto-schedule off: the change one Undo takes back, with the blocks that went with it. */
+  changeId?: string
   version: number
 }
 
 export type SchedulePatchWire = Partial<Pick<TodoScheduleWire,
   "estimateMin" | "estimateKind" | "progressMin" | "autoSchedule" | "minChunkMin" | "noChunks" |
-  "dailyCapMin" | "scheduleId" | "deadlineKind" | "fixedStart" | "fixedDurationMin">>
+  "dailyCapMin" | "scheduleId" | "deadlineKind" | "fixedStart" | "fixedDurationMin">> & {
+  /** Take the Todo off the calendar: every block that has not started goes, pinned ones too, and Auto-schedule goes off. */
+  removeFromCalendar?: true
+}
 
 export interface CalendarScheduleWire {
   id: string
@@ -50,3 +104,16 @@ export async function getCalendarSchedules(owner: string, day: string): Promise<
   const query = new URLSearchParams({ owner, from: day, to: day })
   return (await get<{ schedules?: CalendarScheduleWire[] }>(`/api/calendar?${query}`)).schedules ?? []
 }
+
+/** A Todo's next block, as its board card says it. */
+export interface NextBlockWire {
+  start: string
+  end: string
+  timeZone: string
+  /** How many blocks follow it. */
+  more: number
+  fixed: boolean
+}
+
+export const getNextBlocks = async (ids: readonly string[]): Promise<Record<string, NextBlockWire>> =>
+  (await get<{ planned: Record<string, NextBlockWire> }>(`/api/calendar/planned?ids=${ids.map(encodeURIComponent).join(",")}`)).planned

@@ -199,10 +199,11 @@ export function unsettled(db: DatabaseType, owner: string, blocks: readonly Work
   if (blocks.length === 0 || !isPlaced(db, owner, config)) return new Map();
   const { snapshot, lost } = repairs(db, owner, { config, now });
   const calendar = buildCalendar(snapshot, Math.ceil(now / 60_000));
-  // The placer never moves one that is pinned or partly done, whatever it lies over.
+  // The placer never moves one that is pinned or partly done, whatever it lies over, and keeps one of a Todo that is not
+  // auto-scheduled where a meeting has landed (plan call C63). None of them is put back over a meeting.
   const over = (block: WorkBlock) => (overlapsCommitment(calendar, { start: toMin(block.start), end: toMin(block.end) }) ? MEETING : undefined);
   return new Map(blocks.flatMap((block) => {
-    const why = lost.get(block.id) ?? (movable(block, now) ? undefined : over(block));
+    const why = lost.get(block.id) ?? over(block);
     return why ? [[block.id, why] as const] : [];
   }));
 }

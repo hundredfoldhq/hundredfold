@@ -115,15 +115,16 @@ function brokenByPlacement(calendar: Calendar, job: Job, block: Span): string[] 
   return found.filter(([, broken]) => broken).map(([name]) => name)
 }
 
-/** A Todo that is not auto-scheduled keeps each block nothing fixed in place collides with. */
-function untouchable(calendar: Calendar, input: PlacerSnapshot, plan: PlacerSnapshot, jobs: Map<string, Job>, now: string): string[] {
+/**
+ * A Todo that is not auto-scheduled keeps each block that no block fixed in place or hand-kept lies over. A meeting, busy time
+ * or time off is no reason to let one go: it stays and is listed as a clash (call C63).
+ */
+function untouchable(input: PlacerSnapshot, plan: PlacerSnapshot, jobs: Map<string, Job>, now: string): string[] {
   const manual = (block: PlacerBlock) => {
     const { todo: item } = jobs.get(block.todoId)!
     return !item.autoSchedule && !item.closed && !item.fixed && movable(block, now)
   }
   const inTheWay = (block: PlacerBlock) => [
-    ...calendar.meetings,
-    ...calendar.away,
     ...plan.blocks.filter((other) => other.id !== block.id && !movable(other, now)).map(asSpan),
     ...input.blocks.filter((other) => other.id !== block.id && manual(other)).map(asSpan),
   ]
@@ -175,9 +176,12 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string
     const after = plan.blocks.find((other) => other.id === block.id)
     if (!closedFuture && JSON.stringify(after) !== JSON.stringify(block)) found.push(`held ${block.id} changed`)
   }
-  found.push(...untouchable(calendar, input, plan, jobs, now), ...fixedTimes(input, plan, now))
+  found.push(...untouchable(input, plan, jobs, now), ...fixedTimes(input, plan, now))
   for (const block of plan.blocks.filter((other) => movable(other, now))) {
-    const hit = [...calendar.meetings, ...calendar.away].some((taken) => overlaps(taken, asSpan(block)))
+    // A block of a Todo nothing plans again stays under a meeting, and the clash is listed (C63).
+    const kept = jobs.get(block.todoId)?.todo
+    const stays = kept !== undefined && !kept.autoSchedule && !kept.closed
+    const hit = !stays && [...calendar.meetings, ...calendar.away].some((taken) => overlaps(taken, asSpan(block)))
     const clash = plan.blocks.some((other) => other !== block && other.end > now && overlaps(asSpan(other), asSpan(block)))
     if (hit || clash) found.push(`${block.id} ${block.start} overlaps ${hit ? "busy time" : "a block"}`)
   }

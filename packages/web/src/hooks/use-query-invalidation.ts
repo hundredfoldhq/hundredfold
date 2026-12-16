@@ -68,6 +68,8 @@ function invalidateCalendar(qc: ReturnType<typeof useQueryClient>, owner: string
     queryKey: ['work-items', 'calendar'],
     predicate: (query) => owner === '' || query.queryKey[2] === owner || query.queryKey[2] === null,
   })
+  // An open Todo says whether and when it is planned, which the calendar's change may have moved: its page reads that again.
+  void qc.invalidateQueries({ queryKey: ['work-item'], predicate: (query) => query.queryKey[2] === 'schedule' })
 }
 
 /**

@@ -12,6 +12,8 @@ export interface CalendarUi {
   mode: ViewMode
   /** A block to bring into view and open, once. */
   focusBlock?: string
+  /** A repeating Todo to open in the list of repeats, once. */
+  focusSeries?: string
 }
 
 const START: CalendarUi = { mode: "week" }
@@ -25,7 +27,7 @@ export function setCalendarUi(patch: Partial<CalendarUi>): void {
 }
 
 export function resetCalendarUi(): void {
-  setCalendarUi({ ...START, owner: undefined, anchor: undefined, focusBlock: undefined })
+  setCalendarUi({ ...START, owner: undefined, anchor: undefined, focusBlock: undefined, focusSeries: undefined })
 }
 
 const subscribe = (listener: () => void) => {

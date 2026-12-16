@@ -10,6 +10,7 @@ import { AssigneeCircles } from "../assignee-circles"
 import { canAssignFromBoard, useAssignTriggers } from "./assign-triggers"
 import { AutoDispatchStateMark } from "../auto-dispatch-mark"
 import { escalationStopLabel, stopReasonOf } from "../util"
+import { CardPlanned } from "./card-planned"
 import { CardTree } from "./card-tree"
 import { hasStopLead, StopCauseLead, stopLeadKey } from "./stop-cause"
 import { KeepToggle } from "./keep-control"
@@ -376,6 +377,8 @@ export const BoardCard = memo(function BoardCard({
           </span>
         )}
       </div>
+
+      {!ghost && <CardPlanned id={item.id} />}
 
       {/* In-place tree tray. */}
       {expanded && !flat && tree && (
