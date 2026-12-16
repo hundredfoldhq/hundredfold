@@ -34,7 +34,7 @@ describe('the calendar tab on the chat page', () => {
     await waitFor(() => expect(storedGroups().map((group) => group.tabs)).toEqual([['a', 'calendar:'], ['b']]))
     expect(location()).toBe('/calendar')
     expect(await screen.findByTestId('time-grid')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 1, name: 'Calendar' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: /\d{4}$/ })).toBeTruthy()
   })
 
   it('opens as a pane of its own on an empty layout from the ?open= link, with no composer beside it', async () => {

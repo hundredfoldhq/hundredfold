@@ -296,6 +296,8 @@ describe("the series editor", () => {
 
   const FULL = { kind: "stack_full" as const, open: 5, limit: 5, waiting: 3 }
   const openEditor = async (name: RegExp) => {
+    // The one before has closed: the list behind it can be pressed while it is still there.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     fireEvent.click(await screen.findByRole("button", { name }))
     return screen.findByRole("dialog")
   }
