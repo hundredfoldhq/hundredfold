@@ -53,8 +53,7 @@ export type GateVerdict = { ok: true } | { ok: false; waits: boolean; message: s
 /**
  * Whether a turn may run on `engine` at `version`; a version nobody has tried is started on by `startCheck`.
  * A version marked failed runs nothing. While the list of attempts is not finished, a chat waits and a run does not:
- * a run is held as strictly as a chat, which is stricter than a run on its own was. Once the list is finished, both
- * wait for a version to pass.
+ * a run is held exactly as a chat is. Once the list is finished, both wait for a version to pass.
  */
 export function gateVerdict(
   engine: string,
