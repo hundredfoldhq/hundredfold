@@ -285,7 +285,7 @@ while it is idle. Turning notices off, signing out, unpairing or removing the ga
 the app is opened). A notice that has just been shown in the open app is taken off the phone.
 
 What it shows: the same title and body as the in-app notice (a block's start time and Todo title, and its end time, or the
-day's plan lines), and nothing else. On Android the notification channel is private on the lock screen: a phone with a
+day's plan lines), and nothing else. On Android each notification is marked private on the lock screen: a phone with a
 secure lock screen shows that the app has a notification and hides the words until it is unlocked (unless the person has
 told the phone to show them). A Todo the person may not read is "Busy", as in the app. iOS shows what the phone's
 notification settings allow on the lock screen, not what the app asks.

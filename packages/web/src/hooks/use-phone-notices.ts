@@ -22,7 +22,8 @@ export function usePhoneNotices(): void {
   const upcoming = useQuery({
     queryKey: ["work-items", "calendar", null, "phone-notices"],
     enabled: bridge !== undefined,
-    staleTime: 30_000,
+    // Read again every time the app comes to the front: a setting changed meanwhile must take back what the phone holds.
+    staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
     queryFn: async ({ signal }) => {

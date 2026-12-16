@@ -117,7 +117,6 @@ describe("bundled Tauri shell", () => {
       "notification:allow-request-permission",
       "notification:allow-create-channel",
       "notification:allow-register-listener",
-      "notification:allow-remove-listener",
     ])
     const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
     expect(manifest).toMatch(/tauri-plugin-notification = \{ version = "=\d/)

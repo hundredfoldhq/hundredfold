@@ -131,11 +131,11 @@ const NOTICE_METHODS: &str = r#"phoneNotices: Object.freeze({
         cancel: (ids) => ids.length === 0 ? Promise.resolve() : internals.invoke('plugin:notification|cancel', { notifications: ids }),
         removeShown: (ids) => ids.length === 0 ? Promise.resolve() : internals.invoke('plugin:notification|remove_active', { notifications: ids.map((id) => ({ id })) }),
         onOpen: async (onTap) => {
-          const channel = new Channel(onTap);
+          // The plugin keeps a listener until the page goes; stopping is the page not acting on it.
+          let listening = true;
+          const channel = new Channel((event) => { if (listening) onTap(event); });
           await internals.invoke('plugin:notification|register_listener', { event: 'actionPerformed', handler: channel });
-          return () => {
-            internals.invoke('plugin:notification|remove_listener', { event: 'actionPerformed', channelId: channel.id }).catch(() => {});
-          };
+          return () => { listening = false; };
         },
       }),"#;
 #[cfg(not(mobile))]

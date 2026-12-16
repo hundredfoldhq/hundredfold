@@ -44,11 +44,33 @@ export function phoneNoticeId(notice: Pick<UpcomingNoticeWire, "kind" | "key">):
   return (hash >>> 0) & 0x7fffffff
 }
 
+/** The numbers the app has set, kept here because the phone's own list of what is pending does not always show them (seen on Android). */
+const HELD_KEY = "hundredfold.phone-notice-ids"
+
+function heldIds(): number[] {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(HELD_KEY) ?? "[]")
+    return Array.isArray(parsed) ? parsed.filter((id): id is number => Number.isInteger(id)) : []
+  } catch {
+    return []
+  }
+}
+
+function keepIds(ids: number[]): void {
+  try {
+    globalThis.localStorage?.setItem(HELD_KEY, JSON.stringify(ids))
+  } catch {
+    // Nothing to keep them in: the phone's own list is then all there is.
+  }
+}
+
 /** Everything the app scheduled, taken back: sign-out, unpairing, or notices turned off. */
 export async function cancelPhoneNotices(bridge: NativePhoneNotices | undefined = phoneNotices()): Promise<void> {
   if (!bridge) return
   const pending = await bridge.pending().catch(() => [])
-  await bridge.cancel(pending.map(({ id }) => id)).catch(() => undefined)
+  const ids = [...new Set([...pending.map(({ id }) => id), ...heldIds()])]
+  await bridge.cancel(ids).catch(() => undefined)
+  keepIds([])
 }
 
 /** A notice that has just been shown in the app is taken off the phone, so it is not shown twice. */
@@ -91,8 +113,11 @@ async function replace(bridge: NativePhoneNotices, wire: Pick<UpcomingNoticesWir
     importance: IMPORTANCE_DEFAULT, visibility: LOCK_SCREEN_PRIVATE,
   })
   await cancelPhoneNotices(bridge)
+  const set: number[] = []
   for (const notice of wire.notices) {
     if (Date.parse(notice.dueAt) <= now) continue
+    set.push(phoneNoticeId(notice))
+    keepIds(set)
     await bridge.schedule({
       id: phoneNoticeId(notice), channelId: PHONE_NOTICE_CHANNEL, title: notice.title, body: notice.body,
       schedule: { at: { date: notice.dueAt, repeating: false, allowWhileIdle: true } },

@@ -48,6 +48,16 @@ describe("syncPhoneNotices", () => {
     expect(bridge.createChannel).toHaveBeenCalledWith(expect.objectContaining({ id: "calendar-notices", visibility: 0 }))
   })
 
+  it("takes back what it set even when the phone's own list of pending ones shows none", async () => {
+    const { bridge, held } = fakePhone("granted")
+    bridge.pending = async () => []
+    await syncPhoneNotices(bridge, { asked: true, notices: [notice("a", "2027-01-04T10:00:00.000Z")] }, NOW)
+    await syncPhoneNotices(bridge, { asked: true, notices: [notice("b", "2027-01-04T12:00:00.000Z")] }, NOW)
+    expect([...held.values()].map((entry) => entry.title)).toEqual(["Starting: b"])
+    await cancelPhoneNotices(bridge)
+    expect(held.size).toBe(0)
+  })
+
   it("replaces what it set before: a block moved or removed is not left at its old time", async () => {
     const { bridge, held } = fakePhone("granted")
     await syncPhoneNotices(bridge, { asked: true, notices: [notice("a", "2027-01-04T10:00:00.000Z"), notice("b", "2027-01-04T12:00:00.000Z")] }, NOW)
