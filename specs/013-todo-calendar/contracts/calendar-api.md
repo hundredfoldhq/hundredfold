@@ -259,7 +259,7 @@ The first two rows are what the setting's own route must give, whatever path it 
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/calendar/operator-account` † | | `{account, chosenBy, chosenAt, confirmedAt, valid, choices[], closes}`. `choices` is who this caller may choose. `closes` is what each would close, and to whom, with the number of browsers and connectors that have no account |
+| `GET /api/calendar/operator-account` † | | `{account, chosenBy, chosenAt, confirmedAt, valid, choices[], closes}`. `choices` is who this caller may choose. `closes` is what each would close, and to whom, with `noAccount`: `{browsers: [{name, lastSeenAt}], connectors: [{email}], chats: <number>, dispatches: <number>}`, what will stop standing for the operator |
 | `PUT /api/calendar/operator-account` † | `{account: <user id> \| null, confirm: true}` | `409 operator_account_confirm` without `confirm`, with the list. `403 operator_account_chosen` once one is confirmed, to anyone but that account and the gateway's own token, and to everyone but the token when it is no longer valid. `403 operator_account_not_yours` for an owner whose first choice is another's account. `409 sign_in_required` where sign-in is turned off |
 | `PATCH`, `DELETE /api/people/:id`, `POST /api/people/:id/reset-link` † | as now | on the confirmed account: `403 operator_account_protected` to another owner. To the account itself, for a demotion, disabling or deletion: `409 operator_account_in_use`, hand over or unset it first. A new display name is as now |
 | `POST /api/people/invites`, `PATCH /api/people/:id`, `POST /api/account/setup` † | as now | `409 operator_account_confirm` when it would make a second active owner and the only one has neither confirmed nor unset |

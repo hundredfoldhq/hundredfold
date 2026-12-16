@@ -84,8 +84,8 @@ nothing until it is confirmed. `confirmed_at` on the setting's row is what tells
 | Sign the chosen account out of its browsers | Any owner | Any owner: it shows nothing, and helps when a browser is stolen |
 | Choose again when the chosen account is no longer an active owner | | The gateway's own token alone. Personal things stay **closed** to everybody else until then |
 
-- "The gateway's own token" means a person on its machine: `hundredfold operator-account` shows, sets and unsets the choice
-  and makes the reset link. No agent session may do any of it.
+- "The gateway's own token" means a person on its machine, with `hundredfold operator-account`: `show`, `set <email>`,
+  `unset` and `recover` (below). No agent session may do any of it.
 - Confirming ends every open reset link of that account, since another owner may be holding one, and offers to sign out its
   other browsers.
 - Every owner sees who is the operator, who chose it and when. So an owner who takes the place first, before the right
@@ -95,6 +95,30 @@ nothing until it is confirmed. `confirmed_at` on the setting's row is what tells
 - An account that can't be looked up reads nothing personal. Today that failure reads as the operator.
 - Where sign-in is turned off, everyone who reaches the app is the operator, so nothing can be confirmed. Turning it off
   later leaves personal things closed.
+
+**Confirming must not shut the operator out.** What has no account stands for `@operator` today and stops doing so, so the
+page lists each of these by name before the button, and how to keep it. The button is there only in a browser signed in as
+the account being confirmed, so at least that one goes on working.
+
+| What has no account | After confirming | To keep it |
+|---|---|---|
+| A paired browser (listed by name and when last used) | Loses the personal things, keeps the company. Where one would show, it offers the sign-in form | Sign in on it |
+| A remote connector whose email has no account (listed by email) | The same | Connect it again with the chosen account's email. Giving that email an account of its own would make it another person |
+| A messaging connector, and a voice call through it | As now: it acts for the operator, because the configuration says whom it answers | Nothing to do |
+| A cron job, a board hook, the board walk | As now: each acts for nobody, and has never read the personal board unless its employee was lent to it | Nothing to do |
+| A scheduler run, and a session dispatched on a Todo whose person is the operator | As now: the calendar's own, and that Todo's board only | Nothing to do |
+| A chat somebody opened from a browser with no account, and what it started (listed by number) | Acts for nobody. It goes on working for the company and reads nothing more that is personal, since nobody can say which owner opened it | Open a new chat once signed in |
+| A dispatch set for later from such a browser | Starts on a shared board as set. On the personal board it is refused, with a notice | Set it again |
+
+The last two go by when the session was started or the dispatch set: before the confirmation and with no account. One that
+the gateway's own token starts afterwards acts for the operator.
+
+**Getting back in.** One command on the gateway's machine, in the documentation and at the foot of the page that confirms:
+`hundredfold operator-account recover [<email>]`. It makes the chosen account an active owner again if it had been disabled
+or demoted, and prints a link, good once and for a day, that sets a new password and signs in. The choice and its
+confirmation stay. With the email of another owner account it makes that one the operator's, which is the way when the
+chosen account was deleted, and it says what that opens before it does it. It proves it is on the machine as
+`hundredfold pair` does, and refuses when run inside an agent's session.
 
 **What it can't stop.** An owner runs the company, and so can reach round this: on the gateway's machine, in its database or
 its configuration (who a messaging connector answers to, for one), or by asking an employee that has a shell to look there.

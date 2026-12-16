@@ -868,7 +868,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   change or unset it, and no other owner may demote, disable, delete or reset the password of that
   account. If it stops being an active owner, personal things MUST stay closed until the gateway's own
   token chooses again. A browser or connector with no account MUST NOT stand for the operator once the
-  choice is confirmed. (C79)
+  choice is confirmed; each one MUST be listed before that, with how to keep it. One documented command
+  on the host MUST let the chosen account back in. (C79)
 - **FR-082**: What was typed on the operator's account's other calendar MUST move only when its owner
   asks, after a preview, by the rule for each table in section 2. Its words MUST arrive as private
   words. No `calendar_runs` row may change owner. (C80)
