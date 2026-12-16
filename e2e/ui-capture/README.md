@@ -122,6 +122,13 @@ scripts/check-calendar-ui.sh shots/calendar 'tab-*' settings-file
 `HUNDREDFOLD_CHECK_THEMES`, `HUNDREDFOLD_CHECK_VIEWPORTS`, `HUNDREDFOLD_CHECK_BROWSER` and `HUNDREDFOLD_CHECK_REPO`
 narrow it or point it at another build; `HUNDREDFOLD_CHECK_HOLD=1` leaves the sandbox up afterwards to look around in.
 
+## Shared controls
+
+`member-board`, `member-account-menu`, `member-new-todo` and `board-share-dialog` (`screens-controls.mjs`) show a board
+member's header, a menu opened by a click, their New Todo dialog, and a board's sharing dialog with a removal to confirm
+and its filled button hovered. Headless Firefox reports no hover, so take the last one with
+`HUNDREDFOLD_CAPTURE_BROWSER=chromium`.
+
 ## Settings
 
 | Variable | Default | Meaning |

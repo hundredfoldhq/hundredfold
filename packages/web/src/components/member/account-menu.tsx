@@ -59,7 +59,7 @@ export function AccountMenu() {
             type="button"
             data-testid="account-menu"
             aria-label={`Account: ${displayName}`}
-            className="focus-outline flex flex-none items-center gap-2 rounded-full py-1 pl-1 pr-2 outline-none hover:bg-[var(--fill-quaternary)]"
+            className="focus-outline flex flex-none items-center gap-2 rounded-full py-1 pl-1 pr-2 outline-none max-md:min-h-11 max-sm:w-11 max-sm:justify-center max-sm:px-0 hover:bg-[var(--fill-quaternary)]"
           >
             <HumanAvatar name={displayName} size={28} />
             <span className="hidden max-w-[160px] truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)] sm:inline">{displayName}</span>
