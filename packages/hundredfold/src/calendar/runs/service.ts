@@ -26,6 +26,7 @@ import { buildSnapshot } from "../snapshot.js";
 import { ownerTimeZone } from "../store.js";
 import { readScheduleFields, scheduleOwnerOf } from "../todo-schedule.js";
 import type { Notify } from "../warnings.js";
+import { movedAwaySince, MOVED_AWAY } from "../bring-over-record.js";
 import { ownerSettings } from "./config.js";
 import { isCalendarRunSession, RUN_SESSION_KEY_PREFIX } from "./confine.js";
 import { runContext, runReader } from "./context.js";
@@ -624,6 +625,7 @@ export class CalendarRuns {
       throw new CalendarError(409, "calendar_run_not_latest", "Only the last applied run can be undone");
     }
     if (runningRun(db, run.owner)) throw new CalendarError(409, "calendar_run_in_progress", "A run is in progress");
+    if (movedAwaySince(db, run.owner, run.startedAt)) throw new CalendarError(409, "calendar_run_not_undoable", MOVED_AWAY);
   }
 
   private placing(): Placing {
