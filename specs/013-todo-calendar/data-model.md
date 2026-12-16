@@ -379,14 +379,14 @@ Per user: the config file (contracts/config-file.md).
 
 ## One operator, personal departments and recurring work (proposed)
 
-Two new tables and no changed one. What each part stores:
+Three new tables and no changed one. What each part stores:
 
 | Part | Where |
 |---|---|
 | The operator's account, who chose it and when, and when that was confirmed (C79) | The setting's own small table, which the calendar's alias brings. Its row stays when the account stops being an active owner, so "never chosen", "unset on purpose" and "no longer valid" can be told apart. `confirmed_at` is null until somebody has been shown what closes, and again whenever the account changes without that |
 | Personal employees (C81) | Their files, `org/<personal board>/<name>.yaml`, like any employee's, and new `personal_employees`: `employee` (key), `department`, `person`, `fingerprint` of what the person last saved, `created_at`. Only the person's route writes it |
 | Who is behind a session (C85) | New `session_people`: `session_id`, `person`, `added_at`, keyed on the first two. `person` is `user:<id>` whenever the account is known, `@operator` for the gateway's own token and messaging connectors only, `unknown`, or `nobody`. Rows are only added, and who stands for the operator is resolved when read |
-| Each use of `recover` (C79) | One `calendar_changes` row: entity `config`, id `operator-account`, the time and the account ids, shown with the choice. No emails, since employees can read that calendar's changes |
+| Each choice, confirmation, hand-over, unset and use of `recover` (C79) | New `calendar_operator_events`: `id`, `at`, `kind`, `by`, `account_id`, `detail`. Rows are only added; the setting shows the latest beside who chose and when. Account ids only, no emails. It is not a `calendar_changes` row: every employee reads those for the calendar, they fire hooks and they offer undo, and none of that belongs to who the operator is |
 | What Bring over moved (C80) | One `calendar_changes` row: entity `config`, id `bring-over`, `after` the ids by table and what was left, no words. The rule for each table is in personal-department.md, section 2 |
 | A repeating Todo that starts its employee (C89) | `autoStart: true` in `calendar_series.template`, beside `assignee`. An older build ignores it, and starts nobody |
 | A cron job that keeps no Todo (C90) | `todo: false` on the job in `cron/jobs.json`. Absent means it keeps one. An older build ignores it, and makes one |

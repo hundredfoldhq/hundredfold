@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api"
-import { getCalendar, getCalendarSettings, getOperatorAccount } from "@/lib/calendar-api"
+import { getCalendar, getCalendarSettings, getOperatorAccount, type OperatorAccountWire } from "@/lib/calendar-api"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { useAuthOptional } from "@/routes/auth-provider"
@@ -39,11 +39,17 @@ export function useCalendarOwner(): { owner: string | undefined; options: Calend
   return { owner: options.some((option) => option.value === owner) ? owner : undefined, options }
 }
 
+/** Whether there is no switch to offer this account: its calendar is the Operator's, or the Operator's is not its to read (call C79). */
+function hasNoSwitch(data: OperatorAccountWire | undefined, account: { id: string } | undefined): boolean {
+  const folded = data?.accountId === account?.id && data?.state === "merged"
+  // Another owner, once the operator's account is confirmed, has no Operator calendar to switch to: theirs is the default.
+  return folded || (data?.confirmed === true && data.accountId !== account?.id)
+}
+
 function useOwnerOptions(account: { id: string; displayName: string } | undefined): CalendarOwnerOption[] {
   const operatorAccount = useOperatorAccount(account !== undefined)
   const known = operatorAccount.data !== undefined || operatorAccount.isError
-  const folded = operatorAccount.data?.accountId === account?.id && operatorAccount.data?.state === "merged"
-  if (!account || !known || folded) return []
+  if (!account || !known || hasNoSwitch(operatorAccount.data, account)) return []
   return [{ value: undefined, label: "Operator" }, { value: `user:${account.id}`, label: account.displayName }]
 }
 

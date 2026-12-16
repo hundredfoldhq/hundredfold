@@ -27,7 +27,13 @@ import { deliverIntoSessionOutcome, type SessionDeliveryOutcome } from "./todo-e
  */
 
 /** Who wrote a comment, as far as a tag's authority goes. */
-export type TagAuthor = Pick<WorkItemComment, "authorKind" | "sessionId">;
+export type TagAuthor = Pick<WorkItemComment, "authorKind" | "sessionId"> & {
+  /**
+   * Whether the author may read this chat. One they may not is a prefix that names no session (call C78), or they
+   * could write blind into a chat that has read something private. Absent where the gateway cannot tell who wrote it.
+   */
+  mayName?: (session: Session) => boolean;
+};
 
 export interface SessionTagRefusal {
   prefix: string;
@@ -57,7 +63,8 @@ function untaggableReason(session: Session): string | null {
 /** Resolve one tag against the sessions that exist and the author's authority. A prefix that names no session is not a tag: undefined. */
 function resolveTag(prefix: string, author: TagAuthor): ResolvedSessionTag | undefined {
   // A member's scheduler run takes nobody's message, and is as unknown here as it is everywhere (call C38).
-  const matches = listSessionsByIdPrefix(prefix, 2, memberRunSessions(initDb()));
+  const found = listSessionsByIdPrefix(prefix, author.mayName ? 200 : 2, memberRunSessions(initDb()));
+  const matches = author.mayName ? found.filter(author.mayName).slice(0, 2) : found;
   if (matches.length === 0) return undefined;
   if (matches.length > 1) {
     return refusal(prefix, 409, `~${prefix} matches more than one session, so it cannot be delivered. Message one of them from its own chat.`);
