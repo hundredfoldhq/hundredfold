@@ -1,6 +1,6 @@
 import { useMemo } from "react"
 import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
-import { useViewer, withCreatorActor } from "../attribution"
+import { withCreatorActor } from "../attribution"
 import { buildActivity, groupByDay, type ActivityItem } from "./activity-feed"
 import { FeedRow } from "./feed-rows"
 import { useTodoComments } from "./use-todo-comments"
@@ -16,17 +16,16 @@ export interface ActivityModel {
 }
 
 export function useHistory(detail: WorkItemDetailWire | undefined, sessions?: LinkedSessionWire[]): ActivityModel {
-  const viewer = useViewer()
   const { comments } = useTodoComments(detail)
   const items = useMemo(
     () => (detail ? buildActivity({
-      events: withCreatorActor(detail.events, detail.workItem.createdBy, viewer),
+      events: withCreatorActor(detail.events, detail.workItem),
       runs: detail.runs ?? [],
       comments,
       sessions,
       fallbackAt: detail.workItem.createdAt,
     }) : []),
-    [detail, viewer, comments, sessions],
+    [detail, comments, sessions],
   )
   return { items, count: items.filter((item) => item.kind !== "comment").length }
 }

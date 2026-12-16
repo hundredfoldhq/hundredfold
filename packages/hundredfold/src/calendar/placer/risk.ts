@@ -183,7 +183,11 @@ export function unplacedWork(calendar: Calendar, pass: Pass): Unplaced[] {
 
 /** Overlapping pins and fixed times, and commitments laid over them (FR-030). */
 function conflicts(calendar: Calendar, pass: Pass): AtRiskItem[] {
-  const held = pass.blocks.filter((block) => isHeld(block) && unfinished(calendar, block)).sort((a, b) => a.start - b.start)
+  // A block of a Todo that is not auto-scheduled stays where it is, so a clash with it is listed as one with a pin (call C63).
+  const manual = new Set(pass.jobs.filter((job) => !job.todo.autoSchedule && !job.todo.closed).map((job) => job.todo.id))
+  const held = pass.blocks
+    .filter((block) => (isHeld(block) || manual.has(block.todoId)) && unfinished(calendar, block))
+    .sort((a, b) => a.start - b.start)
   const found = new Map<string, AtRiskItem>()
   held.forEach((block, index) => {
     const report = (kind: "todo" | "busy" | "external" | "override", id: string) => {

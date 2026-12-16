@@ -6,7 +6,8 @@ import { useMember } from "@/hooks/use-principal"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
 import { HumanAvatar } from "@/components/ui/human-avatar"
 import { FORMER_MEMBER, identityLabel, useResolvedIdentity } from "@/hooks/use-people-directory"
-import { displayNameOf, memberActorWord, type Viewer } from "./util"
+import { displayNameOf, type Viewer } from "./util"
+import { activityActorWord } from "./task-page/activity-words"
 import { SessionActor } from "./task-page/session-ref"
 
 /* A board member shown where a Todo says who did something. Members are stamped `user:<id>` on
@@ -93,7 +94,7 @@ export function CommentAuthor({ comment, byName }: { comment: WorkItemCommentWir
   const viewer = useViewer()
   if (comment.authorKind === "operator") return <>{viewer === "member" ? "Operator" : "You"}</>
   if (isMemberComment(comment, viewer)) return <MemberName identity={comment.author} />
-  const word = memberActorWord(comment.author, viewer)
+  const word = activityActorWord(comment.author, viewer)
   if (word) return <>{word}</>
   const label = comment.authorKind === "employee" ? displayNameOf(comment.author, byName) : commentAuthorLabel(comment.author, comment.authorKind)
   return <SessionActor actor={comment.author} byName={byName}>{label}</SessionActor>
@@ -106,12 +107,21 @@ export function EventActor({ actor, byName, children }: { actor: string | null; 
   return <MemberChip identity={actor} />
 }
 
-/** A member-created Todo's birth event names `connector` as its actor (the store records the source);
- *  the person is `createdBy`. Read it as the person, so the first line of the trail is theirs. */
-export function withCreatorActor(events: WorkItemEventWire[], createdBy: string | undefined, viewer: Viewer = "operator"): WorkItemEventWire[] {
-  if (!createdBy || !isMemberIdentity(createdBy, viewer)) return events
-  return events.map((event) =>
-    event.kind === "created" && !isMemberIdentity(event.actor, viewer) ? { ...event, actor: createdBy } : event)
+/** A Todo's birth event names its source (`connector`, `session`, `cron`…) as its actor for the operator, and its creator for a
+ *  board member, so the event alone says neither which thing made the Todo nor, for a member, what kind. The Todo does: its
+ *  `source`, `createdBy` and, to the operator, `sourceRef`. The event carries them, so the first line of the trail can say who
+ *  made the Todo and from where (`task-page/activity-words.ts`) on either wire. The actor is left as it was recorded. */
+export function withCreatorActor(
+  events: WorkItemEventWire[],
+  made: { createdBy?: string; source?: string; sourceRef?: string | null },
+): WorkItemEventWire[] {
+  const facts = {
+    ...(made.createdBy ? { createdBy: made.createdBy } : {}),
+    ...(made.source ? { source: made.source } : {}),
+    ...(made.sourceRef ? { sourceRef: made.sourceRef } : {}),
+  }
+  if (Object.keys(facts).length === 0) return events
+  return events.map((event) => (event.kind === "created" ? { ...event, detail: { ...facts, ...event.detail } } : event))
 }
 
 /** The most recent member to write on a Todo, from its audit trail; null when the last hand was not a member's. */

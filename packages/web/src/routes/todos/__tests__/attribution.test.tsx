@@ -147,7 +147,7 @@ describe("audit lines", () => {
     const later = event("b", "status_change", "2026-07-20T10:00:00.000Z", { actor: "operator" })
     expect(lastMemberToucher([mine])).toBe("user:ada1")
     expect(lastMemberToucher([mine, later])).toBeNull()
-    expect(withCreatorActor([event("c", "created", "x", { actor: "connector" })], "operator")[0].actor).toBe("connector")
+    expect(withCreatorActor([event("c", "created", "x", { actor: "connector" })], { createdBy: "operator" })[0].actor).toBe("connector")
   })
 })
 
@@ -294,7 +294,7 @@ describe("generic actors in a board member's view", () => {
     directory.getMemberPeople.mockResolvedValue({ people: [ADA], employees: [] })
   })
 
-  it("reads an agent's and the system's comments and audit lines as Agent and System, never the raw word", () => {
+  it("reads an agent's and the system's comments and audit lines as an employee and Hundredfold, never the raw word", () => {
     renderActivity(detailOf({
       events: [
         event("wie_a", "metadata_edited", "2026-07-20T08:10:00.000Z", { actor: "agent" }),
@@ -310,12 +310,12 @@ describe("generic actors in a board member's view", () => {
         total: 2,
       },
     }))
-    expect(screen.getByTestId("whisper-wie_a").textContent).toMatch(/^Agent /)
-    expect(screen.getByTestId("whisper-wie_s").textContent).toMatch(/^System /)
-    expect(screen.getByTestId("whisper-wie_n").textContent).toMatch(/^System /)
-    expect(screen.getByTestId("activity-comment-wic_a").textContent).toContain("Agent")
+    expect(screen.getByTestId("whisper-wie_a").textContent).toMatch(/^An employee /)
+    expect(screen.getByTestId("whisper-wie_s").textContent).toMatch(/^Hundredfold /)
+    expect(screen.getByTestId("whisper-wie_n").textContent).toMatch(/^Hundredfold /)
+    expect(screen.getByTestId("activity-comment-wic_a").textContent).toContain("An employee")
     expect(screen.getByTestId("activity-comment-wic_a").textContent).not.toContain("agent")
-    expect(screen.getByTestId("activity-comment-wic_s").textContent).toContain("System")
+    expect(screen.getByTestId("activity-comment-wic_s").textContent).toContain("Hundredfold")
   })
 
   it("names an agent-made Todo's creator Agent, and a system-made one System", () => {
