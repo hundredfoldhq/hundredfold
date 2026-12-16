@@ -396,7 +396,8 @@ describe("how the two slots land on a personal board", () => {
     const agents = [null, OP, "route-worker"];
     const stored = [null, OP, `user:${carol}`];
     const edits = [{}, { assignee: null }, { assignee: OP }, { assignee: "other" }, { humanAssignee: OP }];
-    for (const owner of [OP, bobId()]) for (const agent of agents) for (const person of stored) for (const edit of edits) {
+    const cases = [OP, bobId()].flatMap((owner) => agents.flatMap((agent) => stored.flatMap((person) => edits.map((edit) => ({ owner, agent, person, edit })))));
+    for (const { owner, agent, person, edit } of cases) {
       if (agent === OP && person === OP) continue;
       expect([owner, agent, person, edit, (await plan(agent, person, edit, owner)).to]).toEqual([owner, agent, person, edit, owner]);
     }

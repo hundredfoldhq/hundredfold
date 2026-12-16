@@ -71,27 +71,48 @@ export function fillBoardPerson(db: DatabaseType, todoIds: readonly string[], op
   let calendarMoved = false;
   const now = new Date().toISOString();
   for (const id of todoIds) {
-    const owner = personalOwnerOfTodo(db, id);
-    if (owner === null) continue;
-    const row = db.prepare("SELECT assignee, status FROM work_items WHERE id = ?").get(id) as { assignee: string | null; status: string } | undefined;
-    if (!row || (opts.skipClosed && (row.status === "done" || row.status === "cancelled"))) continue;
-    const current = personOf(db, id);
-    if (current === owner) continue;
-    if (owner === OPERATOR_ASSIGNEE && row.assignee === OPERATOR_ASSIGNEE) {
-      db.prepare("DELETE FROM todo_people WHERE todo_id = ?").run(id);
-    } else {
-      db.prepare(
-        `INSERT INTO todo_people (todo_id, person, set_by, set_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(todo_id) DO UPDATE SET person = excluded.person, set_by = excluded.set_by, set_at = excluded.set_at`,
-      ).run(id, owner, opts.setBy, now);
-    }
-    // The calendar a Todo is on follows its person, and the operator's is the default one: only another person moves it.
-    if (owner !== OPERATOR_ASSIGNEE || current !== null) calendarMoved = true;
-    if (opts.bumpVersion && id !== opts.except) db.prepare("UPDATE work_items SET updated_at = ?, version = version + 1 WHERE id = ?").run(now, id);
+    const result = fillOne(db, id, opts, now);
+    if (!result) continue;
+    calendarMoved ||= result.calendarMoved;
     filled.push(id);
   }
   if (calendarMoved) notifyDispatchScheduleChanged();
   return filled;
+}
+
+/** What one Todo of {@link fillBoardPerson} needs: the board's owner, the Todo's agent slot and the person it has now. */
+interface FillNeed {
+  owner: string;
+  assignee: string | null;
+  current: string | null;
+}
+
+/** Undefined when the Todo is not on a personal board, is left alone as closed, or already has the owner as its person. */
+function fillNeed(db: DatabaseType, id: string, skipClosed: boolean | undefined): FillNeed | undefined {
+  const owner = personalOwnerOfTodo(db, id);
+  if (owner === null) return undefined;
+  const row = db.prepare("SELECT assignee, status FROM work_items WHERE id = ?").get(id) as { assignee: string | null; status: string } | undefined;
+  if (!row || (skipClosed && (row.status === "done" || row.status === "cancelled"))) return undefined;
+  const current = personOf(db, id);
+  return current === owner ? undefined : { owner, assignee: row.assignee, current };
+}
+
+/** One Todo of {@link fillBoardPerson}: undefined when it needs nothing, else whether its calendar moved with it. */
+function fillOne(db: DatabaseType, id: string, opts: FillOptions, now: string): { calendarMoved: boolean } | undefined {
+  const need = fillNeed(db, id, opts.skipClosed);
+  if (!need) return undefined;
+  const { owner, assignee, current } = need;
+  if (owner === OPERATOR_ASSIGNEE && assignee === OPERATOR_ASSIGNEE) {
+    db.prepare("DELETE FROM todo_people WHERE todo_id = ?").run(id);
+  } else {
+    db.prepare(
+      `INSERT INTO todo_people (todo_id, person, set_by, set_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(todo_id) DO UPDATE SET person = excluded.person, set_by = excluded.set_by, set_at = excluded.set_at`,
+    ).run(id, owner, opts.setBy, now);
+  }
+  if (opts.bumpVersion && id !== opts.except) db.prepare("UPDATE work_items SET updated_at = ?, version = version + 1 WHERE id = ?").run(now, id);
+  // The calendar a Todo is on follows its person, and the operator's is the default one: only another person moves it.
+  return { calendarMoved: owner !== OPERATOR_ASSIGNEE || current !== null };
 }
 
 /** Every Todo in the tree under this root, the root included. */

@@ -122,6 +122,20 @@ function assertAssignable(item: WorkItem, assignee: string | null): void {
   }
 }
 
+/**
+ * The agent slot's change settles the person with it: the operator kept as the person when an agent is set over
+ * `@operator`, and an `@operator` row dropped when the Todo goes back to the operator; a user's row stays (person-write.ts).
+ * Assigning can move a root onto another board, and its tree with it; a personal board's owner is every person on it.
+ */
+function settleOwnershipAfterAssign(db: ReturnType<typeof initDb>, item: WorkItem, assignee: string | null, department: string | null, actorName: string | null | undefined): void {
+  const actor = actorName ?? 'operator';
+  const owner = landingOwner(db, item, department);
+  writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, item.id), { assignee }, owner), { actor, effect: 'companion', append: appendWorkItemEvent });
+  if (owner !== null && department !== item.department) {
+    fillBoardPerson(db, treeOf(db, item.id), { setBy: actor, skipClosed: true, bumpVersion: true, except: item.id });
+  }
+}
+
 export function assignWorkItem(
   id: string,
   assignee: string | null,
@@ -154,12 +168,7 @@ export function assignWorkItem(
     // A chat that started this Todo for its own employee stops being its
     // executor once the Todo is somebody else's: left linked, its turns would
     // keep the new owner's dispatch refused and keep deriving the Todo's status.
-    // The agent slot's change settles the person with it: the operator kept as the person when an agent is set over
-    // `@operator`, and an `@operator` row dropped when the Todo goes back to the operator; a user's row stays (person-write.ts).
-    const owner = landingOwner(db, item, department);
-    writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, id), { assignee }, owner), { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
-    // Assigning can move a root onto another board, and its tree with it; a personal board's owner is every person on it.
-    if (owner !== null && department !== item.department) fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true, bumpVersion: true, except: id });
+    settleOwnershipAfterAssign(db, item, assignee, department, actor);
     const releasedSessions = releaseSelfStartedLinks(db, id, { exceptEmployee: assignee ?? undefined });
     const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, origin, releasedSessions }));
     leftBoard = departmentBefore(item) !== department ? departmentBefore(item) : undefined;
