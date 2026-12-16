@@ -300,7 +300,7 @@ export function PropsRail({
         {offersAutoStart && <AutoStartRow detail={detail} />}
       </div>
 
-      <ScheduleGroup key={item.id} detail={detail}>
+      <ScheduleGroup key={`schedule-${item.id}`} detail={detail}>
         <div className="relative">
           <RailRow quiet testId="rail-start" label="Start date" onOpen={startPick?.onOpen} open={startPick?.open}>
             <CalendarClock size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
@@ -333,7 +333,7 @@ export function PropsRail({
         </RailRow>
         {deptPick?.picker}
       </div>
-      {operatorControls && <ParentRailRow key={item.id} detail={detail} />}
+      {operatorControls && <ParentRailRow key={`parent-${item.id}`} detail={detail} />}
       {operatorControls && <SprintRailRow detail={detail} editable={!!rowFor} />}
       <CreatedByRow detail={detail} byName={byName} />
       {operatorControls && detail.spendUsd !== null && <RailRow quiet testId="rail-spend">

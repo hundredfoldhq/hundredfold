@@ -39,8 +39,17 @@ describe("folding a day's deadlines", () => {
 })
 
 describe("the time first offered when placing a Todo", () => {
-  it.each([[0, 540], [540, 540], [541, 555], [704, 705], [1439, 1425]])("is nine, or the next quarter once that has gone (%i)", (now, offered) => {
-    expect(firstOffer(now)).toBe(offered)
+  it.each([
+    ["2026-03-05", 0, "2026-03-05", 540],
+    ["2026-03-05", 540, "2026-03-05", 540],
+    ["2026-03-05", 541, "2026-03-05", 555],
+    ["2026-03-05", 704, "2026-03-05", 705],
+    ["2026-03-05", 1425, "2026-03-05", 1425],
+    ["2026-03-05", 1426, "2026-03-06", 540],
+    ["2026-03-05", 1439, "2026-03-06", 540],
+    ["2026-03-31", 1439, "2026-04-01", 540],
+  ])("is nine, or the next quarter once that has gone (%s %i)", (today, now, day, minute) => {
+    expect(firstOffer(now, today)).toEqual({ day, minute })
   })
 })
 
