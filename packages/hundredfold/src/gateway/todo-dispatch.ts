@@ -292,6 +292,16 @@ function personalPrompt(item: WorkItem, suffix: string | undefined): string {
   ].join("\n\n");
 }
 
+/** The wake that starts a person's own employee on the Todo. */
+function personalWake(item: WorkItem, employee: Employee, opts: StartTodoDispatcherOptions): Parameters<typeof wakeEmployeeOnTodo>[1] {
+  return {
+    workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", title: `Dispatch ${item.id}`,
+    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY,
+    sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
+    message: personalPrompt(item, opts.promptSuffix), displayMessage: `Dispatch ${item.id}: ${item.title}`,
+  };
+}
+
 /** Start the person's own employee the Todo is assigned to, directly: the same claim and link as a Dispatcher start. */
 function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartTodoDispatcherOptions): StartTodoDispatcherResult {
   const employee = orgRegistry(context.getConfig()).get(item.assignee!);
@@ -299,12 +309,7 @@ function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartT
   const claimed = takeDispatchClaim(item.id);
   if (claimed.state === "reused") return { ok: true, status: 200, body: claimed.body };
   if (claimed.state === "refused") return { ok: false, status: claimed.status, body: claimed.body };
-  const woke = wakeEmployeeOnTodo(context, {
-    workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", title: `Dispatch ${item.id}`,
-    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY,
-    sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
-    message: personalPrompt(item, opts.promptSuffix), displayMessage: `Dispatch ${item.id}: ${item.title}`,
-  });
+  const woke = wakeEmployeeOnTodo(context, personalWake(item, employee, opts));
   if (!woke.ok) {
     claimed.claim.release();
     return { ok: false, status: 409, body: { error: woke.error, workItemId: item.id } };

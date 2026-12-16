@@ -13,14 +13,13 @@ import type { FallbackWrittenEntry } from "../shared/fallback-chain-wire.js";
  * employees, so a report in another department keeps its own team's chains.
  * Built-in system employees are left out: their fallback is not writable.
  */
-export function fallbackCascadeReports(registry: Map<string, Employee>, name: string, skip: (employee: Employee) => boolean = () => false): string[] {
+export function fallbackCascadeReports(registry: Map<string, Employee>, name: string, skip?: (employee: Employee) => boolean): string[] {
   const own = registry.get(name);
   if (!own) return [];
   const nodes = resolveOrgHierarchy(registry).nodes;
   const reachable = (who: string, direct: boolean): boolean => {
     const member = registry.get(who);
-    // `skip` is a person's own employees, which keep what their person saved: a team's change reaches none of them (call C81).
-    return !!member && !member.system && !skip(member) && (direct || member.department === own.department);
+    return !!member && cascadesTo(member, own, direct, skip);
   };
   const included: string[] = [];
   const seen = new Set<string>([name]);
@@ -37,6 +36,14 @@ export function fallbackCascadeReports(registry: Map<string, Employee>, name: st
     level = next;
   }
   return included;
+}
+
+/**
+ * Whether a fallback change reaches this report: a direct one, or a deeper one in the same department, never a system employee
+ * and never one `skip` names: a person's own employees keep what their person saved (call C81).
+ */
+function cascadesTo(member: Employee, own: Employee, direct: boolean, skip: ((employee: Employee) => boolean) | undefined): boolean {
+  return !member.system && !skip?.(member) && (direct || member.department === own.department);
 }
 
 /** What a cascade writes to each report: its chain, or null to inherit. */
@@ -92,7 +99,7 @@ export function splitApplyToReports(body: Record<string, unknown>): { ok: true; 
  */
 export function planFallbackCascade(
   config: HundredfoldConfig, registry: Map<string, Employee>, name: string, fallback: FallbackWrittenEntry[] | null,
-  skip: (employee: Employee) => boolean = () => false,
+  skip?: (employee: Employee) => boolean,
 ): { ok: true; updates: FallbackCascadeUpdates } | { ok: false; body: Record<string, unknown> } {
   const checked = checkFallbackCascade(config, registry, fallbackCascadeReports(registry, name, skip), fallback);
   if (checked.ok) return checked;

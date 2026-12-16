@@ -131,6 +131,21 @@ export function recordPersonalEmployee(
   ).run(input.employee, input.department, input.person, input.fingerprint, new Date().toISOString());
 }
 
+/**
+ * The name a new personal employee is made under: the one wanted, or the first of `name-2`, `name-3` and so on that no
+ * session has used, no personal-employee row holds and the roster does not have. It is always made new, so it brings no earlier
+ * chats with it and cannot read through a name something else once held (call C81).
+ */
+export function freshPersonalEmployeeName(db: DatabaseType, wanted: string, inRoster: (name: string) => boolean): string {
+  const taken = (name: string): boolean => inRoster(name)
+    || db.prepare("SELECT 1 FROM personal_employees WHERE employee = ?").get(name) !== undefined
+    || db.prepare("SELECT 1 FROM sessions WHERE employee = ? LIMIT 1").get(name) !== undefined;
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? wanted : `${wanted}-${n}`;
+    if (!taken(name)) return name;
+  }
+}
+
 /** Take the row away: the employee stops being one at once, whatever its file says. */
 export function removePersonalEmployee(db: DatabaseType, employee: string): void {
   db.prepare("DELETE FROM personal_employees WHERE employee = ?").run(employee);
@@ -195,20 +210,24 @@ export function reachRefusal(
   onOwnBoard: boolean,
 ): string | undefined {
   const refuse = `"${employee}" is one of a person's own employees: only that person and their other personal employees reach it`;
+  return reaches(db, person, starter, onOwnBoard) ? undefined : refuse;
+}
+
+/** Whether this start is one of the person's own: their slots, a hook on their board, or a session of another of their employees. */
+function reaches(db: DatabaseType, person: string, starter: Starter, onOwnBoard: boolean): boolean {
   switch (starter.kind) {
-    case "board":
-      return undefined;
-    case "person":
-      return starter.slots.includes(person) ? undefined : refuse;
-    case "hook":
-      return onOwnBoard ? undefined : refuse;
-    case "session": {
-      const other = personalEmployeeStanding(db, starter.employee);
-      return other && other.activeOwner && samePerson(db, other.person, person) ? undefined : refuse;
-    }
-    case "nobody":
-      return refuse;
+    case "board": return true;
+    case "person": return starter.slots.includes(person);
+    case "hook": return onOwnBoard;
+    case "session": return sessionIsOfPerson(db, person, starter.employee);
+    case "nobody": return false;
   }
+}
+
+/** Whether `employee` is a personal employee of the same person, and that person is an active owner. */
+function sessionIsOfPerson(db: DatabaseType, person: string, employee: string | null): boolean {
+  const other = personalEmployeeStanding(db, employee);
+  return !!other && other.activeOwner && samePerson(db, other.person, person);
 }
 
 /** A person's personal employees, as the roster's names, in name order: the department the person's board shows. */

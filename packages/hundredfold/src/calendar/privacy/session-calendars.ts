@@ -62,11 +62,17 @@ function personalCalendars(db: DatabaseType, reader: SessionReader, person: stri
   return { own, opens, actsFor: () => false, actsForOwner: () => false, opensTodo: (item, owner) => opens(owner) || worksOnlyFor(reader.sessionId, item) };
 }
 
+/** What a file in a personal department that no row backs uses: nobody's calendar. */
+const strayCalendars = (reader: SessionReader): SessionCalendars =>
+  ({ own: undefined, opens: () => false, actsFor: () => false, actsForOwner: () => false, opensTodo: (item) => worksOnlyFor(reader.sessionId, item) });
+
 export function sessionCalendars(db: DatabaseType, reader: SessionReader): SessionCalendars {
   const standing = employeeStanding(db, reader.employee);
   if (standing.kind === "personal") return personalCalendars(db, reader, standing.person);
-  // A file in a personal department that no row backs uses nobody's calendar.
-  if (standing.kind === "stray") return { own: undefined, opens: () => false, actsFor: () => false, actsForOwner: () => false, opensTodo: (item) => worksOnlyFor(reader.sessionId, item) };
+  return standing.kind === "stray" ? strayCalendars(reader) : ordinaryCalendars(db, reader);
+}
+
+function ordinaryCalendars(db: DatabaseType, reader: SessionReader): SessionCalendars {
   const requester = requesterOf(db, reader.sessionId);
   const slots = requester ? personSlots(db, memberIdOf(requester.person)) : [];
   const whole = requester?.scopeBoard === null ? slots : [];

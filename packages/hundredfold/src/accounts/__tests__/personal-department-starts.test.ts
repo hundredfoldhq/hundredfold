@@ -22,18 +22,14 @@ const sourceFiles = (dir: string): string[] => fs.readdirSync(dir, { withFileTyp
   return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [full] : [];
 });
 
+const START_ROUTE = /^\/api\/(delegations|sessions|decisions\/:id\/answer|member\/decisions\/:id\/answer|member\/todos\/:id\/comments|work-items\/:id(\/(dispatch|assign|comments))?)$/;
+const routesIn = (file: string): string[] =>
+  [...fs.readFileSync(file, "utf-8").matchAll(/["'`](\/api\/[A-Za-z0-9_/:.-]*)["'`]/g)].map((match) => match[1]!).filter((route) => START_ROUTE.test(route));
+
 /** Every route the source names that can hand work to an employee: start, delegate, assign, tag or answer. */
 function startRoutes(): string[] {
-  const found = new Set<string>();
-  for (const dir of ["gateway", "accounts", "decisions"]) {
-    for (const file of sourceFiles(path.join(src, dir))) {
-      for (const match of fs.readFileSync(file, "utf-8").matchAll(/["'`](\/api\/[A-Za-z0-9_/:.-]*)["'`]/g)) {
-        const route = match[1]!;
-        if (/^\/api\/(delegations|sessions|decisions\/:id\/answer|member\/decisions\/:id\/answer|member\/todos\/:id\/comments|work-items\/:id(\/(dispatch|assign|comments))?)$/.test(route)) found.add(route);
-      }
-    }
-  }
-  return [...found].sort();
+  const files = ["gateway", "accounts", "decisions"].flatMap((dir) => sourceFiles(path.join(src, dir)));
+  return [...new Set(files.flatMap(routesIn))].sort();
 }
 
 /** Each route above and the case below that drives it. */

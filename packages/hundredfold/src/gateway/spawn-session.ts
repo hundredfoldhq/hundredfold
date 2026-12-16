@@ -175,8 +175,8 @@ function engineChoice(
 
 /** The employee a spawn is for and the defaults it brings, or why there is none. */
 async function resolveSpawnEmployee(
-  config: HundredfoldConfig, employeeName: string | null,
-): Promise<{ ok: false; error: string } | { ok: true; employee?: Employee; defaults?: { engine: string; model?: string; effortLevel?: string; employee?: string } }> {
+  config: HundredfoldConfig, employeeName: string | null, by: Starter = NOBODY,
+): Promise<{ ok: false; error: string; status?: 403 } | { ok: true; employee?: Employee; defaults?: { engine: string; model?: string; effortLevel?: string; employee?: string } }> {
   if (!employeeName) return { ok: true };
   const { orgRegistry } = await import("./org-registry.js");
   const emp = orgRegistry(config).get(employeeName);
@@ -184,6 +184,9 @@ async function resolveSpawnEmployee(
   // employee spawn into a gateway-default session. Resolve the employee
   // first or fail closed, matching the delegation route.
   if (!emp) return { ok: false, error: `unknown employee "${employeeName}" — GET /api/org lists valid employees` };
+  // A person's own employee is started only by that person and their other personal employees (call C83).
+  const unreached = reachRefusalFor(initDb(), employeeName, by);
+  if (unreached) return { ok: false, error: unreached.message, status: 403 };
   // GRS-017f: carry the employee slug so an unregistered configured
   // model produces the same actionable, employee-named error the
   // delegation route surfaces (not a cryptic bare-engine string).
@@ -309,10 +312,8 @@ export async function spawnSession(
   const employeeName = input.employee ?? null;
   const fallbackMode = resolveFallbackMode(config, input);
   if (!fallbackMode.ok) return fallbackMode;
-  const who = await resolveSpawnEmployee(config, employeeName);
+  const who = await resolveSpawnEmployee(config, employeeName, input.starter);
   if (!who.ok) return who;
-  const unreached = reachRefusalFor(initDb(), employeeName, input.starter ?? NOBODY);
-  if (unreached) return { ok: false, error: unreached.message, status: 403 };
   // Everything that awaits is done: from the pick to the charge below runs in one synchronous stretch.
   const selection = resolveSelection(config, input, who, fallbackMode.mode);
   if (!selection.ok) return selection;

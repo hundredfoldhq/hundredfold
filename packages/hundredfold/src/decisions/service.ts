@@ -378,6 +378,16 @@ function openDecisionFor(db: Database, id: string, caller: DecisionAnswerCaller)
 
 const answererOf = (caller: DecisionAnswerCaller): DecisionAnswerer => (caller.kind === "operator" ? "operator" : `user:${caller.userId}`);
 
+/**
+ * Who is told the answer. A person's own employee is told only by its person: another's answer is recorded and kept, and
+ * wakes nobody (call C83), so the target is dropped and the Todo's owner is not woken for it either.
+ */
+function answerGoesTo(caller: DecisionAnswerCaller, item: WorkItem | undefined, chosen: Session | undefined): { target: Session | undefined; wakeOwner: boolean } {
+  const told = chosen ? chosen.employee : (item ? ownerEmployee(contextProvider?.(), item)?.name : undefined);
+  const keptApart = !answerReaches(caller, told);
+  return { target: keptApart ? undefined : chosen, wakeOwner: !keptApart && chosen === undefined };
+}
+
 /** The whole of an answer, run in one transaction. */
 function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, answer: ParsedAnswer): AnswerTxn {
   const row = openDecisionFor(db, id, caller);
@@ -387,10 +397,7 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   assertAnswerFits(row, answer);
   const asker = getSession(row.askerSessionId);
   const gone = askerIsGone(row, asker);
-  const chosen = answerTarget(row, item, gone, asker);
-  // A person's own employee is told an answer only by its person: another's answer is kept and wakes nobody (call C83).
-  const keptApart = chosen !== undefined ? !answerReaches(caller, chosen.employee) : !answerReaches(caller, item ? ownerEmployee(contextProvider?.(), item)?.name : undefined);
-  const target = keptApart ? undefined : chosen;
+  const { target, wakeOwner } = answerGoesTo(caller, item, answerTarget(row, item, gone, asker));
   const by = answererOf(caller);
   if (!markAnswered(db, { id, version: row.version, option: answer.option, text: answer.text, by, surface: answer.surface, at: new Date().toISOString(), deliveredTo: target?.id ?? null })) {
     throw resolvedRefusal(getDecision(db, id)!);
@@ -398,7 +405,7 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   if (item) transition(item.id, "executing", by, { decision: id, detail: { decision: id, answeredBy: by, surface: answer.surface } });
   const answered = getDecision(db, id)!;
   assertCardCarries(db, answered);
-  if (!target) return keptApart ? { row: answered } : { row: answered, wakeOwner: true };
+  if (!target) return { row: answered, wakeOwner };
   const ownerNote = gone && item ? `You own ${item.id}; its asker session is gone.` : undefined;
   return { row: answered, claimedDeliveryId: claimAnswer(db, answered, target, answer.surface, ownerNote) };
 }
@@ -449,7 +456,7 @@ const toldSession = (woke: { session: Session; silenced?: true }): string | unde
  * session, else a new one linked to the Todo, else the org root's. Safe to repeat: the delivery's attempt key is
  * `decision:<id>`, so the outbox accepts it once.
  */
-export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: Starter = NOBODY): string | undefined {
+export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: Starter): string | undefined {
   const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
   if (!item || row.state !== "answered" || row.answerSurface === null) return undefined;
   const view = textViewOf(row);
@@ -502,7 +509,7 @@ export function redeliverPendingOwnerAnswers(context: ApiContext, now = Date.now
     if (lapse) {
       stampOwnerAnswerSkipped(db, row.id, lapse);
       logger.info(`decision ${row.id}: its answer is no longer delivered to the Todo's owner (${lapse})`);
-    } else if (deliverAnswerToOwner(context, row)) delivered += 1;
+    } else if (deliverAnswerToOwner(context, row, NOBODY)) delivered += 1;
   }
   return delivered;
 }

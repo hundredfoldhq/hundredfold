@@ -7,7 +7,7 @@ import { isPrivateBoard } from "./private-board.js";
 import {
   employeeStanding, NOBODY, reachRefusal, type EmployeeStanding, type Starter,
 } from "./personal-employees.js";
-import { employeeIsMember, privateBoardOfTodo, Visibility } from "./readable.js";
+import { employeeIsMember, privateBoardOfTodo, Visibility, type PrivateBoard } from "./readable.js";
 
 /**
  * Who may be given a Todo on a private board (FR-070). A Todo on a personal board is never given to an employee, by any
@@ -89,9 +89,14 @@ export function dispatchRefusal(db: DatabaseType, item: TodoRef, employee: strin
   const personal = employee !== null && standing ? personalRule(db, item, employee, standing, by) : undefined;
   if (personal) return personal;
   const board = privateBoardOfTodo(db, item);
-  if (!board) return undefined;
+  return board ? boardRefusal(db, item, board, employee, standing) : undefined;
+}
+
+/** What a private board says of giving its Todo to this employee, once who is behind the start has been judged. */
+function boardRefusal(db: DatabaseType, item: TodoRef, board: PrivateBoard, employee: string | null, standing: EmployeeStanding | undefined): DispatchRefusal | undefined {
   // A personal board's Todo is started by its own person's employees and nobody else's.
-  if (board.personalOwner !== null && !(standing?.kind === "personal" && employeeIsMember(db, employee!, board))) return personalBoard(item.id);
+  const ownEmployee = standing?.kind === "personal" && employeeIsMember(db, employee!, board);
+  if (board.personalOwner !== null && !ownEmployee) return personalBoard(item.id);
   if (employee !== null && employeeIsMember(db, employee, board)) return undefined;
   const who = employee === null ? "a session with no employee" : `"${employee}"`;
   const granted = db.prepare("SELECT employee FROM board_employee_grants WHERE department = ? ORDER BY employee").pluck().all(board.department) as string[];

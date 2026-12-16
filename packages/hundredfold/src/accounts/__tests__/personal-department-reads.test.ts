@@ -134,6 +134,17 @@ describe("the calendars it uses", () => {
   });
 });
 
+describe("one made new", () => {
+  it("is made under a name no session has used, no row holds and the roster does not have", async () => {
+    const inRoster = (name: string) => name === s.outsider;
+    expect(standing.freshPersonalEmployeeName(h.db, "scheduler", inRoster)).toBe("scheduler");
+    await chat("scheduler");
+    expect(standing.freshPersonalEmployeeName(h.db, "scheduler", inRoster)).toBe("scheduler-2");
+    expect(standing.freshPersonalEmployeeName(h.db, s.planner, () => false)).toBe(`${s.planner}-2`);
+    expect(standing.freshPersonalEmployeeName(h.db, s.outsider, inRoster)).toBe(`${s.outsider}-2`);
+  });
+});
+
 describe("its chats", () => {
   it("are marked with the personal board from the write that makes them, and read by its person alone, whoever started them", async () => {
     const id = await chat(s.planner, "other");
