@@ -149,18 +149,6 @@ describe("the system employees' sessions", () => {
     }
     expect(counts).toEqual(SIX_FOUR);
   });
-
-  it("a Todo Shaper capture is pinned and charged like any other start", async () => {
-    const counts: Record<string, number> = {};
-    for (let n = 0; n < 10; n++) {
-      const started = await call("POST", "/api/todo-captures", { text: `capture ${n}` });
-      expect(started.status).toBe(201);
-      const session = registry.getSession(started.body.sessionId)!;
-      expect(pickOf(session)).toMatchObject({ reason: "weighted" });
-      counts[accountOf(session)] = (counts[accountOf(session)] ?? 0) + 1;
-    }
-    expect(counts).toEqual(SIX_FOUR);
-  });
 });
 
 describe("a balanced session", () => {

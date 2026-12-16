@@ -41,13 +41,13 @@ describe("LargeTitleHeader", () => {
     render(
       <PageScaffold
         scroll="external"
-        header={<LargeTitleHeader title="Todos" trailing={<button type="button" aria-label="Quick capture">q</button>} />}
+        header={<LargeTitleHeader title="Todos" trailing={<button type="button" aria-label="Share">q</button>} />}
         primaryAction={<PrimaryAction aria-label="New todo" label="New Todo" testId="new" onClick={() => {}} />}
       >
         <div />
       </PageScaffold>,
     )
-    const quick = screen.getByRole("button", { name: "Quick capture" })
+    const quick = screen.getByRole("button", { name: "Share" })
     const create = screen.getByTestId("new")
     const group = quick.parentElement
     expect(group?.contains(create)).toBe(true)

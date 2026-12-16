@@ -288,11 +288,18 @@ describe("CodexEngine — systemPrompt / developer_instructions injection", () =
   });
 });
 
+/** What a real codex leaves behind: the thread's rollout, with the counters after each request. The engine counts on
+ *  from it, so a fake codex that writes none leaves a resumed thread's past unreadable. */
+function recordCounters(dir: string, thread: string, usage: Record<string, unknown>): void {
+  const file = path.join(dir, `rollout-2026-07-20T00-00-00-${thread}.jsonl`);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, JSON.stringify({ type: "session_meta", payload: { id: thread } }) + "\n");
+  fs.appendFileSync(file, JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: usage } } }) + "\n");
+}
+
 describe("CodexEngine — usage / context-token extraction", () => {
   it("prices only the cumulative usage added by each turn", async () => {
-    const engine = new CodexEngine({
-      codexSessionsDir: fs.mkdtempSync(path.join(os.tmpdir(), "codex-cost-sessions-")),
-    });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-cost-sessions-"));
+    const engine = new CodexEngine({ codexSessionsDir: dir });
     const run = async (usage: Record<string, unknown>, answer: string, resumeSessionId?: string) => {
       const promise = engine.run({
         prompt: answer,
@@ -309,6 +316,7 @@ describe("CodexEngine — usage / context-token extraction", () => {
         turnCompleted(usage),
         "",
       ].join("\n"));
+      recordCounters(dir, "cost-thread", usage);
       call.proc.close(0);
       return promise;
     };
@@ -336,14 +344,14 @@ describe("CodexEngine — usage / context-token extraction", () => {
   });
 
   it("reports each turn's tokens by kind, with the cached ones taken out of the input, for the requests it prices", async () => {
-    const engine = new CodexEngine({
-      codexSessionsDir: fs.mkdtempSync(path.join(os.tmpdir(), "codex-usage-sessions-")),
-    });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-usage-sessions-"));
+    const engine = new CodexEngine({ codexSessionsDir: dir });
     const run = async (usage: Record<string, unknown>, model: string, resumeSessionId?: string) => {
       const promise = engine.run({ prompt: "p", cwd: "/tmp", sessionId: "usage-session", model, resumeSessionId } as any);
       await flush();
       const call = spawnCalls[spawnCalls.length - 1]!;
       call.proc.emitStdout([threadStarted("usage-thread"), agentMessage("ok"), turnCompleted(usage), ""].join("\n"));
+      recordCounters(dir, "usage-thread", usage);
       call.proc.close(0);
       return promise;
     };
@@ -369,11 +377,12 @@ describe("CodexEngine — usage / context-token extraction", () => {
         ...totals.map((total) => JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: total } } })),
         "",
       ].join("\n"));
-    const turn = async (engine: CodexEngine, usage: ReturnType<typeof counters>, thread: string, resumeSessionId?: string) => {
+    const turn = async (engine: CodexEngine, dir: string, usage: ReturnType<typeof counters>, thread: string, resumeSessionId?: string) => {
       const promise = engine.run({ prompt: "p", cwd: "/tmp", sessionId: "baseline-session", model: "gpt-5.5", resumeSessionId } as any);
       await flush();
       const call = spawnCalls[spawnCalls.length - 1]!;
       call.proc.emitStdout([threadStarted(thread), agentMessage("ok"), turnCompleted(usage), ""].join("\n"));
+      recordCounters(dir, thread, usage);
       call.proc.close(0);
       return promise;
     };
@@ -383,24 +392,89 @@ describe("CodexEngine — usage / context-token extraction", () => {
       const dir = sessionsDir();
       writeRollout(dir, counters(5_000_000, 4_000_000, 10_000), counters(8_000_000, 7_000_000, 20_000));
       const engine = new CodexEngine({ codexSessionsDir: dir });
-      expect((await turn(engine, counters(8_001_000, 7_000_500, 20_020), THREAD, THREAD)).usage).toEqual(added);
-      expect((await turn(engine, counters(8_002_000, 7_001_000, 20_040), THREAD, THREAD)).usage).toEqual(added);
+      expect((await turn(engine, dir, counters(8_001_000, 7_000_500, 20_020), THREAD, THREAD)).usage).toEqual(added);
+      expect((await turn(engine, dir, counters(8_002_000, 7_001_000, 20_040), THREAD, THREAD)).usage).toEqual(added);
     });
 
-    it("reports neither tokens nor a cost when the resumed thread's past cannot be read, and counts on from there", async () => {
-      const engine = new CodexEngine({ codexSessionsDir: sessionsDir() });
-      const first = await turn(engine, counters(8_000_000, 7_000_000, 20_000), THREAD, THREAD);
+    it("counts on from the rollout, not from its memory of the thread, when another engine has turned the thread since", async () => {
+      const dir = sessionsDir();
+      writeRollout(dir, counters(8_000_000, 7_000_000, 20_000));
+      const engine = new CodexEngine({ codexSessionsDir: dir });
+      expect((await turn(engine, dir, counters(8_001_000, 7_000_500, 20_020), THREAD, THREAD)).usage).toEqual(added);
+      // The interactive engine's turn: the rollout grows without this engine seeing it.
+      recordCounters(dir, THREAD, counters(8_501_000, 7_300_500, 25_020));
+      expect((await turn(engine, dir, counters(8_502_000, 7_301_000, 25_040), THREAD, THREAD)).usage).toEqual(added);
+    });
+
+    it("reports neither tokens nor a cost when the resumed thread's past cannot be read, and counts the next turn", async () => {
+      const dir = sessionsDir();
+      const engine = new CodexEngine({ codexSessionsDir: dir });
+      const first = await turn(engine, dir, counters(8_000_000, 7_000_000, 20_000), THREAD, THREAD);
       expect(first).not.toHaveProperty("usage");
       expect(first).not.toHaveProperty("cost");
-      expect((await turn(engine, counters(8_001_000, 7_000_500, 20_020), THREAD, THREAD)).usage).toEqual(added);
+      expect((await turn(engine, dir, counters(8_001_000, 7_000_500, 20_020), THREAD, THREAD)).usage).toEqual(added);
     });
 
     it("starts a new thread of the same session from zero", async () => {
-      const engine = new CodexEngine({ codexSessionsDir: sessionsDir() });
-      await turn(engine, counters(8_000_000, 7_000_000, 20_000), THREAD);
-      const fresh = await turn(engine, counters(30_000, 10_000, 1_000), "thread-new");
+      const dir = sessionsDir();
+      const engine = new CodexEngine({ codexSessionsDir: dir });
+      await turn(engine, dir, counters(8_000_000, 7_000_000, 20_000), THREAD);
+      const fresh = await turn(engine, dir, counters(30_000, 10_000, 1_000), "thread-new");
       expect(fresh.usage).toEqual([expect.objectContaining({ inputTokens: 20_000, cacheReadTokens: 10_000, outputTokens: 1_000 })]);
       expect(fresh.cost).toBeGreaterThan(0);
+    });
+
+    describe("a turn that ends before its terminal event", () => {
+      const spentSoFar = [expect.objectContaining({ inputTokens: 500, cacheReadTokens: 500, outputTokens: 20 })];
+
+      it("reports what the rollout says it spent when the process is stopped, and the next turn does not count it again", async () => {
+        const dir = sessionsDir();
+        writeRollout(dir, counters(8_000_000, 7_000_000, 20_000));
+        const engine = new CodexEngine({ codexSessionsDir: dir });
+        const promise = engine.run({ prompt: "p", cwd: "/tmp", sessionId: "baseline-session", model: "gpt-5.5", resumeSessionId: THREAD } as any);
+        await flush();
+        const call = spawnCalls[spawnCalls.length - 1]!;
+        call.proc.emitStdout([threadStarted(THREAD), agentMessage("half"), ""].join("\n"));
+        recordCounters(dir, THREAD, counters(8_001_000, 7_000_500, 20_020)); // the request codex finished before it was stopped
+        engine.kill("baseline-session", "Interrupted: stopped");
+        call.proc.close(null);
+        const stopped = await promise;
+        expect(stopped.error).toBe("Interrupted: stopped");
+        expect(stopped.usage).toEqual(spentSoFar);
+        expect(stopped.cost).toBeGreaterThan(0);
+
+        expect((await turn(engine, dir, counters(8_002_000, 7_001_000, 20_040), THREAD, THREAD)).usage).toEqual(added);
+      });
+
+      it("reports it when the process exits with an error after spending", async () => {
+        const dir = sessionsDir();
+        writeRollout(dir, counters(8_000_000, 7_000_000, 20_000));
+        const engine = new CodexEngine({ codexSessionsDir: dir });
+        const promise = engine.run({ prompt: "p", cwd: "/tmp", sessionId: "baseline-session", model: "gpt-5.5", resumeSessionId: THREAD } as any);
+        await flush();
+        const call = spawnCalls[spawnCalls.length - 1]!;
+        recordCounters(dir, THREAD, counters(8_001_000, 7_000_500, 20_020)); // codex died before it printed its thread
+        call.proc.emitStderr("stream disconnected");
+        call.proc.close(1);
+        const failed = await promise;
+        expect(failed.error).toBeDefined();
+        expect(failed.usage).toEqual(spentSoFar);
+      });
+
+      it("reports nothing when the rollout has not grown", async () => {
+        const dir = sessionsDir();
+        writeRollout(dir, counters(8_000_000, 7_000_000, 20_000));
+        const engine = new CodexEngine({ codexSessionsDir: dir });
+        const promise = engine.run({ prompt: "p", cwd: "/tmp", sessionId: "baseline-session", model: "gpt-5.5", resumeSessionId: THREAD } as any);
+        await flush();
+        const call = spawnCalls[spawnCalls.length - 1]!;
+        call.proc.emitStdout([threadStarted(THREAD), ""].join("\n"));
+        call.proc.emitStderr("stream disconnected");
+        call.proc.close(1);
+        const failed = await promise;
+        expect(failed).not.toHaveProperty("usage");
+        expect(failed).not.toHaveProperty("cost");
+      });
     });
   });
 

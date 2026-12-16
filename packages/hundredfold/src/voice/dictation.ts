@@ -1,6 +1,6 @@
 /**
  * Dictation: a finished recording turned into text by the speech-to-text provider voice mode is set up with.
- * The Notes mic, the Todo quick-capture mic and Telegram voice notes all come through here, so there is one speech
+ * The Notes mic and Telegram voice notes all come through here, so there is one speech
  * engine to configure. The recording is PCM16LE mono at 16 kHz; a long one is cut into segments, because a provider
  * (the local sidecar most of all) decodes a bounded stretch of audio at a time.
  */

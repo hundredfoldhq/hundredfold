@@ -1,5 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { call, context, startRouteHarness, stopRouteHarness, unavailableEngines, type Registry, type WorkItems } from "./todo-route-harness.js";
+import { call, context, home, startRouteHarness, stopRouteHarness, unavailableEngines, type Registry, type WorkItems } from "./todo-route-harness.js";
+
+fs.writeFileSync(
+  path.join(home, "org", "planner.yaml"),
+  ["name: planner", "displayName: Planner", "department: platform", "rank: employee", "engine: codex", "model: gpt-5.6-sol", "persona: Plans work", ""].join("\n"),
+);
 
 /**
  * Firing a scheduled dispatch: the ticker's claim-by-delete, what is re-checked when the time comes (status, and the arming
@@ -180,7 +187,7 @@ describe("what is checked when the time comes", () => {
 
 describe("a dispatch armed by a session is judged again when it fires", () => {
   it("starts it when the session still has standing, as that session's start", () => {
-    const creator = employeeSession("todo-shaper");
+    const creator = employeeSession("planner");
     const item = armed({ by: `session:${creator.id}`, createdBy: creator.id });
     const tally = fire.fireDueDispatchSchedules(context, { now: NOW });
     expect(tally.fired).toBeGreaterThanOrEqual(1);
@@ -190,7 +197,7 @@ describe("a dispatch armed by a session is judged again when it fires", () => {
   });
 
   it("skips it when the session has lost its standing since (the Todo was handed to somebody else)", () => {
-    const creator = employeeSession("todo-shaper");
+    const creator = employeeSession("planner");
     const item = armed({ by: `session:${creator.id}`, createdBy: creator.id });
     workItems.updateWorkItem(item.id, { assignee: "route-worker" });
     const start = noStart();
@@ -204,7 +211,7 @@ describe("a dispatch armed by a session is judged again when it fires", () => {
   });
 
   it("skips it when the session no longer exists", () => {
-    const creator = employeeSession("todo-shaper");
+    const creator = employeeSession("planner");
     const item = armed({ by: `session:${creator.id}`, createdBy: creator.id });
     registry.deleteSession(creator.id);
     const start = noStart();
@@ -214,7 +221,7 @@ describe("a dispatch armed by a session is judged again when it fires", () => {
   });
 
   it("skips it when the session has been detached from the Todo", async () => {
-    const creator = employeeSession("todo-shaper");
+    const creator = employeeSession("planner");
     const item = armed({ by: `session:${creator.id}`, createdBy: creator.id });
     workItems.linkSession(item.id, creator.id, "operator", "execute");
     expect((await call("POST", `/api/work-items/${item.id}/sessions/${creator.id}/detach`, {})).status).toBe(200);

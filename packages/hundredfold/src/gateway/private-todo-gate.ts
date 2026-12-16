@@ -18,7 +18,6 @@ const NAMED_NOT_FOUND: ReadonlyArray<readonly [string, string]> = [
   ["DELETE", "/api/work-items/:id/dispatch-schedule"],
   ["POST", "/api/work-items/:id/sessions/:sessionId/detach"],
   ["POST", "/api/work-items/:id/sessions/:sessionId/reattach"],
-  ["POST", "/api/work-items/:id/capture-landing"],
 ];
 
 interface BodyRule {

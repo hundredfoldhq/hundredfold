@@ -1,10 +1,11 @@
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { EnginesResponse } from '@/lib/api'
-import { useModelRegistry, engineList, effortLevelsFor, findModel, defaultEffort, clampEffort, contextWindowFor } from '@/hooks/use-model-registry'
+import { useModelRegistry, effortLevelsFor, findModel, defaultEffort, clampEffort, contextWindowFor } from '@/hooks/use-model-registry'
 import { fmtK, formatContextUsage, type ContextUsage } from '@/lib/context-usage'
 import { ModelPicker } from './model-picker'
 import { usePrimaryProfiles } from './use-primary-profiles'
+import { useResolvedEngine } from './use-resolved-engine'
 import { useOpencodeAccounts } from './use-opencode-accounts'
 import { accountOfModelId, accountSelection, opencodeAvailable, type OpencodeAccountChoice } from './opencode-accounts'
 import { engineDisplayName } from '@/lib/engine-names'
@@ -42,43 +43,9 @@ interface ModelSelectorRowProps {
   employee?: string
   /** An existing chat: its record says the operator chose the own login unbalanced (`sessionChoseOwnLogin`). With a home group on its chain that is Main login. */
   ownLoginChosen?: boolean
-  /** Told the profile the new chat may actually start on: confirmed declared, employee local; undefined otherwise. */
-  onEffectiveProfile?: (profile: string | undefined) => void
 }
 
 const effortLabelOf = (lvl: string) => lvl.charAt(0).toUpperCase() + lvl.slice(1)
-
-/**
- * The engine to display. Keep the chosen/default one, unless it's an uninstalled engine on a NEW
- * chat — then fall back to the first installed one. Existing chats stay pinned to their
- * (possibly hidden) engine. A NEW chat whose selection resolved to a different (installed) engine
- * because the chosen one is unavailable syncs that back, so the created session is valid.
- */
-function useResolvedEngine(registry: EnginesResponse | undefined, mode: 'new' | 'existing', value: SelectorValue, onChange: (next: SelectorValue) => void): string {
-  const engines = engineList(registry)
-  const preferred = value.engine ?? registry?.default
-  const engine =
-    mode === 'new' && engines.length > 0 && !engines.some((e) => e.name === preferred)
-      ? engines[0].name
-      : (preferred ?? '')
-
-  useEffect(() => {
-    if (mode !== 'new' || !registry) return
-    const pref = value.engine ?? registry.default
-    if (engines.length === 0 || engines.some((e) => e.name === pref)) return
-    const ne = registry.engines[engine]
-    if (!ne) return
-    onChange({
-      engine,
-      model: ne.defaultModel,
-      effortLevel: defaultEffort(effortLevelsFor(registry, engine, ne.defaultModel)),
-      ...(engine === 'claude' && value.profile ? { profile: value.profile } : {}),
-    })
-    // `value` itself is a dependency: the pane's own prefill can put the same uninstalled engine back in
-    // the same commit as this correction, and only a new selection object says that happened.
-  }, [registry, mode, engine, value])
-  return engine
-}
 
 /** The model the selector shows: the chosen one, else the engine's current/default. */
 function shownModelId(registry: EnginesResponse, engine: string, value: SelectorValue): string {
@@ -294,7 +261,7 @@ function chipProfileLabel(o: { engine: string; modelId: string; accounts: Openco
  * The model list, search and engine panel are the shared `ModelPicker`; this adds
  * the effort row, notes and context footer around it.
  */
-export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote, disabled, contextTokens, allowProfiles, employeeRemote, employee, ownLoginChosen, onEffectiveProfile, twoLine }: ModelSelectorRowProps) {
+export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote, disabled, contextTokens, allowProfiles, employeeRemote, employee, ownLoginChosen, twoLine }: ModelSelectorRowProps) {
   const { data: registry, isLoading } = useModelRegistry()
   const [open, setOpen] = useState(false)
   const engine = useResolvedEngine(registry, mode, value, onChange)
@@ -303,7 +270,6 @@ export function ModelSelectorRow({ mode, value, onChange, pendingNote, errorNote
   const opencodeAccounts = useOpencodeAccounts(opencodeAvailable(registry))
   // Only a new chat starts a session the balancer picks for; an existing chat shows the account it is on.
   const balancedAccount = mode === 'new' ? opencodeAccounts.find((a) => a.provider === balancedProvider)?.name : undefined
-  useEffect(() => { onEffectiveProfile?.(effectiveProfile) }, [onEffectiveProfile, effectiveProfile])
   if (isLoading || !registry) return null
 
   const { modelId, efforts, effort, effortLabel, modelLabel } = describeSelection(registry, engine, value)

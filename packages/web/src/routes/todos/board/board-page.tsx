@@ -27,7 +27,6 @@ import { FilterBar } from "../filter-bar"
 import { LazyTodoFilterSheet } from "../todo-filter-sheet-lazy"
 import { NeedsYouView } from "../needs-you-view"
 import { LazyNewTodoDialog, NEW_TODO_PRELOAD, usePreloadNewTodoDialog } from "../new-todo-dialog-lazy"
-import { LazyQuickCaptureBar, usePreloadQuickCapture } from "../quick-add/capture-bar-lazy"
 import { BoardHeader } from "./board-header"
 import { TodoList } from "../list/todo-list"
 import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
@@ -459,8 +458,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
 
   // ── Page chrome state ───────────────────────────────────────────────────────
   const [creating, setCreating] = useState<null | { department?: string; parentId?: string }>(null)
-  const [capturing, setCapturing] = useState(false)
-  usePreloadQuickCapture()
   usePreloadNewTodoDialog()
   // A URL naming a closed status asked for closed work — never one tap short.
   const closedFilter = isClosedStatus(filters.status)
@@ -677,7 +674,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                 : data.openTotal
             }
             blockedTotal={blockedTotal}
-            onQuickCapture={() => setCapturing(true)}
           />
         )}
         primaryAction={gate.canCreate && !subtree &&
@@ -905,13 +901,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
         </div>
       )}
       <span ref={liveRef} aria-live="polite" className="sr-only" />
-
-      {capturing && (
-        <LazyQuickCaptureBar
-          onClose={() => setCapturing(false)}
-          onFailed={() => setCapturing(false)}
-        />
-      )}
 
       {creating && (
         <LazyNewTodoDialog

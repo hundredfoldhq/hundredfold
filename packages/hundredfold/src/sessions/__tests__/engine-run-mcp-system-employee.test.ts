@@ -17,7 +17,7 @@ import { resolveEngineRunMcp, resolveSessionEngineMcp } from "../engine-run-mcp.
 import { resolveMcpServers } from "../../mcp/resolver.js";
 
 /**
- * A built-in system employee (the Todo Dispatcher, the Todo Shaper) is staged the company
+ * A built-in system employee (the Todo Dispatcher) is staged the company
  * belt and nothing else: its own list names `hundredfold` alone, so the browser and the
  * instance's custom servers stay off every path that resolves a session's MCP set: a turn,
  * the terminal view, a fallback hop. Every browser tool schema staged on a run that never
@@ -62,7 +62,7 @@ function systemEmployee(name: string): Employee {
 
 const names = (mcp: { mcpServers: Record<string, unknown> } | undefined) => Object.keys(mcp?.mcpServers ?? {}).sort();
 
-describe.each(["todo-dispatcher", "todo-shaper"])("MCP set of the system employee %s", (name) => {
+describe.each(["todo-dispatcher"])("MCP set of the system employee %s", (name) => {
   it("is only hundredfold on a turn: no browser, no custom server, on opencode", () => {
     const run = resolveEngineRunMcp({ config, employee: systemEmployee(name), engine: "opencode", sessionId: "sys-turn" });
     expect(names(run.resolvedMcp)).toEqual(["hundredfold"]);

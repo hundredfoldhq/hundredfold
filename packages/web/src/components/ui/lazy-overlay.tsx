@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { cn } from "@/lib/utils"
 import { DialogLoadBoundary, DialogLoadingScrim } from "./dialog-loading"
 
-/* The parts a lazily loaded dialog (the quick-capture bar, the new-Todo dialog, the filter sheet, the sprint planner)
+/* The parts a lazily loaded dialog (the new-Todo dialog, the filter sheet, the sprint planner)
  * shares: the dialog's loading mode (`dialog-loading.tsx`) under the names its callers use. Each is a separate chunk
  * that loads when the page is idle and when the button that opens it is hovered, focused or touched, so a press
  * normally finds it loaded. A press before that still works: the dialog's inert scrim stands in until the chunk
@@ -25,5 +25,5 @@ export function LoadingScrim({ testId, className }: { testId: string; className?
   return <DialogLoadingScrim testId={testId} className={cn("md:bg-transparent", className)} />
 }
 
-/** The dialog's load boundary: reports under `what` ("Quick capture", "The filter sheet") and calls `onFailed` once. */
+/** The dialog's load boundary: reports under `what` ("The filter sheet") and calls `onFailed` once. */
 export const LoadBoundary = DialogLoadBoundary

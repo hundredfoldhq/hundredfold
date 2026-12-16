@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SYSTEM_EMPLOYEES, TODO_DISPATCHER_NAME, TODO_SHAPER_NAME } from "../system-employees.js";
+import { SYSTEM_EMPLOYEES, TODO_DISPATCHER_NAME } from "../system-employees.js";
 import { buildTools } from "../../mcp/server.js";
 
 /**
@@ -10,12 +10,10 @@ import { buildTools } from "../../mcp/server.js";
  */
 
 const persona = SYSTEM_EMPLOYEES.find((employee) => employee.name === TODO_DISPATCHER_NAME)!.persona;
-const shaper = SYSTEM_EMPLOYEES.find((employee) => employee.name === TODO_SHAPER_NAME)!.persona;
 
 describe("Todo Dispatcher persona — routing", () => {
   it("never mentions Workflows, which no longer exist", () => {
     expect(persona).not.toMatch(/workflow/i);
-    expect(shaper).not.toMatch(/workflow/i);
   });
 
   it("routes to an employee", () => {
@@ -38,7 +36,7 @@ describe("Todo Dispatcher persona — routing", () => {
   });
 
   // An unowned Todo, or one the operator kept for themselves, has no employee
-  // somebody chose; the Dispatcher picks one, and never picks itself or the Shaper.
+  // somebody chose; the Dispatcher picks one, and never picks a system employee.
   it("tells it to choose an employee when the assignee is unset or is @operator", () => {
     expect(persona).toMatch(/assignee is unset/);
     expect(persona).toMatch(/@operator/);
@@ -75,7 +73,7 @@ describe("Todo Dispatcher persona — routing", () => {
 });
 
 /**
- * The way out of a dead end, pinned in both system personas.
+ * The way out of a dead end, pinned in the system persona.
  *
  * A system employee that can place nobody must not leave the Todo holding
  * nothing. With approvals gone it stops the Todo for the operator instead:
@@ -93,7 +91,6 @@ describe("System employee personas — blocking a dead end for the operator", ()
 
   it("names no approval tool, which no longer exist", () => {
     expect(persona).not.toMatch(/approval/i);
-    expect(shaper).not.toMatch(/approval/i);
   });
 
   it("sends the Dispatcher's dead end to blocked, with options for the operator", () => {
@@ -108,22 +105,11 @@ describe("System employee personas — blocking a dead end for the operator", ()
     expect(persona).toMatch(/block the Todo the same way/);
   });
 
-  it("keeps the Shaper's 409 stop and blocks on every other refusal", () => {
-    expect(shaper).toMatch(/409/);
-    expect(shaper).toMatch(/verbatim/i);
-    expect(shaper).toMatch(/update_work_item \{ id, status: "blocked"/);
-    expect(shaper).toMatch(/concrete options/);
-    expect(shaper).toMatch(/Leave the assignee unset/);
-  });
-
-  // Moving the Todo to the operator would need assign standing neither system
+  // Moving the Todo to the operator would need assign standing no system
   // employee has, and a wake to another session is no substitute for the column.
   it("hands the dead end to neither the operator's assignee slot nor another session", () => {
-    for (const text of [persona, shaper]) {
-      expect(text).not.toContain("assign_work_item");
-      expect(deadEndParagraph(text)).not.toContain("send_to_session");
-    }
-    expect(shaper).not.toContain("send_to_session");
+    expect(persona).not.toContain("assign_work_item");
+    expect(deadEndParagraph(persona)).not.toContain("send_to_session");
   });
 });
 

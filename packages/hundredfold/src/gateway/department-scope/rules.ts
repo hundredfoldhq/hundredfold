@@ -79,7 +79,6 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   { method: "DELETE", route: "/api/work-items/:id/dispatch-schedule", kind: "todo-dispatch", namedNotFound: true },
   { method: "POST", route: "/api/work-items/:id/sessions/:sessionId/detach", kind: "todo-dispatch", namedNotFound: true },
   { method: "POST", route: "/api/work-items/:id/sessions/:sessionId/reattach", kind: "todo-dispatch", namedNotFound: true },
-  { method: "POST", route: "/api/work-items/:id/capture-landing", kind: "todo", namedNotFound: true },
   ...rows("dispatch-config", ["PUT"], "/api/work-items/:id/dispatch-config"),
   ...rows("delegation", ["POST"], "/api/delegations"),
   // A decision is asked on a Todo of the caller's own department (or in its own chat); the asker check is the whole of withdrawing one.
@@ -152,7 +151,6 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/tts": "read-aloud speech",
   "/api/voice*": "voice control",
   "/api/terminals*": "terminals",
-  "/api/todo-captures*": "the operator's capture inbox",
   "/api/pins*": "the operator's pins",
   "/api/auth*": "authentication",
   "/api/logs": "logs",
