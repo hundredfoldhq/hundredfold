@@ -5,7 +5,7 @@ import { boardParts, settingsTab } from "./pages.mjs";
 
 // Hero · Advanced: quick actions on a Todo (spec 019-quick-actions).
 // Screens: qa-menu (concept A, the flyout), qa-inline (concept B), qa-runner (concept C), qa-unavailable,
-// qa-confirm, qa-sent, qa-result, qa-settings, qa-edit, qa-project, m-qa-sheet, m-qa-confirm, m-qa-result, m-qa-edit.
+// qa-confirm, qa-sent, qa-result, qa-failed, qa-settings, qa-edit, qa-project, m-qa-sheet, m-qa-confirm, m-qa-result, m-qa-edit.
 // Sample data only: the kit's departments, people and Todo ids, plus invented actions and a placeholder repository.
 
 // ---------------------------------------------------------------- sample data
@@ -56,7 +56,7 @@ function board(ctx, { target = "", chip = null, after = "", body2 } = {}) {
   const b = boardParts(ctx);
   let cols = b.board;
   if (target) cols = cols.replace(tile(target), (m, c) => m.replace(`h-card${c}"`, `h-card${c} is-qa-target"`));
-  if (chip) cols = cols.replace(tile(chip.id), m => m.replace("</article>", `${chip.html}</article>`));
+  for (const c of [chip].flat().filter(Boolean)) cols = cols.replace(tile(c.id), m => m.replace("</article>", `${c.html}</article>`));
   let html = shell(ctx, { rail: "todos", a1: "todos", focus: 1, label1: "Todos board", body1: `<div class="h-page h-page--board h-intab">${b.header}${b.filters}${b.sprint}${cols}</div>`, ...(body2 ? { body2, label2: "Rate-limit headers" } : {}) });
   if (body2) {
     const at = html.indexOf("h-pane surface h-p2");
@@ -98,7 +98,7 @@ export function qaRunnerScreen(ctx) {
   const dlg = `<div class="modal__backdrop modal__backdrop--opaque h-qa-back"><div class="h-qa-run" role="dialog" aria-modal="true" aria-label="Quick actions for PLT-228">
 <header class="h-qa-run__q">${k.search("Find a quick action", { label: "Find a quick action" })}<span class="h-id">PLT-228</span></header>
 <div class="h-qa-run__b"><ul class="h-qa-run__l" role="listbox" aria-label="Quick actions">${row(by("merge-pr"), { on: true, sub: "To Kavya" })}${row(by("deploy-staging"), { sub: "To Tomas" })}${row(by("where"), { sub: "To Kavya" })}</ul>
-<div class="h-qa-run__p">${facts(ctx)}${message(ctx)}</div></div>
+<div class="h-qa-run__p">${facts(ctx)}${message(ctx)}${note("qa-note-r")}</div></div>
 <footer class="h-qa-run__f"><span class="h-sub">Nothing is sent until you press the button.</span><span class="h-grow"></span>${k.btn("Cancel", { v: "tertiary", sm: false })}${k.btn("Merge PR", { v: "primary", sm: false, icon: ic("pr", 16) })}</footer></div></div>`;
   return `<div class="h-behind" aria-hidden="true" inert>${board(ctx, { target: "PLT-228" })}</div>${dlg}`;
 }
@@ -121,6 +121,7 @@ function facts(ctx) {
   const { k } = helpers(ctx);
   return `<dl class="h-qa-facts"><div><dt>To</dt><dd><span class="h-who">${k.circle("kavya", "Kavya Nair")}<span>Kavya Nair</span></span><span class="h-qa-quiet">Idle, starts now</span></dd></div>
 <div><dt>Todo</dt><dd><span class="h-id">PLT-228</span><span>Rate-limit headers on public endpoints</span></dd></div>
+<div><dt>Department</dt><dd>Platform</dd></div>
 <div><dt>Pull request</dt><dd><a class="h-link h-qa-pr" href="#">${PR}</a></dd></div></dl>`;
 }
 function message() {
@@ -139,9 +140,11 @@ ${facts(ctx)}${message(ctx)}${note("qa-note")}
 // ================================================================ sent, and the reply
 const runChip = (ctx, state) => {
   const { k, ic } = helpers(ctx);
+  const OTHER = { waiting: ["clock", "wait", "Deploy to staging", "waiting", "Tomas has not started it"], failed: ["failed", "bad", "Merge PR", "not finished", "the turn failed"] }[state];
+  if (OTHER) return `<button class="h-qa-chip h-qa-chip--${OTHER[1]}" type="button" ${state === "failed" ? 'aria-expanded="true"' : ""} aria-label="${OTHER[2]}: ${OTHER[3]}, ${OTHER[4]}">${ic(OTHER[0], 14)}<span class="h-qa-chip__n">${OTHER[2]}</span><span class="h-qa-chip__s">· ${OTHER[3]}</span></button>`;
   return state === "working"
-    ? `<button class="h-qa-chip h-qa-chip--run" type="button" aria-label="Merge PR: Kavya is working on it">${k.spinner("accent", "Working")}<span>Merge PR · working</span></button>`
-    : `<button class="h-qa-chip h-qa-chip--new" type="button" aria-expanded="true" aria-label="Merge PR: Kavya replied">${ic("comment", 14)}<span>Merge PR · replied</span></button>`;
+    ? `<button class="h-qa-chip h-qa-chip--run" type="button" aria-label="Merge PR: Kavya is working on it">${k.spinner("accent", "Working")}<span class="h-qa-chip__n">Merge PR</span><span class="h-qa-chip__s">· working</span></button>`
+    : `<button class="h-qa-chip h-qa-chip--new" type="button" aria-expanded="true" aria-label="Merge PR: Kavya replied">${ic("comment", 14)}<span class="h-qa-chip__n">Merge PR</span><span class="h-qa-chip__s">· replied</span></button>`;
 };
 export function qaSentScreen(ctx) {
   const { k, ic } = helpers(ctx);
@@ -164,6 +167,13 @@ export function qaResultScreen(ctx) {
   const pop = `<section class="h-qa-pop popover" role="dialog" aria-label="Merge PR: Kavya's reply" style="left:598px;top:432px"><div class="popover__dialog"><header class="h-qa-pop__h">${k.emo("kavya", "sm")}<p><strong>Kavya replied</strong><span class="h-qa-quiet">Merge PR · sent 14:02, replied 14:10</span></p>${k.btn("Close", { v: "ghost", only: true, icon: ic("x", 16) })}</header>
 <p class="h-qa-pop__t">${esc(REPLY)}</p><footer class="h-qa-pop__f">${k.btn("Mark done", { v: "primary", icon: ic("check", 16) })}${k.btn("Open chat", { v: "tertiary" })}</footer></div></section>`;
   return board(ctx, { chip: { id: "PLT-228", html: runChip(ctx, "replied") }, after: pop, body2: chatWithKavya(ctx) });
+}
+
+export function qaFailedScreen(ctx) {
+  const { k, ic } = helpers(ctx);
+  const pop = `<section class="h-qa-pop popover" role="dialog" aria-label="Merge PR: not finished" style="left:598px;top:432px"><div class="popover__dialog"><header class="h-qa-pop__h">${k.emo("kavya", "sm")}<p><strong>Merge PR was not finished</strong><span class="h-qa-quiet">Sent to Kavya 14:02, stopped 14:03</span></p>${k.btn("Close", { v: "ghost", only: true, icon: ic("x", 16) })}</header>
+<p class="h-qa-pop__t">Kavya's turn ended with an error: the engine closed the connection. Check the chat before you try again, in case part of it was done.</p><footer class="h-qa-pop__f">${k.btn("Open chat", { v: "primary" })}${k.btn("Try again…", { v: "tertiary" })}</footer></div></section>`;
+  return board(ctx, { chip: [{ id: "PLT-228", html: runChip(ctx, "failed") }, { id: "SUP-79", html: runChip(ctx, "waiting").replaceAll("Deploy to staging", "Where does this stand?").replace("Tomas", "Lena") }], after: pop });
 }
 
 // ================================================================ settings: the list, the editor, a project
@@ -201,11 +211,11 @@ const statusPick = (ctx, on) => {
 function editor(ctx, { phone = false } = {}) {
   const { k, ic } = helpers(ctx);
   const id = phone ? "m" : "d";
-  const insert = [["Todo id", "todo.id"], ["Title", "todo.title"], ["Pull request", "pr"]].map(([l, v]) => `<button class="h-qa-var" type="button" title="Insert {{${v}}}">${ic("plus", 12)}<span>${l}</span></button>`).join("");
+  const insert = [["Todo id", "todo.id"], ["Title", "todo.title"], ["Department", "todo.department"], ["Pull request", "pr"]].map(([l, v]) => `<button class="h-qa-var" type="button" title="Insert {{${v}}}">${ic("plus", 12)}<span>${l}</span></button>`).join("");
   return `<div class="h-qa-form">
 <div class="h-qa-two"><div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-n-${id}">Name</label><input id="qa-n-${id}" class="input input--secondary" type="text" value="Merge PR" maxlength="40"></div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Icon</span><button class="h-qa-iconbtn" type="button" aria-haspopup="dialog" aria-label="Icon: pull request. Change">${ic("pr", 18)}${ic("chevdown", 14)}</button></div></div>
-<div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-p-${id}">Message to the agent</label><textarea id="qa-p-${id}" class="textarea textarea--secondary" rows="${phone ? 6 : 4}">${esc(MERGE_PROMPT)}</textarea><div class="h-qa-vars"><span class="h-qa-quiet">Insert</span>${insert}</div><p class="h-qa-hint">The Todo's id, title and pull request are always sent with it.</p></div>
+<div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-p-${id}">Message to the agent</label><textarea id="qa-p-${id}" class="textarea textarea--secondary" rows="${phone ? 6 : 4}">${esc(MERGE_PROMPT)}</textarea><div class="h-qa-vars"><span class="h-qa-quiet">Insert</span>${insert}</div><p class="h-qa-hint">The Todo's id, title, department and pull request are always sent with it.</p></div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Show when the Todo is</span>${statusPick(ctx, ["in_review"])}</div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Send to</span>${selectBox(ic, "The Todo's agent", "Send to")}</div>
 <div class="h-qa-sws">${k.sw(true, "Only when there is a pull request", { visible: true })}${k.sw(true, "Ask me before sending", { visible: true })}</div></div>`;
@@ -303,9 +313,13 @@ const css = px(String.raw`
 .h-qa-run__p{display:flex;flex-direction:column;gap:var(--s5);padding:var(--s4) var(--s5);border-left:1px solid var(--separator)}
 .h-qa-run__f{display:flex;align-items:center;gap:var(--s2);padding:var(--s3) var(--s4);border-top:1px solid var(--separator)}
 /* ============ sent and replied ============ */
-.h-qa-chip{display:inline-flex;align-items:center;align-self:flex-start;gap:6px;max-width:100%;min-height:26px;padding:3px 10px 3px 8px;border:0;border-radius:13px;font:inherit;font-size:var(--fs-xs);line-height:1rem;font-weight:500;cursor:pointer;white-space:nowrap}
+.h-qa-chip{display:inline-flex;align-items:center;align-self:flex-start;gap:4px;max-width:100%;min-height:26px;padding:3px 8px 3px 7px;border:0;border-radius:13px;font:inherit;font-size:var(--fs-xs);line-height:1rem;font-weight:500;cursor:pointer;white-space:nowrap}
 .h-qa-chip .spinner{width:14px;height:14px}
 .h-qa-chip--run,.h-qa-chip--new{background:var(--accent-soft);color:var(--accent-soft-foreground)}
+.h-qa-chip--wait{background:var(--default);color:var(--default-foreground)}
+.h-qa-chip--bad{background:var(--danger-soft);color:var(--danger-soft-foreground)}
+.h-qa-chip__n{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.h-qa-chip__s{flex:none;margin-left:-1px}
 .h-qa-toast{position:fixed;z-index:20;left:50%;bottom:var(--s6);transform:translateX(-50%);display:flex;align-items:center;gap:var(--s3);padding:10px 10px 10px var(--s4);border-radius:var(--r-lg);background:var(--overlay);color:var(--foreground);box-shadow:var(--overlay-shadow)}
 .h-qa-toast>.ic{color:var(--success-soft-foreground)}
 .h-qa-toast__t{display:flex;flex-direction:column;font-size:.8125rem;line-height:1.25rem;margin-right:var(--s3)}
@@ -393,6 +407,7 @@ export const screens = {
   "qa-confirm": own(qaConfirmScreen),
   "qa-sent": own(qaSentScreen),
   "qa-result": own(qaResultScreen),
+  "qa-failed": own(qaFailedScreen),
   "qa-settings": own(qaSettingsScreen),
   "qa-edit": own(qaEditScreen),
   "qa-project": own(qaProjectScreen),

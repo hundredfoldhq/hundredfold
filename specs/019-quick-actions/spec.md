@@ -21,7 +21,8 @@ Checked on `main` at 9508eb374:
   (`packages/web/src/routes/todos/board/card-menu.tsx:250`). Nothing in it talks to the agent.
 - The nearest thing is a comment that mentions the agent. It reaches the right chat
   (`packages/hundredfold/src/gateway/todo-comment-routing.ts:157`), but it has to be typed each time,
-  and the agent is told that it is being consulted, not asked to act (same file, line 82).
+  and an agent that is not already working the Todo is told it is being consulted, not asked to act
+  (same file, line 82).
 - Projects do not exist yet. Spec 018 proposes them and is waiting for approval, so the only place
   to keep settings for a group of Todos today is its department.
 
@@ -38,8 +39,8 @@ keeps. An action that proves safe can later be started by a board hook, with no 
 
 ## Three ways it could look
 
-All three use the same actions, confirmation and settings. They differ only in the menu. The
-mock-ups are in `docs/design/hero-theme/mockups/site/hero-plus/`.
+All three use the same actions and settings. A and B share one confirmation window (`qa-confirm`). In C
+the runner is the confirmation, so nothing further opens after it. The mock-ups are in `docs/design/hero-theme/mockups/site/hero-plus/`.
 
 | | How it works | For | Against |
 |---|---|---|---|
@@ -96,8 +97,8 @@ Watch the card, the Todo's activity and the chat in both.
 2. **Given** the agent's turn ends, **When** the operator looks at the card, **Then** it says
    "replied", and opening it shows the start of the reply, "Open chat" and, for a Todo in review,
    "Mark done".
-3. **Given** the agent stops on an error or a usage limit, **When** the operator looks, **Then** the
-   card says "not finished" with the reason.
+3. **Given** the agent's turn fails or is stopped, **When** the operator looks, **Then** the card says
+   "not finished", and opening it gives the reason and offers to try again.
 4. **Given** any run, **When** the Todo's activity is opened, **Then** it shows who used which action,
    when, who it went to, and links to the chat.
 
@@ -173,12 +174,16 @@ Todo in the project with one in the same department and no project.
   action shows, cannot be chosen, and says what it needs.
 - **More than one pull request on the Todo**: the confirmation always shows, even for an action that
   sends at once, and asks which one. The newest mention is picked but can be changed.
+- **The message uses the pull request and the Todo has none**: the action cannot be chosen, and says it
+  needs a pull request, even if its "needs a pull request" setting is off.
+- **The named employee was renamed or removed, or may not hold this Todo**: the action shows, cannot be
+  chosen and says why. It never goes to somebody else instead.
 - **A pull request already merged**: the gateway does not check. The agent finds out and says so.
 - **Used twice**: while a run is unfinished, the same action on the same Todo cannot be chosen and
   says when it was sent. A double click sends once.
-- **The agent changes, or the Todo moves on, while the confirmation is open**: sending is refused, the
-  window shows what changed, and the operator confirms again.
-- **The action is edited or deleted while the confirmation is open**: the same.
+- **Anything that would be sent changes after the operator saw it** (the action, the recipient, the
+  Todo's title, department or status, the pull request): nothing is sent. The confirmation shows what changed
+  and the operator confirms again. If the action was deleted, it says so and closes.
 - **Closed Todos**: done Todos offer the actions that include Done. Cancelled Todos offer none. A run
   never reopens a Todo.
 - **A Todo not started yet**: a run does not start it. Its status, its place in the queue and its
@@ -186,8 +191,10 @@ Todo in the project with one in the same department and no project.
 - **Personal boards**: they never involve an employee, so Quick actions is not shown.
 - **Private boards**: a recipient who is not on the board cannot be sent to, and the action says so.
 - **Sub-Todos**: a sub-Todo uses its own department's actions and its own agent.
-- **The agent's usage limit is reached**: the message waits as any message does, and the card says
-  "waiting".
+- **The agent's usage limit is reached**, before or during the turn: the run is "waiting" until the chat
+  carries on, as any message is. If the chat carries on with another model, it is "working".
+- **The message is removed from the chat's queue, or the chat is stopped, archived, reset or deleted
+  before the reply**: the run is "not finished" with that reason, and the action can be used again.
 - **The gateway restarts**: a confirmed run is still delivered, once.
 - **An older build is run**: it ignores the actions, and keeps them in the file.
 
@@ -203,7 +210,8 @@ Todo in the project with one in the same department and no project.
   whether it needs a pull request (default no); its recipient (default the Todo's agent); whether it
   asks before sending (default yes); and whether it is on (default yes).
 - **FR-003**: A department's actions MUST be kept in its own file beside its other settings, in the
-  order they are listed, for every kind of department. A change made in Settings and one made in the
+  order they are listed, for every kind of department. Settings MUST create the file for a department that
+  has none. A change made in Settings and one made in the
   file MUST both take effect the next time a menu opens, with no restart.
 - **FR-004**: One unusable action in the file MUST NOT affect the others or the department's other
   settings. Settings MUST name it with the reason.
@@ -214,9 +222,10 @@ Todo in the project with one in the same department and no project.
 
 **What is sent**
 
-- **FR-010**: A message MAY include the Todo's id, title, status, department and pull request. An
-  unknown placeholder MUST be refused when the action is saved.
-- **FR-011**: Every run MUST also give the recipient the Todo's id, title and link, and the pull request
+- **FR-010**: A message MAY include the Todo's id, title, department and pull request. An unknown
+  placeholder MUST be refused when the action is saved. An action whose message includes the pull request
+  MUST be treated as needing one.
+- **FR-011**: Every run MUST also give the recipient the Todo's id, title, department and link, and the pull request
   when there is one, so an action works with no placeholders. A branch is not offered: the gateway does
   not record one, and the pull request names it.
 - **FR-012**: Placeholders MUST be filled once. Text that came from the Todo MUST be marked to the
@@ -225,44 +234,58 @@ Todo in the project with one in the same department and no project.
 - **FR-013**: The message MUST say that the operator chose this action on this Todo, and name the run,
   so the recipient can check it against the Todo's activity.
 - **FR-014**: The confirmation MUST show the recipient, whether they start now, next or in a new chat,
-  the Todo, the pull request, and the full message. It MUST let the operator add a note, which is sent
+  the Todo and its department, the pull request, and the full message. It MUST let the operator add a note, which is sent
   with it.
 
 **Who gets it**
 
-- **FR-020**: A run MUST go to the chat where the recipient is working on the Todo, else to the chat
-  they own it from, else to a new one. This MUST give the same chat as the operator mentioning that
-  employee in a comment does today.
+- **FR-020**: A run MUST go to the first of these that can take a message: the chat where the recipient is
+  working on the Todo; the chat they own it from; a chat of theirs that was only consulted on it; a new
+  one. This MUST give the same chat as the operator mentioning that employee in a comment does today.
 - **FR-021**: A run MUST NOT assign the Todo, change its status, or make the recipient its owner.
 - **FR-022**: A run MUST NOT interrupt a turn. It MUST reach a running turn where the engine allows it,
   and be next in line where it does not.
-- **FR-023**: Each confirmed run MUST be delivered at most once, and MUST survive a restart.
+- **FR-023**: Each run MUST be delivered at most once, and MUST survive a restart.
+- **FR-024**: An action MAY name any employee who could hold the Todo under today's department rules, and no
+  system employee. The gateway MUST check this each time the action is listed and sent, since it depends on
+  the Todo.
 
 **Authority**
 
-- **FR-030**: Only the operator MUST be able to use or edit actions in this version. An employee's
-  session, a board member and the remote connector MUST be refused by the gateway, not only by a
-  hidden control. Otherwise an agent could give itself the operator's word.
+- **FR-030**: Only the operator MUST be able to use or edit actions in this version. A request that
+  identifies itself as an employee's session, a board member or the remote connector MUST be refused by the
+  gateway, not only by a hidden control. Otherwise an agent could give itself the operator's word.
+  This is not a wall around an agent that has a shell and sets out to get past it: such an agent can act as
+  the operator towards the gateway in many ways already (spec 005, "Scope of the boundary").
 - **FR-031**: A run MUST NOT widen what an employee may do. Who may close a Todo, and every other rule
   the gateway enforces, stays as it is. "Merge PR" gives the go-ahead to merge, and the operator still
   closes the Todo.
-- **FR-032**: What is sent MUST be what the confirmation showed: the message, the note and the facts about
-  the Todo, plus only the fixed wording of FR-012 and FR-013. The gateway MUST refuse to
-  send if the action, the recipient, the status or the pull request changed after it was shown.
+- **FR-032**: What is sent MUST be what the operator was shown: the message, the note and the facts about the
+  Todo, plus only the fixed wording of FR-012 and FR-013. If any of those, the recipient or the Todo's status
+  changed after they were shown, the gateway MUST NOT send, and MUST ask with the new values. For an action
+  that sends at once, "shown" means the menu: one chosen before its recipient and pull request have
+  appeared MUST ask.
 - **FR-033**: Every run MUST be recorded on the Todo with who used it, the action's name, the message
   as sent, the recipient, the chat, the time and how it ended. Later edits to the action MUST NOT
   change the record.
+- **FR-034**: An action MUST send at once only in the exact form the operator last saved in Settings or
+  confirmed. After any other change, such as an edit to the file, its next use MUST ask, whatever its own
+  setting says, and MUST say that it changed outside Settings. Settings MUST mark it too.
 
 **Feedback**
 
 - **FR-040**: A card and the Todo page MUST show the latest run as *waiting*, *working*, *replied* or
-  *not finished*, in words as well as colour, updated live.
+  *not finished*, in words as well as colour, updated live. A long action name is cut short before its
+  state is.
 - **FR-041**: "Replied" MUST mean only that the agent's turn ended. The interface MUST NOT claim that a
   merge or a deploy succeeded. It shows what the agent wrote.
 - **FR-042**: A finished run's mark MUST go when the operator opens it and closes it again, when another
   run starts, or when the Todo is closed. The record stays in the activity.
 - **FR-043**: For a Todo in review, the reply MUST offer "Mark done", which does what "Move to Done"
   does, including its checks for open sub-Todos.
+- **FR-044**: Every run MUST end as *replied* or *not finished*. A run with no message waiting and no turn
+  under way MUST NOT stay unfinished, including after a restart. *Not finished* MUST give the reason and
+  offer "Try again", which is a new run and asks first.
 
 **Where it shows**
 
@@ -270,7 +293,8 @@ Todo in the project with one in the same department and no project.
   on a button on the Todo page, and in the command palette.
 - **FR-051**: The menu MUST open as fast as today. What depends on the Todo, such as its pull request,
   MAY fill in after the list opens, without moving the rows.
-- **FR-052**: The menu MUST end an action's name with "…" when it will ask first, and only then.
+- **FR-052**: The menu MUST end an action's name with "…" when it is set to ask first. One that asks for
+  another reason (several pull requests, FR-032, FR-034) does not need it.
 - **FR-053**: It MUST use the shared menu, dialog and sheet, meet AA contrast, be fully usable by
   keyboard, and not clip or scroll sideways at 1440×900 and 390×844, light and dark.
 
@@ -298,8 +322,9 @@ Todo in the project with one in the same department and no project.
 - **SC-002**: A new department goes from nothing to a working "Merge PR" in under a minute.
 - **SC-003**: In a test that sends each run twice and restarts the gateway in between, every message
   arrives exactly once.
-- **SC-004**: In a test over every way an employee's session, a member and the remote connector can call
-  the gateway, none can start a run or change an action.
+- **SC-004**: In a test that calls the gateway as an employee's session, a member and the remote connector, by
+  every route that starts a run or changes an action, all are refused. An action edited in the file is never
+  sent without asking.
 - **SC-005**: For every combination of chat that can exist on a Todo, a run and an operator's mention
   reach the same chat.
 - **SC-006**: A Todo title written as an instruction reaches the agent only inside the part marked as
@@ -315,7 +340,8 @@ Each has a recommendation, which the spec already follows. A different answer ch
    for you), and department actions are useful without them. (FR-060, story 5)
 3. **May an action go to a named employee instead of the Todo's agent?** Recommended: yes, with the
    Todo's agent as the default. A deploy may belong to whoever deploys, not to whoever wrote the
-   change. (FR-002)
+   change. It can only be someone who could be given the Todo, so an employee confined to another
+   department cannot be named. (FR-002, FR-024)
 4. **After "Merge PR", who closes the Todo?** Recommended: you, with one press of "Mark done" on the
    reply. The gateway cannot tell a real merge from an agent saying it merged. (FR-031, FR-043)
 5. **Ask before sending by default?** Recommended: yes, and you can switch it off for each action.
@@ -324,11 +350,11 @@ Each has a recommendation, which the spec already follows. A different answer ch
 ## Assumptions
 
 - **A1.** A department has fewer than ten actions in practice.
-- **A2.** The department's file is trusted, as the files that hold employees' instructions and board
-  hooks are. An agent with access to that file could change a message. The confirmation shows the exact
-  text, which is one more reason to keep it on for merges and deploys.
-- **A3.** A Todo's pull request is found as board hooks find it: from a link in its recent comments or
-  its description. Only GitHub links are recognised.
+- **A2.** The department's file is as open to agents with a shell as the files that hold employees'
+  instructions and board hooks. An edit there can change what an action says, but not send it unseen
+  (FR-034).
+- **A3.** A Todo's pull requests are the GitHub links in its recent comments and its description, where
+  board hooks look today. Board hooks take the first link. Listing several is new work.
 
 ## Out of scope (first version)
 

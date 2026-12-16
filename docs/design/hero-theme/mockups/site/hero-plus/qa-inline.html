@@ -2177,9 +2177,13 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-qa-run__p{display:flex;flex-direction:column;gap:20px;padding:16px 20px;border-left:1px solid var(--separator)}
 .h-qa-run__f{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--separator)}
 /* ============ sent and replied ============ */
-.h-qa-chip{display:inline-flex;align-items:center;align-self:flex-start;gap:6px;max-width:100%;min-height:26px;padding:3px 10px 3px 8px;border:0;border-radius:13px;font:inherit;font-size:var(--fs-xs);line-height:1rem;font-weight:500;cursor:pointer;white-space:nowrap}
+.h-qa-chip{display:inline-flex;align-items:center;align-self:flex-start;gap:4px;max-width:100%;min-height:26px;padding:3px 8px 3px 7px;border:0;border-radius:13px;font:inherit;font-size:var(--fs-xs);line-height:1rem;font-weight:500;cursor:pointer;white-space:nowrap}
 .h-qa-chip .spinner{width:14px;height:14px}
 .h-qa-chip--run,.h-qa-chip--new{background:var(--accent-soft);color:var(--accent-soft-foreground)}
+.h-qa-chip--wait{background:var(--default);color:var(--default-foreground)}
+.h-qa-chip--bad{background:var(--danger-soft);color:var(--danger-soft-foreground)}
+.h-qa-chip__n{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.h-qa-chip__s{flex:none;margin-left:-1px}
 .h-qa-toast{position:fixed;z-index:20;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 10px 10px 16px;border-radius:var(--r-lg);background:var(--overlay);color:var(--foreground);box-shadow:var(--overlay-shadow)}
 .h-qa-toast>.ic{color:var(--success-soft-foreground)}
 .h-qa-toast__t{display:flex;flex-direction:column;font-size:.8125rem;line-height:1.25rem;margin-right:12px}
