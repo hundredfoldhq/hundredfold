@@ -5,6 +5,7 @@ import { assertMayHold } from './department-guard.js';
 import { isDepartmentArchived, usableDefaultDepartment } from './department-archive.js';
 import { departmentBefore } from './board-of.js';
 import { notifyTodoChanged } from './live-events.js';
+import { announceTreeBelow } from './tree-announce.js';
 import type { WriteOrigin } from './origin.js';
 import {
   appendWorkItemEvent,
@@ -17,6 +18,7 @@ import {
   type WorkItem,
 } from './store.js';
 import { planOwnership, writeOwnership } from './person-write.js';
+import { fillBoardPerson, landingOwner, treeOf } from './board-person.js';
 import { storedTodoPerson } from './todo-people.js';
 import { todoProvenanceSnapshot, TransitionError, type TransitionResult } from './transitions.js';
 
@@ -120,6 +122,20 @@ function assertAssignable(item: WorkItem, assignee: string | null): void {
   }
 }
 
+/**
+ * The agent slot's change settles the person with it: the operator kept as the person when an agent is set over
+ * `@operator`, and an `@operator` row dropped when the Todo goes back to the operator; a user's row stays (person-write.ts).
+ * Assigning can move a root onto another board, and its tree with it; a personal board's owner is every person on it.
+ */
+function settleOwnershipAfterAssign(db: ReturnType<typeof initDb>, item: WorkItem, assignee: string | null, department: string | null, actorName: string | null | undefined): void {
+  const actor = actorName ?? 'operator';
+  const owner = landingOwner(db, item, department);
+  writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, item.id), { assignee }, owner), { actor, effect: 'companion', append: appendWorkItemEvent });
+  if (owner !== null && department !== item.department) {
+    fillBoardPerson(db, treeOf(db, item.id), { setBy: actor, skipClosed: true, bumpVersion: true, except: item.id });
+  }
+}
+
 export function assignWorkItem(
   id: string,
   assignee: string | null,
@@ -152,9 +168,7 @@ export function assignWorkItem(
     // A chat that started this Todo for its own employee stops being its
     // executor once the Todo is somebody else's: left linked, its turns would
     // keep the new owner's dispatch refused and keep deriving the Todo's status.
-    // The agent slot's change settles the person with it: the operator kept as the person when an agent is set over
-    // `@operator`, and an `@operator` row dropped when the Todo goes back to the operator; a user's row stays (person-write.ts).
-    writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, id), { assignee }), { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+    settleOwnershipAfterAssign(db, item, assignee, department, actor);
     const releasedSessions = releaseSelfStartedLinks(db, id, { exceptEmployee: assignee ?? undefined });
     const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, origin, releasedSessions }));
     leftBoard = departmentBefore(item) !== department ? departmentBefore(item) : undefined;
@@ -164,5 +178,7 @@ export function assignWorkItem(
   // Whichever writer reached the assignment (the route, delegation), a card that left its board is announced
   // as having done so: the route's own event carries the same fact for the operator's browsers.
   if (result && leftBoard !== undefined && !announcesMove) notifyTodoChanged(result, 'board-moved', undefined, leftBoard);
+  // The Todos below a root that changed board read differently too, and their pages are told by an event naming them.
+  if (result && leftBoard !== undefined) announceTreeBelow(result.id, leftBoard);
   return result;
 }

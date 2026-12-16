@@ -112,6 +112,15 @@ function EmployeeEntry({ item, assign }: { item: WorkItemCompactWire; assign: Ca
 
 function PersonEntry({ item, assign }: { item: WorkItemCompactWire; assign: CardAssign }) {
   const viewer = useViewer()
+  // On a personal board the person is the board's owner and nobody changes it: the row says who, and opens nothing.
+  if (item.personalBoard) {
+    return (
+      <ContextMenuItem disabled className={`${MENU_ITEM_CLASS} !opacity-100`} data-testid="assign-person" data-fixed="true">
+        Person
+        {item.humanAssignee && <Held><PersonName person={item.humanAssignee} viewer={viewer} /></Held>}
+      </ContextMenuItem>
+    )
+  }
   return (
     <ContextMenuSub>
       <ContextMenuSubTrigger className={MENU_ITEM_CLASS} data-testid="assign-person">
@@ -273,8 +282,8 @@ export function AssignSheet({ item, assign, onClose }: { item: WorkItemCompactWi
             sheet
             label="Person"
             sub={item.humanAssignee ? <PersonName person={item.humanAssignee} viewer={viewer} /> : "Unassigned"}
-            trailing={<ChevronRight size={16} className="text-[var(--text-tertiary)]" aria-hidden />}
-            onSelect={() => setView("person")}
+            // On a personal board the person is the board's owner: shown, with no list behind it.
+            {...(item.personalBoard ? { disabled: true } : { trailing: <ChevronRight size={16} className="text-[var(--text-tertiary)]" aria-hidden />, onSelect: () => setView("person") })}
             testId="assign-sheet-person"
           />
         </>
