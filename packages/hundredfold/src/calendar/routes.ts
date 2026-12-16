@@ -9,7 +9,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { BLOCK_ROUTES } from "./block-routes.js";
 import { BUSY_ROUTES } from "./busy-routes.js";
-import type { CalendarCaller } from "./caller.js";
+import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { CHANGE_ROUTES } from "./change-routes.js";
 import { EVENT_ROUTES } from "./google/event-routes.js";
 import { configPathOf } from "./config-path.js";
@@ -44,6 +44,7 @@ import {
 import { canonicalTimeZone } from "./time.js";
 import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
+import { plannedOf } from "./planned.js";
 
 /**
  * The calendar's HTTP surface (specs/013-todo-calendar/contracts/calendar-api.md): `/api/calendar*` and
@@ -195,19 +196,26 @@ function namedTodo(r: CalendarRequest): WorkItem | undefined {
   return item;
 }
 
+/** A Todo's scheduling fields and its Planned line, which says no more of the calendar than this reader may read (C62). */
+function scheduleBody(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
+  const view = scheduleView(db, item);
+  const readsCalendar = resolveCalendarOwner(caller, view.owner).ok;
+  return { ...view, planned: plannedOf({ db, config: r.deps.getConfig(), now: Date.now(), readsCalendar }, item) };
+}
+
 function readSchedule(r: CalendarRequest): void {
-  if (!r.deps.caller()) return;
+  const caller = r.deps.caller();
+  if (!caller) return;
   const item = namedTodo(r);
   if (!item) return;
   const db = initDb();
-  const view = scheduleView(db, item);
-  r.deps.repair().flush(view.owner);
-  json(r.res, scheduleView(db, item));
+  r.deps.repair().flush(scheduleView(db, item).owner);
+  json(r.res, scheduleBody(r, db, caller, item));
 }
 
 /** An agent says what it did to whoever asked, so it is also told whether anything will come of it. */
-function scheduleReply(db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
-  const view = scheduleView(db, item);
+function scheduleReply(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
+  const view = scheduleBody(r, db, caller, item);
   return caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view;
 }
 
@@ -226,7 +234,7 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
-  json(r.res, scheduleReply(db, caller, written.item));
+  json(r.res, scheduleReply(r, db, caller, written.item));
 }
 
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
