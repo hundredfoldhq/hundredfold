@@ -44,12 +44,17 @@ function movesOf(plan: BringOverWire): string[] {
 
 /** The words, said once: what becomes private, and to whom it still reads. */
 function Words({ plan }: { plan: BringOverWire }) {
-  if (plan.privateWords === 0) return null
+  if (plan.privateWords === 0 && plan.replacedReasons === 0) return null
   return (
     <Group title="Private words">
-      <Note>
-        {`${plural(plan.privateWords, "title, note or reason", "titles, notes and reasons")} you typed become private words, under your personal board. You read them as you typed them; everyone else, employees included, reads "Busy". The times become visible as busy time.`}
-      </Note>
+      {plan.privateWords > 0 && (
+        <Note>
+          {`${plural(plan.privateWords, "title or note", "titles and notes")} you typed, and the reasons of changed days, become private words, under your personal board. You read them as you typed them; everyone else, employees included, reads "Busy". The times become visible as busy time.`}
+        </Note>
+      )}
+      {plan.replacedReasons > 0 && (
+        <Note>{`${plural(plan.replacedReasons, "block you placed has a reason", "blocks you placed have a reason")} you typed. A block says one sentence of the calendar's own instead, so ${plan.replacedReasons === 1 ? "it is" : "they are"} not kept: they stay on this calendar, which is turned off.`}</Note>
+      )}
     </Group>
   )
 }
@@ -98,12 +103,12 @@ export function BringOverPlan({ plan }: { plan: BringOverWire }) {
   return (
     <div className="flex max-h-[60vh] flex-col gap-[var(--space-3)] overflow-y-auto pr-1" role="region" aria-label="What bringing over will do" tabIndex={0} data-testid="bring-over-plan">
       <Group title="Moves to the Operator's calendar">
-        {moves.length > 0 ? <Lines items={moves} /> : <Note>Nothing.</Note>}
+        {moves.length > 0 ? <Lines items={moves} /> : <Note>{plan.closesOnly ? "Nothing is carried. This calendar is only turned off; what keeps it on is listed below, and stays." : "Nothing."}</Note>}
       </Group>
       <Words plan={plan} />
       <Named plan={plan} />
       <Zones plan={plan} />
-      {plan.turnsOnOperator && <Note>The Operator's calendar is off, so it is turned on, with this calendar's zone and working hours.</Note>}
+      {plan.turnsOnOperator && <Note>{`The Operator's calendar is off, so it is turned on${plan.takesZone ? `, in this calendar's zone (${plan.zones.from})` : `, in its own zone (${plan.zones.to})`}.`}</Note>}
       <Group title="Stays where it is">
         <Lines items={plan.left.map((item) => `${item.what}: ${item.why}`)} />
       </Group>
@@ -114,7 +119,7 @@ export function BringOverPlan({ plan }: { plan: BringOverWire }) {
 
 const SAYS: Partial<Record<BringOverAnswer["kind"], string>> = {
   changed: "What would be done changed while you read it. Read it again below, then press the button.",
-  nothing: "There is nothing left on that calendar to bring over.",
+  nothing: "Nothing is left to carry, and that calendar is already turned off. What keeps it listed stays where it is.",
 }
 
 /**

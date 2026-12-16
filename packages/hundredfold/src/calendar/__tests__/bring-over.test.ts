@@ -143,12 +143,14 @@ describe("schedules (calendar_schedules, todo_schedule)", () => {
       expect(count("calendar_schedules", ana)).toBe(0);
     });
 
-  it("moves nothing, and finds nothing to bring, when the only schedules are the seeded ones", async () => {
+  it("moves no schedule, and only closes the calendar, when the only ones are the seeded ones", async () => {
     turnOnOwn(rig, "Asia/Tokyo");
-    const row = rowsOf<{ id: string }>("SELECT id FROM calendar_schedules WHERE owner = ?", ana);
-    expect(row).toHaveLength(2);
+    expect(rowsOf("SELECT id FROM calendar_schedules WHERE owner = ?", ana)).toHaveLength(2);
+    const seen = await preview();
+    expect([seen.closesOnly, seen.named.schedules]).toEqual([true, []]);
+    await expectStatus(rig.press({ fingerprint: seen.fingerprint }), 200);
+    expect([count("calendar_schedules", ana), count("calendar_schedules", OPERATOR)]).toEqual([0, 2]);
     await expectStatus(rig.press({ preview: true }), 409);
-    expect(count("calendar_schedules", ana)).toBe(2);
   });
 
   it("points the default at the Operator's same-named hours when the other calendar's default was a seeded one, and the Operator's was never on", async () => {

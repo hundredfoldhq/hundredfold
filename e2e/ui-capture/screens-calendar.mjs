@@ -102,6 +102,9 @@ const BRING_OVER_PREVIEW = {
   zones: { from: 'Asia/Tokyo', to: 'Europe/London', differ: true },
   keepsClockTime: { workHours: ['Mornings'], changedDays: 2, repeats: 1 },
   turnsOnOperator: false,
+  closesOnly: false,
+  replacedReasons: 1,
+  takesZone: true,
 }
 
 /**

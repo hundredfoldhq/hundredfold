@@ -649,7 +649,8 @@ typed would reach them). It shows first exactly what it will do, and does exactl
 - What would clash stays where it is and is listed: a changed day the operator's calendar has too, and a Google account when
   the operator's has one.
 - Afterwards the other calendar is off and empty, and comes back, empty, if you end the choice. Undoing a change made there
-  before the move is refused. Pressing again answers that there is nothing to bring over.
+  before the move is refused. A calendar that holds only what stays behind (a time zone, a day the operator's has too) is
+  still turned off by the button. Pressing again, once it is off, answers that there is nothing to bring over.
 
 The button sends the fingerprint of what you read. If anything changed since, nothing moves and you are shown what it would be
 now. A scheduler run open while you press, and a Google sync under way, are not cut in half: a run's plan for a block that has

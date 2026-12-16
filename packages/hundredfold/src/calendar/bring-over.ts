@@ -9,7 +9,7 @@ import { fileIsSeeded, hashOfCalendarFile } from "./operator-account.js";
 import { CalendarError } from "./request.js";
 import { configFile, moveLastGood, ownerSettings, readConfigText, writeConfigText } from "./runs/config.js";
 import { applyPlan, planRefusal } from "./bring-over-apply.js";
-import { fingerprintOf, isEmpty, planBringOver, wordsIn } from "./bring-over-plan.js";
+import { fingerprintOf, isEmpty, isGivenReason, nothingToDo, planBringOver, wordsIn } from "./bring-over-plan.js";
 import type { BringOverContext, Left, Plan, Preview } from "./bring-over-types.js";
 
 export { TABLE_RULES } from "./bring-over-types.js";
@@ -62,9 +62,18 @@ function leftOf(plan: Plan): Left[] {
   if (plan.connection.kind === "drop") {
     left.push({ what: `The Google account ${plan.connection.account}`, why: "The Operator's calendar has one connected, which stays; this one is disconnected" });
   }
+  if (plan.schedules.merged.length > 0) {
+    left.push({ what: "Working hours nobody changed", why: "They do not move: whatever used them uses the Operator's of the same name, whether or not those were changed, or its default" });
+  }
   left.push({ what: "Past scheduler runs", why: "They are never moved: they stay readable through your own name" });
   left.push({ what: "The record of earlier changes", why: "It is not moved, and undoing one of them is refused afterwards" });
   return left;
+}
+
+/** The reasons on blocks that move that are somebody's words: a block says one sentence of the calendar's own, so they are not kept. */
+function replacedReasons(db: DatabaseType, plan: Plan): number {
+  const reasons = db.prepare("SELECT reason FROM calendar_work_blocks WHERE id IN (SELECT value FROM json_each(?))").pluck().all(JSON.stringify(plan.blocks)) as string[];
+  return reasons.filter((reason) => isGivenReason(reason)).length;
 }
 
 function keepsClockTime(db: DatabaseType, plan: Plan): Preview["keepsClockTime"] {
@@ -89,7 +98,8 @@ export function previewOf({ db, home }: BringOverContext, plan: Plan): Preview {
     fingerprint: fingerprintOf(plan), from: plan.from, moves: movesOf(db, plan),
     deleted: { calendar_deadline_states: plan.deadlineStates, calendar_causes: plan.causes.dropped },
     left: leftOf(plan), named: namedOf(plan, home), privateWords: wordsIn(plan).made + wordsIn(plan).held,
-    zones: { ...plan.zones, differ: plan.zones.from !== plan.zones.to },
+    zones: { ...plan.zones, differ: plan.zones.from !== plan.zones.to }, closesOnly: isEmpty(plan),
+    replacedReasons: replacedReasons(db, plan), takesZone: plan.target.turnOn && plan.target.zone !== null,
     keepsClockTime: keepsClockTime(db, plan), turnsOnOperator: plan.target.turnOn,
   };
 }
@@ -100,7 +110,7 @@ export function previewBringOver(ctx: BringOverContext, from: string): Preview {
   const preview = previewOf(ctx, plan);
   const refusal = planRefusal(plan);
   if (refusal) throw refuse(409, refusal.code, refusal.message, preview);
-  if (isEmpty(plan)) throw refuse(409, "nothing_to_bring", "There is nothing on that calendar to bring over", preview);
+  if (nothingToDo(plan)) throw refuse(409, "nothing_to_bring", "There is nothing on that calendar to bring over, and it is closed", preview);
   return preview;
 }
 
@@ -114,7 +124,7 @@ export interface Seams {
 }
 
 export type Outcome =
-  | { kind: "moved"; preview: Preview; finish(): Promise<void> }
+  | { kind: "moved"; preview: Preview; finish(): Promise<string[]> }
   | { kind: "stale"; preview: Preview };
 
 /** The plan was not the one the person saw: nothing moved, and the transaction says what it is now. */
@@ -146,24 +156,31 @@ function setAside(from: string, home: string): void {
 
 /** The other's calendar file takes the place of `@operator`'s, which is still as shipped, with what was last good in it. */
 function carryFile(plan: Plan, home: string): void {
-  if (plan.file.kind !== "replace") return;
+  if (plan.file.kind !== "replace" && plan.file.kind !== "aside") return;
   const text = readConfigText(plan.from, home);
-  if (text === undefined || hashOfCalendarFile(text) !== plan.file.hash || !fileIsSeeded(OPERATOR_ASSIGNEE, home)) return;
-  writeConfigText(OPERATOR_ASSIGNEE, text, home);
-  moveLastGood(plan.from, OPERATOR_ASSIGNEE, home);
+  if (text === undefined || hashOfCalendarFile(text) !== plan.file.hash) return;
+  // Already carried, and only the old file left to put aside: pressing again finishes what an error stopped.
+  if (plan.file.kind === "replace") {
+    if (!fileIsSeeded(OPERATOR_ASSIGNEE, home)) return;
+    writeConfigText(OPERATOR_ASSIGNEE, text, home);
+    moveLastGood(plan.from, OPERATOR_ASSIGNEE, home);
+  }
   setAside(plan.from, home);
   // Read once, so that what was last good is what the file says now.
   ownerSettings(OPERATOR_ASSIGNEE, home);
 }
 
 /** What is left to do once the rows have moved: the old token file goes, and a grant nobody holds any more is withdrawn. */
-function finishing(ctx: BringOverContext, plan: Plan, held: GoogleTokens | undefined, revoke: BringOverHooks["revoke"]): () => Promise<void> {
+function finishing(ctx: BringOverContext, plan: Plan, held: GoogleTokens | undefined, revoke: BringOverHooks["revoke"]): () => Promise<string[]> {
   removeTokens(ctx.home, plan.from);
-  carryFile(plan, ctx.home);
   const { connection } = plan;
   const last = connection.kind === "drop" && held !== undefined && !accountInUse(ctx.db, connection.account);
   return async () => {
-    if (last && revoke) await revoke(plan.from, held);
+    const unfinished: string[] = [];
+    // An error with the file is told, not thrown: both calendars are placed again either way, and pressing again carries on.
+    try { carryFile(plan, ctx.home); } catch { unfinished.push("calendar file"); }
+    if (last && revoke) await revoke(plan.from, held).catch(() => undefined);
+    return unfinished;
   };
 }
 
@@ -181,7 +198,7 @@ function stale(ctx: BringOverContext, changed: Changed): Outcome {
 function beforeTouching(ctx: BringOverContext, plan: Plan, seen: string): Outcome | undefined {
   const refusal = planRefusal(plan);
   if (refusal) throw refuse(409, refusal.code, refusal.message, previewOf(ctx, plan));
-  if (isEmpty(plan)) throw refuse(409, "nothing_to_bring", "There is nothing on that calendar to bring over", previewOf(ctx, plan));
+  if (nothingToDo(plan)) throw refuse(409, "nothing_to_bring", "There is nothing on that calendar to bring over, and it is closed", previewOf(ctx, plan));
   return fingerprintOf(plan) === seen ? undefined : { kind: "stale", preview: previewOf(ctx, plan) };
 }
 

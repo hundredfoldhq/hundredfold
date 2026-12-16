@@ -50,11 +50,17 @@ function recutDays(block: BusyBlock, from: string, to: string): { start: string;
   return { start: new Date(startOfDay(first, to)).toISOString(), end: new Date(startOfDay(after, to)).toISOString() };
 }
 
+/** A repeat keeps its clock time and its length: the end is not read again, for it may fall in an hour the clocks skip. */
+function sameClockAndLength(block: BusyBlock, zones: Plan["zones"]): { start: string; end: string } {
+  const start = sameClock(block.start, zones.from, zones.to);
+  return { start, end: new Date(Date.parse(start) + Date.parse(block.end) - Date.parse(block.start)).toISOString() };
+}
+
 /** Where it will be: the same instants, unless it repeats or lasts whole days, which keep their dates and clock time. */
 function placeOf(block: BusyBlock, zones: Plan["zones"]): { start: string; end: string } {
   if (zones.from === zones.to) return { start: block.start, end: block.end };
   if (block.allDay) return recutDays(block, zones.from, zones.to);
-  if (block.repeat) return { start: sameClock(block.start, zones.from, zones.to), end: sameClock(block.end, zones.from, zones.to) };
+  if (block.repeat) return sameClockAndLength(block, zones);
   return { start: block.start, end: block.end };
 }
 
@@ -119,10 +125,12 @@ function schedulesThere(db: DatabaseType, to: string): Array<Pick<CalendarSchedu
 
 function scheduleSteps(db: DatabaseType, from: string, to: string, zones: Plan["zones"]): Plan["schedules"] {
   const there = schedulesThere(db, to);
-  const taken = new Set(there.map((schedule) => schedule.name));
+  const own = listSchedules(db, from);
+  // Every name that is, or is yet to be, on the Operator's calendar: the other's own included, so that none is given twice.
+  const taken = new Set([...there.map((schedule) => schedule.name), ...own.map((schedule) => schedule.name)]);
   const moved: ScheduleMove[] = [];
   const merged: ScheduleMerge[] = [];
-  for (const schedule of listSchedules(db, from)) {
+  for (const schedule of own) {
     const same = there.find((other) => other.name === schedule.name);
     // What nobody typed is not moved: it is what the calendar had been given, and `@operator`'s has its own.
     if (scheduleIsSeeded(schedule) || (same && sameHours(schedule, same, zones))) {
@@ -178,6 +186,8 @@ function fileStep(from: string, home: string): FileStep {
   const text = readConfigText(from, home);
   if (text === undefined || fileIsSeeded(from, home)) return { kind: "none" };
   const hash = hashOfCalendarFile(text);
+  const theirs = readConfigText(OPERATOR_ASSIGNEE, home);
+  if (theirs !== undefined && hashOfCalendarFile(theirs) === hash) return { kind: "aside", hash };
   return fileIsSeeded(OPERATOR_ASSIGNEE, home) ? { kind: "replace", hash } : { kind: "left", hash };
 }
 
@@ -196,7 +206,7 @@ export function planBringOver({ db, home, config }: BringOverContext, from: stri
   // A calendar that takes the other's zone reads its moved hours in it.
   if (target.zone) zones.to = target.zone;
   return {
-    from, to, board: personalBoardFor(db, to) ?? null, zones, target,
+    from, to, board: personalBoardFor(db, to) ?? null, zones, fromOn: readCalendarOwner(db, from)?.enabled === true, target,
     busy: busySteps(db, from, zones), overrides: overrideSteps(db, from, to), schedules,
     blocks: blockIds(db, from),
     series: (db.prepare("SELECT id FROM calendar_series WHERE owner = ? ORDER BY id").pluck().all(from) as string[]),
@@ -217,8 +227,12 @@ export function wordsIn(plan: Plan): { made: number; held: number } {
 /** Whether there is anything to move. A schedule that only merges, and rows that are deleted, are not something brought over. */
 export function isEmpty(plan: Plan): boolean {
   return plan.busy.length === 0 && plan.overrides.moved.length === 0 && plan.schedules.moved.length === 0
-    && plan.blocks.length === 0 && plan.series.length === 0 && plan.connection.kind === "none" && plan.file.kind !== "replace";
+    && plan.blocks.length === 0 && plan.series.length === 0 && plan.connection.kind === "none"
+    && plan.file.kind !== "replace" && plan.file.kind !== "aside";
 }
+
+/** Nothing to do at all: nothing to carry, and the other calendar is already closed. One that is on is still closed. */
+export const nothingToDo = (plan: Plan): boolean => isEmpty(plan) && !plan.fromOn;
 
 /** The plan as one hash: equal plans are the same move. */
 export const fingerprintOf = (plan: Plan): string => createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 32);

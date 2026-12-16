@@ -67,9 +67,9 @@ async function move(r: CalendarRequest, ctx: BringOverContext, slot: string, fin
   if (outcome.kind === "stale") {
     return json(r.res, { error: "What would be done has changed since you read it. Read it again", code: "bring_over_changed", preview: outcome.preview }, 409);
   }
+  const unfinished = await outcome.finish();
   follow(r, ctx.db, outcome.preview.turnsOnOperator);
-  await outcome.finish().catch(() => undefined);
-  json(r.res, { moved: true, ...outcome.preview });
+  json(r.res, { moved: true, ...outcome.preview, ...(unfinished.length > 0 ? { unfinished } : {}) });
 }
 
 async function bring(r: CalendarRequest): Promise<void> {

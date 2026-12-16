@@ -168,7 +168,7 @@ The rule for words: `@operator`'s calendar is read by every employee and the oth
 reason that moves becomes a private word**, shown to others as "Busy", until its owner types it again. Times do become
 visible, as busy time. The names of working hours can't be hidden, because the planner's reasons show them, so the
 preview lists them. Where the two calendars are in different time zones, working hours with no zone of their own, changed
-days and repeats keep their clock time, which is then another moment. The preview says so and shows each.
+days and repeats keep their clock time, which is then another moment. The preview names the working hours that do, and counts the changed days and repeats.
 
 | Table, or file | Rule |
 |---|---|
@@ -208,17 +208,21 @@ done once.
    private keep the boards they had as well. If there is no such board the move is refused (`409 no_personal_board`), and
    the board is not made for it. A move with no words in it does not need one.
 3. **A work block's reason** has no private-words field, so a moved block gets one fixed sentence of the calendar's own
-   (`OWN_REASONS`), and its old reason stays behind. The preview counts them.
+   (`OWN_REASONS`), and its old reason stays behind. The preview counts them (`replacedReasons`) and says they are not kept.
 4. **A calendar that is off.** If `@operator`'s calendar was never turned on, or is off, the move turns it on, with the zone
-   and default hours it takes from the other if it had none, as the choice does (`turnsOnOperator`).
+   (an own zone it already has is kept, `takesZone`) and default hours it takes from the other if it had none, as the choice does (`turnsOnOperator`).
 5. **Afterwards** the other calendar is off, with no zone and no default hours, and `own_off_user_id` is set, as the choice
    sets it, so ending the choice turns it back on, empty. One equal to a schedule of `@operator`'s is deleted after what
-   named it was pointed at that one.
+   named it was pointed at that one. **A move with nothing to carry** (only a zone, a changed day the Operator's has too, or
+   a file that stays) still closes the other calendar while it is on (`closesOnly`); only a calendar that is already closed
+   answers `409 nothing_to_bring`.
 6. **The calendar file.** Its text lands in `calendar/operator.md` when that is still as shipped, which is not private
    words: the preview says so and shows it under `named`, together with the names of the hours. The last good settings
    (`state/calendar/settings-*.json`) go with it, so they match the file. Otherwise `operator.md` stays and the other's text
    is shown beside it. The old file is kept whole in `calendar/brought-over/`, so that the calendar reads as unedited. The
-   file is carried after the rows, so a crash between them is finished by pressing again.
+   file is carried after the rows. If that fails, or the old file cannot be put aside, the move still answers and says so
+   (`unfinished`), both calendars are placed again, and pressing again finishes it: a `operator.md` that already says what the
+   other's does is not carried twice.
 7. **Something in progress.** A scheduler run open on either calendar is judged against the calendar as it is when it is
    submitted: a change to a block that has moved is refused ("No such Todo on this calendar"), and a placement over what
    was brought over is refused as overlapping. A Google sync that started before the move writes nothing for the calendar

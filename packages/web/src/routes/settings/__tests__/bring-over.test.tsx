@@ -28,7 +28,8 @@ const plan = (patch: Partial<BringOverWire> = {}): BringOverWire => ({
   deleted: {}, left: [{ what: "Past scheduler runs", why: "They are never moved" }],
   named: { schedules: ["Mornings"], file: { text: "Be brief.", replaces: true } }, privateWords: 3,
   zones: { from: "Asia/Tokyo", to: "Europe/London", differ: true },
-  keepsClockTime: { workHours: ["Mornings"], changedDays: 1, repeats: 0 }, turnsOnOperator: false, ...patch,
+  keepsClockTime: { workHours: ["Mornings"], changedDays: 1, repeats: 0 }, turnsOnOperator: false,
+  closesOnly: false, replacedReasons: 0, takesZone: true, ...patch,
 })
 
 function show() {
@@ -87,13 +88,23 @@ describe("the dialog", () => {
     expect(shown.textContent).toContain("2 busy times and days off")
     expect(shown.textContent).toContain("1 changed day")
     expect(shown.textContent).toContain("1 Google account")
-    expect(shown.textContent).toContain("3 titles, notes and reasons you typed become private words")
+    expect(shown.textContent).toContain("3 titles and notes you typed, and the reasons of changed days, become private words")
     expect(shown.textContent).toContain('everyone else, employees included, reads "Busy"')
     expect(shown.textContent).toContain("Mornings")
     expect(screen.getByTestId("bring-over-file").textContent).toBe("Be brief.")
     expect(shown.textContent).toContain("Asia/Tokyo")
     expect(shown.textContent).toContain("Past scheduler runs: They are never moved")
     expect(api.bring).not.toHaveBeenCalled()
+  })
+
+  it("says that the reasons of blocks are replaced and not kept, and that a calendar with only what stays is only turned off", async () => {
+    api.preview.mockResolvedValue({ kind: "ready", preview: plan({ replacedReasons: 2, privateWords: 0, moves: {}, closesOnly: true, turnsOnOperator: true, takesZone: false }) })
+    await open()
+    const shown = await screen.findByTestId("bring-over-plan")
+    expect(shown.textContent).toContain("2 blocks you placed have a reason you typed")
+    expect(shown.textContent).toContain("they are not kept")
+    expect(shown.textContent).toContain("Nothing is carried. This calendar is only turned off")
+    expect(shown.textContent).toContain("in its own zone (Europe/London)")
   })
 
   it("sends the fingerprint of what was shown, and closes when it is done", async () => {
@@ -123,7 +134,7 @@ describe("the dialog", () => {
   it("says there is nothing to bring, and keeps the button off", async () => {
     api.preview.mockResolvedValue({ kind: "nothing", preview: plan({ moves: {}, privateWords: 0, named: { schedules: [] } }) })
     await open()
-    expect(await screen.findByText(/nothing left on that calendar to bring over/)).toBeTruthy()
+    expect(await screen.findByText(/Nothing is left to carry, and that calendar is already turned off/)).toBeTruthy()
     expect((screen.getByRole("button", { name: "Bring over" }) as HTMLButtonElement).disabled).toBe(true)
   })
 

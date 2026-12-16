@@ -75,7 +75,7 @@ function moveBusy(db: DatabaseType, plan: Plan, step: BusyStep, at: string): voi
   ).get(step.id) as { title: string | null; reason: string | null; noted: number };
   const hides = (field: "title" | "note"): boolean => step.words.includes(field) || step.held.includes(field);
   db.prepare('UPDATE calendar_busy_blocks SET owner = ?, title = ?, "start" = ?, "end" = ?, reason = ?, updated_at = ? WHERE id = ?')
-    .run(plan.to, hides("title") ? null : row.title, step.start, step.end, row.noted === 1 && hides("note") ? null : row.reason, at, step.id);
+    .run(plan.to, hides("title") ? null : row.title, step.start, step.end, row.noted === 1 && !hides("note") ? row.reason : null, at, step.id);
   if (step.held.length > 0) carryWords(db, plan, "busy", step.id, step.id);
   if (step.words.includes("title")) addWord(db, plan, { entity: "busy", id: step.id }, "title", row.title!);
   if (step.words.includes("note")) addWord(db, plan, { entity: "busy", id: step.id }, "note", row.reason!);

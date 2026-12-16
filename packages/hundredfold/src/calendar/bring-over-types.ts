@@ -51,7 +51,9 @@ export type FileStep =
   /** `calendar/operator.md` is still as shipped: the other's text takes its place. */
   | { kind: "replace"; hash: string }
   /** `calendar/operator.md` was edited: it stays, and the other's text is shown beside it. */
-  | { kind: "left"; hash: string };
+  | { kind: "left"; hash: string }
+  /** `calendar/operator.md` already says what the other's does (it was carried, and the old file could not be put aside): only that is left to do. */
+  | { kind: "aside"; hash: string };
 
 export interface TargetStep {
   /** `@operator`'s calendar is off or was never turned on: it is turned on. */
@@ -69,6 +71,8 @@ export interface Plan {
   /** The department slug of `@operator`'s personal board, under which the words go. */
   board: string | null;
   zones: { from: string; to: string };
+  /** The other calendar is on: so it is closed even when nothing is left to carry. */
+  fromOn: boolean;
   target: TargetStep;
   busy: BusyStep[];
   overrides: { moved: OverrideStep[]; left: string[] };
@@ -102,6 +106,12 @@ export interface Preview {
   keepsClockTime: { workHours: string[]; changedDays: number; repeats: number };
   /** `@operator`'s calendar is turned on by this. */
   turnsOnOperator: boolean;
+  /** Nothing is carried: the calendar is only closed, and what keeps it on stays where it is. */
+  closesOnly: boolean;
+  /** Reasons on blocks that move, which a block's one sentence of the calendar's own replaces and does not keep. */
+  replacedReasons: number;
+  /** The Operator's calendar, if turned on, takes this calendar's zone; false when it keeps one of its own. */
+  takesZone: boolean;
 }
 
 /** `calendar_*` tables and what Bring over does to each (spec section 2). A test lists the schema and fails for a table that is not here. */

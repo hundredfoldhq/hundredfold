@@ -456,6 +456,12 @@ export interface BringOverWire {
   keepsClockTime: { workHours: string[]; changedDays: number; repeats: number }
   /** The Operator's calendar is turned on by it. */
   turnsOnOperator: boolean
+  /** Nothing is carried: the calendar is only turned off, and what keeps it on stays where it is. */
+  closesOnly: boolean
+  /** Reasons on blocks that move, which a block's one sentence of the calendar's own replaces: they are not kept. */
+  replacedReasons: number
+  /** The Operator's calendar, turned on, takes this calendar's zone; false when it keeps one of its own. */
+  takesZone: boolean
 }
 
 export type BringOverAnswer =
