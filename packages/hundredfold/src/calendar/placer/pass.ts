@@ -95,13 +95,23 @@ function noLongerHis({ todo, sprintWait }: Job): string | null {
   return sprintWait && todo.sprintWait === "planned" ? "Its sprint has not started" : null
 }
 
+/** A block a person placed or pinned, which only a person moves. */
+export const handPlaced = (block: { source: BlockSource; pinned: boolean }): boolean =>
+  block.source === "person" || (block.pinned && block.source !== "fixed")
+
+/** A closed Todo's future block goes, unless its Todo is only planned elsewhere and a person placed this one. */
+function leaveWithTodo(state: State, block: PlanBlock, job: Job): void {
+  if (job.todo.keepsHandPlaced && handPlaced(block)) return keep(state, block)
+  release(state, block, "Todo closed")
+}
+
 /** Sorts one existing block into kept, released or movable. */
 function triage(state: State, block: PlanBlock, job: Job | undefined): void {
   if (!job) return keep(state, block)
   // A fixed time's own blocks are settled by `placeFixed`.
   if (block.source === "fixed") return
   if (block.start < state.calendar.now) return keep(state, block)
-  if (job.todo.closed) return release(state, block, "Todo closed")
+  if (job.todo.closed) return leaveWithTodo(state, block, job)
   if (block.pinned || block.source === "google" || block.doneMin > 0) return keep(state, block)
   const gone = noLongerHis(job)
   if (gone) return release(state, block, gone)
@@ -409,6 +419,8 @@ export function runPass(calendar: Calendar, options: PassOptions): Pass {
   const jobs = snapshot.todos.map((todo) => makeJob(calendar, todo)).sort(byUrgency(options.urgent))
   const byId = new Map(jobs.map((job) => [job.todo.id, job]))
   const existing = snapshot.blocks.map(toPlanBlock)
+  // Held by another calendar, and no more to this one than time that is taken and work that is planned.
+  snapshot.elsewhere?.forEach((block) => keep(state, toPlanBlock(block)))
   // Time order, so each job's movable blocks are judged and trimmed earliest first.
   existing.sort((a, b) => a.start - b.start).forEach((block) => triage(state, block, byId.get(block.todoId)))
   for (const job of jobs) {

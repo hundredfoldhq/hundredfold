@@ -65,7 +65,7 @@ const everyDay = (days: ReadonlyArray<keyof Weekly>, from: string, to: string): 
   Object.fromEntries(days.map((day) => [day, [[from, to]]])) as Weekly;
 
 /** The schedules a calendar starts with; the first is its default. */
-const SEEDED_SCHEDULES: ReadonlyArray<{ name: string; weekly: Weekly }> = [
+export const SEEDED_SCHEDULES: ReadonlyArray<{ name: string; weekly: Weekly }> = [
   { name: "Work hours", weekly: everyDay(["mon", "tue", "wed", "thu", "fri"], "09:00", "17:30") },
   { name: "Any time", weekly: everyDay(["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "07:00", "22:00") },
 ];

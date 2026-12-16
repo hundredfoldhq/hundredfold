@@ -89,8 +89,14 @@ export type DeadlineKind = "soft" | "hard"
 
 export interface PlacerTodo {
   id: string
-  /** Done or cancelled. */
+  /** Done or cancelled, or planned on another calendar now. */
   closed: boolean
+  /**
+   * Set on a closed Todo that is only planned on another calendar now (the operator's own account, whose Todos are
+   * `@operator`'s): the blocks a person placed or pinned stay where they are, and it is the other calendar that
+   * counts their time. Everything else of its future blocks is let go, as for a closed one.
+   */
+  keepsHandPlaced?: boolean
   autoSchedule: boolean
   /** 0 to 3, higher first. */
   priority: number
@@ -148,6 +154,11 @@ export interface PlacerSnapshot {
   external: readonly PlacerExternalEvent[]
   /** Every work block of the owner, pinned and movable. */
   blocks: readonly PlacerBlock[]
+  /**
+   * Blocks of this owner's Todos that another calendar holds by hand and keeps (see `keepsHandPlaced`). They are
+   * time already taken and work already planned, and nothing here changes them.
+   */
+  elsewhere?: readonly PlacerBlock[]
   /** Every Todo that has a block, a fixed time, a deadline or auto-scheduling, closed ones included. */
   todos: readonly PlacerTodo[]
   buffers: PlacerBuffers

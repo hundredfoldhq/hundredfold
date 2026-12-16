@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api"
-import { getCalendar, getCalendarSettings } from "@/lib/calendar-api"
+import { getCalendar, getCalendarSettings, getOperatorAccount } from "@/lib/calendar-api"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { useAuthOptional } from "@/routes/auth-provider"
@@ -16,19 +16,35 @@ export const CALENDAR_KEY = ["work-items", "calendar"] as const
 
 export interface CalendarOwnerOption { value: string | undefined; label: string }
 
+/** Which account is the operator, which is under no owner, so every calendar frame reads it again (use-query-invalidation.ts). */
+export const OPERATOR_ACCOUNT_KEY = [...CALENDAR_KEY, null, "operator-account"] as const
+
+export function useOperatorAccount(enabled = true) {
+  return useQuery({ queryKey: OPERATOR_ACCOUNT_KEY, queryFn: getOperatorAccount, ...TODO_QUERY_FRESHNESS, enabled })
+}
+
 /**
  * Whose calendars this person may look at. An instance owner signed in as an account has two: the operator's,
- * which is what a request with no owner means (call C27), and their own. Everyone else has the one.
+ * which is what a request with no owner means (call C27), and their own. Everyone else has the one, and so has the
+ * owner whose account is the operator's (call C60): its own-name calendar is the Operator's, unless something typed
+ * keeps it on. The choice is not known until it has been read, and a switcher that is offered and then taken away
+ * is worse than one that waits; an answer that never comes leaves it as it was before the setting.
  */
 export function useCalendarOwner(): { owner: string | undefined; options: CalendarOwnerOption[] } {
   const principal = useAuthOptional()?.principal
   const { owner } = useCalendarUi()
   const account = principal?.kind === "operator" ? principal.user : undefined
-  const options: CalendarOwnerOption[] = account
-    ? [{ value: undefined, label: "Operator" }, { value: `user:${account.id}`, label: account.displayName }]
-    : []
+  const options = useOwnerOptions(account)
   // A choice left over from someone who signed out is nobody's to make.
   return { owner: options.some((option) => option.value === owner) ? owner : undefined, options }
+}
+
+function useOwnerOptions(account: { id: string; displayName: string } | undefined): CalendarOwnerOption[] {
+  const operatorAccount = useOperatorAccount(account !== undefined)
+  const known = operatorAccount.data !== undefined || operatorAccount.isError
+  const folded = operatorAccount.data?.accountId === account?.id && operatorAccount.data?.state === "merged"
+  if (!account || !known || folded) return []
+  return [{ value: undefined, label: "Operator" }, { value: `user:${account.id}`, label: account.displayName }]
 }
 
 /** The calendar from `first`, the first day shown, read again when the gateway says it changed. */

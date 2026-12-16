@@ -91,6 +91,16 @@ body has no `reason`; with one it is `403 private_mark` unless that board may ta
 session may `PATCH /api/work-items/:id` when the body is `dueAt`, `startAt` or both, with `expectedVersion` beside
 them and nothing else (call C54).
 
+## The operator's account (call C60)
+
+| Method and path | Body | 200 response keys |
+|---|---|---|
+| `GET /api/calendar/operator-account` | | `accountId` (null while none), `lapsed` (a choice was made and its account is no longer an active owner), `state` (`unset`, `merged`, `kept`), `keptFor` (what typed on its own-name calendar keeps it on), `ownCalendarOn` (the chosen account's own-name calendar is on; `state` is `kept` whenever something typed is on it, on or off), `ownCalendarStaysOff` (its own-name calendar is off and the choice did not turn it off, so ending the choice leaves it off), `choices` (`[{id, displayName, turnsOnOperator}]`, the active owner accounts; `turnsOnOperator` is true where their own calendar is on while the operator's is off, so choosing them turns the operator's on) |
+| `PATCH /api/calendar/operator-account` | `accountId`: an account id, or null | the same |
+
+Both are for an owner account or the gateway token, never an agent session: `403 calendar_owner_forbidden`. An account that is not
+an active owner is `400 calendar_invalid`. The reply to the `PATCH` is the state after both calendars have been matched to the choice. The stored `chosen_by` is the signed-in account's slot, or `gateway-token`.
+
 ## Feature flag (existing route, one added key)
 
 | Method and path | Query / body | 200 response keys |
@@ -153,7 +163,7 @@ also where its Todo's board may take it, and never on `@operator`'s calendar, wh
 | `DELETE /api/calendar/blocks/:id` | | |
 | `PUT /api/calendar/schedules/:id` | `name, timeZone?, weekly` | |
 | `DELETE /api/calendar/schedules/:id` | | `409` when Todos use it |
-| `PATCH /api/calendar/settings` | `owner?, enabled?, timeZone?, defaultScheduleId?` | enabling seeds schedules and the config file. `enabled` is the owner's alone: `403 calendar_owner_forbidden` to a session |
+| `PATCH /api/calendar/settings` | `owner?, enabled?, timeZone?, defaultScheduleId?` | enabling seeds schedules and the config file. `enabled` is the owner's alone: `403 calendar_owner_forbidden` to a session. `409 calendar_is_operators` for `enabled: true` on the chosen operator account's own-name calendar when nothing typed is on it (call C60) |
 | `PUT /api/calendar/config` | `owner?, text, expectedVersion` | Writes the owner's config file whole (FR-051), for users who cannot reach the instance's files. Owner rules as every route; only the owner, or the operator for `@operator`, may write it, never an employee or session (`403 calendar_config_forbidden`). `409 version_conflict` when `expectedVersion` is not the file's current version (a hash of its bytes), so an edit on disk or in another tab is never overwritten. The file is parsed before it is written: problems that would hold runs are returned as `422 {problems, issues}` and nothing is written; warnings are returned with `200 {version, problems}`. Written atomically (temp file and rename). Records a `calendar_changes` row with no file body. |
 | `PATCH /api/calendar/config` | `owner?, set, expectedVersion` | Changes the settings `set` names and nothing else in the file: its comments, other settings and rules stay (call C35). `set` takes the keys of contracts/config-file.md, a nested one by the keys it changes (`{notify: {blockStart: true}}`), and `null` to turn off a setting that may be null; any other key is `400`. Who may write, `409 version_conflict`, the atomic write and `200 {version, problems}` are the `PUT`'s. `422 {problems, issues}` when the file already has problems that hold runs, or would after the change; `422 calendar_config_uneditable` when the change would alter anything else (an anchor another setting points at), or the file is not UTF-8. Nothing is written on a refusal. |
 
@@ -250,7 +260,8 @@ is on their own `status` (`status: "error"`, `lastError`); only the operator's c
 `company:changed` frames gain `entity: "calendar"` with `{owner, kind}` (no titles), sent only
 to sockets whose principal may read that owner's calendar. They are emitted from the calendar
 store's writes (one per committed change set, not per row), and as `kind: "run"` when a run starts, closes, is skipped
-or is undone and `kind: "sync"` when a sync goes through or fails, since neither need change anything on the calendar.
+or is undone, `kind: "sync"` when a sync goes through or fails, since neither need change anything on the calendar, and
+`kind: "account"` for each of the two calendars when the choice of the operator's account moved Todos between them (call C60).
 They are filtered with the same readable rule as `GET /api/calendar` (task T039b). The web app invalidates
 `['work-items', 'calendar', owner]`.
 

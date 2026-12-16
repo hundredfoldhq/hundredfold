@@ -440,6 +440,45 @@ and cover only their own calendar.
 
 Google has its own sections on the same page; see [Google Calendar](#google-calendar).
 
+### Which account is the operator
+
+The **operator's** calendar is shared by every instance owner account. An owner who signs in with an account also has a
+calendar under their own name, which is a different place to look for the same person's work, so the app offers a choice
+between the two. **Which account is the operator?** names the account that is you, and for it the two become one:
+
+- The Todos assigned to that account, and Todos whose calendar was chosen as that account's, are planned on the operator's
+  calendar. The choice between the two is gone from the calendar and the sidebar.
+- Its own-name calendar is placed once, which lets go of the work the planner put there, and is then turned off, if
+  nothing you typed is on it: busy time, days off, changed days, repeating Todos, blocks you placed by hand, a Google
+  connection, a time zone you set, schedules or a calendar file you changed. If something is, the calendar stays on beside
+  the operator's, and so does the choice between them, and the setting says what keeps it. Nothing you typed is moved to
+  the operator's calendar for you.
+- A block you placed by hand on the own-name calendar stays where it is, through the choice, every later planning and
+  choosing nobody, whether or not its Todo is auto-scheduled. The operator's calendar counts its time as work already
+  planned, so the same work is not planned a second time, and the Todo is not listed as unscheduled. A block you place
+  by hand on the operator's calendar after choosing is a block of that calendar: choosing nobody puts the Todo back on the
+  own-name calendar, which lets go of the planner's blocks there, and the work is planned again.
+- Nothing is deleted. Choosing nobody puts the Todos back and turns the calendar back on if the choice turned it off.
+
+With one owner account it is the operator's by itself, once. With several, nothing changes until one of them chooses in
+**Settings → Calendar**; any owner account may choose, and an agent cannot. If the account that was chosen stops being an
+owner, or is deleted, the choice lapses and the page asks again. Other owner accounts keep both calendars as they were.
+
+Nothing turns the operator's calendar on by itself, because a calendar that is on may start runs. So where an account's
+own calendar is planning while the operator's is off, the account is not chosen by itself, the page says before you
+choose that choosing it turns the operator's calendar on, and until the operator's calendar is on the own-name calendar
+stays.
+
+Ending the choice (choosing nobody or another account, a demotion, or deleting the account) puts the Todos back on the
+account's own calendar, and turns that calendar back on only if the choice turned it off. If it was off before, it stays
+off, and those Todos are planned nowhere until its owner turns it on, which Settings says before you press, and while the
+choice reads as lapsed. While an account is the operator's, its own calendar cannot be turned on directly when nothing you
+typed is on it: use the operator's. One with something typed on it can be turned off and on again, and the setting and the choice between calendars stay while it is off, so what was typed can be got back to. Turning off always works.
+
+The setting follows an account change at the next planning after it, a restart at the latest, so for a short time after a
+change it may read as folded while the own-name calendar is still on and holds nothing. A block that was running when you
+chose stays on the calendar that was turned off, and the operator's calendar plans its whole length again, once.
+
 ### Your calendar file
 
 Everything from **Planning** to **Scheduler** is kept in one file for each calendar, in the instance home. It is created

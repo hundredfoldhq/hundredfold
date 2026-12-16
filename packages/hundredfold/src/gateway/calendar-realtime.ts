@@ -1,13 +1,15 @@
 import { onCalendarChanges } from "../calendar/changes.js";
 import type { GoogleSync } from "../calendar/google/sync.js";
+import { onOperatorAccountApplied } from "../calendar/operator-account.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 
 /**
  * The calendar's live updates (contracts/calendar-api.md, "Realtime"): one `company:changed` per committed change
  * set, naming the calendar and the kind of thing that changed, never a title. A sync that brings changes in from Google
- * writes no change set, so it is told too, as kind `external`; and so are a run that started or closed (`run`) and a
- * sync that went through or failed (`sync`), which may change nothing on it. Which sockets hear it is decided where
+ * writes no change set, so it is told too, as kind `external`; and so are a run that started or closed (`run`) a
+ * sync that went through or failed (`sync`), which may change nothing on it, and a change of which account is the
+ * operator's (`account`), which moves Todos between two calendars. Which sockets hear it is decided where
  * they are written to (calendar/privacy/feed.ts and accounts/member-sockets.ts).
  */
 export function startCalendarRealtime(
@@ -26,6 +28,8 @@ export function startCalendarRealtime(
     google.onExternalChanges((owner) => tell(owner, "external")),
     google.onSynced((owner) => tell(owner, "sync")),
     runs.onRuns((owner) => tell(owner, "run")),
+    // Which account is the operator's moved Todos between two calendars, and may have turned one off.
+    onOperatorAccountApplied((owners) => owners.forEach((owner) => tell(owner, "account"))),
   ];
   return () => {
     for (const stop of stops) stop();
