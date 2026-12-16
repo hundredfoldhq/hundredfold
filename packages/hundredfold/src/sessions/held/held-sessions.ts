@@ -60,3 +60,12 @@ export function closeHold(sessionId: string, reason: string, now: string = new D
   return initDb().prepare("UPDATE held_sessions SET closed_at = ?, closed_reason = ? WHERE session_id = ? AND closed_at IS NULL")
     .run(now, reason, sessionId).changes > 0;
 }
+
+/**
+ * Closes the holds of sessions that are being deleted, in the deletion's own write. The row stays: a session that is gone
+ * is still held, so no turn waiting for it (a usage limit to lift, a second try) can run as an ordinary session would.
+ */
+export function closeHoldsOf(db: DatabaseType, sessionIds: string[], reason: string, now: string = new Date().toISOString()): void {
+  const close = db.prepare("UPDATE held_sessions SET closed_at = ?, closed_reason = ? WHERE session_id = ? AND closed_at IS NULL");
+  for (const id of sessionIds) close.run(now, reason, id);
+}

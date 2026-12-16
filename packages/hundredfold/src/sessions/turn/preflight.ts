@@ -75,12 +75,6 @@ function refuseSessionKind(session: Session): string | undefined {
   return undefined;
 }
 
-/**
- * The gates a turn must clear before an engine is worth spawning, in the order
- * that spends the least on a turn destined to fail: is the engine registered,
- * is its binary installed, is the employee still inside their budget. Returns
- * the error to settle as, or undefined when the turn may proceed.
- */
 /** A held session runs only while its person is a member, on a version that has passed the check, on this machine, and takes no attachment. */
 function refuseHeld(input: TurnInput): Refusal | undefined {
   const held = heldTurnGate(input.session, input.employee, input.config);
@@ -89,6 +83,12 @@ function refuseHeld(input: TurnInput): Refusal | undefined {
   return input.attachments.length > 0 ? { error: "This chat takes no attachments." } : undefined;
 }
 
+/**
+ * The gates a turn must clear before an engine is worth spawning, in the order
+ * that spends the least on a turn destined to fail: is the engine registered,
+ * is its binary installed, is the employee still inside their budget. Returns
+ * the error to settle as, or undefined when the turn may proceed.
+ */
 function refuseTurn(input: TurnInput): Refusal | undefined {
   const session = input.session;
   const kind = refuseSessionKind(session);

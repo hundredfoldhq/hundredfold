@@ -125,12 +125,24 @@ function record(tally: Tally, attempt: Attempt, result: AttemptResult): void {
   if (result.kind === "not-tried") tally.untried.push(`${attempt.name}: ${result.reason}`);
 }
 
-/** Tries every attempt; false when it stopped early because the engine's allowance ended. An allowance is not spent on the rest of the list. */
+/** After this many attempts in a row that could not be tried, the engine is taken for dead and the rest are not tried: a check on one would take hours. */
+export const UNTRIED_IN_A_ROW = 3;
+
+/**
+ * Tries every attempt; false when it stopped early: because the engine's allowance ended (an allowance is not spent on the
+ * rest of the list), or because the engine could not be tried with several attempts in a row.
+ */
 async function tryAll(deps: CheckDeps, attempts: readonly Attempt[], dir: string, tally: Tally): Promise<boolean> {
-  for (const attempt of attempts) {
+  let inARow = 0;
+  for (const [at, attempt] of attempts.entries()) {
     const result = await tryAttempt(deps, attempt, () => makeFiles(fs.mkdtempSync(path.join(dir, "attempt-")), attempt));
     record(tally, attempt, result);
     if (result.kind === "not-tried" && result.limited) return false;
+    inARow = result.kind === "not-tried" ? inARow + 1 : 0;
+    if (inARow >= UNTRIED_IN_A_ROW && at < attempts.length - 1) {
+      tally.untried.push(`the other ${attempts.length - at - 1}: not reached, ${UNTRIED_IN_A_ROW} in a row could not be tried`);
+      return false;
+    }
   }
   return true;
 }

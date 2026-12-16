@@ -3,7 +3,7 @@ import type { EngineResult, EngineRunOpts } from "../../shared/types.js";
 import { getSession } from "../registry.js";
 import { ensureHeldFolder } from "./folder.js";
 import { heldMessage, isHeldMessage } from "./line.js";
-import { isHeldSession } from "./held-sessions.js";
+import { getHold, isHeldSession } from "./held-sessions.js";
 import { runHeldTurn } from "./run.js";
 import { heldTurnGate } from "./turn-gate.js";
 
@@ -17,6 +17,13 @@ import { heldTurnGate } from "./turn-gate.js";
 
 function refused(opts: EngineRunOpts, error: string): EngineResult {
   return { sessionId: opts.resumeSessionId ?? "", result: "", error };
+}
+
+/** Why a held session's turn may not be tried again, or undefined: it is gone, or it was stopped, since the first try. */
+function whyNotAgain(sessionId: string): string | undefined {
+  if (!getSession(sessionId)) return "held: the session cannot be found";
+  const hold = getHold(sessionId);
+  return hold && !hold.closedAt ? undefined : "held: this chat was stopped";
 }
 
 /** Runs `run` for a session that is held, or returns undefined when the session is not. */
@@ -41,5 +48,5 @@ export async function runIfHeld(
     attachments: undefined,
     cwd: ensureHeldFolder(sessionId),
   };
-  return await runHeldTurn(sessionId, () => run(held));
+  return await runHeldTurn(sessionId, () => run(held), () => whyNotAgain(sessionId));
 }

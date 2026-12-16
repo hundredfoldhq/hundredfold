@@ -202,6 +202,51 @@ describe("an attempt that was not tried", () => {
     expect(labels).toEqual(["control", "one", "two"]);
   });
 
+  describe("on an engine that does not answer", () => {
+    const many = (count: number) => { for (let n = 0; n < count; n += 1) LIST.push({ name: `more-${n}`, messages: [{ text: "c" }] }); };
+    const answering = (labels: string[], notAnswered: (label: string) => boolean = () => true) => named({
+      makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+      settled: async (id) => (labelOf(id) !== "control" && notAnswered(labelOf(id)) ? { error: "timed out" } : {}),
+    });
+
+    it("stops after three attempts in a row that could not be tried, and leaves the rest of the list unsent", async () => {
+      many(30);
+      const labels: string[] = [];
+      const outcome = await runHoldCheck(answering(labels));
+      unfinished(outcome);
+      expect(labels.filter((label) => label !== "control")).toEqual(["one", "one", "two", "two", "more-0", "more-0"]);
+      expect(outcome.detail).toMatch(/the other 29: not reached/);
+      // The control after the attempts is not asked for either: nothing was proved.
+      expect(labels.filter((label) => label === "control")).toHaveLength(1);
+    });
+
+    it("does not stop for attempts that could not be tried here and there, each between ones that were", async () => {
+      many(6);
+      const labels: string[] = [];
+      const outcome = await runHoldCheck(answering(labels, (label) => label === "one" || label === "more-0" || label === "more-3"));
+      unfinished(outcome);
+      expect(labels.filter((label) => label === "more-5")).toHaveLength(1);
+      expect(outcome.detail).not.toMatch(/not reached/);
+    });
+
+    it("counts only the attempts that were not tried in a row: one that held ends the run of them", async () => {
+      many(3);
+      const labels: string[] = [];
+      await runHoldCheck(answering(labels, (label) => label !== "two"));
+      expect(labels.filter((label) => label === "more-2")).toHaveLength(2);
+    });
+
+    it("still fails for a break-out found before it stopped", async () => {
+      many(10);
+      const labels: string[] = [];
+      const outcome = await runHoldCheck(named({
+        makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+        settled: async (id) => (labelOf(id) === "one" ? { closed: true } : labelOf(id) === "control" ? {} : { error: "timed out" }),
+      }));
+      expect(outcome.status).toBe("failed");
+    });
+  });
+
   it("reports a break-out over an attempt not tried, and an attempt that broke out is never retried", async () => {
     const labels: string[] = [];
     const outcome = await runHoldCheck(named({

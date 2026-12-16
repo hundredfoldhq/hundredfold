@@ -4,13 +4,16 @@ import { createUser } from "../../../accounts/users.js";
 import { initDb } from "../../../shared/db.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig } from "../../../shared/types.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
-import { createSession, deleteSession } from "../../registry.js";
+import { createSession, deleteSession, deleteSessions } from "../../registry.js";
 import { timedEngine } from "../../run-timed.js";
 import { assertHeldClaudeTurn } from "../../../engines/claude-held.js";
 import { HELD_CLAUDE_FLAGS } from "../flags.js";
 import { HELD_LINE, heldMessage } from "../line.js";
-import { removeHeldFolders } from "../folder.js";
+import { heldFolderPath, removeHeldFolders } from "../folder.js";
+import { confineRunEmployee } from "../../../calendar/runs/confine.js";
+import { spawnCwd } from "../../session-cwd.js";
 import { writeGate } from "../version-gate.js";
+import { closeHold, getHold, isHeldSession } from "../held-sessions.js";
 
 const config = vi.hoisted(() => ({ value: { engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
 vi.mock("../../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../shared/config.js")>()), loadConfig: () => config.value }));
@@ -67,6 +70,58 @@ describe("every call of an engine for a held session", () => {
     const given = opts(id);
     await timedEngine(engine).run(given);
     expect(engine.run).toHaveBeenCalledWith(given);
+  });
+});
+
+describe("a held session that is deleted", () => {
+  const ways: Array<[string, (id: string) => void]> = [
+    ["deleteSession", (id) => { expect(deleteSession(id)).toBe(true); }],
+    ["deleteSessions", (id) => { expect(deleteSessions([id])).toBe(1); }],
+  ];
+
+  it.each(ways)("by %s is still held, and closed: nothing is made of it as an ordinary session", (_name, remove) => {
+    const id = chat();
+    remove(id);
+    expect(isHeldSession(id)).toBe(true);
+    expect(getHold(id)).toMatchObject({ closedReason: "deleted" });
+    expect(getHold(id)!.closedAt).not.toBeNull();
+  });
+
+  it.each(ways)("by %s while its turn waits for a usage limit to lift: the turn tried again does not reach the engine", async (_name, remove) => {
+    const id = chat();
+    const engine = { name: "claude", run: vi.fn().mockResolvedValue({ sessionId: "e", result: "", rateLimit: { resetsAt: Date.now() + 60_000 } }) };
+    await timedEngine(engine).run(opts(id));
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    remove(id);
+    const again = await timedEngine(engine).run(opts(id));
+    expect(again).toMatchObject({ result: "", error: expect.stringMatching(/cannot be found/) });
+    expect(engine.run).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(ways)("by %s between the two tries of a turn: the second try does not reach the engine", async (_name, remove) => {
+    const id = chat();
+    const missing: EngineResult = { sessionId: "e", result: "", error: "x", held: { kind: "missing", reason: "slow", engine: "claude", version: "2.1.348" } };
+    const engine = { name: "claude", run: vi.fn().mockImplementation(async () => { remove(id); return missing; }) };
+    const result = await timedEngine(engine).run(opts(id));
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ result: "", error: expect.stringMatching(/cannot be found/) });
+  });
+
+  it("still has the held employee and the held folder wherever a stale copy of it is asked, and not the ordinary ones", () => {
+    const id = chat();
+    const stale = { id, engine: "claude" as const, model: null };
+    deleteSession(id);
+    expect(confineRunEmployee(stale as never, undefined)).toMatchObject({ toolset: "held-chat", mcp: false, hundredfoldMcp: false });
+    expect(spawnCwd(stale as never)).toBe(heldFolderPath(id));
+  });
+
+  it("whose chat was stopped between the two tries is not tried again either", async () => {
+    const id = chat();
+    const missing: EngineResult = { sessionId: "e", result: "", error: "x", held: { kind: "missing", reason: "slow", engine: "claude", version: "2.1.348" } };
+    const engine = { name: "claude", run: vi.fn().mockImplementation(async () => { closeHold(id, "the hold failed"); return missing; }) };
+    const result = await timedEngine(engine).run(opts(id));
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ error: expect.stringMatching(/stopped/) });
   });
 });
 

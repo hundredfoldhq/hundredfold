@@ -73,7 +73,7 @@ describe("which sessions are held", () => {
 });
 
 describe("deleting a held chat", () => {
-  it("takes its folder, its opencode home and its hold with it, whoever it was made for", () => {
+  it("takes its folder and its opencode home with it, whoever it was made for, and closes its hold", () => {
     const member = person("member", "delete-held@example.test");
     const chat = createSession({ engine: "claude", source: "web", sourceRef: `delete-${Math.random()}`, held: { person: member, toolset: "held-chat", tools: ["held_check"] } });
     const bulk = createSession({ engine: "opencode", source: "web", sourceRef: `delete-${Math.random()}`, held: { person: member, toolset: "held-chat", tools: ["held_check"] } });
@@ -82,10 +82,10 @@ describe("deleting a held chat", () => {
     expect(deleteSession(chat.id)).toBe(true);
     expect(fs.existsSync(heldFolderPath(chat.id))).toBe(false);
     expect(fs.existsSync(`${heldFolderPath(chat.id)}.opencode`)).toBe(false);
-    expect(getHold(chat.id)).toBeUndefined();
+    expect(getHold(chat.id)).toMatchObject({ closedReason: "deleted" });
     expect(deleteSessions([bulk.id])).toBe(1);
     expect(fs.existsSync(heldFolderPath(bulk.id))).toBe(false);
     expect(fs.existsSync(`${heldFolderPath(bulk.id)}.opencode`)).toBe(false);
-    expect(getHold(bulk.id)).toBeUndefined();
+    expect(getHold(bulk.id)).toMatchObject({ closedReason: "deleted" });
   });
 });
