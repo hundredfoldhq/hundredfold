@@ -34,11 +34,14 @@ const NO_SESSION = "00000000-0000-4000-8000-000000000000";
 
 /**
  * Whether a session may be sent something. Its answer goes back to the sender, so one carrying private content takes
- * nothing from a session off its boards, save the one it reports to and its own children (FR-078). What people and the
- * gateway deliver is not a session asking.
+ * nothing from a session off its boards, save the one it reports to and its own children (FR-078). A person may write only
+ * into a chat they may read.
  */
 export function mayMessageSession(seen: Visibility, target: Session): boolean {
   if (isClosedRun(seen, target.id)) return false;
+  // A person may write into a chat they may read, and into no other: they would write blind into one that has read
+  // something private, and have it change what they cannot see (call C78). The gateway's own delivery is the gateway's.
+  if (seen.reader.kind === "person") return canReadSession(seen, target);
   if (seen.reader.kind !== "session" || canReadSession(seen, target)) return true;
   const asker = seen.reader.sessionId;
   return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
