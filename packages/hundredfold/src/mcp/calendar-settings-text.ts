@@ -83,9 +83,9 @@ export function settingsText(reply: SettingsReply): string {
 }
 
 /** What a change did, as one line. */
-export function changedText(owner: string, set: Obj | undefined, limits: Obj | undefined): string {
+export function changedText(owner: string | undefined, set: Obj | undefined, limits: Obj | undefined): string {
   const parts = [
-    ...(set ? [`settings of ${owner}'s calendar: ${JSON.stringify(set)}`] : []),
+    ...(set ? [`settings of ${owner ? `${owner}'s calendar` : "the calendar you act for"}: ${JSON.stringify(set)}`] : []),
     ...(limits ? [`the instance's limits: ${JSON.stringify(limits)}`] : []),
   ];
   return `Changed ${parts.join(" and ")}.`;

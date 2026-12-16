@@ -209,7 +209,7 @@ async function settings(call: Call): Promise<string> {
   if (set === undefined && limits === undefined) return settingsText(await readSettings(call));
   if (limits !== undefined) await send(call, "changing the instance's limits", "PATCH", "/api/calendar/limits", { set: limits });
   if (set !== undefined) await changeSettings(call, set);
-  return changedText(String(owner ?? "the calendar you act for"), set as Fields | undefined, limits as Fields | undefined);
+  return changedText(owner === undefined ? undefined : String(owner), set as Fields | undefined, limits as Fields | undefined);
 }
 
 const readSettings = async (call: Call): Promise<SettingsReply> =>

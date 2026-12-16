@@ -60,6 +60,13 @@ const asOwnerAccount = (setting) => async (page) => {
  * gateway would say of a month's spend is routed in; `limit` is the instance's monthly limit (null: none, a number: that), and
  * what it says in config.yaml follows it. A build before this change reads the same replies and shows its own limit.
  */
+/** The Scheduler section at the top of the window, with Run limits under it. */
+async function showScheduler(page) {
+  await openPlanSettings(page)
+  await page.getByRole('heading', { name: 'Scheduler', exact: true }).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await page.waitForTimeout(500)
+}
+
 const SPEND = [
   { owner: '@operator', name: 'You', runs: 18, costUsd: 4.62, costUnknownRuns: 0 },
   { owner: 'user:sample-member', name: 'Sample Member', runs: 9, costUsd: 1.18, costUnknownRuns: 3 },
@@ -159,12 +166,36 @@ export const CALENDAR_SCREENS = [
     serviceWorkers: 'block',
   },
   {
+    name: 'calendar-settings-limits',
+    calendar: true,
+    title: 'Settings, calendar: Scheduler and Run limits as an instance that set no limit has them',
+    url: () => '/settings/calendar',
+    readyLocator: (page) => turnOn(page).or(configFile(page)),
+    prepare: showScheduler,
+  },
+  {
+    name: 'calendar-member-limits',
+    calendar: true,
+    title: 'Member: Scheduler and Run limits on their own settings',
+    url: () => '/calendar/settings',
+    readyLocator: (page) => turnOn(page).or(configFile(page)),
+    prepare: showScheduler,
+    setup: async (page) => {
+      await asMember(page)
+      await page.route('**/api/calendar/config*', async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...await response.json(), allowed: undefined } })
+      })
+    },
+    serviceWorkers: 'block',
+  },
+  {
     name: 'calendar-settings-no-limit',
     calendar: true,
     title: 'Settings, calendar: no monthly limit, with what each person has spent',
     url: () => '/settings/calendar',
     readyLocator: (page) => turnOn(page).or(configFile(page)),
-    prepare: openPlanSettings,
+    prepare: showScheduler,
     setup: limitsState({ limit: null, used: 5.8 }),
     serviceWorkers: 'block',
   },
@@ -174,7 +205,7 @@ export const CALENDAR_SCREENS = [
     title: 'Settings, calendar: a monthly limit that is reached',
     url: () => '/settings/calendar',
     readyLocator: (page) => turnOn(page).or(configFile(page)),
-    prepare: openPlanSettings,
+    prepare: showScheduler,
     setup: limitsState({ limit: 10, used: 10.4 }),
     serviceWorkers: 'block',
   },
@@ -184,7 +215,7 @@ export const CALENDAR_SCREENS = [
     title: 'Settings, calendar: AI runs switched off',
     url: () => '/settings/calendar',
     readyLocator: (page) => turnOn(page).or(configFile(page)),
-    prepare: openPlanSettings,
+    prepare: showScheduler,
     setup: limitsState({ limit: null, used: 5.8, runsEnabled: false }),
     serviceWorkers: 'block',
   },
@@ -194,7 +225,7 @@ export const CALENDAR_SCREENS = [
     title: 'Member, their own calendar settings: their own spend and the operator\'s limit',
     url: () => '/calendar/settings',
     readyLocator: (page) => turnOn(page).or(configFile(page)),
-    prepare: openPlanSettings,
+    prepare: showScheduler,
     setup: async (page) => {
       await asMember(page)
       await limitsState({ limit: null, used: 1.18, spend: [SPEND[1]] })(page)

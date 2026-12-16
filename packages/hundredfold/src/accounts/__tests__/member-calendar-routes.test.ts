@@ -79,6 +79,26 @@ describe("a member's calendar", () => {
     expect((await h.as(vic, "GET", "/api/calendar/config")).body.settings.horizonDays).toBe(14);
   });
 
+  it("is told what its own runs cost this month and nobody else's, and may not change the instance's limits", async () => {
+    const { insertRun } = await import("../../calendar/runs/store.js");
+    const at = new Date().toISOString();
+    const ran = (owner: string) => {
+      const id = insertRun(h.db, { owner, trigger: "manual", status: "applied", fingerprint: "", startedAt: at, endedAt: at });
+      h.db.prepare("UPDATE calendar_runs SET cost_usd = 0.5, model = 'opus', engine = 'claude' WHERE id = ?").run(id);
+    };
+    ran(`user:${mia.userId}`);
+    ran(`user:${vic.userId}`);
+    ran("@operator");
+    const own = await h.as(mia, "GET", "/api/calendar/config");
+    expect(own.body.spend).toEqual([{ owner: `user:${mia.userId}`, name: "Mia", runs: 1, costUsd: 0.5, costUnknownRuns: 0 }]);
+    expect(JSON.stringify(own.body)).not.toContain("Vic");
+    const operators = await h.operator("GET", "/api/calendar/config");
+    expect(operators.body.spend.map((row: { owner: string }) => row.owner).sort()).toEqual(["@operator", `user:${mia.userId}`, `user:${vic.userId}`].sort());
+    // The route that writes the instance's limits is not one of a member's.
+    const refused = await h.as(mia, "PATCH", "/api/calendar/limits", { set: { monthlyUsd: 0 } });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+  });
+
   it("shows and undoes a run on their own calendar, and nobody else's", async () => {
     const { insertRun } = await import("../../calendar/runs/store.js");
     const at = "2027-01-04T09:00:00.000Z";
