@@ -7,9 +7,10 @@ import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { CascadeCloseHost } from "../cascade-close-host"
 import { PrivateBoardMoveHost } from "../private-board-move-host"
 
-/* The two confirmation dialogs load the first time a question is asked, not with the first screen. From a cold
- * start the host draws nothing, then draws the dialog for a question it was asked, and a host that goes away
- * with a question open (even before the dialog has loaded) cancels it. */
+/* The two confirmation dialogs are chunks of their own, not part of the first screen. From a cold start the host
+ * draws nothing, then draws the dialog for a question it was asked, and a host that goes away with a question open
+ * cancels it. A chunk still loading, or one that cannot be fetched, is covered in lazy-confirmation-loading.test.tsx
+ * and lazy-confirmation-load-failure.test.tsx. */
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()

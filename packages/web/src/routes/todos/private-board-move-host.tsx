@@ -1,18 +1,21 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy } from "react"
 import { usePendingPrivateMove } from "@/lib/private-board-move-confirm"
+import { LazyConfirmation } from "./lazy-confirmation"
 
-// The dialog is only ever drawn when a move is refused, so it loads then, not with the first screen.
-const PrivateBoardMoveDialog = lazy(() => import("./private-board-move-dialog"))
+// The dialog is only ever drawn when a move is refused, so it loads when the page is idle, not with the first screen.
+const load = () => import("./private-board-move-dialog")
+const PrivateBoardMoveDialog = lazy(load)
+const preload = () => void load().catch(() => {})
 
 /** The one confirmation for a move that takes a Todo off a private board, mounted once per app. */
 export function PrivateBoardMoveHost() {
-  const request = usePendingPrivateMove()
-  // Once asked, the dialog stays mounted, so it can fade out after the answer.
-  const [asked, setAsked] = useState(false)
-  if (request && !asked) setAsked(true)
-  // The host unmounting with a question unanswered is a Cancel: nobody is left to answer it.
-  const latest = useRef(request)
-  useEffect(() => { latest.current = request }, [request])
-  useEffect(() => () => latest.current?.settle(false), [])
-  return asked ? <Suspense fallback={null}><PrivateBoardMoveDialog /></Suspense> : null
+  return (
+    <LazyConfirmation
+      request={usePendingPrivateMove()}
+      Dialog={PrivateBoardMoveDialog}
+      preload={preload}
+      what="The move confirmation"
+      testId="private-move-loading"
+    />
+  )
 }

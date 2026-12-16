@@ -20,7 +20,8 @@ import {
   unpairDevice as requestUnpairDevice,
 } from "@/lib/auth"
 
-// Only a browser that is not yet paired or signed in draws it, so it loads then, not with every first screen.
+// Only a browser that is not yet paired or signed in draws it, so it loads then, not with every first screen. If the
+// chunk cannot be fetched the page fails as it does when the gateway cannot be reached (`RouteFailure`: reload).
 const PairingScreen = lazy(() => import("@/components/auth/pairing-screen").then((m) => ({ default: m.PairingScreen })))
 
 type AuthStatus = "checking" | "paired" | "pairing-required" | "pairing" | "failed"
@@ -209,7 +210,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (status === "failed") return <RouteFailure />
   if (status === "checking") return <CheckingAccess />
   return (
-    <Suspense fallback={<CheckingAccess />}>
+    <Suspense fallback={<div className="min-h-dvh bg-[var(--bg)]" data-testid="pairing-loading" />}>
       <PairingScreen
         authState={authState}
         pairing={status === "pairing"}
