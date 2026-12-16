@@ -51,6 +51,7 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   nobody. A cron job that names one is not saved, and one written by hand is refused when it fires, before it makes anything.
   An employee whose person is not an active owner account is started by no route, judged live from the account's role.
   Dispatch of a Todo it was already woken on (by a mention) makes it that Todo's executor, so a second press is refused.
+  A `~` tag is judged again when the comment is delivered, by who wrote it recorded on the comment (what they may read and reach), not by the request that made it: a tag its author may not name wakes nobody and puts nothing on the thread.
   A chat of one is named as a parent only by those who reach it, so an outside session cannot make it the parent of a child
   (the child's reply would be a message into it). A delivery the gateway itself makes into a chat (a child's reply, a mention,
   the compaction turn, a scheduler run's included) is let in when the gateway's token comes with a delivery the ledger shows as

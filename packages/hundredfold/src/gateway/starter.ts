@@ -2,7 +2,7 @@ import type { IncomingMessage as HttpRequest } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { requestPerson } from "../accounts/request-account.js";
 import type { Starter } from "../calendar/privacy/personal-employees.js";
-import { personSlots } from "../calendar/privacy/readable.js";
+import { personSlots, type Reader } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
@@ -58,4 +58,16 @@ export function starterOfComment(db: DatabaseType, comment: WorkItemComment): St
   if (comment.authorKind === "operator") return { kind: "person", slots: slotsOfPerson(db, NO_ACCOUNT_PERSON) };
   const member = memberIdOf(comment.author);
   return member ? { kind: "person", slots: personSlots(db, member) } : { kind: "nobody" };
+}
+
+/**
+ * Who wrote a comment, as the reader whose view decides what it may name (call C78): a session that wrote it reads as that
+ * session unless it is the remote connector, which is its person's own door; any other comment reads as the person behind it.
+ * The same person as `starterOfComment`, judged for reading and not for reaching.
+ */
+export function readerOfComment(db: DatabaseType, comment: WorkItemComment): Reader {
+  const session = comment.sessionId ? getSession(comment.sessionId) : undefined;
+  if (session && !isRemoteMcpSession(session)) return { kind: "session", sessionId: session.id, employee: session.employee ?? null };
+  const by = starterOfComment(db, comment);
+  return by.kind === "person" ? { kind: "person", slots: by.slots } : { kind: "nobody" };
 }

@@ -99,17 +99,37 @@ export async function enqueueViaMessageRoute(sessionId: string, message: string,
     payload: { message, displayMessage },
   });
   const attempt = claimSessionDeliveryAttempt(delivery.id, Date.now(), CALLBACK_DELIVERY_ATTEMPT_LEASE_MS);
-  if (!attempt) throw new Error("the compaction turn could not be claimed");
-  const response = await fetch(`${gateway.baseUrl}/api/sessions/${encodeURIComponent(sessionId)}/message`, {
-    method: "POST",
-    headers: internalGatewayHeaders(gateway, delivery.id),
-    body: JSON.stringify({ message, role: "notification", displayMessage, callbackDeliveryId: delivery.id }),
-  });
+  if (!attempt) {
+    deadLetterSessionDelivery(delivery.id, "the compaction turn could not be claimed");
+    throw new Error("the compaction turn could not be claimed");
+  }
+  const response = await sendCompactionTurn(gateway, sessionId, delivery.id, { message, displayMessage });
   if (response.ok) return;
-  deadLetterSessionDelivery(delivery.id, "the compaction turn was refused");
   const text = await response.text().catch(() => "");
   if (response.status === 409 && isNotDelivered(text)) throw new CompactionTurnRefusedAsStopped();
   throw new Error(`the session refused the compaction turn (${response.status}${text ? `: ${text.slice(0, 200)}` : ""})`);
+}
+
+/**
+ * The one send of the compaction turn. A send that throws is told to the caller as a failure, so the row is given up on
+ * here too: left pending, the retry sweep would deliver it a minute later, after the caller was told it did not go.
+ * A refusal is given up on here too.
+ */
+async function sendCompactionTurn(
+  gateway: ReturnType<typeof internalGatewayConnection>, sessionId: string, deliveryId: string, turn: { message: string; displayMessage: string },
+): Promise<Response> {
+  try {
+    const response = await fetch(`${gateway.baseUrl}/api/sessions/${encodeURIComponent(sessionId)}/message`, {
+      method: "POST",
+      headers: internalGatewayHeaders(gateway, deliveryId),
+      body: JSON.stringify({ message: turn.message, role: "notification", displayMessage: turn.displayMessage, callbackDeliveryId: deliveryId }),
+    });
+    if (!response.ok) deadLetterSessionDelivery(deliveryId, "the compaction turn was refused");
+    return response;
+  } catch (error) {
+    deadLetterSessionDelivery(deliveryId, "the compaction turn could not be sent");
+    throw error;
+  }
 }
 
 function isNotDelivered(text: string): boolean {

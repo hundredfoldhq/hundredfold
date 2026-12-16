@@ -391,6 +391,14 @@ describe("an answer its own person gave, when the gateway stops before the wake"
     expect(h.db.prepare("SELECT delivered_to FROM decisions WHERE id = ?").pluck().get(theirs.id)).toBe("skipped:kept-apart");
     dec.redeliverPendingOwnerAnswers(h.context);
     expect(told(theirs.item)).toBe(0);
+
+    // An answer recorded as anybody's but the operator's counts as nobody's start: it reaches no personal employee.
+    const another = await ask(s.planner);
+    expect((await op("POST", `/api/decisions/${another.id}/answer`, { option: 1, surface: "todo" })).status).toBe(200);
+    h.db.prepare("UPDATE decisions SET answered_by = 'somebody-else' WHERE id = ?").run(another.id);
+    forget(another.id);
+    dec.redeliverPendingOwnerAnswers(h.context);
+    expect(told(another.item)).toBe(0);
   });
 });
 
@@ -410,6 +418,48 @@ describe("what it is lent and told", () => {
     expect(deliveryRefused(h.db, await sessionOf("alice"), item)).toBe(true);
     expect(deliveryRefused(h.db, await sessionOf(s.planner), item)).toBe(false);
     expect(deliveryRefused(h.db, await sessionOf(s.sams), item)).toBe(true);
+  });
+});
+
+describe("a ~ tag", () => {
+  const taggedInto = (sessionId: string): string[] =>
+    h.db.prepare("SELECT delivery_kind FROM callback_deliveries WHERE target_session_id = ?").pluck().all(sessionId) as string[];
+  const thread = async (todo: string): Promise<string[]> => (await import("../../work-items/comments.js")).listComments(todo).comments.filter((comment) => comment.authorKind === "system").map((comment) => comment.body);
+  // What the gateway itself says on the thread; the tag's own comment is the author's words.
+  const sharedTodo = async (title: string): Promise<string> => (await op("POST", "/api/work-items", { title, department: "ops" })).body.workItem.id as string;
+  const prefix = (id: string): string => id.slice(0, 8);
+
+  it("is delivered to a chat its author may name: the operator's own planner chat, tagged by the operator", async () => {
+    const planner = await chat(s.planner, "op");
+    const todo = await sharedTodo("Tag, control");
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: `look ~${prefix(planner)}` })).status).toBeLessThan(300);
+    expect(taggedInto(planner)).toEqual(["todo-session-tag"]);
+  });
+
+  it("wakes nobody when its author may not read the chat: a second owner tags the operator's planner chat", async () => {
+    const planner = await chat(s.planner, "op");
+    const todo = await sharedTodo("Tag, unreadable");
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: `look ~${prefix(planner)}` })).status).toBeLessThan(300);
+    expect(taggedInto(planner)).toEqual([]);
+    expect(await thread(todo)).toEqual([]);
+  });
+
+  it("wakes nobody when its author may not reach the employee: the operator tags a chat of the other owner's personal employee", async () => {
+    const theirs = await chat(s.sams, "other");
+    const todo = await sharedTodo("Tag, unreachable");
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: `look ~${prefix(theirs)}` })).status).toBeLessThan(300);
+    expect(taggedInto(theirs)).toEqual([]);
+    expect(await thread(todo)).toEqual([]);
+  });
+
+  it("wakes nobody and says nothing on the thread when an outside agent tags the planner chat", async () => {
+    const planner = await chat(s.planner, "op");
+    const outsider = await chat(s.outsider, "op");
+    const todo = await sharedTodo("Tag, from an agent");
+    const reply = await tool(outsider, "POST", `/api/work-items/${todo}/comments`, { body: `look ~${prefix(planner)}` });
+    expect(reply.status).toBeLessThan(500);
+    expect(taggedInto(planner)).toEqual([]);
+    expect(await thread(todo)).toEqual([]);
   });
 });
 
@@ -463,6 +513,21 @@ describe("the gateway's own sends into a chat", () => {
     expect(kinds(id)).toEqual([{ kind: "self-compaction-turn", status: "accepted" }]);
   });
 
+  it("gives up on the compaction turn when its send throws, and when the route refuses it, so the retry sweep never sends it later", async () => {
+    await pointDeliveriesAtTheWorld();
+    const { enqueueViaMessageRoute } = await import("../../gateway/self-compaction-api.js");
+    const turnsOf = (id: string) => kinds(id).filter((delivery) => delivery.kind === "self-compaction-turn");
+    const thrown = await chat(s.sams, "other");
+    const spy = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("connection refused"));
+    await expect(enqueueViaMessageRoute(thrown, "compact now", "Compacting")).rejects.toThrow("connection refused");
+    expect(turnsOf(thrown)).toEqual([{ kind: "self-compaction-turn", status: "dead_letter" }]);
+    const refused = await chat(s.sams, "other");
+    spy.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+    await expect(enqueueViaMessageRoute(refused, "compact now", "Compacting")).rejects.toThrow(/refused the compaction turn/);
+    expect(turnsOf(refused)).toEqual([{ kind: "self-compaction-turn", status: "dead_letter" }]);
+    spy.mockRestore();
+  });
+
   /** A delivery claimed and leased the way the gateway does it just before it sends, addressed to this chat. */
   async function claimed(target: string, label: string): Promise<string> {
     const { claimSessionDelivery, claimSessionDeliveryAttempt } = registry;
@@ -479,6 +544,8 @@ describe("the gateway's own sends into a chat", () => {
   it("is let in only on a delivery the ledger shows claimed, in flight and addressed to that chat; the gateway's token alone is still the operator", async () => {
     await pointDeliveriesAtTheWorld();
     const { DELIVERY_ID_HEADER } = await import("../../gateway/own-delivery.js");
+    // The retry sweep, armed by the deliveries of earlier tests, would claim a pending row this test leaves unleased on purpose.
+    (await import("../../sessions/callbacks.js")).__resetCallbackRetrySweepForTest();
     const samsChat = await chat(s.sams, "other");
     const otherChat = await chat(s.sams, "other");
     // The token alone, with no delivery: the operator, who may not read a second owner's chat.
@@ -498,6 +565,16 @@ describe("the gateway's own sends into a chat", () => {
     expect(accepted.status, accepted.text).toBeLessThan(300);
     expect(kinds(samsChat).find((delivery) => delivery.status === "accepted")).toBeDefined();
     expect((await send(samsChat, { [DELIVERY_ID_HEADER]: mine }, { callbackDeliveryId: mine })).status).toBe(404);
+    // A lease that has run out: the delivery is still pending and still has its attempts, and is nothing.
+    const stale = await claimed(samsChat, "stale");
+    h.db.prepare("UPDATE callback_deliveries SET next_attempt_at = last_attempt_at WHERE id = ?").run(stale);
+    expect((await send(samsChat, { [DELIVERY_ID_HEADER]: stale }, { callbackDeliveryId: stale })).status).toBe(404);
+    // The id opens the message route only: reading the chat, or any other route about it, is still the operator's.
+    const open = await claimed(samsChat, "open-routes");
+    const read = await h.request("GET", `/api/sessions/${samsChat}`, { bearer: true, headers: { [DELIVERY_ID_HEADER]: open } });
+    expect(read.status).toBe(404);
+    const other = await h.request("POST", `/api/sessions/${samsChat}/compact`, { bearer: true, headers: { [DELIVERY_ID_HEADER]: open }, body: {} });
+    expect(other.status).toBe(404);
     // The delivery's id with somebody else's credentials is nothing: it is the gateway's token and the ledger together.
     const plannerChat = await chat(s.planner, "op");
     const forPlanner = await claimed(plannerChat, "planner");

@@ -15,7 +15,9 @@ import { getUserById } from "../accounts/users.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
-import { starterOfComment } from "./starter.js";
+import { Visibility } from "../calendar/privacy/readable.js";
+import { mayNameSession } from "./private-session-gate.js";
+import { readerOfComment, starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
@@ -270,7 +272,11 @@ function reportFailedTag(comment: WorkItemComment, prefix: string, error: string
  */
 function wakeTagged(item: WorkItem, comment: WorkItemComment, already: CommentWake[]): CommentWake[] {
   const wakes: CommentWake[] = [];
-  for (const tag of resolveSessionTags(comment.body, comment)) {
+  // The tag is judged by who wrote the comment, as the route judged it before storing it: a chat its author may not read, or
+  // may not reach, is named by nobody, so it wakes nobody and puts nothing on the thread, whoever else wrote it.
+  const seen = new Visibility(initDb(), readerOfComment(initDb(), comment));
+  const mayName = (session: Session): boolean => mayNameSession(seen, session.id);
+  for (const tag of resolveSessionTags(comment.body, { ...comment, mayName })) {
     if (tag.refusal) {
       reportFailedTag(comment, tag.prefix, tag.refusal.error);
       continue;
