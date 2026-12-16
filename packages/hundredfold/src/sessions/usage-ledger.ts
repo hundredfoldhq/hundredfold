@@ -130,11 +130,16 @@ export function recordTurnUsage(
     const model = entry?.model ?? ran.model;
     insert.run(
       turnId, ran.engine ?? null, model ?? null, atMs,
-      first ? turn.turns : 0, first ? (turn.durationMs ?? null) : null,
+      ...firstRowColumns(first, turn),
       ...tokenColumns(entry), costOf(entry, first, withOwnCost, turn.cost) ?? null,
-      accountOfRow(ran.login, engine, model ?? session.model), first ? (turn.unpricedTurns ?? null) : null, sessionId,
+      accountOfRow(ran.login, engine, model ?? session.model), turn.unpricedTurns === undefined || !first ? null : turn.unpricedTurns, sessionId,
     );
   });
+}
+
+/** The columns a record's first row carries and the others leave empty: its turns and its engine time. */
+function firstRowColumns(first: boolean, turn: TurnUsageRecord): [number, number | null] {
+  return first ? [turn.turns, turn.durationMs ?? null] : [0, null];
 }
 
 /** An entry's four token columns; all NULL for a turn that reported none, which is not zero. */
