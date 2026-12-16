@@ -1,4 +1,4 @@
-import type { BlockWire, ExternalWire } from "@/lib/calendar-api"
+import type { BlockWire, BusyWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { Ban, Check, Clock, Globe, Pin, Repeat, Sparkles, TriangleAlert, type IconComponent } from "@/components/ui/icon"
 import { DEADLINE_STATE, UNTITLED } from "../labels"
@@ -6,7 +6,7 @@ import { chunkOf, isDone, type CalendarItem } from "../model"
 
 /* What a card says and how it is tinted. The tint never says anything the words and the icon do not. */
 
-export type Tone = "work" | "pinned" | "done" | "busy" | "warning" | "danger" | "skipped"
+export type Tone = "work" | "pinned" | "done" | "busy" | "warning" | "danger" | "skipped" | "preview"
 
 export interface CardText {
   title: string
@@ -28,6 +28,8 @@ export const TONE_CLASS: Record<Tone, string> = {
   danger: "bg-[color-mix(in_oklab,var(--danger)_15%,var(--bg))] border-[var(--danger)]",
   // A skipped occurrence stays on its day, faded and dashed, and says so in words.
   skipped: "border-dashed border-[var(--separator)] bg-[var(--bg)] opacity-60",
+  // A repeat that is not a Todo yet: dashed, as the look rules say, and never filled as work is.
+  preview: "border-dashed border-[color-mix(in_oklab,var(--accent)_55%,transparent)] bg-[var(--bg)]",
 }
 
 function riskTone(block: BlockWire): Tone | undefined {
@@ -80,13 +82,24 @@ function blockSub(block: BlockWire, blocks: BlockWire[], parentId: string | unde
 export const eventSub = ({ todoId, ignored }: ExternalWire): string =>
   ["Google", todoId, ignored && "Ignored"].filter(Boolean).join(" · ")
 
+/** What a repeat that has no Todo yet says it is, in words, so a dash is never all that tells it from a Todo. */
+export const PREVIEW_SUB = "Repeating, not a Todo yet"
+
+/** A repeat that is private to a reader has no title to give; it is still a repeat, and says so. */
+export const previewTitle = (preview: PreviewWire): string => preview.title || "Repeating Todo"
+
+const previewText = (preview: PreviewWire): CardText => ({ title: previewTitle(preview), sub: PREVIEW_SUB, icon: Repeat, tone: "preview" })
+
+const busyText = (busy: BusyWire): CardText =>
+  ({ title: busy.title ?? UNTITLED, sub: busy.repeat ? "Busy block · Repeats" : "Busy block", icon: busy.repeat ? Repeat : Ban, tone: "busy" })
+
+const externalText = (external: ExternalWire): CardText => ({ title: external.title ?? "Busy", sub: eventSub(external), icon: Globe, tone: "busy" })
+
 export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: string, repeat?: RepeatLook): CardText {
   if (item.kind === "block") {
     const look: Pick<CardText, "icon" | "tone" | "struck"> = repeat?.skipped ? { icon: Ban, tone: "skipped", struck: true } : blockLook(item.block)
     return { title: item.block.title ?? "Busy", sub: blockSub(item.block, blocks, parentId, repeat), ...look }
   }
-  if (item.kind === "busy") {
-    return { title: item.busy.title ?? UNTITLED, sub: item.busy.repeat ? "Busy block · Repeats" : "Busy block", icon: item.busy.repeat ? Repeat : Ban, tone: "busy" }
-  }
-  return { title: item.external.title ?? "Busy", sub: eventSub(item.external), icon: Globe, tone: "busy" }
+  if (item.kind === "busy") return busyText(item.busy)
+  return item.kind === "preview" ? previewText(item.preview) : externalText(item.external)
 }

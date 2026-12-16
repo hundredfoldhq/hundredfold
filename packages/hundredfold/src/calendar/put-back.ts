@@ -177,7 +177,7 @@ export function makeRoom(db: DatabaseType, set: ChangeSet, block: Returning, sin
 
 /** What repair would do now to the blocks it would not leave as they are, by block, as their owner is told it. */
 function repairs(db: DatabaseType, owner: string, { config, now }: Placing) {
-  const { snapshot } = buildSnapshot(db, owner, config);
+  const { snapshot } = buildSnapshot(db, owner, config, undefined, now);
   const { moves, removes } = place(snapshot, new Date(now).toISOString(), "repair");
   const stored = new Map(snapshot.blocks.map((block) => [block.id, block]));
   const sentence = ({ blockId, reason }: { blockId: string; reason: string }): [string, string] =>

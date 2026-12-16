@@ -24,6 +24,8 @@ export interface TodoScheduleWire {
   /** What the placer last made of the deadline (FR-032), and why; null with no deadline or no plan. */
   deadlineState?: "on_track" | "at_risk" | "will_miss" | "missed" | null
   riskReason?: string | null
+  /** Its due date is the end of its repeat's period and nobody changed it: that is no deadline anybody set. */
+  dueFromRepeat?: boolean
   version: number
 }
 

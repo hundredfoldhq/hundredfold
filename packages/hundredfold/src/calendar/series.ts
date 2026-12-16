@@ -167,7 +167,7 @@ const countOpen = (db: DatabaseType, seriesId: string): number =>
 /* ── Periods ────────────────────────────────────────────────────────────────── */
 
 /** When a period ends: the day before the next one starts, and that one's first moment in the owner's zone, never 24 hours on. */
-function periodEnd(series: Series, zone: string, date: string): Pick<Owed, "lastDay" | "end"> {
+export function periodEnd(series: Series, zone: string, date: string): Pick<Owed, "lastDay" | "end"> {
   const next = nextPeriodStart(series.rule, series.startsOn, date) ?? addDays(date, 1);
   return { lastDay: addDays(next, -1), end: startOfDay(next, zone) };
 }
@@ -193,7 +193,7 @@ export function owedFromAfter(db: DatabaseType, before: Series, next: Series, to
   return resumed && running > before.owedFrom ? running : before.owedFrom;
 }
 
-interface Owed {
+export interface Owed {
   date: string;
   /** The period's last day: the Todo's deadline, as the whole day it is. */
   lastDay: string;
@@ -228,9 +228,9 @@ export interface SweepContext {
 }
 
 /** A whole day as a Todo's dates keep it (precision.ts). */
-const wholeDay = (date: string): string => `${date}T00:00:00.000Z`;
+export const wholeDay = (date: string): string => `${date}T00:00:00.000Z`;
 
-const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
+export const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
 
 function fieldsOf(series: Series, zone: string, date: string, estimate: { min: number; kind: "confirmed" | "default" }): ScheduleFields {
   const { template } = series;

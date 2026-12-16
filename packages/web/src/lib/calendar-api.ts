@@ -97,6 +97,21 @@ export interface DeadlineWire {
   state: DeadlineStateWire | null
 }
 
+/**
+ * One occurrence of a repeating Todo still to come, before its Todo is made. Not a Todo: it has no number, block or
+ * state, and opens its repeat. `date` is the day in the calendar's own zone; `start` and `end` are set for a fixed time,
+ * and both null for a repeat with no set time, which is a line on its day and not at an hour.
+ */
+export interface PreviewWire {
+  seriesId: string
+  date: string
+  start: string | null
+  end: string | null
+  /** Empty for a reader who may not read the repeat's board, and then `private` is true. */
+  title: string
+  private: boolean
+}
+
 export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot" | "sprint_not_started"
 
 export interface UnscheduledWire {
@@ -230,6 +245,8 @@ export interface CalendarWire {
   external: ExternalWire[]
   blocks: BlockWire[]
   deadlines: DeadlineWire[]
+  /** Each repeat's days to come that have no Todo yet; absent from a gateway that does not send them. */
+  previews?: PreviewWire[]
   unscheduled: UnscheduledWire[]
   atRisk: AtRiskWire[]
   days: DayLoadWire[]

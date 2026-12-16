@@ -31,6 +31,11 @@ calendar's own time zone, then changed hours, deadlines, what is at risk and wha
 The ids in square brackets are the ones the other ops take. "Busy" with no id is time whose details
 you may not see.
 
+A repeating Todo's Todo is made at most 12 hours before its day, so the read also lists "Repeating Todos
+to come, not Todos yet": the days after that, each with its repeat's id. They are not Todos: there is no
+number to act on, and one with a time holds that time, so nothing is planned there. Change the repeat, not
+the line (a repeating Todo is made and changed in the app).
+
 ## Times
 
 Write a time as `2027-01-05T14:00`, read in the calendar's own zone, or with an offset. Blocks and

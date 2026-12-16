@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import type { BlockWire, BusyWire, CalendarWire, ExternalWire } from "@/lib/calendar-api"
+import type { BlockWire, BusyWire, CalendarWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
 import { useTodoPreview } from "@/lib/todo-preview"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
@@ -15,6 +15,7 @@ import { useOccurrences } from "../use-series"
 import { cardText, type RepeatLook } from "./card-text"
 import { justDragged } from "./drag"
 import { EventCard } from "./event-card"
+import { useOpenRepeat } from "./preview-card"
 
 export interface ItemContext {
   data: CalendarWire
@@ -114,6 +115,18 @@ function ExternalCard({ item, external, owner, data, sheet, time, compact, class
   )
 }
 
+/** A repeat's next occurrence at a fixed time: dashed, and it opens the repeat, not a Todo. */
+function PreviewCard({ item, preview, owner, sheet, data, compact, className }: ItemCardProps & { preview: PreviewWire }) {
+  const { open, disabled, editor } = useOpenRepeat(owner, sheet, preview.seriesId)
+  return (
+    <>
+      {/* Its hours are in its name whatever its height: nothing else says when it is. */}
+      <EventCard text={cardText(item, data.blocks)} time={clockRange(item.start, item.end)} compact={compact} className={className} disabled={disabled} onClick={open} />
+      {editor}
+    </>
+  )
+}
+
 /** A card for anything timed, opening what it can open. */
 export function ItemCard(props: ItemCardProps) {
   const { item } = props
@@ -121,5 +134,6 @@ export function ItemCard(props: ItemCardProps) {
     return item.block.todoId ? <TodoBlockCard {...props} block={item.block} /> : <BlockCardBody {...props} block={item.block} />
   }
   if (item.kind === "busy") return <BusyCard {...props} busy={item.busy} />
+  if (item.kind === "preview") return <PreviewCard {...props} preview={item.preview} />
   return <ExternalCard {...props} external={item.external} />
 }
