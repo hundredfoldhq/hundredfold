@@ -11,6 +11,18 @@ export interface EventCardProps extends React.ComponentProps<"button"> {
   compact?: boolean
 }
 
+/** What a card says under its title when it is tall enough: its second line, and its time. */
+function Lines({ text, time }: { text: CardText; time?: string }) {
+  return (
+    <>
+      {text.sub && (
+        <span className={cn("text-[11px] text-[var(--text-secondary)]", text.wrapSub ? "line-clamp-3 min-h-0 break-words" : "truncate tabular-nums")}>{text.sub}</span>
+      )}
+      {time && <span className="truncate text-[11px] tabular-nums text-[var(--text-secondary)]">{time}</span>}
+    </>
+  )
+}
+
 /** One thing on the calendar. A button, so a keyboard reaches everything a pointer does. */
 export const EventCard = forwardRef<HTMLButtonElement, EventCardProps>(function EventCard({ text, time, selected, compact, className, ...props }, ref) {
   const Icon = text.icon
@@ -37,10 +49,7 @@ export const EventCard = forwardRef<HTMLButtonElement, EventCardProps>(function 
         <Icon size={12} aria-hidden className="flex-none text-[var(--text-secondary)]" />
         <span className={cn("truncate text-[12px] font-semibold text-[var(--text-primary)]", text.struck && "text-[var(--text-secondary)] line-through", text.guess && "italic")}>{text.title}</span>
       </span>
-      {!compact && text.sub && (
-        <span className={cn("text-[11px] text-[var(--text-secondary)]", text.wrapSub ? "line-clamp-3 min-h-0 break-words" : "truncate tabular-nums")}>{text.sub}</span>
-      )}
-      {!compact && time && <span className="truncate text-[11px] tabular-nums text-[var(--text-secondary)]">{time}</span>}
+      {!compact && <Lines text={text} time={time} />}
     </button>
   )
 })

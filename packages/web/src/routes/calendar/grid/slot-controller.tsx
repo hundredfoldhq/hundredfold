@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { cn } from "@/lib/utils"
 import { EntryEditor, EntryItems, EntryList } from "../editors/entry-editor"
 import type { MenuEntryId } from "../editors/menu-entries"
 import type { DayModel } from "../model"
 import { DAY_MIN, zoned } from "../time"
-import { cn } from "@/lib/utils"
-import { clickSlot, dragSlot, firstSlot, moveSlot, resizeSlot, shiftSlotDay, slotPrefill, slotWords, SLOT_STEP, type Slot } from "./slot"
 import type { DragSpec, DropTarget } from "./drag"
-
-/** How far a press travels before it is a drag and not a click. */
-const LIFT_PX = 5
+import { firstSlot, slotPrefill, slotWords } from "./slot"
+import { slotKey } from "./slot-keys"
+import { pressOnColumn, tapOnColumn } from "./slot-pointer"
+import { useSlotState, type SlotState } from "./slot-state"
 
 export interface SlotApi {
-  slot: Slot | null
+  slot: SlotState["slot"]
   /** The menu (a bottom sheet on a phone) is open for the slot. */
   menuOpen: boolean
   sheet: boolean
@@ -38,191 +37,85 @@ export interface SlotInput {
   onDrop: (spec: DragSpec, target: DropTarget) => void
 }
 
-/** Whether a press or a click is on the column itself: React sends an event from a popover or a sheet rendered in a portal up through
- *  the card that opened it, and those are nobody's to start a slot with. */
-const onColumn = (event: React.SyntheticEvent<HTMLElement>): boolean => event.currentTarget.contains(event.target as Node)
-
-/** A pointer slot is cut short by Escape, and a press on anything the grid draws on top (a card, hatching to select) is not for it. */
-const OWN = "[data-cal-item],[data-cal-slot]"
-
-/**
- * Everything about choosing an empty stretch of the grid. A click, a drag, the keyboard and a tap all end in the same
- * thing: a `Slot` drawn on its day, a menu headed with its day and times, and what the menu opens made at that time.
- */
-export function useSlots({ days, zone, calendarZone, now, owner, sheet, onDrop }: SlotInput): { api: SlotApi; stop: React.ReactNode; editor: React.ReactNode } {
-  const [slot, setSlot] = useState<Slot | null>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [adding, setAdding] = useState<{ entry: MenuEntryId; slot: Slot } | null>(null)
-  const stopRef = useRef<HTMLDivElement>(null)
-  const picked = useRef(false)
-  const touched = useRef(false)
-  /** "Create another" in the new-Todo form can make several; the slot is for the first. */
-  const placed = useRef(false)
-  const live = useRef({ days, now })
-  live.current = { days, now }
-
-  /** Focus put back by the grid itself shows no slot: the one it comes from was dropped, and a keyboard arriving shows one. */
-  const quiet = useRef(false)
-  const refocus = useCallback(() => requestAnimationFrame(() => {
-    quiet.current = true
-    stopRef.current?.focus({ preventScroll: true })
-    quiet.current = false
-  }), [])
-  const dismiss = useCallback(() => {
-    setSlot(null)
-    setMenuOpen(false)
-    setAdding(null)
-  }, [])
-
-  // A slot on a day that is no longer shown (stepped away) is nobody's to keep.
-  useEffect(() => {
-    if (slot && !days.some((day) => day.day === slot.day)) dismiss()
-  }, [days, slot, dismiss])
-
-  const open = (next: Slot) => {
-    picked.current = false
-    setSlot(next)
-    setMenuOpen(true)
+/** What a choice made at a slot opens, with the slot's time in it; a Todo made there is given its block. */
+function SlotEditor({ state, input }: { state: SlotState; input: SlotInput }) {
+  const { adding } = state
+  if (!adding) return null
+  const { zone, calendarZone, owner, sheet, onDrop } = input
+  const length = adding.slot.end - adding.slot.start
+  const days = adding.entry === "days-off"
+  const placeTodo = (todoId: string) => {
+    if (state.placed.current) return
+    state.placed.current = true
+    onDrop({ kind: "place", id: todoId, todoId, title: "", length, grab: 0 }, { day: adding.slot.day, minute: adding.slot.start, length })
   }
-
-  const press = (event: React.PointerEvent<HTMLElement>, day: string) => {
-    touched.current = event.pointerType === "touch"
-    // A phone's sheet is for a tap; a pointer drag there would catch the scroll.
-    if (event.button !== 0 || event.pointerType === "touch" || sheet) return
-    // A press that lands while the menu is open closes it, and is not also the start of another slot.
-    if (!onColumn(event) || menuOpen || (event.target as HTMLElement).closest(OWN)) return
-    const column = event.currentTarget
-    const minuteAt = (y: number) => {
-      const { top, height } = column.getBoundingClientRect()
-      return Math.min(DAY_MIN - 1, Math.max(0, ((y - top) / Math.max(1, height)) * DAY_MIN))
-    }
-    const startX = event.clientX
-    const startY = event.clientY
-    const from = minuteAt(startY)
-    let dragging = false
-    let lastY = startY
-    const finish = (commit: boolean) => {
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onUp)
-      window.removeEventListener("pointercancel", onCancel)
-      window.removeEventListener("keydown", onKey)
-      if (!commit) return setSlot(null)
-      open(dragging ? dragSlot(day, from, minuteAt(lastY)) : clickSlot(day, from))
-    }
-    const onMove = (pointer: PointerEvent) => {
-      lastY = pointer.clientY
-      if (!dragging && Math.hypot(pointer.clientX - startX, pointer.clientY - startY) < LIFT_PX) return
-      dragging = true
-      pointer.preventDefault()
-      setMenuOpen(false)
-      setSlot(dragSlot(day, from, minuteAt(lastY)))
-    }
-    const onUp = (pointer: PointerEvent) => {
-      lastY = pointer.clientY
-      finish(true)
-    }
-    const onCancel = () => finish(false)
-    const onKey = (pressed: KeyboardEvent) => {
-      if (pressed.key === "Escape") finish(false)
-    }
-    window.addEventListener("pointermove", onMove, { passive: false })
-    window.addEventListener("pointerup", onUp)
-    window.addEventListener("pointercancel", onCancel)
-    window.addEventListener("keydown", onKey)
-  }
-
-  const tap = (event: React.MouseEvent<HTMLElement>, day: string) => {
-    if (!onColumn(event) || !(sheet || touched.current) || menuOpen || (event.target as HTMLElement).closest(OWN)) return
-    // A scroll makes no click, so a tap is all that gets here.
-    const { top, height } = event.currentTarget.getBoundingClientRect()
-    open(clickSlot(day, ((event.clientY - top) / Math.max(1, height)) * DAY_MIN))
-  }
-
-  const pick = (entry: MenuEntryId) => {
-    picked.current = true
-    placed.current = false
-    if (slot) setAdding({ entry, slot })
-  }
-
-  const onMenuOpenChange = (next: boolean) => {
-    setMenuOpen(next)
-    // Closing by choosing something keeps the slot drawn while its editor is open; closing any other way makes nothing.
-    if (!next && !picked.current) {
-      dismiss()
-      refocus()
-    }
-  }
-
-  const editor = adding ? (
+  return (
     <EntryEditor
       entry={adding.entry}
-      prefill={adding.entry === "days-off" ? { day: adding.slot.day } : slotPrefill(adding.slot, zone, calendarZone)}
+      prefill={days ? { day: adding.slot.day } : slotPrefill(adding.slot, zone, calendarZone)}
       owner={owner}
-      zone={adding.entry === "days-off" ? zone : calendarZone}
+      zone={days ? zone : calendarZone}
       sheet={sheet}
-      onClose={() => { dismiss(); refocus() }}
-      onTodo={(todoId) => {
-        if (placed.current) return
-        placed.current = true
-        onDrop(
-        { kind: "place", id: todoId, todoId, title: "", length: adding.slot.end - adding.slot.start, grab: 0 },
-          { day: adding.slot.day, minute: adding.slot.start, length: adding.slot.end - adding.slot.start },
-        )
-      }}
+      onClose={() => { state.dismiss(); state.refocus() }}
+      onTodo={placeTodo}
     />
-  ) : null
+  )
+}
 
-  const keyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const { key, shiftKey } = event
-    if (menuOpen || adding) return
-    if (key === "Escape") {
-      if (slot) { event.preventDefault(); setSlot(null) }
-      return
-    }
-    if (key === "Enter" && slot) {
-      event.preventDefault()
-      picked.current = false
-      setMenuOpen(true)
-      return
-    }
-    const arrows: Record<string, [number, number]> = { ArrowUp: [-SLOT_STEP, 0], ArrowDown: [SLOT_STEP, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
-    const arrow = arrows[key]
-    if (!arrow) return
-    event.preventDefault()
-    const current = slot ?? firstSlot(live.current.days, zoned(live.current.now, zone).minute)
-    if (!current) return
-    if (!slot) return setSlot(current)
-    if (arrow[1] !== 0) return setSlot(shiftSlotDay(current, arrow[1], live.current.days.map((day) => day.day)))
-    setSlot(shiftKey ? resizeSlot(current, arrow[0]) : moveSlot(current, arrow[0]))
-  }
-
-  const stop = (
+/** The grid's empty time as one tab stop: a keyboard arriving shows a slot, and the arrows, Enter and Escape work on it. */
+function SlotStop({ state, input }: { state: SlotState; input: SlotInput }) {
+  const { slot } = state
+  const { days, now, zone } = input
+  const label = slot
+    ? `Slot ${slotWords(slot)}. Up and down move it, shift with them changes its length, left and right change the day, Enter opens the menu, Escape drops it.`
+    : "Empty time. An arrow key picks a slot."
+  return (
     <div
-      ref={stopRef}
+      ref={state.stopRef}
       tabIndex={0}
       role="application"
       aria-roledescription="time slot picker"
       data-testid="slot-stop"
-      aria-label={slot ? `Slot ${slotWords(slot)}. Up and down move it, shift with them changes its length, left and right change the day, Enter opens the menu, Escape drops it.` : "Empty time. An arrow key picks a slot."}
-      onKeyDown={keyboard}
-      onFocus={(event) => {
-        // A keyboard arriving here is shown where it is: the first slot of today, or of the first day shown.
-        if (!slot && !quiet.current) setSlot(firstSlot(live.current.days, zoned(live.current.now, zone).minute))
-      }}
-      onBlur={(event) => {
-        if (menuOpen || adding || event.relatedTarget) return
-        setSlot(null)
-      }}
+      aria-label={label}
+      onKeyDown={(event) => slotKey(state, days, now, zone, event)}
+      // A keyboard arriving here is shown where it is: the first slot of today, or of the first day shown.
+      onFocus={() => { if (!slot && !state.quiet.current) state.setSlot(firstSlot(days, zoned(now, zone).minute)) }}
+      onBlur={(event) => { if (!state.menuOpen && !state.adding && !event.relatedTarget) state.setSlot(null) }}
       className="sr-only"
     >
       {slot && <span role="status">{slotWords(slot)}</span>}
     </div>
   )
+}
 
+/**
+ * Everything about choosing an empty stretch of the grid. A click, a drag, the keyboard and a tap all end in the same
+ * thing: a `Slot` drawn on its day, a menu headed with its day and times, and what the menu opens made at that time.
+ */
+export function useSlots(input: SlotInput): { api: SlotApi; stop: React.ReactNode; editor: React.ReactNode } {
+  const state = useSlotState(input.days)
+  const { sheet } = input
+  const pick = (entry: MenuEntryId) => {
+    state.picked.current = true
+    state.placed.current = false
+    if (state.slot) state.setAdding({ entry, slot: state.slot })
+  }
+  const setMenuOpen = (next: boolean) => {
+    state.setMenuOpen(next)
+    // Closing by choosing something keeps the slot drawn while its editor is open; closing any other way makes nothing.
+    if (!next && !state.picked.current) {
+      state.dismiss()
+      state.refocus()
+    }
+  }
   return {
-    api: { slot, menuOpen, sheet, stopRef, press, tap, setMenuOpen: onMenuOpenChange, pick, dismiss },
-    stop,
-    editor,
+    api: {
+      slot: state.slot, menuOpen: state.menuOpen, sheet, stopRef: state.stopRef, setMenuOpen, pick, dismiss: state.dismiss,
+      press: (event, day) => pressOnColumn(state, sheet, event, day),
+      tap: (event, day) => tapOnColumn(state, sheet, event, day),
+    },
+    stop: <SlotStop state={state} input={input} />,
+    editor: <SlotEditor state={state} input={input} />,
   }
 }
 

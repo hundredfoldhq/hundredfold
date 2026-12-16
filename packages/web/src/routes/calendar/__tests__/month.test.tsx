@@ -122,7 +122,7 @@ describe("a day's lines", () => {
       overrides: [{ date: TODAY, kind: "off", ranges: [], reason: null }],
       blocks: [work("w2", TODAY, "14:00", "15:00"), work("w1", TODAY, "09:00", "10:00")],
       external: [meeting("m1", TODAY, "11:00")],
-    }), monthGrid(TODAY), "UTC", TODAY, []).find((one) => one.day === TODAY)!
+    }), monthGrid(TODAY), { zone: "UTC", today: TODAY, series: [] }).find((one) => one.day === TODAY)!
     expect(full.lines.map((line) => line.label)).toEqual(["Deadline: Late one, will be missed", "Deadline: Calm", "No tasks", "Todo w1", "Meeting m1, 11:00", "Todo w2"])
   })
 
@@ -197,7 +197,7 @@ describe("a day's lines", () => {
 describe("the month's cells", () => {
   it("number a six-week month as 42 cells, and mark the days outside it", () => {
     const grid = monthGrid("2026-03-15")
-    const cells = monthCells(calendarFixture(), grid, "UTC", TODAY, [])
+    const cells = monthCells(calendarFixture(), grid, { zone: "UTC", today: TODAY, series: [] })
     expect(cells).toHaveLength(42)
     expect(cells.filter((one) => one.inMonth)).toHaveLength(31)
     expect(cells.find((one) => one.day === TODAY)!.isToday).toBe(true)

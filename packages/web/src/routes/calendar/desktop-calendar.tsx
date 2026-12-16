@@ -104,7 +104,7 @@ function MonthBody({ data, owner, grid, withLists }: { data: CalendarWire; owner
   const { zone, today } = useToday()
   const series = useSeries(owner).data
   const defaultSchedule = useCalendarSettings(owner).data?.defaultScheduleId
-  const cells = monthCells(data, grid, zone, today, series ?? [], defaultSchedule)
+  const cells = monthCells(data, grid, { zone, today, series: series ?? [], defaultScheduleId: defaultSchedule })
   const days = grid.days.map((day) => dayModel(data, day, zone, today, defaultSchedule))
   return (
     <>

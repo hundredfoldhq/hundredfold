@@ -21,7 +21,7 @@ export function PhoneMonth({ owner, selected }: { owner: string | undefined; sel
   const defaultSchedule = useCalendarSettings(owner).data?.defaultScheduleId
   const data = read.data
   if (!data) return <ReadState failed={read.isError} error={read.error} onRetry={() => void read.refetch()} />
-  const cells = monthCells(data, grid, zone, today, series ?? [], defaultSchedule)
+  const cells = monthCells(data, grid, { zone, today, series: series ?? [], defaultScheduleId: defaultSchedule })
   const picked = dayModel(data, selected, zone, today, defaultSchedule)
   return (
     <>

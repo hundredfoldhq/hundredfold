@@ -69,45 +69,66 @@ function offLine(day: DayModel): MonthLine[] {
   return [{ key: `off-${day.day}`, kind: "off", title, icon: Moon, tone: "off", label: title }]
 }
 
-/** Work and events in order. A Todo in several blocks is one line, and what happens every day is left out. */
-function workLines(day: DayModel, data: CalendarWire, left: ReturnType<typeof everyDay>): MonthLine[] {
-  const seen = new Set<string>()
-  const lines: Array<MonthLine & { at: number }> = []
-  const add = (item: CalendarItem, line: Omit<MonthLine, "key" | "icon" | "tone" | "label" | "title">, at: number) => {
-    const text = cardText(item, data.blocks)
-    lines.push({ ...line, key: item.key, title: text.title, icon: text.icon, tone: text.tone, label: [text.title, line.time].filter(Boolean).join(", "), at })
-  }
-  for (const item of day.items) {
-    if (item.kind === "block") {
-      const owner = item.block.todoId ?? item.block.id
-      if (seen.has(owner) || left.todoIds.has(owner)) continue
-      seen.add(owner)
-      add(item, { kind: "work" }, item.start)
-    } else if (item.kind === "external") {
-      add(item, { kind: "event", time: clock(item.start) }, item.start)
-    } else if (item.kind === "busy" && item.busy.kind === "event") {
-      add(item, { kind: "event", time: clock(item.start) }, item.start)
-    } else if (item.kind === "preview" && !left.seriesIds.has(item.preview.seriesId)) {
-      add(item, { kind: "work" }, item.start)
-    }
-  }
-  // A repeat with no hour is a line of its day, and has no time to be put at either.
-  for (const preview of day.anyTime) {
-    if (left.seriesIds.has(preview.seriesId)) continue
-    const title = preview.title || "Repeating Todo"
-    lines.push({ key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, icon: Repeat, tone: "preview", label: `${title}, repeating, any time`, at: -1 })
-  }
-  // An all-day event has no time to be put at, and comes before what has one.
-  for (const event of day.allDay) {
-    lines.push({
-      key: event.id, kind: "event", title: event.title ?? "Busy", icon: Globe,
-      tone: "busy", label: `${event.title ?? "Busy"}, all day`, at: -1,
-    })
-  }
-  return lines.sort((a, b) => a.at - b.at).map(({ at: _at, ...line }) => line)
+type Ordered = MonthLine & { at: number }
+type EveryDay = ReturnType<typeof everyDay>
+
+const lineOf = (item: CalendarItem, data: CalendarWire, kind: MonthLineKind, time?: string): Ordered => {
+  const text = cardText(item, data.blocks)
+  return { key: item.key, kind, title: text.title, icon: text.icon, tone: text.tone, ...(time ? { time } : {}), label: [text.title, time].filter(Boolean).join(", "), at: item.start }
 }
 
-export function monthCells(data: CalendarWire, grid: MonthGrid, zone: string, today: string, series: readonly SeriesWire[], defaultScheduleId?: string | null): MonthCell[] {
+/** A Todo in several blocks is one line a day, and what happens every day is left out. */
+function workItems(day: DayModel, data: CalendarWire, left: EveryDay): Ordered[] {
+  const seen = new Set<string>()
+  return day.items.flatMap((item): Ordered[] => {
+    if (item.kind !== "block") return []
+    const owner = item.block.todoId ?? item.block.id
+    if (seen.has(owner) || left.todoIds.has(owner)) return []
+    seen.add(owner)
+    return [lineOf(item, data, "work")]
+  })
+}
+
+/** Events, which have a time: a Google event, or a Fixed event. Blocked time is not work or an event, and is left out. */
+function eventItems(day: DayModel, data: CalendarWire): Ordered[] {
+  return day.items
+    .filter((item) => item.kind === "external" || (item.kind === "busy" && item.busy.kind === "event"))
+    .map((item) => lineOf(item, data, "event", clock(item.start)))
+}
+
+/** A repeat to come at a fixed time is a line of its day, unless it comes every day. */
+function previewItems(day: DayModel, data: CalendarWire, left: EveryDay): Ordered[] {
+  return day.items.flatMap((item) => (item.kind === "preview" && !left.seriesIds.has(item.preview.seriesId) ? [lineOf(item, data, "work")] : []))
+}
+
+/** What has no time to be put at, and comes before what has one: a repeat with no hour, and an event that lasts all day. */
+function untimedItems(day: DayModel, left: EveryDay): Ordered[] {
+  const repeats = day.anyTime.filter((preview) => !left.seriesIds.has(preview.seriesId)).map((preview): Ordered => {
+    const title = preview.title || "Repeating Todo"
+    return { key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, icon: Repeat, tone: "preview", label: `${title}, repeating, any time`, at: -1 }
+  })
+  const events = day.allDay.map((event): Ordered => {
+    const title = event.title ?? "Busy"
+    return { key: event.id, kind: "event", title, icon: Globe, tone: "busy", label: `${title}, all day`, at: -1 }
+  })
+  return [...repeats, ...events]
+}
+
+/** Work and events in order. */
+function workLines(day: DayModel, data: CalendarWire, left: EveryDay): MonthLine[] {
+  return [...untimedItems(day, left), ...workItems(day, data, left), ...eventItems(day, data), ...previewItems(day, data, left)]
+    .sort((a, b) => a.at - b.at)
+    .map(({ at: _at, ...line }) => line)
+}
+
+export interface MonthReading {
+  zone: string
+  today: string
+  series: readonly SeriesWire[]
+  defaultScheduleId?: string | null
+}
+
+export function monthCells(data: CalendarWire, grid: MonthGrid, { zone, today, series, defaultScheduleId }: MonthReading): MonthCell[] {
   const left = everyDay(series)
   return grid.days.map((day) => {
     const model = dayModel(data, day, zone, today, defaultScheduleId)

@@ -87,6 +87,20 @@ function useKeptFocus(state: string) {
   return ref
 }
 
+const SAID = "text-[12px] text-[var(--text-secondary)]"
+
+/** What the event does to the plan, how much of it is done, and why a Todo cannot be made of it. */
+function Notes({ event, note }: { event: ExternalWire; note: string | null }) {
+  const done = event.todoId && event.blockId && (event.doneMin ?? 0) >= lengthOf(event)
+  return (
+    <>
+      {note && <p className={SAID}>{note}</p>}
+      {done && <p className={SAID}>Done: {formatMinutes(lengthOf(event))} counted</p>}
+      {event.allDay && !event.todoId && <p className={SAID}>An all-day event has no time for a Todo to take.</p>}
+    </>
+  )
+}
+
 /** One event read from Google: what it is, what it does to the plan, and what its owner can do with it (FR-064, FR-069). */
 export function EventDetail({ event, owner, calendarZone, sheet, onClose }: EventDetailProps) {
   const zone = useTimeZone()
@@ -102,9 +116,7 @@ export function EventDetail({ event, owner, calendarZone, sheet, onClose }: Even
         <h3 className="break-words text-[15px] font-semibold text-[var(--text-primary)]">{event.title === undefined ? "Busy" : event.title.trim() || "(No title)"}</h3>
         <p className="text-[12px] tabular-nums text-[var(--text-secondary)]">{eventWhen(event, zone, calendarZone)}</p>
       </div>
-      {note && <p className="text-[12px] text-[var(--text-secondary)]">{note}</p>}
-      {event.todoId && event.blockId && (event.doneMin ?? 0) >= lengthOf(event) && <p className="text-[12px] text-[var(--text-secondary)]">Done: {formatMinutes(lengthOf(event))} counted</p>}
-      {event.allDay && !event.todoId && <p className="text-[12px] text-[var(--text-secondary)]">An all-day event has no time for a Todo to take.</p>}
+      <Notes event={event} note={note} />
       <ActionList actions={actionsOn(event, eventRef(event, owner), write)} sheet={sheet} disabled={write.pending} />
       {event.todoId && (
         <Button variant="secondary" onClick={openTodo} className="w-full max-[700px]:!h-11">

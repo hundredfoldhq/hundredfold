@@ -28,24 +28,27 @@ function Line({ line }: { line: MonthLine }) {
   )
 }
 
-function Cell({ cell, onOpen }: { cell: MonthCell; onOpen: (day: string) => void }) {
+/** The date of a cell, which opens that day, and says in its name what the day holds. */
+function DateButton({ cell, onOpen }: { cell: MonthCell; onOpen: (day: string) => void }) {
   const name = [dayLong(cell.day), cell.isToday && "today", cell.late && "a deadline will be missed", cell.count > 0 && `${cell.count} ${cell.count === 1 ? "item" : "items"}`].filter(Boolean).join(", ")
+  const tone = cell.isToday ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : cell.inMonth ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"
+  return (
+    <button
+      type="button"
+      aria-label={name}
+      onClick={() => onOpen(cell.day)}
+      className={cn("focus-outline inline-flex h-6 min-w-6 items-center justify-center gap-0.5 rounded-full px-1 text-[12px] font-semibold tabular-nums outline-none", tone)}
+    >
+      {dayNumber(cell.day)}
+      {cell.late && <TriangleAlert size={11} aria-hidden />}
+    </button>
+  )
+}
+
+function Cell({ cell, onOpen }: { cell: MonthCell; onOpen: (day: string) => void }) {
   return (
     <div role="gridcell" data-testid={`month-cell-${cell.day}`} data-in-month={cell.inMonth} className={cn("flex min-h-[7.5rem] min-w-0 flex-col gap-0.5 border-l border-t border-[var(--separator)] p-1", !cell.inMonth && "bg-[var(--fill-quaternary)]")}>
-      <div className="flex items-center justify-between gap-1">
-        <button
-          type="button"
-          aria-label={name}
-          onClick={() => onOpen(cell.day)}
-          className={cn(
-            "focus-outline inline-flex h-6 min-w-6 items-center justify-center gap-0.5 rounded-full px-1 text-[12px] font-semibold tabular-nums outline-none",
-            cell.isToday ? "bg-[var(--accent)] text-[var(--accent-foreground)]" : cell.inMonth ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]",
-          )}
-        >
-          {dayNumber(cell.day)}
-          {cell.late && <TriangleAlert size={11} aria-hidden />}
-        </button>
-      </div>
+      <div className="flex items-center justify-between gap-1"><DateButton cell={cell} onOpen={onOpen} /></div>
       {cell.shown.length > 0 && <ul className="flex min-w-0 flex-col gap-0.5">{cell.shown.map((line) => <Line key={line.key} line={line} />)}</ul>}
       {cell.more > 0 && (
         <button
