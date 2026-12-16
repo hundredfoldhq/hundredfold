@@ -181,11 +181,14 @@ function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
   else if (want.end > now) addFixed(state, job, want)
 }
 
+const MEETING_CLASH = "Overlapped a meeting or busy time"
+const AWAY_CLASH = "Overlapped days off"
+
 /** Why a block can no longer stay where it is, whatever else it obeys. */
 function collision(state: State, block: Span): string | null {
   const hits = (spans: readonly Span[]) => spans.some((span) => overlaps(span, block))
-  if (hits(state.calendar.meetings)) return "Overlapped a meeting or busy time"
-  if (hits(state.calendar.away)) return "Overlapped days off"
+  if (hits(state.calendar.meetings)) return MEETING_CLASH
+  if (hits(state.calendar.away)) return AWAY_CLASH
   if (hits(state.calendar.reserved)) return "Overlapped the time a repeating Todo is reserved"
   if (hits(state.work.spans)) return "Overlapped another block"
   return null
@@ -229,6 +232,9 @@ function overCap(state: State, job: Job, block: Span): boolean {
 /** Why a movable block is let go, or null to keep it. */
 function verdict(state: State, job: Job, block: PlanBlock): string | null {
   const hit = collision(state, block)
+  // A Todo that is not auto-scheduled is not placed again, so a meeting, Unavailable time or Days off landing on its block
+  // would only lose it: it stays, and the clash is listed under At risk (plan call C63).
+  if ((hit === MEETING_CLASH || hit === AWAY_CLASH) && !job.todo.autoSchedule) return null
   // Inside the freeze window only a collision moves a block (FR-026).
   if (hit || isFrozen(state.calendar, block)) return hit
   // A Todo no longer auto-scheduled keeps its blocks as they are.

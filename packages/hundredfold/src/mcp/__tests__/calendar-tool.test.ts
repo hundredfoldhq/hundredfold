@@ -75,7 +75,7 @@ describe("set_todo", () => {
     expect(await agent.calendar({
       op: "set_todo", todoId: id, reason: "as asked",
       args: { estimateMin: 90, progressMin: 30, autoSchedule: true, minChunkMin: 45, dailyCapMin: 60, schedule: any, deadlineKind: "hard" },
-    })).toBe(`${id} on the calendar of @operator: estimate 1h 30m (suggested), 30m done, 1h left, auto-scheduled, blocks of at least 45m, at most 1h a day, schedule ${any}, hard deadline`);
+    })).toBe(`${id} on the calendar of @operator: estimate 1h 30m (suggested), 30m done, 1h left, auto-scheduled, blocks of at least 45m, at most 1h a day, schedule ${any}, hard deadline. Not scheduled: it is being planned now`);
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { confirm: true } })).toContain("estimate 1h 30m (confirmed)");
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { fixedStart: "2027-01-05T09:00", fixedDurationMin: 60, noChunks: true } }))
       .toContain(`fixed at ${at(TUESDAY, "09:00")} for 1h, in one block`);
@@ -114,6 +114,58 @@ describe("set_todo", () => {
       buildTools({ calendarEnabled: true }), { gatewayUrl: "http://x", fetchFn, callerSessionId: "s", sessionCapability: "c" });
     expect((reply!.result as { isError?: boolean }).isError).toBeUndefined();
     expect(patched).toBe(2);
+  });
+});
+
+describe("a Todo's Planned line, taken off the calendar and put back (plan calls C62 and C63)", () => {
+  const blocksIn = (id: string) => h.db.prepare("SELECT COUNT(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(id) as number;
+
+  it("says where the Todo is on the calendar, in its zone, and why it is not", async () => {
+    const plain = await createTodo({ title: "Plain" });
+    expect(await agent.calendar({ op: "set_todo", todoId: plain, args: { estimateMin: 30 } })).toContain("Not scheduled: Auto-schedule is off");
+    await expectStatus(call("POST", "/api/calendar/busy", { start: at(MONDAY, "10:00"), end: at(MONDAY, "10:30") }), 201);
+    await expectStatus(call("POST", "/api/calendar/busy", { start: at(MONDAY, "11:30"), end: at(MONDAY, "12:00") }), 201);
+    const id = await planned("Report", { estimateMin: 180, minChunkMin: 30 });
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { estimateMin: 180 } }))
+      .toContain("Planned: Mon 2027-01-04 09:00–10:00 and 2 more (Mon 2027-01-04 10:40–11:30, Mon 2027-01-04 12:10–13:20)");
+  });
+
+  it("says why a Todo in the not scheduled list has no time", async () => {
+    const id = await planned("Long", { estimateMin: 900, noChunks: true });
+    expect(await read()).toContain(`Long [${id}] 15h left: no single slot is long enough`);
+  });
+
+  it("turns Auto-schedule off and takes the blocks that have not started, as one change", async () => {
+    const id = await planned("Report", { estimateMin: 60 });
+    await blocksOf(id);
+    expect(blocksIn(id)).toBe(1);
+    const text = await agent.calendar({ op: "set_todo", todoId: id, args: { autoSchedule: false } });
+    expect(text).toContain("not auto-scheduled");
+    expect(text).toContain("Not scheduled: Auto-schedule is off");
+    expect(blocksIn(id)).toBe(0);
+  });
+
+  it("takes a Todo off the calendar, pinned blocks too, and Schedule it brings it back", async () => {
+    const id = await planned("Report", { estimateMin: 60 });
+    const [block] = await blocksOf(id);
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { pinned: true }, { "content-length": "1" }), 200);
+    const removed = await agent.calendar({ op: "set_todo", todoId: id, reason: "not this week", args: { removeFromCalendar: true } });
+    expect(removed).toContain("not auto-scheduled");
+    expect(removed).toContain("Not scheduled: Auto-schedule is off");
+    expect(blocksIn(id)).toBe(0);
+    expect(h.db.prepare("SELECT reason FROM calendar_changes WHERE entity = 'block' AND entity_id = ?").pluck().all(block!.id).at(-1)).toBe("not this week");
+    const back = await agent.calendar({ op: "set_todo", todoId: id, args: { autoSchedule: true } });
+    expect(back).toContain("auto-scheduled");
+    expect(spans(await blocksOf(id))).toEqual(["04 09:00-10:00"]);
+  });
+
+  it("is refused, naming where to change it, for a Todo at its fixed time", async () => {
+    const id = await createTodo({ title: "Meeting" });
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { fixedStart: "2027-01-05T09:00", fixedDurationMin: 30 } }))
+      .toContain("At its fixed time: Tue 2027-01-05 09:00–09:30");
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { removeFromCalendar: true } }))
+      .toMatch(/conflicted \(409\): That Todo is at a fixed time: change or clear the fixed time instead/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { removeFromCalendar: true, estimateMin: 5 } })).toContain("with nothing else");
   });
 });
 

@@ -45,7 +45,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 
 | op | fields |
 |---|---|
-| `op: "set_todo"` | `todoId`, and in `args` any of `estimateMin`, `progressMin`, `autoSchedule`, `minChunkMin`, `noChunks`, `dailyCapMin`, `schedule` (an id from a read), `deadlineKind` (`soft` or `hard`), `fixedStart` with `fixedDurationMin`. `null` clears a field that can be empty |
+| `op: "set_todo"` | `todoId`, and in `args` any of `estimateMin`, `progressMin`, `autoSchedule`, `minChunkMin`, `noChunks`, `dailyCapMin`, `schedule` (an id from a read), `deadlineKind` (`soft` or `hard`), `fixedStart` with `fixedDurationMin`, or `removeFromCalendar: true` alone. `null` clears a field that can be empty. The reply ends with where the Todo is planned ("Planned: Mon 2027-01-04 09:00–10:00 and 2 more"), or "Not scheduled" and why |
 | `op: "busy"` | `args`: `start`, `end`, and if wanted `kind`, `title`, `note`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. `kind` is `unavailable` (the default: time the person cannot work, which with no title shows as Busy), `block` or `event` (below). `note` says why it is blocked, and `null` clears it. `reason` is for the change record only, and never becomes the note. A title or note you give after reading private content is accepted and kept apart: only people who can read every board you read are shown it, and everyone else sees Busy. With `id` it changes that one, and its kind stays; with `id` and `remove: true` it goes |
 | `op: "time_off"` | `from`, `to`: whole days off (Days off), both included, and `note` if wanted. To unmark, remove it with `op: "busy"` by its id |
 | `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
@@ -57,6 +57,10 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | `op: "replan_from_now"` | Lets go of unfinished blocks in the past and places that work again from now |
 | `op: "settings"` | Reads a calendar's settings, time zone and work hours, or changes them with `args` `set` (and the operator's limits with `limits`, its zone and hours with `timeZone`, `defaultSchedule` or `schedule`); see Settings below |
 
+- **Taking a Todo off the calendar.** `autoSchedule: false` takes away the Todo's blocks that have not started and are not
+  pinned, in the same change. `removeFromCalendar: true` (alone) takes every block that has not started, pinned ones too, and
+  turns Auto-schedule off; it is refused for a Todo with a fixed time, which is changed through `fixedStart`. A person
+  puts both back with one Undo. `autoSchedule: true` puts the Todo back on the calendar. A block that has started or is over stays.
 - **Let the planner place work.** To get a Todo done by a date, give it an estimate, a deadline
   (`edit_work_item`) and `autoSchedule: true`. Place a block yourself only for a time someone asked for.
 - **Estimates.** Yours is stored as suggested until the owner confirms it. Send `confirm: true` only

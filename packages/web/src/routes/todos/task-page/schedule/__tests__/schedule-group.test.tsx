@@ -7,7 +7,7 @@ import { TodoCapabilitiesProvider } from "@/hooks/use-todo-capabilities"
 import { ApiError, type WorkItemDetailWire } from "@/lib/api"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { calendarFixture } from "@/routes/calendar/__tests__/fixtures"
-import { resetCalendarUi } from "@/routes/calendar/calendar-store"
+import { resetCalendarUi, useCalendarUi } from "@/routes/calendar/calendar-store"
 import { ScheduleGroup } from "../schedule-group"
 
 const getFeatures = vi.fn()
@@ -16,12 +16,14 @@ const patchTodoSchedule = vi.fn()
 const getCalendar = vi.fn()
 const getDeadlineFixes = vi.fn()
 const applyDeadlineFix = vi.fn()
+const undoChange = vi.fn()
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/calendar-api")>()),
   getCalendar: (...args: unknown[]) => getCalendar(...args),
   getDeadlineFixes: (...args: unknown[]) => getDeadlineFixes(...args),
   applyDeadlineFix: (...args: unknown[]) => applyDeadlineFix(...args),
+  undoChange: (...args: unknown[]) => undoChange(...args),
 }))
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -40,8 +42,10 @@ vi.mock("@/hooks/use-principal", async (importOriginal) => ({
 }))
 
 let where = ""
+let focused: string | undefined
 function Where() {
   where = useLocation().pathname
+  focused = useCalendarUi().focusSeries
   return null
 }
 
@@ -67,7 +71,7 @@ function renderGroup(caps: TodoCapabilities = OPERATOR_CAPABILITIES) {
   )
   const { rerender } = render(group(detail))
   /** The page reads the Todo again at the version a write left it. */
-  return { readTodoAt: (version: number) => rerender(group({ workItem: { ...detail.workItem, version } } as WorkItemDetailWire)) }
+  return { queryClient, readTodoAt: (version: number) => rerender(group({ workItem: { ...detail.workItem, version } } as WorkItemDetailWire)) }
 }
 
 beforeEach(() => {
@@ -200,5 +204,176 @@ describe("the rail's Schedule group", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Shorten estimate to 2h/ }))
     await waitFor(() => expect(applyDeadlineFix).toHaveBeenCalledWith("TSK-1", expect.objectContaining({ kind: "shorten_estimate", estimateMin: 120 })))
     expect((await screen.findByRole("status")).textContent).toContain("Now: On track")
+  })
+})
+
+/* ── The Planned line (plan call C62) ─────────────────────────────────────────── */
+
+const block = (id: string, start: string, end: string, more: object = {}) => ({ id, start, end, pinned: false, fixed: false, doneMin: 0, ...more })
+const planned = (blocks: ReturnType<typeof block>[], more: object = {}) =>
+  ({ state: "planned" as const, timeZone: "Europe/London", blocks, atFixedTime: false, removable: blocks.length, ...more })
+const notScheduled = (why: string, text: string) => ({ state: "not_scheduled" as const, why: why as never, text })
+
+describe("the Planned line", () => {
+  it("gives the Todo's blocks in the calendar's zone, the next first and the rest on request, apart from the dates", async () => {
+    getTodoSchedule.mockResolvedValue({
+      ...view, autoSchedule: true,
+      planned: planned([
+        block("b1", "2026-12-16T09:00:00.000Z", "2026-12-16T09:30:00.000Z"),
+        block("b2", "2026-12-17T14:00:00.000Z", "2026-12-17T15:00:00.000Z"),
+        block("b3", "2026-12-18T14:00:00.000Z", "2026-12-18T15:00:00.000Z"),
+      ]),
+    })
+    renderGroup()
+    const line = await screen.findByTestId("rail-planned")
+    expect(line.textContent).toContain("Planned")
+    expect(line.textContent).toContain("Wed 16 Dec, 09:00 to 09:30")
+    expect(line.textContent).toContain("and 2 more")
+    expect(screen.queryByTestId("rail-planned-all")).toBeNull()
+    // It is not in the group's dates, which limit the plan and are not the plan.
+    expect(screen.getByTestId("dates").contains(line)).toBe(false)
+    fireEvent.click(screen.getByTestId("rail-planned-more"))
+    expect(screen.getByTestId("rail-planned-all").textContent).toContain("Thu 17 Dec, 14:00 to 15:00")
+    expect(screen.getByTestId("rail-planned-all").textContent).toContain("Fri 18 Dec, 14:00 to 15:00")
+  })
+
+  it("reads the times in the calendar's zone, not the reader's", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, planned: planned([block("b1", "2026-12-16T09:00:00.000Z", "2026-12-16T09:30:00.000Z")], { timeZone: "America/New_York" }) })
+    renderGroup()
+    expect((await screen.findByTestId("rail-planned-blocks")).textContent).toContain("Wed 16 Dec, 04:00 to 04:30")
+  })
+
+  it.each([
+    ["auto_off", "Auto-schedule is off"],
+    ["calendar_off", "the calendar is turned off"],
+    ["sprint_not_started", "its sprint hasn't started"],
+    ["needs_estimate", "it needs an estimate"],
+    ["no_free_time", "no free time before the plan ends"],
+    ["beyond_horizon", "not planned yet: it is due after the plan ends"],
+    ["no_schedule", "its schedule has no hours"],
+    ["no_single_slot", "no single slot is long enough"],
+    ["waiting", "it is being planned now"],
+  ])("says Not scheduled, and why: %s", async (why, text) => {
+    getTodoSchedule.mockResolvedValue({ ...view, planned: notScheduled(why, text) })
+    renderGroup()
+    expect((await screen.findByTestId("rail-planned-none")).textContent).toBe(`Not scheduled: ${text}`)
+  })
+
+  it("says what is still to place", async () => {
+    getTodoSchedule.mockResolvedValue({
+      ...view, autoSchedule: true,
+      planned: planned([block("b1", "2026-12-16T09:00:00.000Z", "2026-12-16T10:00:00.000Z")], { rest: { min: 120, why: "no_free_time", text: "no free time before the plan ends" } }),
+    })
+    renderGroup()
+    expect((await screen.findByTestId("rail-planned-rest")).textContent).toBe("2h not placed: no free time before the plan ends")
+  })
+
+  it("has no line when the gateway has none to give", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, planned: null })
+    renderGroup()
+    await screen.findByTestId("rail-schedule-estimate")
+    expect(screen.queryByTestId("rail-planned")).toBeNull()
+  })
+
+  it("takes the Todo off the calendar in one request, and offers Undo, which puts it back", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, autoSchedule: true, planned: planned([block("b1", "2026-12-16T09:00:00.000Z", "2026-12-16T09:30:00.000Z")]) })
+    patchTodoSchedule.mockResolvedValue({
+      ...view, autoSchedule: false, version: 4, changeId: "chg_1", planned: notScheduled("auto_off", "Auto-schedule is off"),
+    })
+    undoChange.mockResolvedValue({})
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-planned-remove"))
+    await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { removeFromCalendar: true, expectedVersion: 3 }))
+    expect((await screen.findByTestId("rail-planned-undo")).textContent).toBe("Taken off the calendar.Undo")
+    fireEvent.click(screen.getByText("Undo"))
+    await waitFor(() => expect(undoChange).toHaveBeenCalledWith("chg_1"))
+    await waitFor(() => expect(screen.queryByTestId("rail-planned-undo")).toBeNull())
+  })
+
+  it("offers Undo for Auto-schedule turned off from its switch, which takes the blocks with it", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, autoSchedule: true, planned: planned([block("b1", "2026-12-16T09:00:00.000Z", "2026-12-16T09:30:00.000Z")]) })
+    patchTodoSchedule.mockResolvedValue({ ...view, autoSchedule: false, version: 4, changeId: "chg_2", planned: notScheduled("auto_off", "Auto-schedule is off") })
+    renderGroup()
+    fireEvent.click(await screen.findByRole("switch", { name: "Auto-schedule this Todo" }))
+    await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { autoSchedule: false, expectedVersion: 3 }))
+    expect((await screen.findByTestId("rail-planned-undo")).textContent).toBe("Auto-schedule turned off.Undo")
+  })
+
+  it("turns Auto-schedule on again with Schedule it", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, planned: notScheduled("auto_off", "Auto-schedule is off") })
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-planned-schedule"))
+    await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { autoSchedule: true, expectedVersion: 3 }))
+    // It replaces the older Add to calendar, which did the same.
+    expect(screen.queryByTestId("rail-add-to-calendar")).toBeNull()
+  })
+
+  it("has no Remove for a Todo at its fixed time, and says where to change it", async () => {
+    getTodoSchedule.mockResolvedValue({
+      ...view, fixedStart: "2026-12-16T09:00:00.000Z", fixedDurationMin: 30,
+      planned: planned([block("b1", "2026-12-16T09:00:00.000Z", "2026-12-16T09:30:00.000Z", { fixed: true })], { atFixedTime: true }),
+    })
+    renderGroup()
+    const line = await screen.findByTestId("rail-planned")
+    expect(line.textContent).toContain("At its fixed time:Wed 16 Dec, 09:00 to 09:30")
+    expect(line.textContent).toContain("Change it under Fixed time.")
+    expect(screen.queryByTestId("rail-planned-remove")).toBeNull()
+    expect(screen.queryByTestId("rail-planned-schedule")).toBeNull()
+  })
+
+  it("has no Remove when no block has yet to start", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, autoSchedule: true, planned: planned([block("b1", "2026-12-16T09:00:00.000Z", "2026-12-16T09:30:00.000Z")], { removable: 0 }) })
+    renderGroup()
+    await screen.findByTestId("rail-planned")
+    expect(screen.queryByTestId("rail-planned-remove")).toBeNull()
+  })
+
+  it("is read-only for a viewer: the line, and nothing to press", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, planned: notScheduled("auto_off", "Auto-schedule is off") })
+    renderGroup(memberCapabilities("viewer", true))
+    expect((await screen.findByTestId("rail-planned-none")).textContent).toContain("Auto-schedule is off")
+    expect(screen.queryByTestId("rail-planned-schedule")).toBeNull()
+    expect(screen.queryByTestId("rail-planned-remove")).toBeNull()
+  })
+
+  it("reads the line again when it is asked to, with no reload", async () => {
+    getTodoSchedule.mockResolvedValueOnce({ ...view, autoSchedule: true, planned: notScheduled("waiting", "it is being planned now") })
+    getTodoSchedule.mockResolvedValue({ ...view, autoSchedule: true, planned: planned([block("b1", "2026-12-16T09:00:00.000Z", "2026-12-16T09:30:00.000Z")]) })
+    const { queryClient } = renderGroup()
+    expect((await screen.findByTestId("rail-planned-none")).textContent).toContain("it is being planned now")
+    await queryClient.invalidateQueries({ queryKey: ["work-item"], predicate: (query) => query.queryKey[2] === "schedule" })
+    expect((await screen.findByTestId("rail-planned-blocks")).textContent).toContain("Wed 16 Dec, 09:00 to 09:30")
+  })
+})
+
+describe("the repeat that made the Todo", () => {
+  const repeat = { seriesId: "ser_1", owner: "@operator", rule: { freq: "daily" as const, interval: 1 }, fixedTime: "09:00", paused: false, endsOn: null }
+
+  it("says that it repeats, with the pattern and the time, once, and opens the repeat", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, repeat })
+    renderGroup()
+    const line = await screen.findByTestId("rail-repeat")
+    expect(screen.getAllByTestId("rail-repeat")).toHaveLength(1)
+    expect(line.textContent).toBe("Repeats every day at 09:00")
+    fireEvent.click(line)
+    await waitFor(() => expect(where).toBe("/calendar"))
+    expect(focused).toBe("ser_1")
+  })
+
+  it.each([
+    [{ freq: "weekly" as const, interval: 1, days: ["mon" as const, "wed" as const, "fri" as const] }, null, false, "Repeats every Mon, Wed and Fri"],
+    [{ freq: "weekly" as const, interval: 2, days: ["tue" as const] }, "18:30", true, "Repeats every 2 weeks on Tue at 18:30 (paused)"],
+    [{ freq: "monthly" as const, interval: 1, monthDay: 1 }, null, false, "Repeats every month on the 1st"],
+  ])("reads %j", async (rule, fixedTime, paused, text) => {
+    getTodoSchedule.mockResolvedValue({ ...view, repeat: { ...repeat, rule, fixedTime, paused } })
+    renderGroup()
+    expect((await screen.findByTestId("rail-repeat")).textContent).toBe(text)
+  })
+
+  it("is not on the page of a Todo no repeat made, or one whose repeat the reader may not see", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, repeat: null })
+    renderGroup()
+    await screen.findByTestId("rail-schedule-estimate")
+    expect(screen.queryByTestId("rail-repeat")).toBeNull()
   })
 })

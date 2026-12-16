@@ -70,8 +70,21 @@ estimate it gets 30 minutes, marked **Default**, and is listed as needing one.
 
 A Todo goes on the calendar of the person it is assigned to. With no person, it goes on the operator's.
 
-Turning **Auto-schedule** off stops the planning. The blocks already placed stay, but one that a meeting, blocked time or time
-off lands on is removed and not placed again. Pin a block to keep it.
+**Planned.** The Todo's page has a **Planned** line, apart from its Start after and Due dates, which limit the plan and are not
+the plan. It gives the Todo's blocks that have not ended in the calendar's own time zone ("Wed 16 Dec, 09:00 to 09:30"): the
+next one, and how many follow, which you can open to see all of them. A Todo at a fixed time says so, and where to change
+it. A Todo with no block says **Not scheduled** and why: Auto-schedule is off, its sprint hasn't started, there is no free time
+before the plan ends, it is due after the plan ends, its schedule has no hours, no single slot is long enough, it needs an
+estimate, or the calendar is off. The line follows the calendar while the page is open. Its board card shows the next block
+too. Anyone who may read the Todo but not the calendar it is on is told only what is about the Todo itself (Auto-schedule is
+off, its sprint hasn't started, it needs an estimate), and nothing of the owner's time.
+
+Turning **Auto-schedule** off stops the planning, and takes away at once the Todo's blocks that have not started and are not
+pinned, in the same change: one **Undo** puts back the setting and the blocks. A pinned block, a fixed time, and a block that is
+under way or over stay. **Remove from calendar** on the Planned line goes further: it takes every block that has not started,
+pinned ones too, and turns Auto-schedule off, as one change one **Undo** puts back. **Schedule it** turns Auto-schedule on
+again. If the time of a block has been taken or has gone by the time you Undo, an unpinned block is left out (the calendar plans it new time) and the rest go back; a pinned block whose time has gone is left out, and one whose time is taken refuses the Undo and says why. A Todo at a fixed time has no Remove: change or clear its fixed time instead. A block that a meeting, Unavailable time or one of your Days off
+lands on while Auto-schedule is off is kept, and listed under **At risk** as overlapping time that is taken. Upgrading removes no block.
 
 **Sprints.** A Todo in a sprint that has not started is given no time until the sprint starts, and its blocks are taken
 off. It is listed as not placed, with the reason **Its sprint hasn't started**, and is not counted as at risk. A sub-Todo
@@ -171,7 +184,9 @@ The **At risk** list also holds work that found no time, Todos that need an esti
 
 ## Repeating Todos
 
-A repeating Todo makes an ordinary Todo each time it is due, and the calendar plans it like any other.
+A repeating Todo makes an ordinary Todo each time it is due, and the calendar plans it like any other. The page of one it made
+says once, under Schedule, that it repeats ("Repeats every day at 09:00"), and opens the repeating Todo. A reader who may not
+see the repeating Todo is told nothing of it.
 
 ### Make one
 
