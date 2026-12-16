@@ -215,7 +215,8 @@ closing a child can wake its parent's owner. A per-Todo rule leaks: a member's s
 parent the operator later assigned could be rewritten, or closed to restart the parent's agent.
 The whole-tree rule leaves no agent anywhere in a tree members can write.
 *(Planned, not built; spec 013, C94.)* The one exception will be a member's personal board: an agent there is always
-one of their own held employees, which can do no more than they can, so the member goes on editing.
+one of their own held employees, which can do no more than they can, so the member goes on editing. Where any
+other agent or session is in the tree, the rule stands.
 
 **Member status changes.** The member status route allows three edges in a member-only
 tree: `backlog → done` (refused while the Todo has open children; members get no cascade),

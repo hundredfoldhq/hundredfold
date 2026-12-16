@@ -491,6 +491,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   The employee loses it on its next request; with the account off, it is not started.
 - **An owner with personal employees is made a board member** *(proposed)*. Their old chats stop and
   don't open for them. Their employees wait until an owner allows them, and then work in new chats, held.
+- **A board member with employees is made an owner** *(proposed)*. Their old chats stop. They can read and
+  archive them, and start new ones.
 - **An engine is updated while a member's chats are in use** *(proposed)*. They wait until the gateway has
   checked that the new version can be held.
 - **Time zones and travel.** All times display in the user's time zone (a new setting per
@@ -923,7 +925,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 **Recurring work** *(agreed, not built; section 5)*
 
 - **FR-092**: A repeating Todo MAY start its employee on each Todo it makes, at its set time or as its
-  day begins. Such a Todo MUST take no time on the person's calendar. (C89)
+  day begins. Such a Todo MUST take no time on the person's calendar. On a board member's calendar it MUST
+  start no employee but their own, judged each time. (C89)
 - **FR-093**: A cron job MAY be set to keep no Todo for its runs. The default stays to keep one. A cron
   job MUST NOT run as a personal employee. (C90)
 - **FR-094**: The Cron page MUST also list the repeating Todos that start an employee and that the
@@ -931,22 +934,25 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 
 **Board members' employees** *(proposed; section 6)*
 
-- **FR-095**: A session made for a personal employee whose person is not an active owner account MUST
-  be held for good: no shell, no files, no browser and no tool but those the gateway lists for it. A
-  session that was not held MUST NOT run for, or open to, a board member. (C91)
-- **FR-096**: The hold MUST be checked on every turn and on each new version of an engine, by what the
-  engine did and not by what the model says. A turn that can't be held MUST NOT run: another engine, a
+- **FR-095**: A session made for a personal employee whose person is not an active owner account, or for
+  a scheduler run on a board member's calendar, MUST be held for good: no shell, no files, no browser and
+  no tool but those the gateway lists for it. A session that was not held MUST NOT run for, or open to, a
+  board member, and a held one MUST NOT run for an owner. (C91)
+- **FR-096**: The hold MUST be checked on every turn, before anything can run, and on each new version of
+  an engine, by what the engine was given and did and not by what the model says. A turn that can't be held MUST NOT run: another engine, a
   remote host, a version not yet checked. It MUST NOT move to another engine. (C92)
 - **FR-097**: What a held session may do MUST be a list of what is allowed, held by the gateway as well
-  as by what is offered: its person's own rights by hand, less what is the person's to decide. No tool on
-  it may take a path. (C93)
-- **FR-098**: A board member's words MUST NOT start, or arrive in, a turn that isn't held: by a
-  message, a delegation, an assignment, a Todo, a comment, a mention, an answer or a hook, their own or
-  their employee's. On their personal board a member MAY assign and start their own employees and go on
-  editing. (C94)
+  as by what is offered: what its person may read, and no more than they may write by hand, less what is the person's to
+  decide. What it writes MUST be recorded as the employee's, for its person. No tool on it may take a
+  path. (C93)
+- **FR-098**: Nothing a board member or their employee does MAY start a turn that isn't held, or hand
+  their words to one: a message, a delegation, an assignment, a mention, a hook, a repeating Todo. Two
+  things stay as they are: a company employee may read a Todo or comment of theirs, and a board's owner may
+  answer, themself, a question a company employee asked. On their personal board a member MAY assign and
+  start their own employees, and go on editing while every agent in the tree is held. (C94)
 - **FR-099**: A board member MUST have no employees until an owner allows it for them, with a monthly
   limit set then. The limit MUST count their chats, their Todos' work and their scheduler runs, by when
-  each turn ran, and MUST stop all three. Only an owner may raise it. (C96)
+  each turn ran, and MUST stop all three. Only an owner may raise it. Turning a member off MUST NOT lift it. (C96)
 - **FR-100**: A member MAY read, start, write in, stop and archive chats with their own held employees and
   no others. Owners MUST see how many there are, what they cost and whether one runs, MUST be able to
   stop them and turn them off, and MUST NOT be shown what is said. The member MUST be told that it is
