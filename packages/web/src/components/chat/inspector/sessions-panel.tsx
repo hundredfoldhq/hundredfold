@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { OptionPills } from '@/components/ui/option-pills'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useOrg } from '@/hooks/use-employees'
 import { useSessions } from '@/hooks/use-sessions'
 import { useSettings } from '@/routes/settings-provider'
@@ -111,29 +111,35 @@ export function SessionsPanel({ sessionId, current, actions }: {
   const openSession = useOpenSession()
   const workingCount = family.working.size
   return (
-    <div data-inspector-sessions className="flex flex-col gap-2 pt-1">
-      <OptionPills label="Sessions shown" options={SCOPE_OPTIONS} selected={scope} onSelect={(value) => setScope(value as SessionsScope)} />
-      <p className="m-0 flex items-center gap-2 px-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-        <span className="tabular-nums">{family.size} {family.size === 1 ? 'session' : 'sessions'}</span>
-        {workingCount > 0 ? <WorkingCount count={workingCount} /> : null}
-      </p>
-      {rows.length === 0 ? (
-        <p className="m-0 px-1 text-[var(--text-tertiary)]">This chat is not in the loaded session list yet.</p>
-      ) : (
-        <ul data-sessions-tree={scope} className="m-0 flex list-none flex-col p-0">
-          {rows.map((row) => (
-            <PanelRow
-              key={row.node.session.id}
-              row={row}
-              current={row.node.session.id === sessionId}
-              working={family.working.has(row.node.session.id)}
-              treeMeta={treeMetaFor(row, { loadedIds, readSessions, employeeData, toggleFold })}
-              identity={identify(row.node.session)}
-              rowProps={{ ...rowActions, selectedId: sessionId, readSessions, pinnedSessions: actions.pinnedIds, fixTitle, onSelect: openSession, togglePin: actions.togglePin, handleDuplicate: actions.duplicate, handleStop: actions.stop }}
-            />
-          ))}
-        </ul>
-      )}
+    <div data-inspector-sessions className="pt-1">
+      <Tabs value={scope} onValueChange={(value) => setScope(value as SessionsScope)}>
+        <TabsList aria-label="Sessions shown">
+          {SCOPE_OPTIONS.map((option) => <TabsTrigger key={option.value} value={option.value}>{option.label}</TabsTrigger>)}
+        </TabsList>
+        <TabsContent value={scope} className="flex flex-col gap-2 !px-0">
+          <p className="m-0 flex items-center gap-2 px-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+            <span className="tabular-nums">{family.size} {family.size === 1 ? 'session' : 'sessions'}</span>
+            {workingCount > 0 ? <WorkingCount count={workingCount} /> : null}
+          </p>
+          {rows.length === 0 ? (
+            <p className="m-0 px-1 text-[var(--text-tertiary)]">This chat is not in the loaded session list yet.</p>
+          ) : (
+            <ul data-sessions-tree={scope} className="m-0 flex list-none flex-col p-0">
+              {rows.map((row) => (
+                <PanelRow
+                  key={row.node.session.id}
+                  row={row}
+                  current={row.node.session.id === sessionId}
+                  working={family.working.has(row.node.session.id)}
+                  treeMeta={treeMetaFor(row, { loadedIds, readSessions, employeeData, toggleFold })}
+                  identity={identify(row.node.session)}
+                  rowProps={{ ...rowActions, selectedId: sessionId, readSessions, pinnedSessions: actions.pinnedIds, fixTitle, onSelect: openSession, togglePin: actions.togglePin, handleDuplicate: actions.duplicate, handleStop: actions.stop }}
+                />
+              ))}
+            </ul>
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

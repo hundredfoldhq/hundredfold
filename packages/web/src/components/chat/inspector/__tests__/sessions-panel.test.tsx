@@ -56,7 +56,7 @@ describe('the Sessions tab', () => {
     expect(rowIds().sort()).toEqual(['dev1', 'dev2', 'qa1', 'root'])
     expect(row('dev1').getAttribute('aria-current')).toBe('true')
     expect(row('dev2').getAttribute('aria-current')).toBeNull()
-    expect(screen.getByRole('radio', { name: 'Whole tree' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('tab', { name: 'Whole tree' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('4 sessions')).toBeTruthy()
   })
 
@@ -72,15 +72,15 @@ describe('the Sessions tab', () => {
 
   it('switches to the chat and its children only, without calling the chat an orphan, and keeps the choice', () => {
     const first = renderPanel()
-    fireEvent.click(screen.getByRole('radio', { name: 'Children only' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Children only' }))
     expect(rowIds().sort()).toEqual(['dev1', 'qa1'])
     expect(document.querySelector('[data-tree-marker]')).toBeNull()
     expect(localStorage.getItem(SESSIONS_SCOPE_KEY)).toBe('children')
     first.unmount()
     renderPanel()
-    expect(screen.getByRole('radio', { name: 'Children only' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('tab', { name: 'Children only' }).getAttribute('aria-selected')).toBe('true')
     expect(rowIds().sort()).toEqual(['dev1', 'qa1'])
-    fireEvent.click(screen.getByRole('radio', { name: 'Whole tree' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Whole tree' }))
     expect(rowIds()).toHaveLength(4)
   })
 
