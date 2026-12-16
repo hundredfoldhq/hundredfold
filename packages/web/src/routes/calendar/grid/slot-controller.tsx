@@ -61,7 +61,13 @@ export function useSlots({ days, zone, calendarZone, now, owner, sheet, onDrop }
   const live = useRef({ days, now })
   live.current = { days, now }
 
-  const refocus = useCallback(() => requestAnimationFrame(() => stopRef.current?.focus({ preventScroll: true })), [])
+  /** Focus put back by the grid itself shows no slot: the one it comes from was dropped, and a keyboard arriving shows one. */
+  const quiet = useRef(false)
+  const refocus = useCallback(() => requestAnimationFrame(() => {
+    quiet.current = true
+    stopRef.current?.focus({ preventScroll: true })
+    quiet.current = false
+  }), [])
   const dismiss = useCallback(() => {
     setSlot(null)
     setMenuOpen(false)
@@ -201,7 +207,7 @@ export function useSlots({ days, zone, calendarZone, now, owner, sheet, onDrop }
       onKeyDown={keyboard}
       onFocus={(event) => {
         // A keyboard arriving here is shown where it is: the first slot of today, or of the first day shown.
-        if (!slot && event.currentTarget.matches(":focus-visible")) setSlot(firstSlot(live.current.days, zoned(live.current.now, zone).minute))
+        if (!slot && !quiet.current) setSlot(firstSlot(live.current.days, zoned(live.current.now, zone).minute))
       }}
       onBlur={(event) => {
         if (menuOpen || adding || event.relatedTarget) return

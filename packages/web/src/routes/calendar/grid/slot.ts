@@ -72,7 +72,11 @@ export const slotWords = (slot: Slot): string => `${dayLong(slot.day)}, ${clockR
  * where the calendar is reads `00:00`, which the editor takes as the day after.
  */
 export function slotPrefill(slot: Slot, readerZone: string, calendarZone: string): Prefill {
-  const start = zoned(instantAt(slot.day, slot.start, readerZone), calendarZone)
-  const end = zoned(instantAt(slot.day, slot.end, readerZone), calendarZone)
+  const from = instantAt(slot.day, slot.start, readerZone)
+  let to = instantAt(slot.day, slot.end, readerZone)
+  // Both ends in a stretch the clocks skip are read on, and may cross: an end is never before its start, which the editor would take for the next day.
+  if (Date.parse(to) <= Date.parse(from)) to = new Date(Date.parse(from) + (slot.end - slot.start) * 60_000).toISOString()
+  const start = zoned(from, calendarZone)
+  const end = zoned(to, calendarZone)
   return { day: start.day, start: clock(start.minute), end: clock(end.minute) }
 }

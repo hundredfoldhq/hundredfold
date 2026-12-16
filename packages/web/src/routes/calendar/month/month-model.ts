@@ -3,7 +3,7 @@ import { busyName } from "../labels"
 import { cardText, type Tone } from "../grid/card-text"
 import { dayModel, isDayOff, type CalendarItem, type DayModel, type MonthGrid } from "../model"
 import { clock } from "../time"
-import { Flag, Globe, Moon, type IconComponent } from "@/components/ui/icon"
+import { Flag, Globe, Moon, Repeat, type IconComponent } from "@/components/ui/icon"
 
 /* The Month view's cells (plan call C73): what a day shows of itself in a few lines, and "N more" for the rest. */
 
@@ -90,6 +90,12 @@ function workLines(day: DayModel, data: CalendarWire, left: ReturnType<typeof ev
     } else if (item.kind === "preview" && !left.seriesIds.has(item.preview.seriesId)) {
       add(item, { kind: "work" }, item.start)
     }
+  }
+  // A repeat with no hour is a line of its day, and has no time to be put at either.
+  for (const preview of day.anyTime) {
+    if (left.seriesIds.has(preview.seriesId)) continue
+    const title = preview.title || "Repeating Todo"
+    lines.push({ key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, icon: Repeat, tone: "preview", label: `${title}, repeating, any time`, at: -1 })
   }
   // An all-day event has no time to be put at, and comes before what has one.
   for (const event of day.allDay) {

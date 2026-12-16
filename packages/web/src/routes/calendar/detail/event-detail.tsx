@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { eventRef, makeEventTodo, setEventIgnored, unlinkEventTodo, type EventRef } from "@/lib/calendar-events-api"
-import type { ExternalWire } from "@/lib/calendar-api"
+import { patchBlock, type ExternalWire } from "@/lib/calendar-api"
 import { Button } from "@/components/ui/button"
-import { ExternalLink, Eye, EyeOff, ListTodo, Unlink } from "@/components/ui/icon"
+import { Check, ExternalLink, Eye, EyeOff, ListTodo, Unlink } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { when } from "../labels"
+import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { dayShort, zoned } from "../time"
 import { useCalendarWrite } from "../use-calendar"
 import { ActionList, type BlockAction } from "./action-list"
@@ -41,6 +42,15 @@ function noteOn(event: ExternalWire): string | null {
 
 type Write = ReturnType<typeof useCalendarWrite>
 
+const lengthOf = (event: ExternalWire): number => Math.round((Date.parse(event.end) - Date.parse(event.start)) / 60_000)
+
+/** Done, as it is on a block: the whole of its time counts. The Todo's time is held by a block this event stands in for. */
+function doneAction(event: ExternalWire, write: Write): BlockAction | null {
+  if (event.title === undefined || !event.todoId || !event.blockId || (event.doneMin ?? 0) >= lengthOf(event)) return null
+  const { blockId } = event
+  return { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(lengthOf(event))}`, run: () => write.run(() => patchBlock(blockId, { doneMin: lengthOf(event) })) }
+}
+
 function todoAction(event: ExternalWire, ref: EventRef, write: Write): BlockAction | null {
   // With no title it is a Todo's event whose Todo this person may not read: not theirs to make one of, or unlink.
   if (event.title === undefined) return null
@@ -63,7 +73,7 @@ function ignoreAction(event: ExternalWire, ref: EventRef, write: Write): BlockAc
 
 /** Only what this event allows, and nothing on a calendar whose events this person may not read. */
 const actionsOn = (event: ExternalWire, ref: EventRef | null, write: Write): BlockAction[] =>
-  (ref ? [todoAction(event, ref, write), ignoreAction(event, ref, write)] : []).filter((action) => action !== null)
+  [doneAction(event, write), ...(ref ? [todoAction(event, ref, write), ignoreAction(event, ref, write)] : [])].filter((action) => action !== null)
 
 /** An action that changes what the event is takes its own button away. Focus then stays here, so Escape still closes this. */
 function useKeptFocus(state: string) {
@@ -83,7 +93,7 @@ export function EventDetail({ event, owner, calendarZone, sheet, onClose }: Even
   const navigate = useNavigate()
   const write = useCalendarWrite(event.todoId)
   const note = noteOn(event)
-  const ref = useKeptFocus(`${event.todoId ?? ""} ${event.ignored}`)
+  const ref = useKeptFocus(`${event.todoId ?? ""} ${event.ignored} ${event.doneMin ?? 0}`)
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(event.todoId!)}`) }
   return (
     <div ref={ref} tabIndex={-1} className="flex flex-col gap-2.5 outline-none" data-testid="event-detail">
@@ -93,6 +103,7 @@ export function EventDetail({ event, owner, calendarZone, sheet, onClose }: Even
         <p className="text-[12px] tabular-nums text-[var(--text-secondary)]">{eventWhen(event, zone, calendarZone)}</p>
       </div>
       {note && <p className="text-[12px] text-[var(--text-secondary)]">{note}</p>}
+      {event.todoId && event.blockId && (event.doneMin ?? 0) >= lengthOf(event) && <p className="text-[12px] text-[var(--text-secondary)]">Done: {formatMinutes(lengthOf(event))} counted</p>}
       {event.allDay && !event.todoId && <p className="text-[12px] text-[var(--text-secondary)]">An all-day event has no time for a Todo to take.</p>}
       <ActionList actions={actionsOn(event, eventRef(event, owner), write)} sheet={sheet} disabled={write.pending} />
       {event.todoId && (
