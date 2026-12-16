@@ -131,4 +131,34 @@ describe('composer image paste', () => {
 
     await waitFor(() => expect(screen.queryByTestId('attach-error')).toBeNull())
   })
+
+  describe('when the event leaves the image out (WebKitGTK)', () => {
+    const WEBKIT_GTK = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15'
+    function stubClipboard(read: () => Promise<unknown>) {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WEBKIT_GTK)
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read } })
+    }
+    afterEach(() => { Reflect.deleteProperty(navigator, 'clipboard') })
+
+    it('attaches the image from the async clipboard', async () => {
+      stubImageDecoding()
+      stubClipboard(async () => [{ types: ['image/png'], getType: async () => new Blob([PNG], { type: 'image/png' }) }])
+      const onSend = vi.fn().mockResolvedValue(true)
+      render(<ChatInput {...props} sessionId="s1" onSend={onSend} />)
+
+      paste({ types: [], items: [], files: [] })
+
+      await waitFor(() => expect((screen.getByRole('button', { name: /send/i }) as HTMLButtonElement).disabled).toBe(false))
+      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
+      expect(onSend.mock.calls[0][1]).toMatchObject([{ type: 'image', name: 'pasted-image.png', mimeType: 'image/png' }])
+    })
+
+    it('says so when the clipboard cannot be read', async () => {
+      stubClipboard(() => Promise.reject(new DOMException('no', 'NotAllowedError')))
+      render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} />)
+      paste({ types: [], items: [], files: [] })
+      expect((await screen.findByTestId('attach-error')).textContent).toMatch(/could not be attached/i)
+    })
+  })
 })

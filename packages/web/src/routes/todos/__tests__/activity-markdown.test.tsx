@@ -195,4 +195,18 @@ describe("the multiline comment composer", () => {
 
     expect((await screen.findByTestId("composer-pending")).textContent).toContain("pasted.png")
   })
+
+  it("stages an image the paste event leaves out, as WebKitGTK does", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15")
+    const read = async () => [{ types: ["image/png"], getType: async () => new Blob(["image"], { type: "image/png" }) }]
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } })
+    try {
+      renderActivity()
+      fireEvent.paste(await screen.findByTestId("composer-input"), { clipboardData: { types: [], files: [] } })
+      expect((await screen.findByTestId("composer-pending")).textContent).toContain("pasted-image.png")
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard")
+      vi.restoreAllMocks()
+    }
+  })
 })

@@ -19,6 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
 import { DeliverySelect } from './delivery-select'
 import { isPlainlyImage, pastedFileCandidates, resolvePastedImages } from './pasted-images'
+import { readUnreportedImages } from '@/platform'
 import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
 // The calendar and the picker load when the first one is opened, not with every chat.
@@ -583,10 +584,11 @@ export function ChatInput({
   async function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     // The clipboard is only readable during the event: take the files now, decode them after.
     const candidates = pastedFileCandidates(e.clipboardData)
-    if (candidates.length === 0) return
+    const unreported = candidates.length === 0 ? readUnreportedImages(e.clipboardData) : null
+    if (candidates.length === 0 && !unreported) return
     if (candidates.some(isPlainlyImage)) e.preventDefault()
     try {
-      const images = await resolvePastedImages(candidates)
+      const images = unreported ? await unreported : await resolvePastedImages(candidates)
       if (images.length === 0) return
       // A file the browser says is an image but cannot decode is refused as a whole, never half attached.
       const attachments: MediaAttachment[] = []
