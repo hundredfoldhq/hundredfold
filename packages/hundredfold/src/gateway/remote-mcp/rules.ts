@@ -56,6 +56,10 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["POST", "/api/calendar/day-load/:date/defer"],
   // `settings`: read, and change single settings (never the file's text, which stays off) and the operator's limits.
   ["GET", "/api/calendar/config"], ["PATCH", "/api/calendar/config"], ["PATCH", "/api/calendar/limits"],
+  // `settings` also reads and changes the time zone, the default schedule and the work-hour schedules, which the routes hold to the owner.
+  ["GET", "/api/calendar/settings"], ["PATCH", "/api/calendar/settings"], ["PUT", "/api/calendar/schedules/:id"], ["DELETE", "/api/calendar/schedules/:id"],
+  // `repeat`: a user's repeating Todos.
+  ["GET", "/api/calendar/series"], ["POST", "/api/calendar/series"], ["PATCH", "/api/calendar/series/:id"], ["DELETE", "/api/calendar/series/:id"],
 ];
 
 export function remoteMcpRouteAllowed(method: string, pathname: string): boolean {

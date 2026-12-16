@@ -386,7 +386,9 @@ const ATTESTED = {
 // enum value and nothing else. It is an op and not `args` on `run` or `read` because those two mean "start a run" and "show the
 // calendar", and an agent told to turn runs off should not have to find that under either. The reply's words (what each setting is,
 // where its file is) come from the gateway and the shipped skill, so none of them is in the schema.
-const WITH_CALENDAR = { rpc: 4653, pi: 5061, openai: 4801 } as const;
+// Up 2 on every wrapper for `repeat`, the op that lists, makes, changes, pauses and ends a user's repeating Todos: one enum value. The time zone,
+// the default schedule and the work-hour schedules are `args` of `settings`, which the schema does not list, so they cost nothing.
+const WITH_CALENDAR = { rpc: 4655, pi: 5063, openai: 4803 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([
