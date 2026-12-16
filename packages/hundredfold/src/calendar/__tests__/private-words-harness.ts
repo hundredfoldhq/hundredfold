@@ -33,8 +33,10 @@ export interface Cast {
   markedId: string;
   /** A session of an employee who is not on the board, so who may not read what the board holds. */
   outsider: Headers;
+  outsiderId: string;
   /** A session of an employee on the board that has read nothing private. */
   unmarked: Headers;
+  unmarkedId: string;
 }
 
 export async function startCast(): Promise<Cast> {
@@ -57,7 +59,8 @@ export async function startCast(): Promise<Cast> {
   };
   return {
     db: cast.db, identity, registry: cast.registry,
-    marked: cast.marked.headers, markedId: cast.marked.id, outsider: cast.outsider.headers, unmarked: cast.unmarked.headers,
+    marked: cast.marked.headers, markedId: cast.marked.id, outsider: cast.outsider.headers, outsiderId: cast.outsider.id,
+    unmarked: cast.unmarked.headers, unmarkedId: cast.unmarked.id,
   };
 }
 
@@ -69,6 +72,7 @@ export function resetCast(cast: Cast): void {
   clearPrivacy(cast.db);
   makePrivate(cast.db, "home");
   grantEmployee(cast.db, "home", "insider");
+  grantEmployee(cast.db, "home", "resident");
   markSession(cast.db, cast.markedId, "home");
 }
 
@@ -89,6 +93,10 @@ export const readAs = (who?: Headers, from = MONDAY, to = "2027-01-17") =>
 
 export const changesAs = async (who?: Headers) =>
   (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator&limit=200", undefined, who), 200)).changes as Array<Record<string, any>>;
+
+/** A request as a client sends it: with the length of its body, by which a route that may take none knows there is one. */
+export const send = (method: string, url: string, body: Record<string, unknown> = {}, who: Headers = {}) =>
+  call(method, url, body, { ...who, "content-length": String(JSON.stringify(body).length) });
 
 export type { Block };
 export { at, call, expectStatus, MONDAY };
