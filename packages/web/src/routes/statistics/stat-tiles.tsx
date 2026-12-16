@@ -19,9 +19,9 @@ function Tile({ label, value, testId, wide = false, children }: { label: string;
 }
 
 /** A tile's figures by name, small, under the headline. */
-function Breakdown({ rows }: { rows: [string, number][] }) {
+function Breakdown({ rows, wide = false }: { rows: [string, number][]; wide?: boolean }) {
   return (
-    <span className="mt-2 grid grid-cols-1 gap-y-0.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)] [font-variant-numeric:tabular-nums] @min-[480px]/usage:grid-cols-2 @min-[480px]/usage:gap-x-[var(--space-3)]">
+    <span className={cn("mt-2 grid grid-cols-1 gap-y-0.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)] [font-variant-numeric:tabular-nums]", wide && "@min-[480px]/usage:grid-cols-2 @min-[480px]/usage:gap-x-[var(--space-3)]")}>
       {rows.map(([name, value]) => (
         <span key={name} className="flex justify-between gap-2" title={`${formatExact(value)} ${name.toLowerCase()}`}>
           <span>{name}</span>
@@ -47,7 +47,7 @@ function ActivityTiles({ totals }: { totals: UsageAnalytics["totals"] }) {
   return (
     <>
       <Tile label="Messages" value={formatCount(messageTotal)} testId="tile-messages" wide>
-        <Breakdown rows={messageRows} />
+        <Breakdown rows={messageRows} wide />
       </Tile>
       <Tile label="Todo comments" value={formatCount(totals.comments.byOperator + totals.comments.byAgents)} testId="tile-comments">
         <Breakdown rows={[["By you", totals.comments.byOperator], ["By agents", totals.comments.byAgents]]} />

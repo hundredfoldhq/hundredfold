@@ -221,7 +221,7 @@ function ProblemsCard({ frame }: { frame: Frame }) {
     <ChartCard
       testId="chart-problems"
       title="Problems over time"
-      subtitle={`Messages not delivered, turn errors and limit stops, per ${frame.bucket}`}
+      subtitle={`What went wrong, per ${frame.bucket}`}
       status={statusOf(frame, (data) => PROBLEMS.every((item) => data.totals.problems[item.key as keyof typeof data.totals.problems] === 0))}
       stale={frame.stale}
       emptyText="Nothing went wrong in this range."
