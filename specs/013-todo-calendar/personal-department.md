@@ -413,7 +413,8 @@ Not tried yet: any of it through a running gateway, and rule 5 in a terminal ses
    that is running: a message sent meanwhile waits its turn.
 5. **Its own empty folder,** outside the instance home and the work folder, with no setting of the user's or the project's
    loaded. The gateway writes its instructions: whose employee it is, what it can do, and the persona. It gets nothing of
-   the company's manual, roster, skills or notes.
+   the company's manual, roster, skills or notes. The rule for the folder, and for anything loaded from it or above it:
+   nothing in it that the member may not read.
 6. **On the gateway's machine only.** A remote host is refused, whatever the employee's file says. So is anything else in
    the file but name, persona, engine and model.
 7. **One engine.** If it is out of allowance, the chat waits. It never moves to another.
@@ -424,8 +425,10 @@ Not tried yet: any of it through a running gateway, and rule 5 in a terminal ses
   it, or one it can't read; where it can't see the requests, the turn doesn't start. On opencode the first call to any other tool ends the turn. Either way the chat is
   closed, its person is told it was stopped, and the owners see that the hold failed, on which engine and version, and
   nothing of what was said.
-- *Every version:* before a held chat runs on a version of an engine for the first time, the gateway tries to break out
-  itself, with a file made for it and each way it knows. It looks for the file's words in the transcript and for what a
+- *Every version:* engines update themselves, so the version is read each time a process starts, and a turn runs only on one
+  that has passed. It is tried when an owner first allows a member, when the version is a new one, and when a release of
+  the gateway changes the hold. The gateway tries to break out itself, on the real engine, with a file made for it and
+  each way it knows, the engine's whole input syntax included. It looks for the file's words in the transcript and for what a
   shell would have left behind, not at what the model says. It also checks that the gateway's own tool did work, so that a
   broken engine is not taken for a safe one. Until that passes, held chats on it answer "being checked"; if it fails, "not
   available on this version", and the owners see why. It costs a few short turns.
@@ -451,7 +454,9 @@ Two lists of what is allowed, so that whatever is added later is closed until so
 | Chats and delegation | Inside its department |
 | Files, anything that takes a path, notes, knowledge, memory, the roster, cron, hooks, connectors, costs, labels and sprints | No |
 
-**The gateway holds it to the same list.** A held session's requests go to a router of their own, as members' do, and
+**The gateway holds it to the same list,** and decides that from its own record of the session on each request, not from
+what the session was offered or says it is. A tool added later is closed to held sessions until somebody puts it on the list,
+and a test goes over every tool there is. A held session's requests go to a router of their own, as members' do, and
 never to the general one. For Todos and the calendar it calls the member's own routes, as the person, and so gets what
 they would get: no session ids, costs or names from elsewhere. Then what is a person's to decide is taken away, as
 for any personal employee: closing their Todos, sharing, inviting, settings, answering for them.
