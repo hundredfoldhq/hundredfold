@@ -91,7 +91,7 @@ export const settle = (): Promise<void> => new Promise((resolve) => setTimeout((
 /** Take every Todo and calendar entry off, so the next test starts on an empty calendar. */
 export function emptyCalendar(db: DatabaseType): void {
   db.prepare("UPDATE work_items SET status = 'cancelled' WHERE status NOT IN ('done', 'cancelled')").run();
-  for (const table of ["calendar_work_blocks", "calendar_busy_blocks", "calendar_day_overrides", "calendar_deadline_states", "calendar_changes"]) {
+  for (const table of ["calendar_work_blocks", "calendar_busy_blocks", "calendar_busy_kinds", "calendar_day_overrides", "calendar_deadline_states", "calendar_changes"]) {
     db.prepare(`DELETE FROM ${table}`).run();
   }
   db.prepare("UPDATE calendar_owners SET changes_seen_at = NULL").run();

@@ -46,7 +46,7 @@ describe("read", () => {
     const [block] = await blocksOf(report);
     expect(text).toContain(`Write report [block ${block!.id}, ${report}]`);
     expect(text).toMatch(/Mon 2027-01-04 15:00–15:30 School run \[busy busy_\w+, repeats\]/);
-    expect(text).toMatch(/Thu 2027-01-07 to Fri 2027-01-08 all day Time off \[busy busy_\w+\]/);
+    expect(text).toMatch(/Thu 2027-01-07 to Fri 2027-01-08 all day Days off \[busy busy_\w+\]/);
     expect(text).toContain("Changed hours:\n- 2027-01-06 no work 13:00–15:00");
     // A title holds no line of its own.
     expect(text).toContain(`Deadlines:\n- 2027-01-05 Tax - return [${late}, soft, will miss]`);
@@ -173,25 +173,57 @@ describe("busy and time_off", () => {
   it("adds, changes and removes busy time", async () => {
     const added = await agent.calendar({ op: "busy", reason: "booked", args: { title: "Dentist", start: "2027-01-05T09:00", end: "2027-01-05T10:00", bufferAfterMin: 15 } });
     const id = idIn(added, "busy");
-    expect(added).toBe(`Added busy time ${id}: Dentist, ${at(TUESDAY, "09:00")} to ${at(TUESDAY, "10:00")}.`);
+    expect(added).toBe(`Added Unavailable ${id}: Dentist, ${at(TUESDAY, "09:00")} to ${at(TUESDAY, "10:00")}.`);
     expect(await agent.calendar({ op: "busy", args: { id, title: "Doctor", repeat: { freq: "weekly", days: ["tue"] } } }))
-      .toBe(`Changed busy time ${id}: Doctor, ${at(TUESDAY, "09:00")} to ${at(TUESDAY, "10:00")}, repeating.`);
+      .toBe(`Changed Unavailable ${id}: Doctor, ${at(TUESDAY, "09:00")} to ${at(TUESDAY, "10:00")}, repeating.`);
     expect(await agent.calendar({ op: "busy", args: { id, remove: true } })).toBe(`Removed busy time ${id}.`);
     expect(h.db.prepare("SELECT COUNT(*) FROM calendar_busy_blocks").pluck().get()).toBe(0);
     expect(await agent.calendar({ op: "busy", args: { title: "No time" } })).toBe("Error: adding busy time rejected (400): start is required");
     expect(await agent.calendar({ op: "busy", args: { remove: true } })).toBe("Error: busy needs id to remove one");
   });
 
-  it("marks time off and unmarks it", async () => {
+  it("marks days off and unmarks them", async () => {
     const text = await agent.calendar({ op: "time_off", from: "2027-01-07", to: "2027-01-08", reason: "away" });
     const id = idIn(text, "busy");
-    expect(text).toContain(`Marked time off ${id}, 2027-01-07 to 2027-01-08.`);
+    expect(text).toContain(`Marked days off ${id}, 2027-01-07 to 2027-01-08.`);
     expect(await agent.calendar({ op: "busy", args: { id, remove: true } })).toBe(`Removed busy time ${id}.`);
     expect(await agent.calendar({ op: "time_off", from: "Thursday", to: "2027-01-08" })).toContain("from must be a date, YYYY-MM-DD");
   });
 });
 
+describe("each kind of blocked time", () => {
+  it("is made with `kind` on the busy op, with a note, and is told apart when the calendar is read", async () => {
+    const block = await agent.calendar({ op: "busy", args: { kind: "block", note: "deep work", start: "2027-01-05T13:00", end: "2027-01-05T15:00" } });
+    const blockId = idIn(block, "busy");
+    expect(block).toBe(`Added Block time ${blockId}: Block time, ${at(TUESDAY, "13:00")} to ${at(TUESDAY, "15:00")}. Note: deep work.`);
+    const event = await agent.calendar({ op: "busy", args: { kind: "event", title: "Standup", repeat: { freq: "daily" }, start: "2027-01-05T09:00", end: "2027-01-05T09:15" } });
+    expect(event).toMatch(/^Added Fixed event busy_\w+: Standup, .+, repeating\.$/);
+    const text = await read();
+    expect(text).toMatch(new RegExp(`Block time \\[busy ${blockId}, block time\\] \\(deep work\\)`));
+    expect(text).toMatch(/Standup \[busy busy_\w+, fixed event, repeats\]/);
+    expect(await agent.calendar({ op: "busy", args: { id: blockId, note: null } })).toMatch(/^Changed Block time /);
+    expect(await read()).not.toContain("deep work");
+  });
+
+  it("is refused with the gateway's own words when it asks for what the kind does not allow", async () => {
+    expect(await agent.calendar({ op: "busy", args: { kind: "event", start: "2027-01-05T09:00", end: "2027-01-05T10:00" } })).toMatch(/^Error: adding busy time rejected \(400\): A fixed event needs a title/);
+    expect(await agent.calendar({ op: "busy", args: { kind: "block", repeat: { freq: "daily" }, start: "2027-01-05T09:00", end: "2027-01-05T10:00" } })).toMatch(/does not repeat/);
+  });
+
+  it("keeps the reason for the change log, and Days off take a note too", async () => {
+    const added = await agent.calendar({ op: "busy", reason: "asked by Sam", args: { note: "crown", title: "Dentist", start: "2027-01-05T09:00", end: "2027-01-05T10:00" } });
+    expect(added).toContain("Note: crown.");
+    const off = await agent.calendar({ op: "time_off", from: "2027-01-07", to: "2027-01-08", args: { note: "away" } });
+    expect(await read()).toMatch(/Days off \[busy busy_\w+\] \(away\)/);
+    expect(off).toContain("Marked days off");
+  });
+});
+
 describe("override", () => {
+  it("lightens a day with the page's own route, which is an op's kind and not a new op", async () => {
+    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "lighten" } })).toBe(`No block needed to move off ${TUESDAY}.`);
+  });
+
   const stored = () => h.db.prepare("SELECT kind, ranges FROM calendar_day_overrides").get() as { kind: string; ranges: string } | undefined;
 
   it.each([
@@ -415,7 +447,7 @@ describe("a private board's Todo", () => {
     expect(await agent.calendar(write("08"))).toMatch(/refused \(403\): This session has received content from a private board/);
     // The calendar's own words are kept as private words.
     const busy = await agent.calendar({ op: "busy", args: { title: "zebrafish", start: "2027-01-05T10:00", end: "2027-01-05T11:00" } });
-    expect(busy).toMatch(/Added busy time \w+: zebrafish,/);
+    expect(busy).toMatch(/Added Unavailable \w+: zebrafish,/);
     expect(h.db.prepare("SELECT title FROM calendar_busy_blocks WHERE owner = '@operator' ORDER BY rowid DESC").pluck().get()).toBeNull();
     expect(await read((await session()).client, { owner: "@operator" })).not.toContain("zebrafish");
   });

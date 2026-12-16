@@ -1,15 +1,13 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Ban, Moon, Plus, Repeat } from "@/components/ui/icon"
-import { SeriesEditor } from "../series/series-editor"
-import { BusyEditor } from "./busy-editor"
-import { TimeOffEditor } from "./time-off-editor"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Plus } from "@/components/ui/icon"
+import { EntryEditor, EntryItems } from "./entry-editor"
+import type { MenuEntryId } from "./menu-entries"
 
-/** The + of the calendar's header: block out time, or whole days. */
+/** The + of the calendar's header: what can be made, from the list the menu of an empty slot is drawn from too. */
 export function AddMenu({ day, owner, zone, sheet }: { day: string; owner: string | undefined; zone: string; sheet: boolean }) {
-  const [adding, setAdding] = useState<"busy" | "off" | "series" | null>(null)
-  const close = () => setAdding(null)
+  const [adding, setAdding] = useState<MenuEntryId | null>(null)
   return (
     <>
       <DropdownMenu>
@@ -18,15 +16,9 @@ export function AddMenu({ day, owner, zone, sheet }: { day: string; owner: strin
             <Plus aria-hidden />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setAdding("busy")}><Ban aria-hidden />Busy block…</DropdownMenuItem>
-          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setAdding("off")}><Moon aria-hidden />Time off…</DropdownMenuItem>
-          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setAdding("series")}><Repeat aria-hidden />Repeating Todo…</DropdownMenuItem>
-        </DropdownMenuContent>
+        <DropdownMenuContent align="end"><EntryItems place="plus" onPick={setAdding} /></DropdownMenuContent>
       </DropdownMenu>
-      {adding === "busy" && <BusyEditor day={day} owner={owner} zone={zone} sheet={sheet} onClose={close} />}
-      {adding === "series" && <SeriesEditor day={day} owner={owner} sheet={sheet} onClose={close} />}
-      {adding === "off" && <TimeOffEditor day={day} owner={owner} sheet={sheet} onClose={close} />}
+      {adding && <EntryEditor entry={adding} prefill={{ day }} owner={owner} zone={zone} sheet={sheet} onClose={() => setAdding(null)} />}
     </>
   )
 }

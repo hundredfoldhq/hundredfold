@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 import { Anchored } from "../detail/anchored"
 import { EventDetail } from "../detail/event-detail"
 import { BusyEditor } from "../editors/busy-editor"
-import { DEADLINE_STATE, deadlineHeading, UNTITLED } from "../labels"
+import { busyName, DEADLINE_STATE, deadlineHeading } from "../labels"
 import { foldDeadlines, type DayModel } from "../model"
 import { dayLong } from "../time"
 import { eventSub } from "./card-text"
@@ -77,7 +77,7 @@ function TimeOffChip({ busy, zone, owner, sheet }: { busy: BusyWire; zone: strin
     <>
       <button type="button" onClick={() => setEditing(true)} className={ALL_DAY}>
         <Moon size={11} aria-hidden className="flex-none" />
-        <span className="truncate">{busy.title ?? UNTITLED}</span>
+        <span className="truncate">{busyName(busy)}</span>
       </button>
       {editing && <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={() => setEditing(false)} />}
     </>

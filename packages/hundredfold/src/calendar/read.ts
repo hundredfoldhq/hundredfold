@@ -43,8 +43,8 @@ function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: R
     .map(({ block, start, end }) => {
       const row = byId.get(block.id)!;
       return {
-        id: row.id, title: row.title, start: toInstant(start), end: toInstant(end), allDay: row.allDay, repeat: row.repeat,
-        bufferBeforeMin: row.bufferBeforeMin, bufferAfterMin: row.bufferAfterMin, seriesStart: row.start, seriesEnd: row.end,
+        id: row.id, title: row.title, kind: row.kind, note: row.note, start: toInstant(start), end: toInstant(end), allDay: row.allDay,
+        repeat: row.repeat, bufferBeforeMin: row.bufferBeforeMin, bufferAfterMin: row.bufferAfterMin, seriesStart: row.start, seriesEnd: row.end,
       };
     });
 }

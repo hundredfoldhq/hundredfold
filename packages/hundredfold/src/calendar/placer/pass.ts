@@ -182,7 +182,7 @@ function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
 }
 
 const MEETING_CLASH = "Overlapped a meeting or busy time"
-const AWAY_CLASH = "Overlapped time off"
+const AWAY_CLASH = "Overlapped days off"
 
 /** Why a block can no longer stay where it is, whatever else it obeys. */
 function collision(state: State, block: Span): string | null {
