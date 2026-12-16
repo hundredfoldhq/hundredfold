@@ -560,6 +560,17 @@ describe("private boards (FR-073)", () => {
     return text.includes("zebrafish") || new RegExp(`${id}(?!\\d)`).test(text);
   };
 
+  it("tells a run the kind of each blocked time and the note that is the row's own", async () => {
+    await placedTodo("open work");
+    const make = (fields: Record<string, unknown>) => expectStatus(call("POST", "/api/calendar/busy", fields), 201);
+    await make({ kind: "block", note: "deep work", start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
+    await make({ kind: "event", title: "Standup", start: at(MONDAY, "15:00"), end: at(MONDAY, "15:30") });
+    await make({ title: "Dentist", start: at(MONDAY, "16:00"), end: at(MONDAY, "16:30") });
+    const told = await contextOf((await fireRun(h)).sessionId);
+    const rows = told.busy.map((entry: { kind: string; note?: string }) => [entry.kind, entry.note ?? null]);
+    expect(rows).toEqual(expect.arrayContaining([["block", "deep work"], ["event", null], ["unavailable", null]]));
+  });
+
   it("tells a run only that the time is busy", async () => {
     const open = await placedTodo("open work");
     const secret = await hiddenTodo();

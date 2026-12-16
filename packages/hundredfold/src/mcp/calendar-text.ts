@@ -81,7 +81,7 @@ function blockText(block: Row): string {
 const busyName = (busy: Row): string => (busy.kind === "block" ? "Block time" : "Busy");
 
 /** Whole days are "Days off", whatever an older row's title says. */
-const busyTitle = (busy: Row): string => (busy.allDay === true && (busy.title === "Time off" || !busy.title) ? "Days off" : oneLine(busy.title, busyName(busy)));
+export const busyTitle = (busy: Row): string => (busy.allDay === true && (busy.title === "Time off" || !busy.title) ? "Days off" : oneLine(busy.title, busyName(busy)));
 
 function busyText(busy: Row): string {
   const note = typeof busy.note === "string" && busy.note.trim() ? ` (${oneLine(busy.note)})` : "";

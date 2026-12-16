@@ -1,4 +1,4 @@
-import { calendarText, minutesText, restOfDay, scheduleText, type CalendarReply } from "./calendar-text.js";
+import { busyTitle, calendarText, minutesText, restOfDay, scheduleText, type CalendarReply } from "./calendar-text.js";
 import { changedText, settingsText, type SettingsReply } from "./calendar-settings-text.js";
 import { gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { assertIdentity, gatewayFailure } from "./work-item-result.js";
@@ -106,7 +106,7 @@ async function busy(call: Call): Promise<string> {
     : await send(call, "changing busy time", "PATCH", `/api/calendar/busy/${segment(fields, "id", "busy")}`, body);
   const row = reply.busy as Fields;
   const note = typeof row.note === "string" && row.note ? ` Note: ${row.note}.` : "";
-  return `${fields.id === undefined ? "Added" : "Changed"} ${kindWord(row)} ${row.id}: ${row.title ?? "Busy"}, ${spanText(row)}${row.repeat ? ", repeating" : ""}.${note}`;
+  return `${fields.id === undefined ? "Added" : "Changed"} ${kindWord(row)} ${row.id}: ${busyTitle(row)}, ${spanText(row)}${row.repeat ? ", repeating" : ""}.${note}`;
 }
 
 async function timeOff(call: Call): Promise<string> {

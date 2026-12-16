@@ -143,7 +143,7 @@ describe("each kind of blocked time", () => {
   it("is made with `kind` on the busy op, with a note, and is told apart when the calendar is read", async () => {
     const block = await agent.calendar({ op: "busy", args: { kind: "block", note: "deep work", start: "2027-01-05T13:00", end: "2027-01-05T15:00" } });
     const blockId = idIn(block, "busy");
-    expect(block).toBe(`Added Block time ${blockId}: Busy, ${at(TUESDAY, "13:00")} to ${at(TUESDAY, "15:00")}. Note: deep work.`.replace(": Busy,", ": Busy,"));
+    expect(block).toBe(`Added Block time ${blockId}: Block time, ${at(TUESDAY, "13:00")} to ${at(TUESDAY, "15:00")}. Note: deep work.`);
     const event = await agent.calendar({ op: "busy", args: { kind: "event", title: "Standup", repeat: { freq: "daily" }, start: "2027-01-05T09:00", end: "2027-01-05T09:15" } });
     expect(event).toMatch(/^Added Fixed event busy_\w+: Standup, .+, repeating\.$/);
     const text = await read();
