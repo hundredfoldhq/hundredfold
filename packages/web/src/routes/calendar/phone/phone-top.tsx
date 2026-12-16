@@ -25,7 +25,7 @@ function headingOf(view: ViewMode, day: DayModel, week: DayModel[]): { title: st
 }
 
 /** About what the line holds before it is cut, in letters. */
-const LINE = 31
+const LINE = 29
 
 /** Today's name in full, or as much of it as leaves room for what the scheduler says. */
 function subtitle(under: string, label: string, day: DayModel): string {

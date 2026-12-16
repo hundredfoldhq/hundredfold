@@ -7,6 +7,9 @@ import type { CardText, Tone } from "./card-text"
 /** What a row says it is, where no board does. */
 const KIND: Partial<Record<Tone, string>> = { block: BUSY_KIND_LABEL.block, preview: "Repeating" }
 
+/** A ring and not a dot: work is solid, whether or not it is on a board. */
+const NOT_WORK: ReadonlySet<Tone> = new Set(["event", "off", "block"])
+
 const second = (text: CardText): string =>
   [text.board.name, KIND[text.tone] ?? (text.board.name ? text.detail : text.sub)].filter(Boolean).join(" · ")
 
@@ -37,7 +40,7 @@ export const RowCard = forwardRef<HTMLButtonElement, React.ComponentProps<"butto
     <button ref={ref} type="button" aria-label={cardName(text, time)} data-tone={text.tone} data-now={flag(now)} data-picked={flag(picked)} className={`cal-pl__r ${className}`} {...props}>
       <i>{now ?? time.split("–")[0]}</i>
       {now && <span className="sr-only">Now</span>}
-      <b className="cal-dot" {...boardProps(text.board)} data-event={flag(!text.board.name)} aria-hidden />
+      <b className="cal-dot" {...boardProps(text.board)} data-event={flag(NOT_WORK.has(text.tone))} aria-hidden />
       <Words text={text} />
     </button>
   )

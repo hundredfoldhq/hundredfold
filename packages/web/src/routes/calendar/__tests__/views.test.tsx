@@ -331,6 +331,16 @@ describe("the phone's daily home", () => {
     expect(within(agenda).getByTestId("now-line").textContent).toContain("20:00")
   })
 
+  it("marks work by a solid dot in the week's lists, though it is on no board, and an event by a ring", async () => {
+    const external = [{ id: "ev_1", title: "Partner call", start: `${TODAY}T14:00:00.000Z`, end: `${TODAY}T15:00:00.000Z`, allDay: false, busy: true }] as unknown as CalendarWire["external"]
+    show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })], external })
+    await screen.findByTestId("hours-scroll")
+    await choose("Week")
+    const agenda = await screen.findByTestId(`agenda-${TODAY}`)
+    const rings = (name: RegExp) => within(agenda).getByRole("button", { name }).querySelectorAll("[data-event]").length
+    expect([rings(/Write the plan/), rings(/Partner call/)]).toEqual([0, 1])
+  })
+
   it("keeps the now mark to the margin of an item going on now, with no line over its card, in the week's lists", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T19:45:00.000Z`, end: `${TODAY}T20:30:00.000Z` })] })
     await screen.findByTestId("hours-scroll")
