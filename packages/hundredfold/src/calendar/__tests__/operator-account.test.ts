@@ -225,6 +225,8 @@ describe("when only the own-name calendar plans", () => {
     await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: ana }), 200);
     expect(operatorOn()).toBe(true);
     expect(ownOn(ana)).toBe(false);
+    // As the ordinary switch turns a calendar on, so it has its settings file.
+    expect((await import("../runs/config.js")).readConfigText("@operator")).toBeDefined();
   });
 
   it("is recorded as chosen by itself, and an unset leaves @operator's on and brings the own-name calendar back", async () => {
@@ -255,6 +257,102 @@ describe("when only the own-name calendar plans", () => {
     reconcile();
     expect(ownOn(ana)).toBe(true);
     expect(operatorOn()).toBe(false);
+  });
+});
+
+describe("an own-name calendar that is off and stays off", () => {
+  const view = () => account.viewOperatorAccount(h.db, h.context.getConfig());
+
+  it("says so when the choice did not turn it off, before the press and once the choice has lapsed", () => {
+    // Both calendars off but `@operator`'s, which is on: the account's was never on, so ending the choice brings nothing back.
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    expect(ownOn(ana)).toBe(false);
+    expect(view()).toMatchObject({ accountId: ana, ownCalendarStaysOff: true });
+    users.updateUser(h.db, ana, { instanceRole: "member" });
+    reconcile();
+    expect(view()).toMatchObject({ accountId: null, lapsed: true, ownCalendarStaysOff: true });
+  });
+
+  it("does not say it when the choice turned the calendar off, for choosing nobody brings it back", () => {
+    turnOnOwn(ana);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    expect(ownOn(ana)).toBe(false);
+    expect(view()).toMatchObject({ accountId: ana, ownCalendarStaysOff: false });
+    account.setOperatorAccount(h.db, null, "@operator");
+    reconcile();
+    expect(ownOn(ana)).toBe(true);
+    expect(view().ownCalendarStaysOff).toBe(false);
+  });
+
+  it("is not said of a deleted account", () => {
+    const dee = users.createUser(h.db, { email: `dee${Math.random()}@example.test`, displayName: "dee", passwordHash: null, createdBy: "@operator", instanceRole: "owner" }).id;
+    account.setOperatorAccount(h.db, dee, "@operator");
+    users.deleteUser(h.db, dee);
+    expect(view()).toMatchObject({ lapsed: true, ownCalendarStaysOff: false });
+  });
+});
+
+describe("turning the chosen account's own-name calendar on directly", () => {
+  const config = () => h.context.getConfig();
+
+  it("is refused when nothing typed is on it, and is not once the choice has ended", () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    expect(account.refusesTurningOn(h.db, slot(ana), config())).toBe(true);
+    expect(account.refusesTurningOn(h.db, slot(ben), config())).toBe(false);
+    expect(account.refusesTurningOn(h.db, "@operator", config())).toBe(false);
+    account.setOperatorAccount(h.db, null, "@operator");
+    expect(account.refusesTurningOn(h.db, slot(ana), config())).toBe(false);
+  });
+
+  it("is allowed with something typed on it, so a kept calendar can be got back to", () => {
+    turnOnOwn(ana);
+    h.db.prepare("INSERT INTO calendar_busy_blocks (id, owner, title, \"start\", \"end\", all_day, created_by, created_at, updated_at) VALUES ('bsy_k', ?, 'Dentist', ?, ?, 0, 'x', ?, ?)")
+      .run(slot(ana), at(MONDAY, "12:00"), at(MONDAY, "13:00"), at(MONDAY, "08:00"), at(MONDAY, "08:00"));
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    store.updateOwnerSettings(h.db, slot(ana), { enabled: false }, config());
+    expect(account.refusesTurningOn(h.db, slot(ana), config())).toBe(false);
+    store.updateOwnerSettings(h.db, slot(ana), { enabled: true }, config());
+    expect(ownOn(ana)).toBe(true);
+  });
+
+  it("keeps reading kept when the calendar is turned off, and a turn back on stays on after the next reconcile", () => {
+    turnOnOwn(ana);
+    h.db.prepare("INSERT INTO calendar_busy_blocks (id, owner, title, \"start\", \"end\", all_day, created_by, created_at, updated_at) VALUES ('bsy_off', ?, 'Dentist', ?, ?, 0, 'x', ?, ?)")
+      .run(slot(ana), at(MONDAY, "12:00"), at(MONDAY, "13:00"), at(MONDAY, "08:00"), at(MONDAY, "08:00"));
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    store.updateOwnerSettings(h.db, slot(ana), { enabled: false }, config());
+    expect(account.viewOperatorAccount(h.db, config())).toMatchObject({ state: "kept", keptFor: ["busy time"], ownCalendarOn: false });
+    reconcile();
+    expect(ownOn(ana)).toBe(false);
+    expect(account.viewOperatorAccount(h.db, config()).state).toBe("kept");
+    expect(account.refusesTurningOn(h.db, slot(ana), config())).toBe(false);
+    store.updateOwnerSettings(h.db, slot(ana), { enabled: true }, config());
+    reconcile();
+    expect(ownOn(ana)).toBe(true);
+    expect(account.viewOperatorAccount(h.db, config())).toMatchObject({ state: "kept", ownCalendarOn: true });
+  });
+
+  it("still reads merged for a calendar that was folded, and has nothing typed", () => {
+    turnOnOwn(ana);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    expect(account.viewOperatorAccount(h.db, config())).toMatchObject({ state: "merged", keptFor: [], ownCalendarOn: false });
+  });
+
+  it("is refused by the settings route, with a pointer to the Operator's calendar, and turning off always works", async () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    const refused = await call("PATCH", "/api/calendar/settings", { owner: slot(ana), enabled: true });
+    expect([403, 409]).toContain(refused.status);
+    if (refused.status === 409) expect(refused.body).toMatchObject({ code: "calendar_is_operators", error: expect.stringContaining("Operator's calendar") });
+    expect(ownOn(ana)).toBe(false);
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
+    store.updateOwnerSettings(h.db, "@operator", { enabled: true }, config());
   });
 });
 
@@ -384,6 +482,32 @@ describe("folding the own-name calendar in", () => {
     reconcile();
     h.repair.run(slot(ana));
     expect(heldOf(todo)).toContainEqual(kept);
+  });
+
+  it("keeps a block placed by hand on a Todo nobody auto-schedules, and plans other work around it", async () => {
+    turnOnOwn(ana);
+    // Dragged onto the grid: no auto-schedule, no estimate, no due date, so `@operator`'s calendar does not list it.
+    const plain = await createTodo({ title: "Call the bank" });
+    await personOf(plain, ana);
+    h.db.prepare("INSERT INTO calendar_work_blocks (id, todo_id, owner, \"start\", \"end\", source, pinned, reason, created_at, updated_at) VALUES ('blk_plain', ?, ?, ?, ?, 'person', 1, 'Placed by hand', ?, ?)")
+      .run(plain, slot(ana), at(MONDAY, "15:00"), at(MONDAY, "16:00"), at(MONDAY, "08:00"), at(MONDAY, "08:00"));
+    const long = await planned("Write the book", { estimateMin: 600 });
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    h.repair.run("@operator");
+    h.repair.run(slot(ana));
+    expect(heldOf(plain)).toEqual([{ owner: slot(ana), start: at(MONDAY, "15:00"), end: at(MONDAY, "16:00") }]);
+    const over = heldOf(long).filter((block) => block.owner === "@operator" && block.start < at(MONDAY, "16:00") && block.end > at(MONDAY, "15:00"));
+    expect(over).toEqual([]);
+  });
+
+  it("does not list as unscheduled a Todo whose time is kept by hand on the other calendar", async () => {
+    const todo = await withBlockPlacedByHand();
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    h.repair.run("@operator");
+    const listed = (await expectStatus(call("GET", `/api/calendar?owner=%40operator&from=${MONDAY}&to=2027-01-10`), 200)).unscheduled as Array<{ todoId: string }>;
+    expect(listed.find((item) => item.todoId === todo)).toBeUndefined();
   });
 
   it("keeps it too, with other typed rows on the calendar", async () => {

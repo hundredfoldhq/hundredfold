@@ -129,9 +129,17 @@ export interface Snapshot {
 }
 
 /** The owner's external events are those the last sync stored; a test may give its own. */
-/** What the operator's own-name calendar keeps by hand for Todos that are `@operator`'s now: planned work, counted once. */
-function heldOnOwnName(db: DatabaseType, ownName: string, rows: readonly TodoRow[]): WorkBlock[] {
-  const ours = new Set(rows.filter((row) => row.calendar === OPERATOR_ASSIGNEE && !isClosed(row.status)).map((row) => row.id));
+/**
+ * What the operator's own-name calendar keeps by hand for Todos that are `@operator`'s now: planned work, counted once.
+ * Which blocks count follows from the blocks and the calendar their Todo is on, and not from which Todos `@operator`'s
+ * calendar plans: a Todo only dragged onto the grid has no auto-schedule, and its hour is taken all the same.
+ */
+function heldOnOwnName(db: DatabaseType, ownName: string): WorkBlock[] {
+  const ours = new Set(db.prepare(
+    `SELECT work_items.id FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+     WHERE work_items.id IN (SELECT todo_id FROM calendar_work_blocks WHERE owner = ?)
+       AND work_items.status NOT IN ('done', 'cancelled') AND ${CALENDAR_OF_TODO_SQL} = '${OPERATOR_ASSIGNEE}'`,
+  ).pluck().all(ownName) as string[]);
   return listBlocks(db, ownName).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
 }
 
@@ -153,7 +161,7 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
     busy: listBusy(db, owner),
     external: placerExternal(events, todos),
     blocks: listBlocks(db, owner),
-    ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot, rows) } : {}),
+    ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot) } : {}),
     todos,
     buffers: placerBuffers(own),
     settings: placerSettings(own),

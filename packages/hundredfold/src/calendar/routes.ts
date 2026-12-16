@@ -4,7 +4,6 @@ import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gat
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
-import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
@@ -19,6 +18,8 @@ import {
   googleDisconnect, googleFinish, googleSettings, googleStart, googleStatus, googleSyncNow, type GoogleCall,
 } from "./google/routes.js";
 import type { GoogleSync } from "./google/sync.js";
+import { refusesTurningOn } from "./operator-account.js";
+import type { CalendarConfigSource } from "./store.js";
 import { OPERATOR_ACCOUNT_ROUTES } from "./operator-account-routes.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
 import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
@@ -27,7 +28,6 @@ import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
 import { CalendarError, causeOf, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
-import { seedConfigFile } from "./runs/config.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
 import type { LiveWork } from "./series-live-work.js";
@@ -40,6 +40,7 @@ import {
   type OwnerSettingsPatch,
 } from "./store.js";
 import { canonicalTimeZone } from "./time.js";
+import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
 
 /**
@@ -148,15 +149,11 @@ function parseSettings(body: Record<string, unknown>): OwnerSettingsPatch | stri
   return Object.keys(patch).length > 0 ? patch : "Name at least one setting to change";
 }
 
-/** What a calendar gets when it is turned on: its config file and, the first time, the hourly job (FR-051, FR-052). */
-function turnOn(r: CalendarRequest, owner: string): void {
-  try {
-    seedConfigFile(owner);
-  } catch (error) {
-    // The calendar works on the defaults without the file.
-    logger.warn(`[calendar] could not seed the config file of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+/** The chosen operator account's own-name calendar is not turned on directly unless something typed is on it to go back to. */
+function refuseOperatorsOwnCalendar(r: CalendarRequest, owner: string, turningOn: boolean, config: CalendarConfigSource): void {
+  if (turningOn && refusesTurningOn(initDb(), owner, config, r.deps.home)) {
+    throw new CalendarError(409, "calendar_is_operators", "This account is the operator's, so its Todos are planned on the Operator's calendar. Use that one.");
   }
-  r.deps.turnedOn();
 }
 
 async function writeSettings(r: CalendarRequest): Promise<void> {
@@ -173,13 +170,14 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
     throw new CalendarError(403, "calendar_owner_forbidden", "Only its owner turns a calendar on or off, in the app");
   }
   const config = r.deps.getConfig();
+  refuseOperatorsOwnCalendar(r, owner, patch.enabled === true, config);
   try {
     updateOwnerSettings(initDb(), owner, patch, config);
   } catch (err) {
     if (err instanceof UnknownScheduleError) return badRequest(r.res, err.message);
     throw err;
   }
-  if (patch.enabled === true) turnOn(r, owner);
+  if (patch.enabled === true) turnOnCalendar(r, owner);
   // Turned on, or moved to another zone: what is placed depends on both.
   r.deps.repair().request(owner, causeOf(caller, owner));
   json(r.res, settingsBody(owner, r.deps));

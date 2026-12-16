@@ -6,7 +6,8 @@ import {
   leavesNobodyPlanned, NotAnOwnerError, reconcile, setOperatorAccount, viewOperatorAccount,
 } from "./operator-account.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { updateOwnerSettings, type CalendarConfigSource } from "./store.js";
+import { updateOwnerSettings } from "./store.js";
+import { turnOnCalendar } from "./turn-on.js";
 import type { CalendarCaller } from "./caller.js";
 import { CalendarError, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
 
@@ -35,8 +36,8 @@ export function chosenBy(caller: CalendarCaller): string {
   return caller.kind === "person" && caller.slot.startsWith("user:") ? caller.slot : "gateway-token";
 }
 
-/** Sets the account. The page said before this that `@operator`'s calendar is turned on when the own-name one, which folds away, was the one planning. */
-function choose(db: DatabaseType, accountId: string | null, by: string, config: CalendarConfigSource): void {
+/** Sets the account, and says whether `@operator`'s calendar has to be turned on for it: the page says so before the choice. */
+function choose(db: DatabaseType, accountId: string | null, by: string): boolean {
   const turnsOn = accountId !== null && leavesNobodyPlanned(db, accountId);
   try {
     setOperatorAccount(db, accountId, by);
@@ -44,7 +45,7 @@ function choose(db: DatabaseType, accountId: string | null, by: string, config: 
     if (error instanceof NotAnOwnerError) throw new CalendarError(400, "calendar_invalid", error.message);
     throw error;
   }
-  if (turnsOn && calendarOn(config)) updateOwnerSettings(db, OPERATOR_ASSIGNEE, { enabled: true }, config);
+  return turnsOn;
 }
 
 async function write(r: CalendarRequest): Promise<void> {
@@ -58,7 +59,12 @@ async function write(r: CalendarRequest): Promise<void> {
   }
   const db = initDb();
   const config = r.deps.getConfig();
-  choose(db, accountId, chosenBy(r.deps.caller()!), config);
+  const turnsOn = choose(db, accountId, chosenBy(r.deps.caller()!));
+  if (turnsOn && calendarOn(config)) {
+    // As the ordinary switch does it, so `@operator`'s calendar gets its file and its hourly job.
+    updateOwnerSettings(db, OPERATOR_ASSIGNEE, { enabled: true }, config);
+    turnOnCalendar(r, OPERATOR_ASSIGNEE);
+  }
   if (calendarOn(config)) {
     reconcile(db, { repair: (calendar) => void r.deps.repair().run(calendar), request: (calendar) => r.deps.repair().request(calendar) }, config, r.deps.home);
   }

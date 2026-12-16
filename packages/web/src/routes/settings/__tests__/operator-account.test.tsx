@@ -37,6 +37,33 @@ describe("which account is the operator", () => {
     expect(screen.getByText(/turns on the Operator's calendar, which is shared and which employees can read/)).toBeTruthy()
   })
 
+  it("says before the press that ending the choice will not bring an own calendar back, when the choice did not turn it off", async () => {
+    api.get.mockResolvedValue(view({ accountId: "ada", state: "merged", ownCalendarStaysOff: true, choices: [choices[0]!, choices[1]!] }))
+    show()
+    expect(await screen.findByText(/If you choose nobody or another account, the Todos assigned to it are not planned/)).toBeTruthy()
+    expect(screen.getByText(/choosing nobody does not turn it on/)).toBeTruthy()
+    expect(screen.queryByText(/Choosing nobody turns its own calendar back on, and the Operator's calendar stays on/)).toBeNull()
+  })
+
+  it("says that choosing nobody brings it back and leaves the Operator's on, only when the choice turned the calendar off", async () => {
+    api.get.mockResolvedValue(view({ accountId: "ada", state: "merged", choices: [choices[0]!, choices[1]!] }))
+    show()
+    expect(await screen.findByText(/Choosing nobody turns its own calendar back on, and the Operator's calendar stays on/)).toBeTruthy()
+    expect(screen.queryByText(/If you choose nobody or another account/)).toBeNull()
+  })
+
+  it("says the Todos are not planned while the choice has lapsed and its calendar is off", async () => {
+    api.get.mockResolvedValue(view({ lapsed: true, ownCalendarStaysOff: true }))
+    show()
+    expect(await screen.findByText(/not planned until its owner turns that calendar on/)).toBeTruthy()
+  })
+
+  it("says what a kept calendar that is turned off still holds, and how to get back to it", async () => {
+    api.get.mockResolvedValue(view({ accountId: "ada", state: "kept", keptFor: ["busy time"], ownCalendarOn: false, choices: [choices[0]!] }))
+    show()
+    expect(await screen.findByText(/still holds busy time but is turned off, so it is not planning/)).toBeTruthy()
+  })
+
   it("says nothing of it when no choice does", async () => {
     api.get.mockResolvedValue(view())
     show()

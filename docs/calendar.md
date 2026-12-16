@@ -453,8 +453,11 @@ between the two. **Which account is the operator?** names the account that is yo
   connection, a time zone you set, schedules or a calendar file you changed. If something is, the calendar stays on beside
   the operator's, and so does the choice between them, and the setting says what keeps it. Nothing you typed is moved to
   the operator's calendar for you.
-- A block you placed by hand stays where it is, through the choice, every later planning and choosing nobody. The
-  operator's calendar counts its time as work already planned, so the same work is not planned a second time.
+- A block you placed by hand on the own-name calendar stays where it is, through the choice, every later planning and
+  choosing nobody, whether or not its Todo is auto-scheduled. The operator's calendar counts its time as work already
+  planned, so the same work is not planned a second time, and the Todo is not listed as unscheduled. A block you place
+  by hand on the operator's calendar after choosing is a block of that calendar: choosing nobody puts the Todo back on the
+  own-name calendar, which lets go of the planner's blocks there, and the work is planned again.
 - Nothing is deleted. Choosing nobody puts the Todos back and turns the calendar back on if the choice turned it off.
 
 With one owner account it is the operator's by itself, once. With several, nothing changes until one of them chooses in
@@ -465,6 +468,12 @@ Nothing turns the operator's calendar on by itself, because a calendar that is o
 own calendar is planning while the operator's is off, the account is not chosen by itself, the page says before you
 choose that choosing it turns the operator's calendar on, and until the operator's calendar is on the own-name calendar
 stays.
+
+Ending the choice (choosing nobody or another account, a demotion, or deleting the account) puts the Todos back on the
+account's own calendar, and turns that calendar back on only if the choice turned it off. If it was off before, it stays
+off, and those Todos are planned nowhere until its owner turns it on, which Settings says before you press, and while the
+choice reads as lapsed. While an account is the operator's, its own calendar cannot be turned on directly when nothing you
+typed is on it: use the operator's. One with something typed on it can be turned off and on again, and the setting and the choice between calendars stay while it is off, so what was typed can be got back to. Turning off always works.
 
 The setting follows an account change at the next planning after it, a restart at the latest, so for a short time after a
 change it may read as folded while the own-name calendar is still on and holds nothing. A block that was running when you

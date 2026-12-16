@@ -9,13 +9,18 @@ const NOBODY = "nobody"
 /** What the choice has done to the chosen account's own-name calendar, in words a person who never made one can follow. */
 function explain(data: OperatorAccountWire): string {
   if (data.state === "merged") {
-    return "That account's own calendar is part of the Operator's, and the Todos assigned to it are planned there. Nothing was deleted: choose nobody to bring it back."
+    return data.ownCalendarStaysOff
+      ? "The Todos assigned to that account are planned on the Operator's calendar. Its own calendar was off already, and choosing nobody does not turn it on."
+      : "That account's own calendar is part of the Operator's, and the Todos assigned to it are planned there. Nothing was deleted. Choosing nobody turns its own calendar back on, and the Operator's calendar stays on."
+  }
+  if (data.state === "kept" && data.ownCalendarOn === false) {
+    return `That account's own calendar still holds ${data.keptFor.join(", ")} but is turned off, so it is not planning. Turn it on in the calendar settings to use what is on it, and the calendar keeps its choice between the two. Its Todos are planned on the Operator's.`
   }
   if (data.state === "kept") {
     return `That account's own calendar still holds ${data.keptFor.join(", ")}, so it stays beside the Operator's for now, and the calendar keeps its choice between the two. Its Todos are planned on the Operator's.`
   }
   return data.lapsed
-    ? "The account you chose is no longer an owner. Choose again."
+    ? `The account you chose is no longer an owner. Choose again.${data.ownCalendarStaysOff ? " Its own calendar is off, so the Todos assigned to it are not planned until its owner turns that calendar on." : ""}`
     : "Until you choose, each owner account keeps its own calendar beside the Operator's."
 }
 
@@ -63,6 +68,11 @@ export function OperatorAccountSection({ asked }: { asked: boolean }) {
           </Select>
         </div>
         <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{explain(data)}</p>
+        {data.accountId !== null && data.ownCalendarStaysOff && (
+          <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+            Its own calendar is off. If you choose nobody or another account, the Todos assigned to it are not planned until its owner turns that calendar on.
+          </p>
+        )}
         <TurnsOnOperator names={data.choices.filter((choice) => choice.turnsOnOperator).map((choice) => choice.displayName)} />
         {choose.isError && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{choose.error instanceof Error ? choose.error.message : "Couldn't save that"}</p>}
       </FieldBlock>

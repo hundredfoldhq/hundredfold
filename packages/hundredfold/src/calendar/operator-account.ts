@@ -238,6 +238,13 @@ export interface OperatorAccountView {
   state: OperatorAccountState;
   /** What keeps an own-name calendar on, while `kept`. */
   keptFor: string[];
+  /**
+   * The chosen account's own-name calendar (or that of one whose choice lapsed) is off and the choice did not turn it
+   * off, so ending the choice does not bring it back and its Todos are planned nowhere until its owner turns it on.
+   */
+  ownCalendarStaysOff: boolean;
+  /** The chosen account's own-name calendar is on. Absent while no account is chosen. */
+  ownCalendarOn?: boolean;
   /** Who may be chosen, and for whom choosing turns `@operator`'s calendar on: theirs is on while it is off. */
   choices: Array<{ id: string; displayName: string; turnsOnOperator: boolean }>;
 }
@@ -246,17 +253,43 @@ function choicesOf(db: DatabaseType): OperatorAccountView["choices"] {
   return activeOwners(db).map((owner) => ({ ...owner, turnsOnOperator: leavesNobodyPlanned(db, owner.id) }));
 }
 
+/** The account whose own-name calendar the choice concerns: the chosen one, or the one whose choice lapsed. */
+function accountConcerned(db: DatabaseType): string | undefined {
+  const choice = readOperatorChoice(db);
+  if (choice.state === "chosen") return choice.accountId;
+  if (choice.state !== "lapsed") return undefined;
+  return db.prepare("SELECT 1 FROM users WHERE id = ?").get(choice.accountId) ? choice.accountId : undefined;
+}
+
+function ownCalendarStaysOff(db: DatabaseType): boolean {
+  const account = accountConcerned(db);
+  return account !== undefined && !calendarIsOn(db, `user:${account}`) && readRow(db)?.ownOffUserId !== account;
+}
+
 export function viewOperatorAccount(db: DatabaseType, config: CalendarConfigSource, home?: string): OperatorAccountView {
   const accountId = operatorAccountOf(db) ?? null;
   const choices = choicesOf(db);
   const lapsed = readOperatorChoice(db).state === "lapsed";
-  if (accountId === null) return { accountId, lapsed, state: "unset", keptFor: [], choices };
+  const staysOff = ownCalendarStaysOff(db);
+  if (accountId === null) return { accountId, lapsed, state: "unset", keptFor: [], ownCalendarStaysOff: staysOff, choices };
   const own = `user:${accountId}`;
-  // On with nothing typed is a calendar that has yet to be turned off, so it reads as folded: it holds nothing to keep.
-  const keptFor = readCalendarOwner(db, own)?.enabled === true ? typedOnCalendar(db, own, config, home) : [];
+  // Typed rows keep the calendar, on or off: one turned off by hand is still the way back to what was typed. On with
+  // nothing typed is a calendar that has yet to be turned off, so it reads as folded: it holds nothing to keep.
+  const keptFor = typedOnCalendar(db, own, config, home);
+  const ownCalendarOn = calendarIsOn(db, own);
   return keptFor.length > 0
-    ? { accountId, lapsed, state: "kept", keptFor, choices }
-    : { accountId, lapsed, state: "merged", keptFor: [], choices };
+    ? { accountId, lapsed, state: "kept", keptFor, ownCalendarOn, ownCalendarStaysOff: staysOff, choices }
+    : { accountId, lapsed, state: "merged", keptFor: [], ownCalendarOn, ownCalendarStaysOff: staysOff, choices };
+}
+
+/**
+ * Whether turning this calendar on directly has to be refused: it is the chosen account's own-name calendar, its Todos
+ * are the Operator's now, and nothing typed is on it to go back to. One with something typed may be turned back on.
+ */
+export function refusesTurningOn(db: DatabaseType, owner: string, config: CalendarConfigSource, home?: string): boolean {
+  const chosen = operatorAccountOf(db);
+  if (chosen === undefined || owner !== `user:${chosen}` || calendarIsOn(db, owner)) return false;
+  return typedOnCalendar(db, owner, config, home).length === 0;
 }
 
 /* ── Making the calendars match ──────────────────────────────────────────────── */

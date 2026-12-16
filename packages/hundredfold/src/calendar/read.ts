@@ -182,7 +182,8 @@ export function placementView(query: PlacementQuery): PlacementView {
     changedSinceSeen: changedSinceSeen(db, owner, now),
     states,
     unplaced: new Map((result?.unplaced ?? []).map((item) => [item.todoId, item.why])),
-    held: new Set(snapshot.blocks.filter((block) => block.end > at).map((block) => block.todoId)),
+    // Time another calendar keeps by hand for this one's Todos is planned work too.
+    held: new Set([...snapshot.blocks, ...(snapshot.elsewhere ?? [])].filter((block) => block.end > at).map((block) => block.todoId)),
   };
 }
 
