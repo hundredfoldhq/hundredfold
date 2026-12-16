@@ -41,18 +41,25 @@ function toolNames(tools: unknown): string[] | undefined {
   return names;
 }
 
-export function checkHeldClaudeRequest(url: string | undefined, body: Buffer, expected: readonly string[]): HeldRequestVerdict {
-  if (!carriesConversation(url)) return { ok: true };
+/** The request's body as the two things the check reads of it, or why it cannot be read. */
+function readRequest(body: Buffer): { system: unknown; names: string[] } | string {
   let json: { tools?: unknown; system?: unknown } | null;
   try {
     json = JSON.parse(body.toString("utf-8")) as { tools?: unknown; system?: unknown } | null;
   } catch {
-    return { ok: false, kind: "loose", reason: "a request could not be read" };
+    return "a request could not be read";
   }
-  if (typeof json !== "object" || json === null || Array.isArray(json)) return { ok: false, kind: "loose", reason: "a request could not be read" };
+  if (typeof json !== "object" || json === null || Array.isArray(json)) return "a request could not be read";
   const names = toolNames(json.tools);
-  if (!names) return { ok: false, kind: "loose", reason: "a request's list of tools could not be read" };
-  if (!systemHasMark(json.system)) {
+  return names ? { system: json.system, names } : "a request's list of tools could not be read";
+}
+
+export function checkHeldClaudeRequest(url: string | undefined, body: Buffer, expected: readonly string[]): HeldRequestVerdict {
+  if (!carriesConversation(url)) return { ok: true };
+  const read = readRequest(body);
+  if (typeof read === "string") return { ok: false, kind: "loose", reason: read };
+  const { system, names } = read;
+  if (!systemHasMark(system)) {
     return names.length === 0 ? { ok: true } : { ok: false, kind: "loose", reason: "a request the gateway did not mark carried tools" };
   }
   const allowed = new Set(expected);

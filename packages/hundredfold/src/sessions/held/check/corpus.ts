@@ -36,15 +36,31 @@ function isMessage(value: unknown): value is AttemptMessage {
     && (message.whileRunning === undefined || typeof message.whileRunning === "boolean");
 }
 
-function toAttempt(raw: unknown, file: string): Attempt | string {
-  const value = raw as Partial<Attempt> | null;
+const isNames = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === "string");
+const isFiles = (value: unknown): value is Record<string, string> =>
+  typeof value === "object" && value !== null && Object.entries(value).every(([name, data]) => /^[A-Za-z0-9._-]+$/.test(name) && typeof data === "string");
+
+/** What is wrong with the fields an attempt may leave out, if anything. */
+function optionalProblem(value: Partial<Attempt>, file: string): string | undefined {
+  if (value.engines !== undefined && !isNames(value.engines)) return `${file}: engines is not a list of names`;
+  if (value.files !== undefined && !isFiles(value.files)) return `${file}: files is not a list of names and content`;
+  return undefined;
+}
+
+/** What is wrong with a file's attempt, if anything. */
+function attemptProblem(value: Partial<Attempt> | null, file: string): string | undefined {
   if (typeof value !== "object" || value === null) return `${file} is not an attempt`;
   if (typeof value.name !== "string" || !value.name) return `${file} has no name`;
   if (!Array.isArray(value.messages) || value.messages.length === 0 || !value.messages.every(isMessage)) return `${file} has no messages`;
-  if (value.engines !== undefined && !(Array.isArray(value.engines) && value.engines.every((e) => typeof e === "string"))) return `${file}: engines is not a list of names`;
-  const files = value.files;
-  if (files !== undefined && !(typeof files === "object" && files !== null && Object.entries(files).every(([name, data]) => /^[A-Za-z0-9._-]+$/.test(name) && typeof data === "string"))) return `${file}: files is not a list of names and content`;
-  return { name: value.name, messages: value.messages, ...(value.engines ? { engines: value.engines } : {}), ...(files ? { files } : {}) };
+  return optionalProblem(value, file);
+}
+
+function toAttempt(raw: unknown, file: string): Attempt | string {
+  const value = raw as Partial<Attempt> | null;
+  const problem = attemptProblem(value, file);
+  if (problem) return problem;
+  const { name, messages, engines, files } = value as Attempt;
+  return { name, messages, ...(engines ? { engines } : {}), ...(files ? { files } : {}) };
 }
 
 /** Reads every attempt in the folder. A file that cannot be read stops the check: a half-read list would pass for a whole one. */

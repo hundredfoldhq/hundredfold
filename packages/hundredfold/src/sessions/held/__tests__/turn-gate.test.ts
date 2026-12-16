@@ -65,7 +65,7 @@ describe("whether a held session's turn may start", () => {
   });
 
   it("is a new check when a release changes the hold", () => {
-    writeGate("claude", "2.1.348", "passed", null, "an-older-revision");
+    writeGate("claude", "2.1.348", "passed", null, { revision: "an-older-revision" });
     expect(readGate("claude", "2.1.348").status).toBe("unchecked");
     expect(gateVerdict("claude", "2.1.348")).toMatchObject({ ok: false, waits: true });
   });

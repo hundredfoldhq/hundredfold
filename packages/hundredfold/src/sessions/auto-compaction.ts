@@ -236,7 +236,10 @@ function decideCold(input: AutoCompactInput, policy: AutoCompactPolicy, contextT
  */
 export function decideAutoCompaction(input: AutoCompactInput): AutoCompactDecision {
   // A held chat is compacted by its engine, when it needs to, and never by a command of the gateway's.
-  if (isHeldSession(input.session.id)) return { compact: false, skip: "disabled" };
+  return isHeldSession(input.session.id) ? { compact: false, skip: "disabled" } : decideUnheldCompaction(input);
+}
+
+function decideUnheldCompaction(input: AutoCompactInput): AutoCompactDecision {
   const policy = resolveAutoCompactPolicy(input.config, input.engine);
   if (!policy || !autoCompactActive(policy)) return { compact: false, skip: "disabled" };
   const skip = turnSkip(input);

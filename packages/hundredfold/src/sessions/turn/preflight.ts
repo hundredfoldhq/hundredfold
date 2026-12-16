@@ -9,7 +9,8 @@ import { opencodeMode } from "../../engines/opencode-server.js";
 import { compactCommandRefusal } from "../compact-command.js";
 import { isCalendarRunSession } from "../../calendar/runs/confine.js";
 import { heldTurnGate } from "../held/turn-gate.js";
-import { heldSystemPrompt } from "../held/context.js";
+import { heldMessage } from "../held/line.js";
+import { heldPlan } from "../held/plan.js";
 import { isWalkEngine } from "../../board-walk/settings.js";
 import { logger } from "../../shared/logger.js";
 import { effortLevelsForModel, engineSupportsRemote, engineUnavailableMessage, isKnownEngine } from "../../shared/models.js";
@@ -80,6 +81,14 @@ function refuseSessionKind(session: Session): string | undefined {
  * is its binary installed, is the employee still inside their budget. Returns
  * the error to settle as, or undefined when the turn may proceed.
  */
+/** A held session runs only while its person is a member, on a version that has passed the check, on this machine, and takes no attachment. */
+function refuseHeld(input: TurnInput): Refusal | undefined {
+  const held = heldTurnGate(input.session, input.employee, input.config);
+  if (!held.held) return undefined;
+  if (!held.ok) return { error: held.error };
+  return input.attachments.length > 0 ? { error: "This chat takes no attachments." } : undefined;
+}
+
 function refuseTurn(input: TurnInput): Refusal | undefined {
   const session = input.session;
   const kind = refuseSessionKind(session);
@@ -87,10 +96,8 @@ function refuseTurn(input: TurnInput): Refusal | undefined {
   if (!input.engineOverride && !input.engines.has(session.engine)) {
     return { error: `Engine "${session.engine}" not available` };
   }
-  // A held session runs only while its person is a member, on a version that has passed the check, on this machine.
-  const held = heldTurnGate(session, input.employee, input.config);
-  if (held.held && !held.ok) return { error: held.error };
-  if (held.held && input.attachments.length > 0) return { error: "This chat takes no attachments." };
+  const heldRefusal = refuseHeld(input);
+  if (heldRefusal) return heldRefusal;
   const missing = missingEngineMessage(input);
   if (missing) return { error: missing };
   if (session.employee && isBudgetExhausted(session.employee, input.config.budgets?.employees)) {
@@ -158,18 +165,26 @@ function contextOptionsFor(
   };
 }
 
-/** Resolve everything `engine.run` needs, or the reason the turn cannot run. */
+/**
+ * Resolve everything `engine.run` needs, or the reason the turn cannot run. A held session's turn is planned as any
+ * other's on a message that starts with the gateway's line, so that what its person wrote is words, whatever it starts
+ * with, and is then given nothing of the company's (sessions/held/plan.ts).
+ */
 export function preflightTurn(input: TurnInput): TurnPreflight {
   const refusal = refuseTurn(input);
   if (refusal) return { ok: false, ...refusal };
+  const held = heldTurnGate(input.session, input.employee, input.config);
+  if (!held.held || !held.ok) return preflightPlan(input);
+  const plan = preflightPlan({ ...input, prompt: heldMessage(input.prompt) });
+  return plan.ok ? heldPlan(plan, input.employee, held.turn.tools) : plan;
+}
 
+function preflightPlan(input: TurnInput): TurnPreflight {
   const session = input.session;
   const engineName = session.engine;
   const resumeRef = getEngineSessionRef(session, engineName);
-  const heldTurn = heldTurnGate(session, input.employee, input.config);
-  // A held session has no command: what its person writes is words, whatever it starts with, and the engine compacts by itself when it needs to.
-  const compaction = !heldTurn.held && isCompactCommand(input.prompt);
-  const declined = heldTurn.held ? undefined : commandRefusal(input, engineName, compaction, Boolean(resumeRef.id));
+  const compaction = isCompactCommand(input.prompt);
+  const declined = commandRefusal(input, engineName, compaction, Boolean(resumeRef.id));
   if (declined) return { ok: false, error: declined, declined: true };
   const { mcpConfigPath, resolvedMcp } = resolveEngineRunMcp({
     config: input.config,
@@ -185,7 +200,7 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
   const runtimeSource = runtimeSessionSource(session.source);
 
   const baseContextOptions = contextOptionsFor(input, effortLevel, resolvedMcp, runtimeSource);
-  const rawCommand = !heldTurn.held && isRawEngineCommand(engineName, input.prompt);
+  const rawCommand = isRawEngineCommand(engineName, input.prompt);
   const turnPrompt = rawCommand ? verbatimTurnPrompt(input.prompt) : withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id)));
 
   return {
@@ -200,13 +215,11 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
-    // A scheduler run's session has no Todo tools to apply it with, and a held one is told nothing of the company's.
-    boardReminder: heldTurn.held ? undefined : resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
-    ...(heldTurn.held ? {} : pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp))),
+    // A scheduler run's session has no Todo tools to apply it with.
+    boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
+    ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
     compaction,
-    prepareContext: heldTurn.held && input.employee
-      ? () => ({ fingerprint: "held", refresh: undefined, systemPrompt: heldSystemPrompt(input.employee!, heldTurn.ok ? heldTurn.turn.tools : []) })
-      : contextPreparer(baseContextOptions, resumeRef, rawCommand),
+    prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
   };
 }
 

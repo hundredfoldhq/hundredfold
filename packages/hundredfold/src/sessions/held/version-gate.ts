@@ -26,7 +26,8 @@ export function readGate(engine: string, version: string, revision: string = HOL
   return row ?? { engine, version, status: "unchecked", detail: null };
 }
 
-export function writeGate(engine: string, version: string, status: GateStatus, detail: string | null = null, revision: string = HOLD_REVISION, now: string = new Date().toISOString()): void {
+export function writeGate(engine: string, version: string, status: GateStatus, detail: string | null = null, when: { revision?: string; now?: string } = {}): void {
+  const { revision = HOLD_REVISION, now = new Date().toISOString() } = when;
   initDb().prepare(`INSERT INTO held_engine_checks (engine, version, revision, status, detail, checked_at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(engine, version, revision) DO UPDATE SET status = excluded.status, detail = excluded.detail, checked_at = excluded.checked_at`)
     .run(engine, version, revision, status, detail, now);

@@ -332,9 +332,8 @@ export class OpencodeV2ServerTurn {
       failure: this.failure ?? undefined,
       noAnswer: this.noAnswer(),
     }));
-    if (this.heldViolation && this.opts.held) return { ...result, result: "", held: { ...this.heldViolation, engine: "opencode", version: this.opts.held.version } };
     const notices = [...(this.ranOn ? [fallbackModelNotice(this.ranOn)] : []), ...(reseedNotice ? [reseedNotice] : [])];
-    return notices.length ? { ...result, notices } : result;
+    return this.withHeldViolation(notices.length ? { ...result, notices } : result);
   }
 
   /**
@@ -399,6 +398,13 @@ export class OpencodeV2ServerTurn {
 
   /** The hold refused this turn: see sessions/held/failure.ts. */
   private heldViolation?: Pick<HeldViolation, "kind" | "reason">;
+
+  /** What the turn came to, or what the hold made of it when it refused the turn. */
+  private withHeldViolation(result: EngineResult): EngineResult {
+    const held = this.opts.held;
+    if (!this.heldViolation || !held) return result;
+    return { ...result, result: "", held: { ...this.heldViolation, engine: "opencode", version: held.version } };
+  }
 
   private async stopOnServer(): Promise<void> {
     if (this.posting) await this.posting.catch(() => undefined);

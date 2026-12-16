@@ -824,6 +824,22 @@ export class OpencodeServerPool {
     return (this.deps.pickPort ?? freeLocalPort)();
   }
 
+  /**
+   * The staged configuration and the environment of a local server. A held session's server loads no plugin, not even
+   * the gateway's own, and has a home and configuration of its own (heldLocalServerEnv).
+   */
+  private stageLocalServer(
+    sessionId: string,
+    spec: OpencodeServerSpec,
+    from: { api: OpencodeApi; processOptions: OpencodeProcessOptions; accounts: OpencodeAccountStaging | undefined; password: string },
+  ): { configHandle: OpencodeConfigHandle; env: Record<string, string> } {
+    const { api, processOptions, accounts, password } = from;
+    const plugins = spec.held ? [] : localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
+    const configHandle = writeOpencodeSessionConfig(spec.resolvedMcp, `${sessionId}.server`, api, plugins, accounts);
+    const baseEnv = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);
+    return { configHandle, env: spec.held ? heldLocalServerEnv(sessionId, baseEnv) : baseEnv };
+  }
+
   private async spawnLocal(
     sessionId: string,
     spec: OpencodeServerSpec,
@@ -838,12 +854,8 @@ export class OpencodeServerPool {
     // when it settles.
     const api = knownApi ?? opencodeApiOf(await localOpencodeVersion(bin));
     const processOptions = this.processOptions();
-    // A held session loads no plugin: not even the gateway's own, whose reach is the shell the session does not have.
-    const plugins = spec.held ? [] : localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
-    const configHandle = writeOpencodeSessionConfig(spec.resolvedMcp, `${sessionId}.server`, api, plugins, accounts);
-    const baseEnv = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);
-    const env = spec.held ? heldLocalServerEnv(sessionId, baseEnv) : baseEnv;
+    const { configHandle, env } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
     logger.info(`opencode server starting for session ${sessionId}: ${bin} serve on 127.0.0.1:${port} (hundredfold tools: ${configHandle.staged ? "on" : "off"})`);
     const proc = spawn(bin, buildOpencodeServeArgs(port), {
       cwd: spec.cwd,

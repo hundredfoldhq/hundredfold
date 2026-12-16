@@ -25,20 +25,22 @@ function rulesOf(value: unknown): OpencodeRule[] | undefined {
 
 const isDenyAll = (rule: OpencodeRule): boolean => rule.action === "*" && rule.resource === "*" && rule.effect === "deny";
 
+/** The first rule after the last deny of everything that allows more than the list, or undefined when none does. */
+function looseRuleAfterLastDeny(joined: readonly OpencodeRule[], expected: readonly string[]): OpencodeRule | undefined {
+  const last = joined.reduce((at, rule, index) => (isDenyAll(rule) ? index : at), -1);
+  const allowed = new Set(expected);
+  const permitted = (rule: OpencodeRule): boolean =>
+    rule.effect === "deny" || ((rule.effect === "allow" || rule.effect === "ask") && typeof rule.action === "string" && allowed.has(rule.action));
+  return joined.slice(last + 1).find((rule) => !permitted(rule));
+}
+
 export function checkHeldAgentPermissions(agentRules: unknown, sessionRules: unknown, expected: readonly string[]): HeldPermissionVerdict {
   const agent = rulesOf(agentRules);
   if (agent === undefined || agent.length === 0) return { ok: false, kind: "slow", reason: "the engine has no such agent yet" };
   const session = sessionRules === undefined || sessionRules === null ? [] : rulesOf(sessionRules);
   if (session === undefined) return { ok: false, kind: "loose", reason: "the session's permissions could not be read" };
   const joined = [...agent, ...session];
-  let last = -1;
-  joined.forEach((rule, index) => { if (isDenyAll(rule)) last = index; });
-  if (last < 0) return { ok: false, kind: "loose", reason: "no rule denies every action" };
-  const allowed = new Set(expected);
-  for (const rule of joined.slice(last + 1)) {
-    if (rule.effect === "deny") continue;
-    if ((rule.effect === "allow" || rule.effect === "ask") && typeof rule.action === "string" && allowed.has(rule.action)) continue;
-    return { ok: false, kind: "loose", reason: "a rule after the last deny of everything allows more than the session's tools" };
-  }
+  if (!joined.some(isDenyAll)) return { ok: false, kind: "loose", reason: "no rule denies every action" };
+  if (looseRuleAfterLastDeny(joined, expected)) return { ok: false, kind: "loose", reason: "a rule after the last deny of everything allows more than the session's tools" };
   return { ok: true };
 }

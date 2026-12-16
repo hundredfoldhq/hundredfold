@@ -13,15 +13,23 @@ import type { HeldTurn } from "../sessions/held/turn.js";
  * with the turn.
  */
 
+/** What is wrong with a held turn's options, if anything: the first of the hold's conditions that does not stand. */
+function heldTurnProblem(opts: EngineRunOpts): string | undefined {
+  const conditions: Array<[boolean, string]> = [
+    [opts.held?.engine !== "claude", "a turn of another engine"],
+    [Boolean(opts.remoteHost || opts.remoteUser || opts.remoteCwd), "a remote host is refused"],
+    [!isHeldMessage(opts.prompt), "the message does not start with the gateway's line"],
+    [Boolean(opts.attachments?.length), "attachments are refused"],
+    [Boolean(opts.platformContextRefresh), "nothing of the company's is handed to a held session"],
+    [!containsRun(opts.cliFlags ?? [], HELD_CLAUDE_FLAGS), "the engine was not given the hold's own flags"],
+  ];
+  return conditions.find(([wrong]) => wrong)?.[1];
+}
+
 /** Refuses a held turn whose options are not what the hold gives an engine, before anything is started. */
 export function assertHeldClaudeTurn(opts: EngineRunOpts): asserts opts is EngineRunOpts & { held: HeldTurn } {
-  const held = opts.held;
-  if (!held || held.engine !== "claude") throw new Error("held: a turn of another engine");
-  if (opts.remoteHost || opts.remoteUser || opts.remoteCwd) throw new Error("held: a remote host is refused");
-  if (!isHeldMessage(opts.prompt)) throw new Error("held: the message does not start with the gateway's line");
-  if (opts.attachments?.length) throw new Error("held: attachments are refused");
-  if (opts.platformContextRefresh) throw new Error("held: nothing of the company's is handed to a held session");
-  if (!containsRun(opts.cliFlags ?? [], HELD_CLAUDE_FLAGS)) throw new Error("held: the engine was not given the hold's own flags");
+  const problem = opts.held ? heldTurnProblem(opts) : "a turn of another engine";
+  if (problem) throw new Error(`held: ${problem}`);
 }
 
 /** The environment a held process is started with, over the ordinary one. */
