@@ -1,3 +1,4 @@
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import * as pty from "node-pty";
 import type { EngineResult, EngineRunOpts, InterruptibleEngine, ResolvedMcpConfig } from "../shared/types.js";
 import type { OpencodeMode } from "../shared/config-types.js";
@@ -149,6 +150,8 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   ensureIdleSpawn(sessionId: string, opts: PtyIdleSpawnOpts): void {
+    // The terminal view is closed for a held session: whoever types there is past the hold.
+    if (isHeldSession(sessionId)) return;
     if (opts.cols && opts.rows) setCapped(this.lastGeom, sessionId, { cols: opts.cols, rows: opts.rows });
     setCapped(this.lastOpts, sessionId, opts);
     this.startView(sessionId, opts, false);

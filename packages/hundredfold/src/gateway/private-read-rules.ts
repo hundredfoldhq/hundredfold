@@ -79,7 +79,7 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/cron/:id/trigger", "/api/delegations", "/api/departments/:slug/archive", "/api/departments/:slug/unarchive",
     "/api/decisions", "/api/decisions/:id/answer", "/api/decisions/:id/withdraw",
     "/api/engine-limits/refresh", "/api/engine-limits/logins/retry", "/api/engines/refresh", "/api/hooks/:name/enabled", "/api/instances/:id/start",
-    "/api/internal/hook", "/api/plugins/:id/enabled", "/api/plugins/:id/reveal", "/api/plugins/rescan",
+    "/api/internal/hook", "/api/internal/held/tools-served", "/api/plugins/:id/enabled", "/api/plugins/:id/reveal", "/api/plugins/rescan",
     "/api/sessions/:id/archive", "/api/sessions/:id/compact", "/api/sessions/:id/detach", "/api/sessions/:id/duplicate",
     "/api/sessions/:id/message", "/api/sessions/:id/queue/:itemId/send-now", "/api/sessions/:id/queue/pause",
     "/api/sessions/:id/queue/resume", "/api/sessions/:id/queue/send-now", "/api/sessions/:id/reattach",

@@ -1,3 +1,5 @@
+import { checkHeldOpencodeSession, toolOutsideList } from "./opencode-held.js";
+import type { HeldViolation } from "../sessions/held/failure.js";
 import type { EngineResult, EngineRunOpts, ForegroundWork, SteerOutcome, StreamDelta } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { USER_STOP_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
@@ -330,6 +332,7 @@ export class OpencodeV2ServerTurn {
       failure: this.failure ?? undefined,
       noAnswer: this.noAnswer(),
     }));
+    if (this.heldViolation && this.opts.held) return { ...result, result: "", held: { ...this.heldViolation, engine: "opencode", version: this.opts.held.version } };
     const notices = [...(this.ranOn ? [fallbackModelNotice(this.ranOn)] : []), ...(reseedNotice ? [reseedNotice] : [])];
     return notices.length ? { ...result, notices } : result;
   }
@@ -377,7 +380,7 @@ export class OpencodeV2ServerTurn {
   }
 
   private async afterTurn(): Promise<void> {
-    if (this.terminationReason) return;
+    if (this.terminationReason || this.heldViolation) return;
     if (this.failure || this.abandonedRetry) await this.stopOnServer();
     if (!this.failure && this.needsStore()) await this.recover();
   }
@@ -393,6 +396,9 @@ export class OpencodeV2ServerTurn {
     }
     this.finish();
   }
+
+  /** The hold refused this turn: see sessions/held/failure.ts. */
+  private heldViolation?: Pick<HeldViolation, "kind" | "reason">;
 
   private async stopOnServer(): Promise<void> {
     if (this.posting) await this.posting.catch(() => undefined);
@@ -457,6 +463,15 @@ export class OpencodeV2ServerTurn {
     this.turn.readLine(JSON.stringify({ type: "session", sessionID: this.sessionId }), null);
     this.deps.onSessionId?.(this.sessionId);
     if (this.terminationReason) return;
+    // A held session's message is posted only once the gateway's tools are there and the read-back says the session is held to them.
+    if (this.opts.held) {
+      const fault = await checkHeldOpencodeSession(this.server, this.opts.held, this.sessionId, agentFromCliFlags(this.opts.cliFlags));
+      if (fault) {
+        this.heldViolation = fault;
+        this.finish();
+        return;
+      }
+    }
     const cancelled = this.opts.resumeSessionId ? await this.readHistory() : [];
     if (this.terminationReason) return;
     this.posting = this.postPrompt(cancelled);
@@ -540,10 +555,12 @@ export class OpencodeV2ServerTurn {
   /** What goes in front of the prompt: the system prompt again after a
    *  compaction, then the requests the operator cancelled and the user stopped. */
   private notices(cancelled: string[]): string[] {
+    // A held session is told nothing that quotes what its person wrote: those notices would put their words before the gateway's line.
+    const quoting = !this.opts.held;
     return [
       ...(this.notes.reseed && this.opts.systemPrompt ? [`${RESEED_PREAMBLE}\n\n${this.opts.systemPrompt}`] : []),
-      ...(cancelled.length ? [cancelledRequestsNotice(cancelled)] : []),
-      ...(this.notes.stopped.length ? [stoppedRequestsNotice(this.notes.stopped)] : []),
+      ...(quoting && cancelled.length ? [cancelledRequestsNotice(cancelled)] : []),
+      ...(quoting && this.notes.stopped.length ? [stoppedRequestsNotice(this.notes.stopped)] : []),
     ];
   }
 
@@ -672,8 +689,18 @@ export class OpencodeV2ServerTurn {
     "form.created": (data) => this.dismissForm(record(data.form) ?? {}),
   };
 
+  /** The second check of a held session: a call to any tool outside its list ends the turn. */
+  private checkHeldCall(event: V2Event, data: Record<string, unknown>): void {
+    const held = this.opts.held;
+    if (!held || this.heldViolation || !event.type.startsWith("session.tool.")) return;
+    if (!toolOutsideList(held, str(data.name))) return;
+    this.heldViolation = { kind: "loose", reason: "a call to a tool outside the session's list" };
+    void this.interrupt("Interrupted: the hold refused this turn");
+  }
+
   private onEvent(event: V2Event): void {
     const data = record(event.data) ?? {};
+    this.checkHeldCall(event, data);
     this.noteForegroundEnd(event, data);
     const handler = this.handlers[event.type];
     if (handler) {

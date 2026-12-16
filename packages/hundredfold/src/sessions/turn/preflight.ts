@@ -8,6 +8,8 @@ import { isCompactCommand, isRawEngineCommand } from "../../shared/skill-command
 import { opencodeMode } from "../../engines/opencode-server.js";
 import { compactCommandRefusal } from "../compact-command.js";
 import { isCalendarRunSession } from "../../calendar/runs/confine.js";
+import { heldTurnGate } from "../held/turn-gate.js";
+import { heldSystemPrompt } from "../held/context.js";
 import { isWalkEngine } from "../../board-walk/settings.js";
 import { logger } from "../../shared/logger.js";
 import { effortLevelsForModel, engineSupportsRemote, engineUnavailableMessage, isKnownEngine } from "../../shared/models.js";
@@ -85,6 +87,10 @@ function refuseTurn(input: TurnInput): Refusal | undefined {
   if (!input.engineOverride && !input.engines.has(session.engine)) {
     return { error: `Engine "${session.engine}" not available` };
   }
+  // A held session runs only while its person is a member, on a version that has passed the check, on this machine.
+  const held = heldTurnGate(session, input.employee, input.config);
+  if (held.held && !held.ok) return { error: held.error };
+  if (held.held && input.attachments.length > 0) return { error: "This chat takes no attachments." };
   const missing = missingEngineMessage(input);
   if (missing) return { error: missing };
   if (session.employee && isBudgetExhausted(session.employee, input.config.budgets?.employees)) {
@@ -160,8 +166,10 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
   const session = input.session;
   const engineName = session.engine;
   const resumeRef = getEngineSessionRef(session, engineName);
-  const compaction = isCompactCommand(input.prompt);
-  const declined = commandRefusal(input, engineName, compaction, Boolean(resumeRef.id));
+  const heldTurn = heldTurnGate(session, input.employee, input.config);
+  // A held session has no command: what its person writes is words, whatever it starts with, and the engine compacts by itself when it needs to.
+  const compaction = !heldTurn.held && isCompactCommand(input.prompt);
+  const declined = heldTurn.held ? undefined : commandRefusal(input, engineName, compaction, Boolean(resumeRef.id));
   if (declined) return { ok: false, error: declined, declined: true };
   const { mcpConfigPath, resolvedMcp } = resolveEngineRunMcp({
     config: input.config,
@@ -177,7 +185,7 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
   const runtimeSource = runtimeSessionSource(session.source);
 
   const baseContextOptions = contextOptionsFor(input, effortLevel, resolvedMcp, runtimeSource);
-  const rawCommand = isRawEngineCommand(engineName, input.prompt);
+  const rawCommand = !heldTurn.held && isRawEngineCommand(engineName, input.prompt);
   const turnPrompt = rawCommand ? verbatimTurnPrompt(input.prompt) : withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id)));
 
   return {
@@ -192,11 +200,13 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
-    // A scheduler run's session has no Todo tools to apply it with.
-    boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
-    ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
+    // A scheduler run's session has no Todo tools to apply it with, and a held one is told nothing of the company's.
+    boardReminder: heldTurn.held ? undefined : resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
+    ...(heldTurn.held ? {} : pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp))),
     compaction,
-    prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
+    prepareContext: heldTurn.held && input.employee
+      ? () => ({ fingerprint: "held", refresh: undefined, systemPrompt: heldSystemPrompt(input.employee!, heldTurn.ok ? heldTurn.turn.tools : []) })
+      : contextPreparer(baseContextOptions, resumeRef, rawCommand),
   };
 }
 

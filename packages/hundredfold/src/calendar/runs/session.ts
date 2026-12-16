@@ -1,3 +1,6 @@
+import { initDb } from "../../shared/db.js";
+import { holdDecision } from "../../sessions/held/standing.js";
+import type { HeldGrant } from "../../sessions/held/held-sessions.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { ApiContext } from "../../gateway/api.js";
@@ -64,5 +67,13 @@ export function spawnInput(prompt: RunPrompt, runner: Runner, onCreated: (sessio
     fallbackMode: "auto-resume",
     provenance: { source: "calendar", sourceRef: `${RUN_SESSION_KEY_PREFIX}${runId}` },
     userId: "system",
+    // A run on a board member's calendar is held, as their chats are, with its own two tools as its list.
+    ...heldRun(owner),
   };
+}
+
+/** The hold of a run on this calendar: its owner's standing as the run is made decides it. */
+function heldRun(owner: string): { held?: HeldGrant } {
+  const decision = holdDecision(initDb(), owner, "calendar-run");
+  return decision.kind === "held" ? { held: decision.grant } : {};
 }

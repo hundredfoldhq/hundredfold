@@ -1,3 +1,5 @@
+import { recordHold, type HeldGrant } from './held/held-sessions.js';
+import { heldGrantForEmployee } from './held/standing.js';
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
 import { markDelivery } from "../calendar/privacy/marks.js";
@@ -530,6 +532,8 @@ export interface CreateSessionOpts {
   fallbackTarget?: StoredFallbackTarget;
   /** The declared Claude account's canonical directory the session runs on instead of its employee's own (sessions/primary-profile.ts); undefined stores NULL. */
   claudeConfigDir?: string;
+  /** Held sessions only (sessions/held): written in the write that makes the session. */
+  held?: HeldGrant;
   /**
    * Optional human-facing excerpt override. When the prompt is scaffolded
    * (e.g. a delegation wraps the operator's ask in a brief + verbatim
@@ -596,30 +600,36 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
       ?, ?, ?, ?, ?, 'idle', ?, ?, ?
     )
   `);
-  stmt.run(
-    id,
-    opts.engine,
-    opts.source,
-    opts.sourceRef,
-    connector,
-    sessionKey,
-    replyContext,
-    opts.messageId ?? null,
-    transportMeta,
-    opts.employee ?? null,
-    opts.model ?? null,
-    title,
-    promptExcerpt,
-    opts.parentSessionId ?? null,
-    userId,
-    opts.effortLevel ?? null,
-    opts.fallbackMode ?? null,
-    opts.fallbackTarget ? JSON.stringify(opts.fallbackTarget) : null,
-    opts.claudeConfigDir ?? null,
-    now,
-    now,
-    scopeDepartment,
-  );
+  const write = db.transaction(() => {
+    stmt.run(
+      id,
+      opts.engine,
+      opts.source,
+      opts.sourceRef,
+      connector,
+      sessionKey,
+      replyContext,
+      opts.messageId ?? null,
+      transportMeta,
+      opts.employee ?? null,
+      opts.model ?? null,
+      title,
+      promptExcerpt,
+      opts.parentSessionId ?? null,
+      userId,
+      opts.effortLevel ?? null,
+      opts.fallbackMode ?? null,
+      opts.fallbackTarget ? JSON.stringify(opts.fallbackTarget) : null,
+      opts.claudeConfigDir ?? null,
+      now,
+      now,
+      scopeDepartment,
+    );
+    // Held or not is settled by the write that makes the session, so no session exists that is held and does not say so.
+    const held = opts.held ?? heldGrantForEmployee(db, opts.employee);
+    if (held) recordHold(db, id, held, now);
+  });
+  write();
 
   return {
     id,

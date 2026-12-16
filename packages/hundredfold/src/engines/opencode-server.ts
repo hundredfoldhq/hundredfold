@@ -1,3 +1,7 @@
+import os from "node:os";
+import { heldServerEnvironment } from "./opencode-held.js";
+import { ensureHeldOpencodeDirs } from "../sessions/held/folder.js";
+import type { HeldTurn } from "../sessions/held/turn.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import net from "node:net";
@@ -84,6 +88,8 @@ export interface OpencodeServerSpec extends RemoteTarget {
   /** The model the turn runs on. Not part of what a server is started with; it only tells which accounts the session may use when no session record says. */
   model?: string;
   resolvedMcp?: ResolvedMcpConfig;
+  /** A held session's server (sessions/held): its own home and configuration folders, and nothing of the user's. */
+  held?: HeldTurn;
 }
 
 export interface OpencodeServer {
@@ -229,7 +235,8 @@ export function serverFingerprint(spec: OpencodeServerSpec, accounts?: OpencodeA
   const staged = accounts ? { accounts: accounts.fingerprint } : {};
   // The deny rides in the server's environment, so a server started the other way must be replaced. Added only when the subagent tool is allowed: the default keeps the fingerprint a server had before the setting existed.
   const subagents = subagentsAllowed ? { subagents: "allowed" } : {};
-  return crypto.createHash("sha256").update(JSON.stringify({ where, mcp, ...staged, ...subagents })).digest("hex");
+  const held = spec.held ? { held: { tools: spec.held.tools, server: spec.held.serverName } } : {};
+  return crypto.createHash("sha256").update(JSON.stringify({ where, mcp, ...staged, ...subagents, ...held })).digest("hex");
 }
 
 /** What a local server starts with: the gateway's scrubbed environment, the server's password, the staged config's path and each account's key variable. The last is set explicitly, since the staged config names it as `{env:<keyEnv>}`. */
@@ -246,6 +253,20 @@ function localServerEnv(
     OPENCODE_SERVER_PASSWORD: password,
     ...(configHandle.staged ? { OPENCODE_CONFIG: configHandle.configPath } : {}),
   };
+}
+
+/**
+ * A held server adds the session's configuration to the user's and does not replace it, so it would start the user's
+ * servers and plugins. It gets a home and configuration folder of its own, empty, and keeps the usual data folder,
+ * where its sign-in is.
+ */
+function heldLocalServerEnv(sessionId: string, base: Record<string, string>): Record<string, string> {
+  const realHome = process.env.HOME ?? os.homedir();
+  return heldServerEnvironment(
+    base,
+    ensureHeldOpencodeDirs(sessionId),
+    { data: process.env.XDG_DATA_HOME ?? path.join(realHome, ".local", "share"), cache: process.env.XDG_CACHE_HOME ?? path.join(realHome, ".cache") },
+  );
 }
 
 /** Compare dotted numeric versions: negative when a < b. A pre-release or build
@@ -817,10 +838,12 @@ export class OpencodeServerPool {
     // when it settles.
     const api = knownApi ?? opencodeApiOf(await localOpencodeVersion(bin));
     const processOptions = this.processOptions();
-    const plugins = localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
+    // A held session loads no plugin: not even the gateway's own, whose reach is the shell the session does not have.
+    const plugins = spec.held ? [] : localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
     const configHandle = writeOpencodeSessionConfig(spec.resolvedMcp, `${sessionId}.server`, api, plugins, accounts);
-    const env = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);
+    const baseEnv = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);
+    const env = spec.held ? heldLocalServerEnv(sessionId, baseEnv) : baseEnv;
     logger.info(`opencode server starting for session ${sessionId}: ${bin} serve on 127.0.0.1:${port} (hundredfold tools: ${configHandle.staged ? "on" : "off"})`);
     const proc = spawn(bin, buildOpencodeServeArgs(port), {
       cwd: spec.cwd,

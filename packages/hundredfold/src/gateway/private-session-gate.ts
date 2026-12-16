@@ -1,3 +1,4 @@
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
@@ -52,7 +53,7 @@ const isOperator = ({ reader }: Visibility): boolean => reader.kind === "person"
 function mayUse(route: ParsedRoute, seen: Visibility, session: Session): boolean {
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOperator(seen);
   // A copy would be no run's session, and so open to everyone.
-  if (isPost(route, "/api/sessions/:id/duplicate") && isMemberRun(initDb(), session.id)) return false;
+  if (isPost(route, "/api/sessions/:id/duplicate") && (isMemberRun(initDb(), session.id) || isHeldSession(session.id))) return false;
   if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
   return !answersWithContent(route) || canReadSession(seen, session);
 }

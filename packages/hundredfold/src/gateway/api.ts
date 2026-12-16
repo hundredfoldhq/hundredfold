@@ -1,4 +1,8 @@
 export { resumePendingWebQueueItems } from "./callback-queue-recovery.js";
+import { awaitHandover, toolsServed } from "../sessions/held/handover.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
+import { heldEvents } from "../sessions/held/events.js";
+import { TOOLS_SERVED_PATH } from "../mcp/held-handover.js";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -5376,6 +5380,13 @@ export async function handleApiRequest(
       if (handled) return;
     }
 
+    // POST /api/internal/held/tools-served: a held session's server says the engine has its tools (sessions/held/handover.ts)
+    if (method === "POST" && pathname === TOOLS_SERVED_PATH) {
+      const identity = resolveCallerIdentity(req.headers, { sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true });
+      if (identity.kind !== "session" || !isHeldSession(identity.callerId)) return json(res, { error: "forbidden" }, 403);
+      return json(res, { served: toolsServed(identity.callerId) });
+    }
+
     // POST /api/internal/hook — receive Claude Code turn hooks from the relay script
     if (method === "POST" && pathname === "/api/internal/hook") {
       if (!context.hookRegistry || !context.hookSecret) {
@@ -5447,6 +5458,13 @@ export async function handleApiRequest(
       if (rejected) return json(res, { message: rejected.body }, rejected.status);
       const hundredfoldSessionId = hookSessionId!;
       const hook = hookBody.hook!;
+      // A held session's message goes only once the gateway's server has handed the engine its tools.
+      if (hook.hook_event_name === "UserPromptSubmit" && isHeldSession(hundredfoldSessionId)) {
+        if (!(await awaitHandover(hundredfoldSessionId))) {
+          heldEvents.violation(hundredfoldSessionId, { kind: "missing", reason: "the gateway's tools did not reach the engine in time" });
+          return json(res, { message: "The gateway's tools did not reach the engine in time." }, 451);
+        }
+      }
       context.hookRegistry.deliver(hundredfoldSessionId, hook);
       // Central engineSessionId capture: persist claude's OWN session id the moment
       // it reports one (SessionStart, or Stop as backup), independent of turn state.

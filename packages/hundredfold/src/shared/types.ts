@@ -380,6 +380,8 @@ export interface EngineRunOpts extends SessionRemoteTarget {
    *  `result` as a follow-up assistant message and restore idle status.
    *  `sessionId` is the engine-native session id ("" if unknown). */
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
+  /** A held session's turn (sessions/held): the engine holds it to the gateway's own tools, on every turn. */
+  held?: import("../sessions/held/turn.js").HeldTurn;
 }
 
 /**
@@ -425,6 +427,8 @@ export interface EngineResult {
    *  engine doesn't surface usage. */
   contextTokens?: number;
   error?: string;
+  /** The hold refused the turn (sessions/held/failure.ts); `error` and `result` are then the runner's to say. */
+  held?: import("../sessions/held/failure.js").HeldViolation;
   /** Set by a `/compact` turn that compacted: the context size either side of
    *  it, as far as the engine reports them. */
   compaction?: import("./compaction-stats.js").CompactionStats;
@@ -1132,4 +1136,4 @@ export type { HundredfoldConfig, OperatorAlertEvent, OperatorAlertEvents, Portal
 
 /** A purpose-built hundredfold MCP toolset served instead of the company belt
  *  (mcp/server.ts). */
-export type HundredfoldToolset = "board-walk" | "calendar-run";
+export type HundredfoldToolset = "board-walk" | "calendar-run" | "held-chat";
