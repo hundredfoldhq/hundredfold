@@ -250,3 +250,27 @@ store's writes (one per committed change set, not per row), and as `kind: "run"`
 or is undone and `kind: "sync"` when a sync goes through or fails, since neither need change anything on the calendar.
 They are filtered with the same readable rule as `GET /api/calendar` (task T039b). The web app invalidates
 `['work-items', 'calendar', owner]`.
+
+## One operator, personal departments and recurring work (proposed)
+
+None of this is built (calls C78 to C90). Errors are `{error, code}` like the rest. "The person" is the
+signed-in owner account, or the gateway's own token for `@operator`. No session may call a route marked †.
+The first two rows are what the setting's own route must give, whatever path it ships under.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/calendar/operator-account` † | | `{account, chosenBy, chosenAt, valid, choices[], closes}`. `closes` is what choosing each account would close, and to whom |
+| `PUT /api/calendar/operator-account` † | `{account: <user id> \| null, confirm: true}` | `409 operator_account_confirm` without `confirm`, with the list. `403 operator_account_chosen` to anyone but the chosen account while it is valid |
+| `POST /api/calendar/bring-over` † | `{preview?: true}` | `{moves, left, named}`: counts for each table, what is left and why, and the names of hours others will see. Without `preview` it does it, in one transaction. `409 nothing_to_bring` |
+| `GET`, `POST /api/boards/personal/employees` † | `{displayName, persona, engine?, model?}` | The person's employees; `201` with the new one. `409 operator_account_unset` where several owners share `@operator` |
+| `PATCH`, `DELETE /api/boards/personal/employees/:name` † | the same fields | `404` for an employee that is not theirs |
+| `PUT /api/boards/:department/employees/:employee` | | gains `409 personal_department` on a personal board: make an employee there instead |
+| `GET /api/org`, `GET /api/org/employees/:name` | | another person's personal employee comes without `persona` |
+| `POST /api/work-items/:id/dispatch`, `POST /api/delegations` | | on a personal board: start the employee named when it is of that department, else `409 personal_board` as now. `409 assignee_required` when the Todo names none |
+| `POST /api/sessions`, `/api/delegations`, `/api/sessions/:id/message` | | `403 personal_employee` when the caller acts for a different person than the employee or session it names, and the other way round |
+| `POST`, `PATCH /api/calendar/series` | `template.autoStart` | needs `template.assignee`; on a personal board one of that department, else `409 personal_board` |
+| `POST`, `PUT /api/cron` | `todo` | `false` keeps no Todo for its runs. A personal employee as `employee` is `409 personal_employee` |
+| `GET /api/cron` | | gains `series[]`: `{id, title, owner, employee, rule, nextAt}` for the repeating Todos that start an employee and that the caller may read |
+
+A `403 private_mark` is not given to a personal employee for a write that only its own person's board would
+hold back (call C84). Moving a Todo off that board still gives it, by whichever route.

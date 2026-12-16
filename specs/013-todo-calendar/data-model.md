@@ -8,6 +8,8 @@ row-soundness check. No existing table changes shape. No foreign keys to `work_i
 
 Conventions:
 - **owner**: a person slot, `@operator` (the operator's calendar, signed in or not) or `user:<id>`.
+  *(Proposed, call C78: `@operator` is the account chosen as the operator's, and the gateway's own
+  token. Another owner account holds only its `user:<id>`.)*
 - **instants**: ISO-8601 UTC text, minute precision, multiples of 5 minutes for placed blocks.
 - **zones**: IANA names. **dates**: `YYYY-MM-DD` in the owner's zone.
 - **json** columns hold small validated documents; their shapes are below.
@@ -283,6 +285,11 @@ A personal board is always private (soundness check). A board with no row is not
 Members of a private board: users with a `board_members` row on it, employees whose
 department is the board, employees granted here, and the scheduler acting for a member.
 
+*(Proposed, calls C81 and C82.)* A personal board's own department counts too: an employee in it is a
+personal employee of `personal_owner`, and is on exactly the private boards that person is on. That is
+worked out from the roster and `board_privacy` on each request and stored nowhere. No new row here may
+name a personal board; those that do keep working until removed.
+
 ### `session_requesters`
 | column | type | notes |
 |---|---|---|
@@ -294,7 +301,9 @@ department is the board, employees granted here, and the scheduler acting for a 
 
 No row = no requester (cron, hooks, board walk). A session is a member of a private board
 if its employee is a member, or its requester is and `scope_board` is null or that board.
-Department scope limits a scoped employee's session whatever its requester.
+Department scope limits a scoped employee's session whatever its requester. *(Proposed, calls C82 and
+C84: a personal employee's session acts for its person whatever its row says, and one it starts for an
+employee outside the department gets no row.)*
 
 ### `session_private_marks` (FR-078)
 | column | type | notes |
@@ -305,6 +314,10 @@ Department scope limits a scoped employee's session whatever its requester.
 
 Written when the gateway returns private-board content to an identified session: a Todo,
 comment, attachment, calendar title or brief, or the words on a member's calendar (call C44). Never removed during the session's life.
+
+*(Proposed, call C84.)* A personal employee's session gets its own personal board's mark in the
+transaction that inserts the session. No column changes: whether a mark holds a write back or travels
+is decided from the employee when asked, not stored.
 
 ## Hooks
 
@@ -340,3 +353,15 @@ Instance (`config.yaml`): `calendar.enabled` (default true, call C51), `calendar
 `calendar.runs.allowed` (`{engines, models, employees}`; default: only the instance defaults).
 
 Per user: the config file (contracts/config-file.md).
+
+## One operator, personal departments and recurring work (proposed)
+
+No new table and no changed one. What each part stores:
+
+| Part | Where |
+|---|---|
+| The operator's account, who chose it and when (C79) | The setting's own small table, which the calendar's alias brings. Its row stays when the account stops being an active owner, so "never chosen" and "no longer valid" can be told apart |
+| Personal employees (C81) | Their files, `org/<personal board>/<name>.yaml`, like any employee's |
+| What Bring over moved (C80) | One `calendar_changes` row: entity `config`, id `bring-over`, `after` the ids by table and what was left, no words. The rule for each table is in personal-department.md, section 2 |
+| A repeating Todo that starts its employee (C89) | `autoStart: true` in `calendar_series.template`, beside `assignee`. An older build ignores it, and starts nobody |
+| A cron job that keeps no Todo (C90) | `todo: false` on the job in `cron/jobs.json`. Absent means it keeps one. An older build ignores it, and makes one |

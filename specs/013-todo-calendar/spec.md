@@ -5,7 +5,10 @@
 **Created**: 2026-12-13
 
 **Status**: Ready to build. All clarification questions (Q1 to Q7) are answered; see
-[Clarifications](#clarifications). Re-checked against `main` on 2026-12-14.
+[Clarifications](#clarifications). Re-checked against `main` on 2026-12-14. Released since.
+**Proposed on top, not agreed and not built** (2026-12-16): one operator, personal departments and
+recurring work, FR-080 to FR-094, designed in [personal-department.md](personal-department.md).
+A requirement they change says so in a note that starts "Proposed".
 
 **Input**: Extend Todos into a calendar with automatic scheduling, so the operator can plan
 their own day in Hundredfold instead of a separate AI calendar product such as Motion. The
@@ -55,7 +58,10 @@ their employees cannot see or change the plan.
 - **Private board**: a board whose Todos, comments, attachments and linked sessions are
   readable only by its members. Any board can be marked private.
 - **Personal board**: a private board that belongs to one user. Every user has one, shown
-  apart from the other boards. Its Todos are never dispatched to an employee.
+  apart from the other boards. Its Todos are never dispatched to an employee. *(Proposed, call C83:
+  except to that person's own personal employees.)*
+- **Personal department** *(proposed)*: the personal board seen as a department, with employees of
+  its own. A **personal employee** is one whose department it is. It reads what its person reads.
 - **Calendar**: the operator's time from now onwards: their external commitments, time they
   have blocked out, and the Todo work placed into the free time.
 - **Schedulable Todo**: a Todo with an estimated duration that can be placed on the calendar.
@@ -437,8 +443,46 @@ non-member.
 
 ---
 
+### User Story 12 - Employees of my own (Priority: P1, proposed)
+
+The operator adds an employee to their personal department. It plans their calendar across every
+board they can see, works on their personal Todos when started, and talks with the other employees
+as they need. Nobody else can open what it reads or its chats. A second person with an owner account
+runs the same company and has a calendar, a board and employees of their own.
+
+**Why this priority**: the operator asked for employees that work on personal things without being
+cut off from the rest of the company.
+
+**Independent Test**: two owner accounts, one chosen as the operator's, one personal employee, one
+company employee and one private board shared with a member. Drive every row of the two tables in
+personal-department.md, sections 1 and 3, through the API and the tools.
+
+**Acceptance Scenarios**:
+
+1. **Given** a chosen operator's account, **When** another owner account asks for the operator's
+   personal board, calendar or runs by any route, **Then** they answer as if they did not exist, and
+   company settings, open boards and ordinary chats work as before.
+2. **Given** a personal employee that has read the person's calendar with its Google titles,
+   **When** it delegates to a company employee, **Then** it is allowed, the new session is not
+   marked, and it cannot open the personal board.
+3. **Given** the same session, **When** it writes a shared note, **Then** it is refused.
+4. **Given** it has read a Todo on a private board shared with others, **When** it messages an
+   employee who is not on that board, **Then** it is refused.
+5. **Given** a session that acts for another person, **When** it messages or starts the personal
+   employee, **Then** it is refused.
+6. **Given** a Todo on the personal board, **When** the person dispatches it to a personal employee,
+   **Then** that employee starts. To any other employee, every route still refuses.
+7. **Given** a shared Todo, **When** it is assigned to a personal employee, **Then** it stays on its
+   board.
+
+---
+
 ### Edge Cases
 
+- **The chosen operator's account is disabled, deleted or made a member** *(proposed)*. Personal
+  things stay closed to other owners until one of them chooses again, which is recorded.
+- **A personal employee's person loses a private board, or their account is disabled** *(proposed)*.
+  The employee loses it on its next request; with the account off, it is not started.
 - **Time zones and travel.** All times display in the user's time zone (a new setting per
   user, defaulting to the instance's, which defaults to the host's). Changing it moves nothing in absolute time. Floating rules such
   as "07:00 daily" follow the new zone from then on.
@@ -747,7 +791,8 @@ non-member.
 - **FR-070**: Todos on a personal board MUST never be dispatched to an employee, by any route
   (board walk, auto-start, Dispatch, delegation, hooks). They are placed only on their
   owner's calendar. Todos on other private boards dispatch as today, but only to employees
-  that are members of the board.
+  that are members of the board. *(Proposed, call C83: a personal board's Todos also dispatch, to the
+  employees of that personal department only. The board walk and auto-start still never start one.)*
 - **FR-071**: Employees MUST be able to do the following through Hundredfold MCP tools: read
   the calendar for a time range; add, change and remove busy blocks; mark and unmark time
   off; set and clear a Todo's fixed time, estimate, progress, minimum chunk, "no chunks",
@@ -773,13 +818,16 @@ non-member.
   with other readers, by a board move or a reparent, needs the private board's owner and a
   confirmation. An external event's title is readable only by its owner and the employees
   the owner grants on their personal board. A department-scoped employee sees nothing it
-  cannot already see today, apart from busy/free time.
+  cannot already see today, apart from busy/free time. *(Proposed, calls C78, C82 and C86: an owner
+  account other than the operator's is a person like any other here; a personal employee reads as its
+  person; a run on any calendar is read by its person alone.)*
 - **FR-074**: The calendar tools MUST fit the MCP tool budget. The plan MUST choose the
   lowest rung of the constitution's Footprint Ladder that meets FR-071 (extending
   existing tools, a skill, or a gated toolset), with token arithmetic if it adds core tools.
 - **FR-075**: Every user MUST have exactly one personal board, created when first needed,
   listed apart from the other boards wherever boards are listed or switched. It is always
-  private, cannot be deleted, archived or made not private, and takes no invites.
+  private, cannot be deleted, archived or made not private, and takes no invites. *(Proposed, call
+  C81: it may have employees of its own. Employees of other departments are no longer added to it.)*
 - **FR-076**: A board's owner MUST be able to mark it private or not. Marking a board not
   private MUST ask for confirmation, because it shows its Todos to everyone who can read
   boards. Users MUST be able to create boards of their own for their projects; a board a user
@@ -801,11 +849,63 @@ non-member.
   minutes from its last private read; who may read it never lapses. Amended by plan.md C38: a
   scheduler run's session on a member's calendar is read by that member alone, marked or not.
   Amended by plan.md C49: a Todo's scheduling fields may be changed on any board the session
-  may otherwise write to, without a reason.)*
+  may otherwise write to, without a reason. Proposed, calls C84 and C85: what a personal employee has
+  read of its own person's board and calendar does not hold back its messages, delegations and Todos.)*
 - **FR-079**: What the gateway cannot enforce MUST be stated in the product's documentation:
   an engine's own local memory and files a session writes on the host are bound by
   instructions only. Separate memory stores (private, per department) are a separate piece
   of work and are not part of this spec.
+
+**One operator** *(proposed; design in personal-department.md, sections 1 and 2)*
+
+- **FR-080**: Once an account is chosen as the operator's, every other owner account MUST find
+  nothing of what is personal to the operator, nor the operator of theirs: personal board, calendar,
+  Google events, scheduler runs, personal employees' chats, and private boards they hold no role on.
+  What an owner may do with the company MUST not change. (C78)
+- **FR-081**: The choice MUST say, before it is saved, what closes and to whom. It MUST be recorded
+  with who made it. Only the chosen account or the gateway's own token may change it while that
+  account is an active owner. When the account stops being one, personal things MUST stay closed until
+  somebody chooses again. (C79)
+- **FR-082**: What was typed on the operator's account's other calendar MUST move only when its owner
+  asks, after a preview, by the rule for each table in section 2. Its words MUST arrive as private
+  words. No `calendar_runs` row may change owner. (C80)
+
+**Personal departments** *(proposed; section 3)*
+
+- **FR-083**: A person's personal board MAY have employees of its own. Such an employee MUST read what
+  that person may read and nothing more, whoever started its session, judged on each request. It MUST
+  write with an employee's authority, never the person's. (C81, C82)
+- **FR-084**: The person, another of their personal employees, a repeating Todo and a board hook MAY start
+  a personal employee on a Todo of the personal board. No other employee may be given one by any
+  route. Assigning a Todo of another board to a personal employee MUST not move it. (C83)
+- **FR-085**: Reading its own person's board and calendar MUST not stop a personal employee from
+  messaging, delegating, commenting or making Todos, and MUST not mark who receives it. Shared notes,
+  files, skills, connectors and configuration stay refused, and so does moving a Todo off the
+  personal board. What it read on another private board is held to FR-078 in full. (C84)
+- **FR-086**: A personal employee's chats MUST be readable only by its person and that department,
+  from their first moment. A session that acts for a different person MUST NOT start it, message it
+  or be messaged by it. (C85)
+- **FR-087**: The documentation MUST say that how much a personal employee tells others is bound by
+  its instructions only. (C84)
+
+**The scheduler, cost and who adds them** *(proposed; section 4)*
+
+- **FR-088**: Turning a calendar on MUST, where its person may have personal employees (FR-091), make a
+  planner in the personal department and name it in the calendar file. A calendar already on MUST be offered one, and its file MUST NOT be changed unasked. (C86)
+- **FR-089**: A scheduler run on any calendar MUST be readable only by that calendar's person. (C86)
+- **FR-090**: The month's cost shown for a person MUST hold their runs and their personal employees'
+  chats, each counted once. (C87)
+- **FR-091**: The person MUST be able to add, change and remove their personal employees in the app. A
+  session MUST NOT. Board members get none in the first version. (C88)
+
+**Recurring work** *(proposed; section 5)*
+
+- **FR-092**: A repeating Todo MAY start its employee on each Todo it makes, at its set time or as its
+  day begins. Such a Todo MUST take no time on the person's calendar. (C89)
+- **FR-093**: A cron job MAY be set to keep no Todo for its runs. The default stays to keep one. A cron
+  job MUST NOT run as a personal employee. (C90)
+- **FR-094**: The Cron page MUST also list the repeating Todos that start an employee and that the
+  viewer may read. (C90)
 
 ### Key Entities
 
@@ -859,11 +959,17 @@ non-member.
 - **SC-008**: Connecting Google takes a new operator 15 minutes or less from written
   instructions, with no public address, domain or payment.
 - **SC-009**: No Todo on a personal board is ever dispatched to an employee. A red
-  test tries every dispatch route.
+  test tries every dispatch route. *(Proposed, call C83: to an employee who is not of that personal
+  department.)*
 - **SC-010**: A user or employee that is not a member of a private board finds none of its
   content through any list, search, feed, hook or relation. A session that has read a
   private Todo is refused a shared-note write and a delegation to a non-member. Red tests
   cover each route.
+- **SC-011** *(proposed)*: With two owner accounts and one chosen, a test that asks for every personal
+  thing of the one as the other, by every list, search, feed, socket, tool and route, finds none.
+- **SC-012** *(proposed)*: A personal employee that has read its person's calendar delegates, messages
+  and comments, and the colleague's session can still write on its own board. The same employee is
+  refused a shared note.
 
 ## Clarifications
 
@@ -924,6 +1030,17 @@ option) and the build order needed splitting for parallel work; plan calls C20 t
 the regenerated tasks.md cover them. Drifted `path:line` references were re-pinned. The
 operator's security sign-off on tokens in backups (plan R-e) is still open and is asked for
 when the Google sync stream passes review.
+
+### Operator decisions 2026-12-15 (after the release)
+
+- One calendar for each person, with no overlay to read. Shared and personal Todos are placed on it
+  together, since one person does one thing at a time.
+- A personal department with several employees of its own, not employees lent to the board.
+- They see every Todo the person sees, and no more: they act as the person, not as an all-seeing
+  admin.
+- Communication is free, in and out.
+- The scheduler is one of those employees, and its runs are the person's to read.
+- Cron and repeating Todos: an open design call, answered by C89 and C90.
 
 ### Research on what users love and request (folded in 2026-12-13)
 
