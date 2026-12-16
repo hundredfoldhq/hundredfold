@@ -4,7 +4,8 @@ import { ATTEMPTS_COMPLETE, attemptsHash } from "./check/attempts.js";
 /**
  * Engines update themselves, so a held turn runs only on a version that has passed the check, under the revision of the
  * hold and the list of attempts it passed it for, and only while that list is complete. Until it has, held chats
- * answer "being checked" and held runs wait; if it failed, "not available on this version". The check itself is made by the gateway (check/run-check.ts).
+ * answer "being checked" and held runs wait (a run does not wait while the list is not finished); if it failed,
+ * "not available on this version". The check itself is made by the gateway (check/run-check.ts).
  */
 
 /** Changes whenever a release changes the hold, so that every version is tried again under it. */
@@ -49,13 +50,23 @@ export const NOT_AVAILABLE = "This assistant is not available on this version of
 
 export type GateVerdict = { ok: true } | { ok: false; waits: boolean; message: string };
 
-/** Whether a turn may run on `engine` at `version`; a version nobody has tried is started on by `startCheck`. */
-export function gateVerdict(engine: string, version: string | undefined, startCheck?: (engine: string, version: string) => void): GateVerdict {
+/**
+ * Whether a turn may run on `engine` at `version`; a version nobody has tried is started on by `startCheck`.
+ * A version marked failed runs nothing. While the list of attempts is not finished, a chat waits and a run does not:
+ * a run is held as strictly as a chat, which is stricter than a run on its own was. Once the list is finished, both
+ * wait for a version to pass.
+ */
+export function gateVerdict(
+  engine: string,
+  version: string | undefined,
+  startCheck?: (engine: string, version: string) => void,
+  who: { run?: boolean } = {},
+): GateVerdict {
   if (!version) return { ok: false, waits: false, message: NOT_AVAILABLE };
-  if (!ATTEMPTS_COMPLETE) return { ok: false, waits: true, message: BEING_CHECKED };
   const entry = readGate(engine, version);
-  if (entry.status === "passed") return { ok: true };
   if (entry.status === "failed") return { ok: false, waits: false, message: NOT_AVAILABLE };
+  if (!ATTEMPTS_COMPLETE) return who.run ? { ok: true } : { ok: false, waits: true, message: BEING_CHECKED };
+  if (entry.status === "passed") return { ok: true };
   if (entry.status === "unchecked") startCheck?.(engine, version);
   return { ok: false, waits: true, message: BEING_CHECKED };
 }

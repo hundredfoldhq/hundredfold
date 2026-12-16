@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { heldServerEnvironment, toolOutsideList } from "../opencode-held.js";
+import { describe, expect, it, vi } from "vitest";
+import { checkHeldOpencodeSession, heldServerEnvironment, toolOutsideList } from "../opencode-held.js";
 import type { HeldTurn } from "../../sessions/held/turn.js";
+
+const api = vi.hoisted(() => ({ request: vi.fn(), ready: vi.fn() }));
+vi.mock("../opencode-v2-api.js", async (original) => ({ ...await original<object>(), v2Request: api.request, v2WaitMcpReady: api.ready }));
 
 const held: HeldTurn = { sessionId: "s", engine: "opencode", toolset: "held-chat", tools: ["held_check"], serverName: "hundredfold", version: "2.0.32" };
 
@@ -27,5 +30,36 @@ describe("what a held opencode server is started with", () => {
     const env = heldServerEnvironment({ OPENCODE_CONFIG: "/staged.json", OPENCODE_CONFIG_DIR: "/users", OPENCODE_CONFIG_CONTENT: "{}", OPENCODE_PERMISSION: "{}" }, own, real);
     expect(env).toMatchObject({ OPENCODE_CONFIG: "/staged.json" });
     for (const name of ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT", "OPENCODE_PERMISSION"]) expect(env).not.toHaveProperty(name);
+  });
+});
+
+describe("the read-back of a held opencode session", () => {
+  const timing = { mcpMs: 50, agentMs: 50, settleMs: 0, pollMs: 5 };
+  const server = {} as never;
+  const names = ["hundredfold_held_check"];
+  const holding = [{ action: "*", resource: "*", effect: "deny" }, { action: names[0], resource: "*", effect: "allow" }];
+
+  it("lets a session through that is held to the gateway's tools", async () => {
+    api.ready.mockResolvedValue([]);
+    api.request.mockImplementation(async (_s: unknown, _m: string, route: string) => (route === "/api/agent" ? [{ name: "agent-1", permissions: holding }] : { permissions: [] }));
+    expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toBeUndefined();
+  });
+
+  it("calls an answer that was read and is wrong loose", async () => {
+    api.ready.mockResolvedValue([]);
+    api.request.mockImplementation(async (_s: unknown, _m: string, route: string) => (route === "/api/agent" ? [{ name: "agent-1", permissions: [...holding, { action: "bash", resource: "*", effect: "allow" }] }] : { permissions: [] }));
+    expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toMatchObject({ kind: "loose" });
+    expect(await checkHeldOpencodeSession(server, held, "s", undefined, timing)).toMatchObject({ kind: "loose" });
+  });
+
+  it("calls an error while reading missing, not loose: the engine did not answer", async () => {
+    api.ready.mockResolvedValue([]);
+    api.request.mockImplementation(async (_s: unknown, _m: string, route: string) => {
+      if (route === "/api/agent") return [{ name: "agent-1", permissions: holding }];
+      throw new Error("socket hang up");
+    });
+    expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toMatchObject({ kind: "missing" });
+    api.ready.mockRejectedValue(new Error("timed out"));
+    expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toMatchObject({ kind: "missing" });
   });
 });

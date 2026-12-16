@@ -72,8 +72,12 @@ export function spawnInput(prompt: RunPrompt, runner: Runner, onCreated: (sessio
   };
 }
 
-/** The hold of a run on this calendar: its owner's standing as the run is made decides it. */
+/**
+ * The hold of a run on this calendar: its owner's standing as the run is made decides it. An owner who is no longer an
+ * active account, or a standing that cannot be read, makes no run: the error stops the session being made.
+ */
 function heldRun(owner: string): { held?: HeldGrant } {
   const decision = holdDecision(initDb(), owner, "calendar-run");
+  if (decision.kind === "refuse") throw new Error(`The run is not started: ${decision.reason}`);
   return decision.kind === "held" ? { held: decision.grant } : {};
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initDb } from "../../../shared/db.js";
 import { CONFIG_TOP_LEVEL_KEYS } from "../../../shared/config.js";
-import { BEING_CHECKED, gateVerdict, readGate, writeGate } from "../version-gate.js";
+import { BEING_CHECKED, NOT_AVAILABLE, gateVerdict, readGate, writeGate } from "../version-gate.js";
 
 /** While the list of attempts is not finished, no version of an engine passes, and nothing outside the code can say otherwise. */
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: false }));
@@ -17,14 +17,21 @@ beforeEach(() => { initDb().exec("DELETE FROM held_engine_checks"); });
 afterEach(() => { delete process.env.HUNDREDFOLD_HELD_ATTEMPTS_COMPLETE; });
 
 describe("while the list of attempts is not finished", () => {
-  it("makes every turn wait, whatever the gate holds, and starts no check", () => {
+  it("makes a chat wait, whatever a pass in the gate says, and starts no check", () => {
     const started = vi.fn();
     expect(gateVerdict("claude", "2.1.348", started)).toEqual({ ok: false, waits: true, message: BEING_CHECKED });
     writeGate("claude", "2.1.348", "passed");
     expect(readGate("claude", "2.1.348").status).toBe("passed");
     expect(gateVerdict("claude", "2.1.348", started)).toEqual({ ok: false, waits: true, message: BEING_CHECKED });
-    writeGate("claude", "2.1.349", "failed");
-    expect(gateVerdict("claude", "2.1.349", started)).toMatchObject({ ok: false, waits: true });
+    expect(started).not.toHaveBeenCalled();
+  });
+
+  it("lets a run on a member's calendar go on, held as strictly as a chat, until a version is marked failed", () => {
+    const started = vi.fn();
+    expect(gateVerdict("claude", "2.1.348", started, { run: true })).toEqual({ ok: true });
+    writeGate("claude", "2.1.348", "failed", "the hold failed");
+    expect(gateVerdict("claude", "2.1.348", started, { run: true })).toEqual({ ok: false, waits: false, message: NOT_AVAILABLE });
+    expect(gateVerdict("claude", "2.1.348", started)).toEqual({ ok: false, waits: false, message: NOT_AVAILABLE });
     expect(started).not.toHaveBeenCalled();
   });
 

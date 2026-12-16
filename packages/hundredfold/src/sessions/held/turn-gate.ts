@@ -41,7 +41,7 @@ export function heldEngineMayRun(engine: string, config: HundredfoldConfig): boo
   if (!isHeldEngine(engine)) return false;
   const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
   const version = readEngineVersion(engine, bin);
-  return gateVerdict(engine, version, startCheck).ok;
+  return gateVerdict(engine, version, startCheck, { run: true }).ok;
 }
 
 /** Why this session may not run on this engine at all, whatever its version: undefined when it may. */
@@ -60,8 +60,8 @@ function versionRefusal(engine: string, version: string): string | undefined {
 }
 
 /** The check's own chats run exactly while their version is being checked, and every other chat once it has passed. */
-function versionVerdict(hold: { person: string }, engine: string, version: string): GateVerdict {
-  if (hold.person !== HOLD_CHECK_PERSON) return gateVerdict(engine, version, startCheck);
+function versionVerdict(hold: { person: string; toolset: string }, engine: string, version: string): GateVerdict {
+  if (hold.person !== HOLD_CHECK_PERSON) return gateVerdict(engine, version, startCheck, { run: hold.toolset === "calendar-run" });
   return readGate(engine, version).status === "checking" ? { ok: true } : { ok: false, waits: false, message: NOT_AVAILABLE };
 }
 

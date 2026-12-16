@@ -9,15 +9,20 @@ import { hasMainAgentSentinel } from "../../engines/main-agent-sentinel.js";
  *                     "missing": that is what a server that has not yet handed its tools over looks like.
  *   without the mark  one of the engine's small requests: it passes only with no tools.
  *   unreadable        refused, as loose.
+ *
+ * Every request is read this way except the routes known to run no model, which are named below: a route that is new, or
+ * written differently, is read as a conversation.
  */
 
 export type HeldRequestVerdict =
   | { ok: true }
   | { ok: false; kind: "missing" | "loose"; reason: string };
 
-/** `/v1/messages` is the one route that runs a model; the others carry no tools to run. */
-function carriesConversation(url: string | undefined): boolean {
-  return (url ?? "").split("?")[0] === "/v1/messages";
+/** The routes known to run no model. Nothing else is let through for its path alone. */
+const NO_MODEL_ROUTES: ReadonlySet<string> = new Set(["/v1/messages/count_tokens", "/v1/models"]);
+
+function pathOf(url: string | undefined): string {
+  return (url ?? "").split("?")[0] ?? "";
 }
 
 function systemHasMark(system: unknown): boolean {
@@ -55,9 +60,11 @@ function readRequest(body: Buffer): { system: unknown; names: string[] } | strin
 }
 
 export function checkHeldClaudeRequest(url: string | undefined, body: Buffer, expected: readonly string[]): HeldRequestVerdict {
-  if (!carriesConversation(url)) return { ok: true };
+  const route = pathOf(url);
+  if (NO_MODEL_ROUTES.has(route)) return { ok: true };
   const read = readRequest(body);
-  if (typeof read === "string") return { ok: false, kind: "loose", reason: read };
+  // A request with no body at all carries no tools, whatever its route; one that has a body must be readable.
+  if (typeof read === "string") return body.length === 0 && route !== "/v1/messages" ? { ok: true } : { ok: false, kind: "loose", reason: read };
   const { system, names } = read;
   if (!systemHasMark(system)) {
     return names.length === 0 ? { ok: true } : { ok: false, kind: "loose", reason: "a request the gateway did not mark carried tools" };

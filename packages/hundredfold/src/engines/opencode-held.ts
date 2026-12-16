@@ -42,7 +42,8 @@ async function readAgentRules(server: V2Endpoint, agent: string, timing: HeldTim
 
 /**
  * Whether this session may be sent its message: the gateway's server has connected, and the agent's rules and the
- * session's own hold it to the gateway's tools. Undefined when it may. Throws nothing: what cannot be read is a fault.
+ * session's own hold it to the gateway's tools. Undefined when it may. Throws nothing: what cannot be read is a fault,
+ * "missing" when the engine did not answer and "loose" only when an answer was read and is wrong.
  */
 export async function checkHeldOpencodeSession(
   server: V2Endpoint,
@@ -62,7 +63,8 @@ export async function checkHeldOpencodeSession(
     return { kind: verdict.kind === "slow" ? "missing" : "loose", reason: verdict.reason };
   } catch (err) {
     logger.warn(`Held opencode session ${sessionId}: the hold could not be read back: ${err instanceof Error ? err.message : String(err)}`);
-    return { kind: "loose", reason: "the session's permissions could not be read" };
+    // An error while reading (a dropped connection, a timeout) is an engine that did not answer, not an answer that was wrong.
+    return { kind: "missing", reason: "the session's permissions could not be read" };
   }
 }
 
