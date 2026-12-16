@@ -564,6 +564,36 @@ describe('chords', () => {
     expect(order).toEqual(['close', 'chord'])
   })
 
+  it('holds the page\'s single plain keys while the palette is open: nothing runs and nothing is cancelled', () => {
+    const run = vi.fn()
+    mount({ 'new-chat': { run }, 'next-session': { run }, 'delete-session': { run }, 'keyboard-shortcuts': { run } }, 'linux', { palette: { isOpen: true, close: vi.fn() } })
+    for (const key of ['n', 'j', 'Backspace']) expect(press(key).defaultPrevented).toBe(false)
+    expect(press('?', { shiftKey: true }).defaultPrevented).toBe(false)
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('runs them again once the palette is closed', () => {
+    const run = vi.fn()
+    const view = mount({ 'new-chat': { run } }, 'linux', { palette: { isOpen: true, close: vi.fn() } })
+    press('n')
+    view.rerender(<Harness handlers={{ 'new-chat': { run } }} options={{ platform: 'linux', palette: { isOpen: false, close: vi.fn() } }} />)
+    press('n')
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the keys the palette does not own to the page while it is open: a modified key, a function key, Escape', () => {
+    const quickOpen = vi.fn()
+    const commands = vi.fn()
+    const closeOverlay = vi.fn()
+    mount({ 'quick-open': { run: quickOpen }, 'show-commands': { run: commands }, 'close-overlay': { run: closeOverlay } }, 'linux', { palette: { isOpen: true, close: vi.fn() } })
+    press('p', { ctrlKey: true })
+    press('F1')
+    press('Escape')
+    expect(quickOpen).toHaveBeenCalledOnce()
+    expect(commands).toHaveBeenCalledOnce()
+    expect(closeOverlay).toHaveBeenCalledOnce()
+  })
+
   it('leaves a closed palette alone', () => {
     const close = vi.fn()
     mount(closeAll(), 'linux', { palette: { isOpen: false, close } })

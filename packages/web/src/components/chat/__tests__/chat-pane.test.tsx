@@ -241,7 +241,7 @@ describe('ChatPane', () => {
     expect(container.querySelector('[data-chat-pane-body]')?.hasAttribute('data-composer-float')).toBe(false)
   })
 
-  it('renders pane-owned chrome only in a multi-pane layout, without a header close button', () => {
+  it('renders pane-owned chrome only in a multi-pane layout, without a header close button or status dot', () => {
     const onFocus = vi.fn()
     liveSessionState = {
       ...liveSessionDefaults,
@@ -266,7 +266,7 @@ describe('ChatPane', () => {
 
     expect(screen.getByTestId('chat-pane-title-bar')).toBeTruthy()
     expect(screen.getByTestId('pane-tab-strip-stub')).toBeTruthy()
-    expect(screen.getByTestId('chat-pane-status-dot').getAttribute('style')).toContain('var(--system-blue)')
+    expect(screen.queryByTestId('chat-pane-status-dot')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Close #9 - Focus work' })).toBeNull()
 
     rerender(

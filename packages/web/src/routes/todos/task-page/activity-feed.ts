@@ -1,5 +1,5 @@
 import type { LinkedSessionWire, WorkItemCommentWire, WorkItemEventWire, WorkItemRunWire } from "@/lib/api"
-import { buildCommentThread, type CommentThreadNode } from "../comment-thread"
+import { buildCommentTree, threadReplies, type CommentThreadNode } from "../comment-thread"
 
 /* The pure models behind two tabs of Todo detail. Activity is one feed of field
  * changes, session links, comments and run attempts, oldest first, cut into
@@ -156,14 +156,29 @@ function newestFirst(a: WorkItemCommentWire, b: WorkItemCommentWire): number {
   return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
 }
 
-/** The Comments tab's threads, newest first. A thread sits where its top-level comment was
- *  written, so a late reply does not lift an old thread to the top. Inside a thread the top-level
- *  comment stays at the head and the replies run newest first. A reply whose parent is not
- *  loaded stands as a top-level comment at its own time. */
+/** The Comments tab's threads, newest first. A thread sits where its top-level comment was written, so a
+ *  late reply does not lift an old thread to the top. At every level the siblings run newest first, and a
+ *  reply's own replies sit directly under it, before its next sibling. A reply whose parent is not loaded
+ *  stands as a top-level comment at its own time. */
 export function commentThreads(comments: WorkItemCommentWire[]): CommentThreadNode[] {
-  return buildCommentThread(comments)
-    .map((node) => ({ ...node, replies: [...node.replies].sort(newestFirst) }))
-    .sort((a, b) => newestFirst(a.comment, b.comment))
+  const roots = buildCommentTree(comments)
+  // Iterative, so a very long chain of replies cannot overflow the stack.
+  const pending = [...roots]
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    node.replies.sort((a, b) => newestFirst(a.comment, b.comment))
+    pending.push(...node.replies)
+  }
+  return roots.sort((a, b) => newestFirst(a.comment, b.comment))
+}
+
+/** Each comment's top-level comment: the thread whose fold holds it. */
+export function threadRootIds(threads: CommentThreadNode[]): Map<string, string> {
+  const rootOf = new Map<string, string>()
+  for (const thread of threads) {
+    rootOf.set(thread.comment.id, thread.comment.id)
+    for (const reply of threadReplies(thread)) rootOf.set(reply.comment.id, thread.comment.id)
+  }
+  return rootOf
 }
 
 export function stripCommentMarkers(body: string): string {

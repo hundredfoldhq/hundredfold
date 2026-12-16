@@ -48,7 +48,7 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
 
     fireEvent.click(within(empty).getByRole('button', { name: /New chat/ }))
     const bar = await screen.findByTestId('chat-pane-title-bar')
-    expect([...document.querySelectorAll('button[aria-label^="Close"]')].filter((b) => !b.hasAttribute('data-close-all-tabs'))).toHaveLength(1)
+    expect(document.querySelectorAll('button[aria-label^="Close"]')).toHaveLength(1)
 
     fireEvent.click(tabButton(/^Close tab /, bar))
     await waitFor(() => expect(document.querySelector('[data-empty-workspace]')).not.toBeNull())
@@ -67,7 +67,7 @@ describe('closing a lone chat from its own title bar in the desktop shell', () =
     localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: [], focusedId: null, focusHistory: [] }))
     renderRoute('/')
     const bar = await screen.findByTestId('chat-pane-title-bar')
-    fireEvent.click(within(bar).getByRole('button', { name: /^Close (?!all tabs)/ }))
+    fireEvent.click(within(bar).getByRole('button', { name: /^Close / }))
 
     await waitFor(() => expect(document.querySelector('[data-empty-workspace]')).not.toBeNull())
     expect(document.querySelector('[data-chat-pane-session]')).toBeNull()

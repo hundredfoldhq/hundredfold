@@ -12,15 +12,19 @@ export const ANCHOR_ATTRIBUTE = "data-anchor-id"
  * refetch that follows it. This restores the anchored row to the offset it had
  * before the commit, then re-anchors for the next one.
  *
- * The caller must wire the returned handler to the container's `onScroll`.
+ * The caller must wire the returned handler to the container's `onScroll`; it answers the anchor it took.
  * Without it a reader who scrolls between two commits is corrected back to
  * where they were, which is the same jump seen from the other side.
+ *
+ * `scopeAttribute` is for a container of columns side by side (the Todos board): the anchor is a
+ * row in view on both axes and is not followed into another column. See `captureVisibleAnchor`.
  */
 export function useScrollAnchor(
   ref: RefObject<HTMLElement | null>,
   enabled = true,
   attribute = ANCHOR_ATTRIBUTE,
-): () => void {
+  scopeAttribute: string | null = null,
+): () => ScrollAnchor | null {
   const anchorRef = useRef<ScrollAnchor | null>(null)
 
   // No dependency array on purpose: any commit can be the one that changed a
@@ -37,11 +41,12 @@ export function useScrollAnchor(
     // on mount — would otherwise drag the container back to where it started.
     const previous = anchorRef.current
     if (previous && previous.scrollTop > 0) restoreVisibleAnchor(node, previous)
-    anchorRef.current = captureVisibleAnchor(node, attribute)
+    anchorRef.current = captureVisibleAnchor(node, attribute, null, scopeAttribute)
   })
 
   return useCallback(() => {
     const node = ref.current
-    if (node && enabled) anchorRef.current = captureVisibleAnchor(node, attribute)
-  }, [ref, enabled, attribute])
+    if (node && enabled) anchorRef.current = captureVisibleAnchor(node, attribute, null, scopeAttribute)
+    return anchorRef.current
+  }, [ref, enabled, attribute, scopeAttribute])
 }

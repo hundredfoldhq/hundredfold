@@ -17,6 +17,8 @@ export interface BackupRunOptions {
   registryPath?: string;
   /** Overrides codec resolution. Both branches ship, so both must be drivable. */
   codec?: ArchiveCodec;
+  /** Leave the calendar's OAuth tokens out of every home's archive (archive.ts). */
+  withoutCalendarSecrets?: boolean;
 }
 
 export interface BackupRunResult {
@@ -60,7 +62,8 @@ export async function runBackupRun(options: BackupRunOptions): Promise<BackupRun
       // independence holds structurally rather than depending on that function
       // never throwing.
       try {
-        targets.push(await createSnapshot(target, options.root, options.now, codec));
+        const { withoutCalendarSecrets } = options;
+        targets.push(await createSnapshot(target, options.root, options.now, codec, { withoutCalendarSecrets }));
       } catch (error) {
         targets.push(failedTarget(target.name, options.root, error));
       }

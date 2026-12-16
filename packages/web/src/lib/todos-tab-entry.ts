@@ -12,9 +12,18 @@ import { gatewayFileRef, type GatewayFileRef } from './gateway-file'
 
 export const OPEN_PARAM = 'open'
 const OPEN_TODOS = 'todos'
+const OPEN_CALENDAR = 'calendar'
 
 /** The chat route, asking for the Todos tab. */
 export const TODOS_TAB_HREF = `/?${OPEN_PARAM}=${OPEN_TODOS}`
+
+/** The chat route, asking for the calendar's tab. */
+export const CALENDAR_TAB_HREF = `/?${OPEN_PARAM}=${OPEN_CALENDAR}`
+
+/** Whether the query string asks for the calendar's tab. */
+export function hasCalendarOpenIntent(search: string): boolean {
+  return new URLSearchParams(search).get(OPEN_PARAM) === OPEN_CALENDAR
+}
 
 const OPEN_TODO_BOARD_PREFIX = 'todo-board:'
 

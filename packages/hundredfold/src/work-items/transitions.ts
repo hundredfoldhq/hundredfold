@@ -1,6 +1,7 @@
 import { listSessionsByWorkItem } from '../sessions/registry.js';
 import { isExecutionAttempt } from './link-role.js';
 import { openTodoDetachments } from './todo-detachments.js';
+import { dropOccurrenceDispatch } from '../calendar/occurrence-dispatch.js';
 import { initDb } from '../shared/db.js';
 import { clearWorkItemRecovery } from './recovery-rows.js';
 import { isChildSettle, recordChildSettle } from './child-settles.js';
@@ -239,6 +240,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
       throw new TransitionError('conflict', `work item ${id} changed concurrently (expected status ${from})`);
     }
 
+    if (closing) dropOccurrenceDispatch(db, id, actor);
     const releasedSessions = target === 'backlog' ? releaseSelfStartedLinks(db, id) : [];
     // The operator resuming stopped work, or sending it back from review,
     // answers the incident the recovery sweep classified before it (the sweep

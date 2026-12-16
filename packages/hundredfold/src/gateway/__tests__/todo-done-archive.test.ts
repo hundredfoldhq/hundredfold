@@ -24,6 +24,7 @@ let pending: typeof import("../../sessions/todo-archive-pending.js");
 let openWorkItemRun: typeof import("../../work-items/runs.js").openWorkItemRun;
 let initDb: typeof import("../../shared/db.js").initDb;
 let stop: () => void;
+let autoArchive = true;
 
 const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
 const queuedKeys = new Set<string>();
@@ -54,10 +55,11 @@ beforeAll(async () => {
   writeEmployee("owner-dev");
   const { refreshOrg } = await import("../org-registry.js") as unknown as { refreshOrg: (config?: unknown) => unknown };
   refreshOrg(context.getConfig());
-  stop = startTodoDoneArchive(env());
+  stop = startTodoDoneArchive(env(), () => autoArchive);
 });
 afterAll(() => stop());
 beforeEach(() => {
+  autoArchive = true;
   events.length = 0;
   queuedKeys.clear();
   for (const row of pending.listPendingArchives()) pending.deletePendingArchive(row.sessionId);
@@ -127,6 +129,42 @@ describe("every route to done archives a top-level Todo's tree", () => {
     transition(t.child.id, "done", "operator", { human: true });
     transition(t.root.id, "done", "reconciler", { human: true });
     expectArchived(t.ids);
+  });
+});
+
+describe("the auto-archive setting (sessions.archiveOnDone)", () => {
+  it("archives nothing when a top-level Todo reaches done with the setting off", async () => {
+    autoArchive = false;
+    const t = await tree("Setting off");
+    transition(t.child.id, "done", "operator", { human: true });
+    transition(t.root.id, "done", "operator", { human: true });
+    expectKept([...t.ids, t.operatorChat.id]);
+    expect(archivedEvents()).toEqual([]);
+  });
+
+  it("still archives those sessions through the bulk action, which the setting does not gate", async () => {
+    autoArchive = false;
+    const t = await tree("Setting off, bulk");
+    transition(t.child.id, "done", "operator", { human: true });
+    transition(t.root.id, "done", "operator", { human: true });
+    expectKept(t.ids);
+    const res = await call("POST", "/api/work-items/archive-done-sessions", {});
+    expect(res.status).toBe(200);
+    expectArchived(t.ids);
+  });
+
+  it("takes effect on the next move without a restart: on again archives the next done Todo", async () => {
+    autoArchive = false;
+    const off = await tree("Off then on, first");
+    transition(off.child.id, "done", "operator", { human: true });
+    transition(off.root.id, "done", "operator", { human: true });
+    expectKept(off.ids);
+    autoArchive = true;
+    const on = await tree("Off then on, second");
+    transition(on.child.id, "done", "operator", { human: true });
+    transition(on.root.id, "done", "operator", { human: true });
+    expectArchived(on.ids);
+    expectKept(off.ids);
   });
 });
 
@@ -479,7 +517,7 @@ describe("POST /api/work-items/archive-done-sessions", () => {
     if (status === "running") registry.updateSession(delegate.id, { status });
     // Done before the trigger existed: nothing listening, as on a database from before.
     stop();
-    try { transition(root.id, "done", "operator", { human: true }); } finally { stop = startTodoDoneArchive(env()); }
+    try { transition(root.id, "done", "operator", { human: true }); } finally { stop = startTodoDoneArchive(env(), () => autoArchive); }
     return { root, ids: [s.id, delegate.id], s, delegate };
   }
 

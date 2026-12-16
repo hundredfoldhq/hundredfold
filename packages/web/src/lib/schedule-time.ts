@@ -1,6 +1,9 @@
-/* Time-of-day helpers for the date-time picker and the "later" surfaces: pure functions over the viewer's local time
- * zone, so the picker, its presets and the labels that name a scheduled time all agree. A scheduled time is always an
- * ISO instant on the wire; everything here is how a person reads and enters one. */
+import { browserTimeZone, instantOf, todoDateValue, wallClockIn, type DatedTodo } from "./todo-dates"
+
+/* Time-of-day helpers for the date-time picker and the "later" surfaces: pure functions over one time zone, so the
+ * picker, its presets and the labels that name a scheduled time all agree. A scheduled time is always an ISO instant on
+ * the wire; everything here is how a person reads and enters one. The zone is the browser's unless the surface gives the
+ * person's own, as a Todo's does: its dates are all read in that one. */
 
 /** The gateway refuses a scheduled time more than this far ahead. */
 export const MAX_SCHEDULE_DAYS = 366
@@ -15,29 +18,37 @@ export interface SchedulePreset {
   at: Date
 }
 
-function atLocal(base: Date, dayOffset: number, hour: number, minute = 0): Date {
-  return new Date(base.getFullYear(), base.getMonth(), base.getDate() + dayOffset, hour, minute, 0, 0)
-}
+/** `YYYY-MM-DD` as whole days since 1970, and back: a day is a calendar day, whatever the zone. */
+const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00.000Z`) / DAY_MS
+const dayPlus = (day: string, days: number): string => new Date((dayNumber(day) + days) * DAY_MS).toISOString().slice(0, 10)
+const weekdayOf = (day: string): number => new Date(dayNumber(day) * DAY_MS).getUTCDay()
+
+/** The day `zone` reads at an instant. */
+export const dayIn = (date: Date, zone = browserTimeZone()): string => wallClockIn(date.getTime(), zone).day
+
+/** The instant at which `zone`'s clock reads `time` on `day`. */
+export const atIn = (day: string, time: string, zone = browserTimeZone()): Date => new Date(instantOf({ day, time }, zone))
 
 export function pad2(n: number): string {
   return String(n).padStart(2, "0")
 }
 
 /** `HH:MM`, 24-hour, as the time row shows and takes it. */
-export function formatClock(date: Date): string {
-  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+export function formatClock(date: Date, zone = browserTimeZone()): string {
+  return wallClockIn(date.getTime(), zone).time
 }
 
 /** The quick choices: In 1 hour, This evening 18:00 (gone from 17:00 on), Tomorrow 09:00, Monday 09:00 (gone when Monday
  *  is tomorrow, which the row above already says). */
-export function schedulePresets(now: Date): SchedulePreset[] {
+export function schedulePresets(now: Date, zone = browserTimeZone()): SchedulePreset[] {
+  const today = wallClockIn(now.getTime(), zone)
   const presets: SchedulePreset[] = [
     { id: "hour", label: "In 1 hour", at: new Date(Math.floor(now.getTime() / 60_000) * 60_000 + 3_600_000) },
   ]
-  if (now.getHours() < 17) presets.push({ id: "evening", label: "This evening 18:00", at: atLocal(now, 0, 18) })
-  presets.push({ id: "tomorrow", label: "Tomorrow 09:00", at: atLocal(now, 1, 9) })
-  const untilMonday = ((8 - now.getDay()) % 7) || 7 // days to the next Monday, never today
-  if (untilMonday > 1) presets.push({ id: "monday", label: "Monday 09:00", at: atLocal(now, untilMonday, 9) })
+  if (today.time < "17:00") presets.push({ id: "evening", label: "This evening 18:00", at: atIn(today.day, "18:00", zone) })
+  presets.push({ id: "tomorrow", label: "Tomorrow 09:00", at: atIn(dayPlus(today.day, 1), "09:00", zone) })
+  const untilMonday = ((8 - weekdayOf(today.day)) % 7) || 7 // days to the next Monday, never today
+  if (untilMonday > 1) presets.push({ id: "monday", label: "Monday 09:00", at: atIn(dayPlus(today.day, untilMonday), "09:00", zone) })
   return presets
 }
 
@@ -76,40 +87,60 @@ export function stepClock(hour: number, minute: number, direction: 1 | -1, stepM
   return { hour: Math.floor(wrapped / 60), minute: wrapped % 60 }
 }
 
-const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" })
-const MONTH_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
-const MONTH_DAY_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" })
+const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" })
+const MONTH_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+const MONTH_DAY_YEAR = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
 
-function startOfDay(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+/** A day as a person says it on `today`: `Today`, `Tomorrow`, `Mon` within the week, `Dec 20` beyond it, with the year once it
+ *  is not this one. */
+function formatDayFrom(day: string, today: string): string {
+  const days = dayNumber(day) - dayNumber(today)
+  if (days === 0) return "Today"
+  if (days === 1) return "Tomorrow"
+  const date = new Date(dayNumber(day) * DAY_MS)
+  if (days > 1 && days < 7) return WEEKDAY.format(date)
+  return (day.slice(0, 4) === today.slice(0, 4) ? MONTH_DAY : MONTH_DAY_YEAR).format(date)
 }
 
 /** A scheduled time as a person says it: `Today 18:00`, `Tomorrow 09:00`, `Mon 09:00` within the week, `Dec 20, 09:00`
- *  beyond it, with the year once it is not this one. Local time zone. */
-export function formatWhen(iso: string, now: Date = new Date()): string {
+ *  beyond it, with the year once it is not this one. */
+export function formatWhen(iso: string, now: Date = new Date(), zone = browserTimeZone()): string {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return iso
-  const days = Math.round((startOfDay(at) - startOfDay(now)) / DAY_MS)
-  const clock = formatClock(at)
-  if (days === 0) return `Today ${clock}`
-  if (days === 1) return `Tomorrow ${clock}`
-  if (days > 1 && days < 7) return `${WEEKDAY.format(at)} ${clock}`
-  const date = at.getFullYear() === now.getFullYear() ? MONTH_DAY.format(at) : MONTH_DAY_YEAR.format(at)
-  return `${date}, ${clock}`
+  const { day, time } = wallClockIn(at.getTime(), zone)
+  const said = formatDayFrom(day, dayIn(now, zone))
+  return /\d/.test(said) ? `${said}, ${time}` : `${said} ${time}`
 }
 
-/** The chip's words for a scheduled dispatch: `Starts Mon 09:00`, `Starts today 18:00` (the day word reads as prose after "Starts"). */
-export function formatStarts(iso: string, now: Date = new Date()): string {
-  return `Starts ${formatWhen(iso, now).replace(/^(Today|Tomorrow)/, (word) => word.toLowerCase())}`
-}
-
-const FULL_WHEN = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+const FULL = { weekday: "short", month: "short", day: "numeric", year: "numeric" } as const
 
 /** A scheduled time in full, for a tooltip or an accessible name: `Mon, Dec 16, 2026, 09:00`. */
-export function formatFullWhen(iso: string): string {
+export function formatFullWhen(iso: string, zone = browserTimeZone()): string {
   const at = new Date(iso)
-  return Number.isNaN(at.getTime()) ? iso : FULL_WHEN.format(at)
+  if (Number.isNaN(at.getTime())) return iso
+  return new Intl.DateTimeFormat("en-US", { ...FULL, hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).format(at)
 }
+
+/** The day an armed Todo starts on when its start date is a whole day: the day itself, the same in every zone. */
+function wholeStartDay(item: DatedTodo): string | undefined {
+  return item.startAt && item.startDateOnly ? todoDateValue(item.startAt, true, "UTC")?.day : undefined
+}
+
+/** When an armed Todo is dispatched, as a person says it: `Mon 09:00`, or `Mon` when it starts on a whole day. */
+export function formatDispatch(item: DatedTodo, at: string, zone: string, now: Date = new Date()): string {
+  const day = wholeStartDay(item)
+  return day ? formatDayFrom(day, dayIn(now, zone)) : formatWhen(at, now, zone)
+}
+
+/** The same in full: `Mon, Dec 16, 2026, 09:00`, or `Mon, Dec 16, 2026`. */
+export function formatFullDispatch(item: DatedTodo, at: string, zone: string): string {
+  const day = wholeStartDay(item)
+  return day ? new Intl.DateTimeFormat("en-US", { ...FULL, timeZone: "UTC" }).format(dayNumber(day) * DAY_MS) : formatFullWhen(at, zone)
+}
+
+/** The chip's words for a scheduled dispatch, from `formatDispatch`'s: `Starts Mon 09:00`, `Starts today 18:00` (the day word
+ *  reads as prose after "Starts"). */
+export const startsWords = (when: string): string => `Starts ${when.replace(/^(Today|Tomorrow)/, (word) => word.toLowerCase())}`
 
 /** Why `at` cannot be scheduled, or null when it can. The gateway judges the same two limits. */
 export function scheduleRefusal(at: Date, now: Date = new Date(), maxIso?: string | null): string | null {

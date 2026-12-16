@@ -1,4 +1,4 @@
-import { isBoardWalkTurn } from "../board-walk/started-sessions.js";
+import { isConfinedTurn } from "../calendar/runs/confine.js";
 import type { ClaudeProfile } from "../shared/claude-profile.js";
 import { engineHealthForTarget, readEngineHealth } from "../shared/engine-health.js";
 import { effectivePosition, linksLeftOver, nextFallbackLink, type FallbackRunCursor, type NextFallbackLink } from "../shared/fallback-chain-next.js";
@@ -71,7 +71,7 @@ export function chooseSubstitute(input: ChooseSubstituteInput): SubstituteChoice
 /** As `chooseSubstitute`, and when a session with its own fallback target cannot use it, why:
  *  it never falls back to the config's chain, so the turn waits and says so. */
 export function chooseSubstituteOrReason(input: ChooseSubstituteInput): SubstituteDecision {
-  if (isBoardWalkTurn(input.session)) return {};
+  if (isConfinedTurn(input.session)) return {};
   if (isAutoResume(input.config, input.session)) return {};
   // Health recorded about the gateway's own login says nothing about the host
   // this turn is going back to.

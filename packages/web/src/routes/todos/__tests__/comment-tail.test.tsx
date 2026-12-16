@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCommentWire, WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
@@ -102,5 +102,50 @@ describe("the embedded comment tail is not paid for twice", () => {
 
     await waitFor(() => expect(screen.getByTestId("activity-comment-wic_02").textContent).toContain("[deleted]"))
     expect(listWorkItemComments).not.toHaveBeenCalled()
+  })
+
+  /** wic_01 … wic_13 as one chain of replies, each answering the one before it, then a new top-level comment. */
+  const chain = thread.map((c, i) => (i === 0 ? c : { ...c, parentCommentId: "wic_01", repliedToId: thread[i - 1].id }))
+  const arrival = comment("wic_14", "From elsewhere", "2026-07-23T08:00:00.000Z")
+  const depths = () => [...screen.getByTestId("task-comments").querySelectorAll("[data-depth]")].map((row) =>
+    `${row.getAttribute("data-testid")}:${row.getAttribute("data-depth")}`)
+
+  it("loses no comment and moves no reply when a new comment arrives, before and after the longer head lands", async () => {
+    let land: (page: unknown) => void = () => {}
+    listWorkItemComments.mockImplementation((_id: string, { limit }: { limit: number }) =>
+      limit === 3 ? Promise.resolve({ comments: chain.slice(0, 3), total: 13 }) : new Promise((resolve) => { land = resolve }))
+    const view = renderActivity(detailOf(chain.slice(3), 13))
+    await screen.findByTestId("activity-comment-wic_01")
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_01"))
+    const before = depths()
+    expect(before).toEqual(chain.slice(1).map((c, i) => `comment-row-${c.id}:${i + 1}`))
+
+    // The tail moves on by one, so wic_04 is in neither the new tail nor the head read before it.
+    view.show(detailOf([...chain.slice(4), arrival], 14))
+    expect(depths()).toEqual(before)
+    expect(screen.getByTestId("activity-comment-wic_14")).toBeTruthy()
+
+    await waitFor(() => expect(listWorkItemComments).toHaveBeenLastCalledWith("TSK-12", { limit: 4, offset: 0 }))
+    expect(depths()).toEqual(before)
+    await act(async () => land({ comments: chain.slice(0, 4), total: 14 }))
+    expect(depths()).toEqual(before)
+  })
+
+  it("asks for a head once a short thread outgrows the tail, and keeps its first comment meanwhile", async () => {
+    listWorkItemComments.mockReturnValue(new Promise(() => {}))
+    const view = renderActivity(detailOf(chain.slice(0, 10), 10))
+    fireEvent.click(screen.getByTestId("comment-replies-toggle-wic_01"))
+    const before = depths()
+    view.show(detailOf([...chain.slice(1, 10), arrival], 11))
+    expect(depths()).toEqual(before)
+    await waitFor(() => expect(listWorkItemComments).toHaveBeenCalledWith("TSK-12", { limit: 1, offset: 0 }))
+  })
+
+  it("does not carry one Todo's comments into another", () => {
+    listWorkItemComments.mockReturnValue(new Promise(() => {}))
+    const view = renderActivity(detailOf(thread.slice(0, 3), 3))
+    const other = detailOf([arrival], 5)
+    view.show({ ...other, workItem: { id: "TSK-13" } as WorkItemFullWire })
+    expect(renderedCommentIds()).toEqual(["activity-comment-wic_14"])
   })
 })

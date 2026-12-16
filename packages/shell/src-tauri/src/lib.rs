@@ -11,6 +11,8 @@ mod display;
 mod ios;
 #[cfg(target_os = "linux")]
 mod linux_keys;
+#[cfg(target_os = "linux")]
+mod linux_media;
 #[cfg(desktop)]
 mod menu;
 mod navigation;
@@ -38,11 +40,28 @@ const BRIDGE_SCRIPT: &str = r#"
 (() => {
   const internals = window.__TAURI_INTERNALS__;
   if (!internals || window.__HUNDREDFOLD_NATIVE__) return;
+  // A Tauri channel numbers what it sends, and a message over 8 KB (a terminal snapshot) reaches the page by
+  // a fetch that finishes after the small messages sent behind it. Tauri's own JS channel puts them back in
+  // order by that number; this one has to, or a console's `ready` and first output would arrive ahead of the
+  // snapshot they follow, and the snapshot would then overwrite them.
   class Channel {
     constructor(onmessage) {
-      this.id = internals.transformCallback((event) => {
+      let next = 0;
+      const pending = new Map();
+      const deliver = (event) => {
         if (Object.prototype.hasOwnProperty.call(event, 'message')) onmessage(event.message);
         if (Object.prototype.hasOwnProperty.call(event, 'end')) internals.unregisterCallback(this.id);
+      };
+      this.id = internals.transformCallback((event) => {
+        // Without a number (a shell older than the numbering) the message is delivered as it arrives.
+        if (typeof event.index !== 'number') { deliver(event); return; }
+        pending.set(event.index, event);
+        while (pending.has(next)) {
+          const ready = pending.get(next);
+          pending.delete(next);
+          next += 1;
+          deliver(ready);
+        }
       });
     }
     toJSON() { return `__CHANNEL__:${this.id}`; }
@@ -240,7 +259,10 @@ pub fn run() {
             {
                 menu::install(app.handle(), &window)?;
                 #[cfg(target_os = "linux")]
-                linux_keys::install(&window);
+                {
+                    linux_keys::install(&window);
+                    linux_media::install(&window);
+                }
                 if probe::requested() {
                     probe::open(app.handle())?;
                 }

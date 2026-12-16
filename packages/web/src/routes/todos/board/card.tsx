@@ -2,9 +2,12 @@ import { memo, useCallback, useMemo } from "react"
 import { ChevronRight, Clock, CornerDownRight, Flag } from "@/components/ui/icon"
 import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
-import { formatFullWhen, formatStarts } from "@/lib/schedule-time"
+import { formatTodoDate, isOverdue, startsLater as startIsAhead } from "@/lib/todo-dates"
+import { useTimeZone } from "@/hooks/use-time-zone"
+import { formatDispatch, formatFullDispatch, startsWords } from "@/lib/schedule-time"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
+import { AutoDispatchStateMark } from "../auto-dispatch-mark"
 import { escalationStopLabel, stopReasonOf } from "../util"
 import { CardTree } from "./card-tree"
 import { hasStopLead, StopCauseLead, stopLeadKey } from "./stop-cause"
@@ -15,7 +18,7 @@ import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
 
 /* The board card, Variant A: four rows, the same four on every card.
- * ID + the person and the agent, status glyph + title, priority + labels + roll-up, cost + due.
+ * ID + the person and the agent, status glyph + title, labels + roll-up + sprint, priority + auto-dispatch + due + cost (right edge).
  *
  * Every row is unconditional, so a card's height is settled by its title alone
  * and enrichment landing later cannot push the column around. The price, taken
@@ -72,12 +75,6 @@ export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWi
  *  the stop lead, and that arrives on the compact wire with the first paint. */
 export function cardLayoutKey(item: WorkItemCompactWire, _enrichment: CardEnrichment | undefined): string {
   return `${stopLeadKey(item)}${Number(!!item.openDecision)}`
-}
-
-function formatDue(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
 /** Priority bars (polish law 14: bars ride 0.5px high). 3=High strong bars,
@@ -165,11 +162,14 @@ export const BoardCard = memo(function BoardCard({
   const spendUsd = tree?.spendUsd ?? 0
   const member = useMember() !== null
   const showCost = !member && tree?.spendUsd !== null
-  const overdue = !!item.dueAt && Date.parse(item.dueAt) < Date.now()
+  const zone = useTimeZone()
+  const overdue = !!item.dueAt && isOverdue(item.dueAt, item.dueDateOnly === true, zone, Date.now())
   // Shown only while it holds the Todo: a first start from the backlog, before the date.
-  const startsLater = item.status === "backlog" && !!item.startAt && Date.parse(item.startAt) > Date.now()
+  const startsLater = item.status === "backlog" && !!item.startAt && startIsAhead(item.startAt, item.startDateOnly === true, zone, Date.now())
   // A start date that is also a dispatch (the Todo starts itself then) reads as a clock, not as a hold.
   const dispatchesAt = item.status === "backlog" ? item.scheduledDispatch?.at ?? null : null
+  const starts = dispatchesAt ? startsWords(formatDispatch(item, dispatchesAt, zone)) : ""
+  const dispatches = dispatchesAt ? formatFullDispatch(item, dispatchesAt, zone) : ""
   const setByAgent = !!item.scheduledDispatch?.by?.startsWith("session:")
   const addSubTask = useCallback((title: string) => onAddSubTask?.(item.id, title), [item.id, onAddSubTask])
 
@@ -255,7 +255,7 @@ export const BoardCard = memo(function BoardCard({
       {/* A waiting decision: its question and whose move it is, in words. The board card's own fixed grid takes it as one row. */}
       {item.openDecision && <DecisionStatusRow decision={item.openDecision} clamp />}
 
-      {/* Row 3 — priority, labels, roll-up, sprint. Fixed height so a chip arriving with
+      {/* Row 3 — labels, roll-up, sprint. Fixed height so a chip arriving with
        *  enrichment fills the row instead of growing it.
        *
        *  The labels are what yield when the row runs out of width, never the
@@ -264,7 +264,6 @@ export const BoardCard = memo(function BoardCard({
        *  edge — still in the DOM, zero pixels wide, unclickable. Ornament
        *  truncates; the control keeps its intrinsic width. */}
       <div className="flex h-5 items-center gap-[5px] overflow-hidden">
-        <PriorityGlyph priority={priority} muted />
         {item.labels?.map((label) => (
           <span
             key={label.id}
@@ -331,38 +330,50 @@ export const BoardCard = memo(function BoardCard({
         </div>
       )}
 
-      {/* Row 4 — what it has cost, and when it is due. The cost renders at $0.00
-       *  too: a row that only some cards have is a row that changes heights. */}
-      {/* A member does not see what a Todo has cost, so for them the row exists only when it has a date to show. */}
-      {(showCost || startsLater || dispatchesAt || item.dueAt) && <div className="flex items-center gap-2 text-[calc(11px*var(--text-scale))]">
+      {/* Row 4 — the priority, whether the walk starts it, and when it is due, with what it has cost pinned to the right edge. The priority is always
+       *  there, so the row is too, and the cost renders at $0.00: a row that only some cards have is a row that changes
+       *  heights. A member does not see what a Todo has cost, so for them it holds the priority and any dates. */}
+      <div className="flex min-h-4 items-center gap-2 text-[calc(11px*var(--text-scale))]">
+        <PriorityGlyph priority={priority} muted />
         {dispatchesAt && (
           // The Hero start chip: a clock and "Starts Mon 09:00" on the accent-soft ground. The full date and time, and who set
-          // it, are in its tooltip and its accessible name.
+          // it, are in its tooltip and its accessible name, so on a narrow card its text may truncate: the cost beside it may not.
           <span
             data-testid="card-dispatches"
             role="img"
-            aria-label={`${formatStarts(dispatchesAt)}. Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? ", set by an agent" : ""}`}
-            title={`Dispatches ${formatFullWhen(dispatchesAt)}${setByAgent ? " · set by an agent" : ""}`}
-            className="inline-flex h-5 flex-none items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
+            aria-label={`${starts}. Dispatches ${dispatches}${setByAgent ? ", set by an agent" : ""}`}
+            title={`Dispatches ${dispatches}${setByAgent ? " · set by an agent" : ""}`}
+            className="inline-flex h-5 min-w-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
           >
-            <Clock size={12} aria-hidden />
-            <span aria-hidden>{formatStarts(dispatchesAt)}</span>
+            <Clock size={12} aria-hidden className="flex-none" />
+            <span aria-hidden className="min-w-0 truncate">{starts}</span>
           </span>
         )}
-        {showCost && <span className="tabular-nums text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)" }}>
-          ${spendUsd.toFixed(2)}
-        </span>}
+        {/* Beside the priority. A board member's Todos are all created with auto-dispatch off and the field is not sent to
+         *  them, so for them the state is unknown and nothing is drawn. */}
+        {!ghost && !member && <AutoDispatchStateMark item={item} />}
         {!dispatchesAt && startsLater && (
-          <span data-testid="card-starts" className="ml-auto text-[var(--text-tertiary)]" title="Not started before this date">
-            Starts {formatDue(item.startAt!)}
+          <span data-testid="card-starts" className="ml-auto min-w-0 truncate text-[var(--text-tertiary)]" title="Not started before this date">
+            Starts {formatTodoDate(item.startAt!, item.startDateOnly === true, zone)}
           </span>
         )}
         {item.dueAt && (
-          <span className={`${startsLater && !dispatchesAt ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
-            {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatDue(item.dueAt)}
+          <span className={`min-w-0 truncate ${startsLater && !dispatchesAt ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
+            {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}
           </span>
         )}
-      </div>}
+        {/* The cost is the row's last item, pinned to the right edge. It never shrinks or wraps: the dates beside it
+         *  give way first. With no date in the row it takes the auto margin itself. */}
+        {showCost && (
+          <span
+            data-testid="card-cost"
+            className={`flex-none whitespace-nowrap tabular-nums text-[var(--text-quaternary)] ${item.dueAt || (!dispatchesAt && startsLater) ? "" : "ml-auto"}`}
+            style={{ fontFamily: "var(--font-code)" }}
+          >
+            ${spendUsd.toFixed(2)}
+          </span>
+        )}
+      </div>
 
       {/* In-place tree tray. */}
       {expanded && !flat && tree && (

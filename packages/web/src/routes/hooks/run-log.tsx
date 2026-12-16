@@ -84,7 +84,7 @@ function RunFilters({ params, hookNames }: { params: HookRunParams; hookNames: r
   )
 }
 
-function RunBody({ runs, loading, error, now }: { runs: readonly HookRun[]; loading: boolean; error: string | null; now: Date }) {
+function RunBody({ runs, partial, loading, error, now }: { runs: readonly HookRun[]; partial: boolean; loading: boolean; error: string | null; now: Date }) {
   if (loading) return <Skeleton height={200} className="rounded-[var(--radius-lg)]" data-testid="run-log-loading" />
   if (error) {
     return (
@@ -96,7 +96,7 @@ function RunBody({ runs, loading, error, now }: { runs: readonly HookRun[]; load
   if (runs.length === 0) {
     return (
       <div data-testid="run-log-empty" className="rounded-[var(--radius-xl)] bg-surface-secondary px-6 py-10 text-center text-[length:var(--text-subheadline)] text-[var(--text-tertiary)]">
-        No runs yet.
+        {partial ? "No runs on Todos yet." : "No runs yet."}
       </div>
     )
   }
@@ -107,6 +107,7 @@ function RunBody({ runs, loading, error, now }: { runs: readonly HookRun[]; load
  *  of a firing. A row opens onto its payload and output. */
 export function RunLog({
   runs,
+  partial,
   hookNames,
   params,
   loading,
@@ -117,6 +118,8 @@ export function RunLog({
   now,
 }: {
   runs: readonly HookRun[]
+  /** A hook in this history listens to calendar events, whose runs it does not hold. */
+  partial: boolean
   hookNames: readonly string[]
   params: HookRunParams
   loading: boolean
@@ -129,7 +132,10 @@ export function RunLog({
   return (
     <section className="grid gap-[var(--space-4)]" data-testid="run-log">
       <RunFilters params={params} hookNames={hookNames} />
-      <RunBody runs={runs} loading={loading} error={error} now={now} />
+      {partial && (
+        <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">Runs on calendar events aren’t listed here.</p>
+      )}
+      <RunBody runs={runs} partial={partial} loading={loading} error={error} now={now} />
       {hasMore && (
         <div className="flex justify-center">
           <Button variant="secondary" size="sm" onClick={onLoadMore} disabled={loadingMore}>

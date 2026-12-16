@@ -59,7 +59,7 @@ describe("the comment threads", () => {
     ])
     expect(threads).toHaveLength(1)
     expect(threads[0].comment.id).toBe("wic_root")
-    expect(threads[0].replies.map((reply) => reply.id)).toEqual(["wic_r3", "wic_r2", "wic_r1"])
+    expect(threads[0].replies.map((reply) => reply.comment.id)).toEqual(["wic_r3", "wic_r2", "wic_r1"])
   })
 
   it("orders by time whatever order the pages arrive in, and a parentless reply stands at its own time", () => {

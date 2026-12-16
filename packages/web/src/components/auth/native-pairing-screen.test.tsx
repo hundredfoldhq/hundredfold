@@ -47,6 +47,24 @@ describe("NativePairingScreen", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The pairing code is invalid or expired"))
   })
 
+  it("rejects a malformed gateway address in the form and says what formats are accepted", async () => {
+    render(<NativePairingScreen />)
+    fireEvent.change(screen.getByLabelText("Gateway origin"), { target: { value: "not a url" } })
+    fireEvent.change(screen.getByLabelText("Pair code"), { target: { value: "ABCD-EFGH" } })
+    fireEvent.click(screen.getByRole("button", { name: "Pair gateway" }))
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Invalid gateway address.*https:\/\/gateway\.example\.com/))
+    expect(pairAndInstall).not.toHaveBeenCalled()
+  })
+
+  it("accepts a bare gateway domain and passes it for normalisation", async () => {
+    pairAndInstall.mockResolvedValue("https://gateway.example.com")
+    render(<NativePairingScreen />)
+    fireEvent.change(screen.getByLabelText("Gateway origin"), { target: { value: "gateway.example.com" } })
+    fireEvent.change(screen.getByLabelText("Pair code"), { target: { value: "ABCD-EFGH" } })
+    fireEvent.click(screen.getByRole("button", { name: "Pair gateway" }))
+    await waitFor(() => expect(pairAndInstall).toHaveBeenCalledWith("gateway.example.com", "ABCD-EFGH"))
+  })
+
   it("keeps the generic message only for a rejection that carries none", async () => {
     pairAndInstall.mockRejectedValue(undefined)
     render(<NativePairingScreen />)

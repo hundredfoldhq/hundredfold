@@ -13,12 +13,21 @@ export const TODOS_TAB_ID = 'todos:'
 /** What the Todos board's tab is called, in a pane's tab strip. */
 export const TODOS_TAB_TITLE = 'Todos'
 
+/** The calendar's tab: one at most, like the Todos board's. */
+export const CALENDAR_TAB_ID = 'calendar:'
+
+export const CALENDAR_TAB_TITLE = 'Calendar'
+
 export function isTodoTabId(tabId: string): boolean {
   return tabId.startsWith(TODO_TAB_PREFIX)
 }
 
 export function isTodosTabId(tabId: string): boolean {
   return tabId === TODOS_TAB_ID
+}
+
+export function isCalendarTabId(tabId: string): boolean {
+  return tabId === CALENDAR_TAB_ID
 }
 
 /** A sub-board tab: the prefix and a valid Todo id, the same test parseTodoBoardTabId makes. */

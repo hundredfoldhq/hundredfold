@@ -46,6 +46,8 @@ Skills are Markdown playbooks under `skills/<name>/SKILL.md`. Read a relevant sk
 
 Shipped skills:
 
+- **calendar**: Read and change a user's calendar: when Todos are worked on, busy time, time off.
+- **calendar-scheduler**: How a scheduler run plans one person's calendar; not for chats.
 - **cron-manager**: Manage scheduled jobs and inspect run history.
 - **delegation**: Delegate tracked work and coordinate child sessions.
 - **find-and-install**: Find and install community skills.

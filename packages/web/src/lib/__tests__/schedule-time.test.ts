@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatFullWhen, formatStarts, formatWhen, MAX_SCHEDULE_DAYS, nextStep, parseClock, schedulePresets, scheduleRefusal, stepClock } from "../schedule-time"
+import { formatDispatch, formatFullDispatch, formatFullWhen, formatWhen, MAX_SCHEDULE_DAYS, nextStep, parseClock, schedulePresets, scheduleRefusal, startsWords, stepClock } from "../schedule-time"
 
 // Local-time constructor: the helpers read the viewer's zone, so the fixtures are built in it too.
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
@@ -92,18 +92,56 @@ describe("scheduleRefusal", () => {
   })
 })
 
-describe("formatStarts and formatFullWhen", () => {
+describe("startsWords and formatFullWhen", () => {
   const now = at(2026, 12, 9, 10, 20) // a Wednesday
 
   it("words the chip as prose: the day word is lower-case after Starts, a weekday keeps its capital", () => {
-    expect(formatStarts(at(2026, 12, 9, 18).toISOString(), now)).toBe("Starts today 18:00")
-    expect(formatStarts(at(2026, 12, 10, 9).toISOString(), now)).toBe("Starts tomorrow 09:00")
-    expect(formatStarts(at(2026, 12, 14, 9).toISOString(), now)).toBe("Starts Mon 09:00")
-    expect(formatStarts(at(2026, 12, 28, 9).toISOString(), now)).toBe("Starts Dec 28, 09:00")
+    expect(startsWords(formatWhen(at(2026, 12, 9, 18).toISOString(), now))).toBe("Starts today 18:00")
+    expect(startsWords(formatWhen(at(2026, 12, 10, 9).toISOString(), now))).toBe("Starts tomorrow 09:00")
+    expect(startsWords(formatWhen(at(2026, 12, 14, 9).toISOString(), now))).toBe("Starts Mon 09:00")
+    expect(startsWords(formatWhen(at(2026, 12, 28, 9).toISOString(), now))).toBe("Starts Dec 28, 09:00")
   })
 
   it("gives the full date, year and 24-hour time for a tooltip", () => {
     expect(formatFullWhen(at(2026, 12, 14, 9).toISOString())).toBe("Mon, Dec 14, 2026, 09:00")
     expect(formatFullWhen("not a date")).toBe("not a date")
+  })
+})
+
+describe("in a time zone that is not the browser's", () => {
+  const ZONE = "Pacific/Auckland" // UTC+13 in December
+  const now = new Date("2026-12-09T12:00:00Z") // Thu 10 Dec, 01:00 there
+
+  it("reads a time, its day and the presets there", () => {
+    expect(formatWhen("2026-12-09T20:00:00Z", now, ZONE)).toBe("Today 09:00")
+    expect(formatWhen("2026-12-10T20:00:00Z", now, ZONE)).toBe("Tomorrow 09:00")
+    expect(formatFullWhen("2026-12-09T20:00:00Z", ZONE)).toBe("Thu, Dec 10, 2026, 09:00")
+    expect(schedulePresets(now, ZONE).map((preset) => [preset.id, preset.at.toISOString()])).toEqual([
+      ["hour", "2026-12-09T13:00:00.000Z"],
+      ["evening", "2026-12-10T05:00:00.000Z"],
+      ["tomorrow", "2026-12-10T20:00:00.000Z"],
+      ["monday", "2026-12-13T20:00:00.000Z"],
+    ])
+  })
+})
+
+describe("formatDispatch", () => {
+  const now = new Date("2026-12-09T12:00:00Z")
+  // A whole day that begins at midnight in London, read by someone in New York, where that is the evening before.
+  const whole = { startAt: "2026-12-20T00:00:00.000Z", startDateOnly: true }
+
+  it("names a whole day as that day in every zone, with no time", () => {
+    for (const zone of ["Europe/London", "America/New_York", "Pacific/Auckland"]) {
+      expect(formatDispatch(whole, "2026-12-20T00:00:00.000Z", zone, now)).toBe("Dec 20")
+      expect(formatFullDispatch(whole, "2026-12-20T00:00:00.000Z", zone)).toBe("Sun, Dec 20, 2026")
+    }
+    const tomorrow = { startAt: "2026-12-10T00:00:00.000Z", startDateOnly: true }
+    expect(startsWords(formatDispatch(tomorrow, "2026-12-10T05:00:00.000Z", "America/New_York", now))).toBe("Starts tomorrow")
+  })
+
+  it("names a time in the reader's zone", () => {
+    const timed = { startAt: "2026-12-09T18:00:00.000Z", startDateOnly: false }
+    expect(formatDispatch(timed, timed.startAt, "America/New_York", now)).toBe("Today 13:00")
+    expect(formatFullDispatch(timed, timed.startAt, "America/New_York")).toBe("Wed, Dec 9, 2026, 13:00")
   })
 })

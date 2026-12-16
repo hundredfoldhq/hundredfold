@@ -14,6 +14,7 @@ beforeAll(async () => {
   port = (await import("../decision-port.js")).decisionPort();
 }, 60_000);
 
+const OPERATOR = { kind: "person", slots: ["@operator"] } as const;
 
 /** A Todo and the comment that carries the decision, as an ask on it writes them. */
 async function todoComment(): Promise<{ workItemId: string; commentId: string }> {
@@ -46,7 +47,7 @@ function ask(sessionId: string, asker = sessionId): string {
 describe("the decision a call finds already open on its session", () => {
   it("is the one open decision in that session's chat, as the call reads it", () => {
     const id = ask("voice-s1");
-    expect(port.openFor("voice-s1")).toEqual({
+    expect(port.openFor("voice-s1", OPERATOR)).toEqual({
       id, question: "Which first?", options: [{ n: 1, label: "Tenants" }, { n: 2, label: "Everyone" }], recommended: 2, allowOther: false,
     });
   });
@@ -54,26 +55,26 @@ describe("the decision a call finds already open on its session", () => {
   it("is nothing once it is answered or withdrawn, for another session, or when someone else asked it", () => {
     const answered = ask("voice-s2");
     store.markAnswered(db, { id: answered, version: 1, option: 1, text: null, by: "operator", surface: "chat", at: new Date().toISOString(), deliveredTo: null });
-    expect(port.openFor("voice-s2")).toBeNull();
+    expect(port.openFor("voice-s2", OPERATOR)).toBeNull();
     const withdrawn = ask("voice-s3");
     store.markWithdrawn(db, withdrawn, "asker", new Date().toISOString());
-    expect(port.openFor("voice-s3")).toBeNull();
-    expect(port.openFor("voice-nobody")).toBeNull();
+    expect(port.openFor("voice-s3", OPERATOR)).toBeNull();
+    expect(port.openFor("voice-nobody", OPERATOR)).toBeNull();
     ask("voice-s4", "another-session");
-    expect(port.openFor("voice-s4")).toBeNull();
+    expect(port.openFor("voice-s4", OPERATOR)).toBeNull();
   });
 
   it("is a decision its session has open on a Todo, and the newest when it has several", async () => {
     const older = askOnTodo("voice-s5", await todoComment(), "2026-12-14T10:00:00.000Z");
-    expect(port.openFor("voice-s5")).toMatchObject({ id: older, question: "Which tenants?", allowOther: true });
+    expect(port.openFor("voice-s5", OPERATOR)).toMatchObject({ id: older, question: "Which tenants?", allowOther: true });
     const newer = ask("voice-s5");
-    expect(port.openFor("voice-s5")?.id).toBe(newer);
+    expect(port.openFor("voice-s5", OPERATOR)?.id).toBe(newer);
     store.markWithdrawn(db, newer, "asker", new Date().toISOString());
-    expect(port.openFor("voice-s5")?.id).toBe(older);
+    expect(port.openFor("voice-s5", OPERATOR)?.id).toBe(older);
   });
 
   it("is not another session's Todo decision", async () => {
     askOnTodo("voice-s6-asker", await todoComment(), new Date().toISOString());
-    expect(port.openFor("voice-s6-other")).toBeNull();
+    expect(port.openFor("voice-s6-other", OPERATOR)).toBeNull();
   });
 });

@@ -29,6 +29,8 @@ export function useResolvedEngine(registry: EnginesResponse | undefined, mode: '
       effortLevel: defaultEffort(effortLevelsFor(registry, engine, ne.defaultModel)),
       ...(engine === 'claude' && value.profile ? { profile: value.profile } : {}),
     })
-  }, [registry, mode, engine, value.engine])
+    // `value` itself is a dependency: the pane's own prefill can put the same uninstalled engine back in
+    // the same commit as this correction, and only a new selection object says that happened.
+  }, [registry, mode, engine, value])
   return engine
 }

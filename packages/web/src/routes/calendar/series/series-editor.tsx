@@ -1,0 +1,233 @@
+import { useState } from "react"
+import { createSeries, deleteSeries, patchSeries, type SeriesWire, type Weekday } from "@/lib/calendar-api"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
+import { Trash2 } from "@/components/ui/icon"
+import { ToggleSwitch } from "@/routes/settings/shared"
+import { CalendarDialog, EditorError, Field } from "../editors/calendar-dialog"
+import { useCalendarWrite } from "../use-calendar"
+import { seriesForm, seriesInput, type RepeatFreq, type SeriesForm } from "./series-form"
+import { kindHint, KIND_LABEL, WEEKDAYS } from "./series-text"
+import { useSeriesBoards } from "./use-series-boards"
+
+type Change = (patch: Partial<SeriesForm>) => void
+
+const UNITS: Array<[RepeatFreq, string]> = [["daily", "day"], ["weekly", "week"], ["monthly", "month"]]
+/** "Every 1 day", and "every 2 days". */
+const unitsFor = (interval: string): Array<[string, string]> => UNITS.map(([freq, unit]) => [freq, interval.trim() === "1" ? unit : `${unit}s`])
+const DAY_LABEL: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" }
+
+function Choice({ label, value, options, onChange }: { label: string; value: string; options: Array<[string, string]>; onChange: (value: string) => void }) {
+  return (
+    <Field label={label}>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger aria-label={label} className="w-full"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {options.map(([option, text]) => <SelectItem key={option} value={option}>{text}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </Field>
+  )
+}
+
+/** What becomes of a missed one, as two cards with room to say what each does. */
+function Kind({ form, change }: { form: SeriesForm; change: Change }) {
+  return (
+    <fieldset className="grid gap-2 sm:grid-cols-2">
+      <legend className="mb-1 text-[12px] font-semibold text-[var(--text-secondary)]">If one is missed</legend>
+      {(["must_do", "skippable"] as const).map((kind) => (
+        <label
+          key={kind}
+          className="flex min-h-11 cursor-pointer items-start gap-2 rounded-[var(--radius-lg)] border border-[var(--separator)] p-2.5 has-[:checked]:border-[var(--accent)] has-[:checked]:bg-[var(--accent-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)]"
+        >
+          <input type="radio" name="series-kind" value={kind} aria-label={KIND_LABEL[kind]} aria-describedby={`series-kind-${kind}`} checked={form.kind === kind} onChange={() => change({ kind })} className="mt-0.5 size-4 flex-none accent-[var(--accent)] outline-none" />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-semibold text-[var(--text-primary)]">{KIND_LABEL[kind]}</span>
+            <span id={`series-kind-${kind}`} className="block text-[12px] text-[var(--text-secondary)]">{kindHint(kind)}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+function Days({ form, change }: { form: SeriesForm; change: Change }) {
+  const toggle = (day: Weekday) => change({ days: form.days.includes(day) ? form.days.filter((one) => one !== day) : [...form.days, day] })
+  return (
+    <fieldset className="flex flex-wrap gap-1.5 max-[700px]:grid max-[700px]:grid-cols-7 max-[700px]:gap-1">
+      <legend className="mb-1 text-[12px] font-semibold text-[var(--text-secondary)]">On</legend>
+      {WEEKDAYS.map((day) => (
+        <Button key={day} type="button" size="sm" variant={form.days.includes(day) ? "default" : "secondary"} aria-pressed={form.days.includes(day)} onClick={() => toggle(day)} className="max-[700px]:w-full max-[700px]:!px-0">
+          {DAY_LABEL[day]}
+        </Button>
+      ))}
+      <p className="col-span-full basis-full text-[11.5px] text-[var(--text-secondary)]">None chosen means the weekday of the first day.</p>
+    </fieldset>
+  )
+}
+
+function Rule({ form, change }: { form: SeriesForm; change: Change }) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Repeat every"><Input inputMode="numeric" value={form.interval} onChange={(event) => change({ interval: event.target.value })} /></Field>
+        <Choice label="Unit" value={form.freq} options={unitsFor(form.interval)} onChange={(freq) => change({ freq: freq as RepeatFreq })} />
+      </div>
+      {form.freq === "weekly" && <Days form={form} change={change} />}
+      {form.freq === "monthly" && (
+        <Field label="Day of the month"><Input inputMode="numeric" placeholder="The first day's" value={form.monthDay} onChange={(event) => change({ monthDay: event.target.value })} /></Field>
+      )}
+    </div>
+  )
+}
+
+function Timing({ form, change }: { form: SeriesForm; change: Change }) {
+  const fixed = form.fixedTime !== ""
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
+        <span>At a fixed time</span>
+        <ToggleSwitch checked={fixed} onChange={(on) => change({ fixedTime: on ? "07:00" : "" })} ariaLabel="At a fixed time" />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {fixed && <Field label="Time"><Input type="time" step={300} value={form.fixedTime} onChange={(event) => change({ fixedTime: event.target.value })} /></Field>}
+        <div className={fixed ? undefined : "col-span-2"}>
+          <Field label="Estimate (minutes)"><Input inputMode="numeric" placeholder="Your default" value={form.estimateMin} onChange={(event) => change({ estimateMin: event.target.value })} /></Field>
+        </div>
+        <Field label="Starts"><Input type="date" value={form.startsOn} onChange={(event) => change({ startsOn: event.target.value })} /></Field>
+        <Field label="Ends (optional)"><Input type="date" value={form.endsOn} min={form.startsOn} onChange={(event) => change({ endsOn: event.target.value })} /></Field>
+      </div>
+    </div>
+  )
+}
+
+function useSeriesSave(series: SeriesWire | undefined, owner: string | undefined, onClose: () => void) {
+  const write = useCalendarWrite()
+  const [invalid, setInvalid] = useState<string | null>(null)
+  const save = (form: SeriesForm) => {
+    const input = seriesInput(form)
+    if (typeof input === "string") return setInvalid(input)
+    setInvalid(null)
+    write.run(() => (series ? confirmingPrivateMove((confirm) => (confirm ? patchSeries(series.id, input, true) : patchSeries(series.id, input))) : createSeries(owner, input)), onClose)
+  }
+  // Asked to close its open Todos too, and some could not be: that is said before the editor goes.
+  const [left, setLeft] = useState(0)
+  const remove = (closeOpen: boolean) => {
+    let kept = 0
+    write.run(async () => {
+      const reply = await deleteSeries(series!.id, closeOpen)
+      if (closeOpen) kept = reply.left
+    }, () => (kept > 0 ? setLeft(kept) : onClose()))
+  }
+  return { save, remove, left, pending: write.pending, error: invalid ?? write.error }
+}
+
+/** After "Delete and close them", when some of its Todos are still open. */
+function LeftOpen({ left, sheet, onClose }: { left: number; sheet: boolean; onClose: () => void }) {
+  return (
+    <CalendarDialog title="Repeating Todo deleted" sheet={sheet} onClose={onClose}>
+      <p role="status" className="text-[13px] text-[var(--text-primary)]">
+        {left === 1 ? "1 of its Todos is still open. It has open sub-Todos, or is on a board you can't change." : `${left} of its Todos are still open. They have open sub-Todos, or are on a board you can't change.`}
+      </p>
+      <div className="flex justify-end"><Button type="button" onClick={onClose}>Done</Button></div>
+    </CalendarDialog>
+  )
+}
+
+/** The employee an agent had its Todos go to, and the way to stop that. */
+function Assignee({ name, form, change }: { name: string; form: SeriesForm; change: Change }) {
+  return (
+    <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--text-primary)]">
+      <span className="min-w-0 truncate">{form.unassign ? "Its Todos go to nobody" : `Its Todos go to ${name}`}</span>
+      <Button type="button" size="sm" variant="secondary" onClick={() => change({ unassign: !form.unassign })}>{form.unassign ? "Undo" : "Hand them to nobody"}</Button>
+    </div>
+  )
+}
+
+/** What deleting does with the Todos already made. */
+function deleteNote({ openCount, private: lost }: SeriesWire): string {
+  if (openCount === 0) return "It stops making Todos."
+  const [left, them] = openCount === 1 ? ["1 open one is left as it is", "it"] : [`${openCount} open ones are left as they are`, "them"]
+  return `It stops making Todos. ${left}${lost ? "." : `, unless you close ${them} too.`}`
+}
+
+/** Delete: its open occurrences stay unless it is asked to close them with it. */
+function DeleteSeries({ series, pending, remove }: { series: SeriesWire; pending: boolean; remove: (closeOpen: boolean) => void }) {
+  const [asking, setAsking] = useState(false)
+  if (!asking) return <Button type="button" variant="destructive-soft" disabled={pending} onClick={() => setAsking(true)}><Trash2 aria-hidden />Delete</Button>
+  const one = series.openCount === 1
+  return (
+    <div className="flex basis-full flex-col gap-2 rounded-[var(--radius-lg)] bg-[var(--fill-tertiary)] p-2.5" role="group" aria-label="Delete this repeating Todo">
+      <p className="text-[12px] text-[var(--text-primary)]">{deleteNote(series)}</p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button type="button" size="sm" variant="destructive-soft" disabled={pending} onClick={() => remove(false)}>{series.openCount === 0 ? "Delete it" : `Delete, keep ${one ? "the open one" : "open ones"}`}</Button>
+        {series.openCount > 0 && !series.private && <Button type="button" size="sm" variant="destructive-soft" disabled={pending} onClick={() => remove(true)}>Delete and close {one ? "it" : "them"}</Button>}
+        <Button type="button" size="sm" variant="secondary" onClick={() => setAsking(false)}>Keep it</Button>
+      </div>
+    </div>
+  )
+}
+
+/** What saving a change does, what a full stack loses by one, and what its owner can do with one on a board they lost. */
+function ChangeNote({ lost, waiting }: { lost: boolean; waiting: number }) {
+  return (
+    <>
+      <p className="text-[11.5px] text-[var(--text-secondary)]">A change applies to the Todos it makes from now on, not to ones already made.</p>
+      {waiting > 0 && <p className="text-[11.5px] text-[var(--text-primary)]">{waiting === 1 ? "1 period is" : `${waiting} periods are`} waiting for room in its stack. Pausing it, or changing when it repeats, its first day or what becomes of a missed one, gives {waiting === 1 ? "it" : "them"} up.</p>}
+      {lost && <p className="text-[11.5px] text-[var(--text-primary)]">You can no longer read its board, so its title is not shown. Give it a title and a board of yours, or delete it.</p>}
+    </>
+  )
+}
+
+/** What only a series that is already there has: whom it hands its Todos to, whether it is paused, and what a change does. */
+function Standing({ series, form, change }: { series: SeriesWire; form: SeriesForm; change: Change }) {
+  return (
+    <>
+      {series.template.assignee && <Assignee name={series.template.assignee} form={form} change={change} />}
+      <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
+        <span>Paused</span>
+        <ToggleSwitch checked={form.paused} onChange={(paused) => change({ paused })} ariaLabel="Paused" />
+      </div>
+      <ChangeNote lost={series.private} waiting={series.atRisk?.waiting ?? 0} />
+    </>
+  )
+}
+
+/** Make or change a repeating Todo (FR-040, FR-047, FR-048): a change reaches only what is not yet made. */
+export function SeriesEditor({ series, day, owner, sheet, onClose }: {
+  series?: SeriesWire
+  day: string
+  owner: string | undefined
+  sheet: boolean
+  onClose: () => void
+}) {
+  const boards = useSeriesBoards(owner)
+  const [form, setForm] = useState(() => seriesForm(series, day, ""))
+  const board = form.board || boards[0]?.value || ""
+  const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
+  const { save, remove, left, pending, error } = useSeriesSave(series, owner, onClose)
+  if (left > 0) return <LeftOpen left={left} sheet={sheet} onClose={onClose} />
+  return (
+    <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose}>
+      <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save({ ...form, board }) }}>
+        <Field label="Title"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="Weekly review" /></Field>
+        <Choice label="Board" value={board} options={boards.map((option) => [option.value, option.label])} onChange={(next) => change({ board: next })} />
+        <Kind form={form} change={change} />
+        <Rule form={form} change={change} />
+        <Timing form={form} change={change} />
+        {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
+        {series && <Standing series={series} form={form} change={change} />}
+        <EditorError>{error}</EditorError>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          {series ? <DeleteSeries series={series} pending={pending} remove={remove} /> : <span />}
+          <div className="ml-auto flex gap-2">
+            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={pending}>Save</Button>
+          </div>
+        </div>
+      </form>
+    </CalendarDialog>
+  )
+}

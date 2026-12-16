@@ -41,7 +41,9 @@ export interface CommandDispatcherOptions {
   isModalOpen?: boolean
   /** The keyboard family to read `meta` under; detected from the host when absent (tests pin it). */
   platform?: ShortcutPlatform
-  /** The palette, so a chord's second key can close it before the chord runs. */
+  /** The palette. A chord's second key can close it before the chord runs, and while it is open the page's single plain
+   *  keys are the palette's, not the page's: it is open from the key that asked for it, before its chunk has loaded and
+   *  its input has taken the focus. */
   palette?: { isOpen: boolean; close: () => void }
 }
 
@@ -64,7 +66,7 @@ interface Pending {
 
 const isFunctionKey = (key: string) => /^F([1-9]|1[0-2])$/.test(key)
 
-/** Whether editing a field leaves this binding's first stroke alone: single plain keys are the field's own. */
+/** Whether a field, or the palette, leaves this binding's first stroke alone: single plain keys are theirs. */
 function blockedWhileEditing(stroke: KeyStroke): boolean {
   if ((stroke.modifiers ?? []).length > 0) return false
   return stroke.key !== 'Escape' && !isFunctionKey(stroke.key)
@@ -88,18 +90,21 @@ interface KeyContext {
   editing: boolean
   inTerminal: boolean
   modalOpen: boolean
+  /** The palette is open, though its input may not have the focus yet (its chunk is still loading). */
+  paletteOpen: boolean
 }
 
 /**
  * Whether the guards let a binding's first stroke run here. The modal guard lets only Escape through. Off a Mac,
  * `meta` is Ctrl, and Ctrl+\, Ctrl+W and the rest are the terminal's own keys (SIGQUIT, delete-word): a key a
- * browser could reach keeps out of the terminal unless the app owns it outright. A field's own keys stay its own.
+ * browser could reach keeps out of the terminal unless the app owns it outright. A field's own keys stay its own, and so do the keys
+ * of an open palette: whatever is typed after the key that opened it is meant for it.
  */
 function guardsAllow(first: KeyStroke, binding: Keybinding, ctx: KeyContext): boolean {
   if (ctx.modalOpen && first.key !== 'Escape') return false
   const terminalKey = ctx.family !== 'mac' && (first.modifiers ?? []).includes('meta') && !binding.winsInTerminal
   if (terminalKey && ctx.inTerminal) return false
-  return !(ctx.editing && blockedWhileEditing(first))
+  return !((ctx.editing || ctx.paletteOpen) && blockedWhileEditing(first))
 }
 
 interface Matches {
@@ -190,7 +195,7 @@ class Dispatcher {
 
   onFirstKey = (e: KeyboardEvent): void => {
     if (this.taken.has(e) || isModifierKey(e.key)) return
-    const ctx: KeyContext = { family: this.family, editing: focusInEditor(), inTerminal: focusInTerminal(), modalOpen: this.latest.current.isModalOpen === true }
+    const ctx: KeyContext = { family: this.family, editing: focusInEditor(), inTerminal: focusInTerminal(), modalOpen: this.latest.current.isModalOpen === true, paletteOpen: this.latest.current.palette?.isOpen === true }
     const { single, prefix, chords } = matchFirstKey(e, ctx)
     if (!single && !prefix) return
     e.preventDefault()

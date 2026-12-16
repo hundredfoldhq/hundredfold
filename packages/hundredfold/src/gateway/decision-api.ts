@@ -1,7 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
+import { canReadDecision } from "../calendar/privacy/decision-access.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
-import { answerDecision, askDecision, DecisionError, readDecision, withdrawDecision } from "../decisions/service.js";
+import { answerDecision, askDecision, DecisionError, readDecision, withdrawDecision, type SeesDecision } from "../decisions/service.js";
 import { toWire } from "../decisions/wire.js";
 import type { DecisionReader, DecisionRow } from "../decisions/types.js";
 import { readJsonBody } from "./http-helpers.js";
@@ -11,12 +13,15 @@ import type { CallerIdentity } from "./session-comm-guards.js";
 /**
  * `/api/decisions`: ask, withdraw (the asking session), answer and read (the operator). The routes only
  * establish who is calling and shape the answer; every rule and every write is `decisions/service.ts`.
+ * Someone who may not read the Todo or the chat a decision is on is answered as for one that does not exist (FR-073).
  * The member's answer is `POST /api/member/decisions/:id/answer` (`accounts/member-decisions.ts`).
  */
 
 export interface DecisionApiOptions {
   /** The gateway's verified view of who is calling. */
   resolveCaller: () => CallerIdentity;
+  /** What the caller may see, under private boards. */
+  visibility: () => Visibility;
 }
 
 const BODY_MAX_BYTES = 64 * 1024;
@@ -41,7 +46,13 @@ async function readBody(req: IncomingMessage, res: ServerResponse): Promise<Reco
   return parsed.body as Record<string, unknown>;
 }
 
-type Handler = (req: IncomingMessage, res: ServerResponse, identity: CallerIdentity, id: string) => Promise<void>;
+interface DecisionCall {
+  identity: CallerIdentity;
+  id: string;
+  sees: SeesDecision;
+}
+
+type Handler = (req: IncomingMessage, res: ServerResponse, call: DecisionCall) => Promise<void>;
 
 const OPERATOR: DecisionReader = { kind: "operator" };
 /** The asking session reads its own decision as an agent: the same wire, but it can never answer. */
@@ -59,28 +70,28 @@ async function respond(req: IncomingMessage, res: ServerResponse, status: number
   }
 }
 
-const ask: Handler = async (req, res, identity) => {
+const ask: Handler = async (req, res, { identity }) => {
   if (identity.kind !== "session") return json(res, { error: "only a verified agent session can ask a decision", code: "decision_session_only" }, 403);
   await respond(req, res, 201, AGENT, (body) => askDecision(identity.callerId, body).row);
 };
 
-const withdraw: Handler = async (req, res, identity, id) => {
+const withdraw: Handler = async (req, res, { identity, id }) => {
   if (identity.kind !== "session") return json(res, { error: "only the session that asked a decision can withdraw it", code: "decision_not_asker" }, 403);
   await respond(req, res, 200, AGENT, () => withdrawDecision(id, identity.callerId));
 };
 
-const answer: Handler = async (req, res, identity, id) => {
+const answer: Handler = async (req, res, { identity, id, sees }) => {
   if (identity.kind === "unauthenticated") return json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
   // Any agent, verified or not, is refused: a decision is answered by a person.
   if (identity.kind !== "operator") return json(res, { error: "agents cannot answer decisions; a person does", code: "decision_agents_cannot_answer" }, 403);
-  await respond(req, res, 200, OPERATOR, (body) => answerDecision(id, { kind: "operator" }, body).row);
+  await respond(req, res, 200, OPERATOR, (body) => answerDecision(id, { kind: "operator", sees }, body).row);
 };
 
-const read: Handler = async (_req, res, identity, id) => {
+const read: Handler = async (_req, res, { identity, id, sees }) => {
   if (identity.kind !== "operator") {
     return json(res, { error: identity.kind === "session" ? "agents read their decisions through their own tool results and transcript" : UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
   }
-  const wire = readDecision(id, OPERATOR);
+  const wire = readDecision(id, OPERATOR, sees);
   if (!wire) return json(res, { error: `decision ${id} not found`, code: "not_found" }, 404);
   json(res, { decision: wire });
 };
@@ -102,7 +113,8 @@ export async function handleDecisionApi(
   for (const { method, pattern, handler } of ROUTES) {
     const params = method === route.method ? matchRoute(pattern, route.pathname) : null;
     if (!params) continue;
-    await handler(req, res, options.resolveCaller(), params.id ?? "");
+    const sees: SeesDecision = (decision) => canReadDecision(options.visibility(), decision);
+    await handler(req, res, { identity: options.resolveCaller(), id: params.id ?? "", sees });
     return true;
   }
   return false;

@@ -1,10 +1,10 @@
-import { Activity, Bot, Clock, FileText, Gauge, Image, Layers, ListChecks, ListTodo, MessageSquare, NotebookPen, Puzzle, Rocket, Settings, SquarePen, Terminal, Users, Workflow, Zap, type IconComponent } from '@/components/ui/icon'
+import { Activity, Bot, Calendar, Clock, FileText, Gauge, Image, Layers, ListChecks, ListTodo, MessageSquare, NotebookPen, Puzzle, Rocket, Settings, SquarePen, Terminal, Users, Workflow, Zap, type IconComponent } from '@/components/ui/icon'
 import { tabIcon, type TabIconName } from '@/components/shell/tabs/registry'
 
 /** The glyph for each of the registry's icon names (components/shell/tabs/registry.ts): a page's is its rail entry's. */
 const TAB_ICONS: Record<TabIconName, IconComponent> = {
   chat: MessageSquare, console: Terminal, 'new-chat': SquarePen, file: FileText, view: Image, todo: ListTodo,
-  'todo-board': Layers, todos: ListChecks, subagent: Bot, settings: Settings, org: Users, cron: Clock, limits: Gauge,
+  'todo-board': Layers, todos: ListChecks, calendar: Calendar, subagent: Bot, settings: Settings, org: Users, cron: Clock, limits: Gauge,
   notes: NotebookPen, 'auto-dispatch': Rocket, hooks: Workflow, logs: Activity, skills: Zap, plugin: Puzzle,
 }
 

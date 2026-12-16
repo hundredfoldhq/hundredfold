@@ -1,6 +1,6 @@
 import {
   MessageSquare, Users, ListChecks, Clock,
-  Activity, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow,
+  Activity, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar,
 } from "@/components/ui/icon"
 import { TODOS_TAB_HREF } from "@/lib/todos-tab-entry"
 
@@ -21,11 +21,12 @@ const BASE_STATIC_PAGES = [
   { id: "page-settings", label: "Settings", icon: Settings, href: "/settings" },
 ]
 
-export function staticPagesFor(notesEnabled: boolean) {
-  const notesPage = { id: "page-notes", label: "Notes", icon: NotebookPen, href: "/notes" }
-  return notesEnabled
-    ? [...BASE_STATIC_PAGES.slice(0, 2), notesPage, ...BASE_STATIC_PAGES.slice(2)]
-    : BASE_STATIC_PAGES
+export function staticPagesFor(notesEnabled: boolean, calendarEnabled = false) {
+  const optional = [
+    ...(calendarEnabled ? [{ id: "page-calendar", label: "Calendar", icon: Calendar, href: "/calendar" }] : []),
+    ...(notesEnabled ? [{ id: "page-notes", label: "Notes", icon: NotebookPen, href: "/notes" }] : []),
+  ]
+  return [...BASE_STATIC_PAGES.slice(0, 2), ...optional, ...BASE_STATIC_PAGES.slice(2)]
 }
 
 export const STATIC_PAGES = staticPagesFor(false)

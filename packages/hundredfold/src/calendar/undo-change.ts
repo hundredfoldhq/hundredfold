@@ -1,0 +1,248 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getWorkItem, type WorkItem } from "../work-items/store.js";
+import { changeAfter, changeBefore, laterFor } from "./change-log.js";
+import { commitChangeSet, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { eventMayReturn, eventState, restoreEvent } from "./google/event-changes.js";
+import {
+  deleteBlock, deleteBusy, deleteOverride, deleteScheduleRow, insertBlock, readBlock, readBusy, readOverride,
+  readScheduleRow, updateBlock, writeBusy, writeOverride, writeScheduleRow,
+  type BusyBlock, type DayOverride, type ScheduleRow, type WorkBlock,
+} from "./placement-store.js";
+import { addProgress } from "./progress.js";
+import { makeRoom, PASSED, standing, unsettled, type Placing } from "./put-back.js";
+import { CalendarError } from "./request.js";
+import { withItsRun } from "./runs/store.js";
+import { writeSchedule, type SchedulePatch, type ScheduleWrite, type ScheduleWriteContext } from "./schedule-patch.js";
+import { refuseTakenName, refuseUsedSchedule } from "./schedule-rules.js";
+import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
+
+/**
+ * Taking one recorded change back (FR-072): what it changed is put as it was before, while it is still as the change
+ * left it, and once. Who undid it is a change of its own. A run's changes go back together (runs/undo.ts), and what the
+ * placer or Google did is theirs to work out again.
+ */
+
+type Image = Record<string, unknown>;
+
+interface Undo {
+  db: DatabaseType;
+  set: ChangeSet;
+  change: CalendarChange;
+  /** The Todo's event actor. */
+  actor: string;
+  placing: Placing;
+}
+
+const todoOf = (image: Image | null): string | undefined => (typeof image?.todoId === "string" ? image.todoId : undefined);
+
+/** The Todo a repeating one's change names: one it made, skipped, or closed as it was deleted. */
+const occurrenceIn = (image: Image | null): unknown => image?.todoId ?? image?.skipped ?? image?.closedWithSeries;
+
+/** The Todo a change is about; undefined for one about the calendar itself, or about a repeating Todo rather than one of
+ *  its Todos, or an external event that has none. */
+export function todoOfChange({ entity, entityId, before, after }: CalendarChange): string | undefined {
+  if (entity === "todo_schedule") return entityId;
+  const image = after ?? before;
+  if (entity === "block") return String(image?.todoId);
+  if (entity === "event") return todoOf(after) ?? todoOf(before);
+  const todoId = entity === "series" ? occurrenceIn(image) : undefined;
+  return todoId === undefined ? undefined : String(todoId);
+}
+
+const UNDONE = "Undone";
+const BY_HAND: ReadonlySet<string> = new Set(["web", "tool", "api"]);
+
+/** What to do instead about a repeating Todo's change, which is never taken back from the list (plan call C40). */
+function seriesWayBack(after: CalendarChange["after"]): string {
+  if (after?.skipped !== undefined) return "A skip is not undone from here: open the skipped Todo again instead, and the repeating Todo leaves it open";
+  if (after?.closedWithSeries !== undefined) return "A Todo closed with its repeating Todo is not brought back from here: make the repeating Todo again instead";
+  if (after?.ended === true) return "Deleting a repeating Todo is not undone from here: make it again instead";
+  return "A change to a repeating Todo is not undone from here: edit the repeating Todo instead";
+}
+
+/** Why a change cannot be taken back now, or at all. */
+function refusal({ source, entity, after }: CalendarChange): CalendarError {
+  const never = (why: string) => new CalendarError(409, "calendar_change_not_undoable", why);
+  if (entity === "series") return never(seriesWayBack(after));
+  if (!BY_HAND.has(source)) return never("Only a person's or an employee's change is taken back on its own: undo a scheduler run whole");
+  if (after?.fromEvent === true) return never("Making a Todo from an event is not undone from here: unlink the event if it still has one, and close the Todo if it is not wanted");
+  if (entity === "config") return never("A change to the calendar's file is not undone from here: edit the file instead");
+  return new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back");
+}
+
+/** Whether what is stored is still what the image says; a block's reason is only a note on it. */
+const isStill = (stored: object | undefined, image: Image | null): boolean =>
+  (image === null
+    ? stored === undefined
+    : stored !== undefined && Object.entries(image).every(([key, value]) =>
+      key === "reason" || JSON.stringify((stored as Image)[key] ?? null) === JSON.stringify(value ?? null)));
+
+interface Entity {
+  read(db: DatabaseType, change: CalendarChange): object | undefined;
+  restore(undo: Undo): void;
+}
+
+const overrideDate = (change: CalendarChange): string => change.entityId.slice(change.owner.length + 1);
+
+/** Whether the undo is the change the other way round. It may have put back more, such as an estimate's mark. */
+const reverses = (undo: CalendarChange, { before, after }: CalendarChange): boolean =>
+  (undo.after === null) === (before === null) && isStill(undo.after ?? undefined, before)
+  && (undo.before === null) === (after === null) && isStill(undo.before ?? undefined, after);
+
+/** Put back once already: what was stored may look like the change's again since, but that is somebody's later doing. */
+const wasUndone = (db: DatabaseType, change: CalendarChange): boolean =>
+  laterFor(db, change, UNDONE).some((undo) => reverses(undo, change));
+
+const ofOneSet = (one: CalendarChange, other: CalendarChange): boolean =>
+  one.at === other.at && one.actor === other.actor && one.source === other.source;
+
+const minutes = (image: Image | null, key: string): number => Number(image?.[key] ?? 0);
+
+/**
+ * Minutes marked done on a block are two changes in one set, the block's and right after it its Todo's progress
+ * (progress.ts). They are one thing to take back, whichever of them is named.
+ */
+function progressOfBlock(block: CalendarChange | undefined, progress: CalendarChange | undefined): boolean {
+  if (block?.entity !== "block" || progress?.entity !== "todo_schedule" || todoOfChange(block) !== progress.entityId) return false;
+  return ofOneSet(block, progress) && minutes(block.before, "doneMin") !== minutes(block.after, "doneMin") && Object.keys(progress.after ?? {}).join() === "progressMin";
+}
+
+/** The change that takes this one back: the block's, for progress that came of marking one done. */
+function leadOf(db: DatabaseType, change: CalendarChange): CalendarChange {
+  const block = change.entity === "todo_schedule" ? changeBefore(db, change) : undefined;
+  return block && progressOfBlock(block, change) ? block : change;
+}
+
+/** What marking the block done took the Todo's progress by, which stops at none. */
+function progressOf(db: DatabaseType, block: CalendarChange): number {
+  const progress = changeAfter(db, block);
+  return progress && progressOfBlock(block, progress) ? minutes(progress.after, "progressMin") - minutes(progress.before, "progressMin") : 0;
+}
+
+/** A block goes back only while its Todo is open and on this calendar. */
+function blockMayReturn(db: DatabaseType, change: CalendarChange): boolean {
+  const item = getWorkItem(todoOfChange(change)!);
+  if (!item || item.status === "done" || item.status === "cancelled") return false;
+  return scheduleOwnerOf(readScheduleFields(db, item.id), item) === change.owner;
+}
+
+/** What else must hold for a thing to go back, where that takes more than it being as the change left it. */
+const MAY_RETURN: Partial<Record<CalendarChange["entity"], (db: DatabaseType, change: CalendarChange) => boolean>> = {
+  block: blockMayReturn, event: eventMayReturn,
+};
+
+const noRoom = (why: string): CalendarError => new CalendarError(409, "calendar_block_no_room", why);
+
+const ROW_SQL = "SELECT rowid FROM calendar_changes WHERE id = ?";
+
+/** Put a removed block back where it was, or throw why it can't be there. */
+function returnBlock({ db, set, change, placing }: Undo, before: Omit<WorkBlock, "id" | "owner" | "version">): void {
+  const over = Date.parse(before.end);
+  // One already over when it was removed is a record of what was, and nothing was placed in its stead.
+  if (over <= Date.parse(change.at)) return void insertBlock(db, set, before, change.entityId);
+  if (over <= placing.now) throw noRoom(PASSED);
+  const others = standing(db, set.owner, new Set([before.todoId]), placing);
+  const full = makeRoom(db, set, before, db.prepare(ROW_SQL).pluck().get(change.id) as number, placing);
+  if (full) throw noRoom(full);
+  const block = insertBlock(db, set, before, change.entityId);
+  const [why] = unsettled(db, set.owner, [block, ...others], placing).values();
+  if (why) throw noRoom(why);
+}
+
+function restoreBlock(undo: Undo): void {
+  const { db, set, change, actor } = undo;
+  const block = readBlock(db, change.entityId);
+  if (!change.before) return deleteBlock(db, set, block!, UNDONE);
+  const before = withItsRun(db, change.before as Omit<WorkBlock, "id" | "owner" | "version">, UNDONE);
+  if (!block) return returnBlock(undo, before);
+  updateBlock(db, set, block, { ...block, ...before }, UNDONE);
+  addProgress(db, set, block.todoId, -progressOf(db, change), actor);
+}
+
+const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
+  block: { read: (db, change) => readBlock(db, change.entityId), restore: restoreBlock },
+  busy: {
+    read: (db, change) => readBusy(db, change.entityId),
+    restore: ({ db, set, change }) => {
+      const stored = readBusy(db, change.entityId);
+      if (!change.before) return void deleteBusy(db, set, stored!);
+      const fresh = { id: change.entityId, owner: change.owner, createdBy: set.actor, reason: null };
+      writeBusy(db, set, { ...(stored ?? fresh), ...change.before } as BusyBlock);
+    },
+  },
+  override: {
+    read: (db, change) => readOverride(db, change.owner, overrideDate(change)),
+    restore: ({ db, set, change }) => {
+      const stored = readOverride(db, change.owner, overrideDate(change));
+      if (!change.before) return void deleteOverride(db, set, stored!);
+      writeOverride(db, set, { owner: change.owner, reason: UNDONE, createdBy: set.actor, ...change.before } as DayOverride);
+    },
+  },
+  event: { read: eventState, restore: ({ db, set, change }) => restoreEvent(db, set, change) },
+  schedule: {
+    read: (db, change) => readScheduleRow(db, change.entityId),
+    restore: ({ db, set, change }) => {
+      const stored = readScheduleRow(db, change.entityId);
+      if (!change.before) {
+        refuseUsedSchedule(db, stored!);
+        return void deleteScheduleRow(db, set, stored!);
+      }
+      const schedule = { id: change.entityId, owner: change.owner, ...change.before } as ScheduleRow;
+      refuseTakenName(db, schedule);
+      writeScheduleRow(db, set, schedule);
+    },
+  },
+};
+
+/** A Todo's scheduling fields as they were; its repeating series is not one a person sets. */
+function schedulePatch(db: DatabaseType, change: CalendarChange): SchedulePatch | undefined {
+  if (!change.before || "seriesId" in change.before) return undefined;
+  // Given back with its mark, or the estimate would take a new one from whoever undoes.
+  const kind = "estimateMin" in change.before ? { estimateKind: readScheduleFields(db, change.entityId).estimateKind } : {};
+  return { ...kind, ...change.before, reason: UNDONE } as SchedulePatch;
+}
+
+/** Whether a person's or an employee's change can be taken back now. */
+export function isUndoable(db: DatabaseType, named: CalendarChange): boolean {
+  if (!BY_HAND.has(named.source)) return false;
+  const change = leadOf(db, named);
+  return isAsLeft(db, change) && !wasUndone(db, change);
+}
+
+function isAsLeft(db: DatabaseType, change: CalendarChange): boolean {
+  if (change.entity === "todo_schedule") {
+    const item = getWorkItem(change.entityId);
+    return !!item && schedulePatch(db, change) !== undefined && isStill(readScheduleFields(db, item.id), change.after);
+  }
+  const entity = ENTITIES[change.entity];
+  return !!entity && isStill(entity.read(db, change), change.after) && (MAY_RETURN[change.entity]?.(db, change) ?? true);
+}
+
+export interface UndoContext {
+  /** Who is undoing it, as the calendar records them and as the Todo's events do. */
+  author: ChangeAuthor;
+  actor: string;
+  placing: Placing;
+  /** How they may write a Todo's scheduling fields, given its version. */
+  schedule(expectedVersion: number): ScheduleWriteContext;
+}
+
+/** Put it back, or throw why not. Answers the Todo whose own fields that changed. */
+export function undoChange(db: DatabaseType, named: CalendarChange, { author, actor, placing, schedule }: UndoContext): WorkItem | undefined {
+  return db.transaction(() => {
+    if (!isUndoable(db, named)) throw refusal(named);
+    const change = leadOf(db, named);
+    if (change.entity === "todo_schedule") return restoreFields(db, change, schedule(getWorkItem(change.entityId)!.version));
+    const todoId = todoOfChange(change);
+    const before = todoId && getWorkItem(todoId);
+    commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => ENTITIES[change.entity]!.restore({ db, set, change, actor, placing }));
+    const after = todoId && getWorkItem(todoId);
+    return before && after && after.version !== before.version ? after : undefined;
+  }).immediate();
+}
+
+function restoreFields(db: DatabaseType, change: CalendarChange, context: ScheduleWriteContext): WorkItem {
+  const written: ScheduleWrite = writeSchedule(db, change.entityId, schedulePatch(db, change)!, context);
+  if (!written.ok) throw new CalendarError(written.status, written.code, written.error);
+  return written.item;
+}

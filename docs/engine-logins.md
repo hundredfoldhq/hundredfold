@@ -122,7 +122,10 @@ and there is no such file, the login reads as signed out and the button restarts
 Only turns refused for the login are kept. A session waiting out a usage limit resumes by itself and is never touched, and
 neither is one stopped by another profile, account or host. These are not restarted: a session that has run or been reset since, was
 stopped or archived, now runs on another login, or whose Todo is closed; a chat message whose attachments are no longer
-held; and all but the latest missed run of a scheduled job. Heartbeat ticks and the board walk's own turns are not kept.
+held; and all but the latest missed run of a scheduled job. Heartbeat ticks, the board walk's own turns and the calendar's scheduler runs are not kept: the next one starts afresh.
+
+A stopped session on a [private board](private-boards.md) you are not on is restarted with the rest but not named: the row says only
+that there are some.
 
 The record is in the instance's database (`login_stops`) and survives a restart of the gateway. A press during a run
 joins it, so two tabs cannot restart anything twice. If the gateway restarts during a run, the run ends: a session it had
@@ -145,7 +148,8 @@ when stated), `checkedAt`, `detail`, `renew`, `signedIn` where something shows a
 credentials themselves say something other than `state`. Only the engines listed above are included unless `?engine=` asks for
 one. A login that stopped sessions also carries `stopped` (each session's `id`, `title`, `employee` and `stoppedAt`), and one
 that was retried in the last hour `retry` (`phase`, `outcome`, `restarted`, `skipped` with a `reason`); it is listed
-whatever its engine.
+whatever its engine. Sessions the reader may not open are left out of both, and `stoppedHidden` on the login or `hidden` on the
+retry says so.
 
 `POST /api/engine-limits/logins/retry` with `{ "key": "<login key>" }` is the button. It answers at once (202) with the run,
 and the GET above carries its progress. Only the operator may call it: a session, a department-scoped employee and a board

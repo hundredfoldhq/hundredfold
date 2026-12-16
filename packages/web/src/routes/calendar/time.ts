@@ -1,0 +1,79 @@
+import { CalendarDate, CalendarDateTime, getDayOfWeek, parseAbsolute, parseDate, toCalendarDate, toZoned } from "@internationalized/date"
+import type { Weekday } from "@/lib/calendar-api"
+
+/* The calendar's date arithmetic. A `day` is `YYYY-MM-DD`; a `minute` is minutes after that day's midnight in
+ * the zone it was read in. Instants are ISO strings with a zone, as the gateway sends and takes them. */
+
+export const DAY_MIN = 24 * 60
+
+const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+export const addDays = (day: string, amount: number): string => parseDate(day).add({ days: amount }).toString()
+
+export function daysBetween(from: string, to: string): number {
+  return parseDate(to).compare(parseDate(from))
+}
+
+export const weekdayKey = (day: string): Weekday => WEEKDAYS[getDayOfWeek(parseDate(day), "en-GB", "mon")]!
+
+/** The day and minute of day `zone` reads at an instant. */
+export function zoned(instant: string | number, zone: string): { day: string; minute: number } {
+  const iso = new Date(instant).toISOString()
+  const at = parseAbsolute(iso, zone)
+  return { day: toCalendarDate(at).toString(), minute: at.hour * 60 + at.minute }
+}
+
+export const todayIn = (zone: string, now: number): string => zoned(now, zone).day
+
+/** The instant a day's wall-clock minute is in `zone`; minute 1440 is the next midnight. A minute a clock change
+ *  skips moves on, and one it repeats takes the first, as the gateway reads them. */
+export function instantAt(day: string, minute: number, zone: string): string {
+  const date: CalendarDate = parseDate(day).add({ days: Math.floor(minute / DAY_MIN) })
+  const inDay = ((minute % DAY_MIN) + DAY_MIN) % DAY_MIN
+  const local = new CalendarDateTime(date.year, date.month, date.day, Math.floor(inDay / 60), inDay % 60)
+  return toZoned(local, zone, "compatible").toDate().toISOString()
+}
+
+/** `07:00`; 1440 reads as `24:00`, which is how a day's end is written. */
+export function clock(minute: number): string {
+  const hours = Math.floor(minute / 60)
+  return `${String(hours).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`
+}
+
+/** `09:30` as minutes, or undefined for anything else. */
+export function minuteOf(text: string): number | undefined {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(text.trim())
+  if (!match) return undefined
+  const minute = Number(match[1]) * 60 + Number(match[2])
+  return minute <= DAY_MIN ? minute : undefined
+}
+
+export const clockRange = (start: number, end: number): string => `${clock(start)}–${clock(end)}`
+
+const format = (day: string, options: Intl.DateTimeFormatOptions): string =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(new Date(`${day}T00:00:00Z`))
+
+/** `Fri` */
+export const weekdayShort = (day: string): string => format(day, { weekday: "short" })
+/** `13` */
+export const dayNumber = (day: string): string => format(day, { day: "numeric" })
+/** `Fri 13` */
+export const dayShort = (day: string): string => `${weekdayShort(day)} ${dayNumber(day)}`
+/** `Friday 13 Dec` */
+export const dayLong = (day: string): string => `${format(day, { weekday: "long" })} ${format(day, { day: "numeric", month: "short" })}`
+/** `13 Dec` */
+export const dayMonth = (day: string): string => format(day, { day: "numeric", month: "short" })
+
+/** `13 – 19 Dec`, or `30 Nov – 6 Dec` across a month. */
+export function spanLabel(first: string, last: string): string {
+  if (first === last) return dayMonth(first)
+  const sameMonth = first.slice(0, 7) === last.slice(0, 7)
+  return `${sameMonth ? dayNumber(first) : dayMonth(first)} – ${dayMonth(last)}`
+}
+
+/** `Tue 17`, or `Tue 17, 16:00` for a deadline with a time. */
+export function dueLabel(dueAt: string, dateOnly: boolean, zone: string): string {
+  if (dateOnly) return dayShort(dueAt.slice(0, 10))
+  const at = zoned(dueAt, zone)
+  return `${dayShort(at.day)}, ${clock(at.minute)}`
+}

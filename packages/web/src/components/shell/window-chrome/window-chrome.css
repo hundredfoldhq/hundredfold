@@ -21,15 +21,15 @@
 /*
  * macOS: the native buttons end 64px from the window's left edge (the close button's left edge at 10px, then the
  * three buttons' 54px; window_chrome.rs TRAFFIC_LIGHT_X), a little past the 56px icon rail, so they overhang the first
- * pane's corner. The page keeps clear of them to a gutter as wide as the one between panes after the last button
- * (--window-controls-inset-left, 72px). Native fullscreen hides the buttons and the inset with them.
+ * pane's corner. The page keeps clear of them to a 16px gutter after the last button (--window-controls-inset-left,
+ * 80px). Native fullscreen hides the buttons and the inset with them.
  *
  * On wide windows the pane gets a cutout there, notched out of its top left corner (MacosButtonsCutout,
  * window-controls.tsx), and the rail stays 56px. --window-controls-notch is how far the cutout reaches into the pane:
  * the top row of the pane's content steps over by that much.
  */
 html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
-  --window-controls-inset-left: calc(64px + 8px);
+  --window-controls-inset-left: calc(64px + 16px);
 }
 @media (min-width: 64rem) {
   html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {

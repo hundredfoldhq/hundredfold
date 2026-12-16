@@ -6,25 +6,24 @@ import { MediaPreview } from './media-preview'
 import { useOrg } from '@/hooks/use-employees'
 import { useSkills } from '@/hooks/use-skills'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
-import { CHAT_COMPOSER_MEASURE, composerCardPresentation } from './chat-composer-presentation'
+import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
+import {
+  COMPOSER_ATTACH_BUTTON_CLASS, COMPOSER_PLUS_GLYPH, COMPOSER_SEND_ARROW, COMPOSER_SEND_BASE_CLASS, COMPOSER_SEND_IDLE_CLASS,
+  COMPOSER_SEND_READY_CLASS, COMPOSER_TEXTAREA_CLASS, COMPOSER_TOOLBAR_CLASS, ComposerCard,
+} from './composer-parts'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
+import { DeliverySelect } from './delivery-select'
 import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
 // The calendar and the picker load when the first one is opened, not with every chat.
 const SchedulePopoverBody = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.SchedulePopoverBody })))
 const ScheduleSheet = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.ScheduleSheet })))
 
-const PLUS_BUTTON_CLASS = 'size-11 md:size-9 shrink-0 rounded-full flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] transition-colors'
-const PLUS_GLYPH = (
-  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-)
 /** The Schedule segment attached to Send (the mock-up's split button): where the row has room for it. The model chip and the status
  *  line now live in the inspector, so the row is +, Send and this (and voice or terminal keys when on); below 220px it is hidden
  *  and never pushes Send out. */
@@ -707,38 +706,7 @@ export function ChatInput({
       {/* Composer card — borderless: soft fill + shadow do the separating, no
           hairline at rest. A low-opacity accent ring (not a 1px border) marks
           the streaming state. */}
-      <div
-        {...composerCardPresentation(isActive, loading)}
-        onPointerDown={(e) => {
-          // Click-to-focus: tapping anywhere in the card (including the gaps
-          // between toolbar buttons) lands the caret in the textarea. Real
-          // controls stopPropagation so this never fires for them.
-          if (disabled) return
-          e.preventDefault() // don't steal/blur an existing selection
-          textareaRef.current?.focus()
-        }}
-      >
-        {/* Delivery choice — only meaningful while a turn is running: queue
-            waits for it, send-now cuts it off. Remembered across sessions. */}
-        {loading && (
-          <div className="flex items-center gap-[var(--space-2)] px-1 pb-[var(--space-2)]" role="group" aria-label="Delivery for the next message">
-            <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Next message:</span>
-            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--surface)] p-0.5">
-            {(['queue', 'now'] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={sendDelivery === mode}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => setSendDelivery(mode)}
-                className={`h-11 md:h-7 shrink-0 cursor-pointer rounded-full border-none px-[var(--space-3)] text-[length:var(--text-caption1)] transition-colors ${sendDelivery === mode ? 'bg-[var(--fill-primary)] font-[var(--weight-medium)] text-[var(--text-primary)]' : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'}`}
-              >
-                {mode === 'queue' ? 'Queue' : 'Send now'}
-              </button>
-            ))}
-            </span>
-          </div>
-        )}
+      <ComposerCard active={isActive} loading={loading} disabled={disabled} textareaRef={textareaRef}>
         {restored && (
           <p role="status" data-testid="draft-restored-notice" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             That scheduled message is no longer scheduled. Your edit is back here as a draft.
@@ -762,7 +730,7 @@ export function ChatInput({
           }
           rows={1}
           disabled={disabled}
-          className={`block w-full bg-transparent border-none outline-none resize-none overflow-y-auto text-[var(--text-primary)] text-[length:var(--text-subheadline)] leading-6 min-h-6 px-1 pt-1 pb-2 m-0 ${disabled ? 'opacity-50' : 'opacity-100'}`}
+          className={`${COMPOSER_TEXTAREA_CLASS} ${disabled ? 'opacity-50' : 'opacity-100'}`}
           onInput={(e) => {
             resize(e.target as HTMLTextAreaElement)
           }}
@@ -777,7 +745,7 @@ export function ChatInput({
         />
 
         {/* Toolbar: [+ attach] · [model chip] · spacer · [terminal keys] · [voice mode] · [send]. A container, so the chip degrades against THIS composer's width — a pane in a 3-column grid is narrow while the viewport is not. */}
-        <div className="@container/composer flex items-center gap-[var(--space-2)]">
+        <div className={COMPOSER_TOOLBAR_CLASS}>
           {/* Attach. On touch with scheduling, + is a menu (attach, or schedule the draft): a long press on Send is not
               discoverable on its own. A pointer device keeps its one-tap attach. */}
           {touch && onSchedule ? (
@@ -788,9 +756,9 @@ export function ChatInput({
                   title="Attach or schedule"
                   data-testid="plus-menu-trigger"
                   onPointerDown={(e) => e.stopPropagation()}
-                  className={PLUS_BUTTON_CLASS}
+                  className={COMPOSER_ATTACH_BUTTON_CLASS}
                 >
-                  {PLUS_GLYPH}
+                  {COMPOSER_PLUS_GLYPH}
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="start" data-testid="plus-menu" aria-label="Composer actions" className="min-w-[220px]">
@@ -816,9 +784,9 @@ export function ChatInput({
               title="Attach file"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => { setScheduleShell(null); fileInputRef.current?.click() }}
-              className={PLUS_BUTTON_CLASS}
+              className={COMPOSER_ATTACH_BUTTON_CLASS}
             >
-              {PLUS_GLYPH}
+              {COMPOSER_PLUS_GLYPH}
             </button>
           )}
 
@@ -889,6 +857,9 @@ export function ChatInput({
             const segmentClass = `${SCHEDULE_SEGMENT_CLASS} ${canSchedule ? SCHEDULE_SEGMENT_ON : SCHEDULE_SEGMENT_OFF}`
             return (
               <span className="inline-flex shrink-0 items-stretch gap-0.5">
+              {/* Delivery for the next message: the rounded left end of the send button, only while a turn runs (queue waits for it,
+                  send-now cuts it off). Remembered across sessions. */}
+              {loading && <DeliverySelect value={sendDelivery} onChange={setSendDelivery} />}
               <button
                 onPointerDown={(e) => {
                   e.stopPropagation()
@@ -915,7 +886,7 @@ export function ChatInput({
                 aria-label={SEND_BUTTON_LABEL[mode]}
                 title={SEND_BUTTON_HINT[mode]}
                 data-send-mode={mode}
-                className={`relative size-11 md:size-[38px] rounded-full ${onSchedule ? '@min-[220px]/composer:rounded-r-[6px]' : ''} border-none flex items-center justify-center shrink-0 transition-[background-color,color,opacity,box-shadow] duration-200 ease-in-out ${
+                className={`${COMPOSER_SEND_BASE_CLASS} ${loading ? '@min-[220px]/composer:rounded-l-[6px]' : ''} ${onSchedule ? '@min-[220px]/composer:rounded-r-[6px]' : ''} ${
                   mode === 'stop'
                     ? 'bg-[var(--danger)] text-[var(--danger-foreground)] cursor-pointer'
                     : mode === 'interrupt'
@@ -923,16 +894,13 @@ export function ChatInput({
                       : mode === 'queue'
                         ? 'bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)] shadow-[inset_0_0_0_1.5px_var(--accent)] cursor-pointer'
                         : mode === 'send'
-                          ? 'bg-[var(--accent)] text-[var(--accent-contrast)] cursor-pointer'
-                          : 'bg-[var(--fill-tertiary)] text-[var(--text-quaternary)] cursor-default'
+                          ? COMPOSER_SEND_READY_CLASS
+                          : COMPOSER_SEND_IDLE_CLASS
                 }`}
               >
                 {/* Send arrow */}
                 <span {...glyph('arrow', ['idle', 'send'])}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="12" y1="19" x2="12" y2="5" />
-                    <polyline points="5 12 12 5 19 12" />
-                  </svg>
+                  {COMPOSER_SEND_ARROW}
                 </span>
                 {/* Stop square */}
                 <span {...glyph('stop', ['stop'])}>
@@ -1007,18 +975,8 @@ export function ChatInput({
             )
           })()}
         </div>
-      </div>
+      </ComposerCard>
       </div>{/* /centered measure wrapper */}
-
-      <style>{`
-        /* Idle base shadow + soft accent ring when the composer holds focus.
-           Not a 1px border — a 4px --accent-fill wash. Overridden inline while
-           streaming so the brighter loading ring takes precedence. */
-        .composer-card-active { box-shadow: var(--shadow-card); }
-        .composer-card-active:focus-within { box-shadow: var(--shadow-card), 0 0 0 4px var(--accent-fill); }
-        .composer-card-active.composer-card-loading,
-        .composer-card-active.composer-card-loading:focus-within { box-shadow: var(--shadow-card), 0 0 0 1.5px color-mix(in srgb, var(--accent) 38%, transparent); }
-      `}</style>
     </div>
   )
 }

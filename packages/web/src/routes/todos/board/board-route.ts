@@ -1,3 +1,5 @@
+import type { RowAnchor } from "@/lib/scroll-anchor"
+
 // Todos v2 board routing (slice 6, design-doc §1 + implementation notes).
 // Pure helpers: the /todos/b/:board param ⇄ BoardId mapping and the per-board
 // scroll cache the board restores on POP/breadcrumb return. No React in here.
@@ -79,8 +81,25 @@ export function recallBoardScroll(key: string): number {
   return scrollByBoard.get(key) ?? 0
 }
 
+// The card the reader was on, where it stood, and its column and neighbours (a card that moved to
+// another column while the board was out of view is not followed). Layout settles after a board is
+// shown again (cards are sized by estimate until they are measured), so the pixel offset alone can land
+// on another card.
+export type BoardScrollAnchor = RowAnchor
+const anchorByBoard = new Map<string, BoardScrollAnchor>()
+
+export function rememberBoardAnchor(key: string, anchor: BoardScrollAnchor | null): void {
+  if (anchor && Number.isFinite(anchor.offset)) anchorByBoard.set(key, anchor)
+  else anchorByBoard.delete(key)
+}
+
+export function recallBoardAnchor(key: string): BoardScrollAnchor | null {
+  return anchorByBoard.get(key) ?? null
+}
+
 /** Test-only: reset the module cache between cases. */
 export function clearBoardScrollCache(): void {
   scrollByBoard.clear()
   scrollLeftByBoard.clear()
+  anchorByBoard.clear()
 }

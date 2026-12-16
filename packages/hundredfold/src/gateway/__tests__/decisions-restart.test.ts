@@ -22,7 +22,7 @@ describe("a gateway stop between recording an answer and sending it", () => {
     const { askDecision, answerDecision } = await import("../../decisions/service.js");
     const asker = createParent("asker");
     const { row } = askDecision(asker.id, { question: "Which way?", options: [{ label: "Fast" }, { label: "Careful" }], recommended: 2 });
-    answerDecision(row.id, { kind: "operator" }, { option: 2, surface: "chat" });
+    answerDecision(row.id, { kind: "operator", sees: () => true }, { option: 2, surface: "chat" });
     const claimed = dbModule.initDb().prepare("SELECT id, status FROM callback_deliveries WHERE source_attempt = ?").all(`decision:${row.id}`) as Array<{ id: string; status: string }>;
     expect(claimed).toHaveLength(1);
     expect(claimed[0].status).toBe("pending");

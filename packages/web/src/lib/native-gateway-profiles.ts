@@ -6,9 +6,9 @@ import {
 } from "./gateway-transport"
 import { GuardedSocket, StaleGatewayGenerationError, quietSocket } from "./native-gateway-socket"
 import { nativeErrorMessage } from "./native-error"
+import { gatewayAddressCandidates } from "./gateway-address"
 import { createNativeGatewayTransport, pairNativeGateway } from "./native-gateway-transport"
 import {
-  canonicalNativeGatewayOrigin,
   loadNativeGatewayProfiles,
   nativeGatewayProfileId,
   persistNativeGatewayProfiles,
@@ -90,6 +90,30 @@ function recordKey(activeId: string | undefined, profiles: NativeGatewayProfile[
 
 function stale(manager: NativeGatewayProfiles, generation: number): boolean {
   return manager.snapshot().generation !== generation
+}
+
+/** A reply from the gateway itself: the scheme reached it, so a fallback would only repeat the question. */
+function gatewayAnswered(error: unknown): boolean {
+  const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
+  return code === "pair-rejected"
+    || code === "pair-failed"
+    || code === "redirect-denied"
+    || code === "invalid-request"
+}
+
+/** Pair on the first origin that answers. Only a bare local address has a second, http origin. */
+async function pairWithFallback(rawOrigin: string, code: string, bridge: NativeGatewayProfilesOptions["bridge"]) {
+  const candidates = gatewayAddressCandidates(rawOrigin)
+  let lastError: unknown
+  for (const [index, origin] of candidates.entries()) {
+    try {
+      return await pairNativeGateway(origin, code, bridge)
+    } catch (error) {
+      lastError = error
+      if (index === candidates.length - 1 || gatewayAnswered(error)) throw error
+    }
+  }
+  throw lastError
 }
 
 export class NativeGatewayProfiles {
@@ -188,8 +212,7 @@ export class NativeGatewayProfiles {
   }
 
   async #pair(rawOrigin: string, code: string, options: { activate?: boolean }): Promise<NativeGatewayProfile> {
-    const origin = canonicalNativeGatewayOrigin(rawOrigin)
-    const receipt = await pairNativeGateway(origin, code, this.options.bridge)
+    const receipt = await pairWithFallback(rawOrigin, code, this.options.bridge)
     const transport = createNativeGatewayTransport(receipt.origin, this.options.bridge)
     const state = await this.#authState(transport)
     const name = await this.#gatewayName(transport, state.instance)

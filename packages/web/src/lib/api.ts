@@ -414,6 +414,7 @@ export interface WorkItemRelationWire {
 
 /** A Todo armed to start its Dispatcher when its start date arrives. */
 export interface ScheduledDispatchWire {
+  /** An instant, or the day (`2026-12-20`) when the start date is a whole day. */
   at: string
   by: string
 }
@@ -432,6 +433,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** The person slot: `@operator`, `user:<id>`, or on a member's reads `member` for someone off their boards. Optional: older gateways omit it, which reads as nobody. */
   humanAssignee?: string | null
   department: string | null
+  /** Present on a Todo whose board (its root's) is a personal one: it is never given to an employee, so nothing offers to. */
+  personalBoard?: true
   source: WorkItemSourceWire
   sourceRef: string | null
   sessionRef?: WorkItemSessionRefWire | null
@@ -442,6 +445,9 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** Whether each date names a whole day rather than a time; false without the date. Read-only; older gateways omit them. */
+  dueDateOnly?: boolean
+  startDateOnly?: boolean
   /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). `by` is who armed it. */
   scheduledDispatch?: ScheduledDispatchWire | null
   /** Board wire data (optional: older gateways omit them). `blocked` is true
@@ -452,6 +458,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   sprint?: WorkItemSprintRefWire | null
   blocked?: boolean
   kept?: boolean
+  /** False when the Todo opted out of the board walk's automatic starts. Optional: older gateways omit it, which reads as on. */
+  autoStart?: boolean
   /** Optional: older gateways omit it, which reads as the operator. */
   reviewAddressee?: ReviewAddresseeWire
   /** A dependency wait only (blocked on other work): the open blockers, then the open sub-tasks, at most five Todo ids. Absent otherwise, and on a member's read when they may read none of them. */
@@ -490,6 +498,8 @@ export interface WorkItemFullWire {
   body: string | null
   status: WorkItemStatusWire
   department: string | null
+  /** As on the compact row. */
+  personalBoard?: true
   assignee: string | null
   /** The person slot, as on the compact row. */
   humanAssignee?: string | null
@@ -507,12 +517,17 @@ export interface WorkItemFullWire {
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** As on the compact row. */
+  dueDateOnly?: boolean
+  startDateOnly?: boolean
   /** On tree nodes and the detail payload; optional: older gateways omit it. */
   reviewAddressee?: ReviewAddresseeWire
   /** A board member's read only: the Todo left the board they filed it on and they read it as its creator. Never says where it went. */
   movedToAnotherBoard?: boolean
   /** With `movedToAnotherBoard`: whether their role on the board they filed it on lets them comment. */
   memberCanComment?: boolean
+  /** A board member's read of one Todo only: it is cancelled because it was skipped on their own calendar, and they may open it again. */
+  memberCanReopen?: boolean
   createdAt: string
   updatedAt: string
   closedAt: string | null
@@ -665,7 +680,7 @@ export const api = {
     post<NoteDocumentResponse>("/api/notes", input),
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
-  getFeatures: () => get<{ notesEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
+  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */
   getEngines: () => get<EnginesResponse>("/api/engines"),
@@ -891,6 +906,7 @@ export const api = {
     try {
       const result = await patch<unknown>(`/api/work-items/${encodeURIComponent(id)}`, {
         ...input.patch,
+        ...(input.confirm ? { confirm: true } : {}),
         expectedVersion: input.expectedVersion,
         idempotencyKey: input.idempotencyKey,
       })
@@ -931,10 +947,10 @@ export const api = {
   assignWorkItem: (id: string, assignee: string) =>
     post<{ workItem: WorkItemFullWire }>(`/api/work-items/${encodeURIComponent(id)}/assign`, { assignee }),
   /** Make a Todo a sub-task of another (`parentId`), or detach it to top level (null). Its own sub-tasks move with it; the gateway refuses cycles and the other unsafe moves with a 4xx whose message says why. */
-  reparentWorkItem: (id: string, parentId: string | null) =>
+  reparentWorkItem: (id: string, parentId: string | null, confirm = false) =>
     put<{ id: string; parentId: string | null; rootId: string; depth: number; version: number; changed: boolean; moved: string[] }>(
       `/api/work-items/${encodeURIComponent(id)}/parent`,
-      { parentId },
+      confirm ? { parentId, confirm } : { parentId },
     ),
   /** Non-deleting archive: the row and its audit survive as `cancelled`. */
   archiveWorkItem: (id: string) =>

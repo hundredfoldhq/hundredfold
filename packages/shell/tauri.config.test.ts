@@ -9,6 +9,8 @@ const packageJson = JSON.parse(readFileSync(resolve(here, "package.json"), "utf8
 }
 const tauriConfig = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.conf.json"), "utf8")) as {
   identifier: string
+  productName: string
+  bundle: { icon: string[] }
   build: { frontendDist: string; beforeBuildCommand?: string }
   app: { windows: Array<{ label: string; url?: string }>; security: { csp: string | null } }
   plugins: { "deep-link": { desktop: { schemes: string[] }; mobile: Array<{ scheme: string[] }> } }
@@ -54,6 +56,18 @@ describe("bundled Tauri shell", () => {
     expect(tauriConfig.app.security.csp).toContain("default-src 'self'")
     expect(tauriConfig.app.security.csp).toContain("connect-src ipc: http://ipc.localhost")
     expect(tauriConfig.app.security.csp).not.toMatch(/https?:\/\/(?!ipc\.localhost)/)
+  })
+
+  it("lets the page use the microphone on each desktop OS", () => {
+    // macOS stops an app that asks for the microphone without saying why, and denies it for good; the text
+    // is what the system prompt shows. Tauri merges this file into the bundle's Info.plist.
+    const plist = readFileSync(resolve(here, "src-tauri/Info.plist"), "utf8")
+    expect(plist).toMatch(/<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]+<\/string>/)
+    // WebKitGTK refuses a microphone request nobody answers, so on Linux the shell answers it.
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    expect(library).toContain("linux_media::install(&window)")
+    const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
+    expect(manifest).toMatch(/\[target\.'cfg\(target_os = "linux"\)'\.dependencies\][^[]*webkit2gtk = /)
   })
 
   it("keeps initialized iOS and Android projects behind one mobile entry point", () => {
@@ -114,13 +128,14 @@ describe("bundled Tauri shell", () => {
     expect(chrome).toContain("TRAFFIC_LIGHT_CENTER_Y: f64 = TOP_ROW_MIDDLE;")
   })
 
-  it("has the page keep clear of the macOS buttons: their right edge, then a pane gutter", () => {
+  it("has the page keep clear of the macOS buttons: their right edge, then a 16px gutter", () => {
     const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
     const css = readFileSync(resolve(here, "../web/src/components/shell/window-chrome/window-chrome.css"), "utf8")
     const rust = (name: string) => Number(new RegExp(`pub const ${name}: f64 = ([0-9.]+);`).exec(chrome)?.[1])
-    // The three native buttons span 54px from the close button's left edge; the gutter is the one between panes.
+    // The three native buttons span 54px from the close button's left edge; the gap after them is 16px, wider
+    // than the 8px between panes so the notch wall stands off the buttons.
     const BUTTONS_WIDTH = 54
-    const GUTTER = 8
+    const GUTTER = 16
     const [, buttonsEnd, gutter] = /--window-controls-inset-left:\s*calc\(\s*(\d+)px\s*\+\s*(\d+)px\s*\)/.exec(css) ?? []
     expect(Number(buttonsEnd)).toBe(rust("TRAFFIC_LIGHT_X") + BUTTONS_WIDTH)
     expect(Number(gutter)).toBe(GUTTER)
@@ -155,6 +170,52 @@ describe("bundled Tauri shell", () => {
     expect(manifest).not.toContain("crypto-openssl")
     expect(manifest).not.toMatch(/keyring = \{[^}]*"android/)
     expect(manifest.match(/keyring = \{[^}]*default-features = false/g)).toHaveLength(3)
+  })
+
+  it("ships the icon sizes a Linux launcher looks up, not one 1024px file", () => {
+    // The deb installs each PNG in `bundle.icon` under hicolor/<w>x<h>/apps. The hicolor theme's index.theme lists
+    // directories up to 512 and none for 1024, so a lone 1024px icon is never found: the application menu and
+    // task manager fall back to a generic (on KDE Plasma Wayland, the Wayland "W") icon.
+    const HICOLOR_SIZES = [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 384, 512]
+    const icons = tauriConfig.bundle.icon
+    const pngs = icons.filter((icon) => icon.endsWith(".png"))
+    const sizes = pngs.map((icon) => {
+      const dimension = /\/(\d+)x\1\.png$/.exec(icon)
+      expect(dimension, `${icon} is named <size>x<size>.png`).not.toBeNull()
+      const size = Number(dimension?.[1])
+      const bytes = readFileSync(resolve(here, "src-tauri", icon))
+      expect(bytes.subarray(1, 4).toString("latin1"), `${icon} is a PNG`).toBe("PNG")
+      // The PNG header holds the real size; the file name must not lie about it.
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], icon).toEqual([size, size])
+      expect(HICOLOR_SIZES, `${size}px is a size the hicolor theme searches`).toContain(size)
+      return size
+    })
+    expect(sizes).toEqual(expect.arrayContaining([48, 128, 256, 512]))
+    expect(icons).toEqual(expect.arrayContaining(["icons/icon.icns", "icons/icon.ico"]))
+    // The order is meaningful: the first PNG becomes the window icon on every non-Windows target (and what X11
+    // sessions show), so it stays the 256px one; 1024px is too large for that and for the theme.
+    expect(sizes[0]).toBe(256)
+    expect(pngs).not.toContain("icons/icon.png")
+    // The same sizes the icon generator writes (`brand-icons.mjs --check` keeps the files themselves current).
+    const generator = readFileSync(resolve(here, "../web/scripts/brand-icons.mjs"), "utf8")
+    const generatedList = /LINUX_ICON_SIZES = \[([\d, ]+)\]/.exec(generator)?.[1]
+    expect(generatedList, "brand-icons.mjs exports LINUX_ICON_SIZES as a one-line number array").toBeDefined()
+    const generated = generatedList?.split(",").map(Number)
+    expect([...sizes].sort((a, b) => a - b)).toEqual(generated)
+  })
+
+  it("names the Linux binary after the desktop file so the window finds its launcher", () => {
+    // On Wayland the window's app_id is GTK's program name, the binary's file name, and KDE Plasma and GNOME
+    // look the launcher up by it: <app_id>.desktop. The deb bundler names that file after `productName`
+    // ("Hundredfold.desktop") and the icon, Exec and StartupWMClass after the binary, so on Linux the binary takes
+    // the product name. With the cargo name (hundredfold-shell) the window matched no launcher and showed a
+    // fallback icon even with the icons installed. Linux only: other platforms keep the cargo binary name.
+    const linux = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.linux.conf.json"), "utf8")) as {
+      mainBinaryName?: string
+    }
+    expect(linux.mainBinaryName).toBe(tauriConfig.productName)
+    expect(tauriConfig).not.toHaveProperty("mainBinaryName")
+    expect(readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")).toContain('name = "hundredfold-shell"')
   })
 
   it("contains no generated remote-window configuration path", () => {

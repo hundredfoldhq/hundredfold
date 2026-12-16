@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { initDb } from "../shared/db.js";
+import { calendarChainOfFire, lastCalendarRunOf } from "../calendar/hooks/run-store.js";
 import type { ActionOutcome, HookRun, HookRunAction, HookRunStatus } from "./types.js";
 
 /** Rows older than this, and rows beyond the newest {@link RETENTION_ROWS}, are pruned. */
@@ -138,18 +139,20 @@ export function getRun(id: string): HookRun | undefined {
   return row ? rowToRun(row, true) : undefined;
 }
 
-/** The newest run a hook wrote, for the hooks list. */
+/** The newest run a hook wrote, on a Todo or a calendar event, for the hooks list. */
 export function lastRunOf(hook: string): { startedAt: string; status: HookRunStatus } | undefined {
   const row = initDb().prepare(
-    "SELECT started_at, status FROM board_hook_runs WHERE hook = ? ORDER BY started_ms DESC, rowid DESC LIMIT 1",
-  ).get(hook) as { started_at: string; status: HookRunStatus } | undefined;
-  return row ? { startedAt: row.started_at, status: row.status } : undefined;
+    "SELECT started_at AS startedAt, status FROM board_hook_runs WHERE hook = ? ORDER BY started_ms DESC, rowid DESC LIMIT 1",
+  ).get(hook) as { startedAt: string; status: HookRunStatus } | undefined;
+  const calendar = lastCalendarRunOf(hook);
+  if (!row || !calendar) return row ?? calendar;
+  return calendar.startedAt > row.startedAt ? calendar : row;
 }
 
-/** The chain a hook's spawn recorded, found by the fire id its session's `sourceRef` carries. */
+/** The chain a hook's spawn recorded, found by the fire id its session's `sourceRef` carries (a calendar hook's run id too). */
 export function chainOfFire(fireId: string): string[] {
   const row = initDb().prepare(
     "SELECT chain FROM board_hook_runs WHERE fire_id = ? AND action = 'spawn' ORDER BY started_ms DESC, rowid DESC LIMIT 1",
   ).get(fireId) as { chain: string } | undefined;
-  return row ? (JSON.parse(row.chain) as string[]) : [];
+  return row ? (JSON.parse(row.chain) as string[]) : calendarChainOfFire(fireId);
 }

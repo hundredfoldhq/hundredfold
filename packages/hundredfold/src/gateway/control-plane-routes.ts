@@ -52,6 +52,11 @@ const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: strin
   ["PATCH", "/api/departments/:slug", "department update"],
   ["POST", "/api/departments/:slug/archive", "department archive"],
   ["POST", "/api/departments/:slug/unarchive", "department unarchive"],
+  ["GET", "/api/boards/personal", "personal board"],
+  ["POST", "/api/boards", "board creation"],
+  ["GET", "/api/boards/:department/employees", "board employee grants"],
+  ["PUT", "/api/boards/:department/employees/:employee", "board employee grants"],
+  ["DELETE", "/api/boards/:department/employees/:employee", "board employee grants"],
   ["DELETE", "/api/skills/:name", "skill removal"],
   ["PUT", "/api/skills/:name", "skill update"],
 ];

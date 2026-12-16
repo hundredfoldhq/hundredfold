@@ -23,11 +23,11 @@ function isPushedView(doc: DocTabRef | null): boolean {
   return doc?.kind === 'file' || doc?.kind === 'view'
 }
 
-/** The tabs a phone's bottom bar stays up over: the bar's own destinations (the Todos board, a page). */
+/** The tabs a phone's bottom bar stays up over: the bar's own destinations (the Todos board, the calendar, a page). */
 function keepsBottomBar(tabId: string | null): boolean {
   if (!tabId) return false
   const kind = paneTabKind(tabId)
-  return kind === 'todos' || kind === 'app'
+  return kind === 'todos' || kind === 'calendar' || kind === 'app'
 }
 
 /** The tab to go back to from `tabId`: the most recently focused other tab the layout still holds. */
@@ -80,7 +80,6 @@ export interface PhoneWorkspaceArgs {
   showPane: () => void
   sessions: ReadonlyArray<TabSession> | undefined
   subscribe: (listener: GatewayEventListener) => () => void
-  onCloseAll?: () => void
 }
 
 /**
@@ -90,7 +89,7 @@ export interface PhoneWorkspaceArgs {
  * visit at phone width.
  */
 export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
-  const { mobile, workingSet, onList, sessions, subscribe, onCloseAll } = args
+  const { mobile, workingSet, onList, sessions, subscribe } = args
   const { layout } = workingSet.split
   useAdoptLegacyPhoneTabs(workingSet)
   const front = focusedTab(layout)
@@ -112,7 +111,7 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
 
   const strip = usePhoneStrip({
     enabled: mobile, layout, frontId, sessions, subscribe,
-    onSelect: select, onClose: close, onCloseAll, dropChat,
+    onSelect: select, onClose: close, dropChat,
   })
 
   const back = usePhoneBack(layout, frontId, frontDoc, sessions, select)

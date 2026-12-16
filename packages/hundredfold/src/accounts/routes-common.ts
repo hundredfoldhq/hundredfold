@@ -4,6 +4,7 @@ import { readJsonBody } from "../gateway/http-helpers.js";
 import type { ParsedRoute } from "../gateway/route-helpers.js";
 import { HashBusyError, hashPassword } from "./passwords.js";
 import type { AccountsRuntime } from "./runtime.js";
+import type { CalendarConfigSource } from "../calendar/store.js";
 import type { TokenRecord } from "./tokens.js";
 import { getUserById } from "./users.js";
 
@@ -19,6 +20,12 @@ export interface AccountsApiDeps {
   isOperator(req: IncomingMessage): boolean;
   /** Writes the refusal and returns true when the caller is a capability-bound employee session. */
   rejectIdentityGrant(req: IncomingMessage, res: ServerResponse, action: string): boolean;
+  /** For the instance's time zone, the one a person who has set none is on. */
+  getConfig?(): CalendarConfigSource;
+  /** A person's account was deleted: whatever the calendar holds for them goes too. */
+  forgetCalendar?(owner: string): void;
+  /** A disabled account was enabled again: their calendar notices go on from now. */
+  resumeCalendar?(owner: string): void;
 }
 
 export interface AccountRouteContext {

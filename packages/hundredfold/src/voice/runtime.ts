@@ -14,6 +14,8 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { MemberPrincipal } from "../accounts/runtime.js";
+import type { Reader } from "../calendar/privacy/readable.js";
+import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
 import type { ApiContext } from "../gateway/api.js";
 import { cleanUpDeletedSession } from "../gateway/session-cleanup.js";
 import { isEmptySpokenStart } from "../sessions/awaiting-first-message.js";
@@ -38,6 +40,8 @@ export interface VoiceRuntimeOptions {
   getContext(): ApiContext;
   /** The operator's own credential, or a same-origin browser where auth is not required. */
   operatorAuthenticated(req: IncomingMessage): boolean;
+  /** Who is behind an operator's socket, under private boards; nobody when it is not said. */
+  readerOf?(req: IncomingMessage): () => Reader;
   /** Replace the speech providers (tests); the default is the provider registry. */
   providers?: (config: ResolvedVoiceConfig) => VoiceProviderSet;
 }
@@ -123,6 +127,7 @@ function hubDeps(options: VoiceRuntimeOptions): VoiceHubDeps {
     config: memoisedConfig(options.getConfig),
     providers: options.providers ?? ((config) => createVoiceProviders(config)),
     getSession: (sessionId) => getSession(sessionId),
+    mayHear: (sessionId, reader) => sessionOpenTo(sessionId, () => reader),
     getEngine: (name) => options.getContext().sessionManager.getEngine(name),
     turnRunning: (sessionId, engine) => {
       const session = getSession(sessionId);
@@ -148,7 +153,7 @@ export function createVoiceRuntime(options: VoiceRuntimeOptions): VoiceRuntime |
   const hub = new VoiceHub(deps);
   const wss = new WebSocketServer({ noServer: true, maxPayload: VOICE_MAX_PAYLOAD_BYTES });
   const upgradeDeps: VoiceUpgradeDeps = {
-    hub, wss, enabled: () => deps.config() !== null, operatorAuthenticated: options.operatorAuthenticated,
+    hub, wss, enabled: () => deps.config() !== null, operatorAuthenticated: options.operatorAuthenticated, readerOf: options.readerOf,
   };
   return {
     hub,

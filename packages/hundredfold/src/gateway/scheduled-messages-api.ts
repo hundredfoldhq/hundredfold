@@ -17,6 +17,8 @@ import {
 } from "../sessions/scheduled-messages.js";
 import { getSession } from "../sessions/registry.js";
 import { messageBodyError } from "../shared/message-body.js";
+import { canReadSession } from "../calendar/privacy/session-access.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../terminals/session.js";
 import { isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
 import { readJsonBody } from "./http-helpers.js";
@@ -42,6 +44,8 @@ import type { ApiContext } from "./api.js";
 export interface ScheduledMessagesApiOptions {
   /** The gateway's verified view of who is calling. */
   resolveCaller: () => CallerIdentity;
+  /** What private-board and scheduler-run content the caller may read. */
+  visibility: () => Visibility;
   /** The signed-in account behind an operator request, when there is one. */
   operatorUserId: () => string | undefined;
   emit: ApiContext["emit"];
@@ -141,6 +145,22 @@ function sessionSenderOk(res: ServerResponse, actor: Actor, targetId: string): b
   return true;
 }
 
+/**
+ * Whether a waiting message is the reader's to see. Its words are its sender's, whose private content may not be theirs
+ * though they may read the session it is for (FR-078). A deleted sender's marks still say whose it was.
+ */
+export function readsScheduledMessage(visibility: Visibility, { sender }: ScheduledMessage): boolean {
+  return sender.kind !== "session" || canReadSession(visibility, getSession(sender.sessionId) ?? { id: sender.sessionId });
+}
+
+/** The row in the path, or undefined once a 404 has been written: one the caller may not read is unknown to them. */
+function rowFor(res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): ScheduledMessage | undefined {
+  const row = getScheduledMessage(id);
+  if (row && readsScheduledMessage(options.visibility(), row)) return row;
+  notFound(res);
+  return undefined;
+}
+
 function tellViews(options: ScheduledMessagesApiOptions, message: ScheduledMessage): void {
   options.emit("scheduled-messages:updated", { sessionId: message.targetSessionId });
 }
@@ -184,7 +204,8 @@ function listRoute(res: ServerResponse, targetId: string, options: ScheduledMess
   const actor = actorOf(res, options.resolveCaller());
   if (!actor) return;
   const rows = listScheduledMessagesFor(targetId, actor.kind === "session" ? { senderSessionId: actor.sessionId } : {});
-  json(res, { scheduledMessages: rows.map(serializeScheduledMessage) });
+  const seen = options.visibility();
+  json(res, { scheduledMessages: rows.filter((row) => readsScheduledMessage(seen, row)).map(serializeScheduledMessage) });
 }
 
 /** The changes of an edit, or undefined once a 400 has been written. */
@@ -205,8 +226,8 @@ function readEdit(res: ServerResponse, body: Record<string, unknown>): { message
 }
 
 async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): Promise<void> {
-  const row = getScheduledMessage(id);
-  if (!row) return notFound(res);
+  const row = rowFor(res, id, options);
+  if (!row) return;
   const actor = actorOf(res, options.resolveCaller());
   if (!actor || !mayChange(res, actor, row, "edit")) return;
   const body = await readObjectBody(req, res);
@@ -220,8 +241,8 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
 }
 
 function cancelRoute(res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): void {
-  const row = getScheduledMessage(id);
-  if (!row) return notFound(res);
+  const row = rowFor(res, id, options);
+  if (!row) return;
   const actor = actorOf(res, options.resolveCaller());
   if (!actor || !mayChange(res, actor, row, "cancel")) return;
   if (row.status === "failed") {
@@ -237,8 +258,8 @@ function cancelRoute(res: ServerResponse, id: string, options: ScheduledMessages
 }
 
 async function sendNowRoute(res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): Promise<void> {
-  const row = getScheduledMessage(id);
-  if (!row) return notFound(res);
+  const row = rowFor(res, id, options);
+  if (!row) return;
   const actor = actorOf(res, options.resolveCaller());
   if (!actor || !mayChange(res, actor, row, "send")) return;
   if (row.status !== "pending") return json(res, { error: `Only a pending message can be sent now; this one is ${row.status}.` }, 409);
