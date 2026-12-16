@@ -45,6 +45,11 @@ const AFFECTED_SQL = `
   UNION SELECT ${CALENDAR_OF_TODO_SQL} AS owner FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
     WHERE work_items.id = @id AND (ts.todo_id IS NOT NULL OR work_items.due_at IS NOT NULL)`;
 
+/** Calendars of a root's open Todos, itself and its sub-Todos. */
+const TREE_OWNERS_SQL = `
+  SELECT DISTINCT ${CALENDAR_OF_TODO_SQL} FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+   WHERE work_items.root_id = ? AND work_items.status NOT IN ('done', 'cancelled')`;
+
 /** Calendars of the Todos in these sprints (a sub-Todo is in its root's). */
 const SPRINT_OWNERS_SQL = `
   SELECT DISTINCT ${CALENDAR_OF_TODO_SQL} FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
@@ -88,7 +93,10 @@ export class CalendarRepair {
   private todoChanged(event: WorkItemEvent): void {
     if (event.kind === "comment_added" || !this.enabled()) return;
     this.occurrenceChanged(event);
-    const owners = initDb().prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[];
+    const db = initDb();
+    // Sub-Todos follow their root's sprint, and may be on other calendars.
+    const tree = event.kind === "sprint_changed" ? (db.prepare(TREE_OWNERS_SQL).pluck().all(event.workItemId) as string[]) : [];
+    const owners = [...new Set([...(db.prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[]), ...tree])];
     const cause = owners.length > 0 ? causeOfEvent(event) : undefined;
     for (const owner of owners) this.request(owner, cause);
   }

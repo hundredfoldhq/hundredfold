@@ -89,9 +89,10 @@ function release(state: State, block: PlanBlock, reason: string): void {
  * Why a Todo's blocks that may move are let go outright. Work carried from a sprint that closed keeps the blocks it had;
  * what was put in a sprint that has not started never had a right to any.
  */
-function noLongerHis({ todo }: Job): string | null {
+function noLongerHis({ todo, sprintWait }: Job): string | null {
   if (todo.fixed) return "Covered by its fixed time"
-  return todo.sprintWait === "planned" ? "Its sprint has not started" : null
+  // Only work the placer would give time: one no longer auto-scheduled keeps its blocks, as it does without a sprint.
+  return sprintWait && todo.sprintWait === "planned" ? "Its sprint has not started" : null
 }
 
 /** Sorts one existing block into kept, released or movable. */

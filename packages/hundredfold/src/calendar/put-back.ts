@@ -48,6 +48,7 @@ const WHY: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const SHORT = "Was shorter than the minimum chunk";
+const GENERIC = "The rest of the Todo's work is planned in a way it no longer fits";
 
 /**
  * The sentence for a block shorter than the Todo's smallest block. The size is the Todo's now, which may be more than
@@ -55,14 +56,14 @@ const SHORT = "Was shorter than the minimum chunk";
  */
 function shortReason(block: PlacerBlock, snapshot: PlacerSnapshot): string {
   const todo = snapshot.todos.find(({ id }) => id === block.todoId);
-  const cap = todo && dailyCapOf(todo);
-  const smallest = todo ? Math.min(minChunkOf(todo, snapshot.settings), cap ?? Infinity) : 0;
+  if (!todo) return GENERIC;
+  const smallest = Math.min(minChunkOf(todo, snapshot.settings), dailyCapOf(todo) ?? Infinity);
   return `The Todo's smallest block is now ${smallest} minutes and this one is ${minutes(block)}; a shorter block can only be the last piece of its work`;
 }
 
 function plain(reason: string, block: PlacerBlock, snapshot: PlacerSnapshot): string {
   if (reason.startsWith(SHORT)) return shortReason(block, snapshot);
-  return WHY.find(([start]) => reason.startsWith(start))?.[1] ?? "The rest of the Todo's work is planned in a way it no longer fits";
+  return WHY.find(([start]) => reason.startsWith(start))?.[1] ?? GENERIC;
 }
 
 /** A block the placer may move again: repair put it there, or a run did, and it has not started. */

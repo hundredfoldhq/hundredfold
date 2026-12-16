@@ -80,6 +80,11 @@ describe("work in a sprint that has not started", () => {
     expect(result.removes).toEqual([expect.objectContaining({ blockId: "b1", reason: "Its sprint has not started" })])
   })
 
+  it("keeps the blocks of a Todo that is no longer auto-scheduled, as it does without a sprint", () => {
+    const input = snapshot({ todos: [todo("a", { autoSchedule: false, sprintWait: "planned" })], blocks: [placed] })
+    expect(run(input).result.removes).toEqual([])
+  })
+
   it("keeps a pinned block, and a fixed time", () => {
     const pinned = snapshot({ todos: [held("planned")], blocks: [{ ...placed, pinned: true }] })
     expect(run(pinned).result.removes).toEqual([])
