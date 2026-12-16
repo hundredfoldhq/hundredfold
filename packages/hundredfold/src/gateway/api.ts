@@ -291,6 +291,7 @@ import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
 import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
+import { starterOfCaller } from "./starter.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -398,7 +399,7 @@ import { handleSprintsApi } from "./sprints-api.js";
 import { handleReparentApi } from "./work-item-reparent-api.js";
 import { handleDepartmentMoveApi } from "./work-item-department-move-api.js";
 import { todoBoardMoveRefusal } from "./todo-board-move.js";
-import { dispatchRefusal, mintRefusal, moveRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { dispatchRefusal, mintRefusal, moveRefusal, personalMintBoard, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { armPrivateNotice } from "./private-notice.js";
 import { handleSessionsListApi } from "./sessions-list-api.js";
@@ -1016,6 +1017,10 @@ function commitTodoMetadataPatch(
   if (moved) return { ok: false, ...moved };
   const ownership = ownershipEditProblem(initDb(), item, patch);
   if (ownership) return { ok: false, status: 422, body: ownership };
+  // A person's own employee is given a Todo only by that person or their other employees (call C83).
+  const unreached = typeof patch.assignee === "string" && patch.assignee !== item.assignee
+    ? reachRefusalFor(initDb(), patch.assignee, starterOfCaller(initDb(), req, context, opts.caller)) : undefined;
+  if (unreached) return { ok: false, status: 409, body: { error: unreached.message, code: unreached.code } };
   try {
     const result = updateWorkItemConditional(item.id, patch, {
       expectedVersion: opts.expectedVersion,
@@ -3241,8 +3246,11 @@ export async function handleApiRequest(
         const overSubTasks = authorizeAssignOverSubTasks(caller, current);
         if (!overSubTasks.ok) return json(res, { error: overSubTasks.error }, overSubTasks.status);
       }
+      // A person's own employee is given a Todo only by that person or their other employees (call C83).
+      const unreached = employee && assignee !== current.assignee ? reachRefusalFor(initDb(), employee.name, starterOfCaller(initDb(), req, context, caller)) : undefined;
+      if (unreached) return json(res, { error: unreached.message, code: unreached.code, workItemId: current.id }, 409);
       // The same move as a delegation's: assigning to an employee of a private board the caller is not on would hide the Todo from them.
-      const leaves = moveRefusal(initDb(), current, employee?.department ?? null, requestVisibility(req, context));
+      const leaves = moveRefusal(initDb(), current, employee?.department ?? null, requestVisibility(req, context), assignee);
       if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: current.id }, 409);
       try {
         const assigned = assignWorkItem(params.id, assignee, employee?.department ?? null, workItemActor(caller),
@@ -3351,7 +3359,7 @@ export async function handleApiRequest(
         ? getSession(caller.callerId)?.userId ?? undefined
         : requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader);
 
-      const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id));
+      const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id), starterOfCaller(initDb(), req, context, caller));
       if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
       if (verdict.kind === "later") {
         const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId,
@@ -3364,6 +3372,8 @@ export async function handleApiRequest(
       const press = itemForPress(item);
       const started = startTodoDispatcher(press.item, context, {
         actor: workItemActor(caller),
+        // Who is behind the press: a person's own employee is started only for that person or their other employees (call C83).
+        by: starterOfCaller(initDb(), req, context, caller),
         // The Dispatcher hands the Todo on with the presser's standing.
         ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
         // The Dispatcher is a root: it carries whoever pressed the button, the account or the pressing session's own.
@@ -4055,6 +4065,9 @@ export async function handleApiRequest(
         const checked = checkAssignee(roster, employeeName, { operator: false });
         if (!checked.ok) return badRequest(res, checked.error);
         delegateEmployee = checked.employee;
+        // A person's own employee is delegated to only by that person or their other employees (call C83), with a Todo or without.
+        const unreached = reachRefusalFor(initDb(), employeeName, starterOfCaller(initDb(), req, context, delegationCaller.kind === "session" ? { kind: "session", session: getSession(delegationCaller.callerId)! } : { kind: "operator" }));
+        if (unreached) return json(res, { error: unreached.message, code: unreached.code }, 409);
       }
       const employeeDefaults = delegateEmployee
         ? {
@@ -4130,17 +4143,22 @@ export async function handleApiRequest(
           if (!authorized.ok) return json(res, { error: authorized.error }, authorized.status);
         }
         // FR-070, before anything is claimed or assigned: a private board's Todo goes only to an employee on it.
-        const barred = dispatchRefusal(initDb(), workItem, employeeName ?? null);
+        const barred = dispatchRefusal(initDb(), workItem, employeeName ?? null,
+          starterOfCaller(initDb(), req, context, delegationCaller.kind === "session" ? { kind: "session", session: getSession(delegationCaller.callerId)! } : { kind: "operator" }));
         if (barred) return json(res, { error: barred.message, code: barred.code, workItemId: workItem.id }, 409);
         // The assignment below moves the Todo to the delegate's board: not to one the caller is not on, which would hide it from them.
-        const leaves = employeeName ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context)) : undefined;
+        const leaves = employeeName ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context), employeeName) : undefined;
         if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: workItem.id }, 409);
       } else {
         // A closed department policy classifies by work, not by who does it: leave it to the
         // store's default, except for a scoped delegate, whose Todo can only be in its department.
         // An archived delegate department leaves the Todo unclassified, as assignment does; a
         // scoped one still refuses, since its Todos cannot live anywhere else.
-        const mintedIn = scopedDepartmentOf(employeeName) ?? (resolveTodoDepartments() ? undefined : unarchivedDepartment(delegateEmployee?.department));
+        // A person's own employee's Todo goes on that person's personal board only when the caller can read it (call C83).
+        const personalBoard = personalMintBoard(initDb(), employeeName, requestVisibility(req, context));
+        const mintedIn = personalBoard !== undefined
+          ? personalBoard ?? undefined
+          : scopedDepartmentOf(employeeName) ?? (resolveTodoDepartments() ? undefined : unarchivedDepartment(delegateEmployee?.department));
         // Made on a private board the caller is not on, the Todo would be one they could not see.
         const unseen = mintRefusal(initDb(), mintedIn, requestVisibility(req, context));
         if (unseen) return json(res, { error: unseen.message, code: unseen.code }, 409);

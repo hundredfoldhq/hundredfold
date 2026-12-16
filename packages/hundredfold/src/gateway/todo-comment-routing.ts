@@ -14,6 +14,7 @@ import { isHumanTag } from "../work-items/blocker-addressee.js";
 import { getUserById } from "../accounts/users.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
+import { starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
@@ -161,6 +162,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     actor: comment.sessionId ? `session:${comment.sessionId}` : comment.author,
     title: `Tagged on ${item.id}: ${item.title}`,
     userId: commentAccountOf(comment),
+    by: starterOfComment(initDb(), comment),
     sourceAttempt: `mention:${comment.id}`,
     silencedFor: (session: Session) => silencedByDetachment(comment, session),
     deliveryKind: "todo-mention",
@@ -170,7 +172,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     ...(writtenByOperator(comment) ? { reachRunningTurn: true as const } : {}),
   };
   if (!employee) return wakeRootOnTodo(context, input);
-  const barred = wakeRefusal(item.id, employee.name);
+  const barred = wakeRefusal(item.id, employee.name, input.by);
   if (barred) return { ok: false, error: barred };
   const owner = owningEmployeeSession(item, employee.name);
   if (!owner || !scopedReplyAllowed(comment, owner)) return wakeEmployeeOnTodo(context, { ...input, employee });

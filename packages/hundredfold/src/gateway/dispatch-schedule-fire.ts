@@ -15,6 +15,7 @@ import {
   type DueDispatchSchedule,
 } from "../work-items/dispatch-schedule.js";
 import { orgRegistry } from "./org-registry.js";
+import { starterOfSession } from "./starter.js";
 import { openTodoDetachmentByAncestor } from "../work-items/todo-detachments.js";
 import type { WorkItemEventKind } from "../work-items/event-log.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
@@ -110,6 +111,8 @@ function armingCaller(row: DueDispatchSchedule, item: WorkItem, employees: () =>
 function startOptions(row: DueDispatchSchedule, caller: WorkItemCaller, emitProjectionEvent: FireOptions["emitProjectionEvent"]): Parameters<typeof startTodoDispatcher>[2] {
   return {
     actor: row.armedBy,
+    // Who armed it: a personal employee is started only for that person or their other employees, judged now (call C83).
+    by: caller.kind === "session" ? starterOfSession(initDb(), caller.session) : { kind: "person", slots: slotsOfPerson(initDb(), personRecorded(initDb(), row.userId)) },
     // The Dispatcher is a root: it carries the arming session's own account, or the one the operator armed it under.
     userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? (row.userId === NO_ACCOUNT_MARK ? undefined : row.userId) ?? undefined,
     // The Dispatcher hands the Todo on with the presser's standing.

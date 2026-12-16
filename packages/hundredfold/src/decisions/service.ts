@@ -1,6 +1,8 @@
 import type { Database } from "better-sqlite3";
 import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/privacy/decision-access.js";
-import { deliveryRefused } from "../calendar/privacy/dispatch-refusal.js";
+import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
+import { personSlots } from "../calendar/privacy/readable.js";
 import { recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
@@ -273,7 +275,21 @@ export function withdrawDecision(id: string, callerSessionId: string): DecisionR
 export type SeesDecision = (decision: DecisionRow) => boolean;
 
 /** A member's right to answer is their own route's to settle before it comes here (`accounts/member-decisions.ts`). */
-export type DecisionAnswerCaller = { kind: "operator"; sees: SeesDecision } | { kind: "member"; userId: string };
+export type DecisionAnswerCaller =
+  /** `by` is who is answering, which a person's own employee judges: its question is answered by its person alone (call C83). */
+  | { kind: "operator"; sees: SeesDecision; by?: Starter }
+  | { kind: "member"; userId: string };
+
+/** Who is behind an answer. A board member is somebody else's, and an answer that names nobody reaches no personal employee. */
+function answererStarter(caller: DecisionAnswerCaller): Starter {
+  if (caller.kind === "operator") return caller.by ?? NOBODY;
+  return { kind: "person", slots: personSlots(initDb(), caller.userId) };
+}
+
+/** Whether an answer may be told to this employee's session: any employee's, but a person's own only when its person answers. */
+function answerReaches(caller: DecisionAnswerCaller, employee: string | null | undefined): boolean {
+  return !employee || reachRefusalFor(initDb(), employee, answererStarter(caller)) === undefined;
+}
 
 /** Whether the session may not be told what is on this decision's Todo: its private board is closed to it (FR-070, FR-073). */
 function closedTo(row: DecisionRow, session: Session): boolean {
@@ -371,7 +387,10 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   assertAnswerFits(row, answer);
   const asker = getSession(row.askerSessionId);
   const gone = askerIsGone(row, asker);
-  const target = answerTarget(row, item, gone, asker);
+  const chosen = answerTarget(row, item, gone, asker);
+  // A person's own employee is told an answer only by its person: another's answer is kept and wakes nobody (call C83).
+  const keptApart = chosen !== undefined ? !answerReaches(caller, chosen.employee) : !answerReaches(caller, item ? ownerEmployee(contextProvider?.(), item)?.name : undefined);
+  const target = keptApart ? undefined : chosen;
   const by = answererOf(caller);
   if (!markAnswered(db, { id, version: row.version, option: answer.option, text: answer.text, by, surface: answer.surface, at: new Date().toISOString(), deliveredTo: target?.id ?? null })) {
     throw resolvedRefusal(getDecision(db, id)!);
@@ -379,7 +398,7 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   if (item) transition(item.id, "executing", by, { decision: id, detail: { decision: id, answeredBy: by, surface: answer.surface } });
   const answered = getDecision(db, id)!;
   assertCardCarries(db, answered);
-  if (!target) return { row: answered, wakeOwner: true };
+  if (!target) return keptApart ? { row: answered } : { row: answered, wakeOwner: true };
   const ownerNote = gone && item ? `You own ${item.id}; its asker session is gone.` : undefined;
   return { row: answered, claimedDeliveryId: claimAnswer(db, answered, target, answer.surface, ownerNote) };
 }
@@ -416,7 +435,7 @@ export function answerDecision(id: string, caller: DecisionAnswerCaller, body: R
     });
   }
   const context = contextProvider?.();
-  if (done.wakeOwner && context) deliverAnswerToOwner(context, done.row);
+  if (done.wakeOwner && context) deliverAnswerToOwner(context, done.row, answererStarter(caller));
   return { row: done.row };
 }
 
@@ -430,7 +449,7 @@ const toldSession = (woke: { session: Session; silenced?: true }): string | unde
  * session, else a new one linked to the Todo, else the org root's. Safe to repeat: the delivery's attempt key is
  * `decision:<id>`, so the outbox accepts it once.
  */
-export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow): string | undefined {
+export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: Starter = NOBODY): string | undefined {
   const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
   if (!item || row.state !== "answered" || row.answerSurface === null) return undefined;
   const view = textViewOf(row);
@@ -444,6 +463,7 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow): str
     message: answerDeliveryMessage(view, row.id, row.answerSurface, view.answeredBy, `You own ${item.id}; its asker session is gone.`),
     displayMessage: `Decision answered: ${answerPhrase(view)}`,
     reachRunningTurn: true as const,
+    by,
   };
   const employee = ownerEmployee(context, item);
   let sessionId: string | undefined;

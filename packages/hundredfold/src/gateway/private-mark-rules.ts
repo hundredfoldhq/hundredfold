@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { boardOfCalendarWords, personalBoardFor } from "../calendar/privacy/boards.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { BOARD_ONLY } from "../calendar/privacy/personal-employees.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { writesReopenAt } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
@@ -140,7 +141,7 @@ function delegatedTodo(write: MarkedWrite, todoId: string, employee: string | nu
 /** A private Todo going to someone off its board is refused by the route itself, with the code that says so (FR-070). */
 const barredByItsBoard = (db: DatabaseType, todoId: string, employee: string | null): boolean => {
   const item = getWorkItem(todoId);
-  return !!item && dispatchRefusal(db, item, employee) !== undefined;
+  return !!item && dispatchRefusal(db, item, employee, BOARD_ONLY) !== undefined;
 };
 
 /** A new session for a member, on a Todo the content may go to. */
