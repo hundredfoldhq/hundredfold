@@ -655,3 +655,49 @@ describe("recent changes (FR-072)", () => {
     expect(skips(await changes())).toHaveLength(1);
   });
 });
+
+describe("the repeat a Todo was made by, on its page (plan call C64)", () => {
+  const repeatOf = async (todoId: string, headers?: Record<string, string>) =>
+    (await expectStatus(call("GET", `/api/work-items/${todoId}/schedule`, undefined, headers), 200)).repeat;
+  const daily = (extra: Record<string, unknown> = {}) => body({ rule: { freq: "daily", interval: 1 }, fixedTime: "09:00", leadMin: 0, ...extra });
+
+  it("says that it repeats, how and when, and which repeat", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", daily()), 201)).series;
+    expect(await repeatOf(made.occurrences[0].todoId)).toEqual({
+      seriesId: made.id, owner: "@operator", rule: { freq: "daily", interval: 1 }, fixedTime: "09:00", paused: false, endsOn: null,
+    });
+  });
+
+  it("says nothing of a Todo that no repeat made, or of a repeat that was deleted", async () => {
+    const plain = await createTodo({ title: "Plain", department: "platform" });
+    expect(await repeatOf(plain)).toBeNull();
+    const made = (await expectStatus(call("POST", "/api/calendar/series", daily()), 201)).series;
+    await expectStatus(call("DELETE", `/api/calendar/series/${made.id}`, { owner: "@operator" }, { "content-length": "1" }), 200);
+    expect(await repeatOf(made.occurrences[0].todoId)).toBeNull();
+  });
+
+  it("says nothing to a reader who may not read the repeat's board, though they read the Todo", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", secret({ rule: { freq: "daily", interval: 1 }, leadMin: 0 })), 201)).series;
+    const todoId = made.occurrences[0].todoId as string;
+    const insider = callerOf("insider").headers;
+    expect(await repeatOf(todoId, insider)).toMatchObject({ seriesId: made.id });
+    // The Todo is moved to a board anyone reads; the repeat stays on the private one.
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(todoId);
+    const outsider = callerOf("route-worker").headers;
+    const reply = await expectStatus(call("GET", `/api/work-items/${todoId}/schedule`, undefined, outsider), 200);
+    expect([reply.repeat, reply.seriesId]).toEqual([null, null]);
+    expect(JSON.stringify(reply)).not.toContain("zebrafish");
+    expect(JSON.stringify(reply)).not.toContain(made.id);
+  });
+
+  it("says nothing to a session that may not read the calendar the repeat is on", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", daily()), 201)).series;
+    const stranger = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:stranger-repeat" } as never);
+    const headers = {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+      [identity.CALLER_SESSION_HEADER]: stranger.id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(stranger.id),
+    };
+    expect(await repeatOf(made.occurrences[0].todoId, headers)).toBeNull();
+  });
+});

@@ -7,7 +7,7 @@ import { TodoCapabilitiesProvider } from "@/hooks/use-todo-capabilities"
 import { ApiError, type WorkItemDetailWire } from "@/lib/api"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { calendarFixture } from "@/routes/calendar/__tests__/fixtures"
-import { resetCalendarUi } from "@/routes/calendar/calendar-store"
+import { resetCalendarUi, useCalendarUi } from "@/routes/calendar/calendar-store"
 import { ScheduleGroup } from "../schedule-group"
 
 const getFeatures = vi.fn()
@@ -42,8 +42,10 @@ vi.mock("@/hooks/use-principal", async (importOriginal) => ({
 }))
 
 let where = ""
+let focused: string | undefined
 function Where() {
   where = useLocation().pathname
+  focused = useCalendarUi().focusSeries
   return null
 }
 
@@ -341,5 +343,37 @@ describe("the Planned line", () => {
     expect((await screen.findByTestId("rail-planned-none")).textContent).toContain("it is being planned now")
     await queryClient.invalidateQueries({ queryKey: ["work-item"], predicate: (query) => query.queryKey[2] === "schedule" })
     expect((await screen.findByTestId("rail-planned-blocks")).textContent).toContain("Wed 16 Dec, 09:00 to 09:30")
+  })
+})
+
+describe("the repeat that made the Todo", () => {
+  const repeat = { seriesId: "ser_1", owner: "@operator", rule: { freq: "daily" as const, interval: 1 }, fixedTime: "09:00", paused: false, endsOn: null }
+
+  it("says that it repeats, with the pattern and the time, once, and opens the repeat", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, repeat })
+    renderGroup()
+    const line = await screen.findByTestId("rail-repeat")
+    expect(screen.getAllByTestId("rail-repeat")).toHaveLength(1)
+    expect(line.textContent).toBe("Repeats every day at 09:00")
+    fireEvent.click(line)
+    await waitFor(() => expect(where).toBe("/calendar"))
+    expect(focused).toBe("ser_1")
+  })
+
+  it.each([
+    [{ freq: "weekly" as const, interval: 1, days: ["mon" as const, "wed" as const, "fri" as const] }, null, false, "Repeats every Mon, Wed and Fri"],
+    [{ freq: "weekly" as const, interval: 2, days: ["tue" as const] }, "18:30", true, "Repeats every 2 weeks on Tue at 18:30 (paused)"],
+    [{ freq: "monthly" as const, interval: 1, monthDay: 1 }, null, false, "Repeats every month on the 1st"],
+  ])("reads %j", async (rule, fixedTime, paused, text) => {
+    getTodoSchedule.mockResolvedValue({ ...view, repeat: { ...repeat, rule, fixedTime, paused } })
+    renderGroup()
+    expect((await screen.findByTestId("rail-repeat")).textContent).toBe(text)
+  })
+
+  it("is not on the page of a Todo no repeat made, or one whose repeat the reader may not see", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, repeat: null })
+    renderGroup()
+    await screen.findByTestId("rail-schedule-estimate")
+    expect(screen.queryByTestId("rail-repeat")).toBeNull()
   })
 })

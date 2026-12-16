@@ -1,4 +1,5 @@
 import { get, patch } from "./api"
+import type { SeriesRuleWire } from "./calendar-api"
 
 /* A Todo's scheduling fields (specs/013-todo-calendar/contracts/calendar-api.md, "Todo scheduling fields"). The
  * routes answer only while the calendar is enabled. */
@@ -39,6 +40,18 @@ export type PlannedWire =
   }
   | { state: "not_scheduled"; why: NotScheduledWhy; text: string }
 
+/** The repeating Todo that made this one, as its reader may be told of it (plan call C64). */
+export interface RepeatWire {
+  seriesId: string
+  /** The calendar the repeat is on, which opens it. */
+  owner: string
+  rule: SeriesRuleWire
+  /** `HH:MM` in the owner's zone; null for a repeat the calendar places. */
+  fixedTime: string | null
+  paused: boolean
+  endsOn: string | null
+}
+
 export interface TodoScheduleWire {
   todoId: string
   /** `@operator` or `user:<id>`: the calendar the Todo is on. */
@@ -61,6 +74,7 @@ export interface TodoScheduleWire {
   /** Its due date is the end of its repeat's period and nobody changed it: that is no deadline anybody set. */
   dueFromRepeat?: boolean
   planned?: PlannedWire | null
+  repeat?: RepeatWire | null
   /** On a write that turned Auto-schedule off: the change one Undo takes back, with the blocks that went with it. */
   changeId?: string
   version: number

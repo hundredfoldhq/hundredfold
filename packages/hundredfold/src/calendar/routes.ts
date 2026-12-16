@@ -45,6 +45,7 @@ import { canonicalTimeZone } from "./time.js";
 import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
 import { mayReadCalendar, nextBlocksOf, plannedOf } from "./planned.js";
+import { repeatOf } from "./repeat-line.js";
 
 /**
  * The calendar's HTTP surface (specs/013-todo-calendar/contracts/calendar-api.md): `/api/calendar*` and
@@ -215,7 +216,14 @@ function readNextBlocks(r: CalendarRequest): void {
 function scheduleBody(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
   const view = scheduleView(db, item);
   const readsCalendar = mayReadCalendar(db, caller, view.owner);
-  return { ...view, planned: plannedOf({ db, config: r.deps.getConfig(), now: Date.now(), readsCalendar }, item) };
+  const repeat = repeatOf(db, caller, r.deps.visibility(), view.seriesId);
+  return {
+    // Which repeat made it is the repeat's to tell, to a reader of it (C64).
+    ...view,
+    seriesId: repeat ? view.seriesId : null,
+    planned: plannedOf({ db, config: r.deps.getConfig(), now: Date.now(), readsCalendar }, item),
+    repeat,
+  };
 }
 
 function readSchedule(r: CalendarRequest): void {
