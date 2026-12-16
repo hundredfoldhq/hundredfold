@@ -879,7 +879,7 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 - **FR-083**: A person's personal board MAY have employees of its own. Such an employee MUST read what
   that person may read and nothing more, whoever started its session, judged on each request. It MUST
   write with an employee's authority, never the person's. An employee's file MUST NOT be enough to make
-  it one, and a file changed by anybody but the person MUST give nothing until they keep it. (C81, C82)
+  it one, and the person MUST be shown when it was changed outside the app. (C81, C82)
 - **FR-084**: The person, another of their personal employees, a repeating Todo and a board hook MAY start
   a personal employee on a Todo of the personal board. No other employee may be given one by any
   route. Assigning a Todo of another board to a personal employee MUST not move it. (C83)
@@ -892,8 +892,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   from their first moment. Nobody but its person may start, message, assign, tag or answer it, and no
   session with anybody else behind it: who started, dispatched or woke it, or wrote in it. (C85)
 - **FR-087**: The documentation MUST say that how much a personal employee tells others is bound by
-  its instructions only, and that a prompt another owner wrote for a cron job, a hook or a Todo the
-  board walk starts can ask it. (C84, C85)
+  its instructions only, and that what another owner wrote in a cron job, a hook, a Todo or a shared
+  note can ask it once somebody else starts that. (C84, C85)
 
 **The scheduler, cost and who adds them** *(proposed; section 4)*
 

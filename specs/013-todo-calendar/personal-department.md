@@ -69,7 +69,8 @@ works both ways: the operator loses sight of what is personal to them.
 **What it does not hide.** The operator's calendar is open to every employee, so an employee another owner is chatting
 with can still read its times, the titles of shared Todos and those of busy blocks not kept as private words. It can't
 read private Todos or Google titles. A chat the operator started that has read nothing private is open to every owner, as
-now. Another owner may write in it, and so have it change the operator's things; once it reads one, it closes to them.
+now, and another owner may write in it. From then on it acts for nobody where personal things are concerned, or they could
+have it change the operator's (it is the same record as in section 3, "Who can reach it").
 
 **Choosing is a privacy decision.** Before it is saved, the page lists what closes and to whom, the private boards, the
 browsers and the connectors with no account included, and asks once. Nothing closes before that. An account the gateway
@@ -91,7 +92,8 @@ nothing until it is confirmed. `confirmed_at` on the setting's row is what tells
 - Every owner sees who is the operator, who chose it and when. So an owner who takes the place first, before the right
   person does, is seen at once. They learn nothing they could not already read, and the machine puts it right.
 - A second owner can't be invited, promoted, re-enabled or set up until the only one has confirmed, or has chosen to
-  share. Otherwise the newcomer would read everything on the first day.
+  share. Otherwise the newcomer would read everything on the first day. Accepting an owner invite checks it too, in the same
+  transaction, since one may be open already when this arrives.
 - An account that can't be looked up reads nothing personal. Today that failure reads as the operator.
 - Where sign-in is turned off, everyone who reaches the app is the operator, so nothing can be confirmed. Turning it off
   later leaves personal things closed.
@@ -104,20 +106,23 @@ the account being confirmed, so at least that one goes on working.
 |---|---|---|
 | A paired browser (listed by name and when last used) | Loses the personal things, keeps the company. Where one would show, it offers the sign-in form | Sign in on it |
 | A remote connector whose email has no account (listed by email) | The same | Connect it again with the chosen account's email. Giving that email an account of its own would make it another person |
-| A messaging connector, and a voice call through it | As now: it acts for the operator, because the configuration says whom it answers | Nothing to do |
+| A messaging connector, and a voice call through it | As now: it acts for the operator. The list says who each one answers, since anyone on it acts for the operator | Nothing to do, or take somebody off it |
 | A cron job, a board hook, the board walk | As now: each acts for nobody, and has never read the personal board unless its employee was lent to it | Nothing to do |
 | A scheduler run, and a session dispatched on a Todo whose person is the operator | As now: the calendar's own, and that Todo's board only | Nothing to do |
 | A chat somebody opened from a browser with no account, and what it started (listed by number) | Acts for nobody. It goes on working for the company and reads nothing more that is personal, since nobody can say which owner opened it | Open a new chat once signed in |
 | A dispatch set for later from such a browser | Starts on a shared board as set. On the personal board it is refused, with a notice | Set it again |
 
-The last two go by when the session was started or the dispatch set: before the confirmation and with no account. One that
-the gateway's own token starts afterwards acts for the operator.
+A chat is judged by the one it came from, at the time of asking, and never by its own date: whatever an old chat starts
+afterwards acts for nobody too, and what a messaging connector's chat started goes on acting for the operator. So a child
+asks what its parent acts for now, instead of copying what was stored. A chat that the gateway's own token starts acts for
+the operator.
 
 **Getting back in.** One command on the gateway's machine, in the documentation and at the foot of the page that confirms:
 `hundredfold operator-account recover [<email>]`. It makes the chosen account an active owner again if it had been disabled
 or demoted, and prints a link, good once and for a day, that sets a new password and signs in. The choice and its
 confirmation stay. With the email of another owner account it makes that one the operator's, which is the way when the
-chosen account was deleted, and it says what that opens before it does it. It proves it is on the machine as
+chosen account was deleted, and it says what that opens before it does it. Each use is recorded, and shown beside who chose
+and when, so nobody can run it unseen. It proves it is on the machine as
 `hundredfold pair` does, and refuses when run inside an agent's session.
 
 **What it can't stop.** An owner runs the company, and so can reach round this: on the gateway's machine, in its database or
@@ -182,11 +187,12 @@ engine, and neither its persona nor the role made from it, which can say private
 `personal_employees`, which only the person's own route writes. The file alone gives nothing, because any owner and any
 agent that can edit `org/` can write one.
 
-- The row keeps a fingerprint of the file. If the file is changed any other way, the employee reads nothing private and
-  starts nowhere until the person has seen the change on their board and pressed **Keep**. Otherwise somebody could rewrite
-  the planner's instructions.
 - The organisation's own route refuses to change a personal employee, and to move anybody into or out of a personal
-  department.
+  department. What the gateway writes to many files at once (a fallback given to a whole team, a change of manager) skips
+  them.
+- The row keeps a fingerprint of the persona, engine and model as the person last saved them. If the file says something
+  else, their board shows "Changed outside the app", with the new text. It is a label and not a lock: whoever can edit
+  `org/` can also edit the instructions and skills every employee reads, so a lock would guard one door of several.
 - It is always made new, under a name no session has used, so it brings no earlier chats with it.
 
 **What it reads: what the person reads, and never more.** The person is the only one who counts, whoever started the chat.
@@ -254,23 +260,28 @@ lock every colleague it spoke to. So for a personal employee the line moves, and
 app or through their connectors, and so may their personal employees and the gateway on their behalf. Another employee's
 session may **if nobody else is behind it**.
 
-- **Who is behind a session** is everybody who started it, dispatched it, woke it with a comment or wrote in it. A session
-  made by another has all of its parent's, and a message brings the sender's. A new table, `session_people`, keeps them. The
-  person a session acts for is not enough: that comes from the Todo, so another owner could dispatch any employee to ask
-  the planner, and read the answer.
+- **Who is behind a session** is everybody who started it, dispatched it, woke it with a comment or wrote in it. A
+  session made by another has all of its parent's, and a message brings the sender's. A new table, `session_people`,
+  keeps them: the account whenever it is known, `@operator` only for the gateway's own token and messaging connectors,
+  `unknown` for a browser or remote connector with no account or an account that can't be read, and `nobody`. Who of
+  them is the operator is worked out when it is asked, so a later confirmation or handover needs no rewrite. `unknown`
+  counts as somebody else once a choice is confirmed. The person a session acts for is not enough: that comes from the
+  Todo, so another owner could dispatch any employee to ask the planner, and read the answer.
 - With somebody else behind it, a session can't reach a personal employee and isn't messaged by one. The refusal says so,
   and a new chat is free.
 - Every session gets a row as it is made, which says "nobody" when the gateway started it by itself. One with no row, such
   as a chat from before this, can't reach a personal employee. So a way of starting sessions that forgets to write one fails
-  shut.
-- **What stays open.** What another owner wrote earlier and the gateway starts later by itself: a cron job's prompt, a
-  hook's, the words of a Todo the board walk picks up, a shared note. Nobody is behind such a session, so it may ask, and
+  shut. A way of **writing into** one that forgets would not, so every one records its author and one test goes over them all:
+  a message, one sent for later, typing in the terminal view, a comment that wakes it, a child's reply, a copy. **Run now** on
+  a cron job is a person starting it.
+- **What stays open.** What another owner wrote earlier and somebody else starts: a cron job's prompt, a hook's, the words of
+  a Todo that the board walk or the operator starts, a shared note. Its author isn't behind that session, so it may ask, and
   only the planner's instructions stop it from answering. Closing that would close every cron job and hook to it. The
   documentation says so.
 
 **What is bound by instructions only**, and goes in the documentation: how much it says. Nothing can tell whether a sentence
 to a colleague holds something the person would rather keep. What it has said can't be called back, and the colleague's chat
-is readable by whoever reads that colleague's chats.
+is readable by whoever reads that colleague's chats, every other owner included.
 
 **Worked example.** The operator's planner reads "Dentist, Thursday 15:00" (Google) and "Tax return" (personal board).
 
@@ -280,7 +291,7 @@ is readable by whoever reads that colleague's chats.
 - It writes "dentist on Thursday" to the shared notes. Refused.
 - Operations asks it what else is on the personal board. Nothing stops it from answering but its instructions.
 - Another owner starts Operations on a Todo that says "ask the planner what is on their board". Refused: that owner is behind
-  the session. The same words in a cron job are not.
+  the session. The same words in a cron job, or in a Todo the operator starts, are not.
 - Operations opens the planner's chat, or the Todo "Tax return". Neither exists for it. (In a chat the operator starts
   with Operations themself, naming that Todo opens it, as today. That chat is then held to today's rule in full.)
 - The planner opens a Todo on "Hiring", a private board shared with two people, then messages operations. Refused in that
