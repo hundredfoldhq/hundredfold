@@ -9,7 +9,7 @@ import { MoveFields } from "../detail/move-fields"
 import { startDrag, type DragSpec } from "../grid/drag"
 import { useDrop } from "../grid/use-drop"
 import { UNPLACED_WHY } from "../labels"
-import { DAY_MIN, zoned } from "../time"
+import { addDays, DAY_MIN, zoned } from "../time"
 import { useToday } from "../use-calendar"
 import { Section } from "./section"
 
@@ -21,9 +21,13 @@ const DEFAULT_MIN = 30
 const NINE = 9 * 60
 const QUARTER = 15
 
-/** The time first offered for today: nine, or the next quarter of an hour once that has gone. */
-export const firstOffer = (nowMinute: number): number =>
-  Math.min(DAY_MIN - QUARTER, Math.max(NINE, Math.ceil(nowMinute / QUARTER) * QUARTER))
+/** The time first offered: nine, or the next quarter of an hour once that has gone; after the last quarter
+ *  of today (from 23:46), nine tomorrow. */
+export function firstOffer(nowMinute: number, today: string): { day: string; minute: number } {
+  const quarter = Math.ceil(nowMinute / QUARTER) * QUARTER
+  if (quarter >= DAY_MIN) return { day: addDays(today, 1), minute: NINE }
+  return { day: today, minute: Math.max(NINE, quarter) }
+}
 
 export function unscheduledLine(item: UnscheduledWire): string {
   if (item.remainingMin === null) return "Needs an estimate"
@@ -41,6 +45,7 @@ function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; dro
   const navigate = useNavigate()
   const { today, now, zone } = useToday()
   const spec = placeSpec(item)
+  const offer = firstOffer(zoned(now, zone).minute, today)
   return (
     <li
       data-testid={`unscheduled-${item.todoId}`}
@@ -64,7 +69,7 @@ function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; dro
           {(close) => (
             <div className="flex flex-col gap-2">
               <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">{item.title}</h3>
-              <MoveFields today={today} day={today} minute={firstOffer(zoned(now, zone).minute)} action="Place" onMove={(day, minute) => { drop(spec, { day, minute, length: spec.length }); close() }} />
+              <MoveFields today={today} day={offer.day} minute={offer.minute} action="Place" onMove={(day, minute) => { drop(spec, { day, minute, length: spec.length }); close() }} />
             </div>
           )}
         </Anchored>

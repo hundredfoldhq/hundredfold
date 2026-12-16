@@ -5,24 +5,24 @@ import type { DayModel } from "../model"
 import { clock, zoned } from "../time"
 import { agenda, type AgendaRow } from "./agenda"
 
-/** The time it is, and a line from it. */
-function NowMark({ minute }: { minute: number }) {
+/** The time it is, and a line from it unless it sits over an item's card. */
+function NowMark({ minute, line = true }: { minute: number; line?: boolean }) {
   return (
     <>
       <span className="rounded-full border border-[var(--danger)] bg-[color-mix(in_oklab,var(--danger)_15%,var(--bg))] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">{clock(minute)}</span>
       <span className="sr-only">Now</span>
-      <span aria-hidden className="h-0.5 flex-1 bg-[var(--danger)]" />
+      {line && <span aria-hidden className="h-0.5 flex-1 bg-[var(--danger)]" />}
     </>
   )
 }
 
-/** Over the card of what is going on, as far down it as the time is through it. The time takes the place of the card's
- *  start in the margin, and the start stays on the card. */
+/** In the margin beside what is going on, as far down the card as the time is through it. The pill takes the place of
+ *  the card's start time, and no line is drawn over the card; its own start stays on the card. */
 function NowOver({ minute, start, end }: { minute: number; start: number; end: number }) {
   const through = ((minute - start) / (end - start)) * 100
   return (
-    <div data-testid="now-line" className="pointer-events-none absolute inset-x-0 z-10 flex -translate-y-1/2 items-center gap-2" style={{ top: `clamp(0.625rem, ${through}%, 100% - 0.625rem)` }}>
-      <NowMark minute={minute} />
+    <div data-testid="now-line" className="pointer-events-none absolute left-0 z-10 flex -translate-y-1/2 items-center gap-2" style={{ top: `clamp(0.625rem, ${through}%, 100% - 0.625rem)` }}>
+      <NowMark minute={minute} line={false} />
     </div>
   )
 }

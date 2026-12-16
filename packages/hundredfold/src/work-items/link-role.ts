@@ -17,7 +17,7 @@ import { isLegacyWorkflowPhaseSession } from '../sessions/legacy-workflow-phase.
 export type { WorkItemLinkRole };
 
 /** The roles a delegation may ask for. `consult` is not one: only a mention
- *  links a session that way. */
+ *  or a board hook links a session that way. */
 export const WORK_ITEM_LINK_ROLES: readonly WorkItemLinkRole[] = ['execute', 'review'];
 
 /** Parse a role off the wire or out of a column. Anything unrecognised —
@@ -41,6 +41,20 @@ export function isExecutionAttempt(session: Session): boolean {
   return !isLegacyWorkflowPhaseSession(session)
     && toWorkItemLinkRole(session.workItemRole) === 'execute';
 }
+
+/**
+ * A board hook's session that has only been linked to the Todo its hook fired for. The link is there to be seen (the
+ * Todo lists the session, the session names the Todo) and decides nothing: the session is not its employee's session on
+ * the Todo, does not make that employee the owner, is free to take on another Todo, and leaves the Todo as editable and
+ * as watched as it was. Once the session starts the Todo itself it is relinked as `execute`, and then it counts like
+ * any other.
+ */
+export function isHookConsultation(session: Pick<Session, 'source' | 'workItemRole'>): boolean {
+  return session.source === 'hook' && toWorkItemLinkRole(session.workItemRole) === 'consult';
+}
+
+/** {@link isHookConsultation} for a query over `sessions`; never NULL, so it can be negated. */
+export const HOOK_CONSULTATION_SQL = "(sessions.source = 'hook' AND COALESCE(sessions.work_item_role, 'execute') = 'consult')";
 
 /**
  * The role a delegation's link should carry.

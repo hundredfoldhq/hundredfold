@@ -95,6 +95,22 @@ describe("a Todo its own session starts", () => {
     expect(listWorkItemRuns(first.id)).toEqual([]);
   });
 
+  it("takes a board hook's session off the open Todo its hook fired for, so the Todo it starts lists and watches it", async () => {
+    const session = reg.createSession({ engine: "codex", source: "hook", sourceRef: `hook:self-start-${++n}`, employee: "solo-worker", prompt: "act on it" });
+    const fired = store.createWorkItem({ title: `Fired the hook ${++n}`, status: "executing", assignee: "platform-worker" });
+    store.linkSession(fired.id, session.id, "hook:triage", "consult", { via: "hook", hook: "triage" });
+    const id = await createOwnTodo(session.id);
+    expect((await assign(id, "solo-worker", session.id)).status).toBe(200);
+    expect((await move(id, "executing", session.id)).status).toBe(200);
+
+    expect(reg.getSession(session.id)).toMatchObject({ workItemId: id, workItemRole: "execute" });
+    expect(reg.listSessionsByWorkItem(id).map((linked) => linked.id)).toEqual([session.id]);
+    expect(linkEvents(fired.id)).toHaveLength(1);
+    reg.updateSession(session.id, { status: "idle", attemptOutcome: "succeeded", lastActivity: new Date().toISOString() });
+    const quiet = quietTodo(store.getWorkItem(id)!, Date.now() + QUIET_AFTER_MS + 60_000, { afterMs: QUIET_AFTER_MS, backgroundTaskMs: QUIET_BACKGROUND_TASK_MS });
+    expect(quiet?.producer?.id).toBe(session.id);
+  });
+
   it("moves on from a Todo it has already handed to review", async () => {
     const session = workerSession();
     const first = store.createWorkItem({ title: `Handed over ${++n}`, status: "in_review", assignee: "solo-worker" });

@@ -10,14 +10,14 @@ import { memberBoardTitle, useMemberBoards } from "@/hooks/use-member-boards"
 import { AccountMenu } from "./account-menu"
 
 const pill = ({ isActive }: { isActive: boolean }) =>
-  `focus-outline flex-none rounded-full px-3 py-1.5 text-[length:var(--text-footnote)] font-[var(--weight-medium)] outline-none ${
+  `focus-outline flex flex-none items-center rounded-full px-3 py-1.5 max-md:min-h-11 text-[length:var(--text-footnote)] font-[var(--weight-medium)] outline-none ${
     isActive ? "bg-[var(--fill-tertiary)] text-[var(--text-primary)]" : "text-[var(--text-tertiary)] hover:bg-[var(--fill-quaternary)]"
   }`
 
 /** Their calendar, beside the boards and outside their scroller, so many boards never push it off a phone. */
 function CalendarLink() {
   return (
-    <NavLink to="/calendar" data-testid="member-calendar" aria-label="Calendar" className={(state) => `${pill(state)} flex items-center justify-center gap-1.5 max-sm:size-11 max-sm:p-0`}>
+    <NavLink to="/calendar" data-testid="member-calendar" aria-label="Calendar" className={(state) => `${pill(state)} justify-center gap-1.5 max-sm:size-11 max-sm:p-0`}>
       <CalendarDays size={16} aria-hidden />
       <span className="hidden sm:inline">Calendar</span>
     </NavLink>
@@ -34,7 +34,7 @@ export function MemberFrame({ children }: { children: ReactNode }) {
   return (
     <div data-shell="root" data-member-shell className="flex h-dvh flex-col overflow-hidden bg-background">
       <header className="flex flex-none items-center gap-3 px-3 pb-2 pt-[max(var(--safe-top,0px),8px)] md:px-6">
-        <Link to="/" aria-label="Your boards" className="focus-outline flex flex-none items-center gap-2 rounded-[10px] outline-none">
+        <Link to="/" aria-label="Your boards" className="focus-outline flex flex-none items-center gap-2 rounded-[10px] outline-none max-md:min-h-11 max-sm:-ml-2 max-sm:w-11 max-sm:justify-center">
           <BrandMark size={26} />
           <span className="brand-wordmark hidden text-[length:var(--text-subheadline)] text-[var(--text-secondary)] sm:inline">{PRODUCT_NAME}</span>
         </Link>

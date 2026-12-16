@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { builtinMcpServerName } from "../mcp/builtin-name.js";
 import { isMcpCapableEngine, resolveMcpServers } from "../mcp/resolver.js";
+import { isBoardWalkTurn } from "../board-walk/started-sessions.js";
+import { readTicks } from "../board-walk/store.js";
 import { getSession } from "../sessions/registry.js";
 import { listScheduledMessagesFor } from "../sessions/scheduled-messages.js";
 import { readsScheduledMessage } from "./scheduled-messages-api.js";
@@ -112,8 +114,20 @@ function linkedTodos(session: Session, visible: (item: WorkItem) => boolean): Se
   const isMain = linked && toWorkItemLinkRole(session.workItemRole) === "execute" && visible(linked);
   const main = isMain ? linked : undefined;
   // The current link always counts, even with no event behind it (a link written before events were kept).
-  const ids = [...(linked && !isMain ? [linked.id] : []), ...linkEventTodoIds(session.id)];
+  const ids = [...(linked && !isMain ? [linked.id] : []), ...linkEventTodoIds(session.id), ...walkTodoIds(session)];
   return { main: main ? todoOf(main) : null, others: otherTodos(session.id, ids, main?.id, visible) };
+}
+
+/**
+ * The Todos a board walk's own turn acted on, in the order its tick recorded them: every decision the gateway carried
+ * out or refused names its Todo there (board-walk/store.ts). The walk links no Todo to its session (one session
+ * reaches the whole board, and a session links to one), so the tick log is where its scope is kept. The whole log is
+ * searched: how long it is kept is the only limit. Any other session: none.
+ */
+function walkTodoIds(session: Session): string[] {
+  if (!isBoardWalkTurn(session)) return [];
+  const tick = readTicks(Infinity).find((record) => record.sessionId === session.id);
+  return tick ? tick.entries.flatMap((entry) => (entry.workItemId ? [entry.workItemId] : [])) : [];
 }
 
 /** The inspector only shows the set: a turn's resolution already logs its configuration warnings, once per turn. */

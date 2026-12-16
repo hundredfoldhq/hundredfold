@@ -34,7 +34,7 @@ export interface PaneTabItem {
   filePath?: string
   /** False for a tab that cannot be closed: no close button, and middle-click and Delete do nothing. */
   closable?: boolean
-  /** A pinned tab: full width like the rest, its pin glyph (which unpins) shown on hover or touch, and never closed by the user. */
+  /** A pinned tab: full width like the rest, its unpin X shown on hover or touch, and never closed by the user. */
   pinned?: boolean
   /** The tooltip, when it says more than the title (a chat's, with its employee). */
   tooltip?: string

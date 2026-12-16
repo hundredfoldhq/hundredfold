@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { PrimaryAction } from "@/components/shell/primary-action"
-import { ApiError, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
+import { ApiError, type Employee, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
 import {
   activeFilterCount,
   compareRank,
@@ -57,6 +57,9 @@ import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
 import { LIST_ROW_ANCHORS, useBoardCardMenu } from "./card-menu"
+import { useAssignWorkItem } from "./use-assign-todo"
+import type { CardAssign } from "./assign-menu"
+import { AssignTriggersContext } from "./assign-triggers"
 import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
@@ -76,6 +79,8 @@ const ROUTE_FRAME: ComponentType<{ children: ReactNode }> = PageLayout
 const TAB_FRAME: ComponentType<{ children: ReactNode }> = Fragment
 
 const TREE_OPEN_KEY = "hundredfold-board-tree-open"
+
+const NO_EMPLOYEES: Employee[] = []
 
 function loadExpandedTrees(): Set<string> {
   try {
@@ -537,12 +542,19 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
   const autoDispatch = useAutoDispatchWorkItem(announce)
+  const assignTodo = useAssignWorkItem(announce)
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
   const scopeOfList = useCallback(() => listScrollRef.current, [listScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
+  const employees = org.data?.employees
+  const assignOptions = useMemo<CardAssign>(
+    () => ({ employees: employees ?? NO_EMPLOYEES, onEmployee: assignTodo.employee, onPerson: assignTodo.person, sheet: mobile }),
+    [employees, assignTodo.employee, assignTodo.person, mobile],
+  )
+  const cardMenuEnabled = !gate.member && (!mobile || phoneMoves)
   const cardMenuOptions = {
     itemsByStatus,
-    enabled: !gate.member && (!mobile || phoneMoves),
+    enabled: cardMenuEnabled,
     openChildrenOf,
     onViewAsBoard: viewAsBoard,
     subTodosOf,
@@ -552,6 +564,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
     autoDispatch: autoDispatch.mutate,
     sprints: sprintTools.cardSprints,
+    assign: assignOptions,
   }
   // The same menu for the board's cards and the phone list's rows: each surface names its own anchors and gives focus back inside itself.
   const cardMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfBoard })
@@ -634,6 +647,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const showFilterBar = !isAttention && !mobile && !gate.member
 
   return (
+    <AssignTriggersContext.Provider value={cardMenuEnabled}>
     <Frame>
       <PageScaffold
         scroll="external"
@@ -765,6 +779,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             ref={listScrollRef}
             onScroll={onListScroll}
             onContextMenu={listMenu.onContextMenu}
+            onClick={listMenu.onClick}
             onKeyDown={listMenu.onKeyDown}
             hidden={!mobile || mobileView !== "list"}
             data-testid="todo-list-scroll"
@@ -802,6 +817,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             ref={boardScrollRef}
             onScroll={onBoardScroll}
             onContextMenu={cardMenu.onContextMenu}
+            onClick={cardMenu.onClick}
             onKeyDown={cardMenu.onKeyDown}
             hidden={mobile && mobileView !== "board"}
             data-testid="todo-board-scroll"
@@ -933,5 +949,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       {cardMenu.menu}
       {listMenu.menu}
     </Frame>
+    </AssignTriggersContext.Provider>
   )
 }
