@@ -133,12 +133,13 @@ output: tried on 2.1.348, the model got all 400 lines. So a test run with a fail
 | | Sum | Share of cost |
 |---|---|---|
 | Writing, low | 2.7% in reach × 8.5% shorter, less the instruction (0.14%) | 0.1% |
-| Writing, likely | 2.7% × 20% (our guess, see R9), less 0.14% | **0.4%** |
+| Writing, likely | 2.7% × 14% (from our own small try, see R9), less 0.14% | **0.2%** |
 | Writing, high | 3.4% × 44%, less 0.14% | 1.4% |
 | Cutting, as the trial went | 3.3% × 13%, less the model (0.1%) | 0.3% |
 | Cutting, at FR-040's minimum | 3.3% × 25%, less 0.1% | 0.7% |
 
-- Phases 1 and 2 alone: **about 0.4%**. With phase 4, if it just passes: **about 1%**.
+- Phases 1 and 2 alone: **about 0.2%**. With phase 4, if it just passes: **about 1%**.
+- **Break-even**: below about 5% shorter, the instruction costs more than it saves (0.14% ÷ 2.7%).
 - Cutting assumes that the wait is fixed, and that the model cuts as well once it is. With the trial's wait, three results in four would be handed over whole.
 - Reasoning, code and commands are 24% of the cost and are not counted. Nothing we found shows that a terse style shortens them.
 - An installation whose agents mostly talk to people should expect less.
@@ -193,8 +194,9 @@ long would this have been" is a guess at extra cost. LemonCrow's result shows th
 | 5,000 | −15% to +15% | −23% to +21% | 69 to 1,164 |
 | 10,000 | −11% to +11% | −17% to +15% | 250 to 2,995 |
 
-- Text that really is 20% shorter would show as somewhere from 38% to 3% shorter at 5,000 turns. That just leaves out zero. At 2,000 it does not. So
-  FR-062 asks for 5,000.
+- Text that really is 14% shorter (R3a) would show as anything from 34% shorter to 4% longer at 5,000 turns, and 29% to 1% shorter at 10,000. So a saving
+  of the likely size takes nearer 10,000 turns to show. Text 20% shorter would show sometimes, not always, at 5,000.
+- FR-062 asks for 5,000 as a minimum. The rule that the range must leave out zero is what protects the page.
 - The spread is wide because work comes in large trees: the ten largest hold 64% of the turns.
 - **95%, once a week**: with an 80% range, 1 installation in 5 would be shown a difference that is not there, and more if it were checked on every visit.
 - **Everything written in a turn**, which an earlier draft compared, is far worse: −24% to +47% at 2,000 turns for 80% of the time, even split by chat.
@@ -267,8 +269,9 @@ wording (399 tokens). It told 2 of 3 agents to report to "the person in this cha
   instruction as with it (9 of 213 facts both ways in the first try, 8 without and 7 with in the second).
 - Opening briefs got longer, not shorter: without the instruction they left out what to report and what was not known. In the second try all three
   said to report back to the sender.
-- Only reports and findings got shorter. With the shares in R2, the first try comes to about 22% off and the second to about 14%. R3a uses 20%. It is
-  a guess from small tests on made-up cases.
+- Only reports and findings got shorter. With the shares in R2, the first try comes to about 22% off and the second to about 14%. R3a uses
+  14%, because it comes from the wording proposed here. Counting the opening briefs as messages would make it about 4%, below break-even. They are
+  34-word briefs on made-up cases, too small to rest the estimate on, but it is a warning: if real briefs grow like that, this saves nothing.
 - The wording is not finished. FR-041 is the real test.
 
 **Risk**: a brief or a finding that is too short makes another agent do the wrong work, which costs more than the words. So FR-014 lists

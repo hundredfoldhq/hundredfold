@@ -16,12 +16,12 @@ The evidence is in [research.md](./research.md). How it would be built is in [pl
 
 ## The short answer
 
-**Shorter writing would save about 0.4% of what Claude agents cost. Cutting tool output, if it can be made good enough, would
+**Shorter writing would save about 0.2% of what Claude agents cost. Cutting tool output, if it can be made good enough, would
 bring that to about 1%. Not 40%.**
 
 | | Likely | Range | On a $412 month | Ready to build? |
 |---|---|---|---|---|
-| Shorter writing (phases 1 and 2) | 0.4% | 0.1% to 1.4% | about $1.60, from $0.30 to $5.60 | Yes |
+| Shorter writing (phases 1 and 2) | 0.2% | 0.1% to 1.4% | about $1, from $0.30 to $5.60 | Yes |
 | Cutting tool output (phases 3 and 4) | 0.7% more if it just passes its test. The trial managed 0.3% | | about $3 more | No: the trials failed on size and speed |
 
 Four checks point the same way:
@@ -95,7 +95,7 @@ samples in the proportions this spec expects.
 
 ### User Story 1 - See what it could save, and turn it on (Priority: P1)
 
-The operator opens Settings, Token saver. It is off. It says it could save about $1.60 a month, somewhere from
+The operator opens Settings, Token saver. It is off. It says it could save about $1 a month, somewhere from
 $0.30 to $5.60, and that this is 0.1% to 1.4% of what the agents used. They turn it on with one switch.
 
 **Why this priority**: the figure is what the decision rests on, and it is useful even if the answer is no.
@@ -145,7 +145,7 @@ facts kept and length.
 
 ### User Story 3 - See what it has saved (Priority: P1)
 
-After a month the page says "Saved about $1.70, 0.4% of the $412 your agents used", with the parts that
+After a month the page says "Saved about $1.00, 0.2% of the $412 your agents used", with the parts that
 make it up, including what the feature itself cost.
 
 **Why this priority**: it was asked for, and it is how the operator knows whether to keep it on.
@@ -349,8 +349,9 @@ to Shortest.
   A message to another agent counts in both chats: where it is written, and where it is read.
 - **FR-062**: A saving from comparison MUST be shown with its 95% range, worked out once a week from all turns since the switch was turned
   on. It MUST be shown only after 5,000 turns in all, with at least 500 in comparison chats, and only when the range does not include
-  zero. Until then it is *Not known yet*, and the page says how far along it is. That is about 7 weeks at 100 turns a day and over 8 months
-  at 20, so a small installation may never see this figure (research.md, R7). Figures by employee or model follow the same rule, so most
+  zero. Until then it is *Not known yet*, and the page says how far along it is. 5,000 is the least: about 7 weeks at 100 turns a day, and over
+  8 months at 20. At the likely size of the saving it takes nearer 10,000, which is about 14 weeks and over 16 months. So a small
+  installation may never see this figure (research.md, R7). Figures by employee or model follow the same rule, so most
   will say that.
 - **FR-063**: Each line MUST say *Measured* (counted from what happened in the operator's chats), *Estimated* (with a range) or
   *Not known yet*. The total MUST be the sum of the lines shown, and MUST be allowed to be negative.
@@ -398,13 +399,13 @@ to Shortest.
 
 Each has a recommendation, which the spec already follows.
 
-1. **What you would be approving, phases 1 and 2, will probably save about 0.4%: some $1.60 in a $412 month. Is it still worth
-   building?** Recommended: yes if you want the terse style and the figures for their own sake, since both phases are small. Not as a way
+1. **What you would be approving, phases 1 and 2, will probably save about 0.2%: some $1 in a $412 month. Is it still worth
+   building?** It only pays for its own instruction once writing between agents gets about 5% shorter. Recommended: yes if you want the terse style and the figures for their own sake, since both phases are small. Not as a way
    to cut the bill. Then run the phase 3 trial, which could bring it to about 1%, before deciding on the rest. If the aim is a lower bill, a spec for cutting what every chat
    starts with (up to 16% of the cost) is worth more. The two do not depend on each other.
 2. **Off by default?** Recommended: yes. It changes how every agent writes, so it should be a choice.
 3. **May 1 new chat in 10 run without it, to compare with?** Recommended: yes. Otherwise "has saved" for writing is a guess.
-   Even so it takes about 5,000 turns to show anything, so a small installation may never see the figure.
+   Even so it takes at least 5,000 turns to show anything, and more likely 10,000, so a small installation may never see the figure.
    It costs a tenth of the saving, and can be switched off.
 4. **Cutting needs an API key, paid by use, because a Claude subscription login must not be used for it. Is that all right, with
    a limit of $2 a month?** Recommended: yes, but only if phase 3 passes. The key has a name of its own, so no other key is picked up.
