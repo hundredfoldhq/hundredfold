@@ -112,11 +112,14 @@ export function holderOf(session: Pick<Session, 'employee' | 'workItemId' | 'ses
  * days ago is resumed on purpose, so the employee keeps the Todo's context and
  * is never started twice. One that was stopped on purpose does not: it takes no
  * message until someone starts it, so the Todo's next wake goes to a new session.
+ * A board hook's session never does: it runs with the hook's own engine, model and effort and has no parent, so a
+ * later delegation or mention starts the employee a session of their own instead of landing in it.
  */
 export function isLiveEmployeeSession(session: Session | undefined, workItemId: string, employee: string): session is Session {
   return !!session
     && holderOf(session) === employee
     && session.workItemId === workItemId
+    && session.source !== 'hook'
     && canMessageSession(session)
     && !isLegacyWorkflowPhaseSession(session);
 }

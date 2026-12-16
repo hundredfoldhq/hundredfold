@@ -21,6 +21,7 @@ type Store = typeof import("../../work-items/store.js");
 let store: Store;
 let transitions: typeof import("../../work-items/transitions.js");
 let hooks: typeof import("../index.js");
+let employeeSessions: typeof import("../../work-items/employee-sessions.js");
 let owner: typeof import("../../gateway/work-item-owner.js");
 let runs: typeof import("../run-store.js");
 let db: ReturnType<typeof import("../../shared/db.js").initDb>;
@@ -51,6 +52,7 @@ beforeAll(async () => {
   store = await import("../../work-items/store.js");
   transitions = await import("../../work-items/transitions.js");
   hooks = await import("../index.js");
+  employeeSessions = await import("../../work-items/employee-sessions.js");
   owner = await import("../../gateway/work-item-owner.js");
   runs = await import("../run-store.js");
   db = (await import("../../shared/db.js")).initDb();
@@ -109,6 +111,17 @@ describe("a hook's session on the Todo that fired it", () => {
     await settled();
     expect(registry.listSessionsByWorkItem(id)).toHaveLength(1);
     expect(owner.resolveWorkItemOwner(store.getWorkItem(id)!)).toBeNull();
+  });
+
+  it("is never adopted as its employee's session on the Todo", async () => {
+    spawnsRealSession("merger");
+    config = { hooks: [reviewHook()] };
+    const id = executingTodo("senior-developer");
+    transitions.transition(id, "in_review", "operator");
+    await settled();
+    expect(registry.listSessionsByWorkItem(id)).toHaveLength(1);
+    expect(employeeSessions.liveEmployeeSession(id, "merger")).toBeUndefined();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM work_item_employee_sessions WHERE work_item_id = ?").get(id)).toEqual({ n: 0 });
   });
 
   it("leaves the run ok when the link is refused", async () => {

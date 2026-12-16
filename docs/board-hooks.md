@@ -323,7 +323,8 @@ for it. With no operator channel set up, or `notifications.events.calendar: fals
   the Todo's session list and the session's inspector name each other. A consultation is never the Todo's
   executor: it does not derive `executing`, take Dispatch's place or make its employee the Todo's owner. A
   link the gateway refuses (a department-scoped employee on another department's Todo) is logged and
-  leaves the session running unlinked. A `via: "hook"` link fires no hook.
+  leaves the session running unlinked. A `via: "hook"` link fires no hook. A hook's session is never adopted as its employee's session on the Todo: a later
+  delegation or mention starts the employee a session of their own.
 - **command**: `/bin/sh -c <run>`, payload JSON on stdin; environment is the
   scrubbed child env plus `HUNDREDFOLD_HOOK_NAME`, `HUNDREDFOLD_HOOK_EVENT`, `HUNDREDFOLD_HOOK_FIRE_ID`,
   `HUNDREDFOLD_HOOK_TODO_ID`, `HUNDREDFOLD_HOOK_FROM`, `HUNDREDFOLD_HOOK_TO`, `HUNDREDFOLD_HOOK_ACTOR`,
