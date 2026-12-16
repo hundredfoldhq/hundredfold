@@ -57,6 +57,7 @@ and one nobody has confirmed close nothing. Once it is confirmed:
 | A private board | Only with a role on it. One it made private itself gives it the owner role, and the operator is not on it |
 | A chat that has read the operator's private things | Not there for it, on any route: message, one set for later, attachments, the queue, stop, reset, compact, detach, reattach, copy, archive, delete and bulk delete answer as for an id that does not exist, and so does naming it as the parent of something new or with a `~` tag in a comment. Only a scheduler run can still be stopped, and the answer says nothing of what it holds |
 | Its remote connector | Acts for it, not for the operator |
+| Making a Todo, or moving or repeating one, onto the operator's personal board | Refused, and it names no board. A private board that is not a personal one is filed on as before |
 
 It works both ways: the operator stops seeing what is personal to another owner. A browser paired by a code that has no account,
 and a connector whose email has none, stand for the operator only until it is confirmed. After, they keep the company and read

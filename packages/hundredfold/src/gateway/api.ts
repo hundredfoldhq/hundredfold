@@ -225,7 +225,7 @@ import { retiredTodoFieldError } from "../work-items/retired-fields.js";
 import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "../work-items/operator-assignee.js";
 import { resolveTodoEditAuthority, todoEditRefusal } from "./todo-edit-authority.js";
 import { ownershipEditProblem } from "../accounts/todo-person.js";
-import { PersonalBoardPersonError } from "../work-items/board-person.js";
+import { PersonalBoardPersonError, personalOwnerOfBoard } from "../work-items/board-person.js";
 import { announceTreeBelow } from "../work-items/tree-announce.js";
 import { isTodoId, resolveTodoIdPrefix } from "../work-items/id.js";
 import {
@@ -2724,10 +2724,14 @@ export async function handleApiRequest(
       if (retired) return badRequest(res, retired);
       const title = typeof body.title === "string" ? stripControlChars(body.title).trim() : "";
       if (!title) return badRequest(res, "title is required");
-      // A Todo made on a private board its maker is not on (a person, or a session acting for one) would be out of their sight
-      // at once, and would say that the board is there: refused as a move onto one is, naming no board.
-      if (typeof body.department === "string" && !requestVisibility(req, context).canReadBoard(body.department.trim())) {
-        return json(res, { error: "This puts the Todo on a board you are not on, and you could no longer see it", code: "private_board_move" }, 409);
+      // A Todo made on somebody's personal board by anyone else (a person, or a session acting for one) would be out of the
+      // maker's sight at once, and would say that the board is there: refused as a move onto one is, naming no board. Another
+      // private board, which anyone may file on, is not touched.
+      if (typeof body.department === "string") {
+        const board = body.department.trim();
+        if (personalOwnerOfBoard(initDb(), board) !== null && !requestVisibility(req, context).canReadBoard(board)) {
+          return json(res, { error: "This puts the Todo on a board you are not on, and you could no longer see it", code: "private_board_move" }, 409);
+        }
       }
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
       // Placing work under a Todo is working it: a session detached from that Todo, or one above it, may not (T5).

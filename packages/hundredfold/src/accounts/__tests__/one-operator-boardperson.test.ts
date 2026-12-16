@@ -124,6 +124,17 @@ describe("the operator's personal board, once confirmed, is not one any other ow
     expect(todos()).toBe(before);
   });
 
+  it("is the only board that closes this: any other private board is still one anybody files a Todo on, as before", async () => {
+    const { ensureDepartmentRegistered } = await import("../../work-items/store.js");
+    ensureDepartmentRegistered("members-only");
+    h.db.prepare("INSERT OR REPLACE INTO board_privacy (department, private, personal_owner, changed_by, changed_at, created_by) VALUES ('members-only', 1, NULL, ?, 't', ?)").run(s.op.slot, s.op.slot);
+    for (const who of WHO) {
+      const reply = await send(who, "POST", "/api/work-items", { title: `Filed-by-${who}`, department: "members-only" });
+      expect([who, reply.status]).toEqual([who, 201]);
+    }
+    h.db.prepare("DELETE FROM board_privacy WHERE department = 'members-only'").run();
+  });
+
   it("moving a Todo onto it is refused for each, naming no board, and moves none", async () => {
     for (const who of ["other", "paired"] as const) {
       const reply = await send(who, "POST", `/api/work-items/${shared}/department`, { department: s.opBoard });
