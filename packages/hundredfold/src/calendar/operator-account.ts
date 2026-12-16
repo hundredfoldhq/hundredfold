@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
+import { getGrant, upsertGrant } from "../accounts/board-members.js";
+import { revokeOpenResets } from "../accounts/tokens.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { OPERATOR_SLOT_SQL, operatorDecisionPending } from "./operator-mode.js";
 import { readConfigText } from "./runs/config.js";
 import { instanceTimeZone, listSchedules, readCalendarOwner, SEEDED_SCHEDULES, updateOwnerSettings, type CalendarConfigSource } from "./store.js";
 
@@ -30,24 +33,35 @@ CREATE TABLE IF NOT EXISTS calendar_operator_account (
   CHECK (id = 1)
 )`;
 
+/**
+ * What was done to the setting, and by whom, so that nobody changes who the operator is unseen: every choice, confirmation,
+ * hand-over, unset and recovery. Words only about accounts, never about what is personal.
+ */
+export const CALENDAR_OPERATOR_EVENTS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_operator_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  by         TEXT NOT NULL,
+  account_id TEXT,
+  detail     TEXT
+)`;
+
 /** Appended to the end of `V2_ADDITIVE_TABLES` and to the exact-shape list in `migrate.ts`. */
 export const CALENDAR_OPERATOR_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   { name: "calendar_operator_account", tableDdl: CALENDAR_OPERATOR_ACCOUNT_TABLE_DDL, ddl: `${CALENDAR_OPERATOR_ACCOUNT_TABLE_DDL};` },
+  { name: "calendar_operator_events", tableDdl: CALENDAR_OPERATOR_EVENTS_TABLE_DDL, ddl: `${CALENDAR_OPERATOR_EVENTS_TABLE_DDL};` },
 ];
 
-/**
- * The slot of the chosen account, as SQL, when that account is still an active owner and null otherwise: an account
- * that was demoted or disabled stops being the operator's without anyone unsetting it. `todo-schedule.ts` compares a
- * Todo's calendar with it, in the same query that finds the calendar.
- */
-export const OPERATOR_SLOT_SQL = `(SELECT 'user:' || a.user_id FROM calendar_operator_account a JOIN users u ON u.id = a.user_id
-  WHERE a.id = 1 AND u.status = 'active' AND u.instance_role = 'owner')`;
+export { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 
-interface Row { userId: string | null; chosenBy: string; chosenAt: string; ownOffUserId: string | null }
+interface Row { userId: string | null; chosenBy: string; chosenAt: string; ownOffUserId: string | null; confirmedAt: string | null }
 
 function readRow(db: DatabaseType): Row | undefined {
-  return db.prepare("SELECT user_id AS userId, chosen_by AS chosenBy, chosen_at AS chosenAt, own_off_user_id AS ownOffUserId FROM calendar_operator_account WHERE id = 1")
-    .get() as Row | undefined;
+  return db.prepare(
+    `SELECT user_id AS userId, chosen_by AS chosenBy, chosen_at AS chosenAt, own_off_user_id AS ownOffUserId, confirmed_at AS confirmedAt
+       FROM calendar_operator_account WHERE id = 1`,
+  ).get() as Row | undefined;
 }
 
 const activeOwners = (db: DatabaseType): Array<{ id: string; displayName: string }> =>
@@ -61,18 +75,18 @@ export type OperatorChoice =
   /** Nobody has chosen, and the one-owner rule has not applied. */
   | { state: "never" }
   /** Someone chose none, on purpose. */
-  | { state: "unset"; chosenBy: string; chosenAt: string }
+  | { state: "unset"; chosenBy: string; chosenAt: string; confirmedAt: null }
   /** An account was chosen that is no longer an active owner, so the choice asks to be made again. */
-  | { state: "lapsed"; accountId: string; chosenBy: string; chosenAt: string }
-  | { state: "chosen"; accountId: string; chosenBy: string; chosenAt: string };
+  | { state: "lapsed"; accountId: string; chosenBy: string; chosenAt: string; confirmedAt: string | null }
+  | { state: "chosen"; accountId: string; chosenBy: string; chosenAt: string; confirmedAt: string | null };
 
 export function readOperatorChoice(db: DatabaseType): OperatorChoice {
   const row = readRow(db);
   if (!row) return { state: "never" };
   const { chosenBy, chosenAt } = row;
-  if (row.userId === null) return { state: "unset", chosenBy, chosenAt };
+  if (row.userId === null) return { state: "unset", chosenBy, chosenAt, confirmedAt: null };
   const slot = db.prepare(`SELECT ${OPERATOR_SLOT_SQL}`).pluck().get() as string | null;
-  return { state: slot ? "chosen" : "lapsed", accountId: row.userId, chosenBy, chosenAt };
+  return { state: slot ? "chosen" : "lapsed", accountId: row.userId, chosenBy, chosenAt, confirmedAt: row.confirmedAt };
 }
 
 /** The chosen account's id; undefined for all of the others, which the calendar reads alike. */
@@ -114,17 +128,34 @@ function fireChange(): void {
 
 /* ── Choosing ────────────────────────────────────────────────────────────────── */
 
+export type OperatorEventKind = "chosen" | "confirmed" | "handed_over" | "unset" | "recovered";
+
+export interface OperatorEvent { id: number; at: string; kind: OperatorEventKind; by: string; accountId: string | null; detail: string | null }
+
+function recordEvent(db: DatabaseType, event: Omit<OperatorEvent, "id" | "detail"> & { detail?: string }): void {
+  db.prepare("INSERT INTO calendar_operator_events (at, kind, by, account_id, detail) VALUES (?, ?, ?, ?, ?)")
+    .run(event.at, event.kind, event.by, event.accountId, event.detail ?? null);
+}
+
+/** The latest changes to the setting, newest first. */
+export function operatorEvents(db: DatabaseType, limit = 20): OperatorEvent[] {
+  return db.prepare("SELECT id, at, kind, by, account_id AS accountId, detail FROM calendar_operator_events ORDER BY id DESC LIMIT ?").all(limit) as OperatorEvent[];
+}
+
 /**
- * `confirmed_at` is written by nothing here and read by nothing here: it is for the day a choice must be told from one
- * made before it was confirmed. A write that changes the account (an unset included) clears it; choosing the same
- * account again, a demotion and `reconcile` leave it alone.
+ * Writes the row. A write that changes the account (an unset included) clears `confirmed_at`; `confirmedAt` sets it,
+ * and rewrites who chose and when, so the row says who confirmed. Choosing the same account again, a demotion and
+ * `reconcile` leave a confirmation alone.
  */
-function write(db: DatabaseType, userId: string | null, chosenBy: string, at: string): void {
+function write(db: DatabaseType, userId: string | null, chosenBy: string, at: string, confirmedAt: string | null = null): void {
   db.prepare(
-    `INSERT INTO calendar_operator_account (id, user_id, chosen_by, chosen_at, own_off_user_id) VALUES (1, ?, ?, ?, NULL)
+    `INSERT INTO calendar_operator_account (id, user_id, chosen_by, chosen_at, own_off_user_id, confirmed_at) VALUES (1, ?, ?, ?, NULL, ?)
      ON CONFLICT(id) DO UPDATE SET user_id = excluded.user_id, chosen_by = excluded.chosen_by, chosen_at = excluded.chosen_at,
-       confirmed_at = CASE WHEN calendar_operator_account.user_id IS excluded.user_id THEN calendar_operator_account.confirmed_at ELSE NULL END`,
-  ).run(userId, chosenBy, at);
+       confirmed_at = CASE
+         WHEN excluded.confirmed_at IS NOT NULL THEN excluded.confirmed_at
+         WHEN calendar_operator_account.user_id IS excluded.user_id THEN calendar_operator_account.confirmed_at
+         ELSE NULL END`,
+  ).run(userId, chosenBy, at, confirmedAt);
 }
 
 export class NotAnOwnerError extends Error {
@@ -134,10 +165,59 @@ export class NotAnOwnerError extends Error {
   }
 }
 
-/** Choose the account (an id), or none (null). `by` is who chose, for the record. The caller then runs `reconcile`. */
-export function setOperatorAccount(db: DatabaseType, userId: string | null, by: string, at = new Date().toISOString()): void {
+export interface ChoiceOptions {
+  /** Confirm it too: this is when other owner accounts lose sight of what is personal to the operator. */
+  confirm?: boolean;
+  /** The kind this is recorded as, when it is a hand-over or a recovery rather than a plain choice. */
+  kind?: OperatorEventKind;
+  detail?: string;
+  /** The caller records the event itself. */
+  silent?: boolean;
+}
+
+/**
+ * Every private board an owner made private is theirs from the moment others stop being on it: the owner role, in the
+ * same step as the confirmation, since the operator is no longer on a board another owner created (call C78).
+ */
+function giveOwnersTheirBoards(db: DatabaseType, operatorAccount: string, at: string): void {
+  const rows = db.prepare(
+    `SELECT p.department AS department, substr(p.changed_by, 6) AS userId FROM board_privacy p
+       JOIN users u ON u.id = substr(p.changed_by, 6)
+      WHERE p.private = 1 AND p.personal_owner IS NULL AND p.changed_by LIKE 'user:%'
+        AND u.status = 'active' AND u.instance_role = 'owner' AND u.id <> ?`,
+  ).all(operatorAccount) as Array<{ department: string; userId: string }>;
+  for (const row of rows) {
+    if (getGrant(db, row.userId, row.department)?.role === "owner") continue;
+    upsertGrant(db, { userId: row.userId, department: row.department, role: "owner", grantedBy: "gateway", now: Date.parse(at) });
+  }
+}
+
+/**
+ * Choose the account (an id), or none (null). `by` is who chose, for the record. The caller then runs `reconcile`.
+ * With `confirm` it closes what is personal to the operator to every other owner account, in one transaction: the
+ * boards they made private become theirs, and the reset links of the chosen account end, since another owner may be
+ * holding one.
+ */
+export function setOperatorAccount(db: DatabaseType, userId: string | null, by: string, at = new Date().toISOString(), options: ChoiceOptions = {}): void {
   if (userId !== null && !activeOwners(db).some((owner) => owner.id === userId)) throw new NotAnOwnerError();
-  db.transaction(() => write(db, userId, by, at)).immediate();
+  if (userId === null && options.confirm) throw new Error("A choice of nobody has nothing to confirm");
+  db.transaction(() => {
+    // Choosing the account a confirmation already holds, without confirming again, changes nothing: not who chose, not when.
+    if (options.confirm !== true && isConfirmedFor(readRow(db), userId)) return;
+    write(db, userId, by, at, options.confirm ? at : null);
+    if (userId !== null && options.confirm) closeForOthers(db, userId, at);
+    if (!options.silent) recordEvent(db, { kind: options.kind ?? plainKind(userId, options.confirm === true), by, accountId: userId, at, detail: options.detail });
+  }).immediate();
+}
+
+const isConfirmedFor = (row: Row | undefined, userId: string | null): boolean => row !== undefined && row.userId === userId && row.confirmedAt !== null;
+
+const plainKind = (userId: string | null, confirm: boolean): OperatorEventKind => (userId === null ? "unset" : confirm ? "confirmed" : "chosen");
+
+/** What confirming closes to the other owner accounts, in the step that records it: their boards become theirs, and a link another owner may hold ends. */
+function closeForOthers(db: DatabaseType, accountId: string, at: string): void {
+  giveOwnersTheirBoards(db, accountId, at);
+  revokeOpenResets(db, accountId, Date.parse(at));
 }
 
 const calendarIsOn = (db: DatabaseType, owner: string): boolean => readCalendarOwner(db, owner)?.enabled === true;
@@ -158,6 +238,7 @@ export function chooseOnlyOwner(db: DatabaseType, at = new Date().toISOString())
   // Choosing turns the own-name calendar off, and nothing turns `@operator`'s on by itself, so nobody would be planned.
   if (leavesNobodyPlanned(db, owners[0]!.id)) return false;
   write(db, owners[0]!.id, "auto", at);
+  recordEvent(db, { kind: "chosen", by: "auto", accountId: owners[0]!.id, at });
   return true;
 }
 
@@ -249,6 +330,18 @@ export interface OperatorAccountView {
   ownCalendarOn?: boolean;
   /** Who may be chosen, and for whom choosing turns `@operator`'s calendar on: theirs is on while it is off. */
   choices: Array<{ id: string; displayName: string; turnsOnOperator: boolean }>;
+  /** What the setting says: never chosen, unset on purpose, chosen, or a choice that lapsed. Every owner reads it (call C79). */
+  choice: OperatorChoice["state"];
+  /** Who chose and when; null while never chosen. `gateway-token` and `auto` are not accounts. */
+  chosenBy: string | null;
+  chosenAt: string | null;
+  /** Confirmed: other owner accounts have lost sight of what is personal to the operator. Until then nothing is closed. */
+  confirmed: boolean;
+  confirmedAt: string | null;
+  /** What was done to the setting lately, newest first, `recover` included, so nobody changes it unseen. */
+  events: OperatorEvent[];
+  /** Another owner account cannot be made until this one is decided. */
+  secondOwnerBlocked: boolean;
 }
 
 function choicesOf(db: DatabaseType): OperatorAccountView["choices"] {
@@ -268,7 +361,26 @@ function ownCalendarStaysOff(db: DatabaseType): boolean {
   return account !== undefined && !calendarIsOn(db, `user:${account}`) && readRow(db)?.ownOffUserId !== account;
 }
 
+function confirmationOf(db: DatabaseType): Pick<OperatorAccountView, "choice" | "chosenBy" | "chosenAt" | "confirmed" | "confirmedAt" | "events" | "secondOwnerBlocked"> {
+  const row = readRow(db);
+  // A choice of nobody has nothing confirmed, whatever its row remembers.
+  const confirmedAt = row !== undefined && row.userId !== null ? row.confirmedAt : null;
+  return {
+    choice: readOperatorChoice(db).state,
+    chosenBy: row ? row.chosenBy : null,
+    chosenAt: row ? row.chosenAt : null,
+    confirmed: confirmedAt !== null,
+    confirmedAt,
+    events: operatorEvents(db, 10),
+    secondOwnerBlocked: operatorDecisionPending(db),
+  };
+}
+
 export function viewOperatorAccount(db: DatabaseType, config: CalendarConfigSource, home?: string): OperatorAccountView {
+  return { ...viewCalendarFold(db, config, home), ...confirmationOf(db) };
+}
+
+function viewCalendarFold(db: DatabaseType, config: CalendarConfigSource, home?: string): Omit<OperatorAccountView, keyof ReturnType<typeof confirmationOf>> {
   const accountId = operatorAccountOf(db) ?? null;
   const choices = choicesOf(db);
   const lapsed = readOperatorChoice(db).state === "lapsed";

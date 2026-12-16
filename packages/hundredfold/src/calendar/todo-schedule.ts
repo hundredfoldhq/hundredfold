@@ -3,7 +3,7 @@ import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-c
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { WorkItem } from "../work-items/store.js";
 import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
-import { OPERATOR_SLOT_SQL } from "./operator-account.js";
+import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 import { dateOnlyFields, readDateOnly } from "./precision.js";
 import { hasPeriodEndDue } from "./series-due.js";
 import { zoneConfig } from "./start-instant.js";

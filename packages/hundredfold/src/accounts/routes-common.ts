@@ -20,6 +20,8 @@ export interface AccountsApiDeps {
   isOperator(req: IncomingMessage): boolean;
   /** Writes the refusal and returns true when the caller is a capability-bound employee session. */
   rejectIdentityGrant(req: IncomingMessage, res: ServerResponse, action: string): boolean;
+  /** The gateway's own token, which tells a request made with it from one made by a paired browser (call C79). */
+  gatewayToken?(): string | undefined;
   /** For the instance's time zone, the one a person who has set none is on. */
   getConfig?(): CalendarConfigSource;
   /** A person's account was deleted: whatever the calendar holds for them goes too. */

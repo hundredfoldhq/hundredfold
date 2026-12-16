@@ -12,7 +12,7 @@ import { unchangedDuplicates } from "../../shared/fallback-chain-load.js";
 import { initDb } from "../../shared/db.js";
 import { CONFIG_PATH } from "../../shared/paths.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
-import { isOperatorCaller, mayChangeSettings, type CalendarCaller } from "../caller.js";
+import { isOperatorCaller, mayChangeLimits, mayChangeSettings, type CalendarCaller } from "../caller.js";
 import { commitChangeSet } from "../changes.js";
 import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
 import { hearRunSession, runNotice, type Withheld } from "../privacy/calendar-replies.js";
@@ -20,6 +20,7 @@ import type { Visibility } from "../privacy/readable.js";
 import {
   authorOf, causeOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { ownerTimeZone } from "../store.js";
 import { titlesOf } from "../titles.js";
 import { configVersion, ownerSettings, readConfigText, readsExactly, writeConfigText, type ConfigIssue } from "./config.js";
@@ -50,11 +51,16 @@ function capsOf(config: HundredfoldConfig, owner: string) {
   };
 }
 
-/** What runs cost this month: everyone's for the operator, and for anyone else this calendar's alone. */
+/**
+ * What runs cost this month: everyone's for the operator, and for anyone else this calendar's alone. Another owner, who
+ * keeps the company's limits, sees everyone's but the operator's own calendar: how much of it ran is personal to them.
+ */
 function spendFor(config: HundredfoldConfig, caller: CalendarCaller, owner: string) {
   const db = initDb();
   const { month } = periodStarts(Date.now(), ownerTimeZone(db, owner, config));
-  return isOperatorCaller(caller) ? spendOfEveryone(db, month) : [spendOf(db, owner, month)];
+  if (isOperatorCaller(caller)) return spendOfEveryone(db, month);
+  if (!mayChangeLimits(caller)) return [spendOf(db, owner, month)];
+  return spendOfEveryone(db, month).filter((row) => row.owner !== OPERATOR_ASSIGNEE);
 }
 
 function readConfig(r: CalendarRequest): void {
@@ -71,12 +77,12 @@ function readConfig(r: CalendarRequest): void {
     settings: ownerSettings(owner), caps: capsOf(config, owner), spend: spendFor(config, caller, owner),
     // Where the settings are kept, who may change them, and the limits that are not a calendar's own (call C75).
     file: configPathOf(owner),
-    may: { changeSettings: mayChangeSettings(caller, owner), changeLimits: isOperatorCaller(caller) },
+    may: { changeSettings: mayChangeSettings(caller, owner), changeLimits: mayChangeLimits(caller) },
     instance: { limits: { concurrency: config.calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY, allowUnpricedModels: unpricedAllowed(config) } },
     // Why runs are held though the file is not at fault (call C37); null, and never left out, when they are not.
     runsHeld: r.deps.runs().heldProblem(owner),
     // What users may run on is the operator's to see, never a member's or a session's.
-    ...(caller.kind === "person" && caller.operator ? { allowed: allowList(config) } : {}),
+    ...(caller.kind === "person" && mayChangeLimits(caller) ? { allowed: allowList(config) } : {}),
   });
 }
 
@@ -176,8 +182,8 @@ function readLimits(body: Record<string, unknown>): Array<[string, unknown]> {
 async function patchLimits(r: CalendarRequest): Promise<void> {
   const caller = r.deps.caller();
   if (!caller) return;
-  if (!isOperatorCaller(caller)) {
-    throw new CalendarError(403, "calendar_limits_forbidden", "Only the operator, or a session acting for them, may change the instance's limits on runs");
+  if (!mayChangeLimits(caller)) {
+    throw new CalendarError(403, "calendar_limits_forbidden", "Only an owner, or a session acting for one, may change the instance's limits on runs");
   }
   const body = await readCalendarBody(r.req, r.res);
   if (!body) return;

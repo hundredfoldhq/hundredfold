@@ -132,6 +132,28 @@ program
     await runUnpair(deviceId, opts);
   });
 
+const operatorAccount = program.command("operator-account").description("Show or change which account is the operator's, from the gateway's machine");
+const operatorAccountAction = (run: () => void | Promise<void>) => async () => {
+  try {
+    await run();
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+  }
+};
+operatorAccount.command("show").description("Show the operator's account, who chose it and when, and what was done to it")
+  .option("--json", "Print raw JSON")
+  .action(async (opts: { json?: boolean }) => operatorAccountAction(async () => (await import("../src/cli/operator-account.js")).runOperatorAccountShow(opts))());
+operatorAccount.command("set <email>").description("Make an owner account the operator's, and confirm it where sign-in is on")
+  .option("--yes", "Go ahead after the list of what closes without asking")
+  .action(async (email: string, opts: { yes?: boolean }) => operatorAccountAction(async () => (await import("../src/cli/operator-account.js")).runOperatorAccountSet(email, opts))());
+operatorAccount.command("unset").description("Share everything personal with every owner account again")
+  .option("--yes", "Go ahead without asking")
+  .action(async (opts: { yes?: boolean }) => operatorAccountAction(async () => (await import("../src/cli/operator-account.js")).runOperatorAccountUnset(opts))());
+operatorAccount.command("recover [email]").description("Get the operator's account back in: make it an active owner again and print a one-time sign-in link")
+  .option("--yes", "Go ahead without asking")
+  .action(async (email: string | undefined, opts: { yes?: boolean }) => operatorAccountAction(async () => (await import("../src/cli/operator-account.js")).runOperatorAccountRecover(email, opts))());
+
 program
   .command("limits")
   .description("Show engine rate limits, quota windows, and model capabilities")
