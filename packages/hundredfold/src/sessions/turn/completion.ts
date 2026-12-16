@@ -81,7 +81,7 @@ const STATUS_FOR_OUTCOME: Record<TurnOutcome, Session["status"]> = {
  */
 export async function settleTurn(input: SettleTurnInput): Promise<Session | undefined> {
   const settledAt = new Date().toISOString();
-  if (input.accounting) recordTurnAccounting(input.sessionId, input.accounting);
+  if (input.accounting) recordTurnAccounting(input.sessionId, input.accounting, { receipt: true });
 
   const settled = writeReceipt(input, settledAt);
   if (!settled) {

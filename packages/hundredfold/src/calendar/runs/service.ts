@@ -4,6 +4,7 @@ import type { HookActor } from "../../board-hooks/types.js";
 import { getSession } from "../../sessions/registry.js";
 import { addLateTurnCostListener, addSessionSettledListener } from "../../sessions/settled-listeners.js";
 import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
+import { calendarOn } from "../../shared/calendar-config.js";
 import { initDb } from "../../shared/db.js";
 import { logger } from "../../shared/logger.js";
 import type { HundredfoldConfig, Session } from "../../shared/types.js";
@@ -154,7 +155,7 @@ export class CalendarRuns {
   }
 
   private enabled(): boolean {
-    return this.options.config().calendar?.enabled === true;
+    return calendarOn(this.options.config());
   }
 
   /** Close what a restart cut off, follow the changes that ask for a run, and take up the runs still owed. */

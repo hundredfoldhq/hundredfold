@@ -343,36 +343,43 @@ export function NavRibbon({
           )}
         </div>
 
-        <SearchRailRow />
+        {/* The items scroll where the window is too short for them all, under a top slot that stays. A scroller clips
+            sideways too, so this one is as wide as a label pill needs and lets the pointer through beside the icons; its padding is the
+            4px that the focus ring of the first and the last item takes. */}
+        <div data-testid="rail-items" tabIndex={-1} className="pointer-events-none -ml-1.5 -mt-1 min-h-0 w-80 flex-1 self-start overflow-y-auto overscroll-contain py-1 pl-1.5 outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="pointer-events-auto flex w-11 flex-col gap-0.5">
+            <SearchRailRow />
 
-        {/* Nav icons — per-icon piano reveal. Consoles and Calendar follow Chat: sections, not pages (plan D10). */}
-        {navItems.map((item) => (
-          <Fragment key={item.href}>
-          {shell ? (
-            // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
-            // item stay as they are.
-            <RibbonRow
-              Icon={item.icon}
-              label={item.label}
-              href={item.href}
-              to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
-              isActive={shell.section === item.href}
-              onClick={item.href === CHATS_SECTION ? onChatIconClick : undefined}
-            />
-          ) : (
-            <RibbonRow
-              Icon={item.icon}
-              label={item.label}
-              href={item.href}
-              to={item.to}
-              isActive={isNavLinkActive(item.href, pathname, surface)}
-              onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTabFromLink(event, openTodosTab) : undefined}
-            />
-          )}
-          {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} /> : null}
-          {item.href === CHATS_SECTION && calendarEnabled ? <CalendarRailRow shell={shell} /> : null}
-          </Fragment>
-        ))}
+            {/* Nav icons — per-icon piano reveal. Consoles and Calendar follow Chat: sections, not pages (plan D10). */}
+            {navItems.map((item) => (
+              <Fragment key={item.href}>
+              {shell ? (
+                // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
+                // item stay as they are.
+                <RibbonRow
+                  Icon={item.icon}
+                  label={item.label}
+                  href={item.href}
+                  to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
+                  isActive={shell.section === item.href}
+                  onClick={item.href === CHATS_SECTION ? onChatIconClick : undefined}
+                />
+              ) : (
+                <RibbonRow
+                  Icon={item.icon}
+                  label={item.label}
+                  href={item.href}
+                  to={item.to}
+                  isActive={isNavLinkActive(item.href, pathname, surface)}
+                  onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTabFromLink(event, openTodosTab) : undefined}
+                />
+              )}
+              {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} /> : null}
+              {item.href === CHATS_SECTION && calendarEnabled ? <CalendarRailRow shell={shell} /> : null}
+              </Fragment>
+            ))}
+          </div>
+        </div>
       </nav>
     </div>
   )

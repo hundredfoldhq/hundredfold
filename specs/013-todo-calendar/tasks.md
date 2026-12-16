@@ -13,7 +13,8 @@ into **streams**, and streams into **waves**.
   Each stream is one branch, `feat/todo-calendar-<stream>` (for example
   `feat/todo-calendar-c1`), cut from the integration branch at the start of the stream, and
   one PR against the integration branch. One PR from the integration branch to `main`
-  carries the release; `calendar.enabled` stays off by default throughout.
+  carries the release; `calendar.enabled` stays off by default throughout (on by default since,
+  call C51).
 - **Waves.** A wave's streams run in parallel; no wave has more than five. A stream starts
   when every stream it depends on has merged into the integration branch, so a stream may
   start before the rest of its wave has finished, and late streams of one wave may overlap

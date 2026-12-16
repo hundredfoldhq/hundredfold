@@ -22,6 +22,7 @@ import { buildCalendarTools } from "./calendar-tools.js";
 import { buildDecisionTools } from "./decision-tools.js";
 import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "./identity.js"; import { departmentBelt } from "./department-profile.js";
 import { toolsFor } from "./toolsets.js";
+import { calendarOn } from "../shared/calendar-config.js";
 import { loadConfig } from "../shared/config.js";
 import { resolveHundredfoldHome } from "../shared/home.js"; import { readEnv } from "../shared/codename-env.js";
 
@@ -107,7 +108,7 @@ export { runWithPrivateNotice } from "./private-notice.js";
  * company-reference search, scoped knowledge, Notes, cost reads,
  * cron reads, the delegation transaction, Todos/work-items, managed
  * files, connectors, session-armed heartbeats, hanging up a voice call, and the
- * calendar while `calendar.enabled` is on (`calendarEnabled`, off unless asked for).
+ * calendar unless `calendar.enabled` is false (`calendarEnabled`, which a caller passes; left out, the belt has none).
  * Growth discipline: the belt budget lives in the GRS-017 design §7 and the
  * GRS-020 design §4 (net context diet positive — measured in
  * mcp/__tests__/context-diet.test.ts and knowledge-diet.test.ts); at this
@@ -148,7 +149,7 @@ export function notesEnabledFromConfig(): boolean {
 /** Read once at MCP startup, like {@link notesEnabledFromConfig}: whether the belt carries `calendar`. */
 export function calendarEnabledFromConfig(): boolean {
   try {
-    return loadConfig().calendar?.enabled === true;
+    return calendarOn(loadConfig());
   } catch {
     return false;
   }

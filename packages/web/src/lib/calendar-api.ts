@@ -235,6 +235,8 @@ export interface CalendarWire {
   lastRun: LastRunWire | null
   sync: SyncWire
   changedSinceSeen: BlockChangeWire[]
+  /** Whether its owner has turned it on. */
+  enabled?: boolean
   nextRunAt: string | null
 }
 

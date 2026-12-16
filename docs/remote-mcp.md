@@ -33,7 +33,7 @@ cron, cost, managed files), **ledger writes**, **session control** and, while ca
   Both `delegate_task` and `spawn_session` take `notifyParent: false` to create the child
   already detached from the caller, and `stop_session` takes `detach` to detach from a child or
   re-attach to it (see [Detaching a session from its children](session-detach.md)).
-- read and change a calendar (`calendar`), served only while `calendar.enabled` is on. It is the
+- read and change a calendar (`calendar`), served unless `calendar.enabled` is `false`. It is the
   calendar of the account behind the verified email, and the operator's for an email with no account;
 - move a Todo to any status (`update_work_item`) and archive one (`archive_work_item`).
   `cascade` closes (`done`) or cancels (archive) the open sub-Todos with it. The connector

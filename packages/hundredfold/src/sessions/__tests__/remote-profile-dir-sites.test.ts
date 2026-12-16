@@ -17,7 +17,7 @@ const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 /** Every file that may call `resolveRemoteClaudeConfigDir`, how many times, and why the answer is the right directory there. */
 const ALLOWED: Record<string, { calls: number; reason: string }> = {
   "cli/remote.ts": { calls: 1, reason: "the operator's `remote` command reports an employee's own profile on its host, no session involved" },
-  "engines/claude-interactive.ts": { calls: 3, reason: "the engine launches on the target the turn gives it: `sessionRemoteTarget`'s, which already holds the session's directory" },
+  "engines/claude-interactive.ts": { calls: 4, reason: "the engine launches on the target the turn gives it: `sessionRemoteTarget`'s, which already holds the session's directory; the warm-process profile key resolves the same target the same way, so a change of the shared directory restarts the process" },
   "engines/remote-stage.ts": { calls: 4, reason: "staging, the folder-trust seed and the department sync act on the target the engine was handed, the session's own" },
   "sessions/claude-auth-watch.ts": { calls: 1, reason: "the auth outage scope names the login a launch runs on: the session's target after `withStandingRemoteAccount`, with the shared fallback the launch applies" },
   "sessions/fallback-reroute.ts": { calls: 1, reason: "a creation reroute onto the employee's own login (the session may be pinned to another account): the directory of that login, by design the employee's" },

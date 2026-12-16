@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Database as DatabaseType } from "better-sqlite3";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
+import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -99,7 +101,7 @@ function readCalendar(r: CalendarRequest): void {
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
   const reply = calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config));
-  json(r.res, { ...reply, nextRunAt: r.deps.runs().nextRunAt(owner) });
+  json(r.res, { ...reply, enabled: readCalendarOwner(db, owner)?.enabled === true, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 
 function settingsBody(owner: string, deps: CalendarApiDeps) {
@@ -165,6 +167,10 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
   if (!owner) return;
   const patch = parseSettings(body);
   if (typeof patch === "string") return badRequest(r.res, patch);
+  // Turning one on is its owner's consent to the hourly runs, which spend (call C51).
+  if (patch.enabled !== undefined && caller.kind === "session") {
+    throw new CalendarError(403, "calendar_owner_forbidden", "Only its owner turns a calendar on or off, in the app");
+  }
   const config = r.deps.getConfig();
   try {
     updateOwnerSettings(initDb(), owner, patch, config);
@@ -196,6 +202,12 @@ function readSchedule(r: CalendarRequest): void {
   json(r.res, scheduleView(db, item));
 }
 
+/** An agent says what it did to whoever asked, so it is also told whether anything will come of it. */
+function scheduleReply(db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
+  const view = scheduleView(db, item);
+  return caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view;
+}
+
 async function patchSchedule(r: CalendarRequest): Promise<void> {
   const caller = r.deps.caller();
   if (!caller) return;
@@ -211,7 +223,7 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
-  json(r.res, scheduleView(db, written.item));
+  json(r.res, scheduleReply(db, caller, written.item));
 }
 
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
@@ -264,7 +276,7 @@ export async function handleCalendarApi(
   route: ParsedRoute,
   deps: CalendarApiDeps,
 ): Promise<boolean> {
-  if (deps.getConfig().calendar?.enabled !== true) {
+  if (!calendarOn(deps.getConfig())) {
     refuseCalendarDisabled(res);
     return true;
   }

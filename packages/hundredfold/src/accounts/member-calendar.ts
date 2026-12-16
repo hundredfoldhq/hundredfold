@@ -4,6 +4,7 @@ import { parseSchedulePatch, writeSchedule, type Refusal, type SchedulePatch } f
 import { scheduleView } from "../calendar/todo-schedule.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { badRequest, json } from "../gateway/route-helpers.js";
+import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import type { WorkItem } from "../work-items/store.js";
@@ -28,7 +29,7 @@ const callerOf = (ctx: MemberRouteContext): CalendarCaller => {
 
 /** True once the answer for a turned-off calendar is written. */
 function calendarOff(ctx: MemberRouteContext): boolean {
-  if (ctx.deps.getConfig().calendar?.enabled === true) return false;
+  if (calendarOn(ctx.deps.getConfig())) return false;
   refuseCalendarDisabled(ctx.res);
   return true;
 }

@@ -7,7 +7,7 @@ import type { TabIconName } from './registry'
  * its `:param` values tab state; its paths are the contribution's, which only the shell knows.
  */
 
-export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills'
+export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills'
 
 export type AppTabRef = { page: AppPageId } | { page: 'contrib'; contributionId: string }
 
@@ -81,6 +81,7 @@ export const APP_PAGES: readonly AppPage[] = [
   plainPage('org', 'Org', 'org', '/org'),
   pageWithChild({ id: 'cron', title: 'Cron', icon: 'cron', base: '/cron', key: 'jobId' }),
   plainPage('limits', 'Limits', 'limits', '/limits'),
+  plainPage('statistics', 'Statistics', 'statistics', '/statistics'),
   notesPage,
   plainPage('auto-dispatch', 'Auto-Dispatch', 'auto-dispatch', '/auto-dispatch'),
   plainPage('hooks', 'Hooks', 'hooks', '/hooks'),

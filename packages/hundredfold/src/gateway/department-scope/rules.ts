@@ -133,6 +133,7 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/calendar*": "personal calendars",
   "/api/work-items/:id/deadline-fixes": "personal calendars",
   "/api/cost/report": "cost",
+  "/api/usage/analytics": "usage analytics",
   "/api/connectors*": "connectors",
   "/api/remote-mcp": "connectors",
   "/api/files*": "local files (FR-018)",

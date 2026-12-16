@@ -84,6 +84,12 @@ export function remoteLoginKey(base: string, destination: string): string {
   return `${base}@${destination}`;
 }
 
+/** The key of an opencode login: its provider, on the machine `destination` names when it is not the gateway's own. */
+export function opencodeLoginKey(provider: string, destination?: string): string {
+  const base = `opencode/${provider}`;
+  return destination ? remoteLoginKey(base, destination) : base;
+}
+
 function hostName(): string {
   try {
     return os.hostname();
@@ -685,9 +691,8 @@ function opencodeLogins(facts: OpencodeCredentialFacts[], host: string, remote: 
     return [genericLogin({ engine: "opencode", host, location: remote ? "remote" : "local", key, detail: "No stored opencode credential was found." }, c.now)];
   }
   return facts.map((fact) => {
-    const base = `opencode/${fact.provider}`;
     const login: EngineLogin = {
-      key: remote ? remoteLoginKey(base, remote.destination) : base, engine: "opencode", account: fact.provider, host, location: remote ? "remote" : "local",
+      key: opencodeLoginKey(fact.provider, remote?.destination), engine: "opencode", account: fact.provider, host, location: remote ? "remote" : "local",
       ...opencodeLoginVerdict(fact), ...SIGNED_IN, checkedAt: c.now.toISOString(), renew: renewFor("opencode", host),
     };
     // A record about this login's provider on this host: the health store only writes one for a request that was refused as unauthenticated.

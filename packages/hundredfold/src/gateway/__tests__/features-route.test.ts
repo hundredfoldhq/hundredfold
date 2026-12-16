@@ -44,8 +44,8 @@ describe("GET /api/features calendarEnabled", () => {
   it.each([
     ["on", { enabled: true }, true],
     ["off", { enabled: false }, false],
-    ["without its key", {}, false],
-    ["missing", undefined, false],
+    ["without its key", {}, true],
+    ["missing", undefined, true],
   ])("is read from calendar.enabled: the block %s", async (_label, block, expected) => {
     calendar = block;
     expect(await features()).toMatchObject({ notesEnabled: false, calendarEnabled: expected });

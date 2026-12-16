@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { LargeTitleHeader } from "../large-title-header"
 import { PageScaffold } from "../page-scaffold"
+import { PrimaryAction } from "../primary-action"
 
 describe("LargeTitleHeader", () => {
   it("renders the large title in the scroll flow and the inline title in the sticky bar", () => {
@@ -34,6 +35,24 @@ describe("LargeTitleHeader", () => {
       <LargeTitleHeader title="Plugins" trailing={<button type="button" aria-label="Rescan">go</button>} />,
     )
     expect(screen.getByRole("button", { name: "Rescan" })).toBeTruthy()
+  })
+
+  it("groups trailing controls with the primary action at the toolbar gap on an externally scrolled route", () => {
+    render(
+      <PageScaffold
+        scroll="external"
+        header={<LargeTitleHeader title="Todos" trailing={<button type="button" aria-label="Quick capture">q</button>} />}
+        primaryAction={<PrimaryAction aria-label="New todo" label="New Todo" testId="new" onClick={() => {}} />}
+      >
+        <div />
+      </PageScaffold>,
+    )
+    const quick = screen.getByRole("button", { name: "Quick capture" })
+    const create = screen.getByTestId("new")
+    const group = quick.parentElement
+    expect(group?.contains(create)).toBe(true)
+    expect(group?.className).toContain("gap-2")
+    expect(document.querySelector("[data-slot='large-title-heading']")?.contains(quick)).toBe(false)
   })
 
   // Non-collapse is the rule for an externally scrolled route, not a shortfall
