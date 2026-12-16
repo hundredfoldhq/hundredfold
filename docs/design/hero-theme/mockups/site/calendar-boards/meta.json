@@ -1,0 +1,59 @@
+{
+  "id": "calendar-boards",
+  "name": "Calendar · Boards",
+  "tagline": "Colour says which board the work is from. The fill says what kind of thing it is.",
+  "rationale": "Seven equal days on plain white, with the grid running to the edges of the pane. Work is solid in its board's colour, meetings are outlined, blocked time is hatched, and a repeat that is not a Todo yet is dashed, so a week reads from across the room and personal work is told from shared work without a label.",
+  "tradeoffs": {
+    "accessibility": "White on every board colour clears 4.5:1 in both themes. Kind is told by fill and outline as well as colour, and a deadline that will be missed says so in words.",
+    "density": "Seven to fourteen equal days, as many as fit at 132px.",
+    "implementation": "Needs a colour for each board, which the product does not store today. Otherwise it restyles what is there."
+  },
+  "nav": "One toolbar row: title, dates, scheduler status, lists, view, Add.",
+  "type": "Inter. Titles on the grid are 12.5px semibold, times 11px, and nothing is smaller.",
+  "shape": "6px blocks with no border; 16px popovers.",
+  "density": "high",
+  "palette": {
+    "light": [
+      "#ffffff",
+      "#1667c7",
+      "#00716f",
+      "#b1267f",
+      "#7743cf"
+    ],
+    "dark": [
+      "#18181b",
+      "#1f61b7",
+      "#0d6967",
+      "#a02f75",
+      "#7145be"
+    ]
+  },
+  "stylesheets": [
+    "../vendor/heroui.min.css"
+  ],
+  "screenLabels": {
+    "cal-week": "Week",
+    "cal-late": "Week, scrolled to the evening",
+    "cal-wide": "Week on a wide screen",
+    "cal-month": "Month",
+    "cal-create": "Create menu on a dragged slot",
+    "cal-form": "Fixed event, with the app's date picker",
+    "cal-block": "Blocked time and its note",
+    "cal-status": "Scheduler status",
+    "cal-lists": "Lists in the tab, Repeating empty",
+    "cal-side": "Sidebar",
+    "cal-load": "Sidebar before its data arrives",
+    "cal-drag": "View all dragged to a tab position",
+    "cal-planned": "Planned, on a Todo and its card",
+    "cal-unplanned": "Not scheduled, on a Todo and its card",
+    "m-day": "Phone: day",
+    "m-month": "Phone: month",
+    "m-create": "Phone: add"
+  },
+  "sizes": {
+    "cal-wide": {
+      "width": 1920,
+      "height": 1080
+    }
+  }
+}
