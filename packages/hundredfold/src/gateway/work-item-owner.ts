@@ -107,6 +107,8 @@ export function sourceSessionId(item: WorkItem): string | null {
 
 function firstKnownLinkedEmployee(item: WorkItem, registry: Map<string, Employee>): string | null {
   for (const session of listSessionsByWorkItem(item.id)) {
+    // A board hook's session acts on the Todo it fired for; it does not make its employee the Todo's owner.
+    if (session.source === "hook") continue;
     if (session.employee && registry.has(session.employee)) return session.employee;
   }
   return null;

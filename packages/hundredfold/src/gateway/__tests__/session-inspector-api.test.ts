@@ -66,6 +66,27 @@ describe("GET /api/sessions/:id/inspector", () => {
     expect((await inspect(s.id)).body.todos).toEqual({ main: null, others: [] });
   });
 
+  it("lists the Todos a board walk's own turn acted on, from its tick, and nothing for another session", async () => {
+    const { appendTick } = await import("../../board-walk/store.js");
+    const walked = h.registry.createSession({ engine: "opencode", source: "cron", sourceRef: "board-walk:2026-12-15T17:00:00.000Z", employee: "assistant", title: "Board walk 2026-12-15 17:00" });
+    const parked = todo("parked by the walk");
+    const started = todo("started by the walk");
+    const quiet = todo("named for a chat, not a walk");
+    const entry = (workItemId: string | undefined, kind: "park" | "dispatch" | "nothing") => ({ kind, reason: "r", ...(workItemId ? { workItemId } : {}) });
+    appendTick({
+      at: "2026-12-15T17:00:00.000Z", trigger: "schedule", outcome: "ok", summary: "s", sessionId: walked.id,
+      entries: [entry(parked.id, "park"), entry(started.id, "dispatch"), entry(parked.id, "park"), entry(undefined, "nothing")],
+    });
+    const chat = h.newSession("claude");
+    appendTick({ at: "2026-12-15T18:00:00.000Z", trigger: "schedule", outcome: "ok", summary: "s", sessionId: chat.id, entries: [entry(quiet.id, "park")] });
+
+    const { todos } = (await inspect(walked.id)).body;
+    expect(todos.main).toBeNull();
+    expect(todos.others.map((t: { id: string }) => t.id)).toEqual([parked.id, started.id]);
+    // Only a walk's own turn reads the tick log: a chat that a tick happens to name is not one.
+    expect((await inspect(chat.id)).body.todos).toEqual({ main: null, others: [] });
+  });
+
   it("finds a session's Todos through the session index, not a scan of every event", async () => {
     const { initDb } = await import("../../shared/db.js");
     const { SESSION_LINK_EVENTS_SQL } = await import("../session-inspector-api.js");
