@@ -163,7 +163,7 @@ describe('the context inspector on a phone (T407)', () => {
   it('is a context line above the composer, not a column or its toggle, and the line opens the sheet', () => {
     renderPane('s1')
     expect(screen.queryByTestId('inspector')).toBeNull()
-    expect(document.querySelector('[data-inspector-rail]')).toBeNull()
+    expect(screen.queryByRole('toolbar', { name: 'Inspector views' })).toBeNull()
     expect(screen.queryByTestId('inspector-sheet')).toBeNull()
     const line = screen.getByTestId('context-line')
     // Above the composer, in document order.
