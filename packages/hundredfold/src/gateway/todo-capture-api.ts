@@ -180,6 +180,18 @@ function landableTodo(res: ServerResponse, todoId: string, sessionId: string): W
 }
 
 /**
+ * A caller with no session of its own lands nothing. A Todo the caller may not read was answered 404 before this
+ * (private-todo-gate.ts), so a Todo that is not there answers the same: the refusal must not tell the two apart.
+ */
+function refuseNonSession(res: ServerResponse, kind: string, todoId: string): void {
+  if (isTodoId(todoId) && !getWorkItem(todoId)) return json(res, { error: `Todo ${todoId} not found` }, 404);
+  const error = kind === "unidentified-tool"
+    ? UNIDENTIFIED_TOOL_CALL_ERROR
+    : "capture-landing records where a session's own capture landed, so it needs a session caller";
+  json(res, { error }, 403);
+}
+
+/**
  * A capture that restated a Todo the board already had.
  *
  * It lives beside the capture routes rather than among the work-item ones
@@ -198,12 +210,7 @@ function recordCaptureLanding(req: HttpRequest, res: ServerResponse, todoId: str
     verifySessionCapability,
     requireCapability: true,
   });
-  if (identity.kind !== "session") {
-    const error = identity.kind === "unidentified-tool"
-      ? UNIDENTIFIED_TOOL_CALL_ERROR
-      : "capture-landing records where a session's own capture landed, so it needs a session caller";
-    return json(res, { error }, 403), true;
-  }
+  if (identity.kind !== "session") return refuseNonSession(res, identity.kind, todoId), true;
   const item = landableTodo(res, todoId, identity.callerId);
   if (!item) return true;
   try {

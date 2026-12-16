@@ -397,7 +397,7 @@ import { handleSprintsApi } from "./sprints-api.js";
 import { handleReparentApi } from "./work-item-reparent-api.js";
 import { handleDepartmentMoveApi } from "./work-item-department-move-api.js";
 import { todoBoardMoveRefusal } from "./todo-board-move.js";
-import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { dispatchRefusal, mintRefusal, moveRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { armPrivateNotice } from "./private-notice.js";
 import { handleSessionsListApi } from "./sessions-list-api.js";
@@ -3208,6 +3208,9 @@ export async function handleApiRequest(
         const overSubTasks = authorizeAssignOverSubTasks(caller, current);
         if (!overSubTasks.ok) return json(res, { error: overSubTasks.error }, overSubTasks.status);
       }
+      // The same move as a delegation's: assigning to an employee of a private board the caller is not on would hide the Todo from them.
+      const leaves = moveRefusal(initDb(), current, employee?.department ?? null, requestVisibility(req, context));
+      if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: current.id }, 409);
       try {
         const assigned = assignWorkItem(params.id, assignee, employee?.department ?? null, workItemActor(caller),
           { origin: caller.origin, actorEmployee: workItemActorEmployee(caller), announcesMove: true });
@@ -4093,7 +4096,18 @@ export async function handleApiRequest(
         // FR-070, before anything is claimed or assigned: a private board's Todo goes only to an employee on it.
         const barred = dispatchRefusal(initDb(), workItem, employeeName ?? null);
         if (barred) return json(res, { error: barred.message, code: barred.code, workItemId: workItem.id }, 409);
+        // The assignment below moves the Todo to the delegate's board: not to one the caller is not on, which would hide it from them.
+        const leaves = employeeName ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context)) : undefined;
+        if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: workItem.id }, 409);
       } else {
+        // A closed department policy classifies by work, not by who does it: leave it to the
+        // store's default, except for a scoped delegate, whose Todo can only be in its department.
+        // An archived delegate department leaves the Todo unclassified, as assignment does; a
+        // scoped one still refuses, since its Todos cannot live anywhere else.
+        const mintedIn = scopedDepartmentOf(employeeName) ?? (resolveTodoDepartments() ? undefined : unarchivedDepartment(delegateEmployee?.department));
+        // Made on a private board the caller is not on, the Todo would be one they could not see.
+        const unseen = mintRefusal(initDb(), mintedIn, requestVisibility(req, context));
+        if (unseen) return json(res, { error: unseen.message, code: unseen.code }, 409);
         try {
           workItem = createWorkItem({
             title,
@@ -4104,11 +4118,7 @@ export async function handleApiRequest(
               ? `delegate:${callerRef}:idempotency:${idempotencyDigest}`
               : `delegate:${callerRef}:${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
             assignee: employeeName ?? null,
-            // A closed department policy classifies by work, not by who does it: leave it to the
-            // store's default, except for a scoped delegate, whose Todo can only be in its department.
-            // An archived delegate department leaves the Todo unclassified, as assignment does; a
-            // scoped one still refuses, since its Todos cannot live anywhere else.
-            department: scopedDepartmentOf(employeeName) ?? (resolveTodoDepartments() ? undefined : unarchivedDepartment(delegateEmployee?.department)),
+            department: mintedIn,
             // Slice-5 decision 7: the DELEGATING caller is the creator — the
             // operator, or the delegating session's resolved employee slug
             // (`session:<uuid>` only when that session carries no employee).
