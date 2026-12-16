@@ -5,8 +5,8 @@ import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPAR
 import type { PaneTabActions } from '@/components/chat/pane-tabs-context'
 import type { PaneTabItem } from './pane-tab-strip'
 
-/** The pieces of a tab's pinning a strip's tab carries: the buttons that pin
- * and unpin it, and the menu that offers them (right-click, or Shift+F10 / the Menu key on the focused tab). */
+/** The pinning a strip tab carries: the unpin X button a pinned tab shows over its pin mark, and the tab menu
+ * that offers Pin tab / Unpin tab (right-click, or Shift+F10 / the Menu key on the focused tab). */
 
 const GLYPH_CLASS = 'grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-opacity duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'
 

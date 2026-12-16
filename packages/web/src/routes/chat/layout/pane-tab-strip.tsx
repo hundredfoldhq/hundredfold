@@ -60,7 +60,7 @@ export interface PaneTabStripProps {
   onDropSession?: (sessionId: string, toIndex: number) => void
   /** Double-click keeps a preview tab (it stops being replaced by the next preview open). */
   onKeep?: (tabId: string) => void
-  /** Pin or unpin a tab: the buttons on it and its context menu. Without them the strip offers neither. */
+  /** Pin or unpin a tab: its context menu pins and unpins, and a pinned tab also carries the unpin X button. Without them the strip offers neither. */
   onPin?: (tabId: string) => void
   onUnpin?: (tabId: string) => void
   /** Saves a new title for a chat tab (its session's); documents and new chats have none to change. Without it the strip offers no Rename. */
