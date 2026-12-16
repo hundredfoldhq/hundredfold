@@ -39,7 +39,7 @@ function Usage({ label, cap, say, reached, next }: { label: string; cap: CapWire
 }
 
 /** What has been spent when there is nothing to measure it against: no bar, since there is no whole for it to be a part of. */
-function Unlimited({ label, used }: { label: string; used: number }) {
+function Unlimited({ label, used, perDay }: { label: string; used: number; perDay: CapWire }) {
   return (
     <FieldBlock>
       <div className="flex flex-wrap items-baseline justify-between gap-x-[var(--space-3)]">
@@ -47,7 +47,8 @@ function Unlimited({ label, used }: { label: string; used: number }) {
         <span className="text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">{usd(used)} so far, no limit</span>
       </div>
       <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-        Nothing stops scheduler runs for what they cost. The limit on runs a day still applies.
+        Nothing stops scheduler runs for what they cost. The limit on runs a day is the only brake left:
+        {perDay.limit === null ? "" : ` ${perDay.used} of ${countOf(perDay.limit, "run")} today.`}
       </p>
     </FieldBlock>
   )
@@ -152,7 +153,7 @@ export function RunLimits({ config, limits }: { config: Pick<CalendarConfigWire,
         reached="Limit reached: no more scheduler runs until midnight in your time zone."
         next="When this is reached, no more scheduler runs start until midnight in your time zone."
       />
-      {monthlyUsd.limit === null ? <Unlimited label="Cost this month" used={monthlyUsd.used} /> : (
+      {monthlyUsd.limit === null ? <Unlimited label="Cost this month" used={monthlyUsd.used} perDay={runsPerDay} /> : (
         <Usage
           label="Cost this month"
           cap={{ ...monthlyUsd, limit: monthlyUsd.limit }}

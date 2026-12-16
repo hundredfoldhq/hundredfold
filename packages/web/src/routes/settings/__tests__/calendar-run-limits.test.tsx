@@ -55,6 +55,8 @@ describe('no monthly limit', () => {
   it('says what has been spent and that nothing stops it, and is neither 0, nor a blank field, nor a full bar', async () => {
     show()
     expect(await screen.findByText('$42.50 so far, no limit')).toBeTruthy()
+    // The daily limit is what is left to stop a fault that keeps starting runs, so the screen says so, with the count.
+    expect(screen.getByText(/The limit on runs a day is the only brake left: 3 of 30 runs today\./)).toBeTruthy()
     expect(screen.queryByText(/of \$/)).toBeNull()
     expect(screen.queryByText(/Limit reached/)).toBeNull()
     expect(screen.queryByText(/NaN|Infinity/)).toBeNull()

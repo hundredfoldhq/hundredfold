@@ -660,7 +660,8 @@ that engine's default model, and no employee.
 - **A run stopped early counts** what it had spent by then, and so does one that a usage limit paused.
 - **With no monthly limit, spend is shown and not capped.** **Run limits** says what this month has cost so far, and what each
   person's runs have cost (the operator sees everyone's, a member their own), with "N runs, cost not known" beside it when
-  there are runs whose cost cannot be told. The daily limit still applies.
+  there are runs whose cost cannot be told. **The limit on runs a day (30 for each person unless the operator changes it) is
+  then the only brake** on a fault that keeps starting runs, so **Run limits** shows today's count beside the spend.
 - **With a monthly limit, a model with no known price holds the runs**, because the limit cannot be applied to it. The
   **Scheduler** line names the model, and the operator is told once a day. Choose a model with a price, or turn on
   **Allow models without a known price** in **Settings → Calendar**. The monthly limit then does nothing for such runs, and
