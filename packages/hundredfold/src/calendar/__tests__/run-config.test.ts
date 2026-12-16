@@ -277,7 +277,7 @@ describe("PATCH /api/calendar/config", () => {
   });
 
   it("is not for a session that acts for nobody, which has to name a calendar and then may not change it (call 12)", async () => {
-    const session = h.registry.createSession({ engine: "claude", source: "web", sourceRef: "web:cfg-patch" } as never);
+    const session = h.registry.createSession({ engine: "claude", source: "web", sourceRef: "web:cfg-patch", employee: "route-worker" } as never);
     const { version } = await read();
     const headers = await asSession(session.id);
     expect((await patch({ set: { horizonDays: 9 }, expectedVersion: version }, 400, headers)).code).toBe("calendar_owner_required");

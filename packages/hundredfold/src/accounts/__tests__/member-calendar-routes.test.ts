@@ -97,6 +97,7 @@ describe("a member's calendar", () => {
     // The route that writes the instance's limits is not one of a member's.
     const refused = await h.as(mia, "PATCH", "/api/calendar/limits", { set: { monthlyUsd: 0 } });
     expect(refused.status).toBeGreaterThanOrEqual(400);
+    h.db.prepare("DELETE FROM calendar_runs").run();
   });
 
   it("shows and undoes a run on their own calendar, and nobody else's", async () => {
