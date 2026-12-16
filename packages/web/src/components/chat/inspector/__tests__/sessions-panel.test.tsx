@@ -104,6 +104,21 @@ describe('the Sessions tab', () => {
     expect(screen.getByText('1 working')).toBeTruthy()
   })
 
+  it('fills only the open chat\'s row, never a working one, so a tree of working children is not all highlighted', () => {
+    loaded.sessions = loaded.sessions.map((session) => (session.parentSessionId ? { ...session, status: 'running' } : session))
+    renderPanel('dev1')
+    const working = [...document.querySelectorAll('[data-session-working]')]
+    expect(working.length).toBeGreaterThan(1)
+    const fills = (id: string) => {
+      const li = row(id)
+      return [li, ...li.querySelectorAll<HTMLElement>('[data-tree-depth]')].filter((el) => /(^|\s)bg-\[var\(--(fill|accent)-/.test(el.className)).length
+    }
+    expect(fills('dev1')).toBe(1)
+    for (const el of working) {
+      if (el.getAttribute('data-session-row') !== 'dev1') expect(fills(el.getAttribute('data-session-row')!)).toBe(0)
+    }
+  })
+
   it('folds a parent like the sidebar, saying a working child is hidden', () => {
     loaded.sessions = loaded.sessions.map((session) => (session.id === 'qa1' ? { ...session, status: 'running' } : session))
     renderPanel('dev2')
