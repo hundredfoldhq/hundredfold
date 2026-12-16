@@ -228,6 +228,27 @@ describe("what was set for later from a browser with no account", () => {
     expect(refused?.message.status).toBe("failed");
   });
 
+  it("a name a sign-in proxy forwarded is no account: the request's own person is what is stored, and read back it is nobody's", async () => {
+    const { recordedPerson, personRecorded, NO_ACCOUNT_MARK } = await import("../../calendar/privacy/request-person.js");
+    const { Visibility } = await import("../../calendar/privacy/readable.js");
+    const slots = async (recorded: string | null) => {
+      const { slotsOfPerson } = await import("../../calendar/privacy/request-person.js");
+      return new Visibility(h.db, { kind: "person", slots: slotsOfPerson(h.db, personRecorded(h.db, recorded)), owner: true });
+    };
+    await confirmNow();
+    // Stored: a request with no account is the mark whatever name came with it; an account is its id; the gateway's token keeps its name.
+    expect(recordedPerson({ kind: "none" }, "alice@proxy.example")).toBe(NO_ACCOUNT_MARK);
+    expect(recordedPerson({ kind: "none" }, undefined)).toBe(NO_ACCOUNT_MARK);
+    expect(recordedPerson({ kind: "account", userId: s.op.id }, undefined)).toBe(s.op.id);
+    expect(recordedPerson({ kind: "gateway" }, undefined)).toBeUndefined();
+    // Read back, a name that is no account, from an older version or by hand, is nobody's and not the gateway's own.
+    for (const recorded of ["alice@proxy.example", "someone", "usr_aaaaaaaaaaaa"]) {
+      expect(personRecorded(h.db, recorded)).toEqual({ kind: "none" });
+      expect((await slots(recorded)).canReadTodo(s.opTodo)).toBe(false);
+    }
+    expect(personRecorded(h.db, null)).toEqual({ kind: "gateway" });
+  });
+
   it("a dispatch set for later is read as nobody's after: it starts on a shared board and is refused on the personal one", async () => {
     const { personRecorded, slotsOfPerson, NO_ACCOUNT_MARK } = await import("../../calendar/privacy/request-person.js");
     const { Visibility } = await import("../../calendar/privacy/readable.js");

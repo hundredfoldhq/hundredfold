@@ -14,20 +14,21 @@ export interface GuardRefusal {
   error: string;
 }
 
-export type AccountChange = "demote" | "disable" | "delete" | "reset-link";
+export type AccountChange = "demote" | "promote" | "disable" | "enable" | "delete" | "reset-link";
 
 const WORDS: Record<AccountChange, string> = {
-  demote: "demote", disable: "disable", delete: "delete", "reset-link": "make a reset link for",
+  demote: "demote", promote: "promote", disable: "disable", enable: "switch on", delete: "delete", "reset-link": "make a reset link for",
 };
 
 /**
  * Why this request may not change that account, or undefined. The chosen account is changed by the gateway's own token
  * (`hundredfold operator-account`), and the account itself may make its own reset link; the rest only after it has handed
- * over or unset. A choice that lapsed holds nothing to protect.
+ * over or unset. A choice that lapsed is protected just the same: its account is still the operator's, and switching it
+ * back on or making it a link to sign in would otherwise hand the place to whoever did it.
  */
 export function protectedAccountRefusal(db: DatabaseType, actor: RequestPerson, targetId: string, change: AccountChange): GuardRefusal | undefined {
   const mode = operatorMode(db);
-  if (!mode.closed || mode.account !== targetId) return undefined;
+  if (!mode.closed || mode.chosen !== targetId) return undefined;
   if (actor.kind === "gateway") return undefined;
   if (actor.kind === "account" && actor.userId === targetId && change === "reset-link") return undefined;
   return {

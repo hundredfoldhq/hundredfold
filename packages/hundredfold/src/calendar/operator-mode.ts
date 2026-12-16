@@ -24,8 +24,12 @@ export const OPERATOR_SLOT_SQL = `(SELECT 'user:' || a.user_id FROM calendar_ope
 export type OperatorMode =
   /** Not confirmed (never chosen, unset on purpose, chosen by the gateway or before this existed): every owner is the operator. */
   | { closed: false }
-  /** Confirmed. `account` is the chosen one while it is still an active owner, and null once it lapsed. */
-  | { closed: true; account: string | null; confirmedAt: string };
+  /**
+   * Confirmed. `account` is the chosen one while it is still an active owner, and null once it lapsed; `chosen` is the
+   * account that was chosen either way (null only when the setting could not be read), because a lapsed account is still
+   * the operator's until the gateway's token chooses again, and nobody else may touch it.
+   */
+  | { closed: true; account: string | null; chosen: string | null; confirmedAt: string };
 
 const tableMissing = (error: unknown): boolean => error instanceof Error && /no such table/i.test(error.message);
 
@@ -39,10 +43,10 @@ export function operatorMode(db: DatabaseType): OperatorMode {
       .get() as { userId: string | null; confirmedAt: string | null } | undefined;
     if (!row || row.userId === null || row.confirmedAt === null) return { closed: false };
     const slot = db.prepare(`SELECT ${OPERATOR_SLOT_SQL}`).pluck().get() as string | null;
-    return { closed: true, account: slot ? row.userId : null, confirmedAt: row.confirmedAt };
+    return { closed: true, account: slot ? row.userId : null, chosen: row.userId, confirmedAt: row.confirmedAt };
   } catch (error) {
     if (tableMissing(error)) return { closed: false };
-    return { closed: true, account: null, confirmedAt: new Date(0).toISOString() };
+    return { closed: true, account: null, chosen: null, confirmedAt: new Date(0).toISOString() };
   }
 }
 

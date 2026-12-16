@@ -97,10 +97,11 @@ function answerGuard(ctx: AccountRouteContext, refusal: GuardRefusal): true {
 
 const activeOwner = (user: Pick<UserRecord, "status" | "instanceRole">): boolean => user.status === "active" && user.instanceRole === "owner";
 
-/** What a patch would do to the operator's account: demote it, or disable it. */
+/** What a patch would do to the operator's account: demote it, promote it back, disable it or switch it on. */
 function patchHarm(before: UserRecord, patch: UserPatch): AccountChange | undefined {
-  if (patch.instanceRole === "member" && before.instanceRole === "owner") return "demote";
-  return patch.status === "disabled" && before.status !== "disabled" ? "disable" : undefined;
+  if (patch.instanceRole !== undefined && patch.instanceRole !== before.instanceRole) return patch.instanceRole === "member" ? "demote" : "promote";
+  if (patch.status !== undefined && patch.status !== before.status) return patch.status === "disabled" ? "disable" : "enable";
+  return undefined;
 }
 
 /** The guard a patch has to pass: what it would do to the operator's account, and whether it makes another owner. */

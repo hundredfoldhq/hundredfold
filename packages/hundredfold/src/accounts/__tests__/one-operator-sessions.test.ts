@@ -141,3 +141,46 @@ describe("a chat named in a request's body or in a comment", () => {
     expect(getSession(s.opRun)).toBeTruthy();
   });
 });
+
+/** Every route that takes the id of a waiting message, which leads to a session without naming one. */
+function scheduledMessageRoutes(): string[] {
+  const text = fs.readFileSync(path.join(src, "gateway", "scheduled-messages-api.ts"), "utf-8");
+  return [...new Set([...text.matchAll(/matchRoute\("(\/api\/scheduled-messages\/:id[A-Za-z0-9_/:.-]*)"/g)].map((match) => match[1]!))].sort();
+}
+
+describe("a message waiting to be sent to a chat a person cannot read", () => {
+  const SEND_AT = (): string => new Date(Date.now() + 3_600_000).toISOString();
+
+  it("is unknown to them on every route that takes its id, as an id that does not exist, and is changed by none", async () => {
+    const routes = scheduledMessageRoutes();
+    expect(routes).toEqual(["/api/scheduled-messages/:id", "/api/scheduled-messages/:id/send"]);
+    const made = await as("op", "POST", `/api/sessions/${s.opChat}/scheduled-messages`, { message: "Heron-later", sendAt: SEND_AT() });
+    expect(made.status, made.text).toBe(201);
+    const id = made.body.scheduledMessage.id as string;
+    const row = () => h.db.prepare("SELECT message, send_at, status FROM scheduled_messages WHERE id = ?").get(id);
+    const first = row();
+    for (const route of routes) {
+      for (const method of METHODS) {
+        const body = method === "GET" ? undefined : { message: "Taken-over", sendAt: SEND_AT() };
+        const real = await as("other", method, route.replace(":id", id), body);
+        const missing = await as("other", method, route.replace(":id", UNKNOWN), body);
+        expect([route, method, ...alike(real, id)]).toEqual([route, method, ...alike(missing, UNKNOWN)]);
+        expect(real.text).not.toContain("Heron-later");
+      }
+    }
+    expect(row()).toEqual(first);
+    // The chat's own list is the chat's: it answers as for no chat.
+    expect((await as("other", "GET", `/api/sessions/${s.opChat}/scheduled-messages`)).status).toBe(404);
+    // The operator reads it and changes it, which is what the refusals above are not.
+    expect((await as("op", "PATCH", `/api/scheduled-messages/${id}`, { message: "Heron-later-edited" })).status).toBe(200);
+    expect((await as("op", "DELETE", `/api/scheduled-messages/${id}`)).status).toBe(200);
+  });
+
+  it("is theirs to change when the chat is one they may read", async () => {
+    const made = await as("op", "POST", `/api/sessions/${s.openChat}/scheduled-messages`, { message: "Shared-later", sendAt: SEND_AT() });
+    expect(made.status, made.text).toBe(201);
+    const id = made.body.scheduledMessage.id as string;
+    expect((await as("other", "PATCH", `/api/scheduled-messages/${id}`, { message: "Shared-later-edited" })).status).toBe(200);
+    expect((await as("other", "DELETE", `/api/scheduled-messages/${id}`)).status).toBe(200);
+  });
+});

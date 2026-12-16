@@ -95,22 +95,58 @@ export interface Recovery {
   tookPlace: boolean;
 }
 
+/** The account `recover` would work on, and whether that is a different one from the operator's (so it would take the place). */
+export interface RecoveryTarget {
+  user: NonNullable<ReturnType<typeof getUserById>>;
+  takesPlace: boolean;
+  /** The account that is the operator's now, when it still exists. */
+  current: { id: string; email: string } | undefined;
+  /** Why it has to be said: what the account is now. */
+  was: "owner" | "member" | "disabled-owner" | "disabled-member";
+}
+
+/** The account the setting names, and whether it was chosen: even one that lapsed or was deleted still names who. */
+function chosenAccountId(db: DatabaseType): string | undefined {
+  const choice = readOperatorChoice(db);
+  return choice.state === "chosen" || choice.state === "lapsed" ? choice.accountId : undefined;
+}
+
+/** Throws when there is nothing to recover: no such account, or an operator's account that is gone and no other named. */
+export function recoveryTarget(db: DatabaseType, rawEmail: string | undefined): RecoveryTarget {
+  const chosenId = chosenAccountId(db);
+  const user = rawEmail ? ownerByEmail(db, rawEmail) : chosenId ? getUserById(db, chosenId) : undefined;
+  if (!user) {
+    throw new OperatorCommandError(chosenId
+      ? "The operator's account has been deleted: give the email of another owner account to make it the operator's"
+      : "Nobody is the operator's account yet: give the email of the account to recover");
+  }
+  const current = chosenId ? getUserById(db, chosenId) : undefined;
+  const role = user.instanceRole === "owner" ? "owner" : "member";
+  const was = user.status === "active" ? role : (`disabled-${role}` as const);
+  return { user, takesPlace: user.id !== chosenId, current: current && { id: current.id, email: current.email }, was };
+}
+
+export interface RecoverOptions extends SetOptions {
+  now?: number;
+  /**
+   * The person at the terminal has been told this account takes the operator's place, with everything personal to it, and
+   * said yes. Without it a recovery of any account but the operator's own is refused, whoever that account is.
+   */
+  takePlace?: boolean;
+}
+
 /**
  * `recover [<email>]`: the chosen account is an active owner again (re-enabled and promoted if it had been disabled or
  * demoted) and gets a reset link, good once and for a day. The choice and its confirmation stay. With the email of another
  * owner account it becomes the operator's instead, which is the way when the chosen account was deleted. Each use is
  * recorded, and shown beside who chose and when.
  */
-export function recoverOperatorAccount(db: DatabaseType, rawEmail: string | undefined, options: SetOptions & { now?: number }): Recovery {
+export function recoverOperatorAccount(db: DatabaseType, rawEmail: string | undefined, options: RecoverOptions): Recovery {
   const now = options.now ?? Date.now();
   const at = options.at ?? new Date(now).toISOString();
-  const choice = readOperatorChoice(db);
-  const chosenId = choice.state === "chosen" || choice.state === "lapsed" ? choice.accountId : undefined;
-  const user = rawEmail ? ownerByEmail(db, rawEmail) : chosenId ? getUserById(db, chosenId) : undefined;
-  if (!user) {
-    throw new OperatorCommandError(chosenId
-      ? "The operator's account has been deleted: give the email of another owner account to make it the operator's"
-      : "Nobody is the operator's account yet: give the email of the account to recover");
+  const { user, takesPlace } = recoveryTarget(db, rawEmail);
+  if (takesPlace && !options.takePlace) {
+    throw new OperatorCommandError(`${user.email} is not the operator's account: recovering it would make it the operator's, with everything personal to the operator. Say so on purpose to go ahead`);
   }
   const did: string[] = [];
   return db.transaction((): Recovery => {
@@ -118,7 +154,7 @@ export function recoverOperatorAccount(db: DatabaseType, rawEmail: string | unde
     if (user.status !== "active") { patch.status = "active"; did.push("enabled it"); }
     if (user.instanceRole !== "owner") { patch.instanceRole = "owner"; did.push("made it an owner"); }
     if (Object.keys(patch).length > 0) updateUser(db, user.id, patch, now);
-    const tookPlace = user.id !== chosenId;
+    const tookPlace = takesPlace;
     if (tookPlace) {
       setOperatorAccount(db, user.id, "gateway-token", at, { confirm: options.authRequired, kind: "recovered", silent: true });
       did.push(operatorMode(db).closed ? "made it the operator's account" : "chose it as the operator's account");

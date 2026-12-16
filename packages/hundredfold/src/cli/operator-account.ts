@@ -5,7 +5,8 @@ import { shouldRequireGatewayAuth } from "../gateway/auth.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { closingList, type ClosingList } from "../calendar/operator-closing.js";
 import {
-  insideAgentSession, OperatorCommandError, recoverOperatorAccount, reportOperatorAccount, setOperatorByToken, unsetOperatorByToken,
+  insideAgentSession, OperatorCommandError, recoverOperatorAccount, recoveryTarget, reportOperatorAccount, setOperatorByToken, unsetOperatorByToken,
+  type RecoveryTarget,
 } from "../calendar/operator-recovery.js";
 import { getUserByEmail, normalizeEmail } from "../accounts/users.js";
 import { resolveLocalGatewayConnection } from "../gateway/lifecycle.js";
@@ -107,20 +108,25 @@ function linkBase(): string {
   }
 }
 
-/** Says what recovering another owner account opens, before it is done, and asks once. False when the person said no. */
-async function warnTakingPlace(db: ReturnType<typeof initDb>, email: string | undefined, options: CommandOptions): Promise<boolean> {
-  const before = reportOperatorAccount(db);
-  const target = email ? getUserByEmail(db, normalizeEmail(email) ?? "") : undefined;
-  if (!target || !before.account || target.id === before.account.id) return true;
-  console.log(`${target.email} is not the operator's account (${before.account.email} is). Recovering it makes it the operator's: everything personal to the operator goes to it, and the other accounts lose it.`);
-  return confirmed(options, `Make ${target.email} the operator's account?`);
+const WAS_WORDS: Record<RecoveryTarget["was"], string> = {
+  owner: "an owner account", member: "a board member's account, not an owner's: recovering it makes it an owner",
+  "disabled-owner": "a disabled owner account: recovering it switches it on", "disabled-member": "a disabled board member's account: recovering it switches it on and makes it an owner",
+};
+
+/** Says who would be the operator, and what that opens, when it is not the operator's own account; asks once. False when the person said no. */
+async function warnTakingPlace(target: RecoveryTarget, options: CommandOptions): Promise<boolean> {
+  if (!target.takesPlace) return true;
+  const now = target.current ? `${target.current.email} is the operator's account now` : "Nobody has an account that is the operator's now";
+  console.log(`${now}. ${target.user.email} is ${WAS_WORDS[target.was]}. Recovering it makes it the operator's: everything personal to the operator goes to it, and the other accounts lose it.`);
+  return confirmed(options, `Make ${target.user.email} the operator's account?`);
 }
 
 export async function runOperatorAccountRecover(email: string | undefined, options: CommandOptions = {}): Promise<void> {
   refuseInsideAgent();
   const db = initDb();
-  if (!(await warnTakingPlace(db, email, options))) return console.log("Nothing changed.");
-  const recovery = recoverOperatorAccount(db, email, { authRequired: authOn() });
+  const target = recoveryTarget(db, email);
+  if (!(await warnTakingPlace(target, options))) return console.log("Nothing changed.");
+  const recovery = recoverOperatorAccount(db, email, { authRequired: authOn(), takePlace: target.takesPlace });
   console.log(`Recovered ${recovery.email}${recovery.did.length > 0 ? `: ${recovery.did.join(", ")}` : ""}.`);
   console.log("Open this link to set a new password; it works once and for a day:");
   console.log(`  ${linkBase()}/reset#${recovery.token}`);

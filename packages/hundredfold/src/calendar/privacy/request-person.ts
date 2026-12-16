@@ -58,21 +58,24 @@ export function slotsOfPerson(db: DatabaseType, input: PersonInput): string[] {
  */
 export const NO_ACCOUNT_MARK = "no-account";
 
-/** What to store for the person who set something for later, given the account attribution the route already has. */
+/**
+ * What to store for the person who set something for later: the request's own person decides, never a name a proxy
+ * forwarded with it (that one is not an account, and read back it would be the gateway's own, which is the operator).
+ * A request with no account stores the mark; an account, its id; the gateway's own token, what the route attributed it to.
+ */
 export function recordedPerson(person: RequestPerson, attributed: string | undefined): string | undefined {
-  return attributed ?? (person.kind === "none" ? NO_ACCOUNT_MARK : undefined);
+  if (person.kind === "none") return NO_ACCOUNT_MARK;
+  return person.kind === "account" ? person.userId : attributed;
 }
-
-const ACCOUNT_ID = /^usr_[0-9a-f]{12}$/;
 
 /**
  * Who set something for later, as it stands now: the account while it is still an active owner, the gateway's own token
- * for no record (and for a forwarded identity that is not an account, as before), and nobody for a request with no
- * account and for an account that has since been deleted, demoted or disabled.
+ * for no record, and nobody for a request with no account, for an account that has since been deleted, demoted or
+ * disabled, and for a name that is not an account (a proxy's forwarded identity: it is nobody's to act for).
  */
 export function personRecorded(db: DatabaseType, recorded: string | null | undefined): RequestPerson {
   if (!recorded) return GATEWAY_PERSON;
   if (recorded === NO_ACCOUNT_MARK) return NO_ACCOUNT_PERSON;
   if (getUserById(db, recorded)) return isActiveOwner(db, recorded) ? { kind: "account", userId: recorded } : NO_ACCOUNT_PERSON;
-  return ACCOUNT_ID.test(recorded) ? NO_ACCOUNT_PERSON : GATEWAY_PERSON;
+  return NO_ACCOUNT_PERSON;
 }

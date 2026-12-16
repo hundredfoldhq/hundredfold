@@ -149,10 +149,12 @@ function sessionSenderOk(res: ServerResponse, actor: Actor, targetId: string): b
 }
 
 /**
- * Whether a waiting message is the reader's to see. Its words are its sender's, whose private content may not be theirs
- * though they may read the session it is for (FR-078). A deleted sender's marks still say whose it was.
+ * Whether a waiting message is the reader's to see: the chat it waits for must be one they may read (what it says, and
+ * whether it exists at all, is that chat's), and so must its sender's. Its words are its sender's, whose private content
+ * may not be theirs though they may read the session it is for (FR-078). A deleted sender's marks still say whose it was.
  */
-export function readsScheduledMessage(visibility: Visibility, { sender }: ScheduledMessage): boolean {
+export function readsScheduledMessage(visibility: Visibility, { sender, targetSessionId }: ScheduledMessage): boolean {
+  if (!canReadSession(visibility, getSession(targetSessionId) ?? { id: targetSessionId })) return false;
   return sender.kind !== "session" || canReadSession(visibility, getSession(sender.sessionId) ?? { id: sender.sessionId });
 }
 

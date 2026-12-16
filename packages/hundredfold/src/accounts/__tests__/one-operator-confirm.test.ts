@@ -220,6 +220,36 @@ describe("another owner cannot take the place", () => {
     expect(await setting()).toMatchObject({ accountId: op.id, confirmed: true });
   });
 
+  it("and not once the operator's account has lapsed: switching it back on, promoting it, a link or deleting it stay the gateway token's", async () => {
+    const { updateUser } = await import("../users.js");
+    // Each way it lapses, with what would put it back: switching on what was switched off, promoting what was demoted.
+    const LAPSES = [
+      { lapse: { status: "disabled" }, back: [{ status: "active" }] },
+      { lapse: { instanceRole: "member" }, back: [{ instanceRole: "owner" }] },
+      { lapse: { status: "disabled", instanceRole: "member" }, back: [{ status: "active" }, { instanceRole: "owner" }, { status: "active", instanceRole: "owner" }] },
+    ] as const;
+    for (const { lapse, back } of LAPSES) {
+      updateUser(h.db, op.id, { status: "active", instanceRole: "owner" });
+      updateUser(h.db, op.id, lapse);
+      expect(await reads(other)).toEqual(CLOSED);
+      for (const [method, url, body] of [
+        ...back.map((patch) => ["PATCH", `/api/people/${op.id}`, patch] as const),
+        ["DELETE", `/api/people/${op.id}`, undefined],
+        ["POST", `/api/people/${op.id}/reset-link`, {}],
+      ] as const) {
+        const refused = await as(other, method, url, body);
+        expect([JSON.stringify(lapse), method, url, JSON.stringify(body), refused.status, refused.body?.code])
+          .toEqual([JSON.stringify(lapse), method, url, JSON.stringify(body), 403, "operator_account_protected"]);
+      }
+      // Nothing was switched on, and the other owner reads nothing of the operator's still.
+      expect(h.db.prepare("SELECT status || '/' || instance_role FROM users WHERE id = ?").pluck().get(op.id)).toBe(`${"status" in lapse ? lapse.status : "active"}/${"instanceRole" in lapse ? lapse.instanceRole : "owner"}`);
+      expect(await reads(other)).toEqual(CLOSED);
+      expect(h.db.prepare("SELECT COUNT(*) FROM user_tokens WHERE user_id = ? AND purpose = 'reset'").pluck().get(op.id)).toBe(0);
+    }
+    // The gateway's own token can: it is the way back.
+    expect((await h.operator("PATCH", `/api/people/${op.id}`, { status: "active", instanceRole: "owner" })).status).toBe(200);
+  });
+
   it("the operator's own account may make its own link, and not demote, disable or delete itself before it hands over", async () => {
     expect((await as(op, "POST", `/api/people/${op.id}/reset-link`, {})).status).toBe(200);
     for (const [method, body] of [["PATCH", { instanceRole: "member" }], ["PATCH", { status: "disabled" }], ["DELETE", undefined]] as const) {
