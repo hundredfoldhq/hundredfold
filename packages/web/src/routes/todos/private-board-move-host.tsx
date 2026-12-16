@@ -1,42 +1,18 @@
-import { useEffect, useRef } from "react"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { usePendingPrivateMove } from "@/lib/private-board-move-confirm"
+
+// The dialog is only ever drawn when a move is refused, so it loads then, not with the first screen.
+const PrivateBoardMoveDialog = lazy(() => import("./private-board-move-dialog"))
 
 /** The one confirmation for a move that takes a Todo off a private board, mounted once per app. */
 export function PrivateBoardMoveHost() {
   const request = usePendingPrivateMove()
+  // Once asked, the dialog stays mounted, so it can fade out after the answer.
+  const [asked, setAsked] = useState(false)
+  if (request && !asked) setAsked(true)
   // The host unmounting with a question unanswered is a Cancel: nobody is left to answer it.
   const latest = useRef(request)
   useEffect(() => { latest.current = request }, [request])
   useEffect(() => () => latest.current?.settle(false), [])
-  const settle = (confirmed: boolean) => request?.settle(confirmed)
-
-  return (
-    <Dialog open={!!request} onOpenChange={(next) => { if (!next) settle(false) }}>
-      <DialogContent
-        className="border-0"
-        // Over the phone's parent picker, which stays open while the move is asked about (overlay-layers.ts).
-        overlayClassName="z-[120] bg-[var(--scrim)]"
-        showCloseButton={false}
-        role="alertdialog"
-        dismissable={false}
-        data-testid="private-move-dialog"
-      >
-        <DialogTitle>Move this Todo off its private board?</DialogTitle>
-        <DialogDescription>
-          People who cannot read the private board would be able to read this Todo, its sub-Todos and their comments.
-          Only the board&apos;s owner can do this.
-        </DialogDescription>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" size="sm" className="max-[700px]:min-h-11" autoFocus onClick={() => settle(false)} data-testid="private-move-cancel">
-            Keep it private
-          </Button>
-          <Button variant="destructive-soft" size="sm" className="max-[700px]:min-h-11" onClick={() => settle(true)} data-testid="private-move-confirm">
-            Move anyway
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
+  return asked ? <Suspense fallback={null}><PrivateBoardMoveDialog /></Suspense> : null
 }
