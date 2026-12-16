@@ -22,7 +22,7 @@ department-scoped caller gets the same 403/404 that route gives).
   "sessionId": "string",
   "todos": {
     "main": { "id": "string", "title": "string", "status": "string" } | null,
-    "others": [ { "id": "string", "title": "string", "status": "string" } ]   // other Todos linking this session, newest link first, max 20
+    "others": [ { "id": "string", "title": "string", "status": "string" } ]   // other Todos linking this session, newest link first, max 20; a board walk's own turn also lists the Todos its tick names (the decisions it carried out or refused), after its links, for as long as the walk's log keeps that tick (trimmed to its newest 2000 ticks past 2 MB)
   },
   "engine": {
     "engine": "string",

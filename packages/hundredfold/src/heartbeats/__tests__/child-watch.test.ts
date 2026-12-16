@@ -247,6 +247,20 @@ describe("openChildrenOf", () => {
     expect(watch.openChildrenOf(owner).todoIds).toEqual([delegated.id]);
   });
 
+  it("is not changed by the record of a board hook's session, on the child or on the watcher's own link", () => {
+    const owner = orchestrator("principal");
+    const own = childTodo(owner, "executing", "principal");
+    const hook = registry.createSession({ engine: "claude", source: "hook", sourceRef: `cw-${++seq}`, employee: "reviewer" }).id;
+    workItems.linkSession(own.id, hook, "hook:review", "consult", { via: "hook", hook: "review" });
+    expect(watch.openChildrenOf(owner).todoIds).toEqual([]);
+
+    // Nor does the hook's session watch the children of the Todo its hook fired for, until it works that Todo.
+    const child = workItems.createWorkItem({ title: "child", source: "human", parentId: own.id, status: "executing", assignee: "worker" });
+    expect(watch.openChildrenOf(hook).todoIds).toEqual([]);
+    workItems.linkSession(own.id, hook, "operator", "execute");
+    expect(watch.openChildrenOf(hook).todoIds).toEqual([child.id]);
+  });
+
   it("still watches an executing child of its own employee that a delegation recorded for another session", () => {
     const owner = orchestrator("principal");
     const delegated = childTodo(owner, "executing", "principal");
