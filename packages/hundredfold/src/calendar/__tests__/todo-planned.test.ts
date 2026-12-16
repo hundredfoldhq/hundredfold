@@ -246,6 +246,18 @@ describe("turning Auto-schedule off", () => {
     expect(spans(await blocksOf(todoId))).toEqual(before);
   });
 
+  it("is put back each time it is turned off and undone again, even in the same moment", async () => {
+    const todoId = await threeBlocks();
+    const before = spans(await blocksOf(todoId));
+    for (let round = 0; round < 2; round++) {
+      await patch(todoId, { autoSchedule: false });
+      expect(remaining(todoId)).toBe(0);
+      const reply = await undo(lastChange("entity = 'todo_schedule' AND entity_id = ?", todoId));
+      expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+      expect(spans(await blocksOf(todoId))).toEqual(before);
+    }
+  });
+
   it("writes no block change when it takes none", async () => {
     const todoId = await createTodo({ title: "Plain" });
     await patch(todoId, { estimateMin: 30 });

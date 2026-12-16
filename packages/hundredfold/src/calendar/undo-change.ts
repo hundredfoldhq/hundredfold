@@ -329,10 +329,15 @@ function restoreFields(db: DatabaseType, change: CalendarChange, context: Schedu
  */
 function takenWith(db: DatabaseType, change: CalendarChange): CalendarChange[] {
   if (change.before === null || !("autoSchedule" in change.before)) return [];
+  // After this change's own row and before the next one that writes this Todo's fields, so that two changes made in the same
+  // moment (a clock that does not move) keep their blocks apart.
   return db.prepare(
     `${CHANGE_SELECT} WHERE owner = ? AND at = ? AND actor = ? AND source = ? AND entity = 'block' AND before IS NOT NULL AND after IS NULL
+        AND rowid > (SELECT rowid FROM calendar_changes WHERE id = ?)
+        AND rowid < COALESCE((SELECT MIN(rowid) FROM calendar_changes WHERE entity = 'todo_schedule' AND entity_id = ?
+                                AND rowid > (SELECT rowid FROM calendar_changes WHERE id = ?)), 9223372036854775807)
       ORDER BY rowid`,
-  ).all(change.owner, change.at, change.actor, change.source).map(parseChange)
+  ).all(change.owner, change.at, change.actor, change.source, change.id, change.entityId, change.id).map(parseChange)
     .filter((block) => todoOfChange(block) === change.entityId);
 }
 

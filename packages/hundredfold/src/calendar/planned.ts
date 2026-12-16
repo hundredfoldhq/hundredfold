@@ -102,11 +102,17 @@ function plannedFixedTime(query: PlannedQuery, fields: ScheduleFields, owner: st
   return { state: "planned", timeZone: ownerTimeZone(query.db, owner, query.config), blocks: [block], atFixedTime: true, removable: 0 };
 }
 
-/** Why a Todo with no block has none, the first reason that holds. */
-function whyNone(query: PlannedQuery, item: WorkItem, fields: ScheduleFields, owner: string): NotScheduledWhy {
+/** The reasons a Todo has no block that are about the Todo itself, which anyone who may read it may be told. */
+function ownReason(query: PlannedQuery, item: WorkItem, fields: ScheduleFields): NotScheduledWhy | undefined {
   if (!fields.autoSchedule) return "auto_off";
   if (sprintStatusOf(query.db, item) === "planned") return "sprint_not_started";
-  if (fields.estimateMin === null) return "needs_estimate";
+  return fields.estimateMin === null ? "needs_estimate" : undefined;
+}
+
+/** Why a Todo with no block has none, the first reason that holds: the calendar's own come after the Todo's. */
+function whyNone(query: PlannedQuery, item: WorkItem, fields: ScheduleFields, owner: string): NotScheduledWhy {
+  const own = ownReason(query, item, fields);
+  if (own) return own;
   if (!isPlaced(query.db, owner, query.config)) return "calendar_off";
   const unplaced = unplacedOf(query, owner, item.id);
   return unplaced ? (unplaced.why as NotScheduledWhy) : "waiting";
@@ -126,8 +132,9 @@ export function plannedOf(query: PlannedQuery, item: WorkItem): Planned | null {
     : [];
   if (blocks.length > 0) return plannedBlocks(query, item, fields, owner, blocks);
   if (fields.fixedStart !== null) return plannedFixedTime(query, fields, owner);
-  const why = whyNone(query, item, fields, owner);
-  return query.readsCalendar || OWN_REASONS.has(why) ? NOT_SCHEDULED(why) : null;
+  // A reader who may not read the calendar is told the Todo's own reasons, and the calendar's are not even worked out.
+  const why = query.readsCalendar ? whyNone(query, item, fields, owner) : ownReason(query, item, fields);
+  return why && (query.readsCalendar || OWN_REASONS.has(why)) ? NOT_SCHEDULED(why) : null;
 }
 
 /** The next of a Todo's blocks, for its card: when, in whose zone, and how many more follow it. */

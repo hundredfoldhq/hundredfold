@@ -557,6 +557,19 @@ describe("a scheduler run undone", () => {
     expect(spans(await blocksOf(todoId))).toEqual(["04 09:00-10:00"]);
   });
 
+  it("leaves what stands in for a block it can't put back, when nothing would plan that work again", async () => {
+    const { todoId, block } = await afternoon();
+    const run = await applied([{ op: "remove", todoId, blockId: block.id, why: "Not today" }]);
+    const stood = await blocksOf(todoId);
+    // Auto-schedule left off by an earlier version: its block stays under a meeting now (plan call C63), but none goes back there.
+    leftOff(todoId);
+    await busy("14:30", "15:00");
+    for (const answer of [await previewUndo(run), await undoRun(run)]) {
+      expect(answer.notRestored).toEqual([expect.objectContaining({ op: "remove", reason: expect.stringMatching(/meeting or busy time/i) })]);
+    }
+    expect(ids(await blocksOf(todoId))).toEqual(ids(stood));
+  });
+
   it("puts two blocks it swapped back in each other's place, and neither is taken away for the other", async () => {
     const todos = [await planned("One", { estimateMin: 60 }), await planned("Two", { estimateMin: 60 })];
     const was = [(await blocksOf(todos[0]!))[0]!, (await blocksOf(todos[1]!))[0]!];
