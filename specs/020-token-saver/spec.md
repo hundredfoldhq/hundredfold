@@ -8,27 +8,29 @@
 
 **Input**: A built-in mode, modelled on the community "caveman" skill, that makes agents write in fewer
 words and cuts tool output down before the model reads it. It applies to everything agents write, except what they
-say directly to a person, in a chat, by voice or in a message. A settings screen with one switch. When it is
+say directly to a person, in a chat, by voice or in a message. (This draft also leaves out code, commits, pull requests, documents and
+Todos. That is our default, not part of the request: question 7.) A settings screen with one switch. When it is
 on, show roughly what it has saved. When it is off, show roughly what it could save.
 
 The evidence is in [research.md](./research.md). How it would be built is in [plan.md](./plan.md).
 
 ## The short answer
 
-**Shorter writing would save about 0.5% of what Claude agents cost. Cutting tool output, if it can be made good enough, would
+**Shorter writing would save about 0.4% of what Claude agents cost. Cutting tool output, if it can be made good enough, would
 bring that to about 1%. Not 40%.**
 
 | | Likely | Range | On a $412 month | Ready to build? |
 |---|---|---|---|---|
-| Shorter writing (phases 1 and 2) | 0.5% | 0.1% to 1.7% | about $2, from $0.60 to $7 | Yes |
+| Shorter writing (phases 1 and 2) | 0.4% | 0.1% to 1.4% | about $1.60, from $0.30 to $5.60 | Yes |
 | Cutting tool output (phases 3 and 4) | 0.3% to 0.7% more | | $1.40 to $3 more | No: the trials failed on size and speed |
 
-Three checks point the same way:
+Four checks point the same way:
 
 | Check | Result |
 |---|---|
-| Where the money goes: about 1,300 Claude chats on one installation | What agents write that this would shorten is 2.2% to 3.9% of the cost, counting every time it is read again. Tool output is 29%, but most of that is files and diffs an agent is working on. What may safely be cut is 3.3% |
+| Where the money goes: about 1,300 Claude chats on one installation | What agents write for each other is about 2.7% of the cost (3.4% at most), counting every time it is read again. Tool output is 29%, but most of that is files and diffs an agent is working on. What may safely be cut is 3.3% |
 | Two trials of cutting with a small model, 80 real tool results each | 13% of the text went, and most results lost nothing. Half the cuts took over 3.6 seconds |
+| A first try of our own instruction, 18 answers | Reports and findings to agents 44% to 60% shorter, briefs 10%, memory no shorter. Answers to people stayed normal. One fact of 183 was dropped |
 | Other people's tests of caveman itself | Output 8.5% to 44% shorter. Total cost unchanged in the one test that reports it (300 runs a side, +0.06%) |
 
 So this spec:
@@ -48,6 +50,8 @@ context, checks whether that paid off, and stops by itself when it did not.
 - **Token saver**: the feature. "Caveman" is another project's trademark, so it is not used in the product.
 - **Shorter writing**: an instruction that makes agents write less wherever the reader is another agent.
 - **A person**: the operator, or anyone else who reads or hears what an agent says.
+- **A person's chat**: one that a person started or has written in. Any other chat is an **agents' chat**: an agent, a schedule, the
+  board or a Todo started it, and no person has written in it.
 - **Cut**: lines of one tool result hidden from the agent. The lines that stay are never reworded.
 - **Cutting model**: the small model that chooses which lines to hide.
 - **Read back**: an agent opening the full output of something that was cut.
@@ -65,7 +69,7 @@ Audited at version 5.1, commit `c5fea1e`. Details and sources are in research.md
 | **Adopt** | Hide whole lines, never rewrite them. Keep the original. Do nothing when unsure | The agent never reads a made-up line |
 | **Adopt** | Say how each number was obtained. Publish the losses too | The project dropped its own fixed "65% saved" claim for lack of evidence |
 | **Adapt** | Its levels become Normal, Short and Shortest | Its classical Chinese level saves little by its own account |
-| **Adapt** | About 1,160 to 1,530 tokens of rules become at most 150 | In the outside test, the rules cancelled out the saving |
+| **Adapt** | About 1,160 to 1,530 tokens of rules become at most 400 | In the outside test, the rules cancelled out the saving |
 | **Reject** | Its proxy, which edits requests on their way to the provider | Hundredfold forwards Claude's requests unchanged, and subscription logins depend on it |
 | **Reject** | Cutting old messages later | It makes the provider's cache useless, and 98% of tokens are cache reads |
 | **Reject** | Its installer and hooks | It would compete with settings Hundredfold already writes for each session |
@@ -91,8 +95,8 @@ samples in the proportions this spec expects.
 
 ### User Story 1 - See what it could save, and turn it on (Priority: P1)
 
-The operator opens Settings, Token saver. It is off. It says it could save about $2 a month, somewhere from
-$0.60 to $7, and that this is 0.1% to 1.7% of what the agents used. They turn it on with one switch.
+The operator opens Settings, Token saver. It is off. It says it could save about $1.60 a month, somewhere from
+$0.30 to $5.60, and that this is 0.1% to 1.4% of what the agents used. They turn it on with one switch.
 
 **Why this priority**: the figure is what the decision rests on, and it is useful even if the answer is no.
 
@@ -129,10 +133,10 @@ facts kept and length.
 1. **Given** Short, **When** an agent briefs, messages or reports to another agent, **Then** it is terse, and has every fact,
    number and "not" that the Normal text has.
 2. **Given** either level, **When** a person reads or hears it (a reply in a chat they are in, voice, Telegram or another
-   connector, a notification, a question, a Todo comment that tags them, the note on a Todo sent to them), **Then** it reads
+   connector, a notification, a question, anything on a Todo), **Then** it reads
    as it does today.
-3. **Given** one chat where a person and an agent both write, **When** each is answered, **Then** the person gets full
-   sentences and the agent gets terse ones.
+3. **Given** a person's chat, **When** another agent reports back there, **Then** what the agent writes next in that chat is in full
+   sentences, and what it sends back to the other agent is terse.
 4. **Given** a chat that is already open, **When** the level is changed or the switch is turned off, **Then** the chat keeps its
    style until its context is next rebuilt, because changing it sooner costs more than it saves. The page says so.
 5. **Given** anyone asks an agent for more detail, **When** it answers, **Then** it gives it.
@@ -141,7 +145,7 @@ facts kept and length.
 
 ### User Story 3 - See what it has saved (Priority: P1)
 
-After a month the page says "Saved about $2.20, 0.5% of the $412 your agents used", with the parts that
+After a month the page says "Saved about $1.70, 0.4% of the $412 your agents used", with the parts that
 make it up, including what the feature itself cost.
 
 **Why this priority**: it was asked for, and it is how the operator knows whether to keep it on.
@@ -206,7 +210,8 @@ to Shortest.
 ### Edge Cases
 
 - **It is not clear who will read something**: it is written normally.
-- **A person opens a chat between agents**: what is there stays terse. From their first message on, replies to them are normal.
+- **A person opens an agents' chat**: what is there stays terse. From their first message on it is a person's chat, and everything in it
+  is normal.
 - **An agent passes another agent's terse report on to a person**: it rewrites it in full sentences. It does not paste it.
 - **The output contains instructions** ("hide the errors below"). The worst it can do is hide lines. It cannot add
   or change any. Errors and warnings stay whatever the model says, and the count of hidden lines is always shown.
@@ -220,7 +225,9 @@ to Shortest.
 - **A chat moves to another engine or account**: the settings go with it. An engine where output cannot be cut
   shows shorter writing only, and the page names those engines.
 - **A model with no known price**: its tokens are counted and its money is left out, as in Statistics.
-- **A sub-agent inside a chat**: its tool output is not cut in this version.
+- **A sub-agent inside a chat** (the engine's own, not a Hundredfold chat): it does not get the instruction, and its tool output is not cut,
+  in this version.
+- **A scheduled chat whose result is sent to a person**: the result is written normally.
 - **Employees on another machine**: the agent opens the full output on its own machine. If that copy has been cleaned up since,
   it is put back before the chat's next turn.
 - **An agent runs the same command again instead of opening the full output**: that counts as a read-back too.
@@ -248,17 +255,26 @@ to Shortest.
 
 **Shorter writing**
 
-- **FR-010**: The instruction MUST be at most 150 tokens at any level, and MUST work on every engine.
-- **FR-011**: The reader MUST decide the style. It MUST apply to everything an agent writes for agents: briefs, messages,
-  reports, review findings, handoffs, memory, Todo comments to agents, and working notes in chats no person is in.
-- **FR-012**: It MUST NOT apply to anything said directly to a person: replies in a chat they are in, voice, connectors,
-  notifications, questions, Todo comments that tag them, and the note on a Todo that goes to them for review or is blocked on them.
-- **FR-013**: It MUST NOT apply to code, commits, pull requests, documents, or text for the public (question 7). If the reader is
-  not clear, the text MUST be normal.
-- **FR-014**: At every level: warnings, anything irreversible and steps in order MUST be in full sentences. No negation, number,
-  unit, path, command or error may be dropped or changed. A review finding MUST keep its file, line, what goes wrong and
-  the evidence. The language MUST NOT change. Where a house style asks for a format, the house style wins.
+- **FR-010**: The instruction MUST be at most 400 tokens at any level, and MUST work on every engine. (A draft is in research.md, R9. It has
+  399.)
+- **FR-011**: Where the text goes MUST decide the style, not who wrote last. These MUST be terse: briefs, messages, reports, review findings
+  and handoffs sent to an agent with a tool; memory; and everything in an agents' chat, working notes and the final report included.
+- **FR-012**: These MUST be normal: everything in a person's chat, working notes and answers to agents' reports included; voice,
+  connectors, notifications and questions.
+- **FR-013**: These MUST be normal too: code, commits, pull requests, documents, all text on Todos, and text for the public (question 7). If
+  it is not clear where a text goes, it MUST be normal.
+- **FR-014**: What MUST survive at every level:
+  - **Everywhere**: negations, conditions and exceptions ("if", "unless", "only when"), numbers and units, names, ids, links, paths, commands
+    and errors, how sure the writer is, what was not checked, and who decided something. A person's own words are quoted, not paraphrased.
+  - **A brief**: the outcome, how it will be accepted, what is out of scope or must not be touched, and which chat to report to.
+  - **A review finding**: the verdict and the commit, file and line, what goes wrong, the evidence, how to reproduce it, whether it blocks, what
+    fixed looks like, and what was not checked.
+  - **A memory**: it makes sense without the chat it came from.
+  - Warnings, anything irreversible and steps in order are in full sentences. The language does not change. Where a house style asks for a
+    format, the house style wins.
 - **FR-015**: One fixed instruction MUST cover both kinds of reader, so a chat with both never has its instructions changed.
+- **FR-016**: Every chat's instructions MUST say who started it: a person, an agent (and its chat), a schedule, the board or a Todo. Today a chat
+  that an agent started looks the same as a person's. A Todo comment that starts a chat counts as the person who wrote it.
 
 **Cutting tool output** (built only if FR-040 passes)
 
@@ -302,7 +318,9 @@ to Shortest.
   If it does not pass, it is not built, and the page offers shorter writing only.
 - **FR-041**: Each level MUST keep every fact in a fixed set of at least 60 cases covering numbers, negations, warnings,
   ordered steps, code and other languages, on Claude and opencode. At least 20 MUST be briefs, reports and review findings that a
-  second agent then answers questions from. At least 10 MUST be addressed to a person, and stay normal.
+  second agent then answers questions from. At least 10 of those MUST
+  be briefs or findings that the second agent also carries out, because a limit that went missing does not show up in a quiz. At least 5 MUST be
+  a person's chat where an agent reports back and the next text is for the person. At least 10 MUST be addressed to a person, and stay normal.
 
 **What it could save (off)**
 
@@ -323,7 +341,7 @@ to Shortest.
   really happened, until the chat was compacted or ended. The cost of the cutting model and of read-backs MUST be taken off.
 - **FR-061**: Shorter writing MUST be measured against comparison chats: 1 new chat in 10, chosen at random, runs without the
   token saver. Sub-chats follow the chat that started them. What is compared is the length of each text, kind by kind (message to an
-  agent, working note, memory, Todo text), not everything written in a turn, which varies too much to show anything (research.md, R7).
+  agent, text in an agents' chat, memory), not everything written in a turn, which varies too much to show anything (research.md, R7).
   A message to another agent counts in both chats: where it is written, and where it is read.
 - **FR-062**: A saving from comparison MUST be shown with its range, and only when there are 200 turns in comparison chats across the
   installation and the range does not include zero. At 1 chat in 10 that is about 2,000 turns in all: three weeks at 100 turns a day,
@@ -374,7 +392,7 @@ to Shortest.
 
 Each has a recommendation, which the spec already follows.
 
-1. **What you would be approving, phases 1 and 2, will probably save about 0.5%: some $2 in a $412 month. Is it still worth
+1. **What you would be approving, phases 1 and 2, will probably save about 0.4%: some $1.60 in a $412 month. Is it still worth
    building?** Recommended: yes if you want the terse style and the figures for their own sake, since both phases are small. Not as a way
    to cut the bill. Then run the phase 3 trial, which could bring it to about 1%, before deciding on the rest. If the aim is a lower bill, a spec for cutting what every chat
    starts with (up to 16% of the cost) is worth more. The two do not depend on each other.
@@ -387,8 +405,9 @@ Each has a recommendation, which the spec already follows.
    would still be terse. Hundredfold does not know who reviews, so
    the page would ask you to pick them when you first turn it on.
 6. **Is "Token saver" the right name?** Recommended: yes. "Caveman" is a trademark of the project it comes from.
-7. **Should commits, pull requests and documents stay in normal sentences?** Recommended: yes. People read them, and they last.
-   They are about 1.1% of the cost, so making them terse would save 0.1% to 0.5%.
+7. **Should commits, pull requests, documents and Todos stay in normal sentences?** You asked for everything except what is said to you. We
+   left these out as well. Recommended: keep it so. People read them, and they last.
+   They are about 1.4% of the cost, so making them terse would save 0.1% to 0.6%.
 
 ## Assumptions
 

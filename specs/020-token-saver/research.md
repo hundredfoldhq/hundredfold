@@ -80,9 +80,10 @@ Writing, with the cost of writing it and of reading it again in the same chat:
 | For comparison: code, commands and other tool input | 7.2% | 6.6% | 13.8% |
 | Reasoning, which transcripts do not show | 10.3% | | |
 
-- **In reach of FR-011: 2.2% to 3.9%.** The low end is messages to agents, memory and Todo text. The high end adds all text in chats, some of
-  which is said to people; transcripts do not separate them. A message is also read by the agent that gets it, which is not in the table, so
-  the figure for messages is low.
+- **In reach of FR-011: about 2.7%, and 3.4% at most.** Messages to agents (1.5%), memory (0.4%), and text in agents' chats (0.85%). A further
+  0.7% is in 74 chats that a person may have written in, which the records do not settle; the upper figure includes it. Left out: the engines' own
+  sub-agents (0.1%), chats a person started (under 0.1%), and Todo text. A message is also read by the agent that gets it. That is not in
+  the table, so the figure for messages is low.
 - **In reach of FR-020: 3.3%** (the two bold rows, 6,473 results).
 - A tool result of 1,000 tokens or more is read again 54 times on average, weighted by size (median 42). That, not its first reading, is most
   of its cost.
@@ -127,13 +128,13 @@ output: tried on 2.1.348, the model got all 400 lines. So a test run with a fail
 
 | | Sum | Share of cost |
 |---|---|---|
-| Writing, low | 2.2% in reach × 8.5% shorter, less the instruction (0.05%) | 0.1% |
-| Writing, likely | about 3% × 20% (our guess, between the published figures), less 0.05% | **0.5%** |
-| Writing, high | 3.9% × 44%, less 0.05% | 1.7% |
+| Writing, low | 2.7% in reach × 8.5% shorter, less the instruction (0.15%) | 0.1% |
+| Writing, likely | 2.7% × 20% (our guess, see R9), less 0.15% | **0.4%** |
+| Writing, high | 3.4% × 44%, less 0.15% | 1.4% |
 | Cutting, as the trial went | 3.3% × 13%, less the model (0.1%) | 0.3% |
 | Cutting, at FR-040's minimum | 3.3% × 25%, less 0.1% | 0.7% |
 
-- Phases 1 and 2 alone: **about 0.5%**. With phase 4: **about 1%**.
+- Phases 1 and 2 alone: **about 0.4%**. With phase 4: **about 1%**.
 - Cutting assumes that the wait is fixed. With the trial's wait, three results in four would be handed over whole.
 - Reasoning, code and commands are 24% of the cost and are not counted. Nothing we found shows that a terse style shortens them.
 - An installation whose agents mostly talk to people should expect less.
@@ -175,18 +176,18 @@ and capped at 1,000,000 characters, so are not exact.
 
 **Decision**: 1 new chat in 10 runs without the token saver. What is compared is how long each text is, kind by kind.
 
-**Rationale**: a shorter reply has no original to compare with. Before and after is confounded by different work. Asking a model "how
+**Rationale**: a text that was written short has no longer original to compare with. Before and after is confounded by different work. Asking a model "how
 long would this have been" is a guess at extra cost. LemonCrow's result shows that only whole-cost comparison finds a net loss.
 **Rejected**: a fixed percentage. Caveman shipped one (65%) and withdrew it for lack of evidence.
 
-**How much it can show.** We split 1,400 real chats (11,000 turns, 35,600 texts) at random into two groups with nothing different about them,
+**How much it can show.** We split 1,400 real chats (11,000 turns, 34,100 texts) at random into two groups with nothing different about them,
 many times over, and looked at how different they seemed. The middle 80% of the differences:
 
 | 1 chat in 10 compared, turns in all | Everything written in a turn | Length of each text, by kind |
 |---|---|---|
-| 2,000 | −27% to +42% | −13% to +16% |
-| 5,000 | −27% to +27% | −10% to +12% |
-| 10,000 | −25% to +20% | −9% to +10% |
+| 2,000 | −24% to +47% | −13% to +18% |
+| 5,000 | −24% to +28% | −9% to +13% |
+| 10,000 | −22% to +22% | −9% to +9% |
 
 So the first measure, which an earlier draft used, would have shown savings that are not there. The second can show text that is 20% shorter from
 about 2,000 turns. It does not see agents writing *more* texts, or work getting longer. FR-065 looks for that, but whole-cost comparison is
@@ -203,7 +204,7 @@ Claude command for each result is slow, and does not let us turn reasoning off. 
 **Its own name, and no default**: `ANTHROPIC_API_KEY` in the gateway's environment also counts as a Claude login (`shared/claude-auth.ts:136`), so
 using it here could change which account every agent runs on.
 
-## R9. The reader decides the style
+## R9. Where the text goes decides the style
 
 **Decision**: terse between agents, normal to people. The operator asked for this on 2026-12-16. It replaces the first draft, which
 was terse in chats and normal between agents.
@@ -211,11 +212,54 @@ was terse in chats and normal between agents.
 **Rationale**: messages between agents cost about as much as all text in chats, and no person has to read them. One instruction names
 both readers, because a chat can have both, and changing a chat's instructions part-way stores the whole chat again (plan.md, D2).
 
-**Risk**: a brief or a finding that is too short makes another agent do the wrong work, which costs more than the words. So FR-014 lists
-what must stay, FR-041 tests reports by having a second agent use them, and FR-065 compares how often work is sent back.
+**Not by who wrote last.** When an agent reports back to a manager, the last message is an agent's, but what the manager writes next appears in
+the operator's chat. So everything in a person's chat is normal.
 
-**Rejected**: switching the instruction each turn by who wrote last (it breaks the cache); a small model that expands terse text for
-people (an extra cost and a second chance to lose a fact).
+**An agent must be told who started its chat.** Of 1,340 chats, only 9 open with the mark that messages from agents carry: a brief arrives as plain
+text, and the chat is labelled as if a person had opened it. Without FR-016 a delegated agent would have to guess, and would write its report normally.
+
+**The draft instruction** (Short, 399 tokens):
+
+> **Writing to agents and to people**
+>
+> Write tersely where only agents read, normally wherever a person might.
+>
+> Terse: messages and briefs you send to agents with a tool; memory; and everything in this chat if it was not started by a person, until a person
+> writes in it. Messages from agents and from Hundredfold start with a mark such as 📨 or 📩. After the opening brief, one without a mark is from
+> a person.
+>
+> Normal: everything in a chat a person started or has written in, even when you answer an agent's report there; voice, connectors, notifications,
+> questions, Todos; code, commits, pull requests, documents, public text; warnings, anything irreversible, steps in order; and whenever you are unsure.
+>
+> Terse means the answer first, no greeting, recap or filler; fragments are fine. Never drop or change: not, never, only; if, unless; numbers, names,
+> ids, links, paths, commands, errors; how sure you are; who decided what. Quote a person, do not paraphrase.
+>
+> A brief keeps the outcome, how it is accepted, the limits, and who to report to. A finding keeps the verdict and commit, file and line, what goes
+> wrong, how to reproduce it, whether it blocks, the fix, and what was not checked. A memory must make sense alone.
+
+**A first try**: 6 made-up cases, 3 runs each, with and without it, on Claude Sonnet 5.5. The chats said who started them in both. Average words:
+
+| Case | Where it goes | Without | With |
+|---|---|---|---|
+| Report in an agents' chat | Agent | 205 | 81 |
+| Review findings in an agents' chat | Agent | 136 | 76 |
+| Go-ahead sent to another agent | Agent | 71 | 64 |
+| Memory | Agent | 72 | 73 |
+| Question answered in a person's chat | Person | 237 | 211 |
+| What the manager then says, after an agent's report | Person | 101 | 123 |
+| A person joins an agents' chat | Person | 274 | 312 |
+
+- Style followed where the text went in every case we read (one run of each).
+- 182 of 183 facts were kept with it, and 182 of 183 without. With it, one report left out a decision the operator had made ("retry at 2").
+  One loss is enough to fail FR-041, so the wording is not finished.
+- Reports shrank most, and messages and memory hardly at all: agents already write those short. With the shares in R2 that comes to about 20%,
+  which is why R3a uses it. It is a small test on made-up cases, so it is still a guess.
+
+**Risk**: a brief or a finding that is too short makes another agent do the wrong work, which costs more than the words. So FR-014 lists
+what must stay, FR-041 has a second agent use the text, and FR-065 compares how often work is sent back.
+
+**Rejected**: switching the instruction each turn by who wrote last (it breaks the cache, and is the wrong test); a small model that expands terse
+text for people (an extra cost and a second chance to lose a fact).
 
 ## R10. An instruction, not a skill
 
@@ -228,7 +272,7 @@ people (an extra cost and a second chance to lose a fact).
 | Always in force | Yes | Only once the agent decides to load it. Caveman needs two extra hooks for that |
 | Every engine | Yes, the same text | Each engine loads skills its own way |
 | One switch, with exceptions for employees and departments | Yes | Skills are shared by the installation |
-| Cost | At most 150 tokens on each request | Its name and description on each request, and the whole skill once it is loaded (1,160 to 1,530 tokens for caveman's) |
+| Cost | At most 400 tokens on each request | Its name and description on each request, and the whole skill once it is loaded (1,160 to 1,530 tokens for caveman's) |
 | Can be compared | Yes: the gateway knows which chats had it | No: whether it was loaded depends on the work |
 
 **What is lost**: an operator cannot edit the wording as they can a skill. They can still install caveman itself, with the token saver off.
