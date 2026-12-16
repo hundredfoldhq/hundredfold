@@ -101,11 +101,16 @@ function profileKeyOf(profile: ClaudeProfile | undefined): string | null {
 }
 
 /** The profile a launch runs as, in the form `spawnParams` records it: a local
- *  profile's key, or for a remote launch the profile directory on its host
- *  (empty: the remote user's default), which varies when a session is moved
- *  onto a remote account and back. */
-function launchProfileKey(opts: { claudeProfile?: ClaudeProfile; remoteHost?: string; remoteClaudeConfigDir?: string }): string | null {
-  return isRemoteTarget(opts) ? `remote:${opts.remoteClaudeConfigDir ?? ""}` : profileKeyOf(opts.claudeProfile);
+ *  profile's key, or for a remote launch the profile directory it runs under on
+ *  its host (empty: the remote user's default). That is the directory the spawn
+ *  resolves, the target's own or else the instance-wide `remote.claudeConfigDir`,
+ *  so it varies when a session is moved onto a remote account and back, and when
+ *  the instance-wide setting changes under a session that inherits it. */
+function launchProfileKey(
+  opts: { claudeProfile?: ClaudeProfile; remoteHost?: string; remoteClaudeConfigDir?: string },
+  remote: RemoteExecutionConfig | undefined,
+): string | null {
+  return isRemoteTarget(opts) ? `remote:${resolveRemoteClaudeConfigDir(opts, remote) ?? ""}` : profileKeyOf(opts.claudeProfile);
 }
 
 /** Whether a warm PTY runs as a different Claude profile than the launch asks for now.
@@ -2750,7 +2755,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // chat pane (the sentinel is what makes the SSE proxy tee). --resume preserves
       // the conversation.
       const missingPrompt = !prev || prev.appendApplied !== true;
-      const profileChanged = warmProfileChanged(prev, launchProfileKey(opts));
+      const profileChanged = warmProfileChanged(prev, launchProfileKey(opts, this.readRemoteConfig()));
       // MCP servers bind at spawn too: a PTY started while the gateway could not attach
       // its toolset would keep running without it. Only a gain respawns.
       const toolsGained = prev?.companyTools === false && hasCompanyTools(opts);
@@ -3670,7 +3675,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       cwd: HUNDREDFOLD_HOME,
       env: this.buildPtyEnv(hundredfoldSessionId, { sshClient: true }),
     });
-    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts), companyTools: hasCompanyTools(opts) });
+    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts, remote), companyTools: hasCompanyTools(opts) });
     // No proxy argument: a remote session runs without the SSE forward proxy, so
     // there is nothing to tear down when the PTY exits.
     return this.wireProcToStream(hundredfoldSessionId, proc);
@@ -3725,7 +3730,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       cwd: opts.cwd || HUNDREDFOLD_HOME,
       env,
     });
-    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts), companyTools: hasCompanyTools(opts) });
+    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts, this.readRemoteConfig()), companyTools: hasCompanyTools(opts) });
     return this.wireProcToStream(hundredfoldSessionId, proc, port ? proxy : undefined);
   }
 
@@ -3741,7 +3746,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // A warm PTY on another Claude profile is the other account's conversation;
       // attaching to it would put the operator in front of the wrong login. One
       // the operator is typing a turn into is left alone, as run() leaves it.
-      if (this.terminalTurns.has(hundredfoldSessionId) || !warmProfileChanged(this.spawnParams.get(hundredfoldSessionId), launchProfileKey(opts))) return;
+      if (this.terminalTurns.has(hundredfoldSessionId) || !warmProfileChanged(this.spawnParams.get(hundredfoldSessionId), launchProfileKey(opts, this.readRemoteConfig()))) return;
       logger.info(`InteractiveClaudeEngine: dropping ${hundredfoldSessionId}'s idle PTY before attach (Claude profile changed)`);
       this.lifecycle.releaseSession(hundredfoldSessionId);
     }
@@ -3815,7 +3820,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
             name: "xterm-256color", cols, rows, cwd: HUNDREDFOLD_HOME, env: this.buildPtyEnv(hundredfoldSessionId, { sshClient: true }),
           });
           const handle = this.wireProcToStream(hundredfoldSessionId, proc);
-          this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts) });
+          this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts, remote) });
           this.lifecycle.adopt(hundredfoldSessionId, handle, { hostKey: ptyHostKey(opts) });
           return;
         }
@@ -3841,7 +3846,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         const handle = this.wireProcToStream(hundredfoldSessionId, proc, port ? proxy : undefined);
         // Idle spawn carries no --append-system-prompt (the view-only PTY); mark it so
         // the first real turn through run() cold-respawns with the persona + sentinel.
-        this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts) });
+        this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts, this.readRemoteConfig()) });
         this.lifecycle.adopt(hundredfoldSessionId, handle, { hostKey: ptyHostKey(opts) });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
