@@ -36,7 +36,10 @@ vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => calls.zone }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => (calls.principal ? { principal: calls.principal } : null) }))
 
 const TODAY = "2026-03-06"
-const UNSET: OperatorAccountWire = { accountId: null, lapsed: false, state: "unset", keptFor: [], choices: [{ id: "ada", displayName: "Ada" }, { id: "bo", displayName: "Bo" }] }
+const UNSET: OperatorAccountWire = {
+  accountId: null, lapsed: false, state: "unset", keptFor: [], choices: [{ id: "ada", displayName: "Ada" }, { id: "bo", displayName: "Bo" }],
+  choice: "never", chosenBy: null, chosenAt: null, confirmed: false, confirmedAt: null, events: [], secondOwnerBlocked: true,
+}
 
 const block = (patch: Partial<BlockWire> = {}): BlockWire => ({
   id: "wb_1", todoId: "TSK-1", title: "Write the plan", start: `${TODAY}T18:00:00.000Z`, end: `${TODAY}T19:00:00.000Z`,

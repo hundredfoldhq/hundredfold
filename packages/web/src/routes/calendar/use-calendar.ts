@@ -43,7 +43,9 @@ function useOwnerOptions(account: { id: string; displayName: string } | undefine
   const operatorAccount = useOperatorAccount(account !== undefined)
   const known = operatorAccount.data !== undefined || operatorAccount.isError
   const folded = operatorAccount.data?.accountId === account?.id && operatorAccount.data?.state === "merged"
-  if (!account || !known || folded) return []
+  // Another owner, once the operator's account is confirmed, has no Operator calendar to switch to: theirs is the default.
+  const notTheOperator = operatorAccount.data?.confirmed === true && operatorAccount.data.accountId !== account?.id
+  if (!account || !known || folded || notTheOperator) return []
   return [{ value: undefined, label: "Operator" }, { value: `user:${account.id}`, label: account.displayName }]
 }
 
