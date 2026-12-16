@@ -1,11 +1,11 @@
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
+import { EmployeePicker } from "@/components/employees/employee-picker"
 import { useOrg } from "@/hooks/use-employees"
 import type { Employee } from "@/lib/api"
 import { slugTitle } from "@/lib/department-name"
-import { SettingsSelect } from "@/routes/settings/shared"
 import { accountsErrorText } from "./errors"
 import { RemoveControl } from "./remove-control"
 import { endpoints, HEADING, type ShareMode } from "./share-support"
@@ -35,10 +35,11 @@ function useBoardEmployees(mode: ShareMode, department: string) {
   return { granted, change }
 }
 
-/** Whom the viewer may choose from: the employees they can already see, less those on the board. A system employee owns no
- *  Todos, and one of the board's own department is on a board that is not personal without being added. */
-function choicesFrom(employees: readonly Employee[], granted: readonly string[], department: string, personal: boolean): Employee[] {
-  return employees.filter((employee) => !employee.system && !granted.includes(employee.name) && (personal || employee.department !== department))
+/** Whom the viewer may choose from: the employees they can already see. A system employee owns no Todos, and one of the
+ *  board's own department is on a board that is not personal without being added. Those already granted are marked
+ *  added by the picker rather than left out. */
+function choicesFrom(employees: readonly Employee[], department: string, personal: boolean): Employee[] {
+  return employees.filter((employee) => !employee.system && (personal || employee.department !== department))
 }
 
 const NOTE = "text-[length:var(--text-footnote)] text-[var(--text-tertiary)]"
@@ -49,29 +50,31 @@ const ERROR = "text-[length:var(--text-footnote)] text-[var(--system-red)]"
 export function BoardEmployees({ department, mode, personal, titled = false }: { department: string; mode: ShareMode; personal: boolean; titled?: boolean }) {
   const { granted, change } = useBoardEmployees(mode, department)
   const section = useRef<HTMLElement>(null)
+  const grantId = useId()
   // The button pressed goes with its row, and the dialog would lose the keyboard with it.
   const onChange = (employee: string, add: boolean) => change.mutate({ employee, add }, { onSuccess: () => section.current?.focus() })
   return (
     <section ref={section} tabIndex={-1} aria-label="Employees" className={`outline-none ${titled ? "mt-1" : "mt-5"}`} data-testid="board-employees">
       {!titled && <h3 className={HEADING}>Employees</h3>}
-      <p className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{grantText(mode, personal)}</p>
+      <p id={grantId} className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{grantText(mode, personal)}</p>
       {granted.isPending && <p className={NOTE}>Loading…</p>}
       {granted.isError && <p role="alert" className={ERROR}>{accountsErrorText(granted.error, "Couldn't load the employees.")}</p>}
       {granted.isSuccess && (
-        <Granted names={granted.data} department={department} mode={mode} personal={personal} busy={change.isPending} onChange={onChange} />
+        <Granted names={granted.data} department={department} mode={mode} personal={personal} busy={change.isPending} onChange={onChange} describedBy={grantId} />
       )}
       {change.isError && <p role="alert" data-testid="board-employees-error" className={`mt-2 ${ERROR}`}>{accountsErrorText(change.error)}</p>}
     </section>
   )
 }
 
-function Granted({ names, department, mode, personal, busy, onChange }: {
+function Granted({ names, department, mode, personal, busy, onChange, describedBy }: {
   names: string[]
   department: string
   mode: ShareMode
   personal: boolean
   busy: boolean
   onChange: (employee: string, add: boolean) => void
+  describedBy: string
 }) {
   // For a member this is the employees their own boards show them, and nobody else.
   const org = useOrg()
@@ -91,10 +94,12 @@ function Granted({ names, department, mode, personal, busy, onChange }: {
       </ul>
       {org.isSuccess && (
         <AddEmployee
-          choices={choicesFrom(known, names, department, personal)}
+          choices={choicesFrom(known, department, personal)}
+          added={names}
           none={known.length === 0 && mode === "member" ? "You can add an employee once it has worked on a board you are on." : "There is no other employee to add."}
           busy={busy}
           onAdd={(employee) => onChange(employee, true)}
+          describedBy={describedBy}
         />
       )}
       {org.isError && <p role="alert" className={`mt-2 ${ERROR}`}>Couldn't load the employees you can add.</p>}
@@ -102,22 +107,40 @@ function Granted({ names, department, mode, personal, busy, onChange }: {
   )
 }
 
-function AddEmployee({ choices, none, busy, onAdd }: { choices: Employee[]; none: string; busy: boolean; onAdd: (employee: string) => void }) {
-  const [picked, setPicked] = useState("")
-  // One just added is no choice any more, so the picker goes back to asking.
-  const value = choices.some((employee) => employee.name === picked) ? picked : ""
-  if (choices.length === 0) return <p className={`mt-2 ${NOTE}`}>{none}</p>
+function AddEmployee({ choices, added, none, busy, onAdd, describedBy }: {
+  choices: Employee[]
+  added: readonly string[]
+  none: string
+  busy: boolean
+  onAdd: (employee: string) => void
+  describedBy: string
+}) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const addable = choices.filter((employee) => !added.includes(employee.name))
+  if (addable.length === 0) return <p className={`mt-2 ${NOTE}`}>{none}</p>
+  const pickedEmployee = picked === null ? null : addable.find((employee) => employee.name === picked) ?? null
+  const submit = () => {
+    if (!pickedEmployee || busy) return
+    onAdd(pickedEmployee.name)
+  }
   return (
-    <form className="mt-2 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (value && !busy) onAdd(value) }}>
-      <div className="min-w-0 flex-1">
-        <SettingsSelect
-          ariaLabel="Employee to add"
-          value={value}
-          onChange={setPicked}
-          options={[{ value: "", label: "Choose an employee", disabled: true }, ...choices.map((employee) => ({ value: employee.name, label: employee.displayName }))]}
-        />
+    <form className="mt-2 flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); submit() }}>
+      <EmployeePicker
+        employees={choices}
+        selected={pickedEmployee?.name ?? null}
+        onSelect={setPicked}
+        added={added}
+        label="Employee to add"
+        describedBy={describedBy}
+      />
+      <div className="flex items-center justify-end gap-2">
+        {pickedEmployee && (
+          <p className="min-w-0 flex-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+            {`${pickedEmployee.displayName} will be able to read and change this board's Todos.`}
+          </p>
+        )}
+        <Button type="submit" disabled={busy || !pickedEmployee}>Add</Button>
       </div>
-      <Button type="submit" disabled={busy || !value}>Add</Button>
     </form>
   )
 }
