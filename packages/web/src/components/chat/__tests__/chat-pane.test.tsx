@@ -17,7 +17,7 @@ const apiMocks = vi.hoisted(() => ({
 
 const detachState = vi.hoisted(() => ({ parentDetached: null as { createdAt: string } | null, lastArg: undefined as string | null | undefined }))
 // The inspector reads its own queries; these tests are about the pane around it, so it shows only the controls the pane gives it.
-vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{modelControl}{fallbackControl}</aside> }))
+vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl, statusControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode; statusControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{statusControl}{modelControl}{fallbackControl}</aside> }))
 vi.mock('@/components/chat/session-detach-panel', () => ({
   ParentDetachedNotice: ({ at, belowFloatingHeader }: { at: string; belowFloatingHeader?: boolean }) => <div data-testid="detached-notice-stub" data-below-header={String(Boolean(belowFloatingHeader))}>{at}</div>,
   ChildSessionsList: () => null,
@@ -91,6 +91,7 @@ vi.mock('@/components/chat/chat-input', () => ({
   },
 }))
 
+vi.mock('@/components/chat/new-chat-start', () => ({ NewChatStart: () => null }))
 vi.mock('@/components/chat/model-selector-row', () => ({
   ModelSelectorRow: ({ onChange }: { onChange: (next: { engine?: string; model?: string; effortLevel?: string }) => void }) => (
     <button
@@ -366,12 +367,17 @@ describe('ChatPane', () => {
     }
   })
 
-  it('passes parent delegated activity and employee display names to the composer status', () => {
+  it('passes parent delegated activity and employee display names to the inspector status', () => {
     renderPane({
       delegatedActivity: { activeSessions: 1, employees: ['platform-lead'] },
     })
 
+    expect(screen.getByRole('complementary', { name: 'Context inspector' }).contains(screen.getByTestId('background-status'))).toBe(true)
     expect(screen.getByTestId('background-status').textContent).toBe('1:Platform Lead')
+    // The bar tells it, so the rail's dot waits until the bar is hidden.
+    expect(screen.queryByRole('img', { name: 'Working' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
+    expect(screen.getByRole('img', { name: 'Working' })).toBeTruthy()
   })
 
   it('releases destination readiness once per session, before paint', () => {

@@ -1,4 +1,5 @@
-import { Ellipsis, ExternalLink, PanelRightOpen, Share2 } from '@/components/ui/icon'
+import { Ellipsis, ExternalLink, ListTree, PanelRightOpen, Share2 } from '@/components/ui/icon'
+import { revealInspectorSection } from '@/components/chat/inspector/inspector-store'
 import { useState } from 'react'
 import { sessionUrl } from '@/components/chat/chat-route-helpers'
 import { useChildSessionsMenu } from '@/components/chat/child-sessions-menu'
@@ -136,6 +137,12 @@ export function ChatPaneSessionMenu(props: ChatPaneSessionMenuProps) {
         <PaneMenuTrigger title={props.title} />
         <DropdownMenuContent align="end" data-pane-focus-preserving onClick={(event) => event.stopPropagation()} className={SESSION_MENU_CONTENT_CLASS}>
           <PaneViewControls {...props} onChange={changeViewMode} />
+          {isTerminalSession(props.session) ? null : (
+            <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => revealInspectorSection(props.session.id, 'sessions')}>
+              <ListTree aria-hidden />
+              <span className="flex-1">Sessions</span>
+            </DropdownMenuItem>
+          )}
           {childSessions.item ? <>{childSessions.item}<DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} /></> : null}
           <PaneMenuContent {...props} />
         </DropdownMenuContent>

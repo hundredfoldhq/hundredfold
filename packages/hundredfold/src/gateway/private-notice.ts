@@ -12,7 +12,7 @@ import { matchRoute, type ParsedRoute, type ResWithEncoding } from "./route-help
  * answer opens with the notice; a list answer cannot, so it carries the notice in a header.
  */
 
-const TODO_ROUTES = ["/api/work-items", "/api/delegations", "/api/calendar", "/api/todo-captures"];
+const TODO_ROUTES = ["/api/work-items", "/api/delegations", "/api/calendar"];
 /** Answers that carry what sessions hold: their transcripts, titles and excerpts. */
 const SESSION_ROUTES = ["/api/sessions", "/api/search/"];
 

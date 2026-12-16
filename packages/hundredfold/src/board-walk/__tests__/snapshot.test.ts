@@ -124,7 +124,6 @@ describe("what started a session", () => {
     expect(startedBy(session({ transportMeta: { startedBy: "board-walk" }, employee: "todo-dispatcher" }))).toBe("board-walk-dispatch");
     expect(startedBy(session({ sessionKey: "board-walk:2026-10-02T12:00:00.000Z", source: "cron" }))).toBe("board-walk");
     expect(startedBy(session({ employee: "todo-dispatcher" }))).toBe("dispatch");
-    expect(startedBy(session({ employee: "todo-shaper" }))).toBe("capture");
     expect(startedBy(session({ source: "cron" }))).toBe("cron");
     expect(startedBy(session({ parentSessionId: "p" }))).toBe("delegated");
     expect(startedBy(session({}))).toBe("chat");

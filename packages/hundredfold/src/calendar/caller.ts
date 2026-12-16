@@ -54,3 +54,19 @@ export function resolveCalendarOwner(caller: CalendarCaller, requested: unknown)
 export function entryTimeZone(db: DatabaseType, config: CalendarConfigSource, caller: CalendarCaller, owner: string): string {
   return ownerTimeZone(db, caller.kind === "person" ? caller.slot : owner, config);
 }
+
+/**
+ * Whether the caller is the operator: a person who is an instance owner, or a session acting for one. Only they change the
+ * instance's limits on runs (call 12). A member is not, nor an employee that acts for nobody, nor a scheduler run.
+ */
+export function isOperatorCaller(caller: CalendarCaller): boolean {
+  return caller.kind === "person" ? caller.operator : caller.calendars.actsFor(OPERATOR_ASSIGNEE);
+}
+
+/**
+ * Whether the caller may change the settings of `owner`'s calendar, which it has already been allowed to use: its owner, or
+ * a session acting for them (call 12). Anyone who may use a calendar may read them.
+ */
+export function mayChangeSettings(caller: CalendarCaller, owner: string): boolean {
+  return caller.kind === "person" || caller.calendars.actsFor(owner);
+}

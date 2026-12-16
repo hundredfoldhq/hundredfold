@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4945;
+const MAX_MANIFEST_TOKENS = 4877;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -142,10 +142,9 @@ const ATTESTED = {
   // creation no longer writes ownership — the assign flow is its only writer. It
   // gives 8 tokens back on each wrapper. The ceiling does not move, so Pi comes off
   // it and sits 8 under: this refactor hands the next addition its room back.
-  // Rebased for `dispatch_work_item`: the Todo Shaper's handoff. The
-  // Shaper's whole contract is to create one Todo and hand it on, and without
-  // this verb it cannot — the dispatch route exists but has no MCP hand, so the
-  // shaping half of quick capture would end at a Todo nobody starts. It is the
+  // Rebased for `dispatch_work_item`: a session that creates a Todo hands it
+  // to the Dispatcher. The dispatch route exists, but without this verb it has
+  // no MCP hand, so the Todo would wait for nobody to start it. It is the
   // cheapest shape the capability has: a six-word description and one `id`
   // property, no prose the schema already carries. That is 64 tokens. Unlike
   // the earlier rebases there was nothing dead left to buy any of it back with
@@ -153,18 +152,8 @@ const ATTESTED = {
   // field list, and the assign flow's 8 are the headroom this spends first. So the
   // ceiling moves by exactly the remaining 56 and Pi sits ON it again: the next
   // addition to this surface has to buy its room before it spends any.
-  // Rebased for `land_on_work_item`: the third way a capture can end.
-  // Without it a capture that restated a Todo the board already had leaves only
-  // a comment, and a comment is prose — the derived stage is not allowed to
-  // pattern-match it, so the strip reported a correct dedupe as `failed`. The
-  // verb writes the one fact the stage can read. It is the same minimal shape
-  // as `dispatch_work_item`: a seven-word description and one `id` property.
-  // That is 68 tokens. Four were bought back by cutting "on a Todo" from
-  // `dispatch_work_item` — its own `id` property already names which Todo — and
-  // there was nothing else left to cut, since S1 and the `mode` change between them took
-  // the last of the restated enums and duplicated field lists. So the ceiling
-  // moves by the remaining 64 and Pi sits ON it again. As before: the next
-  // addition to this surface has to buy its room before it spends any.
+  // Rebased DOWN for the removal of `land_on_work_item`: the ceiling, all
+  // three totals and the tool count moved down with it.
   // Rebased for `intent` on delegate_task. A delegation links
   // the delegate's session to the Todo, and the self-review ban reads that link
   // as "you produced this" — so a reviewer delegated to close a Todo was
@@ -384,16 +373,20 @@ const ATTESTED = {
   // Re-measured after merging main (it brought the three rebases above; this branch brought `ask_decision`): the combined
   // manifest is rpc 4534, Pi 4945, OpenAI 4682. That is main's rpc 4399, Pi 4803, OpenAI 4545 plus `ask_decision`'s own
   // +135, +142 and +137, so the ceiling is Pi's measured 4945 and Pi sits 0 under it.
-  rpc: { tokens: 4534, sha256: "50c3ad7c22cf0bf7dc38c8701f0651257fe14539ee5ed2bdf3d60a08689f9abe" },
-  pi: { tokens: 4945, sha256: "a725039de583c2ab7d56ed3801835774719ea2f7fef34ccc8f46489831ab8ff8" },
-  openai: { tokens: 4682, sha256: "24ba0f1584029530238e6d669d924e3e9d138dea9681c447db0a8307006ceec0" },
+  rpc: { tokens: 4475, sha256: "242e038407210af68770b9bc55ff4aeba138b2aa30c7cba68c5e101ed5ba8dd1" },
+  pi: { tokens: 4877, sha256: "c4c404069efa2ed3aeb036791caa28f031d20e1fff396990b0c9df62bbadc830" },
+  openai: { tokens: 4620, sha256: "5ba6a4e57efd6820814f96219326878676ce2573ad7ec7b9969c30bd10973c0a" },
 } as const;
 
 // The belt an instance serves unless `calendar.enabled` is false: one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
 // measured total and nothing over it: whatever grows `calendar` is measured here first, and the belt without it is the
 // one above, unchanged. `args` shapes live in the shipped `calendar` skill, so the schema names only what every op
 // shares, and `ranges`, which reads as easily as the hours kept as the hours taken out.
-const WITH_CALENDAR = { rpc: 4706, pi: 5123, openai: 4857 } as const;
+// Up 2 on every wrapper for `settings`, the op that reads and changes a calendar's settings and the operator's limits: one
+// enum value and nothing else. It is an op and not `args` on `run` or `read` because those two mean "start a run" and "show the
+// calendar", and an agent told to turn runs off should not have to find that under either. The reply's words (what each setting is,
+// where its file is) come from the gateway and the shipped skill, so none of them is in the schema.
+const WITH_CALENDAR = { rpc: 4649, pi: 5057, openai: 4797 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([
@@ -482,7 +475,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(54);
+    expect(tools).toHaveLength(53);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

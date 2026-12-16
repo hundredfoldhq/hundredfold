@@ -150,7 +150,6 @@ import { handleOrgApi } from "./org-api.js";
 import { handleFallbackChainsApi } from "./fallback-chains-api.js";
 import { handleUsageAnalyticsApi } from "./usage-analytics-api.js";
 import { unchangedDuplicates } from "../shared/fallback-chain-load.js";
-import { handleTodoCaptureApi } from "./todo-capture-api.js";
 import { handleSkillsApi } from "./skills-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
@@ -226,6 +225,8 @@ import { retiredTodoFieldError } from "../work-items/retired-fields.js";
 import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "../work-items/operator-assignee.js";
 import { resolveTodoEditAuthority, todoEditRefusal } from "./todo-edit-authority.js";
 import { ownershipEditProblem } from "../accounts/todo-person.js";
+import { PersonalBoardPersonError } from "../work-items/board-person.js";
+import { announceTreeBelow } from "../work-items/tree-announce.js";
 import { isTodoId, resolveTodoIdPrefix } from "../work-items/id.js";
 import {
   addComment,
@@ -741,6 +742,7 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
       return identity.kind === "session" ? identity.callerId : undefined;
     },
     turnedOn: () => turnCalendarJobOn(),
+    reloadConfig: () => context.reloadConfig?.(),
     visibility: () => requestVisibility(req, context),
     ...calendarServices(context),
   };
@@ -1007,6 +1009,8 @@ function commitTodoMetadataPatch(
       ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
     });
     if (!result) return { ok: false, status: 404, body: { error: "Not found" } };
+    // A root that changed board changes how every Todo below it reads, so each is announced, not only the root.
+    if (!result.replayed && item.id === item.rootId && patch.department !== undefined && patch.department !== item.department) announceTreeBelow(item.id, item.department);
     const activityReceiptId = persistTodoMutationActivity(
       req, context, result.item, "metadata-updated", !result.replayed, undefined,
       patch.department !== undefined ? departmentBefore(item) : undefined,
@@ -1019,6 +1023,7 @@ function commitTodoMetadataPatch(
     if (err instanceof WorkItemIdempotencyConflictError) {
       return { ok: false, status: 409, body: { error: "This Todo edit key was already used for a different request.", code: "todo_idempotency_conflict", currentVersion: err.currentVersion } };
     }
+    if (err instanceof PersonalBoardPersonError) return { ok: false, status: 422, body: { error: err.message, code: err.code } };
     if (err instanceof TodoDepartmentNotAllowedError) return { ok: false, status: 400, body: { error: err.message, code: "todo_invalid_department" } };
     if (err instanceof TodoDateOrderError) return { ok: false, status: 400, body: { error: err.message, code: "todo_invalid_patch" } };
     if (err instanceof DepartmentArchivedError) return { ok: false, status: 409, body: { error: err.message, code: "todo_department_archived", department: err.department } };
@@ -5076,7 +5081,6 @@ export async function handleApiRequest(
     if (await handleSessionFileRoutes(req, res, { method, pathname, url }, () => resolveScopedWriteCallerIdentity(req, context), context)) return;
 
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleTodoCaptureApi(req, res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
     if (await handleOrgApi(req, res, { method, pathname, url }, context)) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;

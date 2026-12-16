@@ -115,6 +115,31 @@ describe("the page of a Todo on a personal board", () => {
   })
 })
 
+describe("the person on a personal board is its owner, shown and never chosen", () => {
+  it("is on the page with no picker and no Remove, where on another board it has both", async () => {
+    const user = userEvent.setup()
+    const personal = await openPage({ personalBoard: true, humanAssignee: "@operator" }, REFUSED)
+    expect(personal.getByTestId("rail-person").textContent).toContain("operator")
+    expect(personal.queryByTestId("rail-person-clear")).toBeNull()
+    await user.click(personal.getByTestId("rail-person"))
+    expect(document.querySelector('[data-testid="person-picker"], [data-testid^="person-option-"]')).toBeNull()
+  })
+
+  it("keeps the picker and the Remove on any other board", async () => {
+    const rail = await openPage({ department: "platform", humanAssignee: "@operator", assignee: "mason" }, { allowed: true })
+    expect(rail.getByTestId("rail-person-clear")).toBeTruthy()
+    await userEvent.setup().click(rail.getByTestId("rail-person"))
+    expect(await screen.findByTestId("person-option-operator")).toBeTruthy()
+  })
+
+  it("is a chip with no Remove on a phone", () => {
+    const rowFor = vi.fn(() => ({ onOpen: vi.fn(), open: false, picker: null, onClear: vi.fn() }))
+    render(<MemoryRouter><ChipCluster detail={detailOf({ personalBoard: true, humanAssignee: "@operator" })} byName={new Map()} rowFor={rowFor} mobile /></MemoryRouter>)
+    expect(screen.getByTestId("chip-person").textContent).toContain("operator")
+    expect(screen.queryByTestId("chip-person-clear")).toBeNull()
+  })
+})
+
 describe("the other places that give a Todo to an employee", () => {
   it("leaves Dispatch out of a card's menu", () => {
     const card = { ...detailOf({}).workItem } as WorkItemCompactWire
@@ -163,6 +188,26 @@ describe("a new Todo", () => {
     calls.getWorkItem.mockResolvedValue(detailOf({ personalBoard: true }))
     dialog({ parentId: "TSK-12" })
     await waitFor(() => expect(screen.queryByTestId("todo-new-assignee-chip")).toBeNull())
+  })
+
+  it("shows the board's owner as the person, with no picker, and sends no person: the gateway sets it", async () => {
+    const user = userEvent.setup()
+    dialog({ department: "personal-2" })
+    const chip = screen.getByTestId("todo-new-person-chip")
+    expect(chip.textContent).toContain("operator")
+    expect(chip.tagName).not.toBe("BUTTON")
+    await user.click(chip)
+    expect(screen.queryByTestId("todo-new-person-picker")).toBeNull()
+    await user.type(screen.getByTestId("todo-new-title"), "Mine")
+    await user.click(screen.getByTestId("todo-new-create"))
+    await waitFor(() => expect(calls.createWorkItem).toHaveBeenCalledWith(expect.objectContaining({ department: "personal-2" })))
+    // Naming the operator through the assign route would make the Todo wait on them.
+    expect(calls.assignWorkItem).not.toHaveBeenCalled()
+  })
+
+  it("keeps the person chip a choice on any other board", () => {
+    dialog({ department: "platform" })
+    expect(screen.getByTestId("todo-new-person-chip").tagName).toBe("BUTTON")
   })
 
   it("drops an agent chosen before the draft moved to a personal board", async () => {

@@ -1740,13 +1740,13 @@ function isOperatorOpenedChat(session: Session): boolean {
 
 /** The leading segment of the session keys the gateway mints for work it starts
  *  itself — a schedule, a delegation (plain or idempotent), a Todo mention, the
- *  dispatcher or the shaper, a hook — as opposed to a chat the operator opens.
+ *  dispatcher, a hook — as opposed to a chat the operator opens.
  *  Matched on the whole segment before the first `:`, so a longer sibling such
  *  as `delegation-idempotency:` cannot slip past a bare `delegation:` check. */
 const GATEWAY_STARTED_KEY_PREFIXES: ReadonlySet<string> = new Set([
   "cron", "delegation", "delegation-idempotency",
   // `talk-handoff` is for stored rows: the retired voice assistant's handoff sessions keep their key.
-  "todo", "todo-dispatcher", "todo-shaper", "hook", "talk-handoff", "archived",
+  "todo", "todo-dispatcher", "hook", "talk-handoff", "archived",
 ]);
 
 /**

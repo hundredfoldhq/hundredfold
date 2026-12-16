@@ -18,7 +18,6 @@ const PINNED: Record<string, { calls: number; through: string[]; model: string }
   "gateway/spawn-session.ts": { calls: 1, through: ["validateNewSessionSelection", "chargeAccountStart"], model: "model: selection.model" },
   "gateway/todo-employee-session.ts": { calls: 1, through: ["validateNewSessionSelection", "chargeAccountStart"], model: "model: selection.model" },
   "gateway/todo-dispatch.ts": { calls: 1, through: ["pinAccountAtCreation", "chargeAccountStart"], model: "model: pin.model ?? " },
-  "gateway/todo-capture-api.ts": { calls: 1, through: ["pinAccountAtCreation", "chargeAccountStart"], model: "model: pin.model ?? " },
   // The manager creates the row from the selection the engine chooser made, which spreads the pinned model (`pinnedModel`).
   "sessions/manager.ts": { calls: 1, through: ["newSessionEngineSelection", "chargeAccountStart"], model: "...selection" },
 };

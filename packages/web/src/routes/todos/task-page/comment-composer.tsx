@@ -5,6 +5,7 @@ import { useCommentPicker } from "@/components/comment-picker"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
+import { readUnreportedImages } from "@/platform"
 import { CommentAuthor } from "../attribution"
 import { useAddTodoComment } from "../use-todo-comment"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
@@ -99,9 +100,12 @@ function sendOnEnter(event: KeyboardEvent, submit: () => void) {
   submit()
 }
 
-function stagePasted(event: ClipboardEvent, stage: (files: File[]) => void) {
+function stagePasted(event: ClipboardEvent<HTMLTextAreaElement>, stage: (files: File[]) => void, announce: (message: string) => void) {
   const files = [...event.clipboardData.files]
-  if (files.length === 0) return
+  if (files.length === 0) {
+    readUnreportedImages(event.clipboardData, event.currentTarget)?.then(stage).catch(() => announce("Couldn't read the image on the clipboard"))
+    return
+  }
   event.preventDefault()
   stage(files)
 }
@@ -130,7 +134,7 @@ export function CommentComposer(props: ComposerProps) {
           onKeyDown={(event) => {
             if (!picker.onKeyDown(event)) sendOnEnter(event, submit)
           }}
-          onPaste={(event) => stagePasted(event, stage)}
+          onPaste={(event) => stagePasted(event, stage, props.announce)}
           onPointerDown={(event) => event.stopPropagation()}
           aria-label={replyTo ? "Reply" : "Add a comment"}
           data-testid={`${testId}-input`}

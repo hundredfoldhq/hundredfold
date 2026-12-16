@@ -249,8 +249,8 @@ describe("assignment", () => {
     expect(await ids(toolHeaders(employeeSession().id))).not.toContain(held.id);
   });
 
-  // A dead end the Dispatcher or Shaper stopped for the operator keeps its
-  // assignee, which for a shaped capture is nobody: it must still reach them.
+  // A dead end the Dispatcher stopped for the operator keeps its assignee,
+  // which for an unassigned Todo is nobody: it must still reach them.
   it("puts a blocked Todo nobody holds in the operator's queue, and not a blocked one an employee holds", async () => {
     const unheld = store.createWorkItem({ title: "Dead end, nobody holds it", status: "blocked" });
     const employeeHeld = store.createWorkItem({ title: "Blocked on its worker", status: "blocked", assignee: "platform-worker" });
@@ -262,7 +262,7 @@ describe("assignment", () => {
     expect(await ids(toolHeaders(employeeSession().id))).not.toContain(unheld.id);
   });
 
-  it.each(["todo-dispatcher", "todo-shaper"])("never assigns the system employee %s, by assign or by delegation", async (name) => {
+  it.each(["todo-dispatcher"])("never assigns the system employee %s, by assign or by delegation", async (name) => {
     const item = store.createWorkItem({ title: `Not for ${name}` });
     const assigned = await call("POST", `/api/work-items/${item.id}/assign`, { assignee: name }, operatorHeaders);
     expect(assigned.status).toBe(400);

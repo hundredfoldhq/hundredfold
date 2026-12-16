@@ -1,5 +1,6 @@
 import { initDb } from '../shared/db.js';
 import { holdRefusal, isNonOpenDepartment, LIVE_HOLD_LOOKUPS, DepartmentBoundaryError } from './department-scope.js';
+import { fillBoardPerson } from './board-person.js';
 import { parseTodoId } from './id.js';
 import { holdLiveSignalsUntilCommit } from './live-events.js';
 import type { WriteOrigin } from './origin.js';
@@ -331,6 +332,8 @@ export function reparentWorkItem(workItemId: string, parentId: string | null, op
       update.run(row.id === id ? newParentId : row.parent_id, plan.newRootId, row.depth + plan.shift, now, row.id);
     }
     writeOwnSprint(db, id, plan);
+    // A subtree that lands on a personal board takes the owner as its person; one that leaves keeps what it had.
+    fillBoardPerson(db, plan.subtree.map((row) => row.id), { setBy: options.actor ?? 'operator', skipClosed: true });
     const parents = recordReparent(item, plan, options);
     return { item: getWorkItem(id)!, changed: true, moved: plan.subtree.map((row) => row.id), parents };
   });

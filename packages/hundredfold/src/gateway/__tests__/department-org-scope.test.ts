@@ -7,7 +7,7 @@ import { resetDepartmentFixtures, writeDepartmentFile, writeEmployeeFile } from 
 
 /** FR-007: an employee is scoped exactly when its resolved department is not open, and the three places that name it must agree. */
 
-const roster = () => [...orgRegistry().keys()].filter((name) => !["todo-dispatcher", "todo-shaper"].includes(name)).sort();
+const roster = () => [...orgRegistry().keys()].filter((name) => name !== "todo-dispatcher").sort();
 
 beforeEach(() => {
   resetDepartmentFixtures();
