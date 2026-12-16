@@ -19,7 +19,7 @@ export interface ColumnProps extends ItemContext {
 }
 
 /** Hours outside the working day, and all of a day off: shaded, never hatched (hatching is blocked time). */
-const SHADE = "bg-[color-mix(in_oklab,var(--foreground)_5%,transparent)]"
+const SHADE = "bg-[color-mix(in_oklab,var(--foreground)_7%,transparent)]"
 
 /** Where a stretch of the day sits in the column, as percentages of it. */
 function band(window: GridWindow, start: number, end: number): React.CSSProperties {
