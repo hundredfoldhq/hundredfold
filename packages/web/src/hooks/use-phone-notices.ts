@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom"
 import { ApiError, get } from "@/lib/api"
 import { raiseNotice } from "@/lib/notices"
 import {
-  PHONE_NOTICE_PATH, phoneNotices, syncPhoneNotices, cancelPhoneNotices, type UpcomingNoticesWire,
+  PHONE_NOTICE_PATH, phoneNotices, syncPhoneNotices, type UpcomingNoticesWire,
 } from "@/platform/phone-notices"
 
 /** Whether the person has been told, in this run of the app, that the phone refuses notifications. */
@@ -62,6 +62,3 @@ export function usePhoneNotices(): void {
     }
   }, [bridge, navigate])
 }
-
-/** Everything the phone holds is taken back (for a sign-out or an unpairing). Nothing without a shell. */
-export const cancelAllPhoneNotices = (): Promise<void> => cancelPhoneNotices()

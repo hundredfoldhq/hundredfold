@@ -304,8 +304,8 @@ Block-start notifications and the daily plan (FR-037) are not hooks. They are of
 turns them on in its config file (`notify: { blockStart, leadMin, dailyPlan }`), and with them off, or the calendar
 off, nothing is scheduled and nothing is sent. A notice goes to its calendar's owner only: to their open web app and,
 for the operator's calendar alone, through the operator's connector. The web app shows it as a browser notification
-where that is allowed, else as a notice in the app; the mobile shell has no notifications of its own yet, so it shows
-the notice in the app. The daily
+where that is allowed, else as a notice in the app; the mobile shell also sets each one on the phone ahead of time, so it
+arrives with the app in the background (see [On the phone](calendar.md#on-the-phone)). The daily
 plan goes out when the owner's working day starts, in the owner's time zone; a block start goes out `leadMin` minutes
 before it. What was told is kept, so a restart, or a block placed again at a time it was told for, does not tell twice.
 Someone who has only the app is told when it is open: a notice that fell due while it was shut is shown when they open

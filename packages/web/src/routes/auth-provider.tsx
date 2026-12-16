@@ -173,7 +173,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     // What the phone was set to show for this person goes with their session.
-    await cancelPhoneNotices()
+    // Not waited on past a moment: a phone that does not answer must not keep the person signed in.
+    await Promise.race([cancelPhoneNotices(), new Promise((resolve) => setTimeout(resolve, 1500))])
     await logoutBrowser()
     setDevices([])
     await refresh({ bootstrapLocal: false })
@@ -183,7 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const wasCurrent = devices.some((device) => device.id === deviceId && device.current)
     await requestUnpairDevice(deviceId)
     if (wasCurrent) {
-      await cancelPhoneNotices()
+      await Promise.race([cancelPhoneNotices(), new Promise((resolve) => setTimeout(resolve, 1500))])
       setDevices([])
       await refresh({ bootstrapLocal: false })
       return

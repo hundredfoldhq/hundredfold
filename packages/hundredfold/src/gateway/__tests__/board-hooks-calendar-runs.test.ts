@@ -146,6 +146,19 @@ describe("a member's calendar in the run log (C41)", () => {
     expect(detail.run.payload).toBeNull();
   });
 
+  it("treats a live member as a member and an instance owner's own calendar as the operator's", async () => {
+    const stamp = "2027-01-01T00:00:00.000Z";
+    const add = db.prepare("INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, 'active', ?, '@operator', ?)");
+    add.run("live-member", "member@example.com", "Member", "member", stamp, stamp);
+    add.run("live-owner", "owner@example.com", "Owner", "owner", stamp, stamp);
+    const member = calendarRun("h", T0, { owner: "user:live-member", status: "error", error: SECRET });
+    const owner = calendarRun("h", T0 + 1000, { owner: "user:live-owner", status: "error", error: "exit 3" });
+    const { runs } = (await call("/api/hooks/runs")).body;
+    expect(runs.find((run: { id: string }) => run.id === member).error).not.toContain("Dentist");
+    expect(runs.find((run: { id: string }) => run.id === owner).error).toBe("exit 3");
+    expect(JSON.stringify((await call(`/api/hooks/runs/${member}`)).body)).not.toContain(SECRET);
+  });
+
   it("is refused to an employee's session, on the list and on one run", async () => {
     const id = calendarRun("h", T0, { owner: "user:ghost" });
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "web:x:hooks", employee: "x" });
