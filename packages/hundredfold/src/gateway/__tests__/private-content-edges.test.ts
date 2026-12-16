@@ -165,6 +165,15 @@ describe("delegating a Todo moves it to the delegate's board", () => {
     expect(await todoOf(id)).toMatchObject({ department: "platform", assignee: null });
   });
 
+  it("still lets the same caller assign a Todo that does not move, to an employee on its board or to the operator", async () => {
+    const { id } = await boardOfOthers();
+    for (const assignee of ["route-worker", "@operator"]) {
+      const reply = await call("POST", `/api/work-items/${id}/assign`, { assignee });
+      expect(reply.status, `${assignee}: ${JSON.stringify(reply.body)}`).toBe(200);
+      expect((await todoOf(id)).department).toBe("platform");
+    }
+  });
+
   it("is refused to a session that is not on that board either", async () => {
     const { id } = await boardOfOthers();
     const reply = await call("POST", "/api/delegations", { workItemId: id, employee: "resident", task: "paint it" }, asSession(newSession("insider")));
