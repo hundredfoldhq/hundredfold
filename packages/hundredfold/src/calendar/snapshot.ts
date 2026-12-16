@@ -7,7 +7,9 @@ import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement
 import { handPlaced } from "./placer/pass.js";
 import type { PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
+import { seriesPreviews } from "./series-preview.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
+import { addDays, localDate } from "./time.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
 
 /** The placer's input, filled from the tables (plan §2). The placer itself reads nothing. */
@@ -122,6 +124,17 @@ export function placerExternal(events: readonly ExternalEvent[], todos: readonly
     ({ ...event, ignored: ignored || (linkedTodoId !== null && fixed.has(linkedTodoId)) }));
 }
 
+/**
+ * The time the next occurrences of the owner's fixed-time repeats will take, within the planning horizon and before
+ * their Todos exist: the placer plans around it, so the real Todo takes its time with nothing else moving. A repeat with
+ * no set time reserves none.
+ */
+function reservedTimes(db: DatabaseType, owner: string, config: CalendarConfigSource, timeZone: string, horizonDays: number, now: number) {
+  const lastDate = addDays(localDate(now, timeZone), horizonDays);
+  return seriesPreviews(db, owner, config, now, lastDate, { fixedOnly: true })
+    .flatMap((preview) => (preview.start && preview.end ? [{ start: preview.start, end: preview.end }] : []));
+}
+
 export interface Snapshot {
   snapshot: PlacerSnapshot;
   /** Todos with blocks here that are now planned on another calendar. */
@@ -143,7 +156,7 @@ function heldOnOwnName(db: DatabaseType, ownName: string): WorkBlock[] {
   return listBlocks(db, ownName).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
 }
 
-export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, given?: readonly ExternalEvent[]): Snapshot {
+export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, given?: readonly ExternalEvent[], now = Date.now()): Snapshot {
   const schedules = listSchedules(db, owner);
   const known = new Set(schedules.map((schedule) => schedule.id));
   const rows = db.prepare(TODOS_SQL).all({ owner }) as TodoRow[];
@@ -153,6 +166,8 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
   const timeZone = ownerTimeZone(db, owner, config);
   const events = given ?? readExternalEvents(db, owner, timeZone);
   const own = ownerSettings(owner);
+  const settings = placerSettings(own);
+  const reserved = reservedTimes(db, owner, config, timeZone, settings.horizonDays, now);
   const snapshot: PlacerSnapshot = {
     timeZone,
     defaultScheduleId: readCalendarOwner(db, owner)?.defaultScheduleId ?? schedules[0]?.id ?? "",
@@ -162,9 +177,10 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
     external: placerExternal(events, todos),
     blocks: listBlocks(db, owner),
     ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot) } : {}),
+    ...(reserved.length > 0 ? { reserved } : {}),
     todos,
     buffers: placerBuffers(own),
-    settings: placerSettings(own),
+    settings,
   };
   const moved = new Set(rows.filter((row) => !isClosed(row.status) && row.calendar !== owner).map((row) => row.id));
   return { snapshot, moved };

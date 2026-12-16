@@ -2,6 +2,8 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { readConnection } from "./google/connections.js";
 import { placementView, type PlacementView } from "./read.js";
 import type { CalendarRun } from "./runs/store.js";
+import { periodEndDues } from "./series-due.js";
+import { previewDays, seriesPreviews } from "./series-preview.js";
 import { listSchedules, ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { addDays, DAY_MS, localDate, MINUTE_MS, readDateInput, startOfDay } from "./time.js";
 import { CALENDAR_OF_TODO_SQL, remainingMinutes, type DeadlineKind, type EstimateKind } from "./todo-schedule.js";
@@ -38,6 +40,12 @@ const ON_CALENDAR_SQL = `
 
 interface DeadlineRow { todoId: string; title: string; dueAt: string; dateOnly: number; kind: DeadlineKind | null }
 
+/** A repeat's period end is not a deadline anybody set (series-due.ts): the Todo made with it is listed only if a person changed it. */
+function setByPerson(db: DatabaseType, rows: readonly DeadlineRow[], zone: string): DeadlineRow[] {
+  const ends = periodEndDues(db, rows.map((row) => row.todoId), zone);
+  return rows.filter((row) => !ends.has(row.todoId));
+}
+
 /**
  * Deadlines that fall in the range: a timed one by its instant, a date-only one by its day, which is the UTC
  * date of its instant and may sit up to a day outside the range as an instant in the owner's zone.
@@ -51,7 +59,7 @@ function deadlines(db: DatabaseType, owner: string, range: Range, zone: string) 
   ).all(owner, new Date(range.from - 2 * DAY_MS).toISOString(), new Date(range.to + 2 * DAY_MS).toISOString()) as DeadlineRow[];
   const firstDay = localDate(range.from, zone);
   const lastDay = localDate(range.to - 1, zone);
-  return rows
+  return setByPerson(db, rows, zone)
     .filter((row) => {
       if (row.dateOnly === 1) return row.dueAt.slice(0, 10) >= firstDay && row.dueAt.slice(0, 10) <= lastDay;
       const at = Date.parse(row.dueAt);
@@ -107,6 +115,16 @@ function syncState(db: DatabaseType, owner: string) {
   return { connected: true, lastSyncAt, status, lastError };
 }
 
+/**
+ * The occurrences of the owner's repeats still to come in the range, before their Todos exist (call C65). They are
+ * not Todos: none has a number, a block or a state, and each opens its repeat. `board` is for the reply to decide who
+ * may read the title, and goes no further.
+ */
+function previews(db: DatabaseType, owner: string, range: Range, config: CalendarConfigSource, zone: string, now: number) {
+  const { first, last } = previewDays(range.from, range.to, zone);
+  return seriesPreviews(db, owner, config, now, last).filter((preview) => preview.date >= first);
+}
+
 /** The `GET /api/calendar` body. */
 export function calendarView(db: DatabaseType, owner: string, range: Range, config: CalendarConfigSource, now = Date.now()) {
   const timeZone = ownerTimeZone(db, owner, config);
@@ -122,6 +140,7 @@ export function calendarView(db: DatabaseType, owner: string, range: Range, conf
     external: placed.external,
     blocks: placed.blocks,
     deadlines: deadlines(db, owner, range, timeZone).map((row) => ({ ...row, state: placed.states.get(row.todoId) ?? null })),
+    previews: previews(db, owner, range, config, timeZone, now),
     unscheduled: unscheduled(db, owner, placed),
     atRisk: placed.atRisk,
     days: placed.days,

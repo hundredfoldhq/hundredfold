@@ -159,6 +159,11 @@ export interface PlacerSnapshot {
    * time already taken and work already planned, and nothing here changes them.
    */
   elsewhere?: readonly PlacerBlock[]
+  /**
+   * Time a repeating Todo's next occurrence will take at its fixed time, before its Todo exists. It is taken as a fixed
+   * block is, so other work is not planned there and moved when the Todo comes. Nothing is placed, kept or moved for it.
+   */
+  reserved?: readonly { start: Instant; end: Instant }[]
   /** Every Todo that has a block, a fixed time, a deadline or auto-scheduling, closed ones included. */
   todos: readonly PlacerTodo[]
   buffers: PlacerBuffers
