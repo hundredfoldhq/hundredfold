@@ -54,6 +54,11 @@ export type OperatorAlertEvents = Partial<Record<OperatorAlertEvent, boolean>>;
 export interface HundredfoldConfig {
   /** The Todo calendar. Off unless `enabled` is true. */
   calendar?: CalendarConfig;
+  /**
+   * The check a held session's engine passes before a version of it runs a turn (sessions/held/check). `attempts` is a
+   * folder, outside the repository, of the attempts the check makes; with none the check cannot pass.
+   */
+  held?: { attempts?: string };
   /** The instance's own record, keyed by the codename in either spelling: version, and the built-in MCP server's name. */
   hundredfold?: { version?: string; mcpServerName?: string };
   gateway: {

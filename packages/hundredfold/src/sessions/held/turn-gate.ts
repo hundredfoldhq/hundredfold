@@ -6,11 +6,11 @@ import { builtinMcpServerName } from "../../mcp/builtin-name.js";
 import { isRemoteTarget } from "../../shared/remote-target.js";
 import { compareSemver } from "../../shared/version.js";
 import type { Employee, HundredfoldConfig, Session } from "../../shared/types.js";
-import { getHold } from "./held-sessions.js";
+import { getHold, HOLD_CHECK_PERSON } from "./held-sessions.js";
 import { isHeldEngine } from "./flags.js";
 import { holdStillApplies } from "./standing.js";
 import type { HeldTurn } from "./turn.js";
-import { gateVerdict } from "./version-gate.js";
+import { gateVerdict, NOT_AVAILABLE, readGate } from "./version-gate.js";
 
 /**
  * Whether a turn of a held session may start, and what the engine is told if it may. Asked before the engine is
@@ -52,7 +52,9 @@ export function heldTurnGate(
   if (session.engine === "opencode" && (opencodeApiOf(version) !== 2 || compareSemver(version, MIN_OPENCODE_V2_SERVER_VERSION) < 0)) {
     return refuse(`this assistant is not available on opencode ${version}`);
   }
-  const verdict = gateVerdict(session.engine, version, startCheck);
+  // The check's own chats run exactly while their version is being checked, and not otherwise.
+  if (hold.person === HOLD_CHECK_PERSON && readGate(session.engine, version).status !== "checking") return refuse(NOT_AVAILABLE);
+  const verdict = hold.person === HOLD_CHECK_PERSON ? ({ ok: true } as const) : gateVerdict(session.engine, version, startCheck);
   if (!verdict.ok) return refuse(verdict.message, verdict.waits);
   return {
     held: true,

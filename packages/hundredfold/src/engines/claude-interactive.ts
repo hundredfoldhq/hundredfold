@@ -2642,6 +2642,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    */
   async run(opts: EngineRunOpts): Promise<EngineResult> {
     const sessionId = opts.sessionId ?? "";
+    // A held session's turn is given the hold by whoever calls (sessions/held/central.ts); a call that was not is refused.
+    if (!opts.held && sessionId && isHeldSession(sessionId)) return { sessionId: opts.resumeSessionId ?? "", result: "", error: "held: this turn was not given the hold" };
     this.betweenTurns.turnStarted(sessionId);
     try {
       return await this.runUnlessHeld(opts);

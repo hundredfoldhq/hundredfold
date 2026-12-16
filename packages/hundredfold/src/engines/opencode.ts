@@ -1,3 +1,4 @@
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { withRemoteAttachments } from "../shared/remote-attachments.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import readline from "node:readline";
@@ -273,6 +274,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   }
 
   async run(requested: EngineRunOpts): Promise<EngineResult> {
+    // A held session's turn is given the hold by whoever calls (sessions/held/central.ts); a call that was not is refused.
+    if (!requested.held && requested.sessionId && isHeldSession(requested.sessionId)) return { sessionId: requested.resumeSessionId ?? "", result: "", error: "held: this turn was not given the hold" };
     const trackingId = requested.sessionId || `opencode-${Date.now()}`;
     const accounts = this.accountsFor(trackingId, requested.model);
     // An account model whose base's details have not loaded yet (a fresh gateway's first turn) waits for them: staged now,

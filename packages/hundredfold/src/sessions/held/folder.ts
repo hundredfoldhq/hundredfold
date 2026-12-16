@@ -27,6 +27,11 @@ export function heldFolderPath(sessionId: string): string {
   }
 }
 
+/** Takes a session's folders away, once the session is deleted. */
+export function removeHeldFolders(sessionId: string): void {
+  for (const dir of [heldFolderPath(sessionId), `${heldFolderPath(sessionId)}.opencode`]) fs.rmSync(dir, { recursive: true, force: true });
+}
+
 /** Makes the folder (empty, private) and returns it. */
 export function ensureHeldFolder(sessionId: string): string {
   fs.mkdirSync(root(), { recursive: true, mode: 0o700 });

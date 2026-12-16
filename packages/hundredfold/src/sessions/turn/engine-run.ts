@@ -17,9 +17,6 @@ import { withBoardReminder } from "./board-reminder.js";
 import { rememberCompactionReminder } from "./compaction-reminder.js";
 import { withPauseNotice } from "../pause-notice.js";
 import { timedEngine } from "../run-timed.js";
-import { heldTurnGate } from "../held/turn-gate.js";
-import { heldMessage } from "../held/line.js";
-import { runHeldTurn } from "../held/run.js";
 
 /** One engine invocation plus the context that was built for it. */
 export interface EngineAttempt {
@@ -64,17 +61,11 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
   const prepared = plan.prepareContext(args.model);
 
   const engine = timedEngine(plan.engine);
-  // A held session's turn is held to the gateway's own tools: its message goes behind a line of the gateway's, with
-  // nothing of the company's or the user's, no attachment, and the session's own folder.
-  const gate = heldTurnGate(input.session, input.employee, input.config);
-  if (gate.held && !gate.ok) throw new Error(gate.error);
-  const held = gate.held ? gate.turn : undefined;
-  const runEngine = (): Promise<EngineResult> => engine.run({
-    prompt: held ? heldMessage(promptForEngine(sessionId, plan)) : promptForEngine(sessionId, plan),
-    ...(held ? { held } : {}),
+  const result = await engine.run({
+    prompt: promptForEngine(sessionId, plan),
     resumeSessionId: plan.resumeSessionId,
     systemPrompt: prepared.systemPrompt,
-    platformContextRefresh: held ? undefined : prepared.refresh,
+    platformContextRefresh: prepared.refresh,
     cwd: spawnCwd(input.session, isRemoteTarget(input.employee)),
     bin: plan.engineConfig.bin,
     model: args.model,
@@ -89,15 +80,14 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
     claudeProfile: sessionClaudeProfile(input.session, input.employee),
     mcpConfigPath: plan.mcpConfigPath,
     resolvedMcp: plan.resolvedMcp,
-    attachments: !held && input.attachments.length ? input.attachments : undefined,
+    attachments: input.attachments.length ? input.attachments : undefined,
     sessionId,
     source: plan.runtimeSource,
     onStream: (delta) => handleStreamDelta(args, delta),
     onLateRecovery: ({ result: lateText, sessionId: engineSid }) => {
       void recoverLateTurn({ input, plan, surface, lateText, engineSid, fingerprint: prepared.fingerprint });
     },
-  });
-  const result = await (held ? runHeldTurn(sessionId, runEngine) : runEngine()).finally(() => {
+  }).finally(() => {
     // Stop any pending debounced text flush so it can't re-insert a partial row
     // after the turn-end cleanup deletes them.
     partialStream.finish();

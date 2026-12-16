@@ -74,8 +74,10 @@ export function toolOutsideList(held: HeldTurn, name: string | undefined): boole
 
 /** The environment a held server is started with, over the ordinary one: its own home and configuration, the usual data folder. */
 export function heldServerEnvironment(base: Record<string, string>, own: { home: string; config: string; state: string }, real: { data: string; cache?: string }): Record<string, string> {
+  // The user's other ways of giving opencode configuration go too: a folder of it, inline text, a permissions setting.
+  const { OPENCODE_CONFIG_DIR: _dir, OPENCODE_CONFIG_CONTENT: _inline, OPENCODE_PERMISSION: _permission, ...kept } = base;
   return {
-    ...base,
+    ...kept,
     HOME: own.home,
     XDG_CONFIG_HOME: own.config,
     XDG_STATE_HOME: own.state,

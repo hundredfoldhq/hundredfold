@@ -7,6 +7,9 @@ import { initDb } from "../../shared/db.js";
  * the same way, with its own tools as its list.
  */
 
+/** The person of the check's own chats (check/start.ts): no account, and only a version that is being checked runs their turns. */
+export const HOLD_CHECK_PERSON = "held-check";
+
 /** The toolsets a held session may be held to: served by the gateway's own server and by nothing else. */
 export type HeldToolset = "held-chat" | "calendar-run";
 

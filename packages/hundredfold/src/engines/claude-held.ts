@@ -4,7 +4,7 @@ import { logger } from "../shared/logger.js";
 import type { EngineRunOpts } from "../shared/types.js";
 import { claudeToolNames } from "../sessions/held/tools.js";
 import { checkHeldClaudeRequest, type HeldRequestVerdict } from "../sessions/held/claude-check.js";
-import { HELD_CLAUDE_ENV } from "../sessions/held/flags.js";
+import { HELD_CLAUDE_ENV, HELD_CLAUDE_FLAGS } from "../sessions/held/flags.js";
 import { isHeldMessage } from "../sessions/held/line.js";
 import type { HeldTurn } from "../sessions/held/turn.js";
 
@@ -21,6 +21,7 @@ export function assertHeldClaudeTurn(opts: EngineRunOpts): asserts opts is Engin
   if (!isHeldMessage(opts.prompt)) throw new Error("held: the message does not start with the gateway's line");
   if (opts.attachments?.length) throw new Error("held: attachments are refused");
   if (opts.platformContextRefresh) throw new Error("held: nothing of the company's is handed to a held session");
+  if (!containsRun(opts.cliFlags ?? [], HELD_CLAUDE_FLAGS)) throw new Error("held: the engine was not given the hold's own flags");
 }
 
 /** The environment a held process is started with, over the ordinary one. */
@@ -42,4 +43,10 @@ export function ensureHeldFolderTrust(profile: ClaudeProfile | undefined, folder
   } catch (err) {
     logger.warn(`Could not seed folder trust for ${folder}: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/** Whether `run` stands in `list` as it is, one flag after the other. */
+function containsRun(list: readonly string[], run: readonly string[]): boolean {
+  for (let at = 0; at + run.length <= list.length; at += 1) if (run.every((flag, i) => list[at + i] === flag)) return true;
+  return false;
 }

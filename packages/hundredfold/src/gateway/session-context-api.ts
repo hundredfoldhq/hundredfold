@@ -1,3 +1,4 @@
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { autoCompactActive, resolveAutoCompactPolicy, type AutoCompactPolicy } from "../shared/auto-compact-config.js";
 import { resolveContextWindow } from "../shared/context-window.js";
@@ -70,6 +71,8 @@ const refusal = (code: RefusalCode, message: string, retryAt?: number): CompactR
 /** Refusals that are about the session itself, whatever it is doing. */
 function structuralRefusal(session: Session, opencodeMode: string | undefined): CompactRefused | undefined {
   if (isTerminalSession(session)) return refusal("terminal", "A terminal session has no model context to compact.");
+  // A held chat is compacted by its engine, when it needs to: it has no button and no command.
+  if (isHeldSession(session.id)) return refusal("unsupported", "This chat compacts its own context when it needs to.");
   // A compaction is a turn, and any turn ends a stop: compacting must not be a
   // way round it.
   if (isStoppedByUser(session)) return refusal("stopped", STOPPED_SESSION_COMPACT_REFUSAL);

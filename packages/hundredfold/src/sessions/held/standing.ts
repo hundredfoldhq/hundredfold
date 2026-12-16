@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../../accounts/users.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
-import type { HeldGrant, HeldRecord, HeldToolset } from "./held-sessions.js";
+import { HOLD_CHECK_PERSON, type HeldGrant, type HeldRecord, type HeldToolset } from "./held-sessions.js";
 import { heldToolNames } from "./tools.js";
 
 /**
@@ -16,6 +16,7 @@ export type Standing = "owner" | "member" | "none";
 
 export function standingOf(db: DatabaseType, person: string): Standing {
   if (person === OPERATOR_ASSIGNEE) return "owner";
+  if (person === HOLD_CHECK_PERSON) return "member";
   const userId = memberIdOf(person);
   if (userId === undefined) return "none";
   let user;
