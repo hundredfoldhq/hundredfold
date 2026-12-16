@@ -247,6 +247,26 @@ describe("one changed outside the app", () => {
     expect(standing.changedOutside(h.db, changed)).toBeUndefined();
   });
 
+  it("is written by no writer but its person's route, whatever asks the file writer", async () => {
+    const { installPersonalEmployeeGuard } = await import("../../gateway/org-personal.js");
+    const files = await import("../../gateway/org-yaml-files.js");
+    const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", s.opBoard, `${s.planner}.yaml`);
+    const before = fs.readFileSync(file, "utf-8");
+    installPersonalEmployeeGuard();
+    try {
+      expect(files.updateEmployeeYaml(s.planner, { persona: "a team-wide rewrite" })).toBe(false);
+      expect(fs.readFileSync(file, "utf-8")).toBe(before);
+      // The person's own route is the one writer.
+      expect(files.updateEmployeeYaml(s.planner, { persona: "as the person saved it" }, { personal: true })).toBe(true);
+      expect(fs.readFileSync(file, "utf-8")).toContain("as the person saved it");
+      // An ordinary employee is written as before.
+      expect(files.updateEmployeeYaml(s.outsider, { persona: "ordinary words" })).toBe(true);
+    } finally {
+      files.setPersonalEmployeeGuard(undefined);
+      fs.writeFileSync(file, before);
+    }
+  });
+
   it("is left alone by a fallback or a manager's change given to a whole team", async () => {
     w.writeEmployee("ops", "boss", { rank: "manager" });
     w.writeEmployee(s.opBoard, "under-boss", { reportsTo: "boss" });

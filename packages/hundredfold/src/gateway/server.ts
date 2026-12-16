@@ -58,6 +58,7 @@ import { boardWalkCronHandler } from "../board-walk/job.js";
 import { setCronActionHandler } from "../cron/actions.js";
 import { describeSeed, seedBoardWalk } from "../board-walk/seed.js";
 import { installTodoCommentRouting } from "./todo-comment-routing.js";
+import { installPersonalEmployeeGuard } from "./org-personal.js";
 import { installBoardHooks, stopBoardHooks } from "../board-hooks/index.js";
 import { HookRegistry } from "./hook-registry.js";
 import { writeGatewayInfo, readGatewayInfo, updateGatewayPtyPids, recordedByAnotherHome, gatewayBaseUrl } from "./gateway-info.js";
@@ -1011,6 +1012,8 @@ export async function startGateway(
   // Comment routing wakes a mentioned employee; like the walk, it starts
   // sessions through apiContext.
   const stopCommentRouting = installTodoCommentRouting(apiContext);
+  // The file of a person's own employee is written by that person's route and no other writer (call C81).
+  installPersonalEmployeeGuard();
   installBoardHooks(apiContext);
   // Decisions: the card is put in the asker's chat through the same broadcast; an answer for a Todo's owner (its asker gone)
   // starts or wakes a session through apiContext, and one whose wake was cut short by a stop is delivered now.

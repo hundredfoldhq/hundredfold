@@ -86,6 +86,16 @@ function findEmployeeYamlPath(name: string): string | undefined {
   });
 }
 
+/**
+ * Whether an employee is one of a person's own, whose file only that person's route writes (call C81). Installed at boot
+ * by `org-personal.ts`, which reads the database this module does not; with none installed nothing is guarded.
+ */
+let isPersonalEmployeeName: ((name: string) => boolean) | undefined;
+
+export function setPersonalEmployeeGuard(guard: ((name: string) => boolean) | undefined): void {
+  isPersonalEmployeeName = guard;
+}
+
 /** Fields of an employee YAML that may be mutated via the update API.
  *  `name` is intentionally excluded — it is the immutable identity/lookup key. */
 export interface EmployeeUpdate {
@@ -139,7 +149,14 @@ function employeeYamlFor(name: string): string | undefined {
 export function updateEmployeeYaml(
   name: string,
   updates: EmployeeUpdate,
+  /** `personal`: the person's own route, the only writer of a personal employee's file. */
+  options: { personal?: boolean } = {},
 ): boolean {
+  // The organisation's route and every write to many files at once leave a person's own employees alone.
+  if (!options.personal && isPersonalEmployeeName?.(name)) {
+    logger.warn(`Employee YAML for ${name} was not written: it is one of a person's own employees`);
+    return false;
+  }
   const filePath = employeeYamlFor(name);
   if (!filePath) return false;
   const systemEmployee = isSystemEmployeeName(name);

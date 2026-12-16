@@ -1,6 +1,7 @@
 import { employeeStanding, isPersonalDepartment, personalSlots } from "../calendar/privacy/personal-employees.js";
 import { initDb } from "../shared/db.js";
 import type { Employee } from "../shared/types.js";
+import { setPersonalEmployeeGuard } from "./org-yaml-files.js";
 
 /**
  * What the organisation's routes do about a person's own employees (spec 013, call C81). Loaded when a route needs it, not
@@ -12,6 +13,11 @@ import type { Employee } from "../shared/types.js";
  * employee: its persona can say private things, so it is the person's alone. Others see its name, display name and engine.
  */
 export type PersonaReader = (employee: string) => boolean;
+
+/** Called at boot: the organisation's file writer then refuses the file of a person's own employee, whatever asked it to write. */
+export function installPersonalEmployeeGuard(): void {
+  setPersonalEmployeeGuard((name) => employeeStanding(initDb(), name).kind === "personal");
+}
 
 /** What a caller with no person behind it reads: no personal employee's persona. */
 export const NO_PERSONAL_PERSONAS: PersonaReader = (employee) => employeeStanding(initDb(), employee).kind === "ordinary";
