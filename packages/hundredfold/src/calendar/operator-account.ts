@@ -300,7 +300,10 @@ export function reconcile(db: DatabaseType, calendars: Reconciler, config: Calen
 function foldOwnCalendar(db: DatabaseType, chosen: string, calendars: Reconciler, config: CalendarConfigSource, home?: string): void {
   const own = `user:${chosen}`;
   if (!calendarIsOn(db, own)) return;
+  // What is typed is read before the repair as well as after it: nothing the repair does may be what decides.
+  const typedBefore = typedOnCalendar(db, own, config, home).length > 0;
   calendars.repair(own);
+  if (typedBefore) return;
   // Where `@operator`'s calendar is off, the own-name one is the one that plans, so it stays.
   if (!calendarIsOn(db, OPERATOR_ASSIGNEE)) return;
   if (typedOnCalendar(db, own, config, home).length > 0) return;

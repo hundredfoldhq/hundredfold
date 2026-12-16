@@ -28,7 +28,7 @@ function TurnsOnOperator({ names }: { names: string[] }) {
   if (names.length === 0) return null
   return (
     <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
-      {`${names.join(" and ")} ${names.length === 1 ? "plans" : "plan"} on an own calendar while the Operator's is off. Choosing ${names.length === 1 ? "that account" : "one of them"} turns the Operator's calendar on, so the work is still planned, and a calendar that is on may start runs.`}
+      {`${names.join(" and ")} ${names.length === 1 ? "plans" : "plan"} on an own calendar while the Operator's is off. Choosing ${names.length === 1 ? "that account" : "one of them"} turns on the Operator's calendar, which is shared and which employees can read, and the scheduler may run on it. Choosing nobody later brings the own calendar back and leaves the Operator's on.`}
     </p>
   )
 }

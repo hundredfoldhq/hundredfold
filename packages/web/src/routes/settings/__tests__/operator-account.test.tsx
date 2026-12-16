@@ -34,14 +34,14 @@ describe("which account is the operator", () => {
     show()
     expect(await screen.findByRole("combobox", { name: "The operator's account" })).toBeTruthy()
     expect(screen.getByText(/Ada plans on an own calendar while the Operator's is off/)).toBeTruthy()
-    expect(screen.getByText(/turns the Operator's calendar on/)).toBeTruthy()
+    expect(screen.getByText(/turns on the Operator's calendar, which is shared and which employees can read/)).toBeTruthy()
   })
 
   it("says nothing of it when no choice does", async () => {
     api.get.mockResolvedValue(view())
     show()
     await screen.findByRole("combobox", { name: "The operator's account" })
-    expect(screen.queryByText(/turns the Operator's calendar on/)).toBeNull()
+    expect(screen.queryByText(/turns on the Operator's calendar/)).toBeNull()
   })
 
   it("sets the account that is picked, and none for 'Nobody yet'", async () => {

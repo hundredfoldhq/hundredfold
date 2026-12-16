@@ -227,6 +227,27 @@ describe("when only the own-name calendar plans", () => {
     expect(ownOn(ana)).toBe(false);
   });
 
+  it("is recorded as chosen by itself, and an unset leaves @operator's on and brings the own-name calendar back", async () => {
+    users.updateUser(h.db, ben, { instanceRole: "member" });
+    h.db.prepare("DELETE FROM calendar_operator_account").run();
+    turnOnOwn(ana);
+    operatorOff();
+    await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: ana }), 200);
+    expect(operatorOn()).toBe(true);
+    expect(ownOn(ana)).toBe(false);
+    await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: null }), 200);
+    // Somebody who had a working calendar has one, and `@operator`'s stays on.
+    expect(ownOn(ana)).toBe(true);
+    expect(operatorOn()).toBe(true);
+  });
+
+  it("records auto for a choice it makes itself", () => {
+    users.updateUser(h.db, ben, { instanceRole: "member" });
+    h.db.prepare("DELETE FROM calendar_operator_account").run();
+    expect(account.chooseOnlyOwner(h.db)).toBe(true);
+    expect(account.readOperatorChoice(h.db)).toMatchObject({ state: "chosen", chosenBy: "auto" });
+  });
+
   it("does not fold the own-name calendar while @operator's is off, and turns nothing on", () => {
     turnOnOwn(ana);
     account.setOperatorAccount(h.db, ana, "@operator");
