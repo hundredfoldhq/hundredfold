@@ -16,6 +16,13 @@ describe('TerminalWaitStatus', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
     expect(onStop).toHaveBeenCalledTimes(1)
   })
+
+  it('says it once and in full in the inspector, free to wrap, so Stop is never pushed out of the bar', () => {
+    render(<TerminalWaitStatus placement="panel" onStop={() => {}} />)
+    const status = screen.getByTestId('terminal-wait-status')
+    expect(status.textContent).toBe('Waiting for the turn typed in the terminalStop')
+    expect(status.className).not.toContain('whitespace-nowrap')
+  })
 })
 
 describe('SessionAttentionChips while waiting on the terminal', () => {

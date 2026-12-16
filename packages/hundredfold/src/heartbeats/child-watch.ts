@@ -6,6 +6,7 @@ import { TODO_DISPATCHER_NAME } from "../gateway/system-employees.js";
 import { isSessionInFlight } from "../work-items/open-delegations.js";
 import { walkWillStart } from "../work-items/quiet-children.js";
 import { employeeSessionsTable } from "../work-items/employee-sessions.js";
+import { HOOK_CONSULTATION_SQL } from "../work-items/link-role.js";
 import { isDetachedFromTodoOrAncestor } from "../work-items/todo-detachments.js";
 import { detachedSourceFor, detachedTodoSourceFor, reportingChildrenOf } from "../sessions/detachments.js";
 import { disarmHeartbeat, getHeartbeat } from "./store.js";
@@ -94,7 +95,7 @@ function isOpenChild(child: ChildRow): boolean {
 function isWatchersOwnWork(child: ChildRow, watcherId: string, watcherEmployee: string | null | undefined): boolean {
   if (child.status !== "executing" || !watcherEmployee || child.assignee !== watcherEmployee) return false;
   const other = employeeSessionsTable().prepare(`
-    SELECT 1 FROM sessions WHERE work_item_id = ? AND id <> ?
+    SELECT 1 FROM sessions WHERE work_item_id = ? AND id <> ? AND NOT ${HOOK_CONSULTATION_SQL}
     UNION ALL
     SELECT 1 FROM work_item_employee_sessions WHERE work_item_id = ? AND session_id <> ?
     LIMIT 1
@@ -117,7 +118,7 @@ function isWatchersOwnWork(child: ChildRow, watcherId: string, watcherEmployee: 
  */
 export function openChildrenOf(sessionId: string): OpenChildren {
   const db = initDb();
-  const watcher = db.prepare("SELECT work_item_id, employee FROM sessions WHERE id = ?").get(sessionId) as
+  const watcher = db.prepare(`SELECT CASE WHEN ${HOOK_CONSULTATION_SQL} THEN NULL ELSE work_item_id END AS work_item_id, employee FROM sessions WHERE id = ?`).get(sessionId) as
     { work_item_id: string | null; employee: string | null } | undefined;
   const rows = db.prepare(`
     SELECT id, status, assignee FROM work_items

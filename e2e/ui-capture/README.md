@@ -122,6 +122,13 @@ scripts/check-calendar-ui.sh shots/calendar 'tab-*' settings-file
 `HUNDREDFOLD_CHECK_THEMES`, `HUNDREDFOLD_CHECK_VIEWPORTS`, `HUNDREDFOLD_CHECK_BROWSER` and `HUNDREDFOLD_CHECK_REPO`
 narrow it or point it at another build; `HUNDREDFOLD_CHECK_HOLD=1` leaves the sandbox up afterwards to look around in.
 
+## Shared controls
+
+`member-board`, `member-account-menu`, `member-new-todo` and `board-share-dialog` (`screens-controls.mjs`) show a board
+member's header, a menu opened by a click, their New Todo dialog, and a board's sharing dialog with a removal to confirm
+and its filled button hovered. Headless Firefox reports no hover, so take the last one with
+`HUNDREDFOLD_CAPTURE_BROWSER=chromium`.
+
 ## Settings
 
 | Variable | Default | Meaning |
@@ -220,11 +227,4 @@ default and the count after the arguments. Every frame must hold the card in
 exactly one column: it fails on a frame that finds it in none — the blink when
 the column it left refetches first — or in two, and prints the per-move frame
 counts so a green run shows the probe watched.
-
-`HUNDREDFOLD_CAPTURE_TOOL=capture-bar-load.mjs` presses the board's Quick capture button
-while the bar's chunk is held on its way (a route that releases it later), at
-desktop and phone width: an inert, `aria-hidden` scrim must stand in, the board's
-columns and cards must not move by a pixel while it is pending or when the bar
-arrives, and a chunk that cannot be fetched must take the scrim down and show a
-message. It photographs `<viewport>-pending.png` and `<viewport>-arrived.png`.
 

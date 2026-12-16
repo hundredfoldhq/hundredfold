@@ -48,15 +48,17 @@ copied in from `engine_spend`. Sessions and messages have their full history.
 - `at_ms` is when the turn was recorded, which is when it ended.
 - What a usage limit cuts off is recorded wherever in the turn it happens: the first attempt, a fallback that is limited
   too, a retry that finds the limit still up.
-- Codex reports its thread's running counters, so a turn is their growth. It counts on from the thread's last turn, from
-  the thread's rollout when the gateway has restarted since, and from zero for a new thread. When a resumed thread's past
-  cannot be read, the turn has no token count and no cost.
+- Codex reports its thread's running counters, so a turn is their growth. Both engines count on from the thread's
+  rollout, which both write, as it stood before the turn: neither keeps counters of its own in memory, so a thread used
+  from the chat view and the CLI view, or across a release or a restart, has each turn counted once. A new thread starts
+  from zero. When a resumed thread's rollout cannot be read, or holds no counters, the turn has no token count and no
+  cost.
 - A receipt whose cost is refused (its requests were counted meanwhile by another record, which holds their tokens and
   cost) still counts its turn and its engine time, in a row with NULL tokens and cost. Such a turn shows among those
   with no token count although its tokens are in the other record.
 - A turn that failed, or was interrupted, after spending tokens is recorded with them, as far as its engine reports
-  them: Codex reports neither tokens nor cost for a turn it interrupts or that ends with an error before its terminal
-  event, as it never has.
+  them. A Codex turn cut off before its terminal event reports the growth of the counters so far: the interactive engine
+  from the `token_count` lines it has seen, the headless one from the rollout when its stream ended before usage came.
 - The rows copied from `engine_spend` when the table is created have `turns = 1` each, so history from before then
   counts one turn per recorded cost, not one per turn.
 
@@ -85,7 +87,7 @@ key Limits lists the login under (`shared/engine-account.ts`, `shared/engine-log
 | Engine | Entries | Notes |
 |---|---|---|
 | Claude | One per model, from the transcripts | Sub-agents and compactions included. A request counted while still being answered adds only the output tokens it has gained since (`CostMark.counted` already holds what each was counted with, so the mark is unchanged). A request counted as unknown never adds tokens. |
-| Codex | One, the model the turn ran | The growth of the thread's counters over the turn, less its cached tokens, which Codex counts inside its input. Both `codex.ts` and `codex-interactive.ts`. A turn interrupted or failed before its terminal event reports none, as it reports no cost. |
+| Codex | One, the model the turn ran | The growth of the thread's counters over the turn, less its cached tokens, which Codex counts inside its input. Both `codex.ts` and `codex-interactive.ts`. A turn interrupted or failed before its terminal event reports what the counters had grown by. |
 | opencode | One, the model the turn ran | The steps' `tokens`, or the 2.x recorded messages' when they replace the stream's cost. `reasoning` is added to the output. A compaction is its summary message's. |
 | Muse Code | One | `cachedTokens`, the figure the cost bills, is inside `inputTokens` and is taken out of it. `cacheWriteTokens` is outside it. `cacheReadTokens` is not used (see `engines-musecode.md`). Not verified against a real cached turn. |
 | Mock | One, fixed | `MOCK_USAGE`, so e2e has data. |

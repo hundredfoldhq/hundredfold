@@ -26,7 +26,7 @@ export interface UsageSample {
   windows: UsageSampleWindow[]
 }
 
-export type StartedBy = "board-walk-dispatch" | "board-walk" | "dispatch" | "capture" | "cron" | "delegated" | "chat"
+export type StartedBy = "board-walk-dispatch" | "board-walk" | "dispatch" | "cron" | "delegated" | "chat"
 
 export interface StartedSession {
   id: string
@@ -137,7 +137,6 @@ export const STARTED_BY_LABEL: Record<StartedBy, string> = {
   "board-walk-dispatch": "board walk",
   "board-walk": "board walk's own turn",
   dispatch: "dispatch button",
-  capture: "quick capture",
   cron: "cron",
   delegated: "delegated",
   chat: "chat",

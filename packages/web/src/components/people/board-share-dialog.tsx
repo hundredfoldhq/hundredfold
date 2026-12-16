@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState, type RefObject } from "react"
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
@@ -49,6 +49,8 @@ interface WriteHooks {
   onError: (error: string | null) => void
   /** A write changed the caller's own place on the board (left it, or changed their own role). */
   onSelfChanged: (left: boolean) => void
+  /** Someone was taken off the board, and their row is about to go. */
+  onRemoved: (userId: string) => void
 }
 
 function useRosterWrites(mode: ShareMode, department: string, selfUserId: string | undefined, hooks: WriteHooks) {
@@ -81,6 +83,10 @@ function useRosterWrites(mode: ShareMode, department: string, selfUserId: string
     }
     return refresh(self)
   }
+  const afterRemove = (userId: string) => {
+    hooks.onRemoved(userId)
+    return afterWrite(userId, { left: true })
+  }
   const fail = (e: unknown) => hooks.onError(accountsErrorText(e))
   return {
     refresh,
@@ -89,7 +95,7 @@ function useRosterWrites(mode: ShareMode, department: string, selfUserId: string
       onSuccess: (_data, { userId, role }) => afterWrite(userId, { role }),
       onError: fail,
     }),
-    remove: useMutation({ mutationFn: (userId: string) => api.remove(department, userId), onSuccess: (_data, userId) => afterWrite(userId, { left: true }), onError: fail }),
+    remove: useMutation({ mutationFn: (userId: string) => api.remove(department, userId), onSuccess: (_data, userId) => afterRemove(userId), onError: fail }),
     revoke: useMutation({ mutationFn: (id: string) => api.revoke(department, id), onSuccess: () => refresh(), onError: fail }),
   }
 }
@@ -113,10 +119,20 @@ export function BoardShareDialog({ people = true, employees = false, personal = 
   const name = personal ? "Personal" : departmentName(department)
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
-      <DialogContent className="max-h-[85dvh] max-w-[520px] overflow-y-auto border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton>
+      {/* As tall as a phone allows before it scrolls. Only the body scrolls, so the title, Close and the box's own padding
+          stay put and no control ends up against the edge; the fade says there is more. A column, not the box's grid, whose
+          automatic track would grow to the longest email. The body reaches 6px into the padding below it so the last
+          control's focus ring is not clipped, and a control the keyboard scrolls to stops clear of the fade. */}
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col overflow-hidden border-0 sm:max-h-[85dvh]" overlayClassName="bg-[var(--scrim)]" showCloseButton>
         <DialogTitle>{people ? `Share ${name}` : `Employees on ${name}`}</DialogTitle>
-        {people && <BoardPeople {...props} />}
-        {employees && <BoardEmployees department={department} mode={mode} personal={personal} titled={!people} />}
+        <div
+          data-testid="share-body"
+          data-scroll-shadow-mode="auto"
+          className="scroll-shadow scroll-shadow--vertical scroll-shadow--fade -mx-6 -mb-1.5 flex min-h-0 scroll-py-7 flex-col gap-4 px-6 pb-1.5 [--scroll-shadow-size:24px]"
+        >
+          {people && <BoardPeople {...props} />}
+          {employees && <BoardEmployees department={department} mode={mode} personal={personal} titled={!people} />}
+        </div>
       </DialogContent>
     </Dialog>
   )
@@ -126,14 +142,19 @@ function BoardPeople({ department, mode, ownRole, selfUserId, isCreator, open, o
   const ceiling = ceilingOf(mode, ownRole)
   const roster = useQuery<BoardRosterWire>({ queryKey: rosterKey(mode, department), queryFn: () => endpoints(mode).roster(department), enabled: open })
   const [error, setError] = useState<string | null>(null)
+  const members = useRef<HTMLElement>(null)
   const writes = useRosterWrites(mode, department, selfUserId, {
     onError: setError,
     onSelfChanged: (left) => {
       onClose()
       if (left) onLeft?.()
     },
+    // The button pressed goes with its row, and the dialog would send the keyboard to its first field.
+    onRemoved: (userId) => {
+      const row = document.activeElement?.closest<HTMLElement>("[data-member]")
+      if (row?.dataset.member === userId) members.current?.focus()
+    },
   })
-  const invites = roster.data?.invites ?? []
   const busy = writes.setRole.isPending || writes.remove.isPending
 
   return (
@@ -143,6 +164,7 @@ function BoardPeople({ department, mode, ownRole, selfUserId, isCreator, open, o
       </DialogDescription>
       {error && <ErrorBanner message={error} />}
       <MembersList
+        section={members}
         roster={roster}
         mode={mode}
         ceiling={ceiling}
@@ -153,21 +175,13 @@ function BoardPeople({ department, mode, ownRole, selfUserId, isCreator, open, o
         onRemove={(userId) => { setError(null); writes.remove.mutate(userId) }}
       />
       <BoardInviteForm department={department} mode={mode} ceiling={ceiling} onSent={writes.refresh} />
-      {invites.length > 0 && (
-        <section aria-label="Pending invites" className="mt-5">
-          <h3 className={HEADING}>Pending invites</h3>
-          <ul className="flex flex-col gap-2">
-            {invites.map((invite) => (
-              <PendingInviteRow key={invite.id} invite={invite} busy={writes.revoke.isPending} onRevoke={() => { setError(null); writes.revoke.mutate(invite.id) }} />
-            ))}
-          </ul>
-        </section>
-      )}
+      <PendingInvites invites={roster.data?.invites ?? []} busy={writes.revoke.isPending} onRevoke={(id) => { setError(null); writes.revoke.mutate(id) }} />
     </>
   )
 }
 
-function MembersList({ roster, mode, ceiling, selfUserId, isCreator, busy, onRole, onRemove }: {
+function MembersList({ section, roster, mode, ceiling, selfUserId, isCreator, busy, onRole, onRemove }: {
+  section: RefObject<HTMLElement | null>
   roster: UseQueryResult<BoardRosterWire>
   mode: ShareMode
   ceiling: BoardRole
@@ -179,7 +193,7 @@ function MembersList({ roster, mode, ceiling, selfUserId, isCreator, busy, onRol
 }) {
   const members = roster.data?.members ?? []
   return (
-    <section aria-label="Members" className="mt-4">
+    <section ref={section} tabIndex={-1} aria-label="Members" className="mt-4">
       <h3 className={HEADING}>Members</h3>
       {roster.isPending && <p className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">Loading…</p>}
       {roster.isError && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">{accountsErrorText(roster.error, "Couldn't load the members.")}</p>}
@@ -226,14 +240,15 @@ function MemberRow({ member, reach, ceiling, busy, onRole, onRemove }: {
   onRemove: () => void
 }) {
   return (
-    <li data-testid={`share-member-${member.userId}`} className="flex flex-col gap-2 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5">
-      <div className="flex items-center gap-2.5">
+    <li data-testid={`share-member-${member.userId}`} data-member={member.userId} className="flex flex-col gap-2 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5">
+      <div className="flex flex-wrap items-center gap-2.5">
         <HumanAvatar name={member.displayName} initials={member.initials} size={28} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{member.displayName}{reach.isSelf ? " (you)" : ""}</div>
+        <div className="min-w-24 flex-1">
+          <div className="sm:truncate max-sm:line-clamp-2 max-sm:break-words text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{member.displayName}{reach.isSelf ? " (you)" : ""}</div>
           <div className="truncate text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{member.email}</div>
         </div>
-        <div className="w-[130px] shrink-0">
+        {/* As wide as its longest role: a phone draws the select in 16px text, and the Text size setting goes above that. */}
+        <div className="min-w-[130px] shrink-0">
           {reach.role ? (
             <SettingsSelect ariaLabel={`Role for ${member.displayName}`} value={member.role} onChange={(value) => onRole(value as BoardRole)} options={roleOptions(ceiling)} />
           ) : (
@@ -243,6 +258,20 @@ function MemberRow({ member, reach, ceiling, busy, onRole, onRemove }: {
       </div>
       {reach.remove && <RemoveControl name={member.displayName} isSelf={reach.isSelf} busy={busy} onRemove={onRemove} />}
     </li>
+  )
+}
+
+function PendingInvites({ invites, busy, onRevoke }: { invites: PendingInviteWire[]; busy: boolean; onRevoke: (id: string) => void }) {
+  if (invites.length === 0) return null
+  return (
+    <section aria-label="Pending invites" className="mt-5">
+      <h3 className={HEADING}>Pending invites</h3>
+      <ul className="flex flex-col gap-2">
+        {invites.map((invite) => (
+          <PendingInviteRow key={invite.id} invite={invite} busy={busy} onRevoke={() => onRevoke(invite.id)} />
+        ))}
+      </ul>
+    </section>
   )
 }
 

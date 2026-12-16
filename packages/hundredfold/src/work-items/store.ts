@@ -75,7 +75,7 @@ export const STICKY_STATUSES: ReadonlySet<WorkItemStatus> = new Set<WorkItemStat
 
 /** Whether a clean settle closes the item without operator review. Machine
  *  pulses (one cron fire each) are trusted; everything a mind delegates or
- *  captures goes to the operator, legacy `workflow` provenance included. */
+ *  Todos goes to the operator, legacy `workflow` provenance included. */
 export function autoClosesOnSuccess(item: Pick<WorkItem, 'source'>): boolean {
   return item.source === 'cron';
 }
@@ -630,7 +630,7 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
   }
   if (filter.needsAttentionFor) {
     // A blocked Todo held by the caller, or one recovery routed to a human; the operator's own queue
-    // adds blocked Todos held by @operator or by nobody (a Dispatcher or Shaper dead end). An unexpired
+    // adds blocked Todos held by @operator or by nobody (a Dispatcher dead end). An unexpired
     // park is a clock-wait and leaves this set outright; an unreadable one is not a park.
     // A review addressed to an employee (the parent's owner) waits on that employee, not on a person's inbox: its row is left out, and the parent surfaces if its owner never acts.
     // A recovery row only counts while the Todo is in a status the sweep visits — the sweep
@@ -1026,8 +1026,8 @@ export function getWorkItemSpend(id: string): number {
  * redundant re-link (e.g. a cron re-fire re-linking the same item to the same session)
  * does not churn `work_items.updated_at` or the event log.
  *
- * `via` (`delegation` | `dispatch`) is recorded on the event: board hooks key on it.
- * Returns whether the link was written (false for a redundant re-link, which records nothing).
+ * `via` (`delegation` | `dispatch` | `hook`) is recorded on the event: board hooks key on it (a `hook` link, which
+ * names the hook as `hook`, fires none). Returns whether the link was written (false for a redundant re-link, which records nothing).
  *
  * `selfStarted` marks the link as one a session made by starting its own Todo
  * with no dispatch (`gateway/todo-self-start.ts`); any other link clears the
@@ -1039,7 +1039,7 @@ export function linkSession(
   sessionId: string,
   actor?: string | null,
   role: WorkItemLinkRole = 'execute',
-  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' } = {},
+  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' | 'hook'; hook?: string } = {},
 ): boolean {
   const db = initDb();
   const todoId = parseTodoId(workItemId);
@@ -1069,7 +1069,7 @@ export function linkSession(
       workItemId: todoId,
       kind: 'session_linked',
       actor,
-      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}) },
+      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.hook ? { hook: opts.hook } : {}) },
     });
     return true;
   });

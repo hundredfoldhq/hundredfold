@@ -191,8 +191,8 @@ describe("scanOrg — reserved author identities", () => {
     expect(registry.get("usr_other")).toBeDefined();
     expect(registry.has("usr_0123456789ab")).toBe(false);
     expect(registry.has("USR_0123456789AB")).toBe(false);
-    // dev, usr_other, plus the two compiled-in system employees.
-    expect(registry.size).toBe(4);
+    // dev, usr_other, plus the compiled-in system employee.
+    expect(registry.size).toBe(3);
     expect(registry.has("Operator")).toBe(false);
     expect(registry.has("system")).toBe(false);
     expect(registry.has("session:0a1b2c3d")).toBe(false);

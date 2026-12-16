@@ -476,7 +476,7 @@ places a new session's target is chosen: `validateNewSessionSelection`
 (API new chat, spawn, delegate, Todo dispatch, dispatch config, switch) and
 `newSessionEngineSelection` (connector-routed sessions). Every other
 `createSession` call site (Todo dispatcher, Talk, Talk delegation adapter,
-Todo capture, terminal, remote MCP principal) either goes through one of those
+terminal, remote MCP principal) either goes through one of those
 two or is listed in a guard test with the reason it does not start an agent
 session on Claude. The board walk's view of which account a Todo would run on
 (`walkAccounts.of`) uses the same pick as a preview.

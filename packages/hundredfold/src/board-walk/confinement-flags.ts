@@ -10,3 +10,5 @@ export const CLAUDE_WALK_FLAGS = ["--no-chrome", "--tools", "", "--strict-mcp-co
 /** opencode's clamp: the confined agent the staged config carries, whose
  *  permissions allow exactly the toolset's tool names and deny the rest. */
 export const OPENCODE_WALK_FLAGS = ["--agent", OPENCODE_WALK_AGENT];
+
+export { CLAUDE_CONFINED_DENY, confinedClaudePermissions } from "./confined-permissions.js";

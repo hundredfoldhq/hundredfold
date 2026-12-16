@@ -159,7 +159,7 @@ export function TodosTabLocationProvider({ children }: { children: ReactNode }) 
       <div
         data-testid="todos-tab-view"
         onClick={onClick}
-        className="relative flex h-full min-h-0 flex-1 flex-col [&_[data-slot=large-title-header]]:flex-wrap [&_[data-slot=large-title-header]>div]:min-w-40"
+        className="relative flex h-full min-h-0 flex-1 flex-col [&_[data-slot=large-title-header]]:flex-wrap [&_[data-slot=large-title-heading]]:min-w-40"
       >
         {children}
       </div>

@@ -89,7 +89,7 @@ describe("a scheduled dispatch and the scheduling hooks", () => {
   });
 
   it("names the session that set it, and does not run the hook that started that session", async () => {
-    const session = (fields: Record<string, unknown>) => registry.createSession({ engine: "codex", employee: "todo-shaper", ...fields } as never).id;
+    const session = (fields: Record<string, unknown>) => registry.createSession({ engine: "codex", employee: "route-worker", ...fields } as never).id;
     const todoOf = (sessionId: string) => workItems.createWorkItem({
       title: "its own", department: "platform", source: "session", sourceRef: `session:${sessionId}:idempotency:hooks`, createdBy: `session:${sessionId}`,
     } as never).id;
@@ -99,7 +99,7 @@ describe("a scheduled dispatch and the scheduling hooks", () => {
       [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
     });
     const ordinary = session({ source: "web", sourceRef: "web:hooks" });
-    expect(await hears(() => arm(todoOf(ordinary), ahead(2), as(ordinary)))).toEqual([`employee todo-shaper ${ordinary}`]);
+    expect(await hears(() => arm(todoOf(ordinary), ahead(2), as(ordinary)))).toEqual([`employee route-worker ${ordinary}`]);
     runs.insertRun({ fireId: "fire-1", hook: "tell", event: "todo.created", eventId: "wie_1", todoId: "JIN-1", action: "spawn", status: "ok", payload: {}, chain: ["tell"] });
     const started = session({ source: "hook", sourceRef: "hook:fire-1" });
     expect(await hears(() => arm(todoOf(started), ahead(3), as(started)))).toEqual([]);

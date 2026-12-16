@@ -21,7 +21,7 @@ const record = (value: unknown): Record<string, unknown> =>
 
 const named = (...values: unknown[]): string[] => values.filter((value): value is string => typeof value === "string" && value !== "");
 
-/** The Todos a frame names: the changed Todo, a capture's Todo, or the one a chat block in it is about or asks on. */
+/** The Todos a frame names: the changed Todo, or the one a chat block in it is about or asks on. */
 function todosNamed(event: string, payload: Record<string, unknown>): string[] {
   const block = record(record(record(payload.block).block).payload);
   const changed = event === "company:changed" && (payload.entity === "todo" || payload.entity === "sprint") ? payload.id : undefined;
