@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { noteAccountsChanged } from "../calendar/operator-account.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { clearPeopleOfUser } from "../work-items/todo-people.js";
 import { isoNow, newId } from "./ids.js";
@@ -113,6 +114,7 @@ export function createUser(db: DatabaseType, input: NewUser): UserRecord {
     id, input.email, input.displayName, input.passwordHash, input.instanceRole ?? "member", now, input.createdBy, now,
     input.passwordHash ? now : null,
   );
+  noteAccountsChanged(db);
   return getUserById(db, id)!;
 }
 
@@ -126,6 +128,7 @@ export function updateUser(db: DatabaseType, id: string, patch: UserPatch, now =
   const disabledAt = status === "disabled" ? (existing.status === "disabled" ? existing.disabledAt : at) : null;
   db.prepare("UPDATE users SET display_name = ?, status = ?, instance_role = ?, disabled_at = ?, updated_at = ? WHERE id = ?")
     .run(patch.displayName ?? existing.displayName, status, patch.instanceRole ?? existing.instanceRole, disabledAt, at, id);
+  noteAccountsChanged(db);
   return getUserById(db, id);
 }
 

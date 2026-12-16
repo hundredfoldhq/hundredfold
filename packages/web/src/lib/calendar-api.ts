@@ -364,6 +364,20 @@ export const getCalendar = (params: { owner?: string; from: string; to: string }
 export const getCalendarSettings = (owner?: string) =>
   get<CalendarSettingsWire>(`/api/calendar/settings${query({ owner })}`)
 
+/** Which owner account is the operator (call C60): its own-name calendar folds into the Operator's unless something typed keeps it. */
+export interface OperatorAccountWire {
+  accountId: string | null
+  /** An account was chosen and has since stopped being an active owner, so the choice is asked for again. */
+  lapsed: boolean
+  /** `merged`: the chosen account's own-name calendar is the Operator's. `kept`: it stays, for what is typed on it. */
+  state: "unset" | "merged" | "kept"
+  keptFor: string[]
+  choices: Array<{ id: string; displayName: string }>
+}
+
+export const getOperatorAccount = () => get<OperatorAccountWire>("/api/calendar/operator-account")
+export const setOperatorAccount = (accountId: string | null) => patch<OperatorAccountWire>("/api/calendar/operator-account", { accountId })
+
 export const enableCalendar = (owner?: string) =>
   patch<CalendarSettingsWire>("/api/calendar/settings", { ...(owner ? { owner } : {}), enabled: true })
 

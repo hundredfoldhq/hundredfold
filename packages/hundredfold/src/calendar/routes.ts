@@ -19,6 +19,7 @@ import {
   googleDisconnect, googleFinish, googleSettings, googleStart, googleStatus, googleSyncNow, type GoogleCall,
 } from "./google/routes.js";
 import type { GoogleSync } from "./google/sync.js";
+import { OPERATOR_ACCOUNT_ROUTES } from "./operator-account-routes.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
 import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
 import { calendarReply } from "./privacy/calendar-replies.js";
@@ -267,6 +268,7 @@ const ROUTES: readonly CalendarRoute[] = [
   ...CHANGE_ROUTES,
   ...RUN_ROUTES,
   ...SERIES_ROUTES,
+  ...OPERATOR_ACCOUNT_ROUTES,
 ];
 
 /** True when the request was answered. The caller hands over only calendar paths. */

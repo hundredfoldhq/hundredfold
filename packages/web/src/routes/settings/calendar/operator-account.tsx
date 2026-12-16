@@ -1,0 +1,56 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { setOperatorAccount, type OperatorAccountWire } from "@/lib/calendar-api"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { OPERATOR_ACCOUNT_KEY, useOperatorAccount } from "@/routes/calendar/use-calendar"
+import { FieldBlock, Section } from "../shared"
+
+const NOBODY = "nobody"
+
+/** What the choice has done to the chosen account's own-name calendar, in words a person who never made one can follow. */
+function explain(data: OperatorAccountWire): string {
+  if (data.state === "merged") {
+    return "That account's own calendar is part of the Operator's, and the Todos assigned to it are planned there. Nothing was deleted: choose nobody to bring it back."
+  }
+  if (data.state === "kept") {
+    return `That account's own calendar still holds ${data.keptFor.join(", ")}, so it stays beside the Operator's for now, and the calendar keeps its choice between the two. Its Todos are planned on the Operator's.`
+  }
+  return data.lapsed
+    ? "The account you chose is no longer an owner. Choose again."
+    : "Until you choose, each owner account keeps its own calendar beside the Operator's."
+}
+
+/**
+ * Which owner account is the operator. "Operator" and an owner's own name are one person in the app's eyes, but an
+ * instance may have several owner accounts, who are different people, so the gateway is told which one is you (call C60).
+ */
+export function OperatorAccountSection() {
+  const qc = useQueryClient()
+  const { data } = useOperatorAccount()
+  const choose = useMutation({
+    mutationFn: (accountId: string | null) => setOperatorAccount(accountId),
+    onSuccess: (next) => qc.setQueryData(OPERATOR_ACCOUNT_KEY, next),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["work-items"] }),
+  })
+  // With one owner account there is nothing to choose, unless it is being kept on for what is typed on it.
+  if (!data || (data.choices.length < 2 && data.state !== "kept" && !data.lapsed)) return null
+  return (
+    <Section title="Which account is the operator?">
+      <FieldBlock>
+        <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+          The Operator's calendar is shared by every owner account. Choose the account that is you, and its own calendar joins it.
+        </p>
+        <div className="w-[16rem] max-w-full">
+          <Select value={data.accountId ?? NOBODY} onValueChange={(next) => choose.mutate(next === NOBODY ? null : next)} disabled={choose.isPending}>
+            <SelectTrigger aria-label="The operator's account" className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NOBODY}>Nobody yet</SelectItem>
+              {data.choices.map((choice) => <SelectItem key={choice.id} value={choice.id}>{choice.displayName}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{explain(data)}</p>
+        {choose.isError && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{choose.error instanceof Error ? choose.error.message : "Couldn't save that"}</p>}
+      </FieldBlock>
+    </Section>
+  )
+}

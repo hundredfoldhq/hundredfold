@@ -1,0 +1,294 @@
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, settle, startCalendar, stopCalendar,
+} from "./placement-harness.js";
+
+/**
+ * Which account is the operator's (call C60): chosen once when there is one owner account, chosen in Settings → Calendar
+ * when there are several, and then its own-name calendar folds into `@operator`'s unless something typed is on it.
+ */
+
+// From source the template is not where `TEMPLATE_DIR` looks for it, which is for the built tree.
+vi.mock("../../shared/paths.js", async (original) => ({
+  ...(await original<typeof import("../../shared/paths.js")>()),
+  TEMPLATE_DIR: fileURLToPath(new URL("../../../template", import.meta.url)),
+}));
+
+type Harness = Awaited<ReturnType<typeof startCalendar>>;
+let h: Harness;
+let configFile: typeof import("../runs/config.js").configFile;
+let account: typeof import("../operator-account.js");
+let store: typeof import("../store.js");
+let users: typeof import("../../accounts/users.js");
+let sync: typeof import("../operator-account-sync.js");
+let stopSync: () => void;
+let ana: string;
+let ben: string;
+let cat: string;
+
+const slot = (id: string): string => `user:${id}`;
+const owners = () => ({ repair: (owner: string) => void h.repair.run(owner), request: (owner: string) => h.repair.request(owner) });
+
+beforeAll(async () => {
+  h = await startCalendar();
+  account = await import("../operator-account.js");
+  store = await import("../store.js");
+  users = await import("../../accounts/users.js");
+  configFile = (await import("../runs/config.js")).configFile;
+  sync = await import("../operator-account-sync.js");
+  const make = (name: string, instanceRole: "member" | "owner") =>
+    users.createUser(h.db, { email: `${name}@example.test`, displayName: name, passwordHash: null, createdBy: "@operator", instanceRole }).id;
+  // The first owner account is the operator's by itself, and a second changes nothing.
+  ana = make("ana", "owner");
+  ben = make("ben", "owner");
+  cat = make("cat", "member");
+  stopSync = sync.startOperatorAccountSync({ db: () => h.db, repair: owners(), config: () => h.context.getConfig() });
+}, 60_000);
+afterAll(() => {
+  stopSync();
+  return stopCalendar();
+});
+
+beforeEach(() => {
+  emptyCalendar(h.db);
+  for (const table of ["calendar_series", "calendar_connections", "calendar_occurrences"]) h.db.prepare(`DELETE FROM ${table}`).run();
+  h.db.prepare("DELETE FROM calendar_schedules WHERE owner <> '@operator'").run();
+  h.db.prepare("DELETE FROM calendar_owners WHERE owner <> '@operator'").run();
+  h.db.prepare("DELETE FROM todo_people").run();
+  for (const id of [ana, ben]) fs.rmSync(configFile(slot(id)), { force: true });
+  for (const id of [ana, ben]) users.updateUser(h.db, id, { instanceRole: "owner", status: "active" });
+  h.db.prepare("DELETE FROM calendar_operator_account").run();
+});
+
+const reconcile = (): void => account.reconcile(h.db, owners(), h.context.getConfig());
+const turnOnOwn = (id: string): void => store.updateOwnerSettings(h.db, slot(id), { enabled: true }, h.context.getConfig());
+const ownOn = (id: string): boolean => store.readCalendarOwner(h.db, slot(id))?.enabled === true;
+const blocksOn = (owner: string): number => h.db.prepare("SELECT COUNT(*) FROM calendar_work_blocks WHERE owner = ?").pluck().get(owner) as number;
+
+async function personOf(todoId: string, id: string): Promise<void> {
+  const { writeTodoPerson } = await import("../../work-items/todo-people.js");
+  writeTodoPerson(h.db, todoId, slot(id), "@operator", at(MONDAY, "08:00"));
+}
+
+describe("choosing the operator's account", () => {
+  it("chooses the only owner account by itself, once", () => {
+    users.updateUser(h.db, ben, { instanceRole: "member" });
+    expect(account.operatorAccountOf(h.db)).toBe(ana);
+    // Stored, so a second owner never unsets it.
+    users.updateUser(h.db, ben, { instanceRole: "owner" });
+    expect(account.operatorAccountOf(h.db)).toBe(ana);
+  });
+
+  it("leaves it unset with two owner accounts until one is chosen", () => {
+    expect(account.operatorAccountOf(h.db)).toBeUndefined();
+    account.setOperatorAccount(h.db, ben, "@operator");
+    expect(account.operatorAccountOf(h.db)).toBe(ben);
+  });
+
+  it("is not chosen again by itself after it was unset", () => {
+    users.updateUser(h.db, ben, { instanceRole: "member" });
+    account.setOperatorAccount(h.db, null, "@operator");
+    users.updateUser(h.db, ben, { instanceRole: "owner" });
+    users.updateUser(h.db, ben, { instanceRole: "member" });
+    expect(account.operatorAccountOf(h.db)).toBeUndefined();
+  });
+
+  it("tells never chosen, unset on purpose and lapsed apart, which the calendar reads alike", () => {
+    expect(account.readOperatorChoice(h.db).state).toBe("never");
+    account.setOperatorAccount(h.db, null, "@operator");
+    expect(account.readOperatorChoice(h.db)).toMatchObject({ state: "unset", chosenBy: "@operator" });
+    account.setOperatorAccount(h.db, ana, "@operator");
+    expect(account.readOperatorChoice(h.db)).toMatchObject({ state: "chosen", accountId: ana });
+    users.updateUser(h.db, ana, { instanceRole: "member" });
+    expect(account.readOperatorChoice(h.db)).toMatchObject({ state: "lapsed", accountId: ana });
+    for (const state of ["never", "unset", "lapsed"]) expect(state).not.toBe("chosen");
+    expect(account.standsForOperator(h.db, slot(ana))).toBe(false);
+  });
+
+  it("is for one account only", () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    expect([ana, ben, cat].map((id) => account.standsForOperator(h.db, slot(id)))).toEqual([true, false, false]);
+    expect(account.standsForOperator(h.db, "@operator")).toBe(false);
+  });
+
+  it("refuses an account that is not an active owner", () => {
+    expect(() => account.setOperatorAccount(h.db, cat, "@operator")).toThrow(account.NotAnOwnerError);
+    users.updateUser(h.db, ben, { status: "disabled" });
+    expect(() => account.setOperatorAccount(h.db, ben, "@operator")).toThrow(account.NotAnOwnerError);
+  });
+
+  it("reads as unset once the chosen account is no longer an active owner, and as set again with the role", () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    users.updateUser(h.db, ana, { instanceRole: "member" });
+    expect(account.operatorAccountOf(h.db)).toBeUndefined();
+    users.updateUser(h.db, ana, { instanceRole: "owner" });
+    expect(account.operatorAccountOf(h.db)).toBe(ana);
+    users.updateUser(h.db, ana, { status: "disabled" });
+    expect(account.operatorAccountOf(h.db)).toBeUndefined();
+  });
+});
+
+describe("the route", () => {
+  it("is read and set by an owner, and says who may be chosen", async () => {
+    const before = await expectStatus(call("GET", "/api/calendar/operator-account"), 200);
+    expect(before).toMatchObject({ accountId: null, state: "unset" });
+    expect(before.choices.map((choice: { id: string }) => choice.id).sort()).toEqual([ana, ben].sort());
+    const after = await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: ana }), 200);
+    expect(after).toMatchObject({ accountId: ana, state: "merged" });
+    expect(await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: null }), 200)).toMatchObject({ accountId: null, state: "unset" });
+  });
+
+  it("refuses an account that cannot be chosen, and a body that is not one", async () => {
+    await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: cat }), 400);
+    await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: 7 }), 400);
+  });
+
+  it("is never set by an agent session, and not read by one either", async () => {
+    const identity = await import("../../mcp/identity.js");
+    const { id } = h.registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee: "route-worker" } as never);
+    const headers = {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+      [identity.CALLER_SESSION_HEADER]: id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+    };
+    const refused = await call("PATCH", "/api/calendar/operator-account", { accountId: ana }, headers);
+    expect([refused.status, refused.body.code]).toEqual([403, "calendar_owner_forbidden"]);
+    expect((await call("GET", "/api/calendar/operator-account", undefined, headers)).status).toBe(403);
+    expect(account.operatorAccountOf(h.db)).toBeUndefined();
+  });
+});
+
+describe("folding the own-name calendar in", () => {
+  it("releases its blocks, turns it off, and puts the Todo on @operator's calendar", async () => {
+    turnOnOwn(ana);
+    const todo = await planned("Write the report", { estimateMin: 60 });
+    await personOf(todo, ana);
+    h.repair.run(slot(ana));
+    expect(blocksOn(slot(ana))).toBeGreaterThan(0);
+
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    // No block is left on a calendar that is turned off.
+    expect(ownOn(ana)).toBe(false);
+    expect(blocksOn(slot(ana))).toBe(0);
+    h.repair.run("@operator");
+    expect((await blocksOf(todo)).length).toBeGreaterThan(0);
+    expect(account.viewOperatorAccount(h.db).state).toBe("merged");
+  });
+
+  it("does nothing to another owner account's calendar", async () => {
+    turnOnOwn(ana);
+    turnOnOwn(ben);
+    const todo = await planned("Plan the week", { estimateMin: 30 });
+    await personOf(todo, ben);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    expect(ownOn(ben)).toBe(true);
+    expect(ownOn(ana)).toBe(false);
+  });
+
+  const typed: Array<[string, (owner: string) => void, string]> = [
+    ["busy time", (owner) => insertBusy(owner, 0), "busy time"],
+    ["a day off", (owner) => insertBusy(owner, 1), "days off"],
+    ["a changed day", (owner) => void h.db.prepare("INSERT INTO calendar_day_overrides (owner, date, kind, ranges, created_by, created_at) VALUES (?, ?, 'off', '[]', 'x', ?)").run(owner, MONDAY, at(MONDAY, "08:00")), "changed days"],
+    ["a repeating Todo", (owner) => void h.db.prepare("INSERT INTO calendar_series (id, owner, board, template, rule, kind, starts_on, owed_from, created_by, created_at, updated_at) VALUES ('ser_a', ?, 'general', '{}', '{}', 'must_do', ?, ?, 'x', ?, ?)").run(owner, MONDAY, MONDAY, at(MONDAY, "08:00"), at(MONDAY, "08:00")), "repeating Todos"],
+    ["a hand-placed block", (owner) => void h.db.prepare("INSERT INTO calendar_work_blocks (id, todo_id, owner, \"start\", \"end\", source, pinned, reason, created_at, updated_at) VALUES ('blk_a', 'GEN-1', ?, ?, ?, 'person', 1, 'Placed by hand', ?, ?)").run(owner, at(MONDAY, "10:00"), at(MONDAY, "11:00"), at(MONDAY, "08:00"), at(MONDAY, "08:00")), "hand-placed blocks"],
+    ["a Google connection", (owner) => void h.db.prepare("INSERT INTO calendar_connections (owner, provider, account, status) VALUES (?, 'google', 'a@example.test', 'ok')").run(owner), "a Google connection"],
+    ["a schedule you changed", (owner) => void h.db.prepare("UPDATE calendar_schedules SET weekly = '{\"mon\":[[\"10:00\",\"12:00\"]]}' WHERE owner = ? AND name = 'Work hours'").run(owner), "schedules you changed"],
+    ["a schedule you added", (owner) => void h.db.prepare("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES ('sch_x', ?, 'Mornings', NULL, '{}', ?, ?)").run(owner, at(MONDAY, "08:00"), at(MONDAY, "08:00")), "schedules you changed"],
+    ["a calendar file you changed", async (owner) => void (await import("../runs/config.js")).writeConfigText(owner, "My own rules.\n"), "a calendar file you changed"],
+  ];
+
+  function insertBusy(owner: string, allDay: number): void {
+    h.db.prepare("INSERT INTO calendar_busy_blocks (id, owner, title, \"start\", \"end\", all_day, created_by, created_at, updated_at) VALUES (?, ?, 'Dentist', ?, ?, ?, 'x', ?, ?)")
+      .run(`bsy_${Math.random()}`, owner, at(MONDAY, "12:00"), at(MONDAY, "13:00"), allDay, at(MONDAY, "08:00"), at(MONDAY, "08:00"));
+  }
+
+  it.each(typed)("keeps the own-name calendar on for %s, and says why", async (_name, put, label) => {
+    turnOnOwn(ana);
+    await put(slot(ana));
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    expect(ownOn(ana)).toBe(true);
+    expect(account.viewOperatorAccount(h.db)).toMatchObject({ accountId: ana, state: "kept", keptFor: [label] });
+  });
+
+  it("does not count the schedules, the file or the zone a turned-on calendar was given", async () => {
+    turnOnOwn(ana);
+    const template = fs.readFileSync(new URL("../../../template/calendar.md", import.meta.url), "utf-8");
+    (await import("../runs/config.js")).writeConfigText(slot(ana), template);
+    expect(account.typedOnCalendar(h.db, slot(ana))).toEqual([]);
+  });
+
+  it("turns the calendar back on when the account is unset, replaced or demoted", () => {
+    for (const undo of [
+      () => account.setOperatorAccount(h.db, null, "@operator"),
+      () => account.setOperatorAccount(h.db, ben, "@operator"),
+      () => void users.updateUser(h.db, ana, { instanceRole: "member" }),
+    ]) {
+      users.updateUser(h.db, ana, { instanceRole: "owner" });
+      turnOnOwn(ana);
+      account.setOperatorAccount(h.db, ana, "@operator");
+      reconcile();
+      expect(ownOn(ana)).toBe(false);
+      undo();
+      reconcile();
+      expect(ownOn(ana)).toBe(true);
+    }
+  });
+
+  it("leaves a calendar its owner turned off themselves off", () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    account.setOperatorAccount(h.db, null, "@operator");
+    reconcile();
+    expect(ownOn(ana)).toBe(false);
+  });
+
+  it("is the same when run again", () => {
+    turnOnOwn(ana);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    reconcile();
+    expect(ownOn(ana)).toBe(false);
+    account.setOperatorAccount(h.db, null, "@operator");
+    reconcile();
+    reconcile();
+    expect(ownOn(ana)).toBe(true);
+  });
+
+  it("follows an account that is changed, with no one calling it", async () => {
+    turnOnOwn(ana);
+    users.updateUser(h.db, ben, { instanceRole: "member" });
+    await settle();
+    expect(account.operatorAccountOf(h.db)).toBe(ana);
+    expect(ownOn(ana)).toBe(false);
+  });
+
+  it("tells the readers of both calendars", () => {
+    const told: string[] = [];
+    const stop = account.onOperatorAccountApplied((calendars) => told.push(...calendars));
+    turnOnOwn(ana);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    stop();
+    expect(told.sort()).toEqual(["@operator", slot(ana)].sort());
+  });
+});
+
+describe("a Todo of the chosen account", () => {
+  it("is on @operator's calendar, and one of another owner is not", async () => {
+    const mine = await createTodo({ title: "Mine" });
+    const theirs = await createTodo({ title: "Theirs" });
+    await personOf(mine, ana);
+    await personOf(theirs, ben);
+    const calendarOf = async (id: string) => (await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).owner as string;
+    expect([await calendarOf(mine), await calendarOf(theirs)]).toEqual([slot(ana), slot(ben)]);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    expect([await calendarOf(mine), await calendarOf(theirs)]).toEqual(["@operator", slot(ben)]);
+    account.setOperatorAccount(h.db, null, "@operator");
+    expect(await calendarOf(mine)).toBe(slot(ana));
+  });
+});

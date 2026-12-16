@@ -1,11 +1,11 @@
 import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
+import type { BlockWire, CalendarWire, OperatorAccountWire } from "@/lib/calendar-api"
 import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
@@ -13,13 +13,14 @@ import { calendarFixture, SETTINGS } from "./fixtures"
 
 const calls = vi.hoisted(() => ({
   getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), deferDayLoad: vi.fn(),
-  putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC",
+  putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC", operatorAccount: vi.fn(),
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/calendar-api")>()),
   getCalendar: calls.getCalendar,
   getCalendarSettings: async () => SETTINGS,
+  getOperatorAccount: calls.operatorAccount,
   patchBlock: calls.patchBlock,
   createBlock: calls.createBlock,
   deferDayLoad: calls.deferDayLoad,
@@ -35,6 +36,7 @@ vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => calls.zone }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => (calls.principal ? { principal: calls.principal } : null) }))
 
 const TODAY = "2026-03-06"
+const UNSET: OperatorAccountWire = { accountId: null, lapsed: false, state: "unset", keptFor: [], choices: [{ id: "ada", displayName: "Ada" }, { id: "bo", displayName: "Bo" }] }
 
 const block = (patch: Partial<BlockWire> = {}): BlockWire => ({
   id: "wb_1", todoId: "TSK-1", title: "Write the plan", start: `${TODAY}T18:00:00.000Z`, end: `${TODAY}T19:00:00.000Z`,
@@ -63,6 +65,7 @@ beforeEach(() => {
   resetCalendarUi()
   calls.principal = null
   calls.zone = "UTC"
+  calls.operatorAccount.mockResolvedValue(UNSET)
 })
 
 /** Four deadlines today that can wait and one that will be missed. */
@@ -119,9 +122,58 @@ describe("the calendar tab", () => {
     calls.principal = { kind: "operator", user: { id: "ada", displayName: "Ada" } }
     show(<DesktopCalendar withLists={false} />)
     await screen.findByTestId("time-grid")
-    expect(screen.getByRole("combobox", { name: "Whose calendar" })).toBeTruthy()
+    expect(await screen.findByRole("combobox", { name: "Whose calendar" })).toBeTruthy()
     setCalendarUi({ owner: "user:ada" })
     await waitFor(() => expect(calls.getCalendar).toHaveBeenCalledWith(expect.objectContaining({ owner: "user:ada" })))
+  })
+
+  describe("for the owner account that is the operator's (call C60)", () => {
+    // The setting is read alongside the calendar: wait until it has been, so that a switcher that wrongly came is on the page.
+    const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    const signedInAs = (id: string) => { calls.principal = { kind: "operator", user: { id, displayName: id === "ada" ? "Ada" : "Bo" } } }
+
+    it.each([["the grid", () => <DesktopCalendar withLists={false} />], ["a phone", () => <PhoneCalendar />]])("has no switcher on %s, and is never asked for the own-name calendar", async (_where, view) => {
+      signedInAs("ada")
+      calls.operatorAccount.mockResolvedValue({ ...UNSET, accountId: "ada", state: "merged" })
+      // A choice kept in memory from before the setting was made.
+      setCalendarUi({ owner: "user:ada" })
+      show(view())
+      await waitFor(() => expect(calls.getCalendar).toHaveBeenCalled())
+      await settled()
+      expect(screen.queryByRole("combobox", { name: "Whose calendar" })).toBeNull()
+      expect(calls.getCalendar.mock.calls.every(([params]) => params.owner === undefined)).toBe(true)
+    })
+
+    it("keeps the switcher for another owner account, and for the one whose own-name calendar is kept", async () => {
+      signedInAs("bo")
+      calls.operatorAccount.mockResolvedValue({ ...UNSET, accountId: "ada", state: "merged" })
+      const first = render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><DesktopCalendar withLists={false} /></MemoryRouter></QueryClientProvider>)
+      calls.getCalendar.mockResolvedValue(calendarFixture())
+      expect(await screen.findByRole("combobox", { name: "Whose calendar" })).toBeTruthy()
+      first.unmount()
+      signedInAs("ada")
+      calls.operatorAccount.mockResolvedValue({ ...UNSET, accountId: "ada", state: "kept", keptFor: ["busy time"] })
+      render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><DesktopCalendar withLists={false} /></MemoryRouter></QueryClientProvider>)
+      expect(await screen.findByRole("combobox", { name: "Whose calendar" })).toBeTruthy()
+    })
+
+    it("does not offer the switcher before the setting is read, and falls back to it if it cannot be", async () => {
+      signedInAs("ada")
+      let answer: (value: OperatorAccountWire) => void = () => {}
+      calls.operatorAccount.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      show(<DesktopCalendar withLists={false} />)
+      await screen.findByTestId("time-grid")
+      expect(screen.queryByRole("combobox", { name: "Whose calendar" })).toBeNull()
+      answer({ ...UNSET, accountId: "bo", state: "merged" })
+      expect(await screen.findByRole("combobox", { name: "Whose calendar" })).toBeTruthy()
+    })
+
+    it("shows the switcher when the setting cannot be read", async () => {
+      signedInAs("ada")
+      calls.operatorAccount.mockRejectedValue(new Error("down"))
+      show(<DesktopCalendar withLists={false} />)
+      expect(await screen.findByRole("combobox", { name: "Whose calendar" })).toBeTruthy()
+    })
   })
 
   it("re-plans from now in one step", async () => {
