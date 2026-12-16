@@ -230,6 +230,20 @@ describe("message kinds, comments and problems", () => {
   })
 })
 
+describe("engines that report no cache writes", () => {
+  it("names an engine that reported cache reads and no writes, and says why", async () => {
+    getMock.mockImplementation(async (path: string) => {
+      const data = answerFor(path, {})
+      return { ...data, byEngine: data.byEngine.map((group, index) => (index === 0 ? { ...group, tokens: { ...group.tokens, cacheRead: 500, cacheWrite: 0 } } : { ...group, tokens: { ...group.tokens, cacheRead: 500, cacheWrite: 7 } })) }
+    })
+    renderAt("")
+    await ready()
+    const notes = screen.getByTestId("usage-notices").textContent!
+    expect(notes).toContain(`${usageFixture().byEngine[0]!.key} reported cache reads but no cache writes`)
+    expect(notes).toContain("counts as input")
+  })
+})
+
 describe("what it shows", () => {
   it("draws the tiles from the totals", async () => {
     renderAt("")

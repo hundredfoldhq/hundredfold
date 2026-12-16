@@ -27,6 +27,10 @@ function noticesOf(data: UsageAnalytics, timeZone: string): string[] {
   if (missing > 0) {
     notes.push(`${plural(missing, "turn", "turns")} reported no token count, so ${missing === 1 ? "it is" : "they are"} missing from the token figures (of ${formatExact(data.totals.turns)} in all).`)
   }
+  const readOnly = data.byEngine.filter((group) => group.tokens.cacheRead > 0 && group.tokens.cacheWrite === 0).map((group) => group.key)
+  if (readOnly.length > 0) {
+    notes.push(`${readOnly.join(", ")} reported cache reads but no cache writes. Providers with an automatic cache, such as DeepSeek's, report only hits, and what they did not read from the cache counts as input.`)
+  }
   return notes
 }
 
