@@ -7,6 +7,7 @@ import {
 import { GuardedSocket, StaleGatewayGenerationError, quietSocket } from "./native-gateway-socket"
 import { nativeErrorMessage } from "./native-error"
 import { gatewayAddressCandidates } from "./gateway-address"
+import { endPhoneNotices } from "@/platform/phone-notices"
 import { createNativeGatewayTransport, pairNativeGateway } from "./native-gateway-transport"
 import {
   loadNativeGatewayProfiles,
@@ -234,6 +235,9 @@ export class NativeGatewayProfiles {
     // gateway: picking A again while a switch to B is still running has to come back to A.
     if (id === this.#endOfQueue()) return
     const profile = this.#profile(id)
+    // What the phone holds was set for the gateway now in use, and a read of its calendar still coming must not set it after.
+    // Not waited on: the selection must not change order because of the phone.
+    if (this.#snapshot.activeId && this.#snapshot.activeId !== id) void endPhoneNotices(this.options.bridge.phoneNotices)
     this.#update({ ...this.#snapshot, status: "switching", switchingProfileId: id, failedProfileId: undefined, error: undefined, notice: undefined })
     // The generation this selection created, taken before any await: a later
     // selection that commits meanwhile must not be mistaken for this one.
@@ -300,6 +304,8 @@ export class NativeGatewayProfiles {
     })
     await this.#flushDurable()
     this.options.forgetProfile?.(id)
+    // Notifications the phone holds were set for this gateway's calendar.
+    if (wasActive) await endPhoneNotices(this.options.bridge.phoneNotices)
     await this.options.bridge.forget({ target: { origin: profile.origin } })
   }
 

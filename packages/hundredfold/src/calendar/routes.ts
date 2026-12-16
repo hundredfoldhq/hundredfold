@@ -21,6 +21,8 @@ import type { GoogleSync } from "./google/sync.js";
 import { refusesTurningOn } from "./operator-account.js";
 import type { CalendarConfigSource } from "./store.js";
 import { OPERATOR_ACCOUNT_ROUTES } from "./operator-account-routes.js";
+import type { CalendarNotices } from "./notices.js";
+import { NOTICE_ROUTES } from "./notice-routes.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
 import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
 import { calendarReply } from "./privacy/calendar-replies.js";
@@ -72,6 +74,8 @@ export interface CalendarApiDeps {
   google(): GoogleAuth;
   /** The gateway's sync of them. */
   googleSync(): GoogleSync;
+  /** The gateway's block-start and daily-plan notices, when it has started them. */
+  notices(): CalendarNotices | undefined;
   /** The instance home. */
   home: string;
   /** The gateway's scheduler runs. */
@@ -264,6 +268,7 @@ const ROUTES: readonly CalendarRoute[] = [
   ...BLOCK_ROUTES,
   ...PLAN_ROUTES,
   ...CHANGE_ROUTES,
+  ...NOTICE_ROUTES,
   ...RUN_ROUTES,
   ...SERIES_ROUTES,
   ...OPERATOR_ACCOUNT_ROUTES,

@@ -591,3 +591,65 @@ describe("told means it got there", () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 });
+
+describe("what the phone is to hold ahead (upcoming)", () => {
+  it("lists the notices the owner will be told, worded as the in-app ones and due at the lead time, in time order", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Second").id, "2027-01-04T14:00:00.000Z", "2027-01-04T15:00:00.000Z");
+    const first = todo("First");
+    place("@operator", first.id, "2027-01-04T10:00:00.000Z", "2027-01-04T10:30:00.000Z");
+    const notice = make();
+    const upcoming = notice.upcoming("@operator");
+    expect(upcoming.map((entry) => [entry.title, entry.body, entry.dueAt])).toEqual([
+      ["Starting at 10:00: First", `${first.id} · until 10:30`, "2027-01-04T09:55:00.000Z"],
+      ["Starting at 14:00: Second", expect.stringContaining("until 15:00"), "2027-01-04T13:55:00.000Z"],
+    ]);
+    // The key is the one the in-app notice carries, so the phone's and the app's are one notice.
+    notice.tick();
+    clock = at("09:56");
+    notice.tick();
+    expect(told.map((entry) => entry.key)).toContain(upcoming[0].key);
+  });
+
+  it("holds nothing for an owner who asked for none, for another's, or with the calendar off", () => {
+    calendarOf("@operator", "UTC", "runs:\n  hourly: true");
+    calendarOf("user:u1", "UTC", ON);
+    place("@operator", todo("Mine").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    const notice = make();
+    expect(notice.asksForNotices("@operator")).toBe(false);
+    expect(notice.upcoming("@operator")).toEqual([]);
+    expect(notice.upcoming("user:u1")).toEqual([]);
+    calendarOn = false;
+    expect(notice.asksForNotices("user:u1")).toBe(false);
+    expect(notice.upcoming("user:u1")).toEqual([]);
+  });
+
+  it("leaves out what is over, what is past two days, and a block that has begun or is done", () => {
+    calendarOf("@operator", "UTC", ON);
+    place("@operator", todo("Over").id, "2027-01-04T08:00:00.000Z", "2027-01-04T08:30:00.000Z");
+    place("@operator", todo("Soon").id, "2027-01-04T11:00:00.000Z", "2027-01-04T11:30:00.000Z");
+    place("@operator", todo("Far").id, "2027-01-07T11:00:00.000Z", "2027-01-07T11:30:00.000Z");
+    expect(make().upcoming("@operator").map((entry) => entry.title)).toEqual(["Starting at 11:00: Soon"]);
+  });
+
+  it("names a Todo its owner may not read as busy time, as the in-app notice does, and never keys on a Todo", () => {
+    calendarOf("@operator", "UTC", ON);
+    makePrivate(db, "diary", { personalOwner: "user:ada" });
+    const secret = todo("Private dentist", "diary");
+    place("@operator", secret.id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    const [entry] = make().upcoming("@operator");
+    expect(entry.title).toBe("Starting at 10:00: Busy");
+    expect(JSON.stringify(entry)).not.toContain("Private dentist");
+    expect(JSON.stringify(entry)).not.toContain(secret.id);
+  });
+
+  it("offers the plan of a day that has yet to start, with its lines", () => {
+    calendarOf("@operator", "UTC", PLAN);
+    clock = at("06:00");
+    place("@operator", todo("Plan me").id, "2027-01-04T10:00:00.000Z", "2027-01-04T11:00:00.000Z");
+    const plans = make().upcoming("@operator").filter((entry) => entry.kind === "daily_plan");
+    expect(plans.length).toBeGreaterThan(0);
+    expect(plans[0].title).toBe("Today's plan: 1 block");
+    expect(plans[0].body).toContain("Plan me");
+  });
+});

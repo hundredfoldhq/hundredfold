@@ -5,6 +5,7 @@ import { queryClient } from '@/lib/query-client'
 import { ThemeProvider } from "@/routes/providers"
 import { SettingsProvider, DocumentTitle } from "@/routes/settings-provider"
 import { useQueryInvalidation } from '@/hooks/use-query-invalidation'
+import { usePhoneNotices } from '@/hooks/use-phone-notices'
 import { BrandFavicon } from '@/components/brand-favicon'
 import { GatewayProvider } from '@/hooks/use-gateway'
 import { AuthGate, AuthProvider, useAuth } from "@/routes/auth-provider"
@@ -26,6 +27,12 @@ export function QueryInvalidationBridge() {
   return null
 }
 
+/** Keeps the phone's own calendar notifications in step with the calendar (the mobile shell only; nothing elsewhere). */
+export function PhoneNoticesBridge() {
+  usePhoneNotices()
+  return null
+}
+
 /** Which 3-letter prefixes name a live board, app-wide: a Todo id reads as a
  *  mention in a chat message, a Todo body, and a comment alike, so the answer
  *  cannot belong to one route. */
@@ -42,6 +49,7 @@ function OperatorProviders({ children }: { children: ReactNode }) {
         <DocumentTitle />
         <BrandFavicon />
         <QueryInvalidationBridge />
+        <PhoneNoticesBridge />
         {/* Before the host bridge, so the sink is registered by the
             time a frame can route into it. */}
         <Notices />

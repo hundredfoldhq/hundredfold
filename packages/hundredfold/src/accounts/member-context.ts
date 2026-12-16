@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { GoogleAuth } from "../calendar/google/oauth.js";
 import type { GoogleSync } from "../calendar/google/sync.js";
+import type { CalendarNotices } from "../calendar/notices.js";
 import type { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -24,6 +25,8 @@ export interface MemberRouterDeps {
   /** The gateway's Google connections, and its sync of them: a member connects their own account through them. */
   calendarGoogle?: () => GoogleAuth;
   calendarGoogleSync?: () => GoogleSync;
+  /** The gateway's block-start and daily-plan notices, whose next ones a member's phone holds. */
+  calendarNotices?: () => CalendarNotices | undefined;
 }
 
 /** What a member route is given: the request, who is asking, and the path's parameters. */

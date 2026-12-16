@@ -324,6 +324,23 @@ async function seedApi(baseUrl, repo) {
   const sessions = await call('GET', '/api/sessions')
   const list = Array.isArray(sessions) ? sessions : sessions.sessions ?? []
   writeFixtures(repo, list, created)
+  if (process.env.HUNDREDFOLD_CAPTURE_SEED_PAGES) seedCalendarHookRuns(repo)
+}
+
+// Runs of a hook on calendar events, beside the Todo runs the Hooks page already lists: one on the operator's calendar
+// and one on a member's (which says whose it is and nothing of what failed). Written at the api step, once the gateway has
+// made the table. Times are between the Todo runs the seed has just made, so the two kinds are seen in order.
+function seedCalendarHookRuns(repo) {
+  const db = openDb(repo)
+  try {
+    const insert = db.prepare(`INSERT INTO calendar_hook_runs (id, hook_id, event, owner, payload_digest, action, status, chain, started_at, ended_at, error)
+      VALUES (?, 'calendar-watch', ?, ?, 'fixture', 'command', ?, '[]', ?, ?, ?)`)
+    const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString()
+    insert.run('chf_fixture00001', 'calendar.busy_changed', '@operator', 'ok', ago(0), ago(0), null)
+    insert.run('chf_fixture00002', 'calendar.block_changed', 'user:member-fixture', 'error', ago(0), ago(0), 'the action failed (its message is not shown for a member\'s calendar)')
+  } finally {
+    db.close()
+  }
 }
 
 if (mode === 'db') seedDb(third)

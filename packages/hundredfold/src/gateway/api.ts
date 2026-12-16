@@ -695,7 +695,8 @@ export function calendarServices(context: ApiContext) {
     db: initDb, config: () => context.getConfig(), auth: google, repair,
     personalBoard: (owner) => ownerPersonalBoard({ getConfig: context.getConfig, emit: context.emit }, owner),
   }));
-  return { home, repair, google, googleSync };
+  const notices = () => context.calendarNotices;
+  return { home, repair, google, googleSync, notices };
 }
 
 /**

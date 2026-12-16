@@ -91,6 +91,7 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
     calendarTurnedOn: () => turnCalendarJobOn(),
     calendarGoogle: calendarServices(deps.apiContext).google,
     calendarGoogleSync: calendarServices(deps.apiContext).googleSync,
+    calendarNotices: calendarServices(deps.apiContext).notices,
   });
 }
 

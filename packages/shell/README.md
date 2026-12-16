@@ -318,6 +318,26 @@ The Kotlin onset detector, playback ledger and interrupt guard have JVM unit tes
 cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest
 ```
 
+## Calendar notifications on the phone
+
+The phone shows calendar notices (a block starting, the day's plan) by itself, with the app in the background. The
+page sets each one ahead of time through `phoneNotices` on the native bridge (mobile only), which is the notification
+plugin's local, scheduled notifications behind `capabilities/phone-notices.json`. There is no push service, and no Apple
+or Google account or key. The page takes back and sets again everything it holds each time it reads the calendar, and
+takes it all back on sign-out, unpairing, removing the gateway and turning notices off.
+
+- **Exact alarms.** `AndroidManifest.xml` declares `USE_EXACT_ALARM` (granted automatically on Android 13 and later), so a
+  notice comes at its minute. Without it the phone may deliver it inside a window of several minutes (seen on the
+  emulator). On an Android version where exact alarms are not granted the notice still comes, perhaps late, and nothing
+  fails. **Google Play allows this permission only for alarm and calendar apps, and asks for a declaration, so it has to
+  be looked at again if the app ever goes on Play.**
+- **A new native plugin:** people need a new build of the app. An older build shows notices on the page, as before.
+- **iOS is untested:** nothing here has been run on an iPhone or the iOS simulator. The plugin supports local scheduled
+  notifications there, and the lock screen shows what the phone's preview setting allows.
+- The notification plugin keeps a tap listener for the life of the page (no `remove_listener` permission exists in the
+  pinned version), and its list of pending notifications comes back empty on Android, so the page keeps the numbers it
+  set (`hundredfold.phone-notice-ids`) to take them back.
+
 ## Android toolchain (no root, nothing system-wide)
 
 Everything lives under one directory you choose; `$TOOLCHAIN` below. Versions are
