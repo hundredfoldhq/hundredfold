@@ -56,7 +56,7 @@ describe('no monthly limit', () => {
     show()
     expect(await screen.findByText('$42.50 so far, no limit')).toBeTruthy()
     // The daily limit is what is left to stop a fault that keeps starting runs, so the screen says so, with the count.
-    expect(screen.getByText(/The limit on runs a day is the only brake left: 3 of 30 runs today\./)).toBeTruthy()
+    expect(screen.getByText(/No monthly limit stops scheduler runs\. The limit on runs a day still does: 3 of 30 runs today\./)).toBeTruthy()
     expect(screen.queryByText(/of \$/)).toBeNull()
     expect(screen.queryByText(/Limit reached/)).toBeNull()
     expect(screen.queryByText(/NaN|Infinity/)).toBeNull()

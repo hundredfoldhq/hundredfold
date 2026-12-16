@@ -170,7 +170,7 @@ describe("remote MCP tool profile", () => {
       { op: "override", args: { day: "2027-01-05", kind: "reset" } }, { op: "work_block" }, { op: "work_block", args: { id: "w" } },
       { op: "work_block", args: { id: "w", remove: true } }, { op: "link_event", args: event }, { op: "link_event", args: { ...event, unlink: true } },
       { op: "link_event", args: { ...event, ignore: true } }, { op: "skip", todoId: "TST-2" }, { op: "run" }, { op: "replan_from_now" },
-      { op: "settings" }, { op: "settings", args: { set: { horizonDays: 9 }, limits: { monthlyUsd: null } } },
+      { op: "settings" }, { op: "settings", args: { set: { horizonDays: 9 } } }, { op: "settings", args: { limits: { monthlyUsd: null } } },
     ];
     expect(new Set(ops.map(({ op }) => op))).toEqual(new Set((calendar.inputSchema.properties.op as { enum: string[] }).enum));
     const called = new Set<string>();

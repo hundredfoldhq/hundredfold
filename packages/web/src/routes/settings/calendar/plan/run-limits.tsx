@@ -47,7 +47,7 @@ function Unlimited({ label, used, perDay }: { label: string; used: number; perDa
         <span className="text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">{usd(used)} so far, no limit</span>
       </div>
       <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-        Nothing stops scheduler runs for what they cost. The limit on runs a day is the only brake left:
+        No monthly limit stops scheduler runs. The limit on runs a day still does:
         {perDay.limit === null ? "" : ` ${perDay.used} of ${countOf(perDay.limit, "run")} today.`}
       </p>
     </FieldBlock>
