@@ -49,6 +49,13 @@ export interface FillOptions {
   setBy: string;
   /** Leave closed Todos as they are (the upgrade and a tree that moves). A Todo made closed is not a case: it is filled. */
   skipClosed?: boolean;
+  /**
+   * A Todo whose row changed gets a new version, so a client holding the old one reads it again. Off for the upgrade (it
+   * is not an edit) and for a Todo the same write has already advanced.
+   */
+  bumpVersion?: boolean;
+  /** The Todo the write itself already advanced. */
+  except?: string;
 }
 
 /**
@@ -80,6 +87,7 @@ export function fillBoardPerson(db: DatabaseType, todoIds: readonly string[], op
     }
     // The calendar a Todo is on follows its person, and the operator's is the default one: only another person moves it.
     if (owner !== OPERATOR_ASSIGNEE || current !== null) calendarMoved = true;
+    if (opts.bumpVersion && id !== opts.except) db.prepare("UPDATE work_items SET updated_at = ?, version = version + 1 WHERE id = ?").run(now, id);
     filled.push(id);
   }
   if (calendarMoved) notifyDispatchScheduleChanged();

@@ -924,7 +924,7 @@ export function updateWorkItemConditional(
       writeOwnership(db, current, plan, { actor: opts.actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
       // A root moved onto a personal board brings its whole tree with it: every Todo in it takes the owner as its person.
       if (owner !== null && typeof input.department === 'string' && input.department !== current.department) {
-        fillBoardPerson(db, treeOf(db, id), { setBy: opts.actor ?? 'operator', skipClosed: true });
+        fillBoardPerson(db, treeOf(db, id), { setBy: opts.actor ?? 'operator', skipClosed: true, bumpVersion: true, except: id });
       }
       // Clearing the start date took a scheduled dispatch with it: say so, since nothing will start the Todo now.
       if (startDateEdit.disarmed) {
@@ -1000,7 +1000,7 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
     const releasedSessions = releaseOnOwnerChange(db, current, input.assignee !== undefined ? plan.assignee : undefined);
     writeOwnership(db, current, plan, { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
     if (owner !== null && changedFields.some((field) => field.name === 'department')) {
-      fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true });
+      fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true, bumpVersion: true, except: id });
     }
     appendWorkItemEvent({
       workItemId: id,

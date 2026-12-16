@@ -83,7 +83,8 @@ export function NewTodoDialog({
   const personal = useForPersonalBoard(parentId.trim(), department, defaults?.departments)
   const assignee = personal ? null : chosenAgent
   const [person, setPerson] = useState<string | null>(null)
-  const operatorSelf = useOperatorSelf(person === OPERATOR_ASSIGNEE)
+  // On a personal board the person is its owner, the operator here, whatever the form says: it is shown, never chosen or sent.
+  const operatorSelf = useOperatorSelf(personal || person === OPERATOR_ASSIGNEE)
   const [priority, setPriority] = useState(0)
   const [due, setDue] = useState<TodoDateValue | null>(null)
   const zone = useTimeZone()
@@ -151,7 +152,7 @@ export function NewTodoDialog({
   const create = useCallback(async (keepOpen: boolean) => {
     const nextTitle = title.trim()
     if (!nextTitle || busy) return
-    if (defaults?.askAssignee && !assignee && !person) {
+    if (defaults?.askAssignee && !assignee && !person && !personal) {
       setError("Pick who this is assigned to")
       setPicker(personal ? "person" : "assignee")
       return
@@ -172,7 +173,8 @@ export function NewTodoDialog({
         ...(hasParent ? {} : sprintChoice !== undefined || sprintId !== null ? { sprint: sprintId } : {}),
       })
       try {
-        await assignOnCreate(created.workItem, { assignee, person })
+        // Naming the operator here would make the Todo wait on them: the gateway sets the board's owner as the person itself.
+        await assignOnCreate(created.workItem, { assignee, person: personal ? null : person })
       } catch (caught) {
         // The Todo exists: clear the form so another click cannot create it again, and say which slot is still unset.
         reset()
@@ -295,12 +297,13 @@ export function NewTodoDialog({
           </PropertyChip>}
           <PropertyChip
             icon={<UserRound size={13} aria-hidden />}
-            label={person ? (person === OPERATOR_ASSIGNEE ? operatorSelf.label : <MemberName identity={person} />) : "Person"}
+            label={personal ? operatorSelf.label : person ? (person === OPERATOR_ASSIGNEE ? operatorSelf.label : <MemberName identity={person} />) : "Person"}
             testId="todo-new-person-chip"
             active={picker === "person"}
+            readOnly={personal}
             onClick={() => togglePicker("person")}
           >
-            {desktopPicker("person")}
+            {!personal && desktopPicker("person")}
           </PropertyChip>
           {!underSeededParent && <PropertyChip
             icon={<Building2 size={13} aria-hidden />}

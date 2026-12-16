@@ -227,6 +227,7 @@ import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "../work-items/operator-ass
 import { resolveTodoEditAuthority, todoEditRefusal } from "./todo-edit-authority.js";
 import { ownershipEditProblem } from "../accounts/todo-person.js";
 import { PersonalBoardPersonError } from "../work-items/board-person.js";
+import { announceTreeBelow } from "../work-items/tree-announce.js";
 import { isTodoId, resolveTodoIdPrefix } from "../work-items/id.js";
 import {
   addComment,
@@ -1008,6 +1009,8 @@ function commitTodoMetadataPatch(
       ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
     });
     if (!result) return { ok: false, status: 404, body: { error: "Not found" } };
+    // A root that changed board changes how every Todo below it reads, so each is announced, not only the root.
+    if (!result.replayed && item.id === item.rootId && patch.department !== undefined && patch.department !== item.department) announceTreeBelow(item.id, item.department);
     const activityReceiptId = persistTodoMutationActivity(
       req, context, result.item, "metadata-updated", !result.replayed, undefined,
       patch.department !== undefined ? departmentBefore(item) : undefined,

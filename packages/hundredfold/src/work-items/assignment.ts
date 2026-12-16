@@ -5,6 +5,7 @@ import { assertMayHold } from './department-guard.js';
 import { isDepartmentArchived, usableDefaultDepartment } from './department-archive.js';
 import { departmentBefore } from './board-of.js';
 import { notifyTodoChanged } from './live-events.js';
+import { announceTreeBelow } from './tree-announce.js';
 import type { WriteOrigin } from './origin.js';
 import {
   appendWorkItemEvent,
@@ -158,7 +159,7 @@ export function assignWorkItem(
     const owner = landingOwner(db, item, department);
     writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, id), { assignee }, owner), { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
     // Assigning can move a root onto another board, and its tree with it; a personal board's owner is every person on it.
-    if (owner !== null && department !== item.department) fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true });
+    if (owner !== null && department !== item.department) fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true, bumpVersion: true, except: id });
     const releasedSessions = releaseSelfStartedLinks(db, id, { exceptEmployee: assignee ?? undefined });
     const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, origin, releasedSessions }));
     leftBoard = departmentBefore(item) !== department ? departmentBefore(item) : undefined;
@@ -168,5 +169,7 @@ export function assignWorkItem(
   // Whichever writer reached the assignment (the route, delegation), a card that left its board is announced
   // as having done so: the route's own event carries the same fact for the operator's browsers.
   if (result && leftBoard !== undefined && !announcesMove) notifyTodoChanged(result, 'board-moved', undefined, leftBoard);
+  // The Todos below a root that changed board read differently too, and their pages are told by an event naming them.
+  if (result && leftBoard !== undefined) announceTreeBelow(result.id, leftBoard);
   return result;
 }
