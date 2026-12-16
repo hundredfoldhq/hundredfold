@@ -273,7 +273,7 @@ Press **+** to block out time. There are four kinds, each with an optional **not
 |---|---|
 | **Block time** | One stretch of one day. No repeat and no buffers. It replaces what were called Start early, Start late and Block a time |
 | **Unavailable** | Time you cannot work. It can repeat and have its own buffers. It was called a busy block |
-| **Days off** | Whole days. It was called time off |
+| **Days off** | Whole days. It can repeat, such as every Friday. It was called time off |
 | **Fixed event** | Something that happens at a set time, such as a standing meeting. It needs a title, may repeat, and keeps the usual buffers |
 
 No work is placed in any of them. A deadline warning may offer to free an Unavailable or a Block time that is in the way,
@@ -300,7 +300,7 @@ Google events, and does not write these back.
 
 ### Take days off
 
-Press **+**, then **Days off**, and choose the first and last day. Work on those days moves elsewhere within seconds.
+Press **+**, then **Days off**, and choose the first and last day. To have them come back, such as every Friday, choose a **Repeat**; changing a repeating one later, its note for instance, keeps the repeat. Work on those days moves elsewhere within seconds.
 Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Days off** at the
 top of the day and delete it.
 

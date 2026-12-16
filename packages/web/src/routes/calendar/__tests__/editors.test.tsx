@@ -206,7 +206,7 @@ describe("an entry opened on a slot", () => {
 describe("the note and the block, by keyboard", () => {
   const open = async (busy: BusyWire) => {
     show({ busy: [busy] })
-    const card = await screen.findByRole("button", { name: /Block time|Busy|Standup|Dentist|Fridays off|Days off/ })
+    const card = (await screen.findAllByRole("button", { name: /Block time|Busy|Standup|Dentist|Fridays off|Days off/ }))[0]!
     card.focus()
     await userEvent.keyboard("{Enter}")
     return screen.findByRole("dialog")
@@ -271,6 +271,27 @@ describe("the note and the block, by keyboard", () => {
     await waitFor(() => expect(calls.patchBusy).toHaveBeenCalledWith("busy_1", expect.objectContaining({
       note: "late", start: `${TODAY}T22:00:00.000Z`, end: "2026-03-07T00:00:00.000Z",
     })))
+  })
+
+  const acrossMidnight = () => stored({
+    start: `${TODAY}T22:00:00.000Z`, end: "2026-03-07T02:00:00.000Z", seriesStart: `${TODAY}T22:00:00.000Z`, seriesEnd: "2026-03-07T02:00:00.000Z",
+  })
+
+  it("does not ask again for a Block time left across midnight, which a change of the calendar's zone may have caused", async () => {
+    const dialog = await open(acrossMidnight())
+    fireEvent.change(within(dialog).getByLabelText("Note (optional)"), { target: { value: "late" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchBusy).toHaveBeenCalledWith("busy_1", expect.objectContaining({
+      note: "late", start: `${TODAY}T22:00:00.000Z`, end: "2026-03-07T02:00:00.000Z",
+    })))
+  })
+
+  it("asks again when the times of a Block time across midnight are changed", async () => {
+    const dialog = await open(acrossMidnight())
+    fireEvent.change(within(dialog).getByLabelText("End"), { target: { value: "03:00" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("ends on the day it starts")
+    expect(calls.patchBusy).not.toHaveBeenCalled()
   })
 
   it("opens a stored kind as what it is, and whole days as Days off", async () => {
