@@ -57,7 +57,7 @@ describe("every call of an engine for a held session", () => {
     const engine = { name: "claude", run: vi.fn().mockResolvedValue(answered) };
     expect(await timedEngine(engine).run(opts(id))).toMatchObject({ result: "", error: expect.stringMatching(/not available/) });
     writeGate("claude", "2.1.348", "passed");
-    expect(await timedEngine({ name: "codex", run: engine.run }).run(opts(id))).toMatchObject({ error: expect.stringMatching(/engine it was made on/) });
+    expect(await timedEngine({ name: "codex", run: engine.run }).run(opts(id))).toMatchObject({ error: expect.stringMatching(/its own engine/) });
     expect(engine.run).not.toHaveBeenCalled();
   });
 
