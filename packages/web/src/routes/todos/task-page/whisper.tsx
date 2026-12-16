@@ -208,29 +208,29 @@ export function actorLabel(actor: string | null, byName: Map<string, Employee>, 
   return activityActorWord(actor, viewer) ?? displayNameOf(actor, byName, viewer)
 }
 
+/** The words of a Todo's making, which name a session only as a link, and only for a reader who may open it. */
+function CreationText({ made, byName }: { made: ReturnType<typeof describeCreation>; byName: Map<string, Employee> }) {
+  const viewer = useViewer()
+  const session = (id: string | null | undefined, label: string) => (id ? <SessionRef sessionId={id} byName={byName} inline label={label} /> : label)
+  switch (made.kind) {
+    case "operator": return <>{viewer === "member" ? "Operator" : "You"} created this Todo</>
+    case "member": return <><MemberChip identity={made.identity} /> created this Todo</>
+    case "employee": {
+      const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An employee"
+      return <>{who} created this Todo {made.how === "from a session" ? <>from {session(made.sessionId, "a session")}</> : made.how}</>
+    }
+    default: return made.sessionId ? <>Created in {session(made.sessionId, "chat")}</> : <>{made.text}</>
+  }
+}
+
 /** The first line of the tab: who made the Todo and from where, in words a reader can place. */
 function CreatedLine({ event, byName }: { event: WorkItemEventWire; byName: Map<string, Employee> }) {
-  const viewer = useViewer()
   const detail = event.detail ?? {}
-  const made = describeCreation(
-    { source: event.actor ?? "", sourceRef: typeof detail.sourceRef === "string" ? detail.sourceRef : null, createdBy: typeof detail.createdBy === "string" ? detail.createdBy : null },
-    viewer,
-  )
-  const session = (id: string | null | undefined, label: string) => (id ? <SessionRef sessionId={id} byName={byName} inline label={label} /> : label)
+  const text = (value: unknown) => (typeof value === "string" ? value : null)
+  const made = describeCreation({ source: event.actor ?? "", sourceRef: text(detail.sourceRef), createdBy: text(detail.createdBy) }, useViewer())
   return (
     <FeedLine icon={<Plus size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
-      <span className="font-semibold text-[var(--text-secondary)]">
-        {made.kind === "operator" && <>{viewer === "member" ? "Operator" : "You"} created this Todo</>}
-        {made.kind === "member" && <><MemberChip identity={made.identity} /> created this Todo</>}
-        {made.kind === "employee" && (
-          <>
-            {made.employee ? displayNameOf(made.employee, byName, viewer) : "An employee"} created this Todo {made.how === "from a session"
-              ? <>from {session(made.sessionId, "a session")}</>
-              : made.how}
-          </>
-        )}
-        {made.kind === "plain" && <>{made.sessionId ? <>Created in {session(made.sessionId, "chat")}</> : made.text}</>}
-      </span>
+      <span className="font-semibold text-[var(--text-secondary)]"><CreationText made={made} byName={byName} /></span>
     </FeedLine>
   )
 }

@@ -8,11 +8,39 @@ import { invalidateTodoCaches } from "../../todo-edit-request"
 import { latestTodoVersion, todoWriteScope } from "../todo-write-queue"
 import { useReadsCalendar } from "./use-reads-calendar"
 
+/** What the last write took off the calendar, while one Undo can still put it back (plan call C63). */
+function useTakenOff(id: string, setError: (message: string | null) => void) {
+  const qc = useQueryClient()
+  const [taken, setTaken] = useState<{ changeId: string; text: string } | null>(null)
+  const takeBack = useMutation({
+    mutationFn: (changeId: string) => undoChange(changeId),
+    onSuccess: async () => {
+      setTaken(null)
+      await Promise.all([invalidateTodoCaches(qc, id), qc.invalidateQueries({ queryKey: ["work-item", id, "schedule"] })])
+    },
+    onError: async (cause) => {
+      setTaken(null)
+      setError(operatorSafeTodoError(cause, cause instanceof ApiError ? cause.message : "Couldn't undo that"))
+      await qc.invalidateQueries({ queryKey: ["work-item", id, "schedule"] })
+    },
+  })
+  return {
+    /** Present while the last write can be taken back; the Planned line says what it was. */
+    undo: taken && { text: taken.text, run: () => takeBack.mutate(taken.changeId), running: takeBack.isPending },
+    forget: () => setTaken(null),
+    remember(written: TodoScheduleWire, patch: SchedulePatchWire) {
+      if (!written.changeId || !(patch.removeFromCalendar || patch.autoSchedule === false)) return
+      setTaken({ changeId: written.changeId, text: patch.removeFromCalendar ? "Taken off the calendar" : "Auto-schedule turned off" })
+    },
+  }
+}
+
 /** A Todo's scheduling fields, their calendar's schedules, and the one way to write them. */
 export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
   const qc = useQueryClient()
   const { id, version } = detail.workItem
   const [error, setError] = useState<string | null>(null)
+  const taken = useTakenOff(id, setError)
   // Keyed on the Todo's version, so an edit from anywhere reads the fields again.
   const view = useQuery({
     queryKey: ["work-item", id, "schedule", version],
@@ -27,19 +55,15 @@ export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
     enabled: useReadsCalendar(owner) && enabled,
     retry: false,
   })
-  // What the last write took off the calendar, while one Undo can still put it back.
-  const [undo, setUndo] = useState<{ changeId: string; text: string } | null>(null)
   const save = useMutation({
     scope: todoWriteScope(id),
     mutationFn: (patch: SchedulePatchWire) => patchTodoSchedule(id, { ...patch, expectedVersion: latestTodoVersion(qc, id, version!) }),
     onMutate: () => {
       setError(null)
-      setUndo(null)
+      taken.forget()
     },
     onSuccess: async (written: TodoScheduleWire, patch: SchedulePatchWire) => {
-      if (written.changeId && (patch.removeFromCalendar || patch.autoSchedule === false)) {
-        setUndo({ changeId: written.changeId, text: patch.removeFromCalendar ? "Taken off the calendar" : "Auto-schedule turned off" })
-      }
+      taken.remember(written, patch)
       qc.setQueryData(["work-item", id, "schedule", written.version], written)
       qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
         current ? { ...current, workItem: { ...current.workItem, version: written.version } } : current)
@@ -50,22 +74,9 @@ export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
       await invalidateTodoCaches(qc, id)
     },
   })
-  const takeBack = useMutation({
-    mutationFn: (changeId: string) => undoChange(changeId),
-    onSuccess: async () => {
-      setUndo(null)
-      await Promise.all([invalidateTodoCaches(qc, id), qc.invalidateQueries({ queryKey: ["work-item", id, "schedule"] })])
-    },
-    onError: async (cause) => {
-      setUndo(null)
-      setError(operatorSafeTodoError(cause, cause instanceof ApiError ? cause.message : "Couldn't undo that"))
-      await qc.invalidateQueries({ queryKey: ["work-item", id, "schedule"] })
-    },
-  })
   return {
     view: enabled ? view.data : undefined,
-    /** Present while the last write can be taken back; the Planned line says what it was. */
-    undo: undo && { text: undo.text, run: () => takeBack.mutate(undo.changeId), running: takeBack.isPending },
+    undo: taken.undo,
     /** Undefined until read, and where they may not be: another person's calendar answers 403. */
     schedules: schedules.data,
     save: save.mutate,

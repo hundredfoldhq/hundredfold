@@ -48,14 +48,42 @@ function Blocks({ planned }: { planned: Extract<PlannedWire, { state: "planned" 
   )
 }
 
+function Actions({ view, schedule, planned, editable }: { view: TodoScheduleWire; schedule: Schedule; planned: PlannedWire; editable: boolean }) {
+  // Remove takes what has not started, and a Todo at its fixed time changes that time instead.
+  const remove = editable && planned.state === "planned" && planned.removable > 0 && !planned.atFixedTime
+  // Auto-schedule is off, and only the Todo's own time could put it on the calendar.
+  const again = editable && !view.autoSchedule && view.fixedStart === null
+  if (!remove && !again) return null
+  const button = (testId: string, label: string, patch: Parameters<Schedule["save"]>[0]) => (
+    <Button variant="secondary" size="sm" disabled={schedule.saving} data-testid={testId} className="max-[700px]:!h-11" onClick={() => schedule.save(patch)}>
+      {label}
+    </Button>
+  )
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {remove && button("rail-planned-remove", "Remove from calendar", { removeFromCalendar: true })}
+      {again && button("rail-planned-schedule", "Schedule it", { autoSchedule: true })}
+    </div>
+  )
+}
+
+function Undo({ undo }: { undo: NonNullable<Schedule["undo"]> }) {
+  return (
+    <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--text-secondary)]" data-testid="rail-planned-undo">
+      {undo.text}.
+      <button
+        type="button" disabled={undo.running} onClick={undo.run}
+        className="focus-outline rounded-[var(--radius-sm)] font-semibold text-[var(--accent)] hover:underline max-[700px]:min-h-11"
+      >
+        Undo
+      </button>
+    </p>
+  )
+}
+
 export function PlannedLine({ view, schedule, editable }: { view: TodoScheduleWire; schedule: Schedule; editable: boolean }) {
   const planned = view.planned
   if (!planned) return null
-  const scheduled = planned.state === "planned"
-  const fixed = scheduled && planned.atFixedTime
-  const remove = editable && scheduled && planned.removable > 0 && !fixed
-  // Auto-schedule is off, and only the Todo's own time could put it on the calendar.
-  const again = editable && !view.autoSchedule && view.fixedStart === null
   return (
     <div
       data-testid="rail-planned"
@@ -75,37 +103,8 @@ export function PlannedLine({ view, schedule, editable }: { view: TodoScheduleWi
             )}
         </div>
       </div>
-      {(remove || again) && (
-        <div className="flex flex-wrap gap-1.5">
-          {remove && (
-            <Button
-              variant="secondary" size="sm" disabled={schedule.saving} data-testid="rail-planned-remove"
-              className="max-[700px]:!h-11" onClick={() => schedule.save({ removeFromCalendar: true })}
-            >
-              Remove from calendar
-            </Button>
-          )}
-          {again && (
-            <Button
-              variant="secondary" size="sm" disabled={schedule.saving} data-testid="rail-planned-schedule"
-              className="max-[700px]:!h-11" onClick={() => schedule.save({ autoSchedule: true })}
-            >
-              Schedule it
-            </Button>
-          )}
-        </div>
-      )}
-      {schedule.undo && (
-        <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--text-secondary)]" data-testid="rail-planned-undo">
-          {schedule.undo.text}.
-          <button
-            type="button" disabled={schedule.undo.running} onClick={schedule.undo.run}
-            className="focus-outline rounded-[var(--radius-sm)] font-semibold text-[var(--accent)] hover:underline max-[700px]:min-h-11"
-          >
-            Undo
-          </button>
-        </p>
-      )}
+      <Actions view={view} schedule={schedule} planned={planned} editable={editable} />
+      {schedule.undo && <Undo undo={schedule.undo} />}
     </div>
   )
 }

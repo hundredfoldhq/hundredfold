@@ -8,7 +8,7 @@ import { listBlocks, type WorkBlock } from "./placement-store.js";
 import { place } from "./placer/place.js";
 import { buildSnapshot } from "./snapshot.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
-import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
+import { readScheduleFields, scheduleOwnerOf, type ScheduleFields } from "./todo-schedule.js";
 
 /**
  * Whether and when a Todo is on the calendar (plan call C62): what its page, its card and the agent tool say in the
@@ -78,6 +78,40 @@ function unplacedOf(query: PlannedQuery, owner: string, todoId: string): { min: 
   return found && { min: found.min, why: found.why };
 }
 
+/** A Todo's blocks that have not ended, on the calendar it is on: what is shown of a Todo that has some. */
+function plannedBlocks(query: PlannedQuery, item: WorkItem, fields: ScheduleFields, owner: string, blocks: WorkBlock[]): Planned {
+  const { db, now } = query;
+  const atFixedTime = fields.fixedStart !== null;
+  const unplaced = fields.autoSchedule && !atFixedTime && isPlaced(db, owner, query.config) ? unplacedOf(query, owner, item.id) : undefined;
+  return {
+    state: "planned",
+    timeZone: ownerTimeZone(db, owner, query.config),
+    blocks: blocks.map(({ id, start, end, pinned, source, doneMin }) => ({ id, start, end, pinned, fixed: source === "fixed", doneMin })),
+    atFixedTime,
+    removable: blocks.filter((block) => Date.parse(block.start) > now).length,
+    ...(unplaced ? { rest: { min: unplaced.min, why: unplaced.why, text: whyText(unplaced.why) } } : {}),
+  };
+}
+
+/** A Todo at a fixed time whose block the next repair makes, at exactly that time: it is shown now. */
+function plannedFixedTime(query: PlannedQuery, fields: ScheduleFields, owner: string): Planned | null {
+  const end = Date.parse(fields.fixedStart!) + (fields.fixedDurationMin ?? 0) * 60_000;
+  // A time that has passed is no plan: the Fixed time row says it.
+  if (!query.readsCalendar || end <= query.now) return null;
+  const block = { id: "", start: fields.fixedStart!, end: new Date(end).toISOString(), pinned: false, fixed: true, doneMin: 0 };
+  return { state: "planned", timeZone: ownerTimeZone(query.db, owner, query.config), blocks: [block], atFixedTime: true, removable: 0 };
+}
+
+/** Why a Todo with no block has none, the first reason that holds. */
+function whyNone(query: PlannedQuery, item: WorkItem, fields: ScheduleFields, owner: string): NotScheduledWhy {
+  if (!fields.autoSchedule) return "auto_off";
+  if (sprintStatusOf(query.db, item) === "planned") return "sprint_not_started";
+  if (fields.estimateMin === null) return "needs_estimate";
+  if (!isPlaced(query.db, owner, query.config)) return "calendar_off";
+  const unplaced = unplacedOf(query, owner, item.id);
+  return unplaced ? (unplaced.why as NotScheduledWhy) : "waiting";
+}
+
 /**
  * The Planned line of a Todo, or null where it has none to give: a Todo that is closed, one at a fixed time that has
  * passed, or one whose reason is the calendar's own and the reader may not read that calendar.
@@ -87,35 +121,13 @@ export function plannedOf(query: PlannedQuery, item: WorkItem): Planned | null {
   if (item.status === "done" || item.status === "cancelled") return null;
   const fields = readScheduleFields(db, item.id);
   const owner = scheduleOwnerOf(fields, item);
-  const own = (why: NotScheduledWhy): Planned | null => (query.readsCalendar || OWN_REASONS.has(why) ? NOT_SCHEDULED(why) : null);
   const blocks = query.readsCalendar
     ? listBlocks(db, owner).filter((block) => block.todoId === item.id && Date.parse(block.end) > now)
     : [];
-  if (blocks.length > 0) {
-    const atFixedTime = fields.fixedStart !== null;
-    const unplaced = fields.autoSchedule && !atFixedTime && isPlaced(db, owner, query.config) ? unplacedOf(query, owner, item.id) : undefined;
-    return {
-      state: "planned",
-      timeZone: ownerTimeZone(db, owner, query.config),
-      blocks: blocks.map(({ id, start, end, pinned, source, doneMin }) => ({ id, start, end, pinned, fixed: source === "fixed", doneMin })),
-      atFixedTime,
-      removable: blocks.filter((block) => Date.parse(block.start) > now).length,
-      ...(unplaced ? { rest: { min: unplaced.min, why: unplaced.why, text: whyText(unplaced.why) } } : {}),
-    };
-  }
-  if (fields.fixedStart !== null) {
-    // Its block is made by the next repair, at exactly this time; a time that has passed is no plan, and the Fixed time row says it.
-    const end = Date.parse(fields.fixedStart) + (fields.fixedDurationMin ?? 0) * 60_000;
-    if (!query.readsCalendar || end <= now) return null;
-    const block = { id: "", start: fields.fixedStart, end: new Date(end).toISOString(), pinned: false, fixed: true, doneMin: 0 };
-    return { state: "planned", timeZone: ownerTimeZone(db, owner, query.config), blocks: [block], atFixedTime: true, removable: 0 };
-  }
-  if (!fields.autoSchedule) return own("auto_off");
-  if (sprintStatusOf(db, item) === "planned") return own("sprint_not_started");
-  if (fields.estimateMin === null) return own("needs_estimate");
-  if (!isPlaced(db, owner, query.config)) return own("calendar_off");
-  const unplaced = unplacedOf(query, owner, item.id);
-  return own(unplaced ? (unplaced.why as NotScheduledWhy) : "waiting");
+  if (blocks.length > 0) return plannedBlocks(query, item, fields, owner, blocks);
+  if (fields.fixedStart !== null) return plannedFixedTime(query, fields, owner);
+  const why = whyNone(query, item, fields, owner);
+  return query.readsCalendar || OWN_REASONS.has(why) ? NOT_SCHEDULED(why) : null;
 }
 
 /** The next of a Todo's blocks, for its card: when, in whose zone, and how many more follow it. */

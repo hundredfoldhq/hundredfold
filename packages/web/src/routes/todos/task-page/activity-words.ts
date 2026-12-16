@@ -61,29 +61,29 @@ function sessionCreation(facts: CreationFacts, viewer: Viewer): Creation {
   return facts.createdBy && isMember(facts.createdBy) ? { kind: "member", identity: facts.createdBy } : { kind: "employee", employee, how: "from a session", sessionId }
 }
 
+type Describe = (facts: CreationFacts, viewer: Viewer) => Creation
+
+const cronCreation: Describe = ({ createdBy }, viewer) => {
+  const job = createdBy?.startsWith("cron:") ? createdBy.slice("cron:".length) : ""
+  return { kind: "plain", text: job && viewer === "operator" ? `Created by the cron job ${job}` : "Created by a scheduled job" }
+}
+
+const BY_SOURCE: Readonly<Record<string, Describe>> = {
+  human: ({ createdBy }) => (createdBy && isMember(createdBy) ? { kind: "member", identity: createdBy } : { kind: "operator" }),
+  session: sessionCreation,
+  connector: connectorCreation,
+  cron: cronCreation,
+  delegation: (facts, viewer) => ({
+    kind: "employee", employee: employeeOf(facts.createdBy), how: "by delegating work", sessionId: viewer === "operator" ? sessionIn(facts.sourceRef) : null,
+  }),
+  workflow: () => ({ kind: "plain", text: "Created by a workflow" }),
+  goal: () => ({ kind: "plain", text: "Created by a goal" }),
+}
+
 /** What a Todo says of its making, from where it was made. */
 export function describeCreation(facts: CreationFacts, viewer: Viewer): Creation {
-  const { source, createdBy } = facts
-  switch (source) {
-    case "human":
-      return createdBy && isMember(createdBy) ? { kind: "member", identity: createdBy } : { kind: "operator" }
-    case "session":
-      return sessionCreation(facts, viewer)
-    case "connector":
-      return connectorCreation(facts, viewer)
-    case "cron": {
-      const job = createdBy?.startsWith("cron:") ? createdBy.slice("cron:".length) : ""
-      return { kind: "plain", text: job && viewer === "operator" ? `Created by the cron job ${job}` : "Created by a scheduled job" }
-    }
-    case "delegation":
-      return { kind: "employee", employee: employeeOf(createdBy), how: "by delegating work", sessionId: viewer === "operator" ? sessionIn(facts.sourceRef) : null }
-    case "workflow":
-      return { kind: "plain", text: "Created by a workflow" }
-    case "goal":
-      return { kind: "plain", text: "Created by a goal" }
-    default:
-      return { kind: "plain", text: "Created by something this version does not recognise" }
-  }
+  const describe = Object.hasOwn(BY_SOURCE, facts.source) ? BY_SOURCE[facts.source]! : undefined
+  return describe ? describe(facts, viewer) : { kind: "plain", text: "Created by something this version does not recognise" }
 }
 
 /**
