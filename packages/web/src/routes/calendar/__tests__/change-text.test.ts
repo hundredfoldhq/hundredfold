@@ -16,6 +16,10 @@ describe("a change in words", () => {
     ["an added block", { before: null, after: block }, { title: "Write the plan", to: "Added · Fri 6 Mar, 08:00–09:00" }],
     ["a removed block", { before: block, after: null }, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Removed" }],
     ["renamed busy time", { entity: "busy", before: busy, after: { ...busy, title: "Plumber", bufferAfterMin: 15 } }, { title: "Plumber", to: "Was “Roofer” · Buffers changed" }],
+    ["a note added to a Block time", { entity: "busy", before: { ...busy, kind: "block", title: null, note: null }, after: { ...busy, kind: "block", title: null, note: "deep work" } }, { title: "Block time", to: "Note added" }],
+    ["a note changed", { entity: "busy", before: { ...busy, note: "a" }, after: { ...busy, note: "b" } }, { title: "Roofer", to: "Note changed" }],
+    ["a note cleared", { entity: "busy", before: { ...busy, note: "a" }, after: { ...busy, note: null } }, { title: "Roofer", to: "Note removed" }],
+    ["whole days an earlier release called Time off", { entity: "busy", before: null, after: { ...busy, title: "Time off", allDay: true, start: "2026-03-08T23:00:00.000Z", end: "2026-03-09T23:00:00.000Z" } }, { title: "Days off", to: "Added · Mon 9 Mar, all day" }],
     ["busy time with no title", { entity: "busy", before: null, after: { ...busy, title: null } }, { title: "Busy", to: "Added · Fri 6 Mar, 08:00–09:00" }],
     ["busy time given a title", { entity: "busy", before: { ...busy, title: null }, after: busy }, { title: "Roofer", to: "Was “Busy”" }],
     // Midnight to midnight where the calendar is, which is not where the reader is.

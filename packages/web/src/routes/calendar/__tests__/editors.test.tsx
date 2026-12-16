@@ -133,6 +133,18 @@ describe("each choice of the +", () => {
     await waitFor(() => expect(calls.createBusy).toHaveBeenCalledWith(undefined, expect.objectContaining({ kind: "event", title: "Standup", bufferBeforeMin: null })))
   })
 
+  it("makes repeating Days off as a repeating all-day row, which the days-off route cannot", async () => {
+    await choose("Days off")
+    const dialog = await screen.findByRole("dialog", { name: "Days off" })
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Repeat" }))
+    await userEvent.click(await screen.findByRole("option", { name: "Every week" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.createBusy).toHaveBeenCalledWith(undefined, expect.objectContaining({
+      allDay: true, repeat: { freq: "weekly", interval: 1 }, start: TODAY, end: TODAY,
+    })))
+    expect(calls.createTimeOff).not.toHaveBeenCalled()
+  })
+
   it("makes Days off by their own route, with a note, and says so when the last day is first", async () => {
     await choose("Days off")
     const dialog = await screen.findByRole("dialog", { name: "Days off" })
@@ -194,7 +206,7 @@ describe("an entry opened on a slot", () => {
 describe("the note and the block, by keyboard", () => {
   const open = async (busy: BusyWire) => {
     show({ busy: [busy] })
-    const card = await screen.findByRole("button", { name: /Block time|Busy|Standup|Dentist/ })
+    const card = await screen.findByRole("button", { name: /Block time|Busy|Standup|Dentist|Fridays off|Days off/ })
     card.focus()
     await userEvent.keyboard("{Enter}")
     return screen.findByRole("dialog")
@@ -234,6 +246,31 @@ describe("the note and the block, by keyboard", () => {
     remove.focus()
     await userEvent.keyboard("{Enter}")
     await waitFor(() => expect(calls.deleteBusy).toHaveBeenCalledWith("busy_1"))
+  })
+
+  it("keeps the repeat of days off when only their note is changed, and says that they repeat", async () => {
+    const weekly = { freq: "weekly" as const, interval: 1 }
+    const dialog = await open(stored({
+      kind: "unavailable", note: null, title: "Fridays off", allDay: true, repeat: weekly, bufferBeforeMin: null, bufferAfterMin: null,
+      start: `${TODAY}T00:00:00.000Z`, end: "2026-03-07T00:00:00.000Z", seriesStart: `${TODAY}T00:00:00.000Z`, seriesEnd: "2026-03-07T00:00:00.000Z",
+    }))
+    expect(within(dialog).getByText("Edit days off")).toBeTruthy()
+    expect(within(dialog).getByRole("combobox", { name: "Repeat" }).textContent).toBe("Every week")
+    fireEvent.change(within(dialog).getByLabelText("Note (optional)"), { target: { value: "gym" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchBusy).toHaveBeenCalledWith("busy_1", expect.objectContaining({ note: "gym", allDay: true, repeat: weekly })))
+  })
+
+  it("saves a Block time that ends at midnight, and one left as it is across midnight", async () => {
+    const dialog = await open(stored({
+      start: `${TODAY}T22:00:00.000Z`, end: "2026-03-07T00:00:00.000Z", seriesStart: `${TODAY}T22:00:00.000Z`, seriesEnd: "2026-03-07T00:00:00.000Z",
+    }))
+    expect((within(dialog).getByLabelText("End") as HTMLInputElement).value).toBe("00:00")
+    fireEvent.change(within(dialog).getByLabelText("Note (optional)"), { target: { value: "late" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchBusy).toHaveBeenCalledWith("busy_1", expect.objectContaining({
+      note: "late", start: `${TODAY}T22:00:00.000Z`, end: "2026-03-07T00:00:00.000Z",
+    })))
   })
 
   it("opens a stored kind as what it is, and whole days as Days off", async () => {

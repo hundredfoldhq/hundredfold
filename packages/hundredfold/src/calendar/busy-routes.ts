@@ -139,19 +139,20 @@ const KIND_NAMES: Record<BusyKind, string> = { unavailable: "Unavailable", block
 
 const noBuffer = (next: BusyBlock): boolean => [next.bufferBeforeMin, next.bufferAfterMin].every((buffer) => buffer === null || buffer === 0);
 
-function checkBlockTime(next: BusyBlock, zone: string): void {
+/** `retimed`: the write moves the block. One that only changes its note stays as it is when a time zone change has put it across midnight. */
+function checkBlockTime(next: BusyBlock, zone: string, retimed: boolean): void {
   if (next.repeat) throw invalid("Block time does not repeat: it is one stretch of one day");
-  if (localDate(Date.parse(next.start), zone) !== localDate(Date.parse(next.end) - 1, zone)) {
+  if (retimed && localDate(Date.parse(next.start), zone) !== localDate(Date.parse(next.end) - 1, zone)) {
     throw invalid("Block time is one stretch of one day: end it on the day it starts");
   }
   if (!noBuffer(next)) throw invalid("Block time has no buffers: leave bufferBeforeMin and bufferAfterMin out, or 0");
 }
 
 /** What a kind asks of a block, checked once the block's own fields are in (plan call C68). Throws what is wrong. */
-function checkKind(next: BusyBlock, zone: string, titled: boolean): void {
+function checkKind(next: BusyBlock, zone: string, titled: boolean, retimed: boolean): void {
   if (next.kind === "unavailable") return;
   if (next.allDay) throw invalid(`${KIND_NAMES[next.kind]} is not for whole days: use Days off`);
-  if (next.kind === "block") return checkBlockTime(next, zone);
+  if (next.kind === "block") return checkBlockTime(next, zone, retimed);
   if (!titled) throw invalid("A fixed event needs a title");
   if (next.bufferBeforeMin !== null || next.bufferAfterMin !== null) throw invalid("A fixed event uses the default buffers: leave them out");
 }
@@ -173,6 +174,10 @@ function isTitled(next: BusyBlock, p: Placing): boolean {
   return next.title !== null || patched != null || (patched === undefined && p.holds("title"));
 }
 
+/** Whether a write moves the block, as against changing something else about it (a new block has no times yet). */
+const isRetimed = (next: BusyBlock, was: BusyBlock): boolean =>
+  Date.parse(next.start) !== Date.parse(was.start) || Date.parse(next.end) !== Date.parse(was.end) || next.allDay !== was.allDay;
+
 /** The block as the body leaves it, whole and checked. `p` collects what the write does to its private words. */
 function applyBusy(body: Body, block: BusyBlock, zone: string, p: Placing, stored: BusyBlock | undefined): BusyBlock {
   onlyFields(body, BUSY_FIELDS);
@@ -183,7 +188,7 @@ function applyBusy(body: Body, block: BusyBlock, zone: string, p: Placing, store
   Object.assign(next, readBuffers(body));
   const note = placeWords(p, "note", readNote(body.note));
   if (note) Object.assign(next, { note: note.value, noted: true });
-  checkKind(next, zone, isTitled(next, p));
+  checkKind(next, zone, isTitled(next, p), isRetimed(next, block));
   if (next.kind === "block") Object.assign(next, { bufferBeforeMin: 0, bufferAfterMin: 0 });
   const days = (Date.parse(next.end) - Date.parse(next.start)) / DAY_MS;
   const longest = next.repeat ? MAX_REPEATING_DAYS : MAX_BUSY_DAYS;

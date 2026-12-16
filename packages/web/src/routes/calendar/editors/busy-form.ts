@@ -101,16 +101,28 @@ const wholeDays = (form: BusyForm): { start: string; end: string } | string =>
   (!form.day || form.lastDay < form.day ? "The last day is before the first" : { start: form.day, end: form.lastDay })
 
 /** Timed values go as instants, so they are read the same whoever's zone the calendar keeps; whole days as dates. */
-function timesOf(form: BusyForm, zone: string, kind: EditorKind): { start: string; end: string } | string {
+function timesOf(form: BusyForm, zone: string, kind: EditorKind, was: BusyWire | undefined): { start: string; end: string } | string {
   if (form.allDay) return wholeDays(form)
   const from = minuteOf(form.start)
   const to = minuteOf(form.end)
   if (!form.day || form.endsOn === "" || from === undefined || to === undefined) return "Give a day, a start and an end"
-  // A Block time is one stretch of one day: it does not run into the next.
-  if (kind === "block" && to <= from) return "A block of time ends on the day it starts: give an end after the start"
   const start = instantAt(form.day, from, zone)
   const end = instantAt(form.endsOn ?? endDayOf(form.day, from, to), to, zone)
-  return Date.parse(end) > Date.parse(start) ? { start, end } : "The end must be after the start"
+  if (Date.parse(end) <= Date.parse(start)) return "The end must be after the start"
+  return blockProblem(kind, { start, end }, zone, was) ?? { start, end }
+}
+
+const isAsStored = (start: string, end: string, was: BusyWire | undefined): boolean =>
+  was !== undefined && Date.parse(start) === Date.parse(was.seriesStart) && Date.parse(end) === Date.parse(was.seriesEnd)
+
+/** Whether the last moment of a block is on the day it starts. */
+const oneDay = (start: string, end: string, zone: string): boolean => zoned(Date.parse(start), zone).day === zoned(Date.parse(end) - 1, zone).day
+
+/** A Block time is one stretch of one day (it may end at midnight): it does not run into the next. One left as it is is not
+ *  asked again, as a change of the calendar's zone may have put it across midnight. */
+function blockProblem(kind: EditorKind, times: { start: string; end: string }, zone: string, was: BusyWire | undefined): string | undefined {
+  if (kind !== "block" || isAsStored(times.start, times.end, was) || oneDay(times.start, times.end, zone)) return undefined
+  return "A block of time ends on the day it starts: give an end after the start"
 }
 
 /** The title a Fixed event cannot be saved without, unless it is one whose title this person was never shown. */
@@ -125,11 +137,10 @@ function noteInput(form: BusyForm, was: BusyWire | undefined): Pick<BusyInput, "
   return note === (was.note?.trim() ?? "") ? {} : { note: note || null }
 }
 
-/** What a kind sends of its own: a Block time has no repeat and no buffers, a Fixed event the default buffers. */
+/** What a kind sends of its own: a Block time has no repeat and no buffers, a Fixed event the default buffers. Days off may repeat. */
 function kindInput(kind: EditorKind, form: BusyForm, was: BusyWire | undefined): Pick<BusyInput, "repeat" | "bufferBeforeMin" | "bufferAfterMin"> {
-  const timed = kind === "unavailable" || kind === "event"
   return {
-    repeat: timed ? repeatOf(form.repeat, was?.repeat) : null,
+    repeat: kind === "block" ? null : repeatOf(form.repeat, was?.repeat),
     bufferBeforeMin: kind === "unavailable" ? buffer(form.before) : null,
     bufferAfterMin: kind === "unavailable" ? buffer(form.after) : null,
   }
@@ -142,7 +153,7 @@ function titleInput(form: BusyForm, was: BusyWire | undefined, days: boolean): P
 }
 
 export function busyInput(form: BusyForm, was: BusyWire | undefined, zone: string, kind: EditorKind = "unavailable"): BusyInput | string {
-  const times = timesOf(form, zone, kind)
+  const times = timesOf(form, zone, kind, was)
   if (typeof times === "string") return times
   if (needsTitle(kind, form, was)) return "A fixed event needs a title"
   const days = kind === "days_off"

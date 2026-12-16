@@ -93,6 +93,16 @@ describe("Block time", () => {
     expect(await create({ kind: "block", start: at(TUESDAY, "22:00"), end: at("2027-01-06", "00:00") })).toMatchObject({ kind: "block" });
   });
 
+  it("lets a block that a change of time zone has put across midnight have its note edited, but not be moved across it", async () => {
+    const { id } = await create({ kind: "block", ...when("13:00", "15:00") });
+    // As a calendar in another zone would now read it: from late evening into the next morning.
+    h.db.prepare('UPDATE calendar_busy_blocks SET "start" = ?, "end" = ? WHERE id = ?').run(at(TUESDAY, "22:00"), at("2027-01-06", "02:00"), id);
+    expect(await edit(id, { note: "still late" })).toMatchObject({ kind: "block", note: "still late" });
+    expect(await edit(id, { start: at(TUESDAY, "22:00"), end: at("2027-01-06", "02:00"), note: "same times sent back" })).toMatchObject({ note: "same times sent back" });
+    expect(await refused("PATCH", `/api/calendar/busy/${id}`, { end: at("2027-01-06", "03:00") })).toContain("one stretch of one day");
+    expect(await edit(id, { start: at(TUESDAY, "22:00"), end: at("2027-01-06", "00:00") })).toMatchObject({ kind: "block" });
+  });
+
   it("keeps no buffer, where the same time as Unavailable keeps the default", async () => {
     const free = async (kind: string): Promise<string[]> => {
       emptyCalendar(h.db);

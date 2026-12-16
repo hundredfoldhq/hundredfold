@@ -93,8 +93,8 @@ function useBusySave(busy: BusyWire | undefined, owner: string | undefined, zone
     const input = busyInput(form, busy, zone, kind)
     if (typeof input === "string") return setInvalid(input)
     setInvalid(null)
-    // New days off go by their own route, which names them; changing and deleting them is the same as for the others.
-    if (!busy && kind === "days_off") return write.run(() => createTimeOff(owner, form.day, form.lastDay, form.note.trim() || undefined), onClose)
+    // New days off that do not repeat go by their own route, which names them; a repeating one, changing and deleting are the same as for the others.
+    if (!busy && kind === "days_off" && !input.repeat) return write.run(() => createTimeOff(owner, form.day, form.lastDay, form.note.trim() || undefined), onClose)
     write.run(() => (busy ? patchBusy(busy.id, input) : createBusy(owner, input)), onClose)
   }
   const remove = () => write.run(() => deleteBusy(busy!.id), onClose)
@@ -127,7 +127,7 @@ export function BusyEditor({ busy, kind = "unavailable", day, prefill, owner, zo
           <Field label={words.title}><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder={words.placeholder} /></Field>
         )}
         <Times form={form} change={change} kind={shape} />
-        {(shape === "unavailable" || shape === "event") && (
+        {shape !== "block" && (
           <Choice label="Repeat" value={form.repeat} options={REPEATS} onChange={(repeat) => change({ repeat: repeat as RepeatChoice })} />
         )}
         {shape === "unavailable" && <Buffers form={form} change={change} />}
