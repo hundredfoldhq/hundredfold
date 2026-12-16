@@ -211,8 +211,9 @@ describe("a Todo the caller may not read is answered as one that is not there", 
   it.each([
     ["/dispatch", "POST"], ["/dispatch-schedule", "DELETE"], ["/sessions/x/detach", "POST"], ["/sessions/x/reattach", "POST"],
   ])("on %s, by every method but %s", async (suffix, own) => {
-    makePrivate(db, "household", { personalOwner: "user:u1" });
+    // Made before the board is a personal one: nobody else puts a Todo on it afterwards, which is what these routes then hide.
     const { id } = await createTodo({ title: "mine", department: "household" });
+    makePrivate(db, "household", { personalOwner: "user:u1" });
     const missing = missingLike(id);
     const caller = asSession(newSession("insider"));
     for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"].filter((candidate) => candidate !== own)) {
