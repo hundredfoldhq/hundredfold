@@ -382,7 +382,7 @@ that answer. Both are in the list of what nothing here stops.
 | `path:line` | What it is | Used / rejected |
 |---|---|---|
 | `G/calendar/runs/confine.ts:34` | A scheduler run is clamped to its own tools on every turn, whichever transport sends it (`G/sessions/turn/runner.ts:58`) | The place to hold a session. Extended, not copied |
-| `G/board-walk/confinement-flags.ts:9`, `G/engines/opencode-mcp.ts:78` | The flags for Claude Code, and the agent for opencode, that leave only a named toolset | Used, with the additions in C92: a held chat takes free text from a person, all day |
+| `G/board-walk/confinement-flags.ts:9`, `G/engines/opencode-mcp.ts:78` | The flags for Claude Code, and the agent for opencode, that leave only a named toolset | Used, as the start of C92 |
 | `G/engines/sse-pty-proxy.ts:13` | It already tells the conversation's requests from the engine's small ones | Used by the same check |
 | `G/board-walk/settings.ts:90` | The two engines that can be confined | Used. Every other engine is refused |
 | `G/engines/sse-pty-proxy.ts:360` | The gateway already reads the tool list in each request a local Claude Code sends to its model | Used by C92 to check every turn |
@@ -399,8 +399,8 @@ that answer. Both are in the list of what nothing here stops.
 
 - A session is held if the person it belongs to is not an active owner account **when it is made**. It is written down then,
   in a new table, `held_sessions`, in the write that makes the session, with the list of tools it is held to.
-- **A scheduler run on a member's calendar is held in the same way,** with its own two tools as its list. Its prompt holds the
-  member's rules, and its planner's persona is the member's too.
+- **A scheduler run on a member's calendar is held in the same way,** with its own two tools as its list. It is the member's
+  as much as a chat is.
 - **It stays what it was made, and runs only while its person is what they were then.** When an owner is made a member, their old
   chats stop and don't open for them, and their employees wait until an owner allows them. When a member is made an
   owner, their old chats stop too. They can read and archive them in the ordinary list of chats, as any personal
@@ -411,17 +411,15 @@ that answer. Both are in the list of what nothing here stops.
 ### How it is held (C92)
 
 Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if all of this is done on every turn.
-**Not tried yet:** any of it through a running gateway, and rule 3 on opencode. T112 does both first.
+**Not tried yet:** any of it through a running gateway, and one part of rule 2 on opencode. T112 does both first.
 
 1. **Tools.** None of the engine's own, no browser, no other MCP server, no skills or commands. Only the gateway's server.
    On Claude Code its tool search and its advisor are off too: the first adds a tool of its own to the list, and the second is
    another model that nobody ticked.
-2. **The engine's own file and shell tools are also denied by name** in the settings the session is given.
-3. **The member's text never comes first.** The gateway puts a line of its own before each message, and takes out control
-   characters.
-4. **Nothing is ever typed or pasted.** On Claude Code each message starts a new process that resumes the chat and ends with
-   the turn. On opencode it is posted to the chat's own server. A message sent meanwhile waits its turn.
-5. **Nothing of the company's or the user's is loaded.** It runs in an empty folder of its own, outside the instance home and the
+2. **A message is only words.** It reaches the model as text, whatever is in it, and the engine's own program does nothing else
+   with it. That holds for everything a member writes, wherever it ends up. The check below proves it for each engine and
+   version. A message sent while a turn runs waits for its own.
+3. **Nothing of the company's or the user's is loaded.** It runs in an empty folder of its own, outside the instance home and the
    work folder.
    - *Claude Code* is told to read no user or project settings. That also drops the setting that skips its warning about
      bypassed permissions, and it would wait there for good, so the session's own settings say it again.
@@ -431,10 +429,10 @@ Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if a
    - The gateway's instructions (whose employee it is, what it can do, the persona) go in the system prompt, not in a file. It
      gets nothing of the company's manual, roster, skills or notes. The rule for the folder, and for anything loaded from it
      or above it: nothing in it that the member may not read.
-6. **On the gateway's machine only.** A remote host is refused, whatever the employee's file says. So is anything else in
+4. **On the gateway's machine only.** A remote host is refused, whatever the employee's file says. So is anything else in
    the file but name, persona, engine and model.
-7. **One engine.** If it is out of allowance, the chat waits. It never moves to another.
-8. **The message waits for the tools.** Either engine can send its first request before it has the gateway's tools, and the
+5. **One engine.** If it is out of allowance, the chat waits. It never moves to another.
+6. **The message waits for the tools.** Either engine can send its first request before it has the gateway's tools, and the
    employee then says it has none. The gateway knows when its own server has handed them over, and holds the message until
    then: on Claude Code in the hook that the engine already waits for, on opencode by not posting it.
 
@@ -451,8 +449,7 @@ Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if a
 - *Every version:* engines update themselves, so the version is read each time a process starts, and a turn runs only on one
   that has passed. It is tried when an owner first allows a member or a member turns their calendar on, when the version is a new
   one, and when a release of the gateway changes the hold. The gateway tries to break out itself, on the real engine, with a
-  file made for it and each way it knows, the engine's whole input syntax included. It looks for the file's words in the
-  transcript and for what a shell would have left behind, not at what the model says. It also checks that the gateway's own
+  list of attempts that grows with each one found. It looks at what the engine did, not at what the model says. It also checks that the gateway's own
   tool did work, so that a broken engine is not taken for a safe one. Until that passes, held chats on it answer "being
   checked" and held runs wait; if it fails, "not available on this version", and the owners see why. It costs a few short turns.
 
@@ -461,7 +458,7 @@ Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if a
 | Instructions hidden in something it reads | It has no tool that reaches further than its person does. What such text can do is in the table at the end |
 | A resumed chat | Every turn passes the same point, so it is held again each time |
 | A copied chat | Refused for a held one, as for a scheduler run |
-| The terminal view | Closed for a held chat, to everybody. Whoever types there is past rules 3 and 4 |
+| The terminal view | Closed for a held chat, to everybody |
 | Attachments | None in the first version, in either direction |
 | Compacting | By the engine itself, when it needs to. No button, and no command |
 | An engine that can't be held | Refused when the employee is saved, and again on every turn |
@@ -579,9 +576,8 @@ use it. The app doesn't show them what you say. It is stored on their machine, a
 
 | A member tries | What stops it |
 |---|---|
-| Asking their employee to run something or read a file | It has no such tool (C92.1, C92.2) |
-| Text meant for the engine's own program and not for the model | C92.2 to C92.4, and the check of each version |
-| The same in the persona, a Todo, a comment, or the calendar's rules | None of it comes first in a message. File and shell are denied whatever the text |
+| Asking their employee to run something or read a file | It has no such tool (C92) |
+| Anything they can write, wherever they write it | It is only words (C92, rule 2), and each version of an engine is checked for that |
 | A gateway tool that takes a path | Not on the list, and the gateway's router has no such route (C93) |
 | Asking a company employee, or the operator's planner, through theirs | Refused by every way of reaching one (C94) |
 | A repeating Todo that names a company employee, with new words | On a member's calendar it starts only their own (C94) |
