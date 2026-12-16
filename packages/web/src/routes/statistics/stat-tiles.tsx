@@ -32,7 +32,7 @@ function Breakdown({ rows, wide = false }: { rows: [string, number][]; wide?: bo
   )
 }
 
-/** The message, comment and problem tiles: what moved between people and agents, and what went wrong. */
+/** The comment, problem and message tiles: what moved between people and agents, and what went wrong. */
 function ActivityTiles({ totals }: { totals: UsageAnalytics["totals"] }) {
   const { messageKinds, problems } = totals
   const messageRows: [string, number][] = [
@@ -46,14 +46,14 @@ function ActivityTiles({ totals }: { totals: UsageAnalytics["totals"] }) {
   const problemTotal = problems.notDelivered + problems.turnError + problems.limitStop
   return (
     <>
-      <Tile label="Messages" value={formatCount(messageTotal)} testId="tile-messages" wide>
-        <Breakdown rows={messageRows} wide />
-      </Tile>
       <Tile label="Todo comments" value={formatCount(totals.comments.byOperator + totals.comments.byAgents)} testId="tile-comments">
         <Breakdown rows={[["By you", totals.comments.byOperator], ["By agents", totals.comments.byAgents]]} />
       </Tile>
       <Tile label="Problems" value={formatCount(problemTotal)} testId="tile-problems">
         <Breakdown rows={[["Not delivered", totals.problems.notDelivered], ["Turn errors", totals.problems.turnError], ["Limit stops", totals.problems.limitStop]]} />
+      </Tile>
+      <Tile label="Messages" value={formatCount(messageTotal)} testId="tile-messages" wide>
+        <Breakdown rows={messageRows} wide />
       </Tile>
     </>
   )
@@ -69,7 +69,7 @@ export function StatTiles({ totals, loading, stale }: { totals: UsageAnalytics["
     return (
       <div data-testid="stat-tiles-loading" role="status" aria-label="Loading totals" className="grid gap-[var(--space-3)] [grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr))]">
         {Array.from({ length: 7 }, (_, index) => (
-          <Skeleton key={index} height={88} className={cn("rounded-[var(--radius-lg)]", index === 0 && "col-span-full")} />
+          <Skeleton key={index} height={88} className={cn("rounded-[var(--radius-lg)]", (index === 0 || index === 6) && "col-span-full")} />
         ))}
       </div>
     )

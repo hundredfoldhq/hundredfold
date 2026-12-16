@@ -31,8 +31,9 @@ describe("incomingKindOf", () => {
     expect(events.incomingKindOf("user", undefined, "system")).toBe("systemToAgent");
   });
 
-  it("calls a notification another session's words when it relays one, and the gateway's own otherwise", () => {
-    for (const kind of ["agent-relay", "child-reply", "child-error"]) expect(events.incomingKindOf("notification", { kind }, "operator")).toBe("agentToAgent");
+  it("calls a notification another session's words when it relays one, the gateway's own otherwise, and a child's report nothing", () => {
+    expect(events.incomingKindOf("notification", { kind: "agent-relay" }, "operator")).toBe("agentToAgent");
+    for (const kind of ["child-reply", "child-error"]) expect(events.incomingKindOf("notification", { kind }, "operator")).toBeUndefined();
     for (const meta of [undefined, {}, { kind: "manager-visibility" }, { kind: 7 }]) expect(events.incomingKindOf("notification", meta as never, undefined)).toBe("systemToAgent");
   });
 });
@@ -48,10 +49,30 @@ describe("recordMessageEvent", () => {
   it("ignores a kind it does not know, and never throws when it cannot write", () => {
     const id = session();
     events.recordMessageEvent(id, "gossip" as never);
+    events.recordMessageEvent(id, undefined);
     expect(rows()).toEqual([]);
     const closed = new (db.constructor as new (path: string) => typeof db)(":memory:");
     closed.close();
     expect(() => events.recordMessageEvent(id, "turnError", 1, closed)).not.toThrow();
+  });
+});
+
+describe("when recording began", () => {
+  it("is written once, into an empty ledger, under no session", () => {
+    const began = () => db.prepare("SELECT at_ms AS at, session_id AS sessionId FROM message_events WHERE kind = 'recordingStarted'").all() as Array<{ at: number; sessionId: string }>;
+    const before = Date.now();
+    events.migrateMessageEvents(db);
+    const [mark, ...others] = began();
+    expect(others).toEqual([]);
+    expect(mark!.sessionId).toBe("");
+    expect(Math.abs(mark!.at - before)).toBeLessThan(10_000);
+    events.migrateMessageEvents(db);
+    expect(began()).toEqual([mark]);
+    // A ledger that already holds events keeps its first one as the beginning.
+    db.exec("DELETE FROM message_events");
+    events.recordMessageEvent(session(), "turnError");
+    events.migrateMessageEvents(db);
+    expect(began()).toEqual([]);
   });
 });
 

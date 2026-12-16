@@ -40,6 +40,17 @@ BEGIN
 END
 `;
 
+/**
+ * When recording began, written once into an empty ledger: the earliest row is what the Statistics page cuts the
+ * messages from before kinds at. Without it the cut is the first event, which is written just after the message it is
+ * about, and that message would be counted both by its kind and as one from before. No session has this id, so it is
+ * never counted.
+ */
+const MARK_RECORDING_STARTED = `
+INSERT INTO message_events (at_ms, session_id, kind)
+SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER), '', 'recordingStarted' WHERE NOT EXISTS (SELECT 1 FROM message_events)
+`;
+
 /** Todo comments are counted by when they were written, so the read seeks the range instead of scanning every comment. */
 export const CREATE_COMMENTS_TIME_INDEX = `
 CREATE INDEX IF NOT EXISTS idx_wi_comments_created ON work_item_comments (created_at, author_kind, author, deleted_at)
@@ -48,6 +59,7 @@ CREATE INDEX IF NOT EXISTS idx_wi_comments_created ON work_item_comments (create
 /** Needs `queue_items`, `scheduled_messages` and `work_item_comments` to exist. */
 export function migrateMessageEvents(database: Database.Database): void {
   database.exec(CREATE_MESSAGE_EVENTS_TABLE);
+  database.exec(MARK_RECORDING_STARTED);
   database.exec(CREATE_NOT_DELIVERED_TRIGGERS);
   database.exec(CREATE_COMMENTS_TIME_INDEX);
 }

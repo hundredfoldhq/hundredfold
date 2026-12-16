@@ -12,9 +12,9 @@ export type MessageEventKind = MessageKind | ProblemKind;
 
 const KNOWN = new Set<string>([...MESSAGE_KINDS, ...PROBLEM_KINDS]);
 
-/** Write one event. Never throws. */
-export function recordMessageEvent(sessionId: string, kind: MessageEventKind, atMs: number = Date.now(), database?: Database.Database): void {
-  if (!KNOWN.has(kind)) return;
+/** Write one event; nothing without a kind (a message counted elsewhere). Never throws. */
+export function recordMessageEvent(sessionId: string, kind: MessageEventKind | undefined, atMs: number = Date.now(), database?: Database.Database): void {
+  if (!kind || !KNOWN.has(kind)) return;
   try {
     (database ?? initDb()).prepare('INSERT INTO message_events (at_ms, session_id, kind) VALUES (?, ?, ?)').run(atMs, sessionId, kind);
   } catch (error) {
@@ -22,18 +22,24 @@ export function recordMessageEvent(sessionId: string, kind: MessageEventKind, at
   }
 }
 
-/** The relays that carry another session's words: a message a session sent, and a child's reply or error. */
-const FROM_ANOTHER_SESSION = new Set(['agent-relay', 'child-reply', 'child-error']);
+/**
+ * A child's report brings its parent the reply (or the failure) already written down in the child's own session, so its
+ * arrival is the same message a second time and is not counted.
+ */
+const COUNTED_IN_THE_CHILD = new Set(['child-reply', 'child-error']);
 
 /** Who wrote the text that reached an agent. A message an operator typed is `operator`, unless its writer says otherwise. */
 export type MessageOrigin = 'operator' | 'agent' | 'system';
 
 /**
  * The kind of a turn the gateway accepted for an agent. A `user` row is the operator's unless its writer said
- * otherwise; a `notification` is another session's words (a relay, a child's report) or the gateway's own.
+ * otherwise; a `notification` is a message another session sent, a child's report (no kind: see above) or the gateway's own.
  */
-export function incomingKindOf(role: string, meta: JsonObject | undefined, origin: MessageOrigin | undefined): MessageKind {
-  if (role === 'notification') return typeof meta?.kind === 'string' && FROM_ANOTHER_SESSION.has(meta.kind) ? 'agentToAgent' : 'systemToAgent';
+export function incomingKindOf(role: string, meta: JsonObject | undefined, origin: MessageOrigin | undefined): MessageKind | undefined {
+  if (role === 'notification') {
+    if (typeof meta?.kind === 'string' && COUNTED_IN_THE_CHILD.has(meta.kind)) return undefined;
+    return meta?.kind === 'agent-relay' ? 'agentToAgent' : 'systemToAgent';
+  }
   return origin === 'agent' ? 'agentToAgent' : origin === 'system' ? 'systemToAgent' : 'operatorToAgent';
 }
 

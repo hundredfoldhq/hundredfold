@@ -5512,6 +5512,7 @@ function scheduleTranscriptBackfill(sessionId: string, engineSessionId: string, 
       const db = initDb();
       const txn = db.transaction((items: Array<{ role: string; content: string }>) => {
         for (const tm of items) {
+          // No message event: this copies an old conversation in for display. Nothing is sent now, and the transcript does not say who sent it.
           insertMessage(sessionId, tm.role, tm.content);
         }
       });

@@ -67,6 +67,7 @@ export async function settleRefusedTurn(
   logger.error(`Session ${input.session.id} blocked: ${error}`);
   recordRefusedBeforeEngine(input.session.id); // before the settle, which re-reads the meta and wakes the parent
   insertMessage(input.session.id, "assistant", `⛔ ${error}`);
+  recordReply(input.session.id);
   await settleTurn({
     sessionId: input.session.id,
     attemptToken: input.attemptToken,

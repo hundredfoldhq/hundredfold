@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { as, call, sessionOf, startScopedHarness } from "./department-scope-harness.js";
+import { as, call, context, sessionOf, startScopedHarness } from "./department-scope-harness.js";
 import { initDb } from "../../shared/db.js";
-import type { Session } from "../../shared/types.js";
+import type { Employee, Session } from "../../shared/types.js";
 
 /**
  * What `POST /api/sessions/:id/message` writes down about who sent a message to whom, over the real handler. Names are
@@ -48,5 +48,41 @@ describe("POST /api/sessions/:id/message", () => {
     const spawned = await as(sender.id)("POST", "/api/sessions", { prompt: "do a part of this", parentSessionId: sender.id });
     expect(spawned.status).toBe(201);
     expect(kinds()).toEqual([{ sessionId: mine.body.id ?? mine.body.sessionId, kind: "operatorToAgent" }, { sessionId: spawned.body.id ?? spawned.body.sessionId, kind: "agentToAgent" }]);
+  });
+});
+
+describe("the other ways a session is given something, or gives something", () => {
+  const kindsIn = (sessionId: string) => (kinds() as Array<{ sessionId: string; kind: string }>).filter((row) => row.sessionId === sessionId).map((row) => row.kind);
+
+  it("writes a delegation's brief down as agent to agent, and the operator's own delegation as operator to agent", async () => {
+    const brief = { employee: "eng-dev", task: "Check the fixtures." };
+    const delegated = await as(sender.id)("POST", "/api/delegations", { ...brief, title: "Fixture check" });
+    const mine = await call("POST", "/api/delegations", { ...brief, title: "Another check" });
+    expect([delegated.status, mine.status]).toEqual([201, 201]);
+    expect(kindsIn(delegated.body.sessionId)[0]).toBe("agentToAgent");
+    expect(kindsIn(mine.body.sessionId)[0]).toBe("operatorToAgent");
+  });
+
+  it("writes a Todo's start prompt down as system to agent, for its Dispatcher and for an employee woken on it", async () => {
+    const { createWorkItem } = await import("../../work-items/store.js");
+    const { startTodoDispatcher } = await import("../todo-dispatch.js");
+    const { wakeEmployeeOnTodo } = await import("../todo-employee-session.js");
+    const started = startTodoDispatcher(createWorkItem({ title: "Start me", source: "human" }), context);
+    expect(started.ok).toBe(true);
+    expect(kindsIn((started as { body: { sessionId: string } }).body.sessionId)[0]).toBe("systemToAgent");
+
+    const item = createWorkItem({ title: "Wake target", source: "human" });
+    const woken = wakeEmployeeOnTodo(context, {
+      workItemId: item.id, title: item.title, message: "Look at this.", displayMessage: "Look at this.", deliveryKind: "todo-mention", sourceId: item.id, sourceAttempt: "wake-1",
+      role: "consult", actor: "operator", employee: { name: "eng-dev", displayName: "eng-dev", department: "engineering", rank: "employee", engine: "claude", model: "opus", persona: "Works on engineering." } as Employee,
+    } as Parameters<typeof wakeEmployeeOnTodo>[1]);
+    expect(woken).toMatchObject({ ok: true, started: true });
+    expect(kindsIn((woken as unknown as { session: Session }).session.id)[0]).toBe("systemToAgent");
+  });
+
+  it("writes a file an agent pushes into its chat down as a reply", async () => {
+    const pushed = await call("POST", `/api/sessions/${target.id}/attachments`, { content: Buffer.from("notes").toString("base64"), filename: "notes.txt", text: "Here it is" });
+    expect(pushed.status).toBe(201);
+    expect(kindsIn(target.id)).toEqual(["agentToOperator"]);
   });
 });

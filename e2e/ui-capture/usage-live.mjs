@@ -319,6 +319,8 @@ async function splitPane() {
     await page.goto(`${baseUrl}/?session=${fixtures.chatSession}`, { waitUntil: 'networkidle' })
     await page.locator(`[data-chat-pane-session="${fixtures.chatSession}"]`).waitFor({ timeout: 15_000 })
     await runCommand(page, 'Split Right', 'split-right')
+    // The new pane takes the focus when it has mounted; a command run before then is lost to it.
+    await page.locator('[data-chat-pane-session="new"] [data-chat-textarea]:focus').waitFor({ timeout: 15_000 })
     await page.waitForTimeout(500)
     await runCommand(page, 'Statistics', 'open-statistics')
     await screenUp(page)

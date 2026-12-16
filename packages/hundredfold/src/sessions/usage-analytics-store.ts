@@ -658,8 +658,8 @@ async function readSessionFigures(reading: Reading, filter: Sql, figures: Spends
 }
 
 /**
- * Messages per bucket, a slice at a time. The ones sent before the first kind was recorded (`since`, or all of them when
- * none was) are the `unrecorded` figure: the same rows as `messages`, cut at `since`, so the two always agree.
+ * Messages per bucket, a slice at a time. The ones sent before kinds were recorded (`since`, or all of them when
+ * the ledger is empty) are the `unrecorded` figure: the same rows as `messages`, cut at `since`, so the two always agree.
  */
 async function readMessageFigures(reading: Reading, since: number | null, figures: Spends): Promise<void> {
   const count = reading.database.prepare(messagesStatement());
@@ -720,7 +720,7 @@ async function readFigures(reading: Reading, seen: Awaited<ReturnType<typeof led
   return figures;
 }
 
-/** When the first message kind or problem was written down, in epoch milliseconds, or null when none was. */
+/** When kinds and problems began to be written down, in epoch milliseconds, or null when the ledger is empty. */
 function readMessageKindsSince(database: Database.Database): number | null {
   const row = database.prepare("SELECT MIN(at_ms) AS at FROM message_events").get() as { at: number | null };
   return row.at;

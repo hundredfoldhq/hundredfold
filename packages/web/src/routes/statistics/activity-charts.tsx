@@ -6,20 +6,24 @@ import { TimeChart } from "./time-chart"
 
 const SESSIONS: Series[] = [{ key: "sessions", label: "Sessions", color: "var(--viz-sessions)" }]
 const ACTIVE: Series[] = [{ key: "active", label: "Active time", color: "var(--viz-active)" }]
-/** Bottom first. The messages sent before kinds were recorded sit at the bottom, in the neutral, under every kind. */
-const MESSAGES: Series[] = [
+/**
+ * Bottom first. Any two that can touch are told apart by colour-blind and normal vision, also when the kinds between them
+ * are zero (`palette.test.ts` checks it). The messages sent before kinds were recorded sit at the bottom, in the
+ * neutral, under every kind.
+ */
+export const MESSAGES: Series[] = [
   { key: "unrecorded", label: "Kind not recorded", color: "var(--viz-other)" },
   { key: "operatorToAgent", label: "You to agents", color: "var(--viz-to-agents)" },
   { key: "agentToOperator", label: "Agents to you", color: "var(--viz-from-agents)" },
-  { key: "agentToAgent", label: "Agent to agent", color: "var(--viz-series-1)" },
-  { key: "systemToAgent", label: "System to agents", color: "var(--viz-series-2)" },
+  { key: "agentToAgent", label: "Agent to agent", color: "var(--viz-series-5)" },
+  { key: "systemToAgent", label: "System to agents", color: "var(--viz-series-4)" },
 ]
-const PROBLEMS: Series[] = [
+export const PROBLEMS: Series[] = [
   { key: "notDelivered", label: "Not delivered", color: "var(--viz-series-4)" },
   { key: "turnError", label: "Turn errors", color: "var(--viz-series-5)" },
   { key: "limitStop", label: "Limit stops", color: "var(--viz-series-7)" },
 ]
-const COMMENTS: Series[] = [
+export const COMMENTS: Series[] = [
   { key: "byOperator", label: "By you", color: "var(--viz-to-agents)" },
   { key: "byAgents", label: "By agents", color: "var(--viz-from-agents)" },
 ]
@@ -28,7 +32,7 @@ const COMMENTS: Series[] = [
 const MESSAGE_MEANINGS: Array<[string, string]> = [
   ["You to agents", "What you type or say to an agent."],
   ["Agents to you", "An agent's reply in a session that no other session is waiting on."],
-  ["Agent to agent", "A message one session sends another, the brief that starts a delegated session, a child's report to its parent, and a reply in a session that reports to another."],
+  ["Agent to agent", "A message one session sends another, the brief that starts a delegated session, and a reply in a session that reports to another, counted once."],
   ["System to agents", "What the gateway itself sends an agent: the prompt that starts a Todo's session or a scheduled run, a connector's inbound message, and the notices it relays."],
 ]
 const PROBLEM_MEANINGS: Array<[string, string]> = [

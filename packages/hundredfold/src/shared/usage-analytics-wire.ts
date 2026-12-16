@@ -128,7 +128,7 @@ export interface UsageAnalytics {
   range: { from: string; to: string; timeZone: string; bucket: UsageBucketSize };
   /** When the oldest recorded token count was recorded (ISO-8601), or null when there is none. Earlier days have none. */
   tokensSince: string | null;
-  /** When the oldest message kind or problem was recorded (ISO-8601), or null when there is none. Earlier messages are `unrecorded`. */
+  /** When message kinds and problems began to be recorded (ISO-8601), or null when nothing ever was. Earlier messages are `unrecorded`. */
   messageKindsSince: string | null;
   totals: UsageSpend & UsageActivity;
   /** Every bucket of the range in order, empty ones included. */

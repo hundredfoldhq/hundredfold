@@ -55,9 +55,20 @@ function bucketRows(from, to, bucket, empty) {
       sessions: wave * 2,
       activeMs: wave * 14 * 60_000,
       messages: { toAgents: wave * 6, fromAgents: wave * 5 },
+      messageKinds: kindCounts(wave, start < KINDS_SINCE.slice(0, 10)),
+      problems: { notDelivered: wave % 3, turnError: wave % 4, limitStop: wave % 2 },
+      comments: { byOperator: wave, byAgents: wave * 3 },
     }
   })
 }
+
+/** When message kinds began to be recorded; the days before it have only messages of no known kind. */
+const KINDS_SINCE = '2026-12-05T09:00:00.000Z'
+const kindCounts = (wave, before) => before
+  ? { operatorToAgent: 0, agentToOperator: 0, agentToAgent: 0, systemToAgent: 0, unrecorded: wave * 11 }
+  : { operatorToAgent: wave * 3, agentToOperator: wave * 3, agentToAgent: wave * 4, systemToAgent: wave, unrecorded: 0 }
+/** The sum of every field of one group of counts. */
+const summed = (rows, group) => Object.fromEntries(Object.keys(rows[0][group]).map((key) => [key, rows.reduce((total, row) => total + row[group][key], 0)]))
 
 function totalsOf(rows, empty) {
   const sum = (pick) => rows.reduce((total, row) => total + pick(row), 0)
@@ -69,6 +80,9 @@ function totalsOf(rows, empty) {
     sessions: sum((r) => r.sessions),
     activeMs: sum((r) => r.activeMs),
     messages: { toAgents: sum((r) => r.messages.toAgents), fromAgents: sum((r) => r.messages.fromAgents) },
+    messageKinds: summed(rows, 'messageKinds'),
+    problems: summed(rows, 'problems'),
+    comments: summed(rows, 'comments'),
   }
 }
 
@@ -141,6 +155,7 @@ export function usageAnswer(url, scenario = 'data') {
   return {
     range: { from, to, timeZone: params.get('tz') || 'UTC', bucket },
     tokensSince: empty ? null : '2026-12-01T09:00:00.000Z',
+    messageKindsSince: KINDS_SINCE,
     totals,
     buckets,
     byEngine: empty ? [] : engineShares.map(([key, share], rank) => ({ key, ...spendOf(totals, share), perBucket: perBucketOf(buckets, share, rank) })),

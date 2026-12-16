@@ -17,7 +17,7 @@ const { settleAnsweredTurn } = await import("../turn/settle.js");
 
 beforeEach(async () => {
   const db = (await import("../../shared/db.js")).initDb();
-  db.exec("DELETE FROM messages; DELETE FROM queue_items; DELETE FROM sessions;");
+  db.exec("DELETE FROM message_events; DELETE FROM messages; DELETE FROM queue_items; DELETE FROM sessions;");
 });
 
 /** A turn that fails, with its answer arriving before the engine returns; `meanwhile` runs before the failure settles. */
@@ -57,6 +57,9 @@ describe("a late answer that beats the failure it supersedes", () => {
     expect(session).toMatchObject({ status: "idle", lastError: null });
     expect(messages.at(-1)).toBe("the late answer");
     expect(reply).toHaveBeenLastCalledWith(expect.stringContaining("the late answer"));
+    // Both rows the chat shows are replies, and the failure is a problem beside them.
+    const { initDb } = await import("../../shared/db.js");
+    expect(initDb().prepare("SELECT kind FROM message_events WHERE session_id = ? ORDER BY id").all(session.id)).toEqual([{ kind: "agentToOperator" }, { kind: "turnError" }, { kind: "agentToOperator" }]);
   });
 
   it("is dropped when a newer turn has taken the session", async () => {

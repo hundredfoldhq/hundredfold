@@ -115,18 +115,21 @@ whether or not anyone reads it. So the gateway writes down a kind as each messag
 
 | Kind | Written when |
 |---|---|
-| `operatorToAgent` | The operator's message is accepted (typed, spoken, or the first message of a chat they start). |
-| `agentToOperator` | A turn's reply is stored in a session no other session is waiting on, or an agent pushes a file with a caption there. A turn that is answered and also carries an error is a reply and a `turnError`, as the role counts always had it. |
-| `agentToAgent` | A session's `send_to_session` is accepted, a child's report reaches its parent, a session spawns or delegates to another (the brief), or a reply is stored in a session that reports to another. |
+| `operatorToAgent` | The operator's message is accepted (typed, spoken, or the first message of a chat they start), or one they typed into the terminal view is read back from the transcript. |
+| `agentToOperator` | A turn's reply is stored in a session no other session is waiting on, or an agent pushes a file with a caption there. An answer given outside a gateway turn (in the terminal view, or once a background subagent finishes) counts when it is read back from the transcript. A failed turn whose error is stored as the reply is a reply and a `turnError`, as the role counts always had it. |
+| `agentToAgent` | A session's `send_to_session` is accepted, a session spawns or delegates to another (the brief), or a reply is stored in a session that reports to another. The report that carries that reply to the parent is the same message and is not counted again, so a brief and its answer are two. |
 | `systemToAgent` | The gateway starts or feeds an agent: a Todo's start prompt, a scheduled or hook run, a connector's inbound message, or a notice it relays. |
 | `notDelivered` | A queued message is cancelled before it ran (a trigger on `queue_items`, so every path counts: withdrawn, replaced, cleared), a scheduled message fails (a trigger on `scheduled_messages`), or `send_to_session` is refused by a guard or because the session was stopped. Rows folded into another (a send-now merging what was parked, a coalesced batch) are cancelled but delivered by the row they joined: those writers stamp `completed_at`, which the trigger skips. A scheduled message the route refuses is counted by its own failure, and the replay carries a header so the route does not count it again. |
 | `turnError` | A turn settles as failed (`settleTurn`, once per turn). |
 | `limitStop` | A turn hits a rate or usage limit (`runRateLimitTurn`), whether it then waits, falls back or recovers. |
 
-Nothing is written for messages sent before this was added. The answer's `messageKindsSince` is the first event; the
-`unrecorded` count is the role-counted messages before it (the same rows as `messages`, cut at that instant), shown as
+Nothing is written for messages sent before this was added. The answer's `messageKindsSince` is when recording began: a
+row of no session, written when the ledger is made, so the first message of a new install is not also counted as one
+from before. The `unrecorded` count is the role-counted messages before it (the same rows as `messages`, cut at that instant), shown as
 "Kind not recorded". Each event is counted against the session it happened in, so the session filters apply to it, and
 an event of a deleted session is dropped with it. A write that fails is logged and skipped; it never fails the message.
+A chat with no messages that is filled in from its old transcript writes no events: that copies a conversation in for
+display, the transcript does not say who sent what, and nothing is sent then. Only the role counts have those rows.
 
 Duplicating a chat copies its messages with their dates. A message older than its session is such a copy, and is counted
 only in the chat it was sent in.

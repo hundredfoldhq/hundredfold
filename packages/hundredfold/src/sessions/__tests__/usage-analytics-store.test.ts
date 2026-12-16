@@ -332,6 +332,16 @@ describe("message kinds, problems and comments", () => {
     expect(answer.totals.messages).toEqual({ toAgents: 3, fromAgents: 1 });
   });
 
+  it("counts the first message of a new install by its kind alone, though its event is written just after it", async () => {
+    event("", "recordingStarted", "2025-03-10T08:00:00Z");
+    const s = seedSession(db, { createdAt: "2025-03-10T08:30:00Z" });
+    seedMessage(db, { sessionId: s, role: "user", at: at("2025-03-10T09:00:00.000Z") });
+    event(s, "operatorToAgent", "2025-03-10T09:00:00.004Z");
+    const answer = await run();
+    expect(answer.totals.messageKinds).toEqual({ operatorToAgent: 1, agentToOperator: 0, agentToAgent: 0, systemToAgent: 0, unrecorded: 0 });
+    expect(answer.messageKindsSince).toBe("2025-03-10T08:00:00.000Z");
+  });
+
   it("counts nothing but unrecorded messages while nothing has been recorded", async () => {
     const s = seedSession(db, { createdAt: "2025-03-09T08:00:00Z" });
     seedMessage(db, { sessionId: s, role: "user", at: at("2025-03-10T09:00:00Z") });
