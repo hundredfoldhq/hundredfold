@@ -507,6 +507,34 @@ describe("the gateway's own sends into a chat", () => {
     expect(byCookie.status).toBe(404);
   });
 
+  it("lets a delivery's id in only for that delivery's own message: the header and the body must name the same one, and the ledger's words are stored", async () => {
+    await pointDeliveriesAtTheWorld();
+    const { DELIVERY_ID_HEADER } = await import("../../gateway/own-delivery.js");
+    const chatOfSam = await chat(s.sams, "other");
+    const claimedWith = (words: string): string => {
+      const { delivery } = registry.claimSessionDelivery({
+        targetSessionId: chatOfSam, sourceKind: "session", sourceId: chatOfSam, sourceAttempt: `probe:words:${Math.random()}`,
+        sourceOutcome: "probe", sourceVersion: 1, deliveryKind: "parent-completion", payload: { message: words, displayMessage: words },
+      } as never);
+      expect(registry.claimSessionDeliveryAttempt(delivery.id, Date.now(), 60_000)).toBeDefined();
+      return delivery.id;
+    };
+    const stored = (): string[] => registry.getMessages(chatOfSam).map((message) => String(message.content));
+    const mine = claimedWith("the ledger's own words");
+    const other = claimedWith("some other delivery's words");
+    // The right header and no id in the body: any text it likes would go in. Refused, and nothing stored.
+    expect((await send(chatOfSam, { [DELIVERY_ID_HEADER]: mine }, { message: "my own words" })).status).toBe(404);
+    // The right header and another valid delivery's id in the body.
+    expect((await send(chatOfSam, { [DELIVERY_ID_HEADER]: mine }, { message: "my own words", callbackDeliveryId: other })).status).toBe(404);
+    expect(stored().join("\n")).not.toContain("my own words");
+    expect(stored()).toEqual([]);
+    // Both naming the same one, with other text in the body: the ledger's text is what is stored.
+    const sent = await send(chatOfSam, { [DELIVERY_ID_HEADER]: mine }, { message: "my own words", callbackDeliveryId: mine });
+    expect(sent.status, sent.text).toBeLessThan(300);
+    expect(stored().join("\n")).toContain("the ledger's own words");
+    expect(stored().join("\n")).not.toContain("my own words");
+  });
+
   it("is let into a scheduler run's session on a member's calendar, which the operator may not open, and not without it", async () => {
     await pointDeliveriesAtTheWorld();
     const { DELIVERY_ID_HEADER } = await import("../../gateway/own-delivery.js");

@@ -159,7 +159,7 @@ import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
-import { claimedDeliveryInto } from "./own-delivery.js";
+import { claimedDeliveryInto, deliveryIdOf } from "./own-delivery.js";
 import { hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
@@ -4546,6 +4546,10 @@ export async function handleApiRequest(
         : "";
       const callbackDelivery = callbackDeliveryId ? getSessionDelivery(callbackDeliveryId) : undefined;
       if (callbackDeliveryId && !callbackDelivery) return notFound(res);
+      // A request that names a delivery in its header (the gateway's own send, let past the private-chat gate on that id)
+      // must carry that delivery in its body: only the ledger's own message goes in on it, never other words.
+      const headerDeliveryId = deliveryIdOf(req.headers);
+      if (headerDeliveryId && headerDeliveryId !== callbackDeliveryId) return notFound(res);
       if (callbackDelivery && callbackDelivery.targetSessionId !== session.id) {
         res.writeHead(409, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "callback parent mismatch" }));

@@ -54,7 +54,9 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   A chat of one is named as a parent only by those who reach it, so an outside session cannot make it the parent of a child
   (the child's reply would be a message into it). A delivery the gateway itself makes into a chat (a child's reply, a mention,
   the compaction turn, a scheduler run's included) is let in when the gateway's token comes with a delivery the ledger shows as
-  claimed, in flight and addressed to that very chat; the token alone is still the operator, who reads only what they may.
+  claimed, holding its lease and addressed to that very chat, and only for that delivery's own message: the message route refuses
+  a request whose body does not name the delivery its header does, and stores the ledger's words, never the request's. The
+  token alone is still the operator, who reads only what they may.
 - **Its persona** is its person's alone, wherever the gateway would hand it on: the organisation's list and reads, search, the
   knowledge file reader, the roster in every chat's prompt and what a plugin lists all leave out its persona and the role made
   from it. Its name, display name and engine stay. An employee with a shell on the gateway's machine can still read the file;
