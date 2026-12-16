@@ -6,7 +6,7 @@ import { getSession, listSessionsByWorkItem } from '../sessions/registry.js';
 import { isLegacyWorkflowPhaseSession } from '../sessions/legacy-workflow-phase.js';
 import { isStoppedByUser } from '../sessions/stopped-marker.js';
 import { isTerminalSession } from '../terminals/session.js';
-import { toWorkItemLinkRole } from './link-role.js';
+import { isHookConsultation, toWorkItemLinkRole } from './link-role.js';
 
 /**
  * One session per employee per Todo, whatever started it.
@@ -112,14 +112,15 @@ export function holderOf(session: Pick<Session, 'employee' | 'workItemId' | 'ses
  * days ago is resumed on purpose, so the employee keeps the Todo's context and
  * is never started twice. One that was stopped on purpose does not: it takes no
  * message until someone starts it, so the Todo's next wake goes to a new session.
- * A board hook's session never does: it runs with the hook's own engine, model and effort and has no parent, so a
- * later delegation or mention starts the employee a session of their own instead of landing in it.
+ * A board hook's session does not while it is only consulting: it runs with the hook's own engine, model and effort
+ * and has no parent, so a later delegation or mention starts the employee a session of their own instead of landing
+ * in it. One that started the Todo itself is working it, and counts, so the employee is not started beside it.
  */
 export function isLiveEmployeeSession(session: Session | undefined, workItemId: string, employee: string): session is Session {
   return !!session
     && holderOf(session) === employee
     && session.workItemId === workItemId
-    && session.source !== 'hook'
+    && !isHookConsultation(session)
     && canMessageSession(session)
     && !isLegacyWorkflowPhaseSession(session);
 }

@@ -23,6 +23,7 @@ let transitions: typeof import("../../work-items/transitions.js");
 let hooks: typeof import("../index.js");
 let employeeSessions: typeof import("../../work-items/employee-sessions.js");
 let owner: typeof import("../../gateway/work-item-owner.js");
+let selfStart: typeof import("../../gateway/todo-self-start.js");
 let runs: typeof import("../run-store.js");
 let db: ReturnType<typeof import("../../shared/db.js").initDb>;
 let config: { hooks?: unknown[] } = {};
@@ -54,6 +55,7 @@ beforeAll(async () => {
   hooks = await import("../index.js");
   employeeSessions = await import("../../work-items/employee-sessions.js");
   owner = await import("../../gateway/work-item-owner.js");
+  selfStart = await import("../../gateway/todo-self-start.js");
   runs = await import("../run-store.js");
   db = (await import("../../shared/db.js")).initDb();
 });
@@ -113,7 +115,7 @@ describe("a hook's session on the Todo that fired it", () => {
     expect(owner.resolveWorkItemOwner(store.getWorkItem(id)!)).toBeNull();
   });
 
-  it("is never adopted as its employee's session on the Todo", async () => {
+  it("is not adopted as its employee's session on the Todo while it only consults", async () => {
     spawnsRealSession("merger");
     config = { hooks: [reviewHook()] };
     const id = executingTodo("senior-developer");
@@ -122,6 +124,25 @@ describe("a hook's session on the Todo that fired it", () => {
     expect(registry.listSessionsByWorkItem(id)).toHaveLength(1);
     expect(employeeSessions.liveEmployeeSession(id, "merger")).toBeUndefined();
     expect(db.prepare("SELECT COUNT(*) AS n FROM work_item_employee_sessions WHERE work_item_id = ?").get(id)).toEqual({ n: 0 });
+  });
+
+  it("counts as its employee's session and the Todo's owner once it starts the Todo itself", async () => {
+    spawnsRealSession("merger");
+    config = { hooks: [reviewHook()] };
+    const id = executingTodo("merger");
+    transitions.transition(id, "in_review", "operator");
+    await settled();
+    const hookSession = registry.listSessionsByWorkItem(id)[0];
+    transitions.transition(id, "executing", "operator", { human: true, manual: true });
+    expect(employeeSessions.liveEmployeeSession(id, "merger")).toBeUndefined();
+
+    selfStart.linkSelfStartedTodo({ kind: "session", callerId: hookSession.id } as never, store.getWorkItem(id)!, `session:${hookSession.id}`);
+    expect(registry.getSession(hookSession.id)).toMatchObject({ workItemId: id, workItemRole: "execute", source: "hook" });
+
+    const start = vi.fn(() => registry.createSession({ engine: "claude", source: "web", sourceRef: "web:second", employee: "merger" }));
+    expect(employeeSessions.resolveEmployeeSession(id, "merger", start)).toMatchObject({ started: false, session: { id: hookSession.id } });
+    expect(start).not.toHaveBeenCalled();
+    expect(owner.resolveWorkItemOwner({ ...store.getWorkItem(id)!, assignee: null })).toBe("merger");
   });
 
   it("leaves the run ok when the link is refused", async () => {

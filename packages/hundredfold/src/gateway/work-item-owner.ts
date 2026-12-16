@@ -2,6 +2,7 @@ import { getSession, listSessionsByWorkItem } from "../sessions/registry.js";
 import { loadConfig } from "../shared/config.js";
 import { logger } from "../shared/logger.js";
 import type { Employee } from "../shared/types.js";
+import { isHookConsultation } from "../work-items/link-role.js";
 import type { WorkItem } from "../work-items/store.js";
 import { resolveOrgHierarchy } from "./org-hierarchy.js";
 import { orgRegistry } from "./org-registry.js";
@@ -107,8 +108,8 @@ export function sourceSessionId(item: WorkItem): string | null {
 
 function firstKnownLinkedEmployee(item: WorkItem, registry: Map<string, Employee>): string | null {
   for (const session of listSessionsByWorkItem(item.id)) {
-    // A board hook's session acts on the Todo it fired for; it does not make its employee the Todo's owner.
-    if (session.source === "hook") continue;
+    // A board hook's session acts on the Todo it fired for; until it starts the Todo it does not make its employee the owner.
+    if (isHookConsultation(session)) continue;
     if (session.employee && registry.has(session.employee)) return session.employee;
   }
   return null;
