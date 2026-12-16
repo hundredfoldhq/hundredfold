@@ -11,7 +11,7 @@
       "path": "CLAUDE.md",
       "operation": "modify",
       "baseSha256": "92e89f2320a11c89f5fbae41c28df1920467d53d7e6e6308c83a42e758d0425a",
-      "targetSha256": "d730b198ab5c1953ff5334e4ddf55ab5c1f2a309d82e1b7c944ce07cd947770a",
+      "targetSha256": "5d3734f9e60d7f3153d7cc727b5db0dc1fbc2bc5e0ae5389eb683c15f513ccf3",
       "basePayload": "files/base/CLAUDE.md",
       "targetPayload": "files/target/CLAUDE.md"
     },
@@ -27,7 +27,7 @@
       "path": "calendar.md",
       "operation": "add",
       "baseSha256": null,
-      "targetSha256": "6baed134b76b3acfc3bc54a0d760400f85e02bbeade7db44779306344ce01bb5",
+      "targetSha256": "b79e0cb664a797582513f90f2683777e900c24592abff9d3613e41662ffd87b6",
       "basePayload": null,
       "targetPayload": "files/target/calendar.md"
     },
@@ -99,7 +99,7 @@
       "path": "docs/skills.md",
       "operation": "modify",
       "baseSha256": "f5e252061ff70903a284ac085e34ce2372c40eb5f4058d456c3b3acaf2b62296",
-      "targetSha256": "2d4321d62c90f5ca8ce0f20b130183ad6bfbecca2fd50bd8e63974bbfb2aebee",
+      "targetSha256": "f141bb51c0be2067082f77c7c9fc6b64a408640eaf8a4937a8e1d6cd53d3f406",
       "basePayload": "files/base/docs/skills.md",
       "targetPayload": "files/target/docs/skills.md"
     },
@@ -115,7 +115,7 @@
       "path": "skills/calendar-scheduler/SKILL.md",
       "operation": "add",
       "baseSha256": null,
-      "targetSha256": "21ddb15b15960220d4e2ea032944e028d5951a86566621cea118a4b2efce90da",
+      "targetSha256": "d80bd6f59f8d82bf36042e528222433b71362a9320d603a24c0aa11e1a9e1efb",
       "basePayload": null,
       "targetPayload": "files/target/skills/calendar-scheduler/SKILL.md"
     },
@@ -123,7 +123,7 @@
       "path": "skills/calendar/SKILL.md",
       "operation": "add",
       "baseSha256": null,
-      "targetSha256": "45d52b55ce59851b7ef113b54eb86db0aaeb7f704ce2996bf1be62924a6b07a9",
+      "targetSha256": "e0fdff0aba6e4f71aa4668f28839eb558cc3195d33435f4c763ae1759fbf3b08",
       "basePayload": null,
       "targetPayload": "files/target/skills/calendar/SKILL.md"
     },

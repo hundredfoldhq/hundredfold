@@ -192,6 +192,8 @@ export const SHIPPED_CALENDAR_FILES: readonly string[] = [
   "7c9d6230dd922e2c15a677d0db5e6ef6d7cc5248adb7c65cff95c4eda39aaa12",
   // Adds `runs.enabled` (the switch for AI runs).
   "6baed134b76b3acfc3bc54a0d760400f85e02bbeade7db44779306344ce01bb5",
+  // Says "unavailable time" and "days off" where it said "busy time" and "time off".
+  "b79e0cb664a797582513f90f2683777e900c24592abff9d3613e41662ffd87b6",
 ];
 
 export const hashOfCalendarFile = (text: string): string => createHash("sha256").update(text).digest("hex");

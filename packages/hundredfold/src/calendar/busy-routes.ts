@@ -13,7 +13,7 @@ import type { OverrideKind, PlacerRepeat } from "./placer/types.js";
 import { busyReply, overrideReply } from "./privacy/calendar-replies.js";
 import { liveWords, mayReadWords, wordsBoards, type WordPatch } from "./privacy/words.js";
 import {
-  authorOf, authorWithWords, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, authorWithWords, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, refuseSettingsWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { refuseTakenName, refuseUsedSchedule } from "./schedule-rules.js";
 import { ownerTimeZone } from "./store.js";
@@ -346,6 +346,7 @@ async function putSchedule(r: CalendarRequest): Promise<void> {
   const stored = readScheduleRow(write.db, id);
   const owner = scheduleOwner(write, stored);
   if (!owner) return;
+  refuseSettingsWrite(write.caller, owner);
   const schedule: ScheduleRow = { id, owner, ...readScheduleBody(write.body) };
   refuseTakenName(write.db, schedule);
   const version = commitChangeSet(write.db, owner, authorOf(write.caller, owner, readReason(write.body.reason)), (set) =>
@@ -360,6 +361,7 @@ async function removeSchedule(r: CalendarRequest): Promise<void> {
   const schedule = readScheduleRow(write.db, r.params.id!);
   if (!schedule) throw missing("schedule");
   if (!ownerFor(r, write.caller, schedule.owner)) return;
+  refuseSettingsWrite(write.caller, schedule.owner);
   refuseUsedSchedule(write.db, schedule);
   const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
   const version = commitChangeSet(write.db, schedule.owner, authorOf(write.caller, schedule.owner, reason), (set) =>
