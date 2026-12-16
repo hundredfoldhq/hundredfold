@@ -57,9 +57,9 @@ describe('ChatPane with a file tab shown', () => {
   })
 
   it('covers the rail of view icons too: the rail is not lifted over the file', async () => {
-    const { container } = render(pane(binding()))
+    render(pane(binding()))
     await screen.findByTestId('file-view')
-    expect(container.querySelector('[data-inspector-rail]')!.className).not.toMatch(/(^|\s)z-/)
+    expect(screen.getByRole('toolbar', { name: 'Inspector views', hidden: true }).className).not.toMatch(/(^|\s)z-/)
   })
 
   it('shows the chat where there is no title bar (a phone) to switch back with', () => {
