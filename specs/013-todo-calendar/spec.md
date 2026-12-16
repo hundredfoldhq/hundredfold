@@ -861,7 +861,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 - **FR-080**: Once an account is confirmed as the operator's, every other owner account MUST find
   nothing of what is personal to the operator, nor the operator of theirs: personal board, calendar,
   Google events, scheduler runs, personal employees' chats, and private boards they hold no role on.
-  A chat they can't read MUST take no message from them, sent now or set for later.
+  A chat they can't read MUST answer them as one that doesn't exist, on every route that acts on a
+  session; only a scheduler run may still be stopped.
   What an owner may do with the company MUST not change. (C78)
 - **FR-081**: The choice MUST say, before it is confirmed, what closes and to whom, and what it can't
   stop. Nothing may close before it is confirmed. It MUST be recorded with who made it. An owner may
