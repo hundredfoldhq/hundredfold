@@ -118,7 +118,6 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     const spawned = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:spawned", employee: "route-worker", parentSessionId: dispatcher } as never).id;
     for (const [url, body] of [
       [`/api/work-items/${own}/status`, { status: "executing" }],
-      [`/api/work-items/${own}/capture-landing`, {}],
       [`/api/work-items/${own}/sessions/${spawned}/reattach`, {}],
     ] as const) {
       expect([url, await status(spawned, url, "POST", body)]).toEqual([url, 404]);

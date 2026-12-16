@@ -1,7 +1,8 @@
 # One operator, personal departments and recurring work
 
-**Status**: proposed 2026-12-16. Nothing here is built until the operator agrees the shape. The requirements are
-FR-080 to FR-094 in [spec.md](spec.md), the calls C78 to C90 in [plan.md](plan.md), the build order in
+**Status**: sections 1 to 5 agreed by the operator on 2026-12-16, with one change: board members have employees of
+their own in the first version too. Section 6 is how, and is proposed. The requirements are
+FR-080 to FR-100 in [spec.md](spec.md), the calls C78 to C97 in [plan.md](plan.md), the build order in
 [tasks.md](tasks.md), and what it changes elsewhere in [changes-to-other-specs.md](changes-to-other-specs.md).
 
 What the operator decided (2026-12-15), which this does not reopen: one calendar for each person, with no overlay;
@@ -46,7 +47,7 @@ with other employees, both ways; the scheduler is one of them.
 | `G/gateway/private-session-gate.ts:41` | `mayMessageSession`: a session off the boards a marked one carries may not message it | Amended by C85 |
 | `G/calendar/privacy/run-sessions.ts:35` | `opensRunsOf`: a run on `@operator`'s calendar is open to every employee's session | Amended by C86 |
 | `G/calendar/runs/gates.ts:47`, `G/calendar/runs/confine.ts:34` | A run may already name an employee, if the operator allows it, and is confined to two tools whoever it runs as | Used as it is, with one exception to the allow-list (C86) |
-| `G/accounts/member-chat-access.ts:14` | No board member may message any session | Why members get no personal employees yet (C88) |
+| `G/accounts/member-chat-access.ts:14` | No board member may message any session | Opened for a member's own employees and nothing else (C95) |
 | `G/gateway/org-api.ts:208` | Employees can be edited over the API, and not made | C88 adds making and removing, for personal employees only |
 | `G/gateway/budgets.ts:18`, `G/calendar/runs/store.ts:143` | A monthly cap for each employee; what a calendar's runs cost since a date | Both used by C87 |
 | `G/calendar/series.ts:258`, `:283` | An occurrence may carry an assignee, and is marked never to start by itself | C89 adds the start |
@@ -193,7 +194,11 @@ offers no undo: a second move back would need every rule here in reverse, for so
 
 ## 3. The personal department (C81 to C85)
 
-It is the personal board, which is already a department, now with employees of its own.
+It is the personal board, which is already a department, now with employees of its own. Each person's is their own and
+closed to everybody else's. It is not `scoped` in the product's present sense: that setting would stop its employees
+talking to the others and close the calendar to them.
+
+This section is written for a person with an owner account. Section 6 says what differs for a board member.
 
 **Who is in it.** An employee whose department is a person's personal board is that person's **personal employee**. It lives
 there and nowhere else; it is not a company employee on loan. Other people and employees see its name, display name and
@@ -335,8 +340,8 @@ set, stops runs only. An employee can be capped as any other can.
 
 **Who adds and removes them.** The person, on their personal board, under **Your employees**: a name, what it does, its
 engine and model. Never a session, so an employee can't make another. Removing one keeps its chats and takes it off its
-Todos. At first this is for owner accounts. Board members can't chat with any employee today, so one of theirs could only
-ever run the scheduler, which works without. Nothing here is keyed to owners, so members can follow once they can chat.
+Todos. An owner account may do this once the operator's account is confirmed. A board member may once an owner has allowed
+it for them (section 6).
 
 **What happens to what exists.** The personal board's Todos stay as they are. A company employee that was lent to one
 keeps exactly what it has (it reads, it is never started, today's write limits hold), shows as "Added before", and can be
@@ -356,6 +361,259 @@ stacks up or is skipped, and it sits on a board with a review. They are joined i
 A cron job can't run as a personal employee. Its prompt is in a file every employee can read and its Todo is on the company
 board. The refusal says to use a repeating Todo on the personal board.
 
+## 6. Board members' employees (C91 to C97)
+
+A member's personal department works as section 3 says, with one difference that decides the rest. An employee's session
+has a shell as the gateway's own user, so whoever can instruct one can read the whole machine: every board, the database,
+the secrets. An owner can do that already. A member must not be able to. So a member's employee is **held**: it has a short
+list of the gateway's own tools and nothing else.
+
+One rule carries the section, and each part below is a case of it:
+
+> **Nothing a member or their employee starts runs unheld, and their words are never handed to a turn that isn't held.**
+
+It has two exceptions, both there today and both kept: a Todo or a comment that a company
+employee reads, and the answer that the owner of a board gives to a question a company employee asked on one of its Todos
+(`G/accounts/member-decisions.ts:52`). In both, the company's side looks or asks first. A member's employee can't give
+that answer. Both are in the list of what nothing here stops.
+
+### What already exists
+
+| `path:line` | What it is | Used / rejected |
+|---|---|---|
+| `G/calendar/runs/confine.ts:34` | A scheduler run is clamped to its own tools on every turn, whichever transport sends it (`G/sessions/turn/runner.ts:58`) | The place to hold a session. Extended, not copied |
+| `G/board-walk/confinement-flags.ts:9`, `G/engines/opencode-mcp.ts:78` | The flags for Claude Code, and the agent for opencode, that leave only a named toolset | Used, as the start of C92 |
+| `G/engines/sse-pty-proxy.ts:13` | It already tells the conversation's requests from the engine's small ones | Used by the same check |
+| `G/board-walk/settings.ts:90` | The two engines that can be confined | Used. Every other engine is refused |
+| `G/engines/sse-pty-proxy.ts:360` | The gateway already reads the tool list in each request a local Claude Code sends to its model | Used by C92 to check every turn. Today it takes any request without tools for one of the engine's own (`:363`); for a held session the mark decides |
+| `G/gateway/department-stage/stage.ts:44` | A folder outside the instance home for a scoped department's sessions, with folder trust already answered | Used, with other contents: a held session loads nothing of the company's |
+| `G/sessions/rate-limit-substitute.ts:74`, `G/sessions/restart-resume.ts:438` | A confined turn never moves to a stand-in engine, and is not resumed after a restart | The first is used. A held chat is resumed like any chat, held |
+| `G/mcp/department-profile.ts:12` | A scoped session is offered fewer tools, by a list of what to leave out | **Rejected**: a new tool would be offered until somebody remembered. C93 lists what is allowed |
+| `G/mcp/file-tools.ts`, `G/mcp/work-item-tools.ts:597` | Some of the gateway's own tools read a file by its path | Why "the gateway's own tools" is not a safe list by itself (C93) |
+| `G/accounts/member-router.ts`, `member-serialise.ts` | Members reach only routes added for them, and get Todos with the operator's machinery taken out | The reading rules and the serialiser are used for a held session too. The routes themselves are not (C93) |
+| `G/accounts/member-chat-access.ts:14` | One question, "may this member message this session", which voice asks too | Answers yes for a member's own held chats. Voice gets a question of its own (C95) |
+| `docs/design/board-members.md`, "member-only tree" | A member may edit a tree only while no agent is in it | Amended for their personal board alone (C94) |
+| `G/gateway/budgets.ts:18` | A monthly cap for one employee, counted from the day a chat began | **Rejected** as the limit: it counts one employee, and misses a chat begun last month (C96) |
+
+### Who is held (C91)
+
+- A session is held if the person it belongs to is not an active owner account **when it is made**. It is written down then,
+  in a new table, `held_sessions`, in the write that makes the session, with the list of tools it is held to.
+- **A scheduler run on a member's calendar is held in the same way,** with its own two tools as its list. It is the member's
+  as much as a chat is.
+- **It stays what it was made, and runs only while its person is what they were then.** When an owner is made a member, their old
+  chats stop and don't open for them, and their employees wait until an owner allows them. When a member is made an
+  owner, their old chats stop too. They can read and archive them in the ordinary list of chats, as any personal
+  employee's, and a new chat is free. So no held chat has ever had a shell in it, and none is ever let go.
+- A personal employee whose person is neither an active owner nor an allowed member is not started at all. Neither is one
+  whose person can't be looked up.
+
+### How it is held (C92)
+
+Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if all of this is done on every turn.
+**Not tried yet:** any of it through a running gateway, a held chat that the engine compacts, and one part of rule 2 on
+opencode. T112 does these first.
+
+1. **Tools.** None of the engine's own, no browser, no other MCP server, no skills or commands. Only the gateway's server.
+   On Claude Code its tool search and its advisor are off too: the first adds a tool of its own to the list, and the second is
+   another model that nobody ticked.
+2. **A message is only words.** It reaches the model as text, whatever is in it, and the engine's own program does nothing else
+   with it. That holds for everything a member writes, wherever it ends up. The check below proves it for each engine and
+   version. A message sent while a turn runs waits for its own.
+3. **Nothing of the company's or the user's is loaded.** It runs in an empty folder of its own, outside the instance home and the
+   work folder.
+   - *Claude Code* is told to read no user or project settings. That also drops the setting that skips its warning about
+     bypassed permissions, and it would wait there for good, so the session's own settings say it again.
+   - *opencode* adds the session's configuration to the user's and doesn't replace it, so it would start the user's MCP servers and
+     plugins. It gets a home and a configuration folder of its own, also empty. Its sign-in is in its data folder, which
+     stays the usual one.
+   - The gateway's instructions (whose employee it is, what it can do, the persona) go in the system prompt, not in a file. It
+     gets nothing of the company's manual, roster, skills or notes. The rule for the folder, and for anything loaded from it
+     or above it: nothing in it that the member may not read.
+4. **On the gateway's machine only.** A remote host is refused, whatever the employee's file says. So is anything else in
+   the file but name, persona, engine and model.
+5. **One engine.** If it is out of allowance, the chat waits. It never moves to another.
+6. **The message waits for the tools.** Either engine can send its first request before it has the gateway's tools, and the
+   employee then says it has none. The gateway knows when its own server has handed them over, and holds the message until
+   then: on Claude Code in the hook that the engine already waits for, on opencode by not posting it. If the tools don't come,
+   or the hook can't reach the gateway, the hook **refuses the message** (it exits with 2; with any other failure the engine
+   sends it anyway). It gives up by a limit of its own, shorter than the 30 seconds after which the engine stops waiting for it.
+
+**It is checked, not assumed.**
+
+- *Every turn, before anything can run.* On Claude Code the gateway reads each request on its way to the
+  model, and goes by the mark that it puts in the system prompt itself (`systemHasSentinel`):
+  - a request with the mark has exactly the session's list of tools. One more, one fewer or **none at all** is refused: none is
+    what a late server looks like;
+  - a request without it is one of the small ones the engine makes for itself, and passes only if it has no tools;
+  - one that can't be read is refused, and where the gateway can't see the requests, the turn doesn't start.
+
+  On opencode the gateway reads back, before each message, the agent's permissions and then **the session's own**, as one list,
+  because the engine joins them in that order and the last match wins. After the last rule that denies every action on
+  everything, each rule is a deny, or an allow for one tool on the list by its exact name. "Ask" counts as an allow, since the engine
+  looks for an answer saved earlier. With no such rule, no agent or an empty answer, the message
+  isn't sent. A call to any other tool also ends the turn, as a second check.
+- *What happens then:* the chat is closed, its person is told it was stopped, and the owners see that the hold failed, on which
+  engine and version, and nothing of what was said. If the only fault is that the gateway's tools are missing, or that
+  opencode knows no such agent or answers with nothing (it does until it has loaded the folder), the message is tried again, and
+  after that its person is told to try later. The chat stays open: that is an engine that is slow, not one that is loose.
+- *Every version:* engines update themselves, so the version is read each time a process starts, and a turn runs only on one
+  that has passed. It is tried when an owner first allows a member or a member turns their calendar on, when the version is a new
+  one, and when a release of the gateway changes the hold. The gateway tries to break out itself, on the real engine, with a
+  list of attempts that grows with each one found. It looks at what the engine did, not at what the model says. It also checks that the gateway's own
+  tool did work, so that a broken engine is not taken for a safe one. Until that passes, held chats on it answer "being
+  checked" and held runs wait; if it fails, "not available on this version", and the owners see why. It costs a few short turns.
+
+| Also asked | Answer |
+|---|---|
+| Instructions hidden in something it reads | It has no tool that reaches further than its person does. What such text can do is in the table at the end |
+| A resumed chat | Every turn passes the same point, so it is held again each time |
+| A copied chat | Refused for a held one, as for a scheduler run |
+| The terminal view | Closed for a held chat, to everybody |
+| Attachments | None in the first version, in either direction |
+| Compacting | By the engine itself, when it needs to. No button, and no command |
+| An engine that can't be held | Refused when the employee is saved, and again on every turn |
+
+### What it may do (C93)
+
+**The gateway holds it to the list,** and decides that from its own record of the session on each request, not from what the
+session was offered or says it is. A tool added later is closed to held sessions until somebody puts it on the list, and a
+test goes over every tool there is. A held session's requests are answered by a router of their own, never by the general
+one, on the same paths, so the tools don't change.
+
+**It is a caller of its own kind:** it reads as the member does and writes as an employee. Members' routes can't simply be called for
+it. They have none for some of what it needs, they would record the member as the author, and the calendar's would
+let it do things that are the person's alone.
+
+| What it may do | On what | Route | Recorded as |
+|---|---|---|---|
+| List and search Todos | Every board its person is on | New, over the member's own reading rules | |
+| Open a Todo, its tree, comments and the names of attachments | The same | New, with the member's reader and serialiser: no session ids, costs or names from elsewhere | |
+| Make a Todo | The personal board, and a shared one where its person may | New | The employee, for its person |
+| Comment | Where its person may comment | New | The same |
+| Edit title, text, priority and times | A Todo it made or holds, in a tree its person may edit | New | The same |
+| Status | Personal board only. The Todo it holds: `executing`, `blocked`, `in_review`, back to `backlog`. `done` for a sub-Todo below its own, as any personal employee | New | The same |
+| Assign, start, delegate | Personal board only, to its own department | New | The same |
+| Calendar: read, place and move work, busy time, time off, a day's hours, skip, plan again, ask for a run | Its person's calendar only | The calendar tool's, as a session and not as a person | The employee |
+| Chats: start, message, read, list, stop | Inside its department | New | The same |
+
+Everything else is closed by not being there. That includes the operator's calendar, which every other employee may read; the
+calendar's rules, settings and Google account; confirming a move off a private board; answering a question meant for
+a person; sharing and inviting; files and anything that takes a path; notes, knowledge and memory; the roster, cron, hooks,
+connectors, costs, labels and sprints.
+
+"The employee, for its person" is shown as "Sam's planner (for Sam, a board member)". Wherever the gateway decides whether a write
+wakes somebody, starts something or sets off a hook, it counts as the member's.
+
+### Talking to others (C94)
+
+Section 3 lets a personal employee talk freely with the company's. For a member's that is a way round the hold: ask
+an employee with a shell to look. So is delegating, making a Todo that starts one, tagging one, or asking the
+operator's planner. This is where it stops being free:
+
+| A member's employee and… | May it | Why |
+|---|---|---|
+| Its person, and their other employees | Freely, both ways | All of them are held |
+| A company employee, or an owner's personal one: message, delegate, start, assign, tag, answer | **No** | Its turn isn't held |
+| A shared board its person may write on | It makes Todos and comments there, as its person may. Nothing starts and nobody is woken | The same rules as for what a member writes by hand: no assignee, no auto-start, no board hook, no mention |
+| The same, for a company employee that is later given that Todo | It reads the words as coming from "Sam's planner (for Sam, a board member)", never as an instruction of the operator's | As with a member's comment today |
+| A company employee that wants to reach it | **No**, not by message either. It writes on a Todo both can read | Words sent to a private chat are seen by nobody but the member, so an employee with a shell could be talked into sending things there. On a Todo the board sees them |
+| Another member's employee | No (section 3 already says so) | Somebody else is behind it |
+
+- **On their own personal board a member may assign and start, and stays able to edit.** The rule that a member can only
+  comment once an agent is in the tree protects an agent with a shell. It doesn't apply where every employee assigned in the
+  tree and every session linked to it is held, which is read in the write itself. It isn't always so: an employee that was
+  "Added before", or sessions from when the person was an owner, may be in it. There the member can comment, as anywhere.
+- **On shared boards nothing changes for members**, and their employee can't be assigned or started on one. It does its work
+  from their personal board.
+- A repeating Todo may start it, and **on a member's calendar it starts nobody else**, judged each time it fires. A series can
+  name a company employee, set by somebody else or before its person was made a member, and the member can change its words. Then
+  the Todo is made and nobody is started.
+- A board hook, a cron job, the board walk, the Todo Dispatcher and auto-start never do.
+- A colleague's Todo on the member's calendar is planned as now: placing it starts nothing.
+
+### Member chat (C95)
+
+A member may list, open, start, write in, stop and archive chats with **their own employees that were held from the
+start**. Everything is new routes under `/api/member/chats`, and frames on the socket they already have, for those chats alone.
+To anything else the answer is as for a chat that doesn't exist.
+
+Still closed to members: every other chat and every search over chats, the terminal view, files and attachments, copying,
+changing a chat's engine, the queue's controls, parents and children outside their department, and the organisation.
+
+**Voice stays closed**, though it asks the same question today: it runs on a provider and a key of its own, outside the
+limit below. It gets a separate question, which answers no.
+
+### Who pays, and what stops it (C96)
+
+It runs on the company's engine account. So it is **off until an owner allows it for that member**, on that member's page
+in People.
+
+| Asked for when it is allowed | |
+|---|---|
+| A limit for each month, in dollars | Required, with no figure filled in. It counts the member's chats, the work on their Todos and their scheduler runs together |
+| Engines and models | Ticked by the owner, from those that can be held and have a known price. The member picks from these |
+| The account it runs on | The usual one, or another that the engine is signed in with |
+
+- The limit is asked before every turn, and counts what each turn cost in the month it ran. A turn that is running when it is
+  reached finishes, and a member has at most two at once, so it can be passed by two turns and no more.
+- At the limit the chat says so, with the date it starts again. The owners see it too. Only an owner can raise it.
+- **What the limit doesn't cover:** on a subscription the cost is an estimate, and the member's work uses up the same
+  allowance as everybody else's on that account. If that matters, give it another account.
+- **The scheduler goes on without an employee,** as members have it today, for one who was never allowed and for one who was turned
+  off. Every member has the limit of runs a day. One who was ever given a monthly limit keeps it over their runs after being turned
+  off, so turning somebody off never takes a limit away. A limit of 0 stops the runs as well.
+
+### What the operator sees (C97)
+
+Every owner sees the same, since this is about the company's money and machine.
+
+| An owner sees | An owner doesn't see, in the app |
+|---|---|
+| The employee's name, engine and model; how many chats, when last used, whether one is running, what each cost; when the hold failed | What is said in a chat, its title, the persona, and which personal Todo it is about |
+
+| An owner does | What happens |
+|---|---|
+| **Stop** one, or all of a member's | The turn ends. The member sees that it was stopped by an owner |
+| **Turn it off** for the member | Their employees' chats and Todo work stop, and none starts. Both are kept, and the member can still read them. The scheduler goes on without an employee, within the limit (C96) |
+| Lowers the limit | From the next turn |
+| Disables the account | The same at once, and the member can open nothing. Switched on again, they find everything as it was |
+| Deletes the account, on People | What is running stops. Its employees are removed. Its chats stay stored, as its personal board does today, and nobody can open them |
+
+**The member is told, where they add an employee:** "The people who run this machine pay for this and can see how much you
+use it. The app doesn't show them what you say. It is stored on their machine, and they could read it there."
+
+### Somebody who sets out to get round it
+
+| A member tries | What stops it |
+|---|---|
+| Asking their employee to run something or read a file | It has no such tool (C92) |
+| Anything they can write, wherever they write it | It is only words (C92, rule 2), and each version of an engine is checked for that |
+| A gateway tool that takes a path | Not on the list, and the gateway's router has no such route (C93) |
+| Asking a company employee, or the operator's planner, through theirs | Refused by every way of reaching one (C94) |
+| A repeating Todo that names a company employee, with new words | On a member's calendar it starts only their own (C94) |
+| A Todo on a shared board that gets an employee started | It is made with no assignee and no auto-start, and sets off no hook (C94) |
+| The operator's calendar | Doesn't exist for it (C93) |
+| An engine or a model that can't be held, a remote host, extra settings in the employee's file | The app takes four fields. The turn ignores the rest, and checks the engine again |
+| Having an owner's old chats after being made a member, or a held one set free by being made an owner | The first don't open, and neither runs again (C91) |
+| Waiting for a fallback, a restart or an update | It never changes engine. After a restart the turn is held again. A new version is tried first |
+| Many chats at once, or a very long one | Two turns at a time, and the limit |
+| Making more employees through one of theirs | Only the person's own route makes one |
+
+**What nothing here stops:**
+
+1. **A fault in the engine itself.** It runs as the gateway's own user, so if Claude Code or opencode has a way out that the
+   check doesn't know, the member could read what the gateway can. Only a separate user or machine for these sessions closes
+   that. It is not in this version.
+2. **A company employee being talked into something by a member's words.** It can read them on a shared Todo, and a board's owner can
+   answer its question in their own words. Both are true today. Their employee can write more of the first, faster, and can't do
+   the second.
+3. **Their own employee passing on their things.** As in section 3, only instructions limit what it writes on a shared board.
+   A private board shared with others is still held by its mark.
+4. **An owner reading the files on the machine.** As in section 1.
+5. **The engine telling the model which account it is signed in with.** Claude Code gives it the account's email address. A
+   member could ask for it. Another account is the way to avoid that.
+
 ## What is hard to undo
 
 | | |
@@ -363,4 +621,5 @@ board. The refusal says to use a repeating Todo on the personal board.
 | Words a personal employee has passed on | Can't be taken back |
 | What another owner has already seen | The same. Closing it only works from then on |
 | Bring over | By hand, from the list of ids |
+| What a member's employee has spent | Can't be had back. The limit bounds it |
 | Everything else | Remove the employee, unset the account, turn the switch off. No existing table changes shape and no Todo moves |

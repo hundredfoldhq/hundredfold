@@ -209,11 +209,6 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
       && isString(value.path)
       && isString(value.revision)
       && (value.action === "created" || value.action === "updated"),
-  "todo-capture:stage": (value) =>
-    isRecord(value)
-      && isString(value.captureId)
-      && isString(value.stage)
-      && (value.workItemId === null || isString(value.workItemId)),
   "org:changed": isEmptyPayload,
   "config:reloaded": isEmptyPayload,
   "skills:changed": isEmptyPayload,

@@ -56,6 +56,12 @@ describe('ChatPane with a file tab shown', () => {
     expect(screen.getByTestId('pane-file-view').parentElement).toBe(container.querySelector('[data-chat-pane-body]')!.parentElement)
   })
 
+  it('covers the rail of view icons too: the rail is not lifted over the file', async () => {
+    render(pane(binding()))
+    await screen.findByTestId('file-view')
+    expect(screen.getByRole('toolbar', { name: 'Inspector views', hidden: true }).className).not.toMatch(/(^|\s)z-/)
+  })
+
   it('shows the chat where there is no title bar (a phone) to switch back with', () => {
     const { container } = render(pane(binding(), { multiPane: false }))
     expect(screen.queryByTestId('pane-file-view')).toBeNull()

@@ -1,7 +1,7 @@
 # What the personal department changes in other specs
 
 Read against spec 018 (projects) on `spec/todo-projects` at cdc70a07f and spec 017 (memory stores) on
-`spec/memory-stores` at ecef27d91. Both are open. Calls C78 to C90 are in [plan.md](plan.md), the design
+`spec/memory-stores` at ecef27d91. Both are open. Calls C78 to C97 are in [plan.md](plan.md), the design
 in [personal-department.md](personal-department.md). Neither spec has to wait for this one.
 
 ## Spec 018 (projects)
@@ -51,6 +51,8 @@ Not changed:
 - **Deposits** (FR-012 to FR-014). Any session acting for the person may still file something for them.
 - **FR-036**, `@<employee>` in a connector message. It is the natural way to reach a personal employee from a
   phone: only the person's own connector reaches theirs (C85).
+- **A board member's employee** (C93) has no memory tool in the first version, so neither it nor anything it starts
+  reads or writes a store. When phase 3 is built it may read its person's own store, and no other.
 - **FR-040.** "The operator" there is the chosen account (C78). Another owner account sees the company store and
   its boards' stores, and not the operator's personal one.
 
@@ -59,3 +61,12 @@ Not changed:
 Nothing changes. A personal department is not `scoped` or `dedicated`, and can't be made so: scope confines
 employees, and these are not confined. A scoped employee still reaches nobody outside its department, so it can
 answer a personal employee that gave it work and can't write to one first.
+
+A board member's employee is held more tightly than `scoped` holds anybody, by a list of its own (C92, C93). It uses the
+folder that spec 005 gives a scoped department's sessions, with other contents, and not its tool profile, which lists what to leave
+out.
+
+## The board members' design (`docs/design/board-members.md`)
+
+Changed in the same pull request: what a member may start, their chats, voice, and who may edit a Todo on a
+personal board. Everything else there stands, and a member's own writes on shared boards start nothing, as now.

@@ -76,7 +76,7 @@ export const STICKY_STATUSES: ReadonlySet<WorkItemStatus> = new Set<WorkItemStat
 
 /** Whether a clean settle closes the item without operator review. Machine
  *  pulses (one cron fire each) are trusted; everything a mind delegates or
- *  captures goes to the operator, legacy `workflow` provenance included. */
+ *  Todos goes to the operator, legacy `workflow` provenance included. */
 export function autoClosesOnSuccess(item: Pick<WorkItem, 'source'>): boolean {
   return item.source === 'cron';
 }
@@ -633,7 +633,7 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
   }
   if (filter.needsAttentionFor) {
     // A blocked Todo held by the caller, or one recovery routed to a human; the operator's own queue
-    // adds blocked Todos held by @operator or by nobody (a Dispatcher or Shaper dead end). An unexpired
+    // adds blocked Todos held by @operator or by nobody (a Dispatcher dead end). An unexpired
     // park is a clock-wait and leaves this set outright; an unreadable one is not a park.
     // A review addressed to an employee (the parent's owner) waits on that employee, not on a person's inbox: its row is left out, and the parent surfaces if its owner never acts.
     // A recovery row only counts while the Todo is in a status the sweep visits — the sweep

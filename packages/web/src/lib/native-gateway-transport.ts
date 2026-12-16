@@ -8,6 +8,7 @@ import {
   type GatewayTransport,
 } from "./gateway-transport"
 import { canonicalGatewayOrigin } from "./gateway-address"
+import { multipartBody } from "./multipart-body"
 
 function gatewayPath(path: string): string {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || path.includes("#")) {
@@ -33,6 +34,10 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
 
 async function encodeBody(body: BodyInit | null | undefined): Promise<{ bodyBase64?: string; contentType?: string }> {
   if (body == null) return {}
+  if (body instanceof FormData) {
+    const form = multipartBody(body)
+    return { bodyBase64: bytesToBase64(new Uint8Array(await form.body.arrayBuffer())), contentType: form.contentType }
+  }
   const response = new Response(body)
   return {
     bodyBase64: bytesToBase64(new Uint8Array(await response.arrayBuffer())),

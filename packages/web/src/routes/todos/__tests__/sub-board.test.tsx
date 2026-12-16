@@ -170,14 +170,13 @@ describe("the sub-board's chrome", () => {
     expect(screen.getByTestId("todo-board-scroll").getAttribute("data-board-surface")).toBe("tab")
   })
 
-  it("is headed by the root Todo, with no board switcher, quick capture or New Todo button", async () => {
+  it("is headed by the root Todo, with no board switcher or New Todo button", async () => {
     renderSubBoard()
     await screen.findByTestId("board-card-TSK-2")
     await waitFor(() => expect(screen.getByTestId("sub-board-root-title").textContent).toBe("Ship the importer"))
     expect(screen.getByTestId("sub-board-root-id").textContent).toBe("TSK-1")
     expect(screen.getByTestId("sub-board-rollup").textContent).toBe("0/3 done")
     expect(screen.queryByTestId("board-switcher")).toBeNull()
-    expect(screen.queryByTestId("todo-quick-capture")).toBeNull()
     expect(screen.queryByTestId("todo-new")).toBeNull()
     expect(screen.queryByTestId("board-card-TSK-1")).toBeNull()
   })

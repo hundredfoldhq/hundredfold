@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type React from 'react'
 import type { EnginesResponse } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { ChatPane } from '../chat-pane'
 import type { SessionFallbackView } from '../fallback-mode-model'
 
@@ -91,7 +92,7 @@ beforeEach(() => {
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const pane = (props: Partial<React.ComponentProps<typeof ChatPane>> = {}) => (
   <QueryClientProvider client={queryClient}>
-    <ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} {...props} />
+    <MemoryRouter><ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} {...props} /></MemoryRouter>
   </QueryClientProvider>
 )
 function renderPane(props: Partial<React.ComponentProps<typeof ChatPane>> = {}) {

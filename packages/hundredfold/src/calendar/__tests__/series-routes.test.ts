@@ -544,11 +544,11 @@ describe("an agent session and live work (call C39)", () => {
     await expectStatus(skip(todoId, own.headers), 200);
   });
 
-  it("counts no link a session can get by itself: landing on the Todo, or handing it on to itself", async () => {
+  it("counts no link a session can get by itself: self-starting the Todo, or handing it on to itself", async () => {
     const todoId = (await made()).occurrences[0]!.todoId;
     setStatus(todoId, "executing");
     const caller = callerOf("route-worker");
-    await expectStatus(call("POST", `/api/work-items/${todoId}/capture-landing`, {}, caller.headers), 200);
+    link(caller.id, todoId, { selfStarted: true });
     expect(registry.getSession(caller.id)?.workItemId).toBe(todoId);
     expect((await skip(todoId, caller.headers)).body.code).toBe("calendar_occurrence_executing");
     // A brief that lands in the session already linked is recorded like this (delegation-handoff.ts).
@@ -565,7 +565,7 @@ describe("an agent session and live work (call C39)", () => {
     const other = await createTodo({ title: "other", department: "platform" });
     const caller = callerOf("route-worker");
     link(caller.id, todoId, { via: "dispatch" });
-    for (const id of [other, todoId]) await expectStatus(call("POST", `/api/work-items/${id}/capture-landing`, {}, caller.headers), 200);
+    for (const id of [other, todoId]) link(caller.id, id, {});
     setStatus(todoId, "executing");
     expect((await skip(todoId, caller.headers)).body.code).toBe("calendar_occurrence_executing");
   });

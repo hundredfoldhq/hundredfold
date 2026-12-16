@@ -241,7 +241,7 @@ describe("hundredfold shell contract", () => {
       'const shell = "animate-sheet-in"',
       'export const second = "animate-sheet-in"',
     ].join("\n")
-    const found = sheetHits(source, "src/routes/todos/quick-add/capture-bar.tsx")
+    const found = sheetHits(source, "src/routes/new-sheet.tsx")
     expect(found).toHaveLength(2)
     expect(found).not.toEqual([...KNOWN_SHEETS].filter((path) => found.includes(path)))
   })

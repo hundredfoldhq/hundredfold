@@ -188,9 +188,19 @@ describe("bundled Tauri shell", () => {
     const command = commands.slice(commands.indexOf("fn credential_store_status"))
     expect(command.slice(0, command.indexOf("\n}\n"))).toContain("confine(&window)?;")
     // One OS-backed backend per desktop OS, each in its own target table; Android has none. No OpenSSL.
-    expect(manifest).toMatch(/\[target\.'cfg\(target_vendor = "apple"\)'\.dependencies\]\nkeyring = \{[^}]*"apple-native"/)
-    expect(manifest).toMatch(/\[target\.'cfg\(target_os = "windows"\)'\.dependencies\]\nkeyring = \{[^}]*"windows-native"/)
-    expect(manifest).toMatch(/\[target\.'cfg\(target_os = "linux"\)'\.dependencies\][^[]*keyring = \{[^}]*"sync-secret-service"[^}]*"crypto-rust"/)
+    const targetDependencies = (target: string) => {
+      const lines = manifest.split("\n")
+      const start = lines.indexOf(`[target.'cfg(${target})'.dependencies]`)
+      expect(start, `Cargo.toml has a dependency table for ${target}`).toBeGreaterThanOrEqual(0)
+      const end = lines.findIndex((line, index) => index > start && line.startsWith("["))
+      return lines.slice(start + 1, end === -1 ? undefined : end).join("\n")
+    }
+    expect(targetDependencies(`target_vendor = "apple"`)).toMatch(/keyring = \{[^}]*"apple-native"/)
+    expect(targetDependencies(`target_os = "windows"`)).toMatch(/keyring = \{[^}]*"windows-native"/)
+    const linuxKeyring = targetDependencies(`target_os = "linux"`).split("\n").find((line) => line.startsWith("keyring = "))
+    expect(linuxKeyring, "the Linux dependencies table has a keyring entry").toBeDefined()
+    expect(linuxKeyring).toContain('"sync-secret-service"')
+    expect(linuxKeyring).toContain('"crypto-rust"')
     expect(manifest).not.toContain("crypto-openssl")
     expect(manifest).not.toMatch(/keyring = \{[^}]*"android/)
     expect(manifest.match(/keyring = \{[^}]*default-features = false/g)).toHaveLength(3)

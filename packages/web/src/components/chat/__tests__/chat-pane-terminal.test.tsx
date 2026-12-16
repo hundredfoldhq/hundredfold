@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import type React from 'react'
 import { ChatPane } from '../chat-pane'
-import { resetInspectorStoreForTest } from '../inspector/inspector-store'
+import type { PaneSessionActions } from '../pane-session-actions'
+import { resetInspectorStoreForTest, revealInspectorSection } from '../inspector/inspector-store'
 
 // A terminal session renders as its shell alone: no transcript and no
 // composer, whether the pane learns it from session detail or from list meta.
@@ -92,7 +93,27 @@ describe('ChatPane for a terminal session', () => {
     unmount()
     renderPane()
     expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show the context inspector' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
     expect(screen.getByRole('complementary', { name: 'Console context' })).toBeTruthy()
+  })
+  it('has only Context on the rail, and its icon hides the bar even when Sessions was what was last asked for', () => {
+    live.session = { id: 's1', status: 'idle', engine: 'terminal', source: 'terminal' }
+    live.hydrating = false
+    revealInspectorSection('s1', 'sessions')
+    renderPane({ sessionActions: { pinnedIds: new Set() } as unknown as PaneSessionActions })
+    expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
+    const context = screen.getByRole('button', { name: 'Context' })
+    expect(context.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(context)
+    expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
+    expect(context.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('keeps the working dot on the rail while the bar is shown, since a console\'s bar has no status', () => {
+    live.session = { id: 's1', status: 'idle', engine: 'terminal', source: 'terminal' }
+    live.hydrating = false
+    renderPane({ viewMode: 'chat', delegatedActivity: { activeSessions: 1, employees: ['platform-lead'] } })
+    expect(screen.getByRole('complementary', { name: 'Console context' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Working' })).toBeTruthy()
   })
 })

@@ -207,34 +207,9 @@ describe("a Todo the caller may not read is answered as one that is not there", 
     expect([hidden.status, text(hidden, ids[0])]).toEqual([missing.status, text(missing, ids[1])]);
   };
 
-  it("on capture-landing, to the operator", async () => {
-    makePrivate(db, "household", { personalOwner: "user:u1" });
-    const { id } = await createTodo({ title: "mine", department: "household" });
-    const missing = missingLike(id);
-    expect((await call("GET", `/api/work-items/${id}`)).status, "the operator cannot read it").toBe(404);
-    const [hidden, gone] = [await call("POST", `/api/work-items/${id}/capture-landing`, {}), await call("POST", `/api/work-items/${missing}/capture-landing`, {})];
-    same(hidden, gone, [id, missing]);
-  });
-
-  it("on capture-landing, to a session", async () => {
-    makePrivate(db, "household", { personalOwner: "user:u1" });
-    const { id } = await createTodo({ title: "mine", department: "household" });
-    const missing = missingLike(id);
-    const caller = asSession(newSession("insider"));
-    same(await call("POST", `/api/work-items/${id}/capture-landing`, {}, caller), await call("POST", `/api/work-items/${missing}/capture-landing`, {}, caller), [id, missing]);
-  });
-
-  it("on capture-landing, to a tool whose identity was lost", async () => {
-    makePrivate(db, "household", { personalOwner: "user:u1" });
-    const { id } = await createTodo({ title: "mine", department: "household" });
-    const missing = missingLike(id);
-    const lost = { [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE };
-    same(await call("POST", `/api/work-items/${id}/capture-landing`, {}, lost), await call("POST", `/api/work-items/${missing}/capture-landing`, {}, lost), [id, missing]);
-  });
-
   // The named answer belongs to the one method whose handler gives it: another method answers as for any Todo that is not there.
   it.each([
-    ["/dispatch", "POST"], ["/dispatch-schedule", "DELETE"], ["/sessions/x/detach", "POST"], ["/sessions/x/reattach", "POST"], ["/capture-landing", "POST"],
+    ["/dispatch", "POST"], ["/dispatch-schedule", "DELETE"], ["/sessions/x/detach", "POST"], ["/sessions/x/reattach", "POST"],
   ])("on %s, by every method but %s", async (suffix, own) => {
     makePrivate(db, "household", { personalOwner: "user:u1" });
     const { id } = await createTodo({ title: "mine", department: "household" });
@@ -245,11 +220,6 @@ describe("a Todo the caller may not read is answered as one that is not there", 
         same(await call(method, `/api/work-items/${id}${suffix}`, {}, headers), await call(method, `/api/work-items/${missing}${suffix}`, {}, headers), [id, missing]);
       }
     }
-  });
-
-  it("still answers the operator who can read the Todo that capture-landing needs a session", async () => {
-    const { id } = await createTodo({ title: "open", department: "platform" });
-    expect((await call("POST", `/api/work-items/${id}/capture-landing`, {})).status).toBe(403);
   });
 });
 
