@@ -144,25 +144,25 @@ async function openTab(page) {
 }
 
 /** A view of the tab: a build before the Month view has no such radio and is left on its week. */
-async function chooseView(place, name) {
+async function chooseView(page, place, name) {
   const radio = place.getByRole('radio', { name, exact: true })
   if (await radio.count()) await radio.check({ force: true })
-  await place.page().waitForTimeout(800)
+  await page.waitForTimeout(800)
 }
 
-/** Where `minute` of a day's column is on screen, for the pointer. */
-async function atMinute(place, index, minute) {
+/** Where `minute` of a day's column is on screen, for the pointer. A grid that scrolls in its own area is scrolled to put it in view. */
+async function atMinute(place, index, minute, scroll = true) {
   const column = place.locator('[data-cal-column]').nth(index)
-  await column.scrollIntoViewIfNeeded()
-  const box = await column.boundingBox()
-  const [from, to] = await column.evaluate((el) => [Number(el.dataset.calFrom), Number(el.dataset.calTo)])
   const scroller = place.getByTestId('hours-scroll')
-  const view = (await scroller.count()) ? await scroller.boundingBox() : null
-  const y = box.y + ((minute - from) / (to - from)) * box.height
-  // A grid that scrolls in its own area is brought to where the pointer will be.
-  if (view && (y < view.y + 20 || y > view.y + view.height - 20)) await scroller.evaluate((el, top) => { el.scrollTop = top }, Math.max(0, y - box.y - view.height / 3))
-  const after = await column.boundingBox()
-  return { x: after.x + after.width / 2, y: after.y + ((minute - from) / (to - from)) * after.height }
+  const [from, to] = await column.evaluate((el) => [Number(el.dataset.calFrom), Number(el.dataset.calTo)])
+  if (scroll && (await scroller.count())) {
+    const [height, view] = await Promise.all([column.evaluate((el) => el.getBoundingClientRect().height), scroller.evaluate((el) => el.clientHeight)])
+    await scroller.evaluate((el, top) => { el.scrollTop = top }, Math.max(0, ((minute - from) / (to - from)) * height - view / 2))
+  } else if (scroll) {
+    await column.scrollIntoViewIfNeeded()
+  }
+  const box = await column.boundingBox()
+  return { x: box.x + box.width / 2, y: box.y + ((minute - from) / (to - from)) * box.height }
 }
 
 const GRID = { calendar: true, url: (f) => `/?session=${f.chatSession}`, ready: PLAN_READY, setup: midMorning }
@@ -196,7 +196,7 @@ export const GRID_SCREENS = [
     title: 'Calendar tab, day',
     prepare: async (page) => {
       const tab = await openTab(page)
-      await chooseView(tab, 'Day')
+      await chooseView(page, tab, 'Day')
       await putDown(page)
     },
   },
@@ -207,7 +207,7 @@ export const GRID_SCREENS = [
     title: 'Calendar tab, month: Monday first, a few lines in each day and "N more"',
     prepare: async (page) => {
       const tab = await openTab(page)
-      await chooseView(tab, 'Month')
+      await chooseView(page, tab, 'Month')
       await putDown(page)
     },
   },
@@ -218,8 +218,9 @@ export const GRID_SCREENS = [
     title: 'Calendar tab: a drag on empty hours, and the menu beside the slot',
     prepare: async (page) => {
       const tab = await openTab(page)
-      const from = await atMinute(tab, 3, 16 * 60)
-      const to = await atMinute(tab, 3, 17 * 60 + 20)
+      await atMinute(tab, 4, 11 * 60 + 40)
+      const from = await atMinute(tab, 4, 11 * 60, false)
+      const to = await atMinute(tab, 4, 12 * 60 + 20, false)
       await page.mouse.move(from.x, from.y)
       await page.mouse.down()
       await page.mouse.move(to.x, (from.y + to.y) / 2, { steps: 4 })
@@ -275,7 +276,7 @@ export const GRID_SCREENS = [
     setup: midMorning,
     prepare: async (page) => {
       await showDay(page)
-      await chooseView(page, 'Month')
+      await chooseView(page, page, 'Month')
     },
   },
   {
@@ -289,9 +290,12 @@ export const GRID_SCREENS = [
     prepare: async (page) => {
       await showDay(page)
       await page.waitForTimeout(600)
-      const at = await atMinute(page, 0, 18 * 60)
-      await page.mouse.click(at.x, at.y)
-      await page.waitForTimeout(600)
+      // A build whose phone day is a list has no empty hours to tap.
+      if (await page.locator('[data-cal-column]').count()) {
+        const at = await atMinute(page, 0, 18 * 60)
+        await page.mouse.click(at.x, at.y)
+        await page.waitForTimeout(600)
+      }
     },
   },
 ]
