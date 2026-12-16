@@ -385,7 +385,7 @@ that answer. Both are in the list of what nothing here stops.
 | `G/board-walk/confinement-flags.ts:9`, `G/engines/opencode-mcp.ts:78` | The flags for Claude Code, and the agent for opencode, that leave only a named toolset | Used, as the start of C92 |
 | `G/engines/sse-pty-proxy.ts:13` | It already tells the conversation's requests from the engine's small ones | Used by the same check |
 | `G/board-walk/settings.ts:90` | The two engines that can be confined | Used. Every other engine is refused |
-| `G/engines/sse-pty-proxy.ts:360` | The gateway already reads the tool list in each request a local Claude Code sends to its model | Used by C92 to check every turn |
+| `G/engines/sse-pty-proxy.ts:360` | The gateway already reads the tool list in each request a local Claude Code sends to its model | Used by C92 to check every turn. Today it takes any request without tools for one of the engine's own (`:363`); for a held session the mark decides |
 | `G/gateway/department-stage/stage.ts:44` | A folder outside the instance home for a scoped department's sessions, with folder trust already answered | Used, with other contents: a held session loads nothing of the company's |
 | `G/sessions/rate-limit-substitute.ts:74`, `G/sessions/restart-resume.ts:438` | A confined turn never moves to a stand-in engine, and is not resumed after a restart | The first is used. A held chat is resumed like any chat, held |
 | `G/mcp/department-profile.ts:12` | A scoped session is offered fewer tools, by a list of what to leave out | **Rejected**: a new tool would be offered until somebody remembered. C93 lists what is allowed |
@@ -411,7 +411,8 @@ that answer. Both are in the list of what nothing here stops.
 ### How it is held (C92)
 
 Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if all of this is done on every turn.
-**Not tried yet:** any of it through a running gateway, and one part of rule 2 on opencode. T112 does both first.
+**Not tried yet:** any of it through a running gateway, a held chat that the engine compacts, and one part of rule 2 on
+opencode. T112 does these first.
 
 1. **Tools.** None of the engine's own, no browser, no other MCP server, no skills or commands. Only the gateway's server.
    On Claude Code its tool search and its advisor are off too: the first adds a tool of its own to the list, and the second is
@@ -434,18 +435,28 @@ Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if a
 5. **One engine.** If it is out of allowance, the chat waits. It never moves to another.
 6. **The message waits for the tools.** Either engine can send its first request before it has the gateway's tools, and the
    employee then says it has none. The gateway knows when its own server has handed them over, and holds the message until
-   then: on Claude Code in the hook that the engine already waits for, on opencode by not posting it.
+   then: on Claude Code in the hook that the engine already waits for, on opencode by not posting it. If the tools don't come,
+   or the hook can't reach the gateway, the hook **refuses the message** (it exits with 2; with any other failure the engine
+   sends it anyway). It gives up by a limit of its own, shorter than the 30 seconds after which the engine stops waiting for it.
 
 **It is checked, not assumed.**
 
-- *Every turn, before anything can run.* On Claude Code the gateway reads each request of the conversation on its way to the
-  model. Its tools have to be exactly the session's list: one more, one fewer or a list it can't read, and the request
-  is refused. Where it can't see the requests, the turn doesn't start. (The small requests the engine makes for itself carry no
-  tools, and pass.) On opencode the gateway reads back, before each message, what the session's agent is allowed. After the
-  last rule that denies everything, only the list may be allowed again. A call to any other tool also ends the turn, as a second check.
+- *Every turn, before anything can run.* On Claude Code the gateway reads each request on its way to the
+  model, and goes by the mark that it puts in the system prompt itself (`systemHasSentinel`):
+  - a request with the mark has exactly the session's list of tools. One more, one fewer or **none at all** is refused: none is
+    what a late server looks like;
+  - a request without it is one of the small ones the engine makes for itself, and passes only if it has no tools;
+  - one that can't be read is refused, and where the gateway can't see the requests, the turn doesn't start.
+
+  On opencode the gateway reads back, before each message, the agent's permissions and then **the session's own**, as one list,
+  because the engine joins them in that order and the last match wins. After the last rule that denies every action on
+  everything, each rule is a deny, or an allow for one tool on the list by its exact name. "Ask" counts as an allow, since the engine
+  looks for an answer saved earlier. With no such rule, no agent or an empty answer, the message
+  isn't sent. A call to any other tool also ends the turn, as a second check.
 - *What happens then:* the chat is closed, its person is told it was stopped, and the owners see that the hold failed, on which
-  engine and version, and nothing of what was said. A list that is only missing the gateway's tools is tried again first:
-  that is an engine that is slow, not one that is loose.
+  engine and version, and nothing of what was said. If the only fault is that the gateway's tools are missing, or that
+  opencode knows no such agent or answers with nothing (it does until it has loaded the folder), the message is tried again, and
+  after that its person is told to try later. The chat stays open: that is an engine that is slow, not one that is loose.
 - *Every version:* engines update themselves, so the version is read each time a process starts, and a turn runs only on one
   that has passed. It is tried when an owner first allows a member or a member turns their calendar on, when the version is a new
   one, and when a release of the gateway changes the hold. The gateway tries to break out itself, on the real engine, with a
