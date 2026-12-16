@@ -92,11 +92,14 @@ async function ruleOne() {
     await page.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' })
     const top = await page.getByTestId('hours-scroll').evaluate((el) => Math.round(el.getBoundingClientRect().top))
     say('Rule 1, on a phone', top <= 200, `${top}px at 390 by 844, with the same rows`)
+    // Off the edge of what scrolls, where a card's reach is cut with the card.
+    await scrollTo(page, 8)
     const small = await page.evaluate(() => [...document.querySelectorAll('[data-testid="calendar-page"] button')].filter((el) => {
       const box = el.getBoundingClientRect()
       // It may answer further out than it is drawn, so what counts is where a press lands.
-      const lands = (dy) => el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 + dy))
-      return box.width > 0 && box.height < 43.5 && lands(0) && !(lands(-21) && lands(21))
+      const lands = (y) => el.contains(document.elementFromPoint(box.left + box.width / 2, y))
+      const reach = Array.from({ length: 100 }, (_, step) => box.top + box.height / 2 - 49.5 + step).filter(lands).length
+      return box.width > 0 && box.height < 43.5 && lands(box.top + box.height / 2) && reach < 43
     }).map((el) => `${el.getAttribute('aria-label') ?? el.textContent} (${Math.round(el.getBoundingClientRect().height)}px)`))
     say('44px targets on a phone', small.length === 0, small.length ? small.join('; ') : 'every button of the day')
   })

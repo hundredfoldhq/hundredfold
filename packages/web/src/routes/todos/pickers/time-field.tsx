@@ -139,7 +139,8 @@ export function TimeField(props: TimeFieldProps) {
         onClick={() => (active === null ? show() : hide())}
         onKeyDown={onKeyDown}
         onBlur={() => { draft.settle(); hide() }}
-        className="h-full min-w-0 flex-1 bg-transparent pl-3 pr-7 text-[14px] tabular-nums outline-none"
+        // No width of its own: a text input asks for twenty letters, which would push a form out of its dialog.
+        className="h-full w-0 min-w-0 flex-1 bg-transparent pl-3 pr-7 text-[14px] tabular-nums outline-none"
       />
       <ChevronDown size={12} aria-hidden className="pointer-events-none absolute right-2.5 text-[var(--text-secondary)]" />
       {active !== null && <FieldList anchor={box} onClose={hide}><Choices id={id} choices={choices} active={active} value={props.value} onPick={pick} /></FieldList>}

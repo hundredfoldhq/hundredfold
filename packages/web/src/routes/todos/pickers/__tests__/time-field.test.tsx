@@ -97,7 +97,7 @@ describe("the date field", () => {
 
   it("opens the app's own month on its day, and is walked by the arrows into the next month", async () => {
     render(<Day />)
-    await userEvent.click(screen.getByRole("button", { name: "Day: Thu 8 Oct 2026" }))
+    await userEvent.click(screen.getByRole("button", { name: "Day: Thu 8 Oct" }))
     const month = await screen.findByRole("dialog", { name: "Choose a day: Day" })
     const eighth = within(month).getByRole("button", { name: /8 October 2026$/, pressed: true })
     eighth.focus()
@@ -106,7 +106,7 @@ describe("the date field", () => {
     fireEvent.keyDown(document.activeElement!, { key: "PageDown" })
     expect(document.activeElement!.getAttribute("aria-label")).toBe("Sunday 15 November 2026")
     fireEvent.click(document.activeElement!)
-    expect(screen.getByRole("button", { name: "Day: Sun 15 Nov 2026" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Day: Sun 15 Nov" })).toBeTruthy()
   })
 
   it("has one tab stop in its month, keeps to the first day allowed, and can be cleared where that is allowed", async () => {

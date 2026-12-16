@@ -285,6 +285,7 @@ describe("the series editor", () => {
     fireEvent.click(within(dialog).getByRole("switch", { name: "Paused" }))
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_1", expect.objectContaining({ paused: true })))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 
     fireEvent.click(await screen.findByRole("button", { name: /Weekly review, repeating/ }))
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }))

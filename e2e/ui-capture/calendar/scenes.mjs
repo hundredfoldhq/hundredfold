@@ -8,6 +8,8 @@ const MENU = '[role=menu]'
 /** The shell around the page is not the calendar's: its rail, its chats, its tabs, the bars of a phone and the member app's
  *  header. Named, since the chats beside it scroll too. */
 const PANE = '[data-testid=calendar-page]'
+/** A member's own settings, which are a page and not a tab. */
+const MEMBER_SETTINGS = '[data-scrollable][aria-label^=Calendar]'
 /** Settings draws its phone rows at this height, everywhere and not only here. */
 const SETTINGS_TOUCH = 40
 
@@ -348,7 +350,7 @@ const STATES = [
   scene('notice-plan-member', 'The day\'s plan for a member', { who: 'mia', root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('daily_plan') }),
   scene('notice-block', 'A notification that work starts soon', { root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('block_start') }),
   scene('notice-plan', 'A notification of the day\'s plan', { root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('daily_plan') }),
-  scene('turn-on', 'A calendar its owner has not turned on', { who: 'ned', open: showing('Your calendar is not turned on') }),
+  scene('turn-on', 'A calendar its owner has not turned on', { who: 'ned', root: '[data-calendar-placeholder=turn-on]', open: showing('Your calendar is not turned on') }),
   scene('load-failed', 'The calendar could not be read', { open: showing("Couldn't load the calendar"), setup: refusing(CALENDAR_READ, 500, { error: 'The calendar could not be read' }, 'GET') }),
   scene('write-refused', 'A re-plan the gateway refuses', {
     at: ['desktop'], root: DIALOG, setup: refusing('**/api/calendar/replan-from-now', 409, { error: 'Your calendar is off', code: 'calendar_owner_off' }),
@@ -362,7 +364,7 @@ const STATES = [
 
 const settings = (name, title, open, rest = {}) => {
   const member = rest.who !== undefined
-  return { name, title, url: member ? '/calendar/settings' : '/settings/calendar', root: member ? PANE : '[data-settings-section=calendar]', touch: SETTINGS_TOUCH, open, ...rest }
+  return { name, title, url: member ? '/calendar/settings' : '/settings/calendar', root: member ? MEMBER_SETTINGS : '[data-settings-section=calendar]', touch: SETTINGS_TOUCH, open, ...rest }
 }
 const section = (title) => async (page) => {
   const heading = page.getByText(title, { exact: true }).first()

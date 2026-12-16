@@ -200,6 +200,13 @@ function checkTarget(el, found, touch) {
   if (!isCut && !isThumbSized(el, box, touch)) found.targets.push(`${Math.round(box.width)}×${Math.round(box.height)}: ${nameOf(el)}`)
 }
 
+/** A control past the edge of the dialog it is in, over whatever is behind. */
+function checkHeld(el, found) {
+  const dialog = el.closest('[role=dialog], [role=alertdialog]')
+  const by = dialog ? el.getBoundingClientRect().right - dialog.getBoundingClientRect().right : 0
+  if (by > 1) found.overflow.push(`out of its dialog by ${Math.round(by)}px: ${nameOf(el)}`)
+}
+
 function checkPage(found) {
   const page = document.scrollingElement ?? document.documentElement
   if (page.scrollWidth > page.clientWidth) found.overflow.push(`the page scrolls sideways by ${page.scrollWidth - page.clientWidth}px`)
@@ -225,6 +232,7 @@ function inspect({ root, touch, ellipsis, allowTargets, allowContrast, floats })
   }
   for (const el of [...scope.querySelectorAll(CONTROLS)].filter((one) => isSeen(one) && !one.closest(':disabled'))) {
     checkCovered(el, found)
+    checkHeld(el, found)
     if (touch !== null && !allowTargets.some((selector) => el.matches(selector))) checkTarget(el, found, touch)
   }
   checkPage(found)

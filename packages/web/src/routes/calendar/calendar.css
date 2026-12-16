@@ -16,8 +16,10 @@
   --cal-tint: color-mix(in oklab, var(--b) 13%, var(--surface));
   --cal-tint-ink: color-mix(in oklab, var(--b) 62%, var(--foreground));
 }
-.cal :is(button, a, input, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.cal button { cursor: pointer; text-align: start; }
+/* A field draws its own ring, and the dialogs of Settings are in here too, whose buttons are not the calendar's. */
+.cal :is(button, a, [tabindex], [type="radio"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal button { cursor: pointer; }
+.cal button[class*="cal-"] { text-align: start; }
 
 /* ── Buttons: one height (32px), one radius, one filled button a screen ─────── */
 .cal-bt { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--foreground); }
@@ -285,7 +287,7 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ph .cal-ev { padding: 6px 10px; border-radius: 8px; font-size: 14px; line-height: 18px; }
 .cal-ph .cal-ev[data-tone="block"] { border-radius: 0; }
 .cal-ph .cal-ev[data-size="tiny"], .cal-ph .cal-ev[data-size="thin"] { padding-block: 0; overflow: visible; }
-.cal-ph .cal-ev[data-size="tiny"]::after, .cal-ph .cal-ev[data-size="thin"]::after { content: ""; position: absolute; inset: calc(50% - 22px) 0; }
+.cal-ph .cal-ev[data-size="tiny"]::after, .cal-ph .cal-ev[data-size="thin"]::after { content: ""; position: absolute; right: 0; bottom: -1px; left: 0; height: 44px; }
 .cal-ph .cal-ev__meta { font-size: 12px; line-height: 18px; }
 .cal-ph .cal-ev__note { font-size: 12px; line-height: 16px; }
 .cal-pm { flex: none; padding: 0 10px; }

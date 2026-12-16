@@ -4,8 +4,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils"
 import { MonthGrid } from "./month-grid"
 
-const dayText = (day: string): string =>
-  new Date(day).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(",", "")
+/** `Wed 16 Dec`, or `6 Jan 2027` in another year: half a form is all the room some have. */
+function dayText(day: string, today: string): string {
+  const rest = day.slice(0, 4) === today.slice(0, 4) ? { weekday: "short" } as const : { year: "numeric" } as const
+  return new Date(day).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...rest }).replace(",", "")
+}
 
 /** A day chosen from the app's own month. It holds `YYYY-MM-DD`, or "" for none where one may be left out (`clearable`). */
 export function DateField({ value, onChange, today, min, placeholder = "Choose a day", clearable, className, "aria-label": label, "data-testid": testId }: {
@@ -29,12 +32,12 @@ export function DateField({ value, onChange, today, min, placeholder = "Choose a
           type="button"
           data-slot="date-field"
           data-testid={testId}
-          aria-label={`${label}: ${value ? dayText(value) : placeholder}`}
+          aria-label={`${label}: ${value ? dayText(value, today) : placeholder}`}
           value={value}
           className={cn("input input--primary focus-outline flex h-[34px] w-full min-w-0 items-center gap-2 !px-3 text-left text-[14px] tabular-nums outline-none", !value && "text-[var(--text-secondary)]", className)}
         >
           <Calendar size={14} aria-hidden className="flex-none text-[var(--text-secondary)]" />
-          <span className="min-w-0 flex-1 truncate">{value ? dayText(value) : placeholder}</span>
+          <span className="min-w-0 flex-1 truncate">{value ? dayText(value, today) : placeholder}</span>
           <ChevronDown size={12} aria-hidden className="flex-none text-[var(--text-secondary)]" />
         </button>
       </PopoverTrigger>

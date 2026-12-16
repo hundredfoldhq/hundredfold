@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { AnchoredPopover } from "@/components/ui/popover"
 import { X } from "@/components/ui/icon"
@@ -30,6 +30,9 @@ function Beside({ title, anchor, onClose, children }: Omit<DialogProps, "sheet">
   const touched = useRef(false)
   const holds = useCallback(() => touched.current, [])
   const touch = () => { touched.current = true }
+  // Into the first field, as a dialog does: on the panel itself what is typed would go to the page behind, and take the focus with it.
+  const fields = useRef<HTMLDivElement>(null)
+  useEffect(() => { fields.current?.querySelector<HTMLElement>("input:not(:disabled), textarea, select, button:not(:disabled)")?.focus({ preventScroll: true }) }, [])
   return (
     <AnchoredPopover anchor={anchor} onClose={onClose} holds={holds} aria-label={title} className={cn("max-h-[min(80vh,720px)] w-[348px] max-w-[calc(100vw-24px)] overflow-y-auto p-4", FIELDS)}>
       <div className="cal cal-pop" onInput={touch} onChange={touch}>
@@ -37,7 +40,7 @@ function Beside({ title, anchor, onClose, children }: Omit<DialogProps, "sheet">
           <h2>{title}</h2>
           <button type="button" aria-label="Close" onClick={onClose} className="cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon"><X size={14} aria-hidden /></button>
         </header>
-        {children}
+        <div ref={fields} className="contents">{children}</div>
       </div>
     </AnchoredPopover>
   )

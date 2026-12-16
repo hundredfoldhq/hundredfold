@@ -123,6 +123,8 @@ describe("each choice of the +", () => {
   it("makes a Fixed event, which needs a title and may repeat but takes the default buffers", async () => {
     await choose("Fixed event")
     const dialog = await screen.findByRole("dialog", { name: "Fixed event" })
+    // Begun at its first field: on the panel itself, what is typed goes to the chat behind.
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText("Title")))
     expect(within(dialog).queryByRole("group", { name: "Buffers" })).toBeNull()
     expect(within(dialog).getByLabelText("Repeat")).toBeTruthy()
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
