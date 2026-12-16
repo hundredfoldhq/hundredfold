@@ -41,4 +41,12 @@ describe("POST /api/sessions/:id/message", () => {
     expect(refused.status).toBeGreaterThanOrEqual(400);
     expect(kinds()).toEqual([{ sessionId: sender.id, kind: "notDelivered" }]);
   });
+
+  it("writes the first message of a new chat as operator to agent, and a session's brief to a session it spawns as agent to agent", async () => {
+    const mine = await call("POST", "/api/sessions", { prompt: "start a chat" });
+    expect(mine.status).toBe(201);
+    const spawned = await as(sender.id)("POST", "/api/sessions", { prompt: "do a part of this", parentSessionId: sender.id });
+    expect(spawned.status).toBe(201);
+    expect(kinds()).toEqual([{ sessionId: mine.body.id ?? mine.body.sessionId, kind: "operatorToAgent" }, { sessionId: spawned.body.id ?? spawned.body.sessionId, kind: "agentToAgent" }]);
+  });
 });
