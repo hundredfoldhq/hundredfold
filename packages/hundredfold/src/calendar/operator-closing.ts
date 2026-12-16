@@ -53,18 +53,18 @@ const answersOf = (value: unknown): string => {
 /** Every messaging connector in the configuration, and who it answers to, since whoever is on it acts for the operator. */
 export function messagingConnectors(config: unknown): ClosingList["messaging"] {
   const connectors = (config as { connectors?: Record<string, unknown> } | undefined)?.connectors ?? {};
-  const found: ClosingList["messaging"] = [];
-  for (const [type, value] of Object.entries(connectors)) {
-    if (type === "web") continue;
-    if (type === "instances" && Array.isArray(value)) {
-      for (const instance of value as Array<{ id?: string; type?: string; allowFrom?: unknown }>) {
-        found.push({ id: instance.id ?? "instance", type: instance.type ?? "connector", answers: answersOf(instance.allowFrom) });
-      }
-    } else if (value && typeof value === "object") {
-      found.push({ id: (value as { id?: string }).id ?? type, type, answers: answersOf((value as { allowFrom?: unknown }).allowFrom) });
-    }
+  return Object.entries(connectors).filter(([type]) => type !== "web").flatMap(([type, value]) => connectorsOf(type, value));
+}
+
+type Described = { id?: string; type?: string; allowFrom?: unknown };
+
+function connectorsOf(type: string, value: unknown): ClosingList["messaging"] {
+  if (type === "instances" && Array.isArray(value)) {
+    return (value as Described[]).map((instance) => ({ id: instance.id ?? "instance", type: instance.type ?? "connector", answers: answersOf(instance.allowFrom) }));
   }
-  return found;
+  if (!value || typeof value !== "object") return [];
+  const described = value as Described;
+  return [{ id: described.id ?? type, type, answers: answersOf(described.allowFrom) }];
 }
 
 export function closingList(db: DatabaseType, accountId: string, config: unknown, home: string): ClosingList {

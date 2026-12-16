@@ -60,11 +60,8 @@ function closing(r: CalendarRequest): void {
 /** Whether `@operator`'s calendar has to be turned on for this choice: the page says so before the choice. */
 const turnsOnFor = (db: DatabaseType, accountId: string | null): boolean => accountId !== null && leavesNobodyPlanned(db, accountId);
 
-async function write(r: CalendarRequest): Promise<void> {
-  const caller = person(r);
-  if (!caller) return;
-  const body = await readCalendarBody(r.req, r.res);
-  if (!body) return;
+/** The body as a request, or the 400 it earns. */
+function requestOf(body: Record<string, unknown>): ChoiceRequest {
   const accountId = body.accountId;
   if (accountId !== null && typeof accountId !== "string") {
     throw new CalendarError(400, "calendar_invalid", "accountId must be an account id or null");
@@ -72,30 +69,47 @@ async function write(r: CalendarRequest): Promise<void> {
   for (const flag of ["confirm", "share", "signOutOthers"] as const) {
     if (body[flag] !== undefined && typeof body[flag] !== "boolean") throw new CalendarError(400, "calendar_invalid", `${flag} must be true or false`);
   }
-  const db = initDb();
-  const config = r.deps.getConfig();
-  const request: ChoiceRequest = { target: accountId, confirm: body.confirm === true, share: body.share === true };
-  const refusal = choiceRefusal(db, chooserOf(caller), request, shouldRequireGatewayAuth(config));
-  if (refusal) throw new CalendarError(refusal.status, refusal.code, refusal.error);
-  const turnsOn = turnsOnFor(db, accountId);
+  return { target: accountId, confirm: body.confirm === true, share: body.share === true };
+}
+
+function choose(db: DatabaseType, who: Chooser, request: ChoiceRequest): void {
   try {
-    makeChoice(db, chooserOf(caller), request);
+    makeChoice(db, who, request);
   } catch (error) {
     if (error instanceof NotAnOwnerError) throw new CalendarError(400, "calendar_invalid", error.message);
     throw error;
   }
-  // Signing the account's other browsers out is offered with the confirmation, and ends them but the one it was made in.
-  if (request.confirm && accountId !== null && body.signOutOthers === true) {
-    revokeAuthSessionsForUser(r.deps.home, accountId, currentAuthDeviceId(r.req.headers, r.deps.home));
-  }
-  if (turnsOn && calendarOn(config)) {
+}
+
+/** What follows a choice: `@operator`'s calendar turned on where the choice needs it, and both calendars made to match. */
+function follow(r: CalendarRequest, db: DatabaseType, turnsOn: boolean): void {
+  const config = r.deps.getConfig();
+  if (!calendarOn(config)) return;
+  if (turnsOn) {
     // As the ordinary switch does it, so `@operator`'s calendar gets its file and its hourly job.
     updateOwnerSettings(db, OPERATOR_ASSIGNEE, { enabled: true }, config);
     turnOnCalendar(r, OPERATOR_ASSIGNEE);
   }
-  if (calendarOn(config)) {
-    reconcile(db, { repair: (calendar) => void r.deps.repair().run(calendar), request: (calendar) => r.deps.repair().request(calendar) }, config, r.deps.home);
+  reconcile(db, { repair: (calendar) => void r.deps.repair().run(calendar), request: (calendar) => r.deps.repair().request(calendar) }, config, r.deps.home);
+}
+
+async function write(r: CalendarRequest): Promise<void> {
+  const caller = person(r);
+  const body = caller && await readCalendarBody(r.req, r.res);
+  if (!caller || !body) return;
+  const request = requestOf(body);
+  const db = initDb();
+  const config = r.deps.getConfig();
+  const who = chooserOf(caller);
+  const refusal = choiceRefusal(db, who, request, shouldRequireGatewayAuth(config));
+  if (refusal) throw new CalendarError(refusal.status, refusal.code, refusal.error);
+  const turnsOn = turnsOnFor(db, request.target);
+  choose(db, who, request);
+  // Signing the account's other browsers out is offered with the confirmation, and ends them but the one it was made in.
+  if (request.confirm && request.target !== null && body.signOutOthers === true) {
+    revokeAuthSessionsForUser(r.deps.home, request.target, currentAuthDeviceId(r.req.headers, r.deps.home));
   }
+  follow(r, db, turnsOn);
   json(r.res, viewOperatorAccount(db, config, r.deps.home));
 }
 

@@ -132,8 +132,9 @@ export type OperatorEventKind = "chosen" | "confirmed" | "handed_over" | "unset"
 
 export interface OperatorEvent { id: number; at: string; kind: OperatorEventKind; by: string; accountId: string | null; detail: string | null }
 
-function recordEvent(db: DatabaseType, kind: OperatorEventKind, by: string, accountId: string | null, at: string, detail?: string): void {
-  db.prepare("INSERT INTO calendar_operator_events (at, kind, by, account_id, detail) VALUES (?, ?, ?, ?, ?)").run(at, kind, by, accountId, detail ?? null);
+function recordEvent(db: DatabaseType, event: Omit<OperatorEvent, "id" | "detail"> & { detail?: string }): void {
+  db.prepare("INSERT INTO calendar_operator_events (at, kind, by, account_id, detail) VALUES (?, ?, ?, ?, ?)")
+    .run(event.at, event.kind, event.by, event.accountId, event.detail ?? null);
 }
 
 /** The latest changes to the setting, newest first. */
@@ -201,17 +202,22 @@ export function setOperatorAccount(db: DatabaseType, userId: string | null, by: 
   if (userId !== null && !activeOwners(db).some((owner) => owner.id === userId)) throw new NotAnOwnerError();
   if (userId === null && options.confirm) throw new Error("A choice of nobody has nothing to confirm");
   db.transaction(() => {
-    const before = readRow(db);
-    const sameAccountConfirmed = options.confirm !== true && before?.userId === userId && before?.confirmedAt != null;
-    if (sameAccountConfirmed) return;
+    // Choosing the account a confirmation already holds, without confirming again, changes nothing: not who chose, not when.
+    if (options.confirm !== true && isConfirmedFor(readRow(db), userId)) return;
     write(db, userId, by, at, options.confirm ? at : null);
-    if (userId !== null && options.confirm) {
-      giveOwnersTheirBoards(db, userId, at);
-      revokeOpenResets(db, userId, Date.parse(at));
-    }
-    const kind = options.kind ?? (userId === null ? "unset" : options.confirm ? "confirmed" : "chosen");
-    if (!options.silent) recordEvent(db, kind, by, userId, at, options.detail);
+    if (userId !== null && options.confirm) closeForOthers(db, userId, at);
+    if (!options.silent) recordEvent(db, { kind: options.kind ?? plainKind(userId, options.confirm === true), by, accountId: userId, at, detail: options.detail });
   }).immediate();
+}
+
+const isConfirmedFor = (row: Row | undefined, userId: string | null): boolean => row !== undefined && row.userId === userId && row.confirmedAt !== null;
+
+const plainKind = (userId: string | null, confirm: boolean): OperatorEventKind => (userId === null ? "unset" : confirm ? "confirmed" : "chosen");
+
+/** What confirming closes to the other owner accounts, in the step that records it: their boards become theirs, and a link another owner may hold ends. */
+function closeForOthers(db: DatabaseType, accountId: string, at: string): void {
+  giveOwnersTheirBoards(db, accountId, at);
+  revokeOpenResets(db, accountId, Date.parse(at));
 }
 
 const calendarIsOn = (db: DatabaseType, owner: string): boolean => readCalendarOwner(db, owner)?.enabled === true;
@@ -232,6 +238,7 @@ export function chooseOnlyOwner(db: DatabaseType, at = new Date().toISOString())
   // Choosing turns the own-name calendar off, and nothing turns `@operator`'s on by itself, so nobody would be planned.
   if (leavesNobodyPlanned(db, owners[0]!.id)) return false;
   write(db, owners[0]!.id, "auto", at);
+  recordEvent(db, { kind: "chosen", by: "auto", accountId: owners[0]!.id, at });
   return true;
 }
 
@@ -353,14 +360,15 @@ function ownCalendarStaysOff(db: DatabaseType): boolean {
 }
 
 function confirmationOf(db: DatabaseType): Pick<OperatorAccountView, "choice" | "chosenBy" | "chosenAt" | "confirmed" | "confirmedAt" | "events" | "secondOwnerBlocked"> {
-  const choice = readOperatorChoice(db);
   const row = readRow(db);
+  // A choice of nobody has nothing confirmed, whatever its row remembers.
+  const confirmedAt = row !== undefined && row.userId !== null ? row.confirmedAt : null;
   return {
-    choice: choice.state,
-    chosenBy: row?.chosenBy ?? null,
-    chosenAt: row?.chosenAt ?? null,
-    confirmed: row?.confirmedAt != null && row.userId !== null,
-    confirmedAt: row?.userId !== null ? row?.confirmedAt ?? null : null,
+    choice: readOperatorChoice(db).state,
+    chosenBy: row ? row.chosenBy : null,
+    chosenAt: row ? row.chosenAt : null,
+    confirmed: confirmedAt !== null,
+    confirmedAt,
     events: operatorEvents(db, 10),
     secondOwnerBlocked: operatorDecisionPending(db),
   };

@@ -97,21 +97,33 @@ export async function runOperatorAccountUnset(options: CommandOptions = {}): Pro
   await tellGateway();
 }
 
+/** The address the one-time link opens at: the gateway's own, when it is running, else for the person to fill in. */
+function linkBase(): string {
+  try {
+    const connection = resolveLocalGatewayConnection(HUNDREDFOLD_HOME);
+    return connection ? `http://127.0.0.1:${connection.port}` : "<the address you open the app at>";
+  } catch {
+    return "<the address you open the app at>";
+  }
+}
+
+/** Says what recovering another owner account opens, before it is done, and asks once. False when the person said no. */
+async function warnTakingPlace(db: ReturnType<typeof initDb>, email: string | undefined, options: CommandOptions): Promise<boolean> {
+  const before = reportOperatorAccount(db);
+  const target = email ? getUserByEmail(db, normalizeEmail(email) ?? "") : undefined;
+  if (!target || !before.account || target.id === before.account.id) return true;
+  console.log(`${target.email} is not the operator's account (${before.account.email} is). Recovering it makes it the operator's: everything personal to the operator goes to it, and the other accounts lose it.`);
+  return confirmed(options, `Make ${target.email} the operator's account?`);
+}
+
 export async function runOperatorAccountRecover(email: string | undefined, options: CommandOptions = {}): Promise<void> {
   refuseInsideAgent();
   const db = initDb();
-  const before = reportOperatorAccount(db);
-  const target = email ? getUserByEmail(db, normalizeEmail(email) ?? "") : before.account ? getUserByEmail(db, before.account.email) : undefined;
-  if (email && target && before.account && target.id !== before.account.id) {
-    console.log(`${target.email} is not the operator's account (${before.account.email} is). Recovering it makes it the operator's: everything personal to the operator goes to it, and the other accounts lose it.`);
-    if (!(await confirmed(options, `Make ${target.email} the operator's account?`))) return console.log("Nothing changed.");
-  }
+  if (!(await warnTakingPlace(db, email, options))) return console.log("Nothing changed.");
   const recovery = recoverOperatorAccount(db, email, { authRequired: authOn() });
-  const connection = (() => { try { return resolveLocalGatewayConnection(HUNDREDFOLD_HOME); } catch { return null; } })();
-  const base = connection ? `http://127.0.0.1:${connection.port}` : "<the address you open the app at>";
   console.log(`Recovered ${recovery.email}${recovery.did.length > 0 ? `: ${recovery.did.join(", ")}` : ""}.`);
   console.log("Open this link to set a new password; it works once and for a day:");
-  console.log(`  ${base}/reset#${recovery.token}`);
+  console.log(`  ${linkBase()}/reset#${recovery.token}`);
   await tellGateway();
 }
 

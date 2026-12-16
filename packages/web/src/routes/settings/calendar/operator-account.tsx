@@ -75,9 +75,103 @@ function TurnsOnOperator({ names }: { names: string[] }) {
   )
 }
 
+/** Said once the choice is confirmed: who the operator is, to the operator and to every other owner. */
+function confirmedWords(data: OperatorAccountWire, isOperator: boolean): string {
+  if (data.accountId === null) {
+    return "The operator's account is no longer an active owner, so what is personal to the operator stays closed to every owner account until someone on the gateway's machine runs `hundredfold operator-account`."
+  }
+  if (isOperator) {
+    return "This account is the operator's. Other owner accounts have every power over the company, and see nothing personal to you: your personal board, calendar, Google events, scheduler runs and chats."
+  }
+  const name = data.choices.find((choice) => choice.id === data.accountId)?.displayName ?? "Another account"
+  return `${name} is the operator. You run the company as an owner, and what is personal to the operator is theirs alone. Your own calendar and personal board are yours alone, as a member's are.`
+}
+
+/** The operator's own account, once confirmed: hand the operator's place to another owner, or share everything again. */
+function Controls({ others, open }: { others: OperatorAccountWire["choices"]; open: (action: ClosingAction) => void }) {
+  const [handOverTo, setHandOverTo] = useState<string | null>(null)
+  return (
+    <div className="flex flex-wrap items-end gap-[var(--space-3)]">
+      {others.length > 0 && (
+        <>
+          <div className="w-[14rem] max-w-full">
+            <Select value={handOverTo ?? undefined} onValueChange={setHandOverTo}>
+              <SelectTrigger aria-label="Hand over to" className="w-full"><SelectValue placeholder="Hand over to…" /></SelectTrigger>
+              <SelectContent>{others.map((choice) => <SelectItem key={choice.id} value={choice.id}>{choice.displayName}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <Button variant="secondary" disabled={handOverTo === null} onClick={() => handOverTo && open({ kind: "handover", accountId: handOverTo })}>Hand over</Button>
+        </>
+      )}
+      <Button variant="ghost" onClick={() => open({ kind: "share" })}>Share everything again</Button>
+    </div>
+  )
+}
+
+function Confirmed({ data, me, open }: { data: OperatorAccountWire; me: { id: string } | undefined; open: (action: ClosingAction) => void }) {
+  const isOperator = me !== undefined && data.accountId === me.id
+  return (
+    <>
+      <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{confirmedWords(data, isOperator)}</p>
+      {data.chosenBy && <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{`Chosen by ${whoWas(data, data.chosenBy)}${data.chosenAt ? `, ${when(data.chosenAt)}` : ""}.`}</p>}
+      {isOperator && <Controls others={data.choices.filter((choice) => choice.id !== me.id)} open={open} />}
+    </>
+  )
+}
+
+/** Before it is confirmed: choose, which is only ever one's own account, and confirm it. */
+function Choosing({ data, me, open }: { data: OperatorAccountWire; me: { id: string } | undefined; open: (action: ClosingAction) => void }) {
+  const qc = useQueryClient()
+  const choose = useMutation({
+    mutationFn: (accountId: string | null) => setOperatorAccount(accountId),
+    onSuccess: (next) => qc.setQueryData(OPERATOR_ACCOUNT_KEY, next),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["work-items"] }),
+  })
+  return (
+    <>
+      <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+        {data.choices.length > 1
+          ? "The Operator's calendar and personal board are shared by every owner account until you confirm which one is you. Confirming closes them to the others, and the list below says what changes first."
+          : "Confirm that this account is yours before you add another owner account, so the new one does not read what is personal to you on its first day."}
+      </p>
+      <div className="w-[16rem] max-w-full">
+        <Select value={data.accountId ?? NOBODY} onValueChange={(next) => choose.mutate(next === NOBODY ? null : next)} disabled={choose.isPending}>
+          <SelectTrigger aria-label="The operator's account" className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NOBODY}>Nobody yet: share everything</SelectItem>
+            {data.choices.map((choice) => (
+              // Only one's own account may be chosen: the other account's owner confirms theirs.
+              <SelectItem key={choice.id} value={choice.id} disabled={me !== undefined && choice.id !== me.id}>{choice.displayName}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {me !== undefined && data.accountId === me.id && <div><Button onClick={() => open({ kind: "confirm", accountId: me.id })}>Confirm this is my account…</Button></div>}
+      {data.choice === "lapsed" && <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">The account chosen is no longer an owner. Choose again.</p>}
+      {choose.isError && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{choose.error instanceof Error ? choose.error.message : "Couldn't save that"}</p>}
+    </>
+  )
+}
+
+/** What the choice has done to the own-name calendar, below whichever of the two states shows. */
+function Folding({ data }: { data: OperatorAccountWire }) {
+  return (
+    <>
+      <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{explain(data)}</p>
+      {data.accountId !== null && data.ownCalendarStaysOff && (
+        <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+          Its own calendar is off. If you choose nobody or another account, the Todos assigned to it are not planned until its owner turns that calendar on.
+        </p>
+      )}
+      <TurnsOnOperator names={data.choices.filter((choice) => choice.turnsOnOperator).map((choice) => choice.displayName)} />
+    </>
+  )
+}
+
 /**
  * Which owner account is the operator. "Operator" and an owner's own name are one person in the app's eyes, but an
- * instance may have several owner accounts, who are different people, so the gateway is told which one is you (call C60).
+ * instance may have several owner accounts, who are different people, so the gateway is told which one is you (call C60)
+ * and, once you have seen what it closes to the others, confirms it (call C79).
  */
 export function OperatorAccountSection({ asked }: { asked: boolean }) {
   const qc = useQueryClient()
@@ -86,86 +180,17 @@ export function OperatorAccountSection({ asked }: { asked: boolean }) {
   // Only the operator's page has it: a board member's own calendar settings are not asked who the operator is.
   const { data } = useOperatorAccount(asked)
   const [closing, setClosing] = useState<ClosingAction | null>(null)
-  const [handOverTo, setHandOverTo] = useState<string | null>(null)
-  const adopt = (next: OperatorAccountWire) => qc.setQueryData(OPERATOR_ACCOUNT_KEY, next)
-  const choose = useMutation({
-    mutationFn: (accountId: string | null) => setOperatorAccount(accountId),
-    onSuccess: adopt,
-    onSettled: () => qc.invalidateQueries({ queryKey: ["work-items"] }),
-  })
   if (!asked || !data || !worthShowing(data)) return null
-  const isOperator = me !== undefined && data.accountId === me.id
   const done = (next: OperatorAccountWire) => {
-    adopt(next)
+    qc.setQueryData(OPERATOR_ACCOUNT_KEY, next)
     setClosing(null)
     void qc.invalidateQueries({ queryKey: ["work-items"] })
   }
-  const others = data.choices.filter((choice) => choice.id !== me?.id)
   return (
     <Section title="Which account is the operator?">
       <FieldBlock>
-        {data.confirmed ? (
-          <>
-            <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-              {data.accountId === null
-                ? "The operator's account is no longer an active owner, so what is personal to the operator stays closed to every owner account until someone on the gateway's machine runs `hundredfold operator-account`."
-                : isOperator
-                  ? "This account is the operator's. Other owner accounts have every power over the company, and see nothing personal to you: your personal board, calendar, Google events, scheduler runs and chats."
-                  : `${data.choices.find((choice) => choice.id === data.accountId)?.displayName ?? "Another account"} is the operator. You run the company as an owner, and what is personal to the operator is theirs alone. Your own calendar and personal board are yours alone, as a member's are.`}
-            </p>
-            {data.chosenBy && <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{`Chosen by ${whoWas(data, data.chosenBy)}${data.chosenAt ? `, ${when(data.chosenAt)}` : ""}.`}</p>}
-            {isOperator && (
-              <div className="flex flex-wrap items-end gap-[var(--space-3)]">
-                {others.length > 0 && (
-                  <>
-                    <div className="w-[14rem] max-w-full">
-                      <Select value={handOverTo ?? undefined} onValueChange={setHandOverTo}>
-                        <SelectTrigger aria-label="Hand over to" className="w-full"><SelectValue placeholder="Hand over to…" /></SelectTrigger>
-                        <SelectContent>{others.map((choice) => <SelectItem key={choice.id} value={choice.id}>{choice.displayName}</SelectItem>)}</SelectContent>
-                      </Select>
-                    </div>
-                    <Button variant="secondary" disabled={handOverTo === null} onClick={() => handOverTo && setClosing({ kind: "handover", accountId: handOverTo })}>Hand over</Button>
-                  </>
-                )}
-                <Button variant="ghost" onClick={() => setClosing({ kind: "share" })}>Share everything again</Button>
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-              {data.choices.length > 1
-                ? "The Operator's calendar and personal board are shared by every owner account until you confirm which one is you. Confirming closes them to the others, and the list below says what changes first."
-                : "Confirm that this account is yours before you add another owner account, so the new one does not read what is personal to you on its first day."}
-            </p>
-            <div className="w-[16rem] max-w-full">
-              <Select value={data.accountId ?? NOBODY} onValueChange={(next) => choose.mutate(next === NOBODY ? null : next)} disabled={choose.isPending}>
-                <SelectTrigger aria-label="The operator's account" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NOBODY}>Nobody yet: share everything</SelectItem>
-                  {data.choices.map((choice) => (
-                    // Only one's own account may be chosen: the other account's owner confirms theirs.
-                    <SelectItem key={choice.id} value={choice.id} disabled={me !== undefined && choice.id !== me.id}>{choice.displayName}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {isOperator && data.confirmed === false && (
-              <div>
-                <Button onClick={() => setClosing({ kind: "confirm", accountId: me.id })}>Confirm this is my account…</Button>
-              </div>
-            )}
-            {data.choice === "lapsed" && <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">The account chosen is no longer an owner. Choose again.</p>}
-          </>
-        )}
-        <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{explain(data)}</p>
-        {data.accountId !== null && data.ownCalendarStaysOff && (
-          <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
-            Its own calendar is off. If you choose nobody or another account, the Todos assigned to it are not planned until its owner turns that calendar on.
-          </p>
-        )}
-        <TurnsOnOperator names={data.choices.filter((choice) => choice.turnsOnOperator).map((choice) => choice.displayName)} />
-        {choose.isError && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{choose.error instanceof Error ? choose.error.message : "Couldn't save that"}</p>}
+        {data.confirmed ? <Confirmed data={data} me={me} open={setClosing} /> : <Choosing data={data} me={me} open={setClosing} />}
+        <Folding data={data} />
         <History data={data} />
       </FieldBlock>
       {closing && <ClosingDialog action={closing} accounts={data.choices} onClose={() => setClosing(null)} onDone={done} />}

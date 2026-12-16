@@ -95,17 +95,27 @@ function answerGuard(ctx: AccountRouteContext, refusal: GuardRefusal): true {
   return true;
 }
 
+const activeOwner = (user: Pick<UserRecord, "status" | "instanceRole">): boolean => user.status === "active" && user.instanceRole === "owner";
+
+/** What a patch would do to the operator's account: demote it, or disable it. */
+function patchHarm(before: UserRecord, patch: UserPatch): AccountChange | undefined {
+  if (patch.instanceRole === "member" && before.instanceRole === "owner") return "demote";
+  return patch.status === "disabled" && before.status !== "disabled" ? "disable" : undefined;
+}
+
 /** The guard a patch has to pass: what it would do to the operator's account, and whether it makes another owner. */
 function patchRefusal(ctx: AccountRouteContext, before: UserRecord, patch: UserPatch): boolean {
-  const db = ctx.rt.getDb();
-  const demotes = patch.instanceRole === "member" && before.instanceRole === "owner";
-  const disables = patch.status === "disabled" && before.status !== "disabled";
-  if (demotes && refusedForOperatorAccount(ctx, before.id, "demote")) return true;
-  if (disables && refusedForOperatorAccount(ctx, before.id, "disable")) return true;
-  const wasActiveOwner = before.status === "active" && before.instanceRole === "owner";
-  const willBe = (patch.status ?? before.status) === "active" && (patch.instanceRole ?? before.instanceRole) === "owner";
-  const refusal = willBe && !wasActiveOwner ? secondOwnerRefusal(db) : undefined;
+  const harm = patchHarm(before, patch);
+  if (harm && refusedForOperatorAccount(ctx, before.id, harm)) return true;
+  const after = { status: patch.status ?? before.status, instanceRole: patch.instanceRole ?? before.instanceRole };
+  const refusal = activeOwner(after) && !activeOwner(before) ? secondOwnerRefusal(ctx.rt.getDb()) : undefined;
   return refusal ? answerGuard(ctx, refusal) : false;
+}
+
+/** Writes the refusal and returns true when an invite for this role would make a second owner before the first has decided. */
+function refusedSecondOwner(ctx: AccountRouteContext, instanceRole: unknown): boolean {
+  const blocked = instanceRole === "owner" ? secondOwnerRefusal(ctx.rt.getDb()) : undefined;
+  return blocked ? answerGuard(ctx, blocked) : false;
 }
 
 async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> {
@@ -190,8 +200,7 @@ async function createInstanceInvite(ctx: AccountRouteContext): Promise<void> {
   if (getUserByEmail(db, email)) {
     return json(ctx.res, { error: "That email already has an account. Change its instance role instead." }, 409);
   }
-  const blocked = instanceRole === "owner" ? secondOwnerRefusal(db) : undefined;
-  if (blocked) return void answerGuard(ctx, blocked);
+  if (refusedSecondOwner(ctx, instanceRole)) return;
   revokeOpenInvites(db, email, null, ctx.rt.now());
   const { token, record } = issueToken(db, {
     purpose: "invite", email, instanceRole, createdBy: "operator", now: ctx.rt.now(),

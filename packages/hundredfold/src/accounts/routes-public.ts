@@ -149,6 +149,8 @@ async function inspectInvite(ctx: AccountRouteContext): Promise<void> {
  * open for the same address are honoured too: the first acceptance creates the account, and a second
  * "accept" would otherwise answer "sign in instead" and never grant that board.
  */
+const isOwnerInvite = (token: TokenRecord): boolean => token.department === null && token.instanceRole === "owner";
+
 function acceptInTransaction(ctx: AccountRouteContext, token: TokenRecord, input: { displayName: string; passwordHash: string }): UserRecord | "gone" | "taken" | "blocked" {
   const db = ctx.rt.getDb();
   const now = ctx.rt.now();
@@ -156,7 +158,7 @@ function acceptInTransaction(ctx: AccountRouteContext, token: TokenRecord, input
     return db.transaction((): UserRecord | "gone" | "blocked" => {
       // An owner invite opened before the operator was confirmed is refused here, in the same step that would make the account,
       // and its token is left unused so it can be accepted once the choice is made.
-      if (token.department === null && token.instanceRole === "owner" && secondOwnerRefusal(db)) return "blocked";
+      if (isOwnerInvite(token) && secondOwnerRefusal(db)) return "blocked";
       if (!markTokenUsed(db, token.id, now)) return "gone";
       const user = createUser(db, {
         email: token.email, displayName: input.displayName, passwordHash: input.passwordHash,

@@ -125,10 +125,17 @@ export function changePrivacy(db: DatabaseType, actor: BoardActor, department: s
   if (change.private === wasPrivate) return undefined;
   const refusal = change.private ? makePrivateRefusal(db, actor, department) : publicRefusal(department, change.confirm);
   if (refusal) return refusal;
-  writePrivacy(db, department, { private: change.private, personalOwner: null, by: actor.by });
-  // An owner who is not the operator makes it private and holds the owner role on it: the operator is not on a board another owner made.
-  if (change.private && actor.userId && !accountStandsForOperator(db, actor.userId)) grantOwner(db, actor, department);
+  writeChange(db, actor, department, change.private);
   return undefined;
+}
+
+/**
+ * Records a board made private or not. An owner who is not the operator who makes one private holds the owner role on it
+ * from that step: the operator is not on a board another owner made (call C78).
+ */
+function writeChange(db: DatabaseType, actor: BoardActor, department: string, nowPrivate: boolean): void {
+  writePrivacy(db, department, { private: nowPrivate, personalOwner: null, by: actor.by });
+  if (nowPrivate && actor.userId && !accountStandsForOperator(db, actor.userId)) grantOwner(db, actor, department);
 }
 
 /** Why the request may not grant or revoke an employee on this board, or undefined. */

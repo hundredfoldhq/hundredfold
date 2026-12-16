@@ -32,8 +32,8 @@ export async function signIn(h: BoardHarness, owner: Pick<Owner, "email">): Prom
   return cookieOf(login);
 }
 
-export const asOwner = (h: BoardHarness, owner: Pick<Owner, "cookie">, method: string, url: string, body?: unknown, headers?: Record<string, string>): Promise<BoardReply> =>
-  h.request(method, url, { cookie: owner.cookie, ...(body === undefined ? {} : { body }), ...(headers ? { headers } : {}) });
+export const asOwner = (h: BoardHarness, owner: Pick<Owner, "cookie">, method: string, url: string, body?: unknown): Promise<BoardReply> =>
+  h.request(method, url, { cookie: owner.cookie, ...(body === undefined ? {} : { body }) });
 
 /** A paired browser: it holds a device that verifies, and no account. */
 export async function pairBrowser(h: BoardHarness, name = "Paired browser"): Promise<string> {
