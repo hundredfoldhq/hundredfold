@@ -20,6 +20,7 @@ import {
 import type { GoogleSync } from "./google/sync.js";
 import { refusesTurningOn } from "./operator-account.js";
 import type { CalendarConfigSource } from "./store.js";
+import { BRING_OVER_ROUTES } from "./bring-over-routes.js";
 import { OPERATOR_ACCOUNT_ROUTES } from "./operator-account-routes.js";
 import type { CalendarNotices } from "./notices.js";
 import { NOTICE_ROUTES } from "./notice-routes.js";
@@ -295,6 +296,7 @@ const ROUTES: readonly CalendarRoute[] = [
   ...RUN_ROUTES,
   ...SERIES_ROUTES,
   ...OPERATOR_ACCOUNT_ROUTES,
+  ...BRING_OVER_ROUTES,
 ];
 
 /** True when the request was answered. The caller hands over only calendar paths. */

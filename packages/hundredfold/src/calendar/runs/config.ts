@@ -297,6 +297,22 @@ export function forgetConfig(owner: string, home: string = HUNDREDFOLD_HOME): vo
   removeWritten(lastGood);
 }
 
+/**
+ * One calendar's file and what was last good in it become another's (Bring over, call C80): the file at `to` is written by
+ * the caller, and this carries the last good values, so a file with a problem is read over the same ones it was before.
+ * The first calendar is left with neither.
+ */
+export function moveLastGood(from: string, to: string, home: string = HUNDREDFOLD_HOME): void {
+  const source = lastGoodFile(from, home);
+  const good = readLastGood(source);
+  const target = lastGoodFile(to, home);
+  remembered.delete(target);
+  removeWritten(target);
+  remember(target, good);
+  remembered.delete(source);
+  removeWritten(source);
+}
+
 /** A file with no problems is the whole truth; one with problems is read over what was good before. */
 function usableSet(owner: string, home: string): Partial<RunSettings> {
   const text = readConfigText(owner, home);

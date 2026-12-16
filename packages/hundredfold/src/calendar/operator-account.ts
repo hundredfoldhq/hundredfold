@@ -6,7 +6,7 @@ import { revokeOpenResets } from "../accounts/tokens.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { OPERATOR_SLOT_SQL, operatorDecisionPending } from "./operator-mode.js";
 import { readConfigText } from "./runs/config.js";
-import { instanceTimeZone, listSchedules, readCalendarOwner, SEEDED_SCHEDULES, updateOwnerSettings, type CalendarConfigSource } from "./store.js";
+import { instanceTimeZone, listSchedules, readCalendarOwner, SEEDED_SCHEDULES, updateOwnerSettings, type CalendarConfigSource, type CalendarSchedule } from "./store.js";
 
 /**
  * Which account is the operator (spec 013, call C60). `@operator` is one person, but an instance may have several owner
@@ -252,14 +252,24 @@ export function noteAccountsChanged(db: DatabaseType): void {
 
 /* ── What is typed on the own-name calendar ──────────────────────────────────── */
 
+/**
+ * The blocks that are somebody's doing and not the placer's: set by hand, pinned (other than a Todo's fixed time, which
+ * follows the Todo), or with work marked done. The rest were released when the choice applied.
+ */
+export const TYPED_BLOCKS_SQL = "owner = ? AND (source = 'person' OR (pinned = 1 AND source <> 'fixed') OR done_min > 0)";
+
 const count = (db: DatabaseType, sql: string, owner: string): number => (db.prepare(sql).pluck().get(owner) as number) > 0 ? 1 : 0;
+
+/** Whether one schedule is still exactly as turning the calendar on made it: a seeded name, hours and no zone of its own. */
+export const scheduleIsSeeded = (schedule: CalendarSchedule): boolean => schedule.timeZone === null
+  && SEEDED_SCHEDULES.some((seed) => seed.name === schedule.name && JSON.stringify(schedule.weekly) === JSON.stringify(seed.weekly));
 
 function schedulesAreSeeded(db: DatabaseType, owner: string): boolean {
   const own = listSchedules(db, owner);
   if (own.length === 0) return true;
   const row = readCalendarOwner(db, owner);
-  const sameSet = own.length === SEEDED_SCHEDULES.length && SEEDED_SCHEDULES.every((seed) =>
-    own.some((schedule) => schedule.name === seed.name && schedule.timeZone === null && JSON.stringify(schedule.weekly) === JSON.stringify(seed.weekly)));
+  const sameSet = own.length === SEEDED_SCHEDULES.length && SEEDED_SCHEDULES.every((seed) => own.some((schedule) => schedule.name === seed.name))
+    && own.every(scheduleIsSeeded);
   return sameSet && row?.defaultScheduleId === own[0]!.id;
 }
 
@@ -280,7 +290,7 @@ export const SHIPPED_CALENDAR_FILES: readonly string[] = [
 export const hashOfCalendarFile = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 /** Whether the calendar file is still the one it was given: a missing file is, and so is one nobody edited. */
-function fileIsSeeded(owner: string, home?: string): boolean {
+export function fileIsSeeded(owner: string, home?: string): boolean {
   const text = readConfigText(owner, home);
   return text === undefined || SHIPPED_CALENDAR_FILES.includes(hashOfCalendarFile(text));
 }
@@ -291,21 +301,24 @@ function zoneIsSeeded(db: DatabaseType, owner: string, config: CalendarConfigSou
   return zone === null || zone === instanceTimeZone(config);
 }
 
+/** What a person types in rows, each with the count of it on a calendar: a label for the setting to say, and the question. */
+const TYPED_ROWS: ReadonlyArray<readonly [label: string, sql: string]> = [
+  ["busy time", "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 0"],
+  ["days off", "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 1"],
+  ["changed days", "SELECT COUNT(*) FROM calendar_day_overrides WHERE owner = ?"],
+  ["repeating Todos", "SELECT COUNT(*) FROM calendar_series WHERE owner = ?"],
+  ["hand-placed blocks", `SELECT COUNT(*) FROM calendar_work_blocks WHERE ${TYPED_BLOCKS_SQL} AND done_min = 0`],
+  ["work marked done", "SELECT COUNT(*) FROM calendar_work_blocks WHERE owner = ? AND done_min > 0"],
+  ["a Google connection", "SELECT COUNT(*) FROM calendar_connections WHERE owner = ?"],
+];
+
 /**
  * What a person typed on this calendar, which nothing moves to `@operator`'s until it is agreed how (call C60), so a
  * calendar that holds any of it stays on. Empty when there is none. A schedule, a file or a zone that is still what
  * turning the calendar on gave it is not typed. Read after the placer has had its say, so a block it placed is gone.
  */
 export function typedOnCalendar(db: DatabaseType, owner: string, config: CalendarConfigSource, home?: string): string[] {
-  const held: string[] = [];
-  if (count(db, "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 0", owner)) held.push("busy time");
-  if (count(db, "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 1", owner)) held.push("days off");
-  if (count(db, "SELECT COUNT(*) FROM calendar_day_overrides WHERE owner = ?", owner)) held.push("changed days");
-  if (count(db, "SELECT COUNT(*) FROM calendar_series WHERE owner = ?", owner)) held.push("repeating Todos");
-  if (count(db, "SELECT COUNT(*) FROM calendar_work_blocks WHERE owner = ? AND (source = 'person' OR (pinned = 1 AND source <> 'fixed'))", owner)) {
-    held.push("hand-placed blocks");
-  }
-  if (count(db, "SELECT COUNT(*) FROM calendar_connections WHERE owner = ?", owner)) held.push("a Google connection");
+  const held = TYPED_ROWS.filter(([, sql]) => count(db, sql, owner)).map(([label]) => label);
   if (!schedulesAreSeeded(db, owner)) held.push("schedules you changed");
   if (!zoneIsSeeded(db, owner, config)) held.push("a time zone you set");
   if (!fileIsSeeded(owner, home)) held.push("a calendar file you changed");

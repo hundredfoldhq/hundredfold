@@ -633,7 +633,7 @@ between the two. **Which account is the operator?** names the account that is yo
   nothing you typed is on it: busy time, days off, changed days, repeating Todos, blocks you placed by hand, a Google
   connection, a time zone you set, schedules or a calendar file you changed. If something is, the calendar stays on beside
   the operator's, and so does the choice between them, and the setting says what keeps it. Nothing you typed is moved to
-  the operator's calendar for you.
+  the operator's calendar for you: **Bring over**, beside the setting, does it when you press it (below).
 - A block you placed by hand on the own-name calendar stays where it is, through the choice, every later planning and
   choosing nobody, whether or not its Todo is auto-scheduled. The operator's calendar counts its time as work already
   planned, so the same work is not planned a second time, and the Todo is not listed as unscheduled. A block you place
@@ -665,6 +665,35 @@ typed is on it: use the operator's. One with something typed on it can be turned
 The setting follows an account change at the next planning after it, a restart at the latest, so for a short time after a
 change it may read as folded while the own-name calendar is still on and holds nothing. A block that was running when you
 chose stays on the calendar that was turned off, and the operator's calendar plans its whole length again, once.
+
+### Bring over
+
+When something you typed keeps the own-name calendar on, **Settings → Calendar → Which account is the operator?** offers
+**Bring over** to the chosen account, from the browser it is signed in on, once the choice is confirmed where several owner
+accounts share the instance (until then every owner account reads the operator's calendar and personal board, and what you
+typed would reach them). It shows first exactly what it will do, and does exactly that:
+
+- Busy time, days off, changed days, working hours you changed or added, blocks you placed by hand or marked done, repeating Todos and a Google
+  connection move to the operator's calendar, with their ids. The Google connection moves with its token file if the
+  operator's has none; if it has, the operator's stays and the other is disconnected. Scheduler runs never move.
+  Working hours nobody changed (the two every calendar starts with) do not move: whatever used them uses the operator's of
+  the same name instead.
+- Every title, note and reason you typed becomes a **private word** under your personal board: you read it as you typed it,
+  and everyone else, employees included, reads "Busy". The times become visible as busy time. A block you placed gets one
+  sentence of the calendar's own instead of its reason. If you have no personal board the move is refused, and none is made.
+- What cannot be hidden is said before the button: the names of working hours, and the calendar file, which lands in
+  `calendar/operator.md` when that is still as shipped (otherwise it stays, and yours is shown to copy from). Where the two
+  calendars are in different zones, whole days keep their dates, and working hours with no zone of their own, changed days and
+  repeats keep their clock time, which is then another moment.
+- What would clash stays where it is and is listed: a changed day the operator's calendar has too, and a Google account when
+  the operator's has one.
+- Afterwards the other calendar is off and empty, and comes back, empty, if you end the choice. Undoing a change made there
+  before the move is refused. A calendar that holds only what stays behind (a time zone, a day the operator's has too) is
+  still turned off by the button. Pressing again, once it is off, answers that there is nothing to bring over.
+
+The button sends the fingerprint of what you read. If anything changed since, nothing moves and you are shown what it would be
+now. A scheduler run open while you press, and a Google sync under way, are not cut in half: a run's plan for a block that has
+moved is refused as out of date, and a sync writes nothing for the calendar its connection left.
 
 ### Your calendar file
 
