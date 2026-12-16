@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import type { FallbackChainSubject } from "@hundredfold/fallback-chain-wire"
 import { ChainFlowDisclosure } from "@/components/fallback/chain-flow-disclosure"
 import { resolveForFlow } from "@/components/fallback/resolve-links"
@@ -8,6 +8,7 @@ import { opencodeAvailable } from "@/components/chat/opencode-accounts"
 import { useDeclaredOpencodeAccounts } from "@/components/chat/use-opencode-accounts"
 import type { Employee, EmployeeUpdate } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
+import { revealElement } from "@/lib/reveal-element"
 import { ChainEditor } from "@/routes/settings/engines/chain-editor"
 import { isGroupItem, type ChainItem, type OpencodeAccountRef } from "@/routes/settings/engines/chain-links"
 import { LegacyNotice } from "@/routes/settings/engines/chain-body"
@@ -37,9 +38,15 @@ export const LOCKED_NOTE = "Fallback for system employees is set by the gateway 
 
 /** The editor's labelled row for the chain, shaped like its other fields. A system employee's chain is the
  *  default's and cannot be set (the gateway refuses it), so it is shown, not offered. */
-export function EmployeeFallbackRow({ locked, ...props }: EmployeeFallbackFieldProps & { locked?: boolean }) {
+export function EmployeeFallbackRow({ locked, reveal = false, ...props }: EmployeeFallbackFieldProps & {
+  locked?: boolean
+  /** Scrolled to and focused: the editor was opened for this row. */
+  reveal?: boolean
+}) {
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (reveal) revealElement(row.current) }, [reveal])
   return (
-    <div className="flex flex-col gap-[var(--space-1)]" data-employee-fallback-row={locked ? "locked" : undefined}>
+    <div ref={row} role="group" aria-label="Fallback chain" className="flex scroll-mt-16 flex-col gap-[var(--space-1)] outline-none" data-employee-fallback-row={locked ? "locked" : undefined}>
       {locked ? (
         <>
           <span data-employee-fallback-locked className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">

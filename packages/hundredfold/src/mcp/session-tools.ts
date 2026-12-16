@@ -1,6 +1,8 @@
 import { assertBoundCaller, gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { SESSION_FALLBACK_MODES } from "../shared/session-fallback-config.js";
+import type { BackgroundTaskWait } from "../shared/session-waits.js";
 import { agentReadableContent } from "../shared/full-message.js";
+import { isScheduledSendCall, pendingScheduledSends, scheduledSend } from "./scheduled-send.js";
 
 /**
  * GRS-017a — the SESSIONS tool group of the `hundredfold` MCP server: agents spawn,
@@ -155,6 +157,26 @@ function summarize(s: SessionRecord): Record<string, unknown> {
   };
 }
 
+/** A command the session detached from its shell is no task of the engine's: nothing lists it and it outlives the
+ *  engine's process, so whoever takes the worktree over has to look for it. */
+const STOP_HOLDS =
+  " and nothing starts it on its own. A command it detached itself (nohup, setsid) is not tracked and may still run: check before reusing its worktree.";
+/** Claude Code takes a moment to end what it started, longer on a busy host. */
+const STOP_ENDING_TASKS = " endingBackgroundTasks were told to end with its process: give them a few seconds.";
+/** The one stop that spares the engine's process: the operator is typing a turn into its terminal. */
+const STOP_LEFT_PROCESS =
+  "Its engine process was left running, because the operator is typing a turn into its terminal; background work in it can still start a turn. Stop it again once that turn ends.";
+
+/** The background tasks a stop reports, cut to what tells the caller which they are. */
+function stoppedTasks(value: unknown): Array<{ id: string; kind?: string; what?: string }> {
+  if (!Array.isArray(value)) return [];
+  return (value as Array<Partial<BackgroundTaskWait>>).flatMap((task) => {
+    if (typeof task?.id !== "string") return [];
+    const what = task.command ?? task.description;
+    return [{ id: task.id, ...(task.kind ? { kind: task.kind } : {}), ...(what ? { what: asText(what, 160) } : {}) }];
+  });
+}
+
 /** Deterministic next-step hint from a session's status alone. */
 function statusHint(s: SessionRecord): string {
   if (s.stopped === true) {
@@ -281,7 +303,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
   const spawnSession: HundredfoldMcpTool = {
     name: "spawn_session",
     description:
-      "Spawn quick untracked session. For tracked company work use delegate_task. END YOUR TURN; never poll. Reuse employees for parallel sessions.",
+      "Spawn quick untracked session. For tracked company work use delegate_task. END YOUR TURN; never poll.",
     inputSchema: {
       type: "object",
       properties: {
@@ -333,7 +355,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
 
   const sendToSession: HundredfoldMcpTool = {
     name: "send_to_session",
-    description: "Message another session.",
+    description: "Message another session. at (ISO) sends later; scheduledId edits that send, at:null cancels.",
     inputSchema: {
       type: "object",
       properties: {
@@ -342,17 +364,20 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         supersedes: { type: "string" },
         interrupt: { type: "boolean" },
         idempotencyKey: { type: "string" },
+        at: { type: ["string", "null"] },
+        scheduledId: { type: "string" },
       },
-      required: ["sessionId", "message"],
+      required: ["sessionId"],
     },
     handler: async (args, ctx) => {
       const callerId = requireCallerIdentity(ctx);
       const sessionId = requireString(args, "sessionId");
-      const message = requireString(args, "message");
       if (callerId === sessionId) {
         // Same refusal the gateway gives; checked here to save the round trip.
         throw new HundredfoldMcpToolError("cannot message your own session — write your conclusion in your reply instead.");
       }
+      if (isScheduledSendCall(args)) return scheduledSend(ctx, args, sessionId);
+      const message = requireString(args, "message");
       const supersedes = optionalString(args, "supersedes");
       const interrupt = args.interrupt === true;
       const idempotencyKey = optionalString(args, "idempotencyKey");
@@ -415,11 +440,13 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         timestamp: m.timestamp,
         ...(m.queued === true ? { queued: true } : {}),
       }));
+      const scheduled = await pendingScheduledSends(ctx, sessionId);
       return {
         ...summarize(s),
         model: s.model ?? null,
         lastError: s.lastError ?? null,
         messages,
+        ...(scheduled.length > 0 ? { scheduled } : {}),
         hint: statusHint(s),
       };
     },
@@ -503,17 +530,26 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       // correctly shows `idle`. A `status: "stopped"` return masqueraded
       // as that state field and contradicted read; `action: "stopped"` reads as
       // "the stop succeeded" without inventing a fake persistent 'stopped' state.
-      const stopped = body as { cancelledMessages?: unknown; noop?: unknown; wasRunning?: unknown };
+      const stopped = body as Record<"cancelledMessages" | "noop" | "wasRunning" | "endingBackgroundTasks" | "runningBackgroundTasks" | "processLeftRunning", unknown>;
+      const ending = stoppedTasks(stopped.endingBackgroundTasks);
+      const running = stoppedTasks(stopped.runningBackgroundTasks);
+      const left = stopped.processLeftRunning === true;
+      const tasks = {
+        ...(ending.length > 0 ? { endingBackgroundTasks: ending } : {}),
+        ...(running.length > 0 ? { runningBackgroundTasks: running } : {}),
+      };
       const dropped = stopped.cancelledMessages;
       if (stopped.noop === true) {
-        return { action: "already-stopped", sessionId, hint: "It was already stopped; nothing changed. Next: read_session." };
+        return { action: "already-stopped", sessionId, ...tasks, hint: `It was already stopped; nothing changed. ${left ? STOP_LEFT_PROCESS : "Next: read_session."}` };
       }
       const turn = stopped.wasRunning === false ? "It was not running; it is now held stopped" : "Its turn was cut short";
+      const outcome = left ? `. ${STOP_LEFT_PROCESS}` : `${STOP_HOLDS}${ending.length > 0 ? STOP_ENDING_TASKS : ""}`;
       return {
         action: "stopped",
         sessionId,
         ...(typeof dropped === "number" && dropped > 0 ? { droppedMessages: dropped } : {}),
-        hint: `${turn}. Queued messages were dropped and nothing starts it on its own. Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
+        ...tasks,
+        hint: `${turn}. Queued messages were dropped${outcome} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
       };
     },
   };

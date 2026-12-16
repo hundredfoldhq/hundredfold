@@ -160,6 +160,8 @@ export default defineConfig(() => {
         '@hundredfold/fallback-map-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-map-wire.ts'),
         // Another pure leaf: the chain editor refuses a chain in the config loader's words.
         '@hundredfold/fallback-chain-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-chain-wire.ts'),
+        // A pure leaf again: what the token analytics screen asks for and is answered.
+        '@hundredfold/usage-analytics-wire': path.resolve(__dirname, '../hundredfold/src/shared/usage-analytics-wire.ts'),
         // The same leaf treatment as the line above, and for the same reason: the
         // editor has to judge a model id by the rule the config loader judges it
         // by, and a second copy of that rule is a second answer waiting to drift.

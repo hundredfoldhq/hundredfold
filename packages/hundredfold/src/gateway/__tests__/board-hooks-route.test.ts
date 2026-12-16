@@ -227,6 +227,31 @@ describe("/api/hooks", () => {
     expect(listed.body.problems.every((problem: string) => problem.startsWith("hooks[2] (BROKEN): "))).toBe(true);
   });
 
+  it("says when a hook last fired, whether on a Todo or on a calendar event", async () => {
+    const calendarRuns = await import("../../calendar/hooks/run-store.js");
+    const onCalendar = (status: "ok" | "suppressed", when: string) => calendarRuns.insertRun({
+      id: calendarRuns.newRunId(), hookId: "both", event: "calendar.busy_changed", owner: "@operator", payloadDigest: "d", action: "none", status, chain: [],
+    }, Date.parse(when));
+    const onTodo = (when: string) => runs.insertRun({
+      fireId: "bhf_1", hook: "both", event: "todo.created", eventId: "wie_1", todoId: "T-1", action: "command", status: "ok", payload: {}, chain: [],
+    }, Date.parse(when));
+    const last = async () => {
+      const { lastFiredAt, lastStatus } = (await call("GET", "/api/hooks")).body.hooks[0];
+      return [lastFiredAt, lastStatus];
+    };
+    // Recent, so that the log keeps them.
+    const [first, second, third] = [3, 2, 1].map((hours) => new Date(Date.now() - hours * 3_600_000).toISOString()) as [string, string, string];
+    config.hooks = [reviewHook({ name: "both", event: ["todo.created", "calendar.busy_changed"], match: {}, action: { command: { run: "true" } } })];
+    expect(await last()).toEqual([null, null]);
+    onCalendar("ok", first);
+    expect(await last()).toEqual([first, "ok"]);
+    onCalendar("suppressed", third);
+    onTodo(second);
+    expect(await last()).toEqual([third, "suppressed"]);
+    db.exec("DELETE FROM calendar_hook_runs");
+    expect(await last()).toEqual([second, "ok"]);
+  });
+
   it("lists runs with filters and a cursor, and reads one with its payload and output", async () => {
     config.hooks = [reviewHook({ name: "cmd", action: { command: { run: "echo hi" } } })];
     const ids = [executingTodo("a"), executingTodo("b"), executingTodo("c")];

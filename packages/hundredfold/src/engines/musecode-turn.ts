@@ -7,6 +7,7 @@ import {
   museTurnCost,
   CONVERSATION_KEPT,
   num,
+  museTurnUsage,
   parseTokenUsage,
   parseUsageChanged,
   parseTurnError,
@@ -257,10 +258,12 @@ export class MuseTurn {
    */
   result(outcome: { terminationReason: string | null; costRates?: MuseModelCost }): EngineResult {
     const cost = museTurnCost(this.tokens, outcome.costRates);
+    const usage = museTurnUsage(this.tokens, cost);
     const base = {
       sessionId: this.sessionId,
       ...CONVERSATION_KEPT,
       ...(cost === undefined ? {} : { cost }),
+      ...(usage ? { usage } : {}),
       ...(this.durationMs === undefined ? {} : { durationMs: this.durationMs }),
       ...(this.contextTokens() === undefined ? {} : { contextTokens: this.contextTokens()! }),
     };

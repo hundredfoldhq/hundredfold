@@ -1,16 +1,20 @@
 import { type ComponentType, Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
-import { PanelLeft, SquareTerminal } from "@/components/ui/icon"
+import { Calendar, PanelLeft, Search, SquareTerminal } from "@/components/ui/icon"
 import { useSettings } from "@/routes/settings-provider"
 import { useNavigation } from "@/lib/use-navigation"
-import { isNavLinkActive, openTodosFromLink, useNavSurface, useShowChatFromLink } from "@/components/nav-surface"
+import { isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
 import { prefetchRoute } from "@/lib/route-prefetch"
+import { currentWindowChromeKind, dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import { PRODUCT_NAME } from "@/lib/brand"
+import { commandKeyLabel } from "@/lib/commands"
+import { useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
-import { CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
+import { CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
+import { CALENDAR_NAV_ITEM } from "@/lib/nav"
 
 // ---------------------------------------------------------------------------
 // Pill primitives
@@ -118,6 +122,7 @@ const restoreLabel = (event: { currentTarget: HTMLElement }) => {
 function RibbonRow({
   Icon,
   label,
+  hint,
   isActive,
   href,
   to = href,
@@ -126,6 +131,8 @@ function RibbonRow({
 }: {
   Icon: ComponentType<{ size?: number | string; className?: string }>
   label: string
+  /** Shown after the label in the floating pill: the key that does the same thing. */
+  hint?: string
   isActive?: boolean
   /** The route the row stands for: what is prefetched. */
   href?: string
@@ -151,7 +158,10 @@ function RibbonRow({
       {/* Piano reveal — floats past the rail edge; flex-centers vertically so the
           inner pill is free to animate on the X axis. */}
       <span aria-hidden className="pointer-events-none absolute inset-y-0 left-full z-50 ml-2 flex items-center">
-        <span className={RIBBON_LABEL_PILL}>{label}</span>
+        <span className={RIBBON_LABEL_PILL}>
+          {label}
+          {hint ? <span className="ml-2 text-[var(--text-tertiary)]">{hint}</span> : null}
+        </span>
       </span>
     </>
   )
@@ -179,11 +189,13 @@ function RibbonRow({
   )
 }
 
-/** The sidebar the rail's top toggle folds, and whether it is open: the chat list, or in the Consoles section the
- *  consoles list, which keeps its own fold. The toggle itself is the workspace's (`toggleWorkspaceSidebar`). */
+/** The sidebar the rail's top toggle folds, and whether it is open: the chat list, or in the Consoles or Calendar
+ *  section that section's own, which keeps its own fold. The toggle itself is the workspace's
+ *  (`toggleWorkspaceSidebar`). */
 function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggleList: (() => void) | undefined) {
-  if (shell?.section !== CONSOLES_SECTION) return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
-  return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
+  if (shell?.section === CONSOLES_SECTION) return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
+  if (shell?.section === CALENDAR_SECTION) return { sidebarOpen: shell.calendarOpen !== false, toggleSidebar: onToggleList, sidebarName: "calendar" }
+  return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
 }
 
 /** The Consoles item, after Chat. In the workspace it picks the Consoles section; a section has no address, so
@@ -193,6 +205,28 @@ function ConsolesRailRow({ shell }: { shell: ShellSection | null }) {
     return <RibbonRow Icon={SquareTerminal} label="Consoles" isActive={shell.section === CONSOLES_SECTION} onClick={() => shell.pick(CONSOLES_SECTION)} />
   }
   return <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
+}
+
+/** The Calendar item, after Consoles, and a section as that is: the workspace's sidebar changes, no tab or URL does. */
+function CalendarRailRow({ shell }: { shell: ShellSection | null }) {
+  if (shell) {
+    return <RibbonRow Icon={Calendar} label="Calendar" isActive={shell.section === CALENDAR_SECTION} onClick={() => shell.pick(CALENDAR_SECTION)} />
+  }
+  return <RibbonRow Icon={Calendar} label="Calendar" href="/" state={{ section: CALENDAR_SECTION }} />
+}
+
+/** The palette's visible opener, at the head of the rail and on every route that has one. It only asks the shell
+ *  to open the palette: nothing of the palette loads with the rail. */
+function SearchRailRow() {
+  const { openSearch } = useSearchOverlay()
+  return (
+    <RibbonRow
+      Icon={Search}
+      label="Search or run a command"
+      hint={commandKeyLabel("quick-open")}
+      onClick={() => openSearch({ mode: "quick" })}
+    />
+  )
 }
 
 /** The slim icon nav rail. On the chat route `listOpen` + `onToggleList` drive
@@ -207,7 +241,9 @@ export function NavRibbon({
   onToggleList?: () => void
 }) {
   const { data: features } = useFeatures()
-  const navItems = useNavigation(features?.notesEnabled === true).items
+  const calendarEnabled = features?.calendarEnabled === true
+  // The calendar is left out of the page links: the rail draws it as a section, below.
+  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled).items.filter((item) => item.href !== CALENDAR_NAV_ITEM.href)
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()
@@ -248,6 +284,9 @@ export function NavRibbon({
       <nav aria-label="Primary"
         className="absolute inset-y-0 left-0 z-30 flex w-14 flex-col items-center gap-0.5 px-1.5 pb-2.5 pt-3.5 [view-transition-name:hundredfold-nav-rail]"
       >
+        {/* Where the desktop shell has no OS title bar this is its top-left: empty space that moves the window, and on
+            macOS the native window buttons sit over it (window-chrome.css pushes the rail's icons below them). */}
+        {currentWindowChromeKind() !== null ? <div aria-hidden data-window-top-row="" {...dragRegionProps()} className="absolute inset-x-0 top-0 h-[var(--window-top-row-height)]" /> : null}
         {/* Top slot — a plain, button-sized Hundredfold brand mark that fills the rail
             top (no pill chrome). It morphs to the sidebar.left toggle
             while the pointer is anywhere over the LEFT region — the rail AND the
@@ -304,33 +343,43 @@ export function NavRibbon({
           )}
         </div>
 
-        {/* Nav icons — per-icon piano reveal. Consoles follows Chat: a section, not a page (plan D10). */}
-        {navItems.map((item) => (
-          <Fragment key={item.href}>
-          {shell ? (
-            // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
-            // item stay as they are.
-            <RibbonRow
-              Icon={item.icon}
-              label={item.label}
-              href={item.href}
-              to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
-              isActive={shell.section === item.href}
-              onClick={item.href === CHATS_SECTION ? onChatIconClick : undefined}
-            />
-          ) : (
-            <RibbonRow
-              Icon={item.icon}
-              label={item.label}
-              href={item.href}
-              to={item.to}
-              isActive={isNavLinkActive(item.href, pathname, surface)}
-              onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTodosFromLink(event, openTodosTab) : undefined}
-            />
-          )}
-          {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} /> : null}
-          </Fragment>
-        ))}
+        {/* The items scroll where the window is too short for them all, under a top slot that stays. A scroller clips
+            sideways too, so this one is as wide as a label pill needs and lets the pointer through beside the icons; its padding is the
+            4px that the focus ring of the first and the last item takes. */}
+        <div data-testid="rail-items" tabIndex={-1} className="pointer-events-none -ml-1.5 -mt-1 min-h-0 w-80 flex-1 self-start overflow-y-auto overscroll-contain py-1 pl-1.5 outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="pointer-events-auto flex w-11 flex-col gap-0.5">
+            <SearchRailRow />
+
+            {/* Nav icons — per-icon piano reveal. Consoles and Calendar follow Chat: sections, not pages (plan D10). */}
+            {navItems.map((item) => (
+              <Fragment key={item.href}>
+              {shell ? (
+                // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
+                // item stay as they are.
+                <RibbonRow
+                  Icon={item.icon}
+                  label={item.label}
+                  href={item.href}
+                  to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
+                  isActive={shell.section === item.href}
+                  onClick={item.href === CHATS_SECTION ? onChatIconClick : undefined}
+                />
+              ) : (
+                <RibbonRow
+                  Icon={item.icon}
+                  label={item.label}
+                  href={item.href}
+                  to={item.to}
+                  isActive={isNavLinkActive(item.href, pathname, surface)}
+                  onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTabFromLink(event, openTodosTab) : undefined}
+                />
+              )}
+              {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} /> : null}
+              {item.href === CHATS_SECTION && calendarEnabled ? <CalendarRailRow shell={shell} /> : null}
+              </Fragment>
+            ))}
+          </div>
+        </div>
       </nav>
     </div>
   )

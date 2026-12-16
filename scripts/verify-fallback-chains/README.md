@@ -160,6 +160,18 @@ and drop it when the work lands.
 To check the gateway of another checkout against this harness's fakes and scenarios (for
 instance `main`, to confirm scenario e passes there too), set `HUNDREDFOLD_VERIFY_GATEWAY_REPO`.
 
+### Sign-outs
+
+`login-scenarios.mjs` signs logins out (the fakes refuse a turn as the real CLIs do) and drives the Limits page's "I've logged
+in, try again" through its API ([`docs/engine-logins.md`](../../docs/engine-logins.md), "Signing in again").
+
+| id | |
+|---|---|
+| la | the default login, a profile, a remote account and (run mode) an opencode provider go down together: a press while still refused tries one session, the list survives a gateway restart, two presses are one run, each session gets its message once, and the other logins are left alone |
+| lb | no credentials on disk: a press launches nothing until somebody signs in |
+| lc | a session waiting out a usage limit on the same login is left waiting |
+| ld | the provider is down at the press: one session finds out, and all of them stay listed for the next press |
+
 ## The ledger proves who served each hop
 
 Every turn a fake takes is a line in the ledger (`$VERIFY_ROOT/ledger.jsonl`; `--retain DIR`
@@ -193,10 +205,10 @@ item and the last repeats.
 | `rate-limit` | statusline with the reset (`resetsAt`, epoch seconds, default one hour), then `StopFailure` with `error: "rate_limit"` | the 1.x limit error (`"form": "v2"` for 2.x's); in server mode the provider's retries, then the error |
 | `retry-abandon` | | a retry an hour off, which server mode abandons after about 15 s as a rate limit |
 | `hang` | never stops | never answers |
-| `fail` | `StopFailure` (`max_output_tokens`, or `"error"`) | an error that is not a limit |
+| `fail` | `StopFailure` (`max_output_tokens`, or `"code"`; its text is `"error"`) | an error that is not a limit |
+| `signed-out` | `StopFailure` `authentication_failed` | as `fail` |
 
 A claude outcome may add `"armMonitor": "<task id>"`: its turn arms a background Monitor of that id (a `PostToolUse` for the Monitor tool), and the ledger keeps the gateway's note about background tasks a prompt carries, as `gatewayNote`.
-| `signed-out` | `StopFailure` `authentication_failed` | as `fail` |
 
 While a scenario file is set, a prompt's own words steer nothing, so the older `HANG`,
 `FAIL`, `PROVIDER…` directives in the opencode fixture stay available to the engine tests and

@@ -58,6 +58,7 @@ describe("refused routes", () => {
     ["GET", "/api/skills"],
     ["GET", "/api/search/global?q=x"],
     ["GET", "/api/cost/report"],
+    ["GET", "/api/usage/analytics?from=2025-03-10&to=2025-03-12&tz=UTC"],
     ["GET", "/api/connectors"],
     ["GET", "/api/voice/config"],
     ["POST", "/api/voice/install"],

@@ -25,6 +25,8 @@ import {
   keyDigest, parseCreate, parsePatch, patchKey, readObject, refuseUnsupported, scopedKey, type CreateInput, type PatchInput,
 } from "./member-input.js";
 import { memberWorkItem, viewerOf } from "./member-serialise.js";
+import { withDateOnly } from "../calendar/precision.js";
+import { isOwnSkipped } from "../calendar/series-reopen.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
 
@@ -34,7 +36,7 @@ export function announce(ctx: MemberRouteContext, id: string, action: string, wi
   if (!item || !ctx.deps.emit) return;
   ctx.deps.emit("company:changed", {
     entity: "todo", action, id, version: item.version,
-    ...(withValue ? { value: item as unknown as Record<string, never> } : {}),
+    ...(withValue ? { value: withDateOnly(initDb(), item) as unknown as Record<string, never> } : {}),
   } as never);
 }
 
@@ -147,9 +149,9 @@ export async function createTodo(ctx: MemberRouteContext): Promise<void> {
   if (!resolved) return;
   try {
     const created = writeCreate(ctx, initDb(), createInput(ctx, grant.department, input.value), input.value, resolved.parent);
-    if (created.replayed) return json(ctx.res, { workItem: memberWorkItem(created.item, viewerOf(ctx)), replayed: true });
+    if (created.replayed) return json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), created.item), viewerOf(ctx)), replayed: true });
     announce(ctx, created.item.id, "created", true);
-    json(ctx.res, { workItem: memberWorkItem(getWorkItem(created.item.id)!, viewerOf(ctx)) }, 201);
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), getWorkItem(created.item.id)!), viewerOf(ctx)) }, 201);
   } catch (err) {
     answerOrBadRequest(ctx, err);
   }
@@ -201,22 +203,27 @@ export async function patchTodo(ctx: MemberRouteContext): Promise<void> {
   try {
     const result = writePatch(ctx, granted, input.value, version.expected);
     if (!result.replayed) announce(ctx, granted.item.id, "metadata-updated", true);
-    json(ctx.res, { workItem: memberWorkItem(result.item, viewerOf(ctx)), replayed: result.replayed });
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), result.item), viewerOf(ctx)), replayed: result.replayed });
   } catch (err) {
     answerOrBadRequest(ctx, err);
   }
 }
 
-/** The one move a member makes: `backlog → done`, or `done → backlog` (which carries `human: true`, never `cascade`, `manual` or `bounce`). */
-function moveStatus(current: WorkItem, target: string, actor: string): WorkItem {
+/** Whether this member may open a closed Todo again: any done one, and of the cancelled ones only their own skipped (call C40). */
+const mayReopen = (db: DatabaseType, userId: string, current: WorkItem): boolean =>
+  current.status === "done" || isOwnSkipped(db, userId, current);
+
+/** The one move a member makes: `backlog → done`, or a reopening to backlog (which carries `human: true`, never `cascade`, `manual` or `bounce`). */
+function moveStatus(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: string): WorkItem {
   if (current.status === target) return current;
+  const actor = actorOf(ctx);
   if (current.status === "backlog" && target === "done") return transition(current.id, "done", actor).item;
-  if (current.status === "done" && target === "backlog") return transition(current.id, "backlog", actor, { human: true }).item;
-  throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo to backlog (this one is ${current.status})`);
+  if (target === "backlog" && mayReopen(db, ctx.principal.userId, current)) return transition(current.id, "backlog", actor, { human: true }).item;
+  throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo or a skipped one of their own repeating Todos to backlog (this one is ${current.status})`);
 }
 
 /**
- * `POST /api/member/todos/:id/status`: the two edges members get, in a member-only tree. `backlog → done` is refused
+ * `POST /api/member/todos/:id/status`: the edges members get, in a member-only tree. `backlog → done` is refused
  * while the Todo has open children (members get no cascade). `transition()` writes no child-settle row for a `user:`
  * actor, so a close never queues a parent wake.
  */
@@ -230,9 +237,9 @@ export async function setStatus(ctx: MemberRouteContext): Promise<void> {
   try {
     const item = holdLiveSignalsUntilCommit(() => db.transaction((): WorkItem => {
       const current = assertWritableTodo(db, ctx.principal.userId, granted.item.id);
-      return moveStatus(current, body.status as string, actorOf(ctx));
+      return moveStatus(ctx, db, current, body.status as string);
     }).immediate());
-    json(ctx.res, { workItem: memberWorkItem(item, viewerOf(ctx)), escalated: false });
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), item), viewerOf(ctx)), escalated: false });
   } catch (err) {
     if (!answerWriteError(ctx, err)) throw err;
   }

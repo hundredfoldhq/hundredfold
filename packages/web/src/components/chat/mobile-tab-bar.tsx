@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom"
-import { isNavItemActive, isNavLinkActive, openTodosFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
+import { isNavItemActive, isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { MORE_NAV_ITEM } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
@@ -8,7 +8,7 @@ import { useFeatures } from "@/hooks/use-features"
 
 // ---------------------------------------------------------------------------
 // MobileTabBar — GRS-022. The SOLE mobile nav: an icon-only bottom tab bar
-// carrying the primary destinations (Chat · Todos · Notes · More). Mobile only
+// carrying the primary destinations (Chat · Todos · Calendar or Notes · More). Mobile only
 // (lg:hidden); the parent decides when to mount it. A solid panel bar (the
 // surface) with a separator along its top edge.
 //
@@ -20,7 +20,7 @@ import { useFeatures } from "@/hooks/use-features"
 // bar stays fully accessible and thumb-friendly.
 //
 // The More tab stays lit while the operator is on any of its overflow children
-// (Org/Cron/Skills/Activity/Limits/Settings), and while the chat route shows a
+// (Org/Cron/Skills/Activity/Limits/Statistics/Settings), and while the chat route shows a
 // More destination of its own (the consoles list), so the bar always shows
 // where you are.
 // ---------------------------------------------------------------------------
@@ -47,7 +47,7 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
   const openTodosTab = useOpenTodosTab()
   const showChatFromLink = useShowChatFromLink()
   const { data: features } = useFeatures()
-  const navigation = useNavigation(features?.notesEnabled === true)
+  const navigation = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
 
   return (
     <nav
@@ -73,7 +73,7 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}
             onClick={(event) => {
-              if (item.href === "/todos") openTodosFromLink(event, openTodosTab)
+              if (item.href === "/todos") openTabFromLink(event, openTodosTab)
               if (item.href === "/") showChatFromLink(event)
               // HIG tab re-tap: tapping the already-active Chat tab scrolls the
               // chat list back to the top (the route is unchanged, so the Link is

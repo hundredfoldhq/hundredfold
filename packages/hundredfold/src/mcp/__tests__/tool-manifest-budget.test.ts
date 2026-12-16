@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4692;
+const MAX_MANIFEST_TOKENS = 4877;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -352,10 +352,37 @@ const ATTESTED = {
   // that a sprint is the default and where the scope is reported. A new public capability, not prose growth: an agent that
   // does not know the default reads a scoped page as the whole board. Measured: +102 on every wrapper (rpc 4254 -> 4356,
   // Pi 4658 -> 4760, OpenAI 4400 -> 4502), so the ceiling moves by exactly the Pi 102 and Pi sits 0 under it.
-  rpc: { tokens: 4297, sha256: "ee994bce62ef29946f158af0f0a8048796de0a018077240de2a0bf47b40326bf" },
-  pi: { tokens: 4692, sha256: "7a81c74cf0f270ae55c60bcec9bf690e65f3f2232160bd9b478e519419475997" },
-  openai: { tokens: 4440, sha256: "84a34f42ce1cd6e35ef6c16bb7cf5b1bece95d5f715f7158df7521092d290f7c" },
+  // Rebased for send-later messages on send_to_session (rung 1: fields on the existing tool, no new tool). `at` (a string,
+  // or null to cancel) and `scheduledId` (edit or cancel that send), and the clause that says so: "at (ISO) sends later;
+  // scheduledId edits that send, at:null cancels." `message` leaves `required`, since cancelling a send names no text; the
+  // handler asks for it whenever there is no scheduledId. Measured +33 on every wrapper; "Reuse employees for parallel
+  // sessions." came off spawn_session (the operating prompt says it, and the `employee` property already teaches
+  // selection) and bought 7 back. Net +26 (rpc 4254 -> 4280, Pi 4658 -> 4684, OpenAI 4400 -> 4426), so the ceiling moves by
+  // exactly the Pi 26 and Pi sits ON it again. Nothing else on this surface is dead prose.
+  // Rebased for `at` on dispatch_work_item: starting a Todo's Dispatcher at a later time, which has to be on the tool, since
+  // the route reads it from the body and a caller that cannot say it can only start now. The property and the description's
+  // "now or at `at` (ISO)" cost 17 on each wrapper (rpc 4271, Pi 4675, OpenAI 4417), and the ceiling moves by exactly that;
+  // Pi sits ON it again. No dead prose was found to buy it back with: the one clause that repeats its own schema field,
+  // "Choose employee by role/persona fit." on delegate_task, is pinned by that tool's own test.
+  // The three rebases above landed together, so the attested values carry all three: +102, +26 and +17 (rpc 4399,
+  // Pi 4803, OpenAI 4545).
+  // Rebased for `ask_decision`, the one tool that lets any session put a choice to the operator in its own chat or on a Todo
+  // and withdraw it (rung 5 of the footprint ladder, justified in specs/012-decision-prompts/plan.md). Measured: rpc +135,
+  // Pi +142, OpenAI +137 (rpc 4356 -> 4491, Pi 4760 -> 4902, OpenAI 4502 -> 4639), under the 180-token cap the spec sets.
+  // The ceiling moves by exactly Pi's 142 and Pi sits 0 under it.
+  // Re-measured after merging main (it brought the three rebases above; this branch brought `ask_decision`): the combined
+  // manifest is rpc 4534, Pi 4945, OpenAI 4682. That is main's rpc 4399, Pi 4803, OpenAI 4545 plus `ask_decision`'s own
+  // +135, +142 and +137, so the ceiling is Pi's measured 4945 and Pi sits 0 under it.
+  rpc: { tokens: 4475, sha256: "242e038407210af68770b9bc55ff4aeba138b2aa30c7cba68c5e101ed5ba8dd1" },
+  pi: { tokens: 4877, sha256: "c4c404069efa2ed3aeb036791caa28f031d20e1fff396990b0c9df62bbadc830" },
+  openai: { tokens: 4620, sha256: "5ba6a4e57efd6820814f96219326878676ce2573ad7ec7b9969c30bd10973c0a" },
 } as const;
+
+// The belt an instance serves unless `calendar.enabled` is false: one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
+// measured total and nothing over it: whatever grows `calendar` is measured here first, and the belt without it is the
+// one above, unchanged. `args` shapes live in the shipped `calendar` skill, so the schema names only what every op
+// shares, and `ranges`, which reads as easily as the hours kept as the hours taken out.
+const WITH_CALENDAR = { rpc: 4647, pi: 5055, openai: 4795 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([
@@ -384,18 +411,41 @@ function collectEnums(value: unknown, path: string[] = []): Array<[string, strin
   ];
 }
 
+type ManifestTools = Array<Pick<ReturnType<typeof buildTools>[number], "name" | "description" | "inputSchema">>;
+
+const wrappersOf = (tools: ManifestTools) => ({
+  rpc: { jsonrpc: "2.0", id: 1, result: { tools } },
+  pi: { tools: projectPiToolManifest(tools) },
+  // Pinned provider fixture: OpenAI Responses API function tool shape (2026-07-12).
+  openai: { tools: tools.map(({ name, description, inputSchema }) => ({ type: "function", name, description, parameters: inputSchema })) },
+} as const);
+
 describe("tool manifest budget", () => {
   it(`keeps exact JSON-RPC, owned Pi, and pinned OpenAI wrapper manifests under ${MAX_MANIFEST_TOKENS} o200k_base tokens`, async () => {
     const tools = buildTools().map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
-    const wrappers = {
-      rpc: { jsonrpc: "2.0", id: 1, result: { tools } },
-      pi: { tools: projectPiToolManifest(tools) },
-      // Pinned provider fixture: OpenAI Responses API function tool shape (2026-07-12).
-      openai: { tools: tools.map(({ name, description, inputSchema }) => ({ type: "function", name, description, parameters: inputSchema })) },
-    } as const;
+    const wrappers = wrappersOf(tools);
     for (const [name, wrapper] of Object.entries(wrappers) as Array<[keyof typeof wrappers, unknown]>) {
       expect(await exactOrAttested(name, JSON.stringify(wrapper))).toBeLessThanOrEqual(MAX_MANIFEST_TOKENS);
     }
+  }, 15_000);
+
+  it("is the attested belt, byte for byte, with the calendar off", () => {
+    for (const opts of [undefined, {}, { calendarEnabled: false }]) {
+      const tools = buildTools(opts).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+      for (const [name, wrapper] of Object.entries(wrappersOf(tools)) as Array<[keyof typeof ATTESTED, unknown]>) {
+        expect([name, crypto.createHash("sha256").update(JSON.stringify(wrapper)).digest("hex")]).toEqual([name, ATTESTED[name].sha256]);
+      }
+    }
+  });
+
+  it("adds exactly the calendar tool with the calendar on, at its measured total", async () => {
+    const off = buildTools();
+    const tools = buildTools({ calendarEnabled: true }).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+    expect(tools.map((tool) => tool.name)).toEqual([...off.map((tool) => tool.name), "calendar"]);
+    const [{ Tiktoken }, ranks] = await loadPinnedTokenizer();
+    const encoder = new Tiktoken(ranks.default);
+    const measured = Object.fromEntries(Object.entries(wrappersOf(tools)).map(([name, wrapper]) => [name, encoder.encode(JSON.stringify(wrapper)).length]));
+    expect(measured).toEqual(WITH_CALENDAR);
   }, 15_000);
 
   it("fails closed when a 350-character manifest mutation exceeds the cap", async () => {
@@ -421,7 +471,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(52);
+    expect(tools).toHaveLength(53);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

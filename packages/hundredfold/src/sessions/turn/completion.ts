@@ -4,10 +4,11 @@ import {
   nextEngineSessionFields,
   recordTurnAccounting,
   updateSessionForAttempt,
+  type TurnAccounting,
   type UpdateSessionFields,
 } from "../registry.js";
 import { notifyParentSessionAndWait } from "../callbacks.js";
-import { notifySessionSettled } from "../settled-listeners.js";
+import { notifyLateTurnCost, notifySessionSettled } from "../settled-listeners.js";
 import type { CompactionStats } from "../../shared/compaction-stats.js";
 import type { TurnSurface } from "./types.js";
 
@@ -36,7 +37,7 @@ export interface SettleTurnInput {
    * the model the engine actually ran on, so the spend ledger names it even
    * when the session row carries no pin.
    */
-  accounting?: { cost?: number; numTurns?: number; model?: string };
+  accounting?: TurnAccounting;
   /** Native engine-session id, filed inside the receipt's own fenced write so a
    * resume finds it and a losing turn never overwrites a newer turn's. */
   engineSession?: { engine: string; nativeId: string; meta?: Omit<EngineSessionRef, "id"> };
@@ -80,10 +81,14 @@ const STATUS_FOR_OUTCOME: Record<TurnOutcome, Session["status"]> = {
  */
 export async function settleTurn(input: SettleTurnInput): Promise<Session | undefined> {
   const settledAt = new Date().toISOString();
-  if (input.accounting) recordTurnAccounting(input.sessionId, input.accounting);
+  if (input.accounting) recordTurnAccounting(input.sessionId, input.accounting, { receipt: true });
 
   const settled = writeReceipt(input, settledAt);
-  if (!settled) return undefined;
+  if (!settled) {
+    // A stop told its listeners before the engine's turn had ended and been priced.
+    if (input.accounting) notifyLateTurnCost(input.sessionId);
+    return undefined;
+  }
   if (input.compaction) input.surface.compacted?.(input.compaction);
 
   const report = {

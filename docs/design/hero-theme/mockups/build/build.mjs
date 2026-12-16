@@ -7,7 +7,9 @@ import { icon } from "./icons.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const SCREENS = ["chat", "chat-solo", "viewer", "console", "board", "todo", "calendar", "palette", "org", "utility", "limits", "settings",
-  "m-chat", "m-board", "m-todo", "m-calendar", "m-viewer", "m-console"];
+  "m-chat", "m-board", "m-todo", "m-calendar", "m-viewer", "m-console",
+  // calendar states (spec 013) the first 18 screens do not draw
+  "cal-side", "cal-risk", "cal-moved", "cal-google", "cal-series", "cal-dayoff", "board-private", "m-cal-home", "m-cal-sheet", "m-cal-risk"];
 export const MOBILE = new Set(SCREENS.filter(s => s.startsWith("m-")));
 
 const RESET = `*,*::before,*::after{box-sizing:border-box}html,body{height:100%;margin:0}body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}

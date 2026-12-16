@@ -22,17 +22,21 @@ const TODO_ID_SCHEMA = { type: "string", pattern: "^[A-Z]{3}-[1-9][0-9]*$" } as 
 function dispatchTool(): HundredfoldMcpTool {
   return {
     name: "dispatch_work_item",
-    description: "Start the Todo Dispatcher.",
+    description: "Start the Todo Dispatcher, now or at `at` (ISO).",
     inputSchema: {
       type: "object",
-      properties: { id: TODO_ID_SCHEMA },
+      properties: { id: TODO_ID_SCHEMA, at: { type: "string" } },
       required: ["id"],
     },
     handler: async (args, ctx) => {
       assertIdentity(ctx);
       const id = requireTodoId(args);
-      const { status, body } = await gatewayRequest(ctx, "POST", `/api/work-items/${encodeURIComponent(id)}/dispatch`, {});
+      const at = args.at === undefined ? undefined : requireString(args, "at");
+      const { status, body } = await gatewayRequest(ctx, "POST", `/api/work-items/${encodeURIComponent(id)}/dispatch`, at === undefined ? {} : { at });
       if (status >= 400) throw gatewayFailure(`dispatching work item "${id}"`, status, body);
+      if ((body as { scheduled?: unknown } | null)?.scheduled === true) {
+        return mutationResult(body, "Scheduled. edit_work_item startAt moves it; startAt null cancels.");
+      }
       return mutationResult(body, "The Dispatcher is running; it routes the Todo and comments its reason.");
     },
   };

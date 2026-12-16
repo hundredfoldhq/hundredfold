@@ -17,7 +17,8 @@ export type ChatBlockType =
   | "dispatch"
   | "todo-activity"
   | "workflow-definition"
-  | "workflow-run";
+  | "workflow-run"
+  | "decision";
 export type ChatBlockStatus = "queued" | "dispatched" | "running" | "waiting" | "done" | "completed" | "error";
 export type ChatBlockOp = "put" | "patch" | "remove";
 
@@ -157,6 +158,17 @@ export interface InterruptibleEngine extends Engine {
 
 export function isInterruptibleEngine(engine: Engine): engine is InterruptibleEngine {
   return "kill" in engine && "isAlive" in engine && "killAll" in engine;
+}
+
+/** An engine whose process can be running a turn the operator typed into its terminal, which no gateway turn owns. */
+export interface TypedTurnEngine extends Engine {
+  /** Whether the session's process is up with such a turn open in it, however long that turn has been silent. Ending the
+   *  process forgets the turn, so asked after a stop this says whether the stop left the process up. */
+  hasOpenTypedTurn(sessionId: string): boolean;
+}
+
+export function mayHaveTypedTurn(engine: Engine): engine is TypedTurnEngine {
+  return typeof (engine as Partial<TypedTurnEngine>).hasOpenTypedTurn === "function";
 }
 
 /** Observable progress of an in-flight engine turn. Reported by engines that can
@@ -363,18 +375,49 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   source?: string;
   /** Interactive engines only: called when a turn that already settled as
    *  failed (API-error StopFailure) later produces a real Stop — the CLI
-   *  retried past the grace window and finished. The gateway should persist
+   *  retried past the grace window and finished. The Stop can land before
+   *  run() has returned the failure. The gateway should persist
    *  `result` as a follow-up assistant message and restore idle status.
    *  `sessionId` is the engine-native session id ("" if unknown). */
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
 }
 
+/**
+ * What one model used in a turn, by kind. The four kinds never overlap: an engine that counts cached tokens inside its
+ * input subtracts them. Entries are never estimated; an engine that reports no count leaves `EngineResult.usage` out.
+ */
+export interface TurnTokenUsage {
+  /** The model that answered, when the engine names it. Else the model the turn ran on. */
+  model?: string;
+  /** Input tokens neither read from nor written to a cache. */
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  /** What this entry's requests cost, when that is known apart from the turn's. */
+  cost?: number;
+}
+
 export interface EngineResult {
   sessionId: string;
   result: string;
+  /** What the turn cost. Absent means unknown, not free. */
   cost?: number;
+  /** The tokens of exactly the requests `cost` covers, one entry per model. Absent: the engine reported none. */
+  usage?: TurnTokenUsage[];
   durationMs?: number;
+  /** How long `run()` took, as the gateway timed it (`runTimed`). Unlike `durationMs`, which an engine reports as it
+   *  sees fit, queueing and waiting for a usage limit to lift are not in it. */
+  runMs?: number;
+  /** The login the run was started on, as the gateway worked it out from the run's own options (`runTimed`). */
+  login?: import("../sessions/run-account.js").RunAccount;
   numTurns?: number;
+  /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
+  unpricedTurns?: number;
+  /** What counting this cost leaves counted of the conversation. Recorded with the cost, so a later turn starts from it. */
+  costMark?: import("./cost-mark.js").CostMarkUpdate;
+  /** What this turn's own requests cost, when `cost` can also cover what the session spent before it. */
+  ownCost?: number;
   /** The engine states the conversation is intact whatever `error` says, so a failure is never read as a stale resume id (`isDeadSessionError`). */
   conversationIntact?: boolean;
   /** Most recent turn's INPUT context size (input + cache-read + cache-creation
@@ -678,13 +721,15 @@ export interface CronJob {
   prompt: string;
   delivery?: CronDelivery;
   /** A built-in gateway action the job runs instead of an engine session (see
-   *  cron/actions.ts). Such a job has no prompt, and its engine, model,
-   *  employee and delivery fields are not used. */
+   *  cron/actions.ts). Such a job has no prompt. Which of the job's other
+   *  fields it reads is the action's own: both take `engine`, `model` and
+   *  `effortLevel` for the sessions they start, the board walk `employee` too,
+   *  and neither delivers. */
   action?: CronAction;
 }
 
 /** The built-in actions a cron job can run. */
-export type CronAction = "board-walk";
+export type CronAction = "board-walk" | "calendar";
 
 export interface CronDelivery {
   /** Connector instance id, matching the gateway registry key. */
@@ -1087,4 +1132,4 @@ export type { HundredfoldConfig, OperatorAlertEvent, OperatorAlertEvents, Portal
 
 /** A purpose-built hundredfold MCP toolset served instead of the company belt
  *  (mcp/server.ts). */
-export type HundredfoldToolset = "board-walk";
+export type HundredfoldToolset = "board-walk" | "calendar-run";

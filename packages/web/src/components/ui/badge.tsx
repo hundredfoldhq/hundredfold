@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils"
 const CHIP = {
   default: { color: "default", variant: "soft" },
   secondary: { color: "default", variant: "tertiary" },
+  accent: { color: "accent", variant: "soft" },
   success: { color: "success", variant: "soft" },
   warning: { color: "warning", variant: "soft" },
   destructive: { color: "danger", variant: "soft" },
@@ -27,6 +28,7 @@ const badgeVariants = cva(
       variant: {
         default: "",
         secondary: "",
+        accent: "",
         success: "",
         warning: "",
         destructive: "",

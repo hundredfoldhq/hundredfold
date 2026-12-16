@@ -2,16 +2,42 @@
 // screen looks adds it here (or reuses an entry) so before and after are
 // always taken the same way. `url` receives the ids seed.mjs wrote; `ready`
 // is the text that proves the screen has rendered its data.
+import { openChatMenu } from './chat-menu.mjs'
 import { DIALOG_SCREENS } from './screens-dialogs.mjs'
 import { AUTH_SCREENS } from './screens-auth.mjs'
 import { ORG_SCREENS } from './screens-org.mjs'
 import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
+import { FALLBACK_SCREENS } from './screens-fallback.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
 import { TODOS_SCREENS } from './screens-todos.mjs'
+import { CALENDAR_SCREENS } from './screens-calendar.mjs'
+import { CONTROL_SCREENS } from './screens-controls.mjs'
+import { USAGE_SCREENS } from './screens-usage.mjs'
 
+/**
+ * @typedef {{
+ *   name: string
+ *   title: string
+ *   url: (fixtures: Record<string, any>) => string
+ *   ready?: string
+ *   prepare?: (page: any) => Promise<void> | void
+ *   setup?: (page: any) => Promise<void> | void
+ *   viewports?: string[]
+ *   longThread?: boolean
+ *   calendar?: boolean
+ *   heights?: Record<string, number>
+ *   serviceWorkers?: string
+ *   onboarding?: boolean
+ *   waitUntil?: string
+ *   readyLocator?: (page: any) => any
+ *   expectedErrors?: RegExp
+ * }} CaptureScreen
+ */
+
+/** @type {CaptureScreen[]} */
 export const SCREENS = [
   {
     name: 'chat',
@@ -265,7 +291,7 @@ export const SCREENS = [
     url: (f) => `/?session=${f.chatSession}`,
     ready: 'Add a step for the changelog',
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'More options' }).first().click()
+      await openChatMenu(page)
       await page.getByText('Open beside').first().click()
       const trigger = page.locator('[data-chat-pane-menu-trigger]').first()
       await trigger.waitFor({ state: 'attached', timeout: 10_000 })
@@ -306,10 +332,14 @@ export const SCREENS = [
   ...AUTH_SCREENS,
   ...PAGE_SCREENS,
   ...CHAT_SCREENS,
+  ...FALLBACK_SCREENS,
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
+  ...CALENDAR_SCREENS,
+  ...CONTROL_SCREENS,
   ...SHELL_SCREENS,
   ...TODOS_SCREENS,
+  ...USAGE_SCREENS,
 ]
 
 /** @type {Array<'light' | 'dark'>} */

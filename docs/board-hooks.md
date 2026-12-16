@@ -77,6 +77,11 @@ hooks down: it is skipped, logged once as a warning, and listed in the `problems
 | `todo.commented` | a comment is added | `comment_added` |
 | `todo.session_detached` | the operator detaches a session from it | `session_detached` |
 | `todo.session_reattached` | the operator re-attaches it | `session_reattached` |
+| `todo.scheduling_changed` | its scheduling is edited: an estimate, a fixed time, auto-scheduling, a daily cap, its start or due date, or whether a date is a whole day; a dispatch scheduled for later writes the start date, so it counts when it changes that date | `metadata_edited` whose `detail.updatedFields` includes one of those fields; `dispatch_scheduled` when it changed the start date; `dispatch_schedule_cancelled` when an early start cleared it |
+
+An edit that changes the assignee and the scheduling together fires both `todo.assigned` and `todo.scheduling_changed`.
+`todo.scheduling_changed` is a Todo event like the rest: the payload and the private-board rules are the ones below.
+The calendar's own events are in "Calendar events".
 
 `session_linked` rows without `detail.via` (older rows, other link paths) fire nothing, and so do `delegation_landed` rows (a brief that landed in a session already linked to the Todo, where no link changed).
 
@@ -215,6 +220,99 @@ carry no session either, even when a hook session's work caused them. `notify`
 cannot write to the board. Nothing caps how many hooks fire at once: a cascade that
 closes many Todos fires a hook for each.
 
+## Private boards
+
+A hook gives a Todo to whatever it runs, so on a [private board](private-boards.md) it may only give
+it to someone on that board:
+
+- A `spawn` whose employee is a member of the board runs. Its prompt starts with the private-board
+  notice.
+- A `command` or `notify` action never runs: it would carry the Todo outside the board. A `spawn`
+  with no employee, or one who is not on the board, does not run either.
+- On a personal board no hook does anything.
+
+What is held back leaves no run row, since the log would name the Todo. A hook that seems not to
+fire on a private board is this rule, not a fault.
+
+## Calendar events
+
+A calendar has no Todo to name, so its events have their own payload and their own run log. They fire unless
+`calendar.enabled` is `false`, and are heard once where a change set commits (or, for the last two, where the placer finds
+the at-risk list changed or a Google sync brings changes in), on the next turn of the loop like every hook.
+
+| Event | Fires when | Carries |
+|---|---|---|
+| `calendar.time_off_changed` | an all-day busy block or a day override is added, changed or removed | `busy` and `override` entries |
+| `calendar.busy_changed` | a timed busy block is added, changed or removed | `busy` entries |
+| `calendar.block_changed` | a work block is pinned, unpinned or moved by anyone but the placer | `block` entries, each with `ops` (`pinned`, `unpinned`, `moved`) and, for a move, `from` |
+| `calendar.synced` | a Google sync brought changes in | none |
+| `calendar.at_risk_changed` | a Todo entered or left the at-risk list (`at_risk`, `will_miss`) when the calendar was placed | `deadline` entries with `from` and `to` |
+
+The placer's own writes fire nothing (they follow every change), and neither does anything a board member does, nor
+what the placer or a scheduler run then does for a member's change alone. What a member does in their own Google
+Calendar is the member's doing too, though its `actor` is `google`. An instance owner is the operator, not a member.
+
+```jsonc
+{
+  "version": 1, "fireId": "chf_…", "hook": "tell-me", "event": "calendar.block_changed",
+  "eventId": "chg_…", "at": "2027-01-04T09:00:00.000Z",
+  "owner": "@operator",              // whose calendar: @operator or user:<id>
+  "actor": { "raw": "session:…", "kind": "employee", "employee": "…", "sessionId": "…" },
+  "summary": "1 work block change",  // counts only, never a title
+  "changes": [{ "entity": "block", "blockId": "blk_…", "ops": ["moved"], "todoId": "ACM-12", "title": "…",
+                "start": "…", "end": "…", "from": { "start": "…", "end": "…" }, "pinned": false,
+                "reason": "…", "private": false }],
+  "chain": ["tell-me"]
+}
+```
+
+`match` has one field that fits: `actor`. Any other match field describes a Todo, so a hook that sets one never
+matches a calendar event (and the config check says so for a hook that only subscribes to calendar events). Templates
+work as for a Todo's events: `{{owner}}`, `{{summary}}`, `{{changes}}`. A `command`'s `HUNDREDFOLD_HOOK_TODO_ID` is empty.
+
+**Private boards.** A calendar holds every Todo of its owner, and a hook is the instance's, so each hook is told what it
+could be given on a Todo's own event. A Todo on a private board is named (`todoId`, `title`, `reason`) only to a hook
+whose one action is a `spawn` of an employee who may be given that Todo, and its prompt starts with the private-board
+notice; to every other hook that block is busy time (`"private": true`, with its times and nothing else). A
+`deadline` entry for a Todo the hook may not be given is left out, and an `at_risk_changed` left with no entry fires
+nothing. A scheduler run's own words (a block's `reason`) go through the same check as on the calendar's reads and are
+left out when the run's session was shown anything private. On a personal board nothing is ever named. A session that is
+given a private Todo is marked with its board from the start, as one that reads it is ([private boards](private-boards.md)).
+
+**Members' calendars.** Only its owner may open a calendar, and a hook is the operator's. So of a calendar that belongs
+to a member a hook is told whose it is, which event it was and how many changes there were (`summary`), whoever or
+whatever made them, and `changes` is always empty: no block times, Todo titles, busy times, days off or reasons,
+whatever board the Todo is on. The operator's own calendar is told in full, as above, and so is the calendar of an
+instance owner's account, who is the operator.
+
+**Loop guard.** The same chain as for a Todo's events. The payload's `actor` names the session that made the write, so
+the hook that started it, and every hook upstream of it, is `suppressed` for that event, and a loop of several hooks
+ends the same way. What follows from such a write by itself is guarded too, though its `actor` is the placer or a run:
+a Todo entering or leaving the at-risk list, and what a scheduler run does to blocks and estimates, count as made by
+everyone whose changes they settle. The Todos a repeating Todo makes, and those the calendar skips, count as made and
+closed by whoever last set it to repeat, or, on a member's calendar, by the member. That is kept (`calendar_causes`) until a repair or a run has settled them, so it
+outlives a restart, a repair that fails and a run that comes to nothing.
+
+**Run log.** Table `calendar_hook_runs` (there is no `todo_id` to put in `board_hook_runs`): `id` (also the fire id, `chf_…`),
+`hook_id`, `event`, `owner`, `action`, `status`, `chain`, `started_at`, `ended_at`, `error`, and `payload_digest`, a
+fingerprint of what the hook was sent, so the log holds no title. Rows older than 30 days are pruned at write time,
+and rows still `running` from a previous process are marked `interrupted` at start.
+
+### Notifications
+
+Block-start notifications and the daily plan (FR-037) are not hooks. They are off for every calendar until its owner
+turns them on in its config file (`notify: { blockStart, leadMin, dailyPlan }`), and with them off, or the calendar
+off, nothing is scheduled and nothing is sent. A notice goes to its calendar's owner only: to their open web app and,
+for the operator's calendar alone, through the operator's connector. The web app shows it as a browser notification
+where that is allowed, else as a notice in the app; the mobile shell has no notifications of its own yet, so it shows
+the notice in the app. The daily
+plan goes out when the owner's working day starts, in the owner's time zone; a block start goes out `leadMin` minutes
+before it. What was told is kept, so a restart, or a block placed again at a time it was told for, does not tell twice.
+Someone who has only the app is told when it is open: a notice that fell due while it was shut is shown when they open
+it, if a block has not started or the working day began less than an hour ago. A message the operator's connector did
+not take is sent again after 15 seconds, then at longer intervals, for as long; the notice in an open app does not wait
+for it. With no operator channel set up, or `notifications.events.calendar: false`, the operator has the app alone too.
+
 ## Actions
 
 - **spawn**: `spawnSession` in-process with the rendered prompt, the configured
@@ -262,8 +360,10 @@ previous process are marked `interrupted`.
 
 - `GET /api/hooks` → `{ hooks: [{ name, enabled, events, match, actions, allowReentry, lastFiredAt, lastStatus }], problems: string[] }`.
   `actions` summarises each action (`{ kind: "spawn", employee }`, `{ kind: "command", run }`, `{ kind: "notify", connector, channel }`).
+  `lastFiredAt` and `lastStatus` are the hook's newest run, on a Todo or a calendar event.
 - `GET /api/hooks/runs?hook=&status=&todo=&limit=&before=` → `{ runs: HookRun[], nextBefore: string | null }`,
   newest first, `limit` default 50, max 200, `before` a run id cursor. List rows omit `payload` and `output`.
+  Runs on calendar events are not listed.
 - `GET /api/hooks/runs/:id` → `{ run: HookRun }` with `payload` and `output`.
 - `POST /api/hooks/:name/enabled` `{ enabled: boolean }` → `{ ok: true }`. Edits that hook's
   `enabled` key in `config.yaml` in place (comments preserved) and reloads config.
@@ -275,5 +375,6 @@ written or finished; the web client refetches on it.
 
 - Creating or editing hooks from the dashboard: `config.yaml` is the source; the page
   can only toggle `enabled`.
-- Time-based events (a Todo sitting in a status for N hours).
+- Time-based events (a Todo sitting in a status for N hours). Hooks fire on changes, not on the clock; the calendar's
+  block starts and daily plan are its own notifications (see "Notifications"), not events a hook can subscribe to.
 - Retries.

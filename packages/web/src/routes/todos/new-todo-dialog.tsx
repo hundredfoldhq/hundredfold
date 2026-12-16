@@ -14,17 +14,23 @@ import {
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentNameIn } from "@/lib/department-name"
 import { operatorSafeTodoError, priorityLabel } from "@/lib/todos"
+import { detectShortcutPlatform } from "@/lib/shortcut-platform"
+import { createMoreHint, isCreateChord } from "./new-todo-keys"
 import { createDetail } from "./new-todo-preview"
+import { DatePickerContent } from "./pickers/date-picker-content"
+import { formatDateValue, instantOf, wireDate, type TodoDateValue } from "@/lib/todo-dates"
+import { useTimeZone } from "@/hooks/use-time-zone"
 import { PropertyChip, useIsCreateMobile } from "./new-todo-chips"
 import { AssignOnCreateError, assignOnCreate } from "./new-todo-assign"
 import { useOperatorSelf } from "@/hooks/use-operator-self"
 import { MemberName } from "./attribution"
 import { OPERATOR_ASSIGNEE } from "./util"
+import { useTodoById } from "./use-todos"
+import { isTodoId } from "@/lib/todo-id"
 import { TodoDialog } from "./todo-dialog"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
-  DuePickerContent,
   LabelsPickerContent,
   PriorityPickerContent,
 } from "./pickers/picker-contents"
@@ -35,6 +41,13 @@ import { useSprints } from "./sprints/use-sprints"
 import { creatableDepartment, offeredDepartments } from "./pickers/department-filters"
 
 type CreatePicker = "assignee" | "person" | "department" | "priority" | "due" | "labels" | "sprint"
+
+/** Whether the draft is for a personal board, whose Todos are never given to an agent: its parent's board, or the one chosen. */
+function useForPersonalBoard(parentId: string, department: string | null, departments: DepartmentRowWire[] | undefined): boolean {
+  const parent = useTodoById(isTodoId(parentId) ? parentId : null)
+  if (parentId) return parent.data?.workItem.personalBoard === true
+  return departments?.find((row) => row.slug === department)?.personal === true
+}
 
 export function NewTodoDialog({
   onClose,
@@ -55,6 +68,7 @@ export function NewTodoDialog({
   }
 }) {
   const titleRef = useRef<HTMLInputElement>(null)
+  const platform = useMemo(() => detectShortcutPlatform(), [])
   const mobile = useIsCreateMobile()
   const [title, setTitle] = useState(defaults?.title ?? "")
   const [body, setBody] = useState("")
@@ -65,11 +79,14 @@ export function NewTodoDialog({
   const underSeededParent = seededParent !== "" && parentId.trim() !== ""
   const seededDepartment = seededParent ? null : creatableDepartment(defaults?.departments ?? [], defaults?.department)
   const [department, setDepartment] = useState<string | null>(seededDepartment)
-  const [assignee, setAssignee] = useState<string | null>(null)
+  const [chosenAgent, setAssignee] = useState<string | null>(null)
+  const personal = useForPersonalBoard(parentId.trim(), department, defaults?.departments)
+  const assignee = personal ? null : chosenAgent
   const [person, setPerson] = useState<string | null>(null)
   const operatorSelf = useOperatorSelf(person === OPERATOR_ASSIGNEE)
   const [priority, setPriority] = useState(0)
-  const [dueAt, setDueAt] = useState<string | null>(null)
+  const [due, setDue] = useState<TodoDateValue | null>(null)
+  const zone = useTimeZone()
   const [labelIds, setLabelIds] = useState<string[]>([])
   // The sprint choice: undefined is untouched (the active sprint, pre-selected), null is "No sprint", a string is a sprint id.
   const [sprintChoice, setSprintChoice] = useState<string | null | undefined>(undefined)
@@ -100,12 +117,13 @@ export function NewTodoDialog({
     assignee,
     humanAssignee: person,
     priority,
-    dueAt,
+    dueAt: due ? instantOf(due, zone) : null,
+    dueDateOnly: due?.time === null,
     labels: selectedLabels,
-  }), [title, department, assignee, person, priority, dueAt, selectedLabels])
+  }), [title, department, assignee, person, priority, due, zone, selectedLabels])
   const dirty = Boolean(
     title.trim() || body.trim() || parentId.trim() !== seededParent || assignee || person
-    || priority || dueAt || labelIds.length || department !== seededDepartment || sprintChoice !== undefined,
+    || priority || due || labelIds.length || department !== seededDepartment || sprintChoice !== undefined,
   )
 
   const reset = useCallback(() => {
@@ -116,7 +134,7 @@ export function NewTodoDialog({
     setAssignee(null)
     setPerson(null)
     setPriority(0)
-    setDueAt(null)
+    setDue(null)
     setLabelIds([])
     setSprintChoice(undefined)
     setPicker(null)
@@ -135,7 +153,7 @@ export function NewTodoDialog({
     if (!nextTitle || busy) return
     if (defaults?.askAssignee && !assignee && !person) {
       setError("Pick who this is assigned to")
-      setPicker("assignee")
+      setPicker(personal ? "person" : "assignee")
       return
     }
     setBusy(true)
@@ -147,7 +165,7 @@ export function NewTodoDialog({
         ...(parentId.trim() ? { parentId: parentId.trim() } : {}),
         ...(department ? { department } : {}),
         ...(priority ? { priority } : {}),
-        ...(dueAt ? { dueAt } : {}),
+        ...(due ? { dueAt: wireDate(due) } : {}),
         ...(labelIds.length ? { labels: labelIds } : {}),
         // What the chip shows is what is sent, so a cleared sprint (null) is told apart from one left alone.
         // With no active sprint and nothing chosen there is nothing to say, and the gateway applies its default.
@@ -173,7 +191,7 @@ export function NewTodoDialog({
       setBusy(false)
       setError(operatorSafeTodoError(caught, "Failed to create"))
     }
-  }, [assignee, person, body, busy, department, dueAt, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, sprintChoice, sprintId])
+  }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId])
 
   const closePicker = () => setPicker(null)
   const togglePicker = (next: CreatePicker) => setPicker((current) => current === next ? null : next)
@@ -198,7 +216,7 @@ export function NewTodoDialog({
       case "priority":
         return <PriorityPickerContent {...common} commit={setPriority} />
       case "due":
-        return <DuePickerContent {...common} commit={setDueAt} />
+        return <DatePickerContent {...common} commit={setDue} />
       case "labels":
         return <LabelsPickerContent {...common} commit={setLabelIds} />
       case "sprint":
@@ -222,7 +240,7 @@ export function NewTodoDialog({
     >
       <div
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || !event.metaKey) return
+          if (!isCreateChord(event.nativeEvent, platform)) return
           event.preventDefault()
           void create(event.shiftKey)
         }}
@@ -238,7 +256,7 @@ export function NewTodoDialog({
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           placeholder="What needs to happen?"
-          className="mt-3 w-full bg-transparent text-[28px] font-semibold leading-tight tracking-[-0.025em] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] sm:text-[32px]"
+          className="mt-3 w-full bg-transparent max-md:mt-1 max-md:h-11 text-[28px] font-semibold leading-tight tracking-[-0.025em] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] sm:text-[32px]"
         />
         <textarea
           aria-label="Description"
@@ -247,7 +265,7 @@ export function NewTodoDialog({
           onChange={(event) => setBody(event.target.value)}
           placeholder="Add context, constraints, or links…"
           rows={3}
-          className="mt-3 min-h-[78px] w-full resize-y bg-transparent text-[14px] leading-6 text-[var(--text-secondary)] outline-none placeholder:text-[var(--text-quaternary)]"
+          className="mt-3 max-md:mt-0 min-h-[78px] w-full resize-y bg-transparent text-[14px] leading-6 text-[var(--text-secondary)] outline-none placeholder:text-[var(--text-quaternary)]"
         />
 
         <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--separator)] pt-4">
@@ -266,7 +284,7 @@ export function NewTodoDialog({
               ))}
             </select>
           )}
-          <PropertyChip
+          {!personal && <PropertyChip
             icon={<UserRound size={13} aria-hidden />}
             label={employee?.displayName ?? (defaults?.askAssignee && !person ? "Agent required" : "Agent")}
             testId="todo-new-assignee-chip"
@@ -274,7 +292,7 @@ export function NewTodoDialog({
             onClick={() => togglePicker("assignee")}
           >
             {desktopPicker("assignee")}
-          </PropertyChip>
+          </PropertyChip>}
           <PropertyChip
             icon={<UserRound size={13} aria-hidden />}
             label={person ? (person === OPERATOR_ASSIGNEE ? operatorSelf.label : <MemberName identity={person} />) : "Person"}
@@ -304,7 +322,7 @@ export function NewTodoDialog({
           </PropertyChip>
           <PropertyChip
             icon={<CalendarDays size={13} aria-hidden />}
-            label={dueAt ? new Date(dueAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "Due"}
+            label={due ? formatDateValue(due) : "Due"}
             testId="todo-new-due-chip"
             active={picker === "due"}
             onClick={() => togglePicker("due")}
@@ -372,7 +390,7 @@ export function NewTodoDialog({
             onClick={() => void create(true)}
             className="focus-outline min-h-11 rounded-full px-3 text-[12px] font-semibold text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)] disabled:opacity-40"
           >
-            Create more <span className="ml-1 font-normal opacity-60">⇧⌘↵</span>
+            Create more <span className="ml-1 font-normal opacity-60" data-testid="todo-new-create-more-hint">{createMoreHint(platform)}</span>
           </button>
           <span className="flex-1" />
           <button

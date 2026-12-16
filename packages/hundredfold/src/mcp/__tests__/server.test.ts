@@ -89,6 +89,7 @@ describe("buildTools", () => {
     const names = buildTools().map((t) => t.name).sort();
     expect(names).toEqual([
       "archive_work_item", "arm_heartbeat",
+      "ask_decision",
       "assign_work_item",
       "attach_to_work_item",
       "comment_work_item",
@@ -223,7 +224,7 @@ describe("handleMcpRequest — tools/call", () => {
 
   it("compiles every advertised registry schema or supplies its shared runtime schema", () => {
     const tools = buildTools();
-    expect(tools).toHaveLength(52);
+    expect(tools).toHaveLength(53);
     for (const tool of tools) {
       expect(() => tool.runtimeSchema ?? z.fromJSONSchema({ ...tool.inputSchema, additionalProperties: false } as Parameters<typeof z.fromJSONSchema>[0]), tool.name).not.toThrow();
     }

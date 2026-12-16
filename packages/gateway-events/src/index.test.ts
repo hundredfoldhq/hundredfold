@@ -42,6 +42,13 @@ describe("decodeGatewayEvent", () => {
     expect(decodeGatewayEvent({ event: "queue:updated", payload: { ...payload, withdrawnMessageIds: ["m-1", 2] } })).toBeNull()
   })
 
+  it("accepts a scheduled-messages frame naming the target session, and rejects one without it", () => {
+    const payload = { sessionId: "s-1" }
+    expect(decodeGatewayEvent({ event: "scheduled-messages:updated", payload })).toEqual({ event: "scheduled-messages:updated", payload })
+    expect(decodeGatewayEvent({ event: "scheduled-messages:updated", payload: {} })).toBeNull()
+    expect(decodeGatewayEvent({ event: "scheduled-messages:updated", payload: { sessionId: 4 } })).toBeNull()
+  })
+
   it("accepts the status a session reports while its background sub-agents work", () => {
     const payload = {
       sessionId: "s-1",
@@ -85,6 +92,8 @@ describe("decodeGatewayEvent", () => {
   it("accepts a sprint change and rejects one without an id", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "sprint", action: "started", id: "spr_0123456789ab" } })).not.toBeNull()
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "sprint", action: "started" } })).toBeNull()
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator", kind: "block" } })).not.toBeNull()
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator" } })).toBeNull()
   })
 
   it("accepts a member's removed frame, which names only the Todo, and still requires a version on every other Todo change", () => {

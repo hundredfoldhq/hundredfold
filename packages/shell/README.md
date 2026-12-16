@@ -5,10 +5,18 @@ web dashboard; it never navigates the main webview to a gateway URL.
 
 ## Security boundary
 
-On Apple platforms, gateway credentials live in Keychain, scoped to the exact
-canonical origin including its port. The keyring build enables the Apple backend
-only, so Android has no OS-backed store at all and must never be represented as
-secure storage support. The bundled dashboard can call four gateway commands
+Gateway credentials live in the operating system's credential store, scoped to the
+exact canonical origin including its port: Keychain on Apple platforms, Windows
+Credential Manager on Windows, and the freedesktop Secret Service (GNOME Keyring,
+KWallet) on Linux. Each target enables exactly one keyring backend. A credential is
+never written to a file. Where there is no store, credentials are held in memory for
+the life of the process and the person pairs again after a restart: Android always,
+and Linux when no Secret Service answers (no D-Bus session, or no keyring daemon),
+which the pairing screen says in words ("This system has no keyring; you will pair
+again after a restart."). The in-memory store is not secure storage and is never
+represented as such. The shell decides once, at startup, by asking the Secret Service
+for an entry that does not exist; it writes nothing to find out.
+The bundled dashboard can call four gateway commands
 only: `pair`, `request`, `stream`, and `forget`. Those commands accept
 root-relative gateway paths, reject credential-bearing headers and redirects,
 and return no cookie or token to JavaScript.
@@ -68,6 +76,35 @@ librsvg2-dev libssl-dev libxdo-dev patchelf`. Set `APPIMAGE_EXTRACT_AND_RUN=1` w
 FUSE is not available (a container, a CI runner). On Windows the WebView2 runtime is
 required to run the app (the installer fetches it when it is missing).
 
+#### Linux: the launcher and window icon
+
+The `.deb` installs `Hundredfold.desktop`, `/usr/bin/Hundredfold` and the icon at 32, 48, 64, 128, 256 and 512 px
+under `/usr/share/icons/hicolor/<size>/apps/Hundredfold.png`. Two things have to line up for a desktop to show
+the Hundredfold mark rather than a fallback icon, and both once did not (an installed build showed the Wayland "W"
+on KDE Plasma and had no usable application-menu icon):
+
+- **Icon sizes.** The bundler installs each PNG in `bundle.icon` under its own size. The hicolor theme's
+  `index.theme` lists directories up to 512 px and none for 1024 px, so the single 1024 px `icon.png` the bundle
+  once carried was never found by the menu or the task manager. `bundle.icon` now lists the sizes the theme
+  searches, generated from the mark's SVG by `packages/web/scripts/brand-icons.mjs` (do not edit them by hand);
+  `icon.png` stays as the 1024 px source for the other platforms and is not bundled. The list's order matters:
+  the first PNG (256 px) is the window icon Tauri embeds on every non-Windows target.
+- **Window to launcher.** On Wayland a window has no icon of its own; the compositor reads its `app_id` (GTK uses
+  the binary's file name) and looks for `<app_id>.desktop`. KWin (KDE Plasma) does not fall back to `StartupWMClass`
+  there. The bundler names the desktop file after `productName` (`Hundredfold.desktop`) but the cargo binary is
+  `hundredfold-shell`, so the window matched nothing. `src-tauri/tauri.linux.conf.json` sets `mainBinaryName` to the
+  product name on Linux only, so the binary, `app_id`, `Exec`, `StartupWMClass`, `Icon` and desktop file all read
+  `Hundredfold`. (`enableGtkAppId` would instead make the `app_id` the bundle identifier, which names no file the
+  bundler writes.)
+
+The capitalised `/usr/bin/Hundredfold` is deliberate (it is what the desktop file and `app_id` match); `cargo build`,
+`cargo test` and `tauri dev` still produce `hundredfold-shell`. The entry appears in the application menu under Office (the bundle `category` is Productivity); a `.deb` adds no
+desktop shortcut, which is normal. `tauri.config.test.ts` checks the bundled icon sizes against the hicolor sizes
+and that the Linux binary name equals the product name. To check a built package by hand, extract it
+(`dpkg-deb -x`), put its `usr/share` first in `XDG_DATA_DIRS`, run `kiconfinder6 Hundredfold` (KDE) and start the
+binary under a Wayland compositor: its `app_id` (`WAYLAND_DEBUG=1`, `xdg_toplevel.set_app_id`) must equal the
+desktop file's name without `.desktop`.
+
 With no Windows machine, the NSIS installer can be cross-built from Linux: install `nsis lld llvm clang`,
 `rustup target add x86_64-pc-windows-msvc`, `cargo install --locked cargo-xwin`, and run
 `cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --config src-tauri/tauri.conf.json --bundles nsis`
@@ -105,7 +142,11 @@ Linux**; the shell tells the page which OS it is (`window.__HUNDREDFOLD_NATIVE__
 | Mod+Shift+W | closes the window |
 
 All of them work with the cursor in the message composer or any other field. Each key is
-also a menu accelerator (File and Tabs menus, `src/shortcuts.rs`): a native menu sees a key
+also a menu accelerator (File and Tabs menus, `src/shortcuts.rs`), as are the palette's single-key
+commands (Show All Commands Cmd/Ctrl+Shift+P, Quick Open Cmd/Ctrl+P, Toggle Sidebar, Split Right and
+Settings, in the View, File and application menus); a command whose key is a chord (Close All Tabs,
+Keyboard Shortcuts) is a menu item with no accelerator, and the page's keyboard dispatcher owns the
+chord (`docs/keyboard-shortcuts.md`). A native menu sees a key
 before the page does (on macOS the stock Window menu would take Cmd+W to close the window),
 and a menu activation reaches the page as a `hundredfold:menu-shortcut` event that runs the
 same action as the key. On Linux, GTK keeps Ctrl+Shift+Tab for moving focus and never gives
@@ -124,6 +165,10 @@ Differences from macOS to know about:
   not be described as such; an OS-backed store (Windows Credential Manager, the Secret
   Service on Linux) is a separate security change.
 - Native voice mode is mobile only; on the desktop the web client uses the browser's audio.
+- Voice mode on the desktop asks the web view for the microphone. macOS shows its own prompt (the usage text is
+  `src-tauri/Info.plist`) and Windows asks through WebView2; on Linux WebKitGTK refuses unless the shell answers, so
+  `src-tauri/src/linux_media.rs` turns media capture on and allows a microphone-only request from the window (a camera
+  or screen request stays refused). A refusal from the system reaches the person as a message naming the OS setting.
 
 ## Android system bars
 
@@ -162,13 +207,14 @@ Everything below is specified in `specs/009-voice-mode/contracts/native-voice.md
 | `voice_start` | `{ target, sessionId, mode: "hands-free" \| "push-to-talk", token? }` and an event channel | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
 | `voice_stop` | `{ token? }` or none: with the run's start token it cancels only that start (see `specs/009-voice-mode/contracts/native-voice.md`) | `{ ok }` |
 | `voice_ptt` | `{ down }` | `{ ok }` |
+| `voice_decision_reply` | `{ decisionId, reply: "yes" \| "no" \| "cancel" }` | `{ ok }`, or `invalid-request` |
 | `voice_pause` | none | `{ ok }` |
 | `voice_resume` | none | `{ ok }` |
 | `voice_status` | none | `{ running, state }` (`idle`, `connecting`, `running`, `paused`, `stopped`) |
 
 They are confined to the local `main` window like the other four, and the bundle
 exposes them to the web app as `window.__HUNDREDFOLD_NATIVE__.{voiceStart, voiceStop,
-voicePtt, voicePause, voiceResume, voiceStatus}` on the mobile shells only (the desktop shell leaves them
+voicePtt, voiceDecisionReply, voicePause, voiceResume, voiceStatus}` on the mobile shells only (the desktop shell leaves them
 out, so the web app keeps using the browser's audio there); `voiceStart(input, onFrame)`
 passes the channel's messages to `onFrame`. Error codes are kebab-case, like the
 shell's other native errors.
@@ -387,7 +433,7 @@ in place of the fake's pairing step.
 
 ## App icons
 
-Nothing here is drawn by hand. `src-tauri/icons/` (`icon.png`, `icon.ico`, `icon.icns`), the Android launcher
+Nothing here is drawn by hand. `src-tauri/icons/` (`icon.png`, `icon.ico`, `icon.icns` and the Linux `<size>x<size>.png` set), the Android launcher
 icons (an adaptive icon plus the legacy square and round ones, under `gen/android/.../res/mipmap-*`) and the
 iOS `AppIcon` set are all generated from the mark the web sidebar draws,
 `packages/web/public/icons/hundredfold-mark.svg`, together with the web icons and the marketing site's favicon:

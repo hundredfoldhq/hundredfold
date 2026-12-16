@@ -113,7 +113,9 @@ function summarize(item: Record<string, unknown>, members?: unknown): Record<str
     depth: item.depth ?? 0,
     version: item.version,
     // Dates only when set: most rows carry neither, and every row is context.
-    ...(item.startAt ? { startAt: item.startAt } : {}), ...(item.dueAt ? { dueAt: item.dueAt } : {}),
+    // Each with whether it is a whole day, which its instant alone does not say.
+    ...(item.startAt ? { startAt: item.startAt, startDateOnly: item.startDateOnly === true } : {}),
+    ...(item.dueAt ? { dueAt: item.dueAt, dueDateOnly: item.dueDateOnly === true } : {}),
     // Only when a person is set, like the dates: most rows have none, and every row is context.
     ...(person ? { humanAssignee: person } : {}),
     updatedAt: item.updatedAt ?? null,

@@ -19,6 +19,8 @@ export interface AppNotice {
   title: string
   description?: string
   level?: NoticeLevel
+  /** How long it stays, when the usual few seconds are too short to read it. */
+  dismissAfterMs?: number
 }
 
 /** The surface receives the notice with its level already resolved. */

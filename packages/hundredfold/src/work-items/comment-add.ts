@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { initDb } from '../shared/db.js';
 import { recordCommentMeta, withCommentMeta } from './comment-meta.js';
 import { parseTodoId } from './id.js';
+import { onBehalfOf } from './origin.js';
 import { appendWorkItemEvent } from './store.js';
 import {
   WorkItemCommentError,
@@ -105,14 +106,19 @@ function insertComment(
     detail: {
       commentId: comment.id,
       ...(input.origin ? { origin: input.origin } : {}),
+      ...onBehalfOf(input.onBehalfOf),
       ...(fingerprint ? { idempotencyFingerprint: fingerprint } : {}),
     },
     versionEffect: 'state',
   });
 }
 
-/** Add a comment or replay the first durable machine operation atomically. */
-export function addComment(input: AddCommentInput): WorkItemComment {
+/**
+ * Add a comment or replay the first durable machine operation atomically, announcing nothing. A writer that adds the
+ * comment inside a larger transaction calls this and {@link notifyTodoComment} once that transaction has committed, so
+ * nobody is woken for a comment a rollback can still take back.
+ */
+export function addCommentSilently(input: AddCommentInput): { comment: WorkItemComment; replayed: boolean } {
   const db = initDb();
   const workItemId = parseTodoId(input.workItemId);
   if (!input.body || !input.body.trim()) throw new Error('comment body must not be empty');
@@ -142,7 +148,12 @@ export function addComment(input: AddCommentInput): WorkItemComment {
     insertComment(db, comment, input, fingerprint);
     return { comment, replayed: false };
   });
-  const committed = commit();
+  return commit();
+}
+
+/** Add a comment or replay the first durable machine operation atomically. */
+export function addComment(input: AddCommentInput): WorkItemComment {
+  const committed = addCommentSilently(input);
   if (!committed.replayed) notifyTodoComment(committed.comment);
   return committed.comment;
 }

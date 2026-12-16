@@ -2,6 +2,7 @@ import {
   VOICE_CLOSE,
   type VoiceBackgrounding,
   type VoiceCueSettings,
+  type VoiceDecisionChoice,
   type VoiceDetachReason,
   type VoiceMode,
   type VoiceOnsetSettings,
@@ -18,6 +19,20 @@ export interface VoiceBackgroundTask {
   taskId: string
   description: string | null
   startedAt: number
+}
+
+/**
+ * A decision the session asked, being answered by voice: what the call is waiting for. `listening`: the options were
+ * read out. `confirm`: `choice` awaits Yes, No or Cancel. `answered`/`withdrawn`: it was resolved (by this call or
+ * elsewhere) and stays here until the next decision; the view hides it after a while.
+ */
+export interface VoiceDecisionUi {
+  decisionId: string
+  phase: "listening" | "confirm" | "answered" | "withdrawn"
+  question: string
+  choice: VoiceDecisionChoice | null
+  /** Who answered, when `phase` is `answered`: `operator`, or a member's name. */
+  by: string | null
 }
 
 export interface VoiceReadyInfo {
@@ -43,6 +58,8 @@ export interface VoiceUiState {
   /** Set while a holding line is being spoken. */
   holding: string | null
   ready: VoiceReadyInfo | null
+  /** The decision being answered by voice, or null. */
+  decision: VoiceDecisionUi | null
   background: VoiceBackgroundTask[]
   /** Time to first audio of the latest spoken exchange. */
   ttfaMs: number | null
@@ -67,6 +84,7 @@ export const INITIAL_VOICE_STATE: VoiceUiState = {
   toolBackgrounded: false,
   holding: null,
   ready: null,
+  decision: null,
   background: [],
   ttfaMs: null,
   notice: null,
@@ -210,6 +228,20 @@ function missedNotice(count: number): string {
   return count === 1 ? "A reply finished while you were away. Playing it now." : `${count} replies finished while you were away. Playing them now.`
 }
 
+function decisionUi(f: FrameOf<"decision">, phase: VoiceDecisionUi["phase"], choice: VoiceDecisionChoice | null): VoiceDecisionUi {
+  return { decisionId: f.decisionId, phase, question: f.question, choice, by: f.by ?? null }
+}
+
+/** A `decision` frame: the call is waiting for an answer, a confirmation, or the decision is over. Idle without a resolution is a cancel: nothing to show. */
+function onDecision(state: VoiceUiState, f: FrameOf<"decision">): VoiceUiState {
+  if (f.phase === "listening") return { ...state, decision: decisionUi(f, "listening", null) }
+  if (f.phase === "confirm") return f.choice ? { ...state, decision: decisionUi(f, "confirm", f.choice) } : state
+  // Only the decision on screen is ended by its own idle frame: a late one for an earlier decision changes nothing.
+  if (state.decision && state.decision.decisionId !== f.decisionId) return state
+  if (!f.resolved) return { ...state, decision: null }
+  return { ...state, decision: decisionUi(f, f.resolved, f.choice ?? null) }
+}
+
 const FRAME_HANDLERS: FrameHandlers = {
   ready: (state, f) => ({
     ...state, status: "on", turn: "idle", error: null, needsTap: false, notice: afterReconnect(state.notice),
@@ -228,6 +260,7 @@ const FRAME_HANDLERS: FrameHandlers = {
   // A failed utterance is over: its partial and voice-activity flag must not hold the control on "hearing".
   error: (state, f) => ({ ...state, error: f.message, partial: "", vadSpeaking: false }),
   detached: (state, f) => ended(state, { error: DETACH_MESSAGES[f.reason], hungUp: f.reason === "ended" }),
+  decision: onDecision,
 }
 
 function frame(state: VoiceUiState, f: VoiceServerFrame, now: number): VoiceUiState {
@@ -266,7 +299,7 @@ function reconnecting(state: VoiceUiState, a: ActionOf<"reconnecting">): VoiceUi
   if (state.status === "off") return state
   return {
     ...state, status: "connecting", turn: "idle", tool: null, holding: null, toolBackgrounded: false, vadSpeaking: false, partial: "",
-    needsTap: false, error: null, notice: a.unsent ? RECONNECTING_UNSENT_NOTICE : RECONNECTING_NOTICE,
+    decision: null, needsTap: false, error: null, notice: a.unsent ? RECONNECTING_UNSENT_NOTICE : RECONNECTING_NOTICE,
   }
 }
 

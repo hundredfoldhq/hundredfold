@@ -19,6 +19,16 @@ export interface MessageMediaWire {
   size?: number
 }
 
+/** A block-start or daily-plan notification (FR-037), told only to the sockets of the calendar's owner (`kind: "notice"`). */
+export interface CalendarNotice {
+  kind: string
+  title: string
+  body: string
+  /** What the notice is for, so one told twice is shown once. */
+  key: string
+  at: string
+}
+
 export type CompanyChangedEvent =
   | {
     entity: "todo"; action: string; id: string; sessionId?: string
@@ -36,3 +46,5 @@ export type CompanyChangedEvent =
    *  loaded, changed or refused. A listener refetches the department list. `id` is
    *  the department's slug. */
   | { entity: "department"; action: string; id: string }
+  /** One committed calendar change set: whose calendar, and what kind of thing changed. It names nothing on it. */
+  | { entity: "calendar"; owner: string; kind: string; notice?: CalendarNotice }

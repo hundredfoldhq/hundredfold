@@ -20,14 +20,15 @@ export type ShareBoardButtonProps = Omit<BoardShareDialogProps, "open" | "onClos
 /** The Share control for one department board: the operator renders it on the board's header, a board owner in the member shell. */
 export function ShareBoardButton({ className, ...dialog }: ShareBoardButtonProps) {
   const [open, setOpen] = useState(false)
+  const label = dialog.people === false ? "Employees on this board" : "Share board"
   return (
     <>
       <Button
         variant="secondary"
         size="icon"
         data-testid="board-share"
-        aria-label="Share board"
-        title="Share this board"
+        aria-label={label}
+        title={label === "Share board" ? "Share this board" : label}
         onClick={() => setOpen(true)}
         onPointerEnter={preload}
         onFocus={preload}

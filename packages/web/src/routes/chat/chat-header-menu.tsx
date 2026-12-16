@@ -7,6 +7,7 @@ import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPAR
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { usePins, useTogglePin } from '@/hooks/use-pins'
 import { openExternal } from '@/platform'
+import { commandKeyLabel } from '@/lib/commands'
 import type { ViewMode } from '@/lib/view-mode'
 
 const EMPTY_PINS = new Set<string>()
@@ -90,6 +91,7 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
   const { open, onOpenChange, selectedId } = props
   const { triggerRef, shown } = usePlacedPopup(open, onOpenChange)
   const childSessions = useChildSessionsMenu(selectedId)
+  const quickOpenKey = commandKeyLabel('quick-open')
 
   return (
     <>
@@ -108,13 +110,13 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
-        {/* PRIMARY group — Search (⌘K), the Chat/CLI view toggle, Open beside, then Open in
+        {/* PRIMARY group — Search (quick open), the Chat/CLI view toggle, Open beside, then Open in
             new tab, Pin and Duplicate (only when a session is selected). */}
-        {/* D4: Search lives at the very top — the only visible ⌘K entry point on desktop. */}
+        {/* D4: Search lives at the very top, with the key that opens quick open on this host. */}
         <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.openGlobalSearch}>
           <Search aria-hidden />
           <span className="flex-1">Search…</span>
-          <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">⌘K</kbd>
+          {quickOpenKey && <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">{quickOpenKey}</kbd>}
         </DropdownMenuItem>
         <ViewModeItems viewMode={props.effectiveViewMode} cliModeAvailable={props.cliModeAvailable} viewSwitchLocked={props.viewSwitchLocked} cliTitle={props.cliTitle} onChange={props.setAndPersistViewMode} />
         <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.onOpenChatBeside}>

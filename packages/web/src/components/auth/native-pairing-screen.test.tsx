@@ -2,6 +2,7 @@ import "@/test/preload-dialogs"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NativeGatewayProfilesSnapshot } from "@/lib/native-gateway-profiles"
+import { NO_KEYRING_NOTICE, resetCredentialStorageNotice } from "@/lib/native-credential-storage"
 import { NativePairingDialog, NativePairingScreen } from "./native-pairing-screen"
 
 const pairAndInstall = vi.fn()
@@ -44,6 +45,24 @@ describe("NativePairingScreen", () => {
     fireEvent.change(screen.getByLabelText("Pair code"), { target: { value: "ABCD-EFGH" } })
     fireEvent.click(screen.getByRole("button", { name: "Pair gateway" }))
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("The pairing code is invalid or expired"))
+  })
+
+  it("rejects a malformed gateway address in the form and says what formats are accepted", async () => {
+    render(<NativePairingScreen />)
+    fireEvent.change(screen.getByLabelText("Gateway origin"), { target: { value: "not a url" } })
+    fireEvent.change(screen.getByLabelText("Pair code"), { target: { value: "ABCD-EFGH" } })
+    fireEvent.click(screen.getByRole("button", { name: "Pair gateway" }))
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Invalid gateway address.*https:\/\/gateway\.example\.com/))
+    expect(pairAndInstall).not.toHaveBeenCalled()
+  })
+
+  it("accepts a bare gateway domain and passes it for normalisation", async () => {
+    pairAndInstall.mockResolvedValue("https://gateway.example.com")
+    render(<NativePairingScreen />)
+    fireEvent.change(screen.getByLabelText("Gateway origin"), { target: { value: "gateway.example.com" } })
+    fireEvent.change(screen.getByLabelText("Pair code"), { target: { value: "ABCD-EFGH" } })
+    fireEvent.click(screen.getByRole("button", { name: "Pair gateway" }))
+    await waitFor(() => expect(pairAndInstall).toHaveBeenCalledWith("gateway.example.com", "ABCD-EFGH"))
   })
 
   it("keeps the generic message only for a rejection that carries none", async () => {
@@ -199,5 +218,37 @@ describe("NativePairingDialog", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile")
     render(<NativePairingDialog open onOpenChange={() => {}} />)
     expect(((await screen.findByLabelText("Gateway origin")) as HTMLInputElement).value).toBe("")
+  })
+})
+
+describe("the pairing UI says where a pairing is kept", () => {
+  afterEach(() => { delete window.__HUNDREDFOLD_NATIVE__; resetCredentialStorageNotice() })
+  beforeEach(() => {
+    resetCredentialStorageNotice()
+    snapshot = undefined
+  })
+
+  function linuxShell(persistent: boolean) {
+    window.__HUNDREDFOLD_NATIVE__ = { runtime: "tauri", platform: "linux", credentialStoreStatus: async () => ({ persistent }) } as never
+  }
+
+  it("tells the person on the pairing screen, once, when the system has no keyring", async () => {
+    linuxShell(false)
+    render(<NativePairingScreen />)
+    expect((await screen.findAllByTestId("credential-storage-notice"))).toHaveLength(1)
+    expect(screen.getByTestId("credential-storage-notice").textContent).toBe(NO_KEYRING_NOTICE)
+  })
+
+  it("tells the person in the Add gateway dialog too", async () => {
+    linuxShell(false)
+    render(<NativePairingDialog open onOpenChange={() => {}} />)
+    expect((await screen.findByTestId("credential-storage-notice")).textContent).toBe(NO_KEYRING_NOTICE)
+  })
+
+  it("says nothing when the pairing will be kept", async () => {
+    linuxShell(true)
+    render(<NativePairingScreen />)
+    await screen.findByRole("button", { name: "Pair gateway" })
+    expect(screen.queryByTestId("credential-storage-notice")).toBeNull()
   })
 })

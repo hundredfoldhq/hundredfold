@@ -2,13 +2,14 @@
 // menu, and on a phone (the tab switcher with the Todos entry, and the Todos screen itself). The `board`
 // and `board-phone` screens are the board reached by its address, which now opens the same tab. They sit
 // in their own file so screens.mjs stays small; it spreads them into SCREENS.
+import { openChatMenu } from './chat-menu.mjs'
 const PLAN_READY = 'Add a step for the changelog'
 const BOARD_READY = 'Draft the release checklist'
 const NARROW = { width: 390, height: 844 }
 const WIDE = { width: 1440, height: 900 }
 
 async function openBeside(page) {
-  await page.getByRole('button', { name: 'More options' }).first().click()
+  await openChatMenu(page)
   await page.getByText('Open beside').first().click()
   await page.locator('[data-testid="session-picker-row"]').filter({ hasText: 'Delegation flow' }).first().click()
   await page.getByText('Review the release checklist for gaps').first().waitFor({ timeout: 10_000 })
@@ -68,7 +69,8 @@ export const TODOS_TAB_SCREENS = [
     },
   },
   {
-    // The tab bar with pinned tabs: the chat and the Todos tab pinned (compact, pin glyph), the Todo tab unpinned after them.
+    // The tab bar with pinned tabs: the chat and the Todos tab pinned (pin mark, and the hovered one's unpin X),
+    // the Todo tab unpinned after them.
     name: 'todos-tab-pinned',
     viewports: ['desktop'],
     title: 'Tab bar with pinned tabs',
@@ -79,8 +81,9 @@ export const TODOS_TAB_SCREENS = [
       const strip = page.getByTestId('pane-tab-strip')
       await pinTab(page, strip.getByRole('tab').first())
       await pinTab(page, strip.locator('[data-pane-tab-id="todos:"]'))
-      await page.mouse.move(700, 600)
-      await page.waitForTimeout(400)
+      // Hover the pinned chat so its unpin button is revealed; stay under the preview's hover delay.
+      await strip.getByRole('tab').first().hover()
+      await page.waitForTimeout(350)
     },
   },
   {

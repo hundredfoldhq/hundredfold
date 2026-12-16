@@ -1,6 +1,5 @@
 import { createContext, useContext, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
 import {
   api,
   type Employee,
@@ -85,6 +84,12 @@ export function PriorityPickerContent({
   )
 }
 
+/** Why no agent is listed, when none is. */
+function NoAgentsNote({ personal, query }: { personal: boolean; query: string }) {
+  if (personal) return <PickerNote><span className="text-[var(--text-secondary)]">A Todo on a personal board is never given to an agent.</span></PickerNote>
+  return <PickerNote>No agent matches "{query.trim()}".</PickerNote>
+}
+
 export function AssigneePickerContent({
   detail,
   employees,
@@ -101,17 +106,18 @@ export function AssigneePickerContent({
   // The agent slot holds employees only: the operator is a person, chosen in the person picker, and `@operator` here is the
   // "needs the operator" marker, which reads as an empty slot. A system employee routes Todos but owns none, so it is never offered.
   // Without a person slot beside it (`offerOperator`), the operator is assigned here as it always was, and clearing clears them too.
+  const personal = detail.workItem.personalBoard === true
   const current = heldInPicker(detail.workItem.assignee, offerOperator)
   const filtered = useMemo(() => {
-    const people = employees.filter((e) => !e.system)
+    const people = personal ? [] : employees.filter((e) => !e.system)
     const q = query.trim().toLowerCase()
     if (!q) return people
     return people.filter((e) => e.name.toLowerCase().includes(q) || e.displayName.toLowerCase().includes(q))
-  }, [employees, query])
+  }, [employees, query, personal])
   return (
     <>
       {memberCreator && <MemberCreatorNote creator={memberCreator} sheet={sheet} />}
-      <div className="px-1 pb-1.5 pt-0.5">
+      {!personal && <div className="px-1 pb-1.5 pt-0.5">
         <input
           autoFocus
           value={query}
@@ -121,7 +127,7 @@ export function AssigneePickerContent({
           data-testid="assignee-search"
           className="w-full rounded-full bg-[var(--fill-tertiary)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
         />
-      </div>
+      </div>}
       {current !== null && (
         <PickerRow
           sheet={sheet}
@@ -151,7 +157,7 @@ export function AssigneePickerContent({
             testId={`assignee-option-${employee.name}`}
           />
         ))}
-        {filtered.length === 0 && <PickerNote>No agent matches "{query.trim()}".</PickerNote>}
+        {filtered.length === 0 && <NoAgentsNote personal={personal} query={query} />}
       </div>
     </>
   )
@@ -194,112 +200,6 @@ export function LabelsPickerContent({
         <PickerNote>No labels yet — labels are created by the operator or a manager.</PickerNote>
       )}
     </>
-  )
-}
-
-function monthDays(year: number, month: number): Array<number | null> {
-  const first = new Date(Date.UTC(year, month, 1))
-  const lead = (first.getUTCDay() + 6) % 7 // Monday-first grid
-  const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  return [...Array.from({ length: lead }, () => null), ...Array.from({ length: count }, (_, i) => i + 1)]
-}
-
-/** The calendar for either of a Todo's dates: the due date (the default) or
- *  the start date, which the Dispatcher holds the Todo to. */
-export function DuePickerContent({
-  detail,
-  commit,
-  sheet,
-  onDone,
-  field = "dueAt",
-}: PickerContentProps & { commit: (date: string | null) => void; field?: "dueAt" | "startAt" }) {
-  const value = detail.workItem[field]
-  const testPrefix = field === "dueAt" ? "due" : "start"
-  const current = value ? new Date(value) : null
-  const [view, setView] = useState(() => {
-    const base = current ?? new Date()
-    return { year: base.getUTCFullYear(), month: base.getUTCMonth() }
-  })
-  const days = monthDays(view.year, view.month)
-  const monthLabel = new Date(Date.UTC(view.year, view.month, 1)).toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  })
-  const isCurrent = (day: number) =>
-    !!current &&
-    current.getUTCFullYear() === view.year &&
-    current.getUTCMonth() === view.month &&
-    current.getUTCDate() === day
-  const move = (delta: number) =>
-    setView(({ year, month }) => {
-      const next = new Date(Date.UTC(year, month + delta, 1))
-      return { year: next.getUTCFullYear(), month: next.getUTCMonth() }
-    })
-  return (
-    <div className="px-1" data-testid={`${testPrefix}-picker`}>
-      <div className="flex items-center justify-between px-1.5 py-1">
-        <button
-          type="button"
-          aria-label="Previous month"
-          onClick={() => move(-1)}
-          className="focus-outline grid size-7 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
-        >
-          <ChevronLeft size={13} aria-hidden />
-        </button>
-        <span className="text-[12.5px] font-semibold text-[var(--text-secondary)]">{monthLabel}</span>
-        <button
-          type="button"
-          aria-label="Next month"
-          onClick={() => move(1)}
-          className="focus-outline grid size-7 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
-        >
-          <ChevronRight size={13} aria-hidden />
-        </button>
-      </div>
-      <div className="grid grid-cols-7 gap-px px-0.5 pb-1 text-center text-[10px] text-[var(--text-quaternary)]">
-        {["M", "T", "W", "T2", "F", "S", "S2"].map((d) => (
-          <span key={d}>{d.charAt(0)}</span>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-px px-0.5 pb-1">
-        {days.map((day, i) =>
-          day === null ? (
-            <span key={`pad-${i}`} />
-          ) : (
-            <button
-              key={day}
-              type="button"
-              data-testid={`${testPrefix}-day-${day}`}
-              onClick={() => {
-                // A due date lands at midday; a start date at the start of the day, the
-                // same instant a date-only `startAt` means, so "Starts <today>" holds nothing.
-                commit(new Date(Date.UTC(view.year, view.month, day, field === "startAt" ? 0 : 12)).toISOString())
-                onDone()
-              }}
-              className={`grid ${sheet ? "h-10" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${
-                isCurrent(day)
-                  ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent-soft-foreground)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
-              }`}
-            >
-              {day}
-            </button>
-          ),
-        )}
-      </div>
-      {value && (
-        <PickerRow
-          sheet={sheet}
-          label={<span className="text-[var(--text-tertiary)]">Clear {field === "dueAt" ? "due" : "start"} date</span>}
-          onSelect={() => {
-            commit(null)
-            onDone()
-          }}
-          testId={`${testPrefix}-clear`}
-        />
-      )}
-    </div>
   )
 }
 

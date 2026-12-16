@@ -1,0 +1,95 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getSession } from "../../sessions/registry.js";
+import { logger } from "../../shared/logger.js";
+import { privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { personSlots, privateBoards, Visibility, type Reader } from "./readable.js";
+import { opensRunsOf, runOwner } from "./run-sessions.js";
+
+/**
+ * The operator's socket broadcast, held to private boards. A frame that carries nothing private goes to every socket
+ * as it was; one that does goes only to sockets whose reader is on those boards. Members' sockets have their own
+ * filter (accounts/member-feed.ts) and never pass through here.
+ */
+
+export interface Frame {
+  event: string;
+  payload: unknown;
+}
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" ? value as Record<string, unknown> : {};
+
+const named = (...values: unknown[]): string[] => values.filter((value): value is string => typeof value === "string" && value !== "");
+
+/** The Todos a frame names: the changed Todo, or the one a chat block in it is about or asks on. */
+function todosNamed(event: string, payload: Record<string, unknown>): string[] {
+  const block = record(record(record(payload.block).block).payload);
+  const changed = event === "company:changed" && (payload.entity === "todo" || payload.entity === "sprint") ? payload.id : undefined;
+  return named(changed, payload.workItemId, block.todoId, block.workItemId, record(block.target).workItemId);
+}
+
+function carriedBy(event: string, payload: Record<string, unknown>): CarriedContent {
+  const session = typeof payload.sessionId === "string" ? getSession(payload.sessionId) : undefined;
+  return { todos: todosNamed(event, payload), ...(session ? { sessions: [session] } : {}) };
+}
+
+/** A Todo that has left the boards a socket reads is dropped from its view; the frame names only the id. */
+function departure(visibility: Visibility, event: string, payload: Record<string, unknown>): Frame | null {
+  const moved = event === "company:changed" && payload.entity === "todo" && payload.fromDepartment !== undefined;
+  if (!moved || !visibility.canReadBoard(payload.fromDepartment as string | null)) return null;
+  return { event, payload: { entity: "todo", action: "removed", id: payload.id } };
+}
+
+/**
+ * How a broadcast reaches each operator socket. Undefined when it is for every socket unchanged, as anything carrying
+ * nothing private is; otherwise a function from a socket's reader to the frame it may have, or null.
+ */
+export function privateFrameFilter(db: DatabaseType, event: string, data: unknown): ((reader: Reader) => Frame | null) | undefined {
+  const payload = record(data);
+  // A calendar is read by the person whose it is, private boards or none.
+  if (event === "company:changed" && payload.entity === "calendar") {
+    return (reader) => (reader.kind === "person" && reader.slots.includes(payload.owner as string) ? { event, payload: data } : null);
+  }
+  const owner = typeof payload.sessionId === "string" ? runOwner(db, payload.sessionId) : undefined;
+  const boards = privateBoards(db).size > 0 ? privateBoardsCarried(db, carriedBy(event, payload)) : [];
+  if (boards.length === 0 && owner === undefined) return undefined;
+  return (reader) => {
+    // A scheduler run's frames are for who may open the run (call C38), and only then a matter of boards.
+    if (owner !== undefined && !opensRunsOf(db, reader, owner)) return null;
+    const visibility = new Visibility(db, reader);
+    return boards.every((board) => visibility.canReadBoard(board)) ? { event, payload: data } : departure(visibility, event, payload);
+  };
+}
+
+/** Who is behind an operator socket: a person in the app when the upgrade was trusted as the operator, else nobody. */
+export function socketReader(db: () => DatabaseType, trusted: boolean, accountUserId: string | undefined): () => Reader {
+  if (!trusted) return () => ({ kind: "nobody" });
+  return () => ({ kind: "person", slots: personSlots(db(), accountUserId) });
+}
+
+/** Whether a socket's reader is sent what is addressed to this calendar's owner. */
+export function isReadBy(reader: (() => Reader) | undefined, owner: string): boolean {
+  const who = reader?.();
+  return who?.kind === "person" && who.slots.includes(owner);
+}
+
+/**
+ * The text each operator socket is sent for one broadcast, or null for a socket that gets nothing of it. A frame that
+ * cannot be checked (the database cannot be read) goes to no one.
+ */
+export function operatorMessages(db: () => DatabaseType, event: string, payload: unknown): (reader: (() => Reader) | undefined) => string | null {
+  const ts = Date.now();
+  const whole = JSON.stringify({ event, payload, ts });
+  try {
+    const held = privateFrameFilter(db(), event, payload);
+    if (!held) return () => whole;
+    return (reader) => {
+      const frame = held(reader?.() ?? { kind: "nobody" });
+      if (!frame) return null;
+      return frame.payload === payload ? whole : JSON.stringify({ ...frame, ts });
+    };
+  } catch (err) {
+    logger.warn(`Withholding ${event} from the operator sockets: the private boards could not be checked: ${err instanceof Error ? err.message : err}`);
+    return () => null;
+  }
+}

@@ -13,6 +13,7 @@ export interface Config {
   engines?: EnginesConfig
   sessions?: {
     interruptOnNewMessage?: boolean
+    archiveOnDone?: boolean
     rateLimitStrategy?: "wait" | "fallback" | null
     fallbackEngine?: string | null
     staleChat?: {
@@ -86,6 +87,11 @@ export interface Config {
     tts?: { speed?: number; [key: string]: unknown }
     cues?: { enabled?: boolean; volume?: number }
     [key: string]: unknown
+  }
+  calendar?: {
+    google?: { clientId?: string; clientSecret?: string }
+    maxRunsPerUserPerDay?: number
+    runs?: { monthlyUsdPerUser?: number; concurrency?: number; allowUnpricedModels?: boolean; [key: string]: unknown }
   }
   portal?: {
     companyName?: string

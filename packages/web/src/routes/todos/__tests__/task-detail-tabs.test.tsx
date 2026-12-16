@@ -164,8 +164,8 @@ async function writeReply(text: string) {
   await screen.findByTestId("task-props-rail")
   await openTab(/^Comments/)
   fireEvent.click(await screen.findByTestId("activity-reply-c1"))
-  fireEvent.change(screen.getByTestId("composer-input"), { target: { value: text } })
-  fireEvent.change(screen.getByTestId("composer-file-input"), { target: { files: [new File(["log"], "trace.txt", { type: "text/plain" })] } })
+  fireEvent.change(screen.getByTestId("reply-composer-input"), { target: { value: text } })
+  fireEvent.change(screen.getByTestId("reply-composer-file-input"), { target: { files: [new File(["log"], "trace.txt", { type: "text/plain" })] } })
 }
 
 describe("Todo detail: one tab row", () => {
@@ -247,19 +247,20 @@ describe("Todo detail: a draft on Comments", () => {
     await openTab(/^Comments/)
 
     fireEvent.click(await screen.findByTestId("activity-reply-c1"))
-    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "half-written comment" } })
+    fireEvent.change(screen.getByTestId("reply-composer-input"), { target: { value: "half-written comment" } })
     const staged = new File(["log"], "trace.txt", { type: "text/plain" })
-    fireEvent.change(screen.getByTestId("composer-file-input"), { target: { files: [staged] } })
+    fireEvent.change(screen.getByTestId("reply-composer-file-input"), { target: { files: [staged] } })
     fireEvent.click(screen.getByTestId("activity-edit-start-c2"))
     fireEvent.change(screen.getByTestId("activity-edit-c2"), { target: { value: "My edited words" } })
 
     await openTab(/^Activity/)
-    expect(screen.queryByTestId("composer-input")).toBeNull()
+    expect(screen.queryByTestId("reply-composer-input")).toBeNull()
     await openTab(/^Comments/)
 
-    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("half-written comment")
-    expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Reply")
-    expect(screen.getByTestId("composer-pending").textContent).toContain("trace.txt")
+    expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("half-written comment")
+    expect(screen.getByTestId("reply-composer-input").getAttribute("aria-label")).toBe("Reply")
+    expect(screen.getByTestId("reply-composer-card").className).toContain("composer-card-active")
+    expect(screen.getByTestId("reply-composer-pending").textContent).toContain("trace.txt")
     expect((screen.getByTestId("activity-edit-c2") as HTMLTextAreaElement).value).toBe("My edited words")
   })
 })
@@ -270,7 +271,7 @@ describe("Todo detail: a send that settles after its tab has gone", () => {
     const send = held()
     writes.addComment = () => send.promise
     await writeReply("sent while switching")
-    fireEvent.click(screen.getByTestId("composer-send"))
+    fireEvent.click(screen.getByTestId("reply-composer-send"))
 
     await openTab(/^Activity/)
     await act(async () => { send.settle(true) })
@@ -279,6 +280,10 @@ describe("Todo detail: a send that settles after its tab has gone", () => {
     expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("")
     expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Add a comment")
     expect(screen.queryByTestId("composer-pending")).toBeNull()
+    expect(screen.queryByTestId("reply-composer-input")).toBeNull()
+    fireEvent.click(screen.getByTestId("activity-reply-c1"))
+    expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("")
+    expect(screen.queryByTestId("reply-composer-pending")).toBeNull()
   })
 
   it("puts a failed send's draft back, reply target and files with it", async () => {
@@ -286,16 +291,16 @@ describe("Todo detail: a send that settles after its tab has gone", () => {
     const send = held()
     writes.addComment = () => send.promise
     await writeReply("this one fails")
-    fireEvent.click(screen.getByTestId("composer-send"))
-    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("")
+    fireEvent.click(screen.getByTestId("reply-composer-send"))
+    expect(screen.queryByTestId("reply-composer-input")).toBeNull()
 
     await openTab(/^Activity/)
     await act(async () => { send.settle(false) })
     await openTab(/^Comments/)
 
-    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).value).toBe("this one fails")
-    expect(screen.getByTestId("composer-input").getAttribute("aria-label")).toBe("Reply")
-    expect(screen.getByTestId("composer-pending").textContent).toContain("trace.txt")
+    expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("this one fails")
+    expect(screen.getByTestId("reply-composer-input").getAttribute("aria-label")).toBe("Reply")
+    expect(screen.getByTestId("reply-composer-pending").textContent).toContain("trace.txt")
     expect(screen.getByTestId("task-callout").textContent).toBeTruthy()
   })
 
@@ -318,19 +323,19 @@ describe("Todo detail: a send that settles after its tab has gone", () => {
   })
 })
 
-describe("Todo detail: Activity is the history", () => {
-  it("shows field changes old → new and each run as one plain line with its handoff", async () => {
+describe("Todo detail: Activity", () => {
+  it("shows field changes old → new and each run as one card with its handoff", async () => {
     renderTask()
     await screen.findByTestId("task-props-rail")
     await openTab(/^Activity/)
     const activity = await screen.findByTestId("task-activity")
-    await waitFor(() => expect(within(activity).getByTestId("run-r1").textContent).toMatch(/Mason worked on this · Completed/))
+    await waitFor(() => expect(within(activity).getByTestId("run-r1").textContent).toMatch(/Mason worked on this.*Completed/))
     expect(within(activity).getByTestId("run-handoff-r1").textContent).toContain("Peak memory down")
     expect(within(activity).getByTestId("whisper-e2").textContent).toMatch(/changed status To do → In progress/)
     expect(activity.textContent).not.toMatch(/Run \d|Run started/)
-    // Comments have their own tab; no filter bar or second tab row under Activity.
-    expect(within(activity).queryByText("A comment body")).toBeNull()
-    expect(within(activity).queryByRole("tablist")).toBeNull()
+    // The top row is the only one: no second tab row or filter bar under Activity.
+    expect(screen.getAllByRole("tablist")).toHaveLength(1)
+    expect(activity.querySelector("[aria-pressed]")).toBeNull()
   })
 
   it("names an attempt still in flight as working, with no outcome", async () => {
@@ -339,7 +344,7 @@ describe("Todo detail: Activity is the history", () => {
     renderTask()
     await screen.findByTestId("task-props-rail")
     await openTab(/^Activity/)
-    await waitFor(() => expect(screen.getByTestId("run-r2").textContent).toMatch(/is working on this · Running/))
+    await waitFor(() => expect(screen.getByTestId("run-r2").textContent).toMatch(/is working on this.*Running/))
   })
 })
 

@@ -212,10 +212,9 @@ Every unit:
     auto-dispatch, activity, and the member views.
   - Phone: chat, board, todo, more and console.
   This includes the glass remnants U1a listed and the R3 "stays" dialogs outside U1a's files.
-- [ ] T113 **Skipped.** D16: if send-later is on `main`, add the board clock chip ("Starts Mon 09:00") in
-  `routes/todos/board/card.tsx` and on the phone board.
-  Send-later (https://github.com/hundredfoldhq/hundredfold/pull/612) is not on `main`, so the board has no
-  start time to show; per D16 the chip goes in with the retrofit that lands send-later.
+- [x] T113 D16: the board clock chip ("Starts Mon 09:00", a clock glyph, the full date and time in its tooltip and
+  accessible name) in `routes/todos/board/card.tsx`, which the phone board draws too.
+  Landed with send-later (https://github.com/hundredfoldhq/hundredfold/pull/612), restyled to Hero in the same change.
 - [x] T112 Contrast and overflow check (axe, or `docs/design/hero-theme/mockups/build/check.mjs`
   adapted to the live app) on those screens in light and dark: zero AA failures and no document
   scroll.

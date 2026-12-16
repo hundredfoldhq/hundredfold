@@ -1,4 +1,6 @@
+import type { DecisionReader } from "../decisions/types.js";
 import type { IncomingHttpHeaders } from "node:http";
+import { visibleFilter, type Visibility } from "../calendar/privacy/readable.js";
 import { verifySessionCapability } from "../mcp/identity.js";
 import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
@@ -41,6 +43,11 @@ export function toolCallerSessionId(headers: IncomingHttpHeaders): string | unde
     requireCapability: true,
   });
   return identity.kind === "session" ? identity.callerId : undefined;
+}
+
+/** Who reads a decision on a Todo this request returns: an agent tool call reads it as an agent (it can never answer), anyone else as the operator. */
+export function decisionReaderOfHeaders(headers: IncomingHttpHeaders): DecisionReader {
+  return toolCallerSessionId(headers) ? { kind: "agent" } : { kind: "operator" };
 }
 
 /** The sprints the request names, cleaned as the filter parser cleans them (an unusable list never gets this far). */
@@ -101,8 +108,11 @@ export function workItemPageFor(
   url: URL,
   filter: SearchWorkItemsFilter,
   page: { limit: number; offset: number },
+  visibility: Visibility,
 ): Record<string, unknown> {
   const sprintScope = applyAgentSprintScope(headers, url, filter);
-  const payload = workItemPagePayload(queryWorkItems({ ...filter, ...page }));
+  const payload = workItemPagePayload(
+    queryWorkItems(visibleFilter(visibility, { ...filter, ...page })), decisionReaderOfHeaders(headers), visibility.canSee,
+  );
   return sprintScope ? { ...payload, sprintScope } : payload;
 }

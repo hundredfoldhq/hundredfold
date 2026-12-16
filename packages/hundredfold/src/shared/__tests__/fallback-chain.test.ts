@@ -112,6 +112,24 @@ describe("precedence", () => {
   });
 });
 
+describe("origin: the written chain an editor opens", () => {
+  const c = config({ accounts: { A: { configDir: DIR_A, fallback: [{ engine: "codex" }] }, B: { configDir: DIR_B } } });
+
+  it("names the employee, the account or the engine the chain is written on", () => {
+    expect(resolve({ employee: employee({ fallback: [] }), session: { employee: "dev" } }).origin).toEqual({ source: "employee", id: "dev" });
+    expect(resolve({ config: c, employee: employee({ claudeConfigDir: DIR_B }), session: { employee: "dev" } }).origin).toEqual({ source: "account", id: "B" });
+    expect(resolve({ employee: employee(), session: { employee: "dev" } }).origin).toEqual({ source: "engine", id: "claude" });
+    expect(resolve({ session: { engine: "codex", model: "gpt" } }).origin).toEqual({ source: "engine", id: "codex" });
+    expect(resolve({ employee: employee({ claudeConfigDir: "/srv/operator/.claude-other" }) }).origin).toEqual({ source: "none" });
+  });
+
+  it("still names it while the session has its own target, whose chain is the one that runs", () => {
+    const own = resolve({ employee: employee({ fallback: [{ engine: "codex" }] }), session: { employee: "dev", fallbackTarget: { engine: "opencode", model: "openrouter/x" } } });
+    expect(own).toMatchObject({ source: "session", origin: { source: "employee", id: "dev" } });
+    expect(chainOf(own.links)).toEqual(["claude||opus", "opencode||openrouter/x"]);
+  });
+});
+
 describe("legacy strings in a chain", () => {
   const c = config({ fallback: ["claude:A", "codex"], accounts: { A: { configDir: DIR_A, fallback: ["opencode"] }, B: { configDir: DIR_B } } }, { codex: { bin: "codex", model: "gpt", fallback: ["claude:B"] } });
 

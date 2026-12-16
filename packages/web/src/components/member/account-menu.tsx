@@ -1,4 +1,6 @@
 import { lazy, Suspense, useState } from "react"
+import { useNavigate } from "react-router-dom"
+import { useFeatures } from "@/hooks/use-features"
 import { useAuth } from "@/routes/auth-provider"
 import { useMember } from "@/hooks/use-principal"
 import { HumanAvatar } from "@/components/ui/human-avatar"
@@ -9,14 +11,45 @@ import { LoadBoundary } from "@/components/ui/lazy-overlay"
 const ChangePasswordDialog = lazy(() => import("./change-password-dialog").then((m) => ({ default: m.ChangePasswordDialog })))
 const MemberSessionsDialog = lazy(() => import("./member-sessions-dialog").then((m) => ({ default: m.MemberSessionsDialog })))
 
-type Open = "closed" | "password" | "sessions"
+const TimeZoneDialog = lazy(() => import("./time-zone-dialog").then((m) => ({ default: m.TimeZoneDialog })))
 
-/** Name, change password, sessions, sign out: the whole of a member's account. */
+type Open = "closed" | "password" | "sessions" | "time-zone"
+
+const DIALOGS = { password: ChangePasswordDialog, sessions: MemberSessionsDialog, "time-zone": TimeZoneDialog }
+
+function AccountLabel({ name, email }: { name: string; email: string }) {
+  return (
+    <DropdownMenuLabel className="flex flex-col gap-0.5 px-2.5 py-2">
+      <span className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{name}</span>
+      <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{email}</span>
+    </DropdownMenuLabel>
+  )
+}
+
+/** Their own calendar's settings and time zone, where the calendar is on. */
+function CalendarEntries({ onTimeZone }: { onTimeZone: () => void }) {
+  const navigate = useNavigate()
+  const { data: features } = useFeatures()
+  if (features?.calendarEnabled !== true) return null
+  return (
+    <>
+      <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-calendar" onSelect={() => void navigate("/calendar/settings")}>
+        Calendar settings
+      </DropdownMenuItem>
+      <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-time-zone" onSelect={onTimeZone}>
+        Time zone…
+      </DropdownMenuItem>
+    </>
+  )
+}
+
+/** Name, change password, sessions, calendar, sign out: the whole of a member's account. */
 export function AccountMenu() {
   const member = useMember()
   const { logout } = useAuth()
   const [open, setOpen] = useState<Open>("closed")
   if (!member) return null
+  const OpenDialog = open === "closed" ? null : DIALOGS[open]
   const { displayName, email } = member.user
   return (
     <>
@@ -26,17 +59,14 @@ export function AccountMenu() {
             type="button"
             data-testid="account-menu"
             aria-label={`Account: ${displayName}`}
-            className="focus-outline flex flex-none items-center gap-2 rounded-full py-1 pl-1 pr-2 outline-none hover:bg-[var(--fill-quaternary)]"
+            className="focus-outline flex flex-none items-center gap-2 rounded-full py-1 pl-1 pr-2 outline-none max-md:min-h-11 max-sm:w-11 max-sm:justify-center max-sm:px-0 hover:bg-[var(--fill-quaternary)]"
           >
             <HumanAvatar name={displayName} size={28} />
             <span className="hidden max-w-[160px] truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)] sm:inline">{displayName}</span>
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
-          <DropdownMenuLabel className="flex flex-col gap-0.5 px-2.5 py-2">
-            <span className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{displayName}</span>
-            <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{email}</span>
-          </DropdownMenuLabel>
+          <AccountLabel name={displayName} email={email} />
           <DropdownMenuSeparator />
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-change-password" onSelect={() => setOpen("password")}>
             Change password…
@@ -44,18 +74,17 @@ export function AccountMenu() {
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-sessions" onSelect={() => setOpen("sessions")}>
             Sessions…
           </DropdownMenuItem>
+          <CalendarEntries onTimeZone={() => setOpen("time-zone")} />
           <DropdownMenuSeparator />
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-sign-out" onSelect={() => void logout()}>
             Sign out
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {open !== "closed" && (
+      {OpenDialog && (
         <LoadBoundary what="The account dialog" onFailed={() => setOpen("closed")}>
           <Suspense fallback={null}>
-            {open === "password"
-              ? <ChangePasswordDialog onClose={() => setOpen("closed")} />
-              : <MemberSessionsDialog onClose={() => setOpen("closed")} />}
+            <OpenDialog onClose={() => setOpen("closed")} />
           </Suspense>
         </LoadBoundary>
       )}

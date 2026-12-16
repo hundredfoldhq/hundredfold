@@ -205,7 +205,7 @@ function dispatcherHasHandedOff(callerId: string, item: WorkItem): boolean {
 }
 
 /** A Dispatcher the gateway started on THIS Todo, whether or not it has handed it on since. */
-function isDispatcherStartedFor(session: Session, item: WorkItem): boolean {
+export function isDispatcherStartedFor(session: Session, item: WorkItem): boolean {
   return session.employee === TODO_DISPATCHER_NAME
     && session.workItemId === item.id
     && !!session.sessionKey?.startsWith(todoDispatcherSessionKeyPrefix(item.id));

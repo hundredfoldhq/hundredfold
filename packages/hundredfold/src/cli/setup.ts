@@ -328,11 +328,13 @@ portal:
 #     autoCompact: { enabled: true, cacheWindowSeconds: 3600, minContextTokens: 100000, maxContextTokens: 400000 }
 #   opencode:
 #     autoCompact: { enabled: true, maxContextTokens: 300000 }
+# The calendar is in the app by default, and each person turns on their own. This takes it out for everyone.
+# calendar: { enabled: false }
 # Alerts. Failed cron jobs go to cron.alert*. LLM-free operator alerts (usage limits, a dead
 # Claude login) go to notifications.*, else cron.alert*, else a single-user Telegram allowlist.
 # cron: { alertConnector: slack, alertChannel: "#alerts" }
 # notifications: { connector: telegram, channel: "123456789" }   # chat id / channel id / #channel
-# Silence one kind of alert, leaving the rest: fallback, paused, stopped, resumed, claudeAuth, remoteHost, mcpAttach, registryFault.
+# Silence one kind of alert, leaving the rest: fallback, paused, stopped, resumed, claudeAuth, remoteHost, mcpAttach, registryFault, calendar.
 # notifications: { connector: telegram, channel: "123456789", events: { fallback: false } }
 
 logging:

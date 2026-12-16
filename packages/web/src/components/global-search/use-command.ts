@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react"
 import type { SearchRow } from "./rows"
-import type { Command, Verb } from "./verbs"
+import type { Verb } from "./verbs"
 
-/* What a command acts on. The object is the last result the operator picked out
- * in find mode — the thing they were just looking at — and it is held across the
- * clearing of the field that typing ">" needs. A row of the wrong kind is no
+/* What a verb acts on. The object is the last result the operator picked out
+ * in quick open — the thing they were just looking at — and it is held while a
+ * command is searched for and picked. A row of the wrong kind is no
  * object at all, which is what puts the picker up instead of a guess. */
 
 /** A row a verb can act on. Recents are places the operator went, not records. */
 export type CommandObject = Extract<SearchRow, { result: unknown }>
 
 export interface CommandMode {
-  command: Command
-  verb: Verb | undefined
+  verb: Verb
+  /** The rest of the field: `new`'s title, and no other verb's business. */
+  argument: string
   /** The verb's object, once one of the right kind is in hand. */
   object: CommandObject | undefined
   /** The verb wants an object and has none, so the pane asks for one. */
@@ -28,38 +29,42 @@ function objectOf(row: SearchRow | undefined, kind: "todo" | "cron"): CommandObj
 }
 
 export function useCommandMode(
-  command: Command | null,
-  /** The list's selection, which only find mode has. */
+  /** Whether the field is in command mode at all, a verb open or not. */
+  commands: boolean,
+  /** The verb whose form is open, if one is. */
+  verb: Verb | null,
+  argument: string,
+  /** Quick open's selection, which only quick open has. */
   selectedRow: SearchRow | undefined,
   /** Closing the overlay ends the session the pin belongs to. */
   open: boolean,
 ): CommandMode | undefined {
-  const active = command !== null
   const [pinned, setPinned] = useState<SearchRow | undefined>(undefined)
   const [chosen, setChosen] = useState<SearchRow | undefined>(undefined)
 
-  // Find mode keeps the pin current; command mode holds what it inherited,
+  // Quick open keeps the pin current; command mode holds what it inherited,
   // because the search behind it has stood down and has no selection to offer.
   // A recent is a place the operator went, not a row a verb can write to.
   useEffect(() => {
-    if (!active && selectedRow && selectedRow.kind !== "recent") setPinned(selectedRow)
-  }, [active, selectedRow])
+    if (!commands && selectedRow && selectedRow.kind !== "recent") setPinned(selectedRow)
+  }, [commands, selectedRow])
 
-  useEffect(() => { if (!active) setChosen(undefined) }, [active])
+  // A fresh form asks its own question: an object picked for one verb is not
+  // carried to the next.
+  useEffect(() => { setChosen(undefined) }, [verb?.name, commands])
   useEffect(() => {
     if (open) return
     setPinned(undefined)
     setChosen(undefined)
   }, [open])
 
-  if (!command) return undefined
-  const wanted = command.verb?.object
-  const object = wanted ? objectOf(chosen ?? pinned, wanted) : undefined
+  if (!verb) return undefined
+  const object = verb.object ? objectOf(chosen ?? pinned, verb.object) : undefined
   return {
-    command,
-    verb: command.verb,
+    verb,
+    argument,
     object,
-    needsObject: Boolean(wanted) && !object,
+    needsObject: Boolean(verb.object) && !object,
     chooseObject: setChosen,
   }
 }

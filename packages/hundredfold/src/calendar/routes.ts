@@ -1,0 +1,295 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Database as DatabaseType } from "better-sqlite3";
+import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
+import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
+import { calendarOn } from "../shared/calendar-config.js";
+import { initDb } from "../shared/db.js";
+import { logger } from "../shared/logger.js";
+import type { HundredfoldConfig } from "../shared/types.js";
+import { isTodoId } from "../work-items/id.js";
+import { getWorkItem, type WorkItem } from "../work-items/store.js";
+import { BLOCK_ROUTES } from "./block-routes.js";
+import { BUSY_ROUTES } from "./busy-routes.js";
+import type { CalendarCaller } from "./caller.js";
+import { CHANGE_ROUTES } from "./change-routes.js";
+import { EVENT_ROUTES } from "./google/event-routes.js";
+import { configPathOf } from "./config-path.js";
+import type { GoogleAuth } from "./google/oauth.js";
+import {
+  googleDisconnect, googleFinish, googleSettings, googleStart, googleStatus, googleSyncNow, type GoogleCall,
+} from "./google/routes.js";
+import type { GoogleSync } from "./google/sync.js";
+import { PLAN_ROUTES } from "./plan-routes.js";
+import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
+import { calendarReply } from "./privacy/calendar-replies.js";
+import type { Visibility } from "./privacy/readable.js";
+import { calendarView, readRange } from "./range.js";
+import type { CalendarRepair } from "./repair-service.js";
+import { CalendarError, causeOf, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
+import { seedConfigFile } from "./runs/config.js";
+import { checkConfig } from "./runs/gates.js";
+import { RUN_ROUTES } from "./runs/routes.js";
+import type { LiveWork } from "./series-live-work.js";
+import { SERIES_ROUTES } from "./series-routes.js";
+import type { CalendarRuns } from "./runs/service.js";
+import { scheduleWriteFor } from "./schedule-access.js";
+import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
+import {
+  ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
+  type OwnerSettingsPatch,
+} from "./store.js";
+import { canonicalTimeZone } from "./time.js";
+import { scheduleView } from "./todo-schedule.js";
+
+/**
+ * The calendar's HTTP surface (specs/013-todo-calendar/contracts/calendar-api.md): `/api/calendar*` and
+ * `/api/work-items/:id/schedule`. All of it answers 404 while `calendar.enabled` is off.
+ */
+
+export { readCalendarBody };
+
+export interface CalendarApiDeps {
+  getConfig(): HundredfoldConfig;
+  /** Who is asking; undefined once the refusal is written. */
+  caller(): CalendarCaller | undefined;
+  /** What private boards let this caller see. */
+  visibility(): Visibility;
+  /** True once a session detached from the Todo has been refused. */
+  refuseDetached(todoId: string): boolean;
+  /** Whether the caller may close a Todo they read. */
+  mayClose(todoId: string): boolean;
+  /** The live work that stops an agent session skipping an occurrence (call C39); nothing stops a person. */
+  liveWork(todoId: string): LiveWork | undefined;
+  /** Why content may not move from one board to another for this caller (FR-073), or undefined. */
+  boardMove(move: BoardMove, confirmed: boolean): BoardMoveRefusal | undefined;
+  /** Tell the gateway's listeners a Todo's scheduling fields changed. */
+  announce(item: WorkItem): void;
+  /** The gateway's repair service, which keeps each calendar placed. */
+  repair(): CalendarRepair;
+  /** The gateway's Google connections. */
+  google(): GoogleAuth;
+  /** The gateway's sync of them. */
+  googleSync(): GoogleSync;
+  /** The instance home. */
+  home: string;
+  /** The gateway's scheduler runs. */
+  runs(): CalendarRuns;
+  /** The calling session, when it proves which one it is. */
+  provenSession(): string | undefined;
+  /** A calendar was just turned on: the hourly job is switched on the first time. */
+  turnedOn(): void;
+}
+
+export function refuseCalendarDisabled(res: ServerResponse): void {
+  json(res, { error: "The calendar is not enabled", code: "calendar_disabled" }, 404);
+}
+
+export function answerRefusal(res: ServerResponse, refusal: Refusal): void {
+  const { ok: _ok, status, ...body } = refusal;
+  json(res, body, status);
+}
+
+function readCalendar(r: CalendarRequest): void {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const query = r.route.url.searchParams;
+  const owner = ownerFor(r, caller, query.get("owner") ?? undefined);
+  if (!owner) return;
+  const db = initDb();
+  const config = r.deps.getConfig();
+  const range = readRange(query.get("from"), query.get("to"), ownerTimeZone(db, owner, config));
+  if (!range.ok) return badRequest(r.res, range.error);
+  r.deps.repair().flush(owner);
+  const reply = calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config));
+  json(r.res, { ...reply, enabled: readCalendarOwner(db, owner)?.enabled === true, nextRunAt: r.deps.runs().nextRunAt(owner) });
+}
+
+function settingsBody(owner: string, deps: CalendarApiDeps) {
+  const db = initDb();
+  const config = deps.getConfig();
+  const row = readCalendarOwner(db, owner);
+  return {
+    owner,
+    enabled: row?.enabled ?? false,
+    timeZone: ownerTimeZone(db, owner, config),
+    defaultScheduleId: row?.defaultScheduleId ?? null,
+    configPath: configPathOf(owner),
+    configProblems: checkConfig(config, owner).problems,
+    // Why runs are held though the file is not at fault (call C37).
+    runsHeld: deps.runs().heldProblem(owner),
+  };
+}
+
+function readSettings(r: CalendarRequest): void {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const owner = ownerFor(r, caller, r.route.url.searchParams.get("owner") ?? undefined);
+  if (owner) json(r.res, settingsBody(owner, r.deps));
+}
+
+/** Each setting a body may carry: its stored value, or undefined when what was sent is not one. */
+const SETTINGS: Readonly<Record<keyof OwnerSettingsPatch, readonly [(value: unknown) => unknown, string]>> = {
+  enabled: [(value) => (typeof value === "boolean" ? value : undefined), "a boolean"],
+  timeZone: [(value) => (value === null ? null : canonicalTimeZone(value)), "an IANA time zone or null"],
+  defaultScheduleId: [(value) => (typeof value === "string" ? value : undefined), "a schedule id"],
+};
+
+function parseSettings(body: Record<string, unknown>): OwnerSettingsPatch | string {
+  const patch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (key === "owner") continue;
+    if (!Object.hasOwn(SETTINGS, key)) return `Unsupported field: ${key}`;
+    const [read, wanted] = SETTINGS[key as keyof OwnerSettingsPatch];
+    const stored = read(value);
+    if (stored === undefined) return `${key} must be ${wanted}`;
+    patch[key] = stored;
+  }
+  return Object.keys(patch).length > 0 ? patch : "Name at least one setting to change";
+}
+
+/** What a calendar gets when it is turned on: its config file and, the first time, the hourly job (FR-051, FR-052). */
+function turnOn(r: CalendarRequest, owner: string): void {
+  try {
+    seedConfigFile(owner);
+  } catch (error) {
+    // The calendar works on the defaults without the file.
+    logger.warn(`[calendar] could not seed the config file of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  r.deps.turnedOn();
+}
+
+async function writeSettings(r: CalendarRequest): Promise<void> {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const body = await readCalendarBody(r.req, r.res);
+  if (!body) return;
+  const owner = ownerFor(r, caller, body.owner);
+  if (!owner) return;
+  const patch = parseSettings(body);
+  if (typeof patch === "string") return badRequest(r.res, patch);
+  // Turning one on is its owner's consent to the hourly runs, which spend (call C51).
+  if (patch.enabled !== undefined && caller.kind === "session") {
+    throw new CalendarError(403, "calendar_owner_forbidden", "Only its owner turns a calendar on or off, in the app");
+  }
+  const config = r.deps.getConfig();
+  try {
+    updateOwnerSettings(initDb(), owner, patch, config);
+  } catch (err) {
+    if (err instanceof UnknownScheduleError) return badRequest(r.res, err.message);
+    throw err;
+  }
+  if (patch.enabled === true) turnOn(r, owner);
+  // Turned on, or moved to another zone: what is placed depends on both.
+  r.deps.repair().request(owner, causeOf(caller, owner));
+  json(r.res, settingsBody(owner, r.deps));
+}
+
+/** The Todo a schedule route names, else undefined once the 404 is written. */
+function namedTodo(r: CalendarRequest): WorkItem | undefined {
+  const id = r.params.id;
+  const item = isTodoId(id) ? getWorkItem(id) : undefined;
+  if (!item) notFound(r.res);
+  return item;
+}
+
+function readSchedule(r: CalendarRequest): void {
+  if (!r.deps.caller()) return;
+  const item = namedTodo(r);
+  if (!item) return;
+  const db = initDb();
+  const view = scheduleView(db, item);
+  r.deps.repair().flush(view.owner);
+  json(r.res, scheduleView(db, item));
+}
+
+/** An agent says what it did to whoever asked, so it is also told whether anything will come of it. */
+function scheduleReply(db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
+  const view = scheduleView(db, item);
+  return caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view;
+}
+
+async function patchSchedule(r: CalendarRequest): Promise<void> {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const item = namedTodo(r);
+  if (!item || r.deps.refuseDetached(item.id)) return;
+  const body = await readCalendarBody(r.req, r.res);
+  if (!body) return;
+  const precondition = readTodoEditPrecondition(r.req, body);
+  if (!precondition.ok) return json(r.res, precondition.body, precondition.status);
+  const parsed = parseSchedulePatch(body);
+  if (!parsed.ok) return answerRefusal(r.res, parsed);
+  const db = initDb();
+  const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
+  if (!written.ok) return answerRefusal(r.res, written);
+  if (written.updatedFields.length > 0) r.deps.announce(written.item);
+  json(r.res, scheduleReply(db, caller, written.item));
+}
+
+/** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
+function googleCall(r: CalendarRequest): GoogleCall | undefined {
+  const caller = r.deps.caller();
+  return caller && {
+    res: r.res, caller, auth: r.deps.google(), sync: r.deps.googleSync(), db: initDb(), home: r.deps.home,
+    canReadBoard: (department) => r.deps.visibility().canReadBoard(department),
+  };
+}
+
+async function readGoogleStatus(r: CalendarRequest): Promise<void> {
+  const call = googleCall(r);
+  if (call) await googleStatus(call, r.route.url.searchParams.get("owner") ?? undefined);
+}
+
+function postGoogle(handle: (call: GoogleCall, body: Record<string, unknown>) => void | Promise<void>) {
+  return async (r: CalendarRequest): Promise<void> => {
+    const call = googleCall(r);
+    const body = call && await readCalendarBody(r.req, r.res);
+    if (call && body) await handle(call, body);
+  };
+}
+
+const ROUTES: readonly CalendarRoute[] = [
+  { method: "GET", pattern: "/api/calendar", run: readCalendar },
+  { method: "GET", pattern: "/api/calendar/settings", run: readSettings },
+  { method: "PATCH", pattern: "/api/calendar/settings", run: writeSettings },
+  { method: "GET", pattern: "/api/work-items/:id/schedule", run: readSchedule },
+  { method: "PATCH", pattern: "/api/work-items/:id/schedule", run: patchSchedule },
+  { method: "GET", pattern: "/api/calendar/google/status", run: readGoogleStatus },
+  { method: "POST", pattern: "/api/calendar/google/start", run: postGoogle(googleStart) },
+  { method: "POST", pattern: "/api/calendar/google/finish", run: postGoogle(googleFinish) },
+  { method: "PATCH", pattern: "/api/calendar/google", run: postGoogle(googleSettings) },
+  { method: "POST", pattern: "/api/calendar/google/sync", run: postGoogle(googleSyncNow) },
+  { method: "POST", pattern: "/api/calendar/google/disconnect", run: postGoogle(googleDisconnect) },
+  ...EVENT_ROUTES,
+  ...BUSY_ROUTES,
+  ...BLOCK_ROUTES,
+  ...PLAN_ROUTES,
+  ...CHANGE_ROUTES,
+  ...RUN_ROUTES,
+  ...SERIES_ROUTES,
+];
+
+/** True when the request was answered. The caller hands over only calendar paths. */
+export async function handleCalendarApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  route: ParsedRoute,
+  deps: CalendarApiDeps,
+): Promise<boolean> {
+  if (!calendarOn(deps.getConfig())) {
+    refuseCalendarDisabled(res);
+    return true;
+  }
+  for (const candidate of ROUTES) {
+    const params = candidate.method === route.method ? matchRoute(candidate.pattern, route.pathname) : null;
+    if (!params) continue;
+    try {
+      await candidate.run({ req, res, route, deps, params });
+    } catch (error) {
+      if (!(error instanceof CalendarError)) throw error;
+      json(res, { error: error.message, code: error.code }, error.status);
+    }
+    return true;
+  }
+  return false;
+}

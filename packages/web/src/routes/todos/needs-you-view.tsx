@@ -21,6 +21,7 @@ import { ProvenanceIcon, StatusCircle } from "./state-glyph"
 import { reasonOf, rollupOf } from "./board/card"
 import { useBoardTrees } from "./board/use-board"
 import { useOpenDetails, useSetWorkItemStatus } from "./use-todos"
+import { NeedsYouDecisionEntry } from "./needs-you-decision"
 import { displayNameOf, formatRelativeTime, stopMoveOf } from "./util"
 
 /* Todos v2 slice 6 stage C — the Attention inbox restyled to the approved
@@ -224,14 +225,16 @@ function NeedsYouCard({
       </div>
 
       <div className="ml-[58px] mt-3.5 flex flex-wrap items-center gap-2.5">
-        <RouteMenu
-          label="Unblock…"
-          item={item}
-          openChildren={openChildren}
-          busy={resolving}
-          onTransition={onTransition}
-          testId="needs-unblock"
-        />
+        {kind !== "deadline" && (
+          <RouteMenu
+            label="Unblock…"
+            item={item}
+            openChildren={openChildren}
+            busy={resolving}
+            onTransition={onTransition}
+            testId="needs-unblock"
+          />
+        )}
         <Button variant="ghost" data-testid="needs-open" onClick={() => onOpen(item.id)} className={`${BTN} text-[var(--text-tertiary)]`}>
           Open
         </Button>
@@ -331,7 +334,14 @@ export function NeedsYouView({
             {group.label}
             <span className="tracking-normal text-[var(--text-quaternary)]">{group.items.length}</span>
           </div>
-          {group.items.map((item) => (
+          {group.items.map((item) => item.openDecision ? (
+            <NeedsYouDecisionEntry
+              key={item.id}
+              item={item}
+              idLine={attentionIdLine(item, group.kind, detailById.get(item.id))}
+              onOpen={onOpen}
+            />
+          ) : (
             <NeedsYouCard
               key={item.id}
               item={item}

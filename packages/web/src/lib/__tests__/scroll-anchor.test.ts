@@ -145,3 +145,128 @@ describe('restoreVisibleAnchor', () => {
     expect(list.node.scrollTop).toBe(1230)
   })
 })
+
+/**
+ * A two-column board: rows are laid out per column, so a row's top is its index
+ * within its own column. Column B sits to the right of A; `scrolledRight` moves
+ * the scrollport so that only B is in view.
+ */
+const COLUMN = 'data-col'
+
+interface Board {
+  node: HTMLDivElement
+  setColumns: (columns: Record<string, string[]>) => void
+  offsetOf: (id: string) => number
+}
+
+function mountBoard(columns: Record<string, string[]>, scrolledRight = false): Board {
+  const node = document.createElement('div')
+  document.body.append(node)
+  const columnEls = () => Array.from(node.querySelectorAll<HTMLElement>(`[${COLUMN}]`))
+  const rowsOf = (col: Element) => Array.from(col.querySelectorAll<HTMLElement>(`[${ATTRIBUTE}]`))
+  const tallest = () => Math.max(0, ...columnEls().map((col) => rowsOf(col).length)) * ROW_H
+  let scrollTop = 0
+
+  Object.defineProperty(node, 'clientHeight', { configurable: true, get: () => VIEWPORT_H })
+  Object.defineProperty(node, 'scrollHeight', { configurable: true, get: () => tallest() })
+  Object.defineProperty(node, 'scrollTop', {
+    configurable: true,
+    get: () => scrollTop,
+    set: (next: number) => { scrollTop = Math.max(0, Math.min(next, Math.max(0, tallest() - VIEWPORT_H))) },
+  })
+
+  const setColumns = (next: Record<string, string[]>) => {
+    node.replaceChildren(...Object.entries(next).map(([name, ids]) => {
+      const col = document.createElement('div')
+      col.setAttribute(COLUMN, name)
+      col.replaceChildren(...ids.map((id) => {
+        const row = document.createElement('div')
+        row.setAttribute(ATTRIBUTE, id)
+        return row
+      }))
+      return col
+    }))
+  }
+  setColumns(columns)
+
+  const offsetOf = (id: string) => {
+    const row = node.querySelector<HTMLElement>(`[${ATTRIBUTE}="${id}"]`)!
+    return rowsOf(row.closest(`[${COLUMN}]`)!).indexOf(row) * ROW_H - scrollTop
+  }
+  const rect = (left: number, top: number, width: number, height: number) => ({
+    top, bottom: top + height, height, left, right: left + width, width, x: left, y: top, toJSON: () => ({}),
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this === node) return rect(0, 0, 400, VIEWPORT_H) as DOMRect
+    const id = this.getAttribute(ATTRIBUTE)
+    if (!id || !node.contains(this)) return rect(0, 0, 0, 0) as DOMRect
+    // Column A is the first child: 0..190, or off to the left once the board is scrolled right.
+    const index = columnEls().indexOf(this.closest(`[${COLUMN}]`) as HTMLElement)
+    const left = index * 210 - (scrolledRight ? 210 : 0)
+    return rect(left, offsetOf(id), 190, ROW_H) as DOMRect
+  })
+  return { node, setColumns, offsetOf }
+}
+
+describe('a board of columns', () => {
+  it('does not chase an anchored card into another column', () => {
+    const board = mountBoard({ todo: rows(1, 60), doing: [] })
+    board.node.scrollTop = 1230
+    const anchor = captureVisibleAnchor(board.node, ATTRIBUTE, null, COLUMN)
+    expect(anchor.id).toBe('TSK-21')
+
+    // The card is dispatched: it leaves the tall column for the top of an empty one.
+    board.setColumns({ todo: rows(1, 60).filter((id) => id !== 'TSK-21'), doing: ['TSK-21'] })
+    restoreVisibleAnchor(board.node, anchor)
+
+    // Measured in its new column the card sits ~1230px above where it was, which would carry the
+    // reader to the top of the board. The column the reader was in only lost one row.
+    expect(board.node.scrollTop).toBe(1230 - ROW_H)
+  })
+
+  it('measures the next card in the column when the anchored one has left it', () => {
+    // A second tall column makes the board's own height say nothing about the reader's column.
+    const board = mountBoard({ todo: rows(1, 60), doing: rows(101, 90) })
+    board.node.scrollTop = 1230
+    const anchor = captureVisibleAnchor(board.node, ATTRIBUTE, null, COLUMN)
+
+    board.setColumns({ todo: rows(1, 60).filter((id) => id !== 'TSK-21'), doing: ['TSK-21', ...rows(101, 90)] })
+    restoreVisibleAnchor(board.node, anchor)
+
+    // The card below it is back at its offset, and the board is no shorter: the height delta would have said 0.
+    expect(board.offsetOf('TSK-22')).toBe(30)
+  })
+
+  it('measures only the rows near the anchor, however long the columns are', () => {
+    const board = mountBoard({ todo: rows(1, 400), doing: rows(1001, 400) })
+    board.node.scrollTop = 1230
+    const measure = vi.mocked(HTMLElement.prototype.getBoundingClientRect)
+    measure.mockClear()
+
+    captureVisibleAnchor(board.node, ATTRIBUTE, null, COLUMN)
+
+    // The rows above the anchor, the anchor, its few neighbours and the one that ends the walk: this runs
+    // on every scroll event, and a read of every row below the reader forces layout for all of them.
+    expect(measure.mock.calls.length).toBeLessThan(40)
+  })
+
+  it('still holds a card that stays in its column', () => {
+    const board = mountBoard({ todo: rows(1, 60), doing: [] })
+    board.node.scrollTop = 1230
+    const anchor = captureVisibleAnchor(board.node, ATTRIBUTE, null, COLUMN)
+
+    board.setColumns({ todo: [...rows(58, 3), ...rows(1, 57)], doing: [] })
+    restoreVisibleAnchor(board.node, anchor)
+
+    expect(board.offsetOf('TSK-21')).toBe(-30)
+  })
+
+  it('anchors on a card the reader can see, not one in a column scrolled out of view', () => {
+    const board = mountBoard({ todo: rows(1, 60), doing: rows(101, 60) }, true)
+    board.node.scrollTop = 1230
+
+    const anchor = captureVisibleAnchor(board.node, ATTRIBUTE, null, COLUMN)
+
+    expect(anchor.id).toBe('TSK-121')
+  })
+})

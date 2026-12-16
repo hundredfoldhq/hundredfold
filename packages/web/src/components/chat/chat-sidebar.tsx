@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
+import { dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import {
   getReadSessions,
   loadExpandedState,
@@ -53,6 +54,7 @@ import { isTerminalSession } from "@/lib/terminal-session"
 import { TERMINAL_AVATAR } from "@/components/ui/employee-avatar"
 import { compareByRecency, isVisibleSource } from "@/components/chat/session-sources"
 import { MobileSessionRow } from "@/components/chat/mobile-session-row"
+import { DesktopWorkspaceSwitcher } from "@/components/workspaces/desktop-workspace-switcher"
 import { WorkspaceTitle } from "@/components/workspaces/workspace-title"
 import { SessionDepartmentBadge } from "@/components/session-department-badge"
 import {
@@ -1840,18 +1842,22 @@ export function ChatSidebar({
           below is the only line. The band owns its own top safe-area inset:
           the chat route is `chromeless`, so PageLayout reserves none. */}
       <div
-        data-chat-list-controls
+        data-chat-list-controls data-window-top-row=""
+        {...dragRegionProps()}
         className={cn(
           "shrink-0 bg-[var(--sidebar-bg)] px-3 pb-2 pt-[max(var(--safe-top),8px)] transition-shadow duration-150",
           listScrolled && "shadow-[0_1px_0_0_var(--separator)]",
         )}
       >
-        {variant === "mobile" ? <WorkspaceTitle /> : null}
+        {variant === "mobile" ? <WorkspaceTitle /> : (
+          // Steps over the macOS window buttons' cutout in the panel's corner (window-chrome.css); 0 elsewhere.
+          <div className="pl-[var(--window-controls-notch)]"><DesktopWorkspaceSwitcher /></div>
+        )}
         {/* Selection bar — replaces the resting/search band while a batch is
             being assembled. Archive and Delete are disabled at zero selected
             rather than hidden, so the actions never move under the finger. */}
         {selectionMode ? (
-          <div className="flex h-9 items-center gap-1">
+          <div {...dragRegionProps()} className="flex h-9 items-center gap-1">
             <button
               onClick={exitSelection}
               aria-label="Cancel selection"
@@ -1887,13 +1893,14 @@ export function ChatSidebar({
             </button>
           </div>
         ) : null}
-        <div className={cn("relative flex min-h-9 items-center", selectionMode && "hidden")}>
+        <div {...dragRegionProps()} className={cn("relative flex min-h-9 items-center", selectionMode && "hidden")}>
           {/* Resting controls — fade/disable while the search field is open. Below ~265px the
               row wraps: the view switch keeps the first line and the actions take a second,
               right-aligned one, so the last icon is never clipped at the new minimum. While the
               search field is open it leaves the flow, so a wrapped row cannot make the band
               taller than the field it is hiding (the field is absolutely positioned over it). */}
           <div
+            {...dragRegionProps()}
             className={cn(
               "flex w-full flex-wrap items-center gap-2 transition-opacity duration-200 [transition-timing-function:var(--ease-smooth)] motion-reduce:transition-none",
               searchOpen ? "pointer-events-none absolute inset-x-0 opacity-0" : "opacity-100",

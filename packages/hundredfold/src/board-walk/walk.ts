@@ -11,13 +11,12 @@ import { validateCronSchedule } from "../cron/validation.js";
 import { readRules, boardWalkPath, hostTimezone, missingDefaultSections, readTemplateRules, runnerModelMatches, withRunnerOverrides, type BoardWalkRules, type BoardWalkSettings } from "./settings.js";
 import { findBoardWalkJob } from "./job.js";
 import { buildCapacitySnapshot, claudeFiveHour, type SnapshotDeps } from "./snapshot.js";
-import { listOpenTodos } from "./board.js";
+import { listOpenTodos, listWalkable } from "./board.js";
 import { buildPrompt } from "./prompt.js";
 import type { StartDecision } from "./decisions.js";
 import { stuckEpisode } from "./apply.js";
 import { walkCallBudget, WalkTools, type WalkToolResult } from "./turn.js";
 import { routeTurn } from "./route-turn.js";
-import { listWorkItems } from "../work-items/store.js";
 import { cachedResolver, ghResolver, type LinkResolver } from "./pr-state.js";
 import { BOARD_WALK_SESSION_KEY_PREFIX, BOARD_WALK_STARTED_BY } from "./started-sessions.js";
 import { appendTick, readState, readTicks, writeState, type BoardWalkState, type TickEntry, type TickRecord } from "./store.js";
@@ -382,7 +381,7 @@ async function walkBoard(frame: TickFrame, rules: BoardWalkRules, state: BoardWa
   const maxCalls = walkCallBudget(openIds.length);
   const prompt = buildPrompt({
     settings, rules: rules.body, defaults: missingDefaultSections(rules.body, w.templateRules()), snapshot,
-    board: { open: openIds.length, inReview: listWorkItems({ status: "in_review" }).length }, maxCalls,
+    board: { open: openIds.length, inReview: listWalkable("in_review").length }, maxCalls,
   });
   let attempt = await runAttempt(frame, rules, state, { openIds, prompt, suffix: "" });
   if (toolsNeverArrived(attempt.turn, attempt.tools)) {

@@ -167,3 +167,23 @@ describe("a member socket dies with its session", () => {
     expect(gone.closedWith).toBe(4401);
   });
 });
+
+describe("whether a broadcast would reach a member", () => {
+  it("is while one of their own sockets is open on a valid session, and each that joins is heard of", async () => {
+    const { memberSockets } = h.rt;
+    const pat = await h.join("reached@example.test", "viewer", "ops", "Pat");
+    const socket = connect(pat);
+    expect([memberSockets.reaches(pat.userId), memberSockets.reaches("nobody")]).toEqual([true, false]);
+    socket.readyState = 3;
+    expect(memberSockets.reaches(pat.userId)).toBe(false);
+    let joined = 0;
+    const stop = memberSockets.onJoined(() => void (joined += 1));
+    const back = connect(pat);
+    expect([joined, memberSockets.reaches(pat.userId)]).toEqual([1, true]);
+    stop();
+    memberSockets.remove(back);
+    expect(memberSockets.reaches(pat.userId)).toBe(false);
+    memberSockets.remove(connect(pat));
+    expect(joined).toBe(1);
+  });
+});

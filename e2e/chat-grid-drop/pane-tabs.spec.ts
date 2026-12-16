@@ -83,7 +83,8 @@ async function pointIn(locator: Locator, fx: number, fy: number): Promise<{ x: n
 
 test('sidebar clicks preview, double-click keeps, and the strip re-orders and closes', async ({ browser }) => {
   const { context, page, ids: [a, b, c, d], dialogs } = await openWithChat(browser, { video: true })
-  await expect(strip(page)).toHaveCount(0)
+  // A lone chat has its strip too, with the one tab.
+  await expect.poll(() => tabIds(strip(page))).toEqual([a])
 
   await openFromSidebar(page, b)
   await expect(strip(page)).toHaveCount(1)
@@ -114,9 +115,9 @@ test('sidebar clicks preview, double-click keeps, and the strip re-orders and cl
   await page.keyboard.press('Delete')
   await expect.poll(() => tabIds(strip(page))).toEqual([c, d])
 
-  // Middle-click closes an inactive tab; × closes the last but one and the strip goes away.
+  // Middle-click closes an inactive tab; the one left keeps the strip.
   await tab(page, c).click({ button: 'middle' })
-  await expect(strip(page)).toHaveCount(0)
+  await expect.poll(() => tabIds(strip(page))).toEqual([d])
   await expect(pane(page, d)).toBeVisible()
   // Delete and Backspace on a tab close the tab; they must not also reach the delete-session shortcut.
   expect(dialogs).toEqual([])
@@ -213,6 +214,42 @@ test("a tab dragged to a pane edge splits, joins another pane by a centre drop, 
   await context.close()
 })
 
+test('a page tab drags like a chat tab: it splits out from the strip, joins a pane, re-orders among pages, and survives a reload', async ({ browser }) => {
+  const { context, page, ids: [a] } = await openWithChat(browser, { video: true })
+  const rail = (label: string) => page.locator('nav[aria-label="Primary"]').getByRole('link', { name: label, exact: true })
+  const LIMITS = 'app:limits'
+  const CRON = 'app:cron'
+  await rail('Limits').click()
+  await rail('Cron').click()
+  await expect.poll(() => tabIds(strip(page))).toEqual([LIMITS, CRON, a])
+  await expect(cell(page, CRON)).toHaveAttribute('draggable', 'true')
+  await expect(tab(page, CRON)).toHaveAttribute('aria-selected', 'true')
+  // The page's own render settles before a press on its tab: a strip replaced mid-press loses the drag.
+  await page.waitForTimeout(600)
+
+  // Edge: the Cron page tab dragged to the right edge of the grid becomes a pane of its own.
+  await drag(page, tab(page, CRON), await pointIn(page.getByTestId('chat-grid'), 0.94, 0.5))
+  await expect(page.locator('[data-chat-grid-pane]')).toHaveCount(2)
+  await expect.poll(() => tabIds(stripWith(page, CRON))).toEqual([CRON])
+  await expect.poll(() => tabIds(stripWith(page, a))).toEqual([LIMITS, a])
+  await page.screenshot({ path: artifactPath('page-tab-split.png') })
+
+  // A lone page tab is a handle too: Limits dragged onto the middle of the Cron pane joins its strip.
+  const cronPane = page.locator('[data-chat-grid-pane]').filter({ has: page.locator(`[data-pane-tab-id="${CRON}"]`) })
+  await drag(page, tab(page, LIMITS), await pointIn(cronPane, 0.5, 0.55))
+  await expect.poll(() => tabIds(stripWith(page, CRON))).toEqual([CRON, LIMITS])
+
+  // Within the strip: Limits dragged ahead of Cron.
+  const head = await tab(stripWith(page, CRON), CRON).boundingBox()
+  await drag(page, tab(stripWith(page, CRON), LIMITS), { x: head!.x + 4, y: head!.y + head!.height / 2 })
+  await expect.poll(() => tabIds(stripWith(page, CRON))).toEqual([LIMITS, CRON])
+
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(page.locator('[data-chat-grid-pane]')).toHaveCount(2)
+  await expect.poll(() => tabIds(stripWith(page, CRON))).toEqual([LIMITS, CRON])
+  await context.close()
+})
+
 test('tabs, their order and the preview mark survive a reload', async ({ browser }) => {
   const { context, page, ids: [a, b, c] } = await openWithChat(browser, {})
   await openFromSidebar(page, b)
@@ -290,16 +327,15 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
-test('browsing the sidebar replaces the preview chat instead of growing a strip', async ({ browser }) => {
+test('browsing the sidebar replaces the preview chat instead of adding a tab', async ({ browser }) => {
   const { context, page } = await openGridPage(browser, { clearWorkingSet: true, reducedMotion: true })
   const [a, b] = await seededSessionIds(page)
 
   // A bare visit opens the newest chat by itself; that chat is a preview, so choosing another
-  // replaces it and the pane keeps its single-chat chrome.
+  // replaces it and the strip keeps its one tab.
   await openFromSidebar(page, a)
   await openFromSidebar(page, b)
-  await expect(strip(page)).toHaveCount(0)
+  await expect.poll(() => tabIds(strip(page))).toEqual([b])
   await expect(page.locator('[data-chat-grid-pane]')).toHaveCount(1)
-  await expect(page.locator('[data-more-menu]:visible').first()).toBeVisible()
   await context.close()
 })

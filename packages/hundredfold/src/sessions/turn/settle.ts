@@ -10,6 +10,7 @@ import {
   updateSession,
   type UpdateSessionFields,
 } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { settleTurn, type SettleTurnInput } from "./completion.js";
 import type { EngineAttempt } from "./engine-run.js";
@@ -253,7 +254,7 @@ function answeredReceipt(
     ...interruptionOf(result, quietPreempted),
     cost: result.cost,
     durationMs: result.durationMs,
-    accounting: { cost: result.cost, numTurns: result.numTurns, ...(model ? { model } : {}) },
+    accounting: accountingOf(result, model),
     ...filed,
     ...confirmedCompaction(run, result, quietPreempted),
     fields: servedFields(run.input, buildTerminalFields(run, meteredContextTokens(run, result), verdict, { stillLost: !resumesAfter(run, filed), result }), !result.error && !quietPreempted),

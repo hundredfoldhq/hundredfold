@@ -66,6 +66,16 @@ describe('gateway boot ordering', () => {
     expect(replay).toBeGreaterThan(arm);
   });
 
+  it('tells the attach gate its boot arm is still to come before the Todo sweeps start the dispatch ticker', () => {
+    const hold = callIndex('holdForBootAttachArm();');
+    const todoSweeps = callIndex('startTodoSweeps(apiContext)');
+    const arm = callIndex('await armHundredfoldAttachGate(currentConfig.mcp');
+
+    expect(hold).toBeLessThan(todoSweeps);
+    expect(hold).toBeLessThan(arm);
+    expect(serverSource.indexOf('holdForBootAttachArm();', hold + 1)).toBe(-1);
+  });
+
   it('retries persisted pending callback queues after engines/configuration reload', () => {
     const reloadStart = callIndex('const reloadConfig = (): void =>');
     const reloadEnd = callIndex('apiContext.reloadConfig = reloadConfig');

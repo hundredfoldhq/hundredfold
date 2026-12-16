@@ -9,6 +9,7 @@ import {
 import { useOnboarding } from '@/hooks/use-onboarding'
 import { useRootCssVariables } from '@/hooks/use-root-css-variables'
 import { PRODUCT_NAME } from "@/lib/brand"
+import { onGatewayLayoutSwitch } from "@/lib/native-gateway-layout"
 
 interface EmployeeDisplay {
   emoji: string
@@ -63,6 +64,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   // empty #root that index.html ships. loadSettings() returns the defaults when
   // window is absent, so a non-browser render still gets them.
   const [settings, setSettings] = useState<HundredfoldSettings>(loadSettings)
+
+  // Switching gateways in the native app puts the outgoing gateway's names away and brings the
+  // incoming one's back; what was read from storage before then is the other gateway's.
+  useEffect(() => {
+    const stop = onGatewayLayoutSwitch(() => setSettings(loadSettings()))
+    return () => {
+      stop()
+    }
+  }, [])
 
   // Onboarding status/names come from the shared react-query key so the whole
   // app fires exactly one /api/onboarding request (the wizard consumes it too).

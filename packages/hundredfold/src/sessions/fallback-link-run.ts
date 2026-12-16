@@ -14,6 +14,7 @@ import type { EngineSubstitution } from "./engine-override.js";
 import { isRemoteClaudeAccount } from "../shared/engine-account.js";
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { recordAccountRateLimit } from "./rate-limit-account.js";
+import { timedEngine } from "./run-timed.js";
 import type { SubstituteChoice } from "./rate-limit-substitute.js";
 
 /**
@@ -110,7 +111,7 @@ export async function runLink(args: RunLinkArgs): Promise<LinkResult> {
   const { opts, remoteTarget } = walk;
   const name = choice.engine as EngineName;
   try {
-    return await engine.run({
+    return await timedEngine(engine).run({
       prompt,
       resumeSessionId: substitution.resumeSessionId,
       systemPrompt: opts.systemPrompt,

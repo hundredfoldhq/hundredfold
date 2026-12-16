@@ -16,6 +16,7 @@ import { sessionFallbackConfigProblems } from "./session-fallback-config.js";
 import type { HundredfoldConfig } from "./types.js";
 import { todoRecoveryProblems } from "./todo-recovery-config.js";
 import { todoDepartmentsProblems } from "./todo-departments-config.js";
+import { calendarConfigProblems, calendarSecretEnvNames } from "./calendar-config.js";
 import { remoteMcpProblems } from "./remote-mcp-config.js";
 import { proxyTrustProblems } from "./proxy-trust-config.js";
 import { warnAboutHookProblems } from "./board-hooks-config.js";
@@ -52,6 +53,7 @@ export function validateConfigShape(config: unknown, options: { tolerateDuplicat
   const c = config as Record<string, any>;
 
   problems.push(...contextConfigProblems(c.context), ...sessionFallbackConfigProblems(c.sessions), ...validateKnowledgeShape(c.knowledge));
+  problems.push(...calendarConfigProblems(c.calendar));
 
   if (c.gateway !== undefined) {
     if (typeof c.gateway !== "object" || c.gateway === null || Array.isArray(c.gateway)) {
@@ -156,8 +158,9 @@ export function loadConfig(): HundredfoldConfig {
   // Every other process the gateway starts drops these variables (child-env.ts).
   setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
   rememberOpencodeAccounts(config);
-  // Likewise the voice provider keys: the gateway resolves them itself (voiceKeyEnvironment), no child gets them.
-  setVoiceKeyEnv(voiceKeyEnvNames(config.voice));
+  // Likewise the voice provider keys and the calendar's OAuth secret: the gateway resolves them itself
+  // (voiceKeyEnvironment), no child gets them.
+  setVoiceKeyEnv([...voiceKeyEnvNames(config.voice), ...calendarSecretEnvNames(config.calendar)]);
   return config;
 }
 
@@ -273,7 +276,7 @@ const CONFIG_TOP_LEVEL_KEY_SET: Record<keyof HundredfoldConfig, true> = {
   hundredfold: true, gateway: true, engines: true, models: true, connectors: true,
   logging: true, mcp: true, plugins: true, budgets: true, sessions: true,
   cron: true, notifications: true, workflows: true, portal: true, context: true, knowledge: true,
-  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true,
+  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true, calendar: true,
 };
 export const CONFIG_TOP_LEVEL_KEYS = [...new Set([...Object.keys(CONFIG_TOP_LEVEL_KEY_SET), ...nameAliases((n) => n.codename)])]; // the instance block under either codename: a save must not drop an older file's
 

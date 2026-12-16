@@ -77,6 +77,12 @@ photographs the closed and open states and the settings page's native selects.
 four departments, one scoped, managers with reports). `capture-ui.sh` writes it only when one of those
 screens is named, or no screen is, so the other screens' fixtures and baselines do not move.
 
+## The inspector's fallback chain
+
+`chat-fallback-chain`, `-serving`, `-override`, `-none` and `-auto-resume` (`screens-fallback.mjs`) show the chat
+inspector's Model section in each state of a session's fallback chain. The chain is written into the gateway's answers
+in the browser, so they need no engine installed.
+
 ## Settings-family screens
 
 `settings`, `settings-engines`, `settings-connectors`, `settings-plugins`, `skills`, `skill-detail`, `cron`,
@@ -86,6 +92,42 @@ from `seed-pages.mjs`, written (with notes switched on) only when one of the ski
 screens is named, or no screen is. The hooks block makes the api seed's Todo writes fire, so the Hooks
 screen's run log holds real rows. The logs screen filters to the cron lines and the auto-dispatch screen
 rewrites the rules path, because the gateway's own lines name the sandbox's paths.
+
+## The calendar's screens
+
+`scripts/check-calendar-ui.sh <out-dir> [scene ...]` opens every calendar screen and state, desktop and phone, light
+and dark, photographs each one and holds it to the same rules. It exits non-zero when a scene breaks one, so it can be
+run again after a merge:
+
+```sh
+pnpm build
+scripts/check-calendar-ui.sh shots/calendar            # everything, 45 minutes or more
+scripts/check-calendar-ui.sh shots/calendar 'tab-*' settings-file
+```
+
+- `calendar/seed.mjs` fills a sandbox through the gateway's own routes: a full week for the operator (risk, conflicts,
+  a day off, repeating Todos with a stack, every way a scheduler run can end) and a member for each state that would
+  spoil it: not turned on, nothing planned, a broken config file with a failing sync, a model with no known price, a
+  run that is going with Google's consent gone.
+- `calendar/fake-google.mjs` stands in for Google inside the gateway, and the repository's fake engine for Claude.
+  Nothing leaves the machine.
+- `calendar/scenes.mjs` lists the scenes: whose browser, which address, and the presses that lead there. A state that
+  would take hours to come about, and a refusal, are answered by the scene instead. `shows` is what must be on the
+  screen for the scene to count: without it, a state that has gone would pass for one that is fine.
+- `calendar/rules.mjs` (with `in-page.js`, the part run in the page) is what each is held to: WCAG AA contrast as the mock-ups' `build/contrast.mjs` works it out,
+  text cut off without an ellipsis, anything that scrolls sideways or spills out of its box, a control under another
+  one, and on a phone a control smaller than 44px (40px in Settings, which draws its rows so). Text that is cut short with
+  an ellipsis is listed in `report.json` to be compared with the mock-up, and fails nothing.
+
+`HUNDREDFOLD_CHECK_THEMES`, `HUNDREDFOLD_CHECK_VIEWPORTS`, `HUNDREDFOLD_CHECK_BROWSER` and `HUNDREDFOLD_CHECK_REPO`
+narrow it or point it at another build; `HUNDREDFOLD_CHECK_HOLD=1` leaves the sandbox up afterwards to look around in.
+
+## Shared controls
+
+`member-board`, `member-account-menu`, `member-new-todo` and `board-share-dialog` (`screens-controls.mjs`) show a board
+member's header, a menu opened by a click, their New Todo dialog, and a board's sharing dialog with a removal to confirm
+and its filled button hovered. Headless Firefox reports no hover, so take the last one with
+`HUNDREDFOLD_CAPTURE_BROWSER=chromium`.
 
 ## Settings
 

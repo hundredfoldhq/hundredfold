@@ -11,12 +11,14 @@ export function slugTitle(slug: string): string {
 }
 
 /** The name to show for one department row, given its slug. */
-export function departmentTitleOf(dept: Pick<DepartmentRowWire, "displayName"> | undefined, slug: string): string {
+export function departmentTitleOf(dept: Pick<DepartmentRowWire, "displayName" | "personal"> | undefined, slug: string): string {
+  // A personal board's slug is whatever was free; to its owner, the only one who sees it, it is "Personal".
+  if (dept?.personal) return "Personal"
   const name = dept?.displayName?.trim()
   return name || slugTitle(slug)
 }
 
 /** The name to show for `slug`, looked up in the department rows (which carry `displayName`). Rows still loading, or without the slug, fall back to the slug. */
-export function departmentNameIn(rows: ReadonlyArray<Pick<DepartmentRowWire, "slug" | "displayName">> | undefined, slug: string): string {
+export function departmentNameIn(rows: ReadonlyArray<Pick<DepartmentRowWire, "slug" | "displayName" | "personal">> | undefined, slug: string): string {
   return departmentTitleOf(rows?.find((dept) => dept.slug === slug), slug)
 }
