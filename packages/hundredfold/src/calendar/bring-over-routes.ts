@@ -7,6 +7,7 @@ import { BringOverRefusal, bringOver, previewBringOver, type BringOverContext } 
 import { operatorAccountChoices, readOperatorChoice, reconcile } from "./operator-account.js";
 import { CalendarError, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
 import { turnOnCalendar } from "./turn-on.js";
+import type { CalendarCaller } from "./caller.js";
 import type { ChangeAuthor } from "./changes.js";
 
 /**
@@ -20,9 +21,8 @@ import type { ChangeAuthor } from "./changes.js";
 const refused = (status: number, code: string, message: string): CalendarError => new CalendarError(status, code, message);
 
 /** The chosen account's id, once this request is its own browser's and the choice may be acted on; else the refusal. */
-function chosenAccountOf(r: CalendarRequest, db: DatabaseType): string {
-  const caller = r.deps.caller();
-  if (caller?.kind !== "person" || caller.gateway || !caller.slot.startsWith("user:")) {
+function chosenAccountOf(r: CalendarRequest, caller: CalendarCaller, db: DatabaseType): string {
+  if (caller.kind !== "person" || caller.gateway || !caller.slot.startsWith("user:")) {
     throw refused(403, "bring_over_own_account_only", "Only the operator's own account, signed in on its own browser, brings over what was typed on its other calendar");
   }
   const userId = caller.slot.slice("user:".length);
@@ -74,9 +74,11 @@ async function move(r: CalendarRequest, ctx: BringOverContext, slot: string, fin
 
 async function bring(r: CalendarRequest): Promise<void> {
   const db = initDb();
-  const body = await readCalendarBody(r.req, r.res);
-  if (!body) return;
-  const slot = `user:${chosenAccountOf(r, db)}`;
+  // Undefined once the refusal of a caller who has no calendar is written.
+  const caller = r.deps.caller();
+  const body = caller && await readCalendarBody(r.req, r.res);
+  if (!caller || !body) return;
+  const slot = `user:${chosenAccountOf(r, caller, db)}`;
   const asked = askedOf(body);
   const ctx: BringOverContext = { db, home: r.deps.home, config: r.deps.getConfig() };
   try {

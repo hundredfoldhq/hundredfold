@@ -295,20 +295,24 @@ function zoneIsSeeded(db: DatabaseType, owner: string, config: CalendarConfigSou
   return zone === null || zone === instanceTimeZone(config);
 }
 
+/** What a person types in rows, each with the count of it on a calendar: a label for the setting to say, and the question. */
+const TYPED_ROWS: ReadonlyArray<readonly [label: string, sql: string]> = [
+  ["busy time", "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 0"],
+  ["days off", "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 1"],
+  ["changed days", "SELECT COUNT(*) FROM calendar_day_overrides WHERE owner = ?"],
+  ["repeating Todos", "SELECT COUNT(*) FROM calendar_series WHERE owner = ?"],
+  ["hand-placed blocks", `SELECT COUNT(*) FROM calendar_work_blocks WHERE ${TYPED_BLOCKS_SQL} AND done_min = 0`],
+  ["work marked done", "SELECT COUNT(*) FROM calendar_work_blocks WHERE owner = ? AND done_min > 0"],
+  ["a Google connection", "SELECT COUNT(*) FROM calendar_connections WHERE owner = ?"],
+];
+
 /**
  * What a person typed on this calendar, which nothing moves to `@operator`'s until it is agreed how (call C60), so a
  * calendar that holds any of it stays on. Empty when there is none. A schedule, a file or a zone that is still what
  * turning the calendar on gave it is not typed. Read after the placer has had its say, so a block it placed is gone.
  */
 export function typedOnCalendar(db: DatabaseType, owner: string, config: CalendarConfigSource, home?: string): string[] {
-  const held: string[] = [];
-  if (count(db, "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 0", owner)) held.push("busy time");
-  if (count(db, "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 1", owner)) held.push("days off");
-  if (count(db, "SELECT COUNT(*) FROM calendar_day_overrides WHERE owner = ?", owner)) held.push("changed days");
-  if (count(db, "SELECT COUNT(*) FROM calendar_series WHERE owner = ?", owner)) held.push("repeating Todos");
-  if (count(db, `SELECT COUNT(*) FROM calendar_work_blocks WHERE ${TYPED_BLOCKS_SQL} AND done_min = 0`, owner)) held.push("hand-placed blocks");
-  if (count(db, "SELECT COUNT(*) FROM calendar_work_blocks WHERE owner = ? AND done_min > 0", owner)) held.push("work marked done");
-  if (count(db, "SELECT COUNT(*) FROM calendar_connections WHERE owner = ?", owner)) held.push("a Google connection");
+  const held = TYPED_ROWS.filter(([, sql]) => count(db, sql, owner)).map(([label]) => label);
   if (!schedulesAreSeeded(db, owner)) held.push("schedules you changed");
   if (!zoneIsSeeded(db, owner, config)) held.push("a time zone you set");
   if (!fileIsSeeded(owner, home)) held.push("a calendar file you changed");

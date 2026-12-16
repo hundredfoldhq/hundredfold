@@ -36,7 +36,9 @@ export function override(rig: Rig, owner: string, date: string, reason: string |
     .run(owner, date, reason, stamp);
 }
 
-export function schedule(rig: Rig, owner: string, name: string, weekly: object, id = `sch_t${++seq}`, zone: string | null = null): string {
+export function schedule(rig: Rig, owner: string, name: string, weekly: object, own: { id?: string; zone?: string } = {}): string {
+  const id = own.id ?? `sch_t${++seq}`;
+  const zone = own.zone ?? null;
   rig.db.prepare("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .run(id, owner, name, zone, JSON.stringify(weekly), stamp, stamp);
   return id;

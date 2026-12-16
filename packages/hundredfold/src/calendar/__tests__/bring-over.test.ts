@@ -130,7 +130,7 @@ describe("schedules (calendar_schedules, todo_schedule)", () => {
   it("is told, where the zones differ, which hours keep their clock time", async () => {
     turnOnOwn(rig, "Asia/Tokyo");
     schedule(rig, ana, "Mornings", MORNINGS);
-    schedule(rig, ana, "Tokyo evenings", MORNINGS, undefined, "Asia/Tokyo");
+    schedule(rig, ana, "Tokyo evenings", MORNINGS, { zone: "Asia/Tokyo" });
     const seen = await preview();
     // Hours with a zone of their own keep their moment; the rest, the calendar's own two included, read in the new zone.
     expect(seen.keepsClockTime.workHours).toContain("Mornings");

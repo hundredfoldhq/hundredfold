@@ -176,8 +176,9 @@ days and repeats keep their clock time, which is then another moment. The previe
 | `todo_schedule` | Not touched. The alias already answers `@operator`, and its `schedule_id` works again once the hours have moved |
 | `calendar_schedules` | Moved with their ids. One equal in hours and zone to one of the same name there is not: what names it is pointed at that one. Same name, other hours: moved as "<name> (2)" |
 | `calendar_day_overrides` | Kept by date and clock time. Moved, unless `@operator` has one that day. Then `@operator`'s stays, and the other is listed as left behind |
-| `calendar_busy_blocks`, and the side table of their kinds | Moved with their ids. A whole-day one is stored as the instants its day began and ended in the old zone, so where the zones differ it is cut again to the same dates in the new one |
-| `calendar_work_blocks` | Those set by hand and those with work done: moved with their ids. The rest were released when the alias applied. Two pins that now overlap both stay, as a conflict |
+| `calendar_busy_blocks` | Moved with their ids. A whole-day one is stored as the instants its day began and ended in the old zone, so where the zones differ it is cut again to the same dates in the new one. One that repeats keeps its clock time, one that does not keeps its moment |
+| `calendar_busy_kinds` | Follows its busy row, by the same id |
+| `calendar_work_blocks` | Those set by hand and those with work done: moved with their ids. The rest were released when the alias applied. Two pins that now overlap both stay, as a conflict. A block has no field for private words, so a moved one is given one fixed sentence of the calendar's own ("Brought over from the other calendar"), and the reason it had stays behind. Its run is let go, and so is the Google event it was written to, unless the connection moves too |
 | `calendar_deadline_states` | Deleted. The next placement writes them |
 | `calendar_series`, `calendar_occurrences` | The series changes owner and keeps its id, so no Todo is made twice. Its words are the board's, not the calendar's, so nothing new is shown |
 | `calendar_connections`, `calendar_external_events`, `calendar_google_events`, and the token file | Moved together if `@operator` has no Google account connected. The token file's name comes from the owner: the new one is written first, then the rows change in one transaction, then the old file goes, so a crash leaves a spare file and never a lost connection. If both are connected, `@operator`'s stays and the other is disconnected in the usual way. Titles still show only to the owner and those on their personal board |
@@ -186,11 +187,51 @@ days and repeats keep their clock time, which is then another moment. The previe
 | `calendar_changes` | Not moved: it holds words. Undoing one of them is refused afterwards, with the reason |
 | `calendar_notices`, `calendar_hook_runs` | Not moved: logs |
 | `calendar_causes` | `repair` and `owed` rows are deleted, `series:` rows follow their series, `run:` rows stay |
+| `todo_time_precision` | Not moved: it is about a Todo, not a calendar |
+| `calendar_operator_account` | Not moved. Afterwards `own_off_user_id` is set, as the choice sets it when it turns the other calendar off, so ending the choice turns it back on, empty |
+| `calendar_operator_events` | Not moved: it says who chose the operator's account |
 | `calendar/user-<id>.md` | If `calendar/operator.md` is still as shipped, the other's text replaces it. Otherwise the operator's stays and the page shows the other beside it, to copy from. The old file is kept |
 | A personal board under the account's own name, from when it was a member | Not a calendar, and not moved. It stays a personal board of the same person |
 
-One row in `calendar_changes` (`config`) lists the ids that moved, with no words, so it can be put back by hand. The app
-offers no undo: a second move back would need every rule here in reverse, for something done once.
+One row in `calendar_changes` (`config`, id `bring-over`, on `@operator`'s calendar) lists the ids that moved, with no words, so
+it can be put back by hand. The app offers no undo: a second move back would need every rule here in reverse, for something
+done once.
+
+**What the button does, call by call (C80).**
+
+1. **Who and when.** Only the chosen account, from the browser it signed in on: not an agent session, a connector (which
+   replays an account's request under the gateway's own token, with no browser behind it), the gateway's own token, a
+   browser with no account or another owner. Where the instance has more than one active owner the choice must be
+   **confirmed** first (`409 operator_account_confirm`): until then every owner reads `@operator`'s calendar and personal
+   board, so the words would reach them. With one active owner, chosen is enough.
+2. **Private words** go under `@operator`'s personal board, so only those who read that board read them; words already
+   private keep the boards they had as well. If there is no such board the move is refused (`409 no_personal_board`), and
+   the board is not made for it. A move with no words in it does not need one.
+3. **A work block's reason** has no private-words field, so a moved block gets one fixed sentence of the calendar's own
+   (`OWN_REASONS`), and its old reason stays behind. The preview counts them.
+4. **A calendar that is off.** If `@operator`'s calendar was never turned on, or is off, the move turns it on, with the zone
+   and default hours it takes from the other if it had none, as the choice does (`turnsOnOperator`).
+5. **Afterwards** the other calendar is off, with no zone and no default hours, and `own_off_user_id` is set, as the choice
+   sets it, so ending the choice turns it back on, empty. One equal to a schedule of `@operator`'s is deleted after what
+   named it was pointed at that one.
+6. **The calendar file.** Its text lands in `calendar/operator.md` when that is still as shipped, which is not private
+   words: the preview says so and shows it under `named`, together with the names of the hours. The last good settings
+   (`state/calendar/settings-*.json`) go with it, so they match the file. Otherwise `operator.md` stays and the other's text
+   is shown beside it. The old file is kept whole in `calendar/brought-over/`, so that the calendar reads as unedited. The
+   file is carried after the rows, so a crash between them is finished by pressing again.
+7. **Something in progress.** A scheduler run open on either calendar is judged against the calendar as it is when it is
+   submitted: a change to a block that has moved is refused ("No such Todo on this calendar"), and a placement over what
+   was brought over is refused as overlapping. A Google sync that started before the move writes nothing for the calendar
+   it moved away from, since each of its writes is made only while the connection it started with is still there. Neither
+   needed anything new.
+8. **Preview and move are one function** that works out a plan and then applies it. The preview carries the plan's
+   fingerprint, and the move sends it back. The move works the plan out again inside its transaction, and if it is not the
+   one that was shown it answers `409 bring_over_changed` with the new preview and moves nothing.
+9. **Earlier changes.** Undoing a change made on the other calendar before the move, or a scheduler run of it, is refused
+   afterwards, with the reason.
+10. **A crash** between writing the token file and changing the rows leaves a spare file and the connection where it was; a
+    crash between the rows and deleting the old file leaves a spare file and the connection at its new owner. Neither loses
+    the connection. No token is printed, logged or returned, in an error either.
 
 ## 3. The personal department (C81 to C85)
 

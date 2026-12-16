@@ -177,29 +177,38 @@ function stale(ctx: BringOverContext, changed: Changed): Outcome {
   return { kind: "stale", preview: previewOf(ctx, changed.plan) };
 }
 
+/** What can be said before anything is touched: what can never be done now, nothing to do, or a plan that is not the one seen. */
+function beforeTouching(ctx: BringOverContext, plan: Plan, seen: string): Outcome | undefined {
+  const refusal = planRefusal(plan);
+  if (refusal) throw refuse(409, refusal.code, refusal.message, previewOf(ctx, plan));
+  if (isEmpty(plan)) throw refuse(409, "nothing_to_bring", "There is nothing on that calendar to bring over", previewOf(ctx, plan));
+  return fingerprintOf(plan) === seen ? undefined : { kind: "stale", preview: previewOf(ctx, plan) };
+}
+
+/** The rows move in one transaction; if they do not, the copy of the token file is the one thing there is to take back. */
+function moveRows(ctx: BringOverContext, from: string, seen: string, author: ChangeAuthor, copied: boolean): { plan: Plan; preview: Preview } | Outcome {
+  try {
+    return applyOnce(ctx, from, seen, author);
+  } catch (error) {
+    if (copied && !readConnection(ctx.db, OPERATOR_ASSIGNEE)) removeTokens(ctx.home, OPERATOR_ASSIGNEE);
+    if (error instanceof Changed) return stale(ctx, error);
+    throw error;
+  }
+}
+
 /**
  * Do what the person saw, the preview of `seen`. Answers `stale`, moving nothing, when what would be done is not that now.
  * Throws a `BringOverRefusal` for what can never be done now.
  */
 export function bringOver(ctx: BringOverContext, from: string, seen: string, author: ChangeAuthor, hooks: BringOverHooks = {}): Outcome {
   const first = planBringOver(ctx, from);
-  const refusal = planRefusal(first);
-  if (refusal) throw refuse(409, refusal.code, refusal.message, previewOf(ctx, first));
-  if (isEmpty(first)) throw refuse(409, "nothing_to_bring", "There is nothing on that calendar to bring over", previewOf(ctx, first));
-  if (fingerprintOf(first) !== seen) return { kind: "stale", preview: previewOf(ctx, first) };
+  const early = beforeTouching(ctx, first, seen);
+  if (early) return early;
   const held = first.connection.kind === "none" ? undefined : readTokens(ctx.home, from);
   const copied = first.connection.kind === "move" && copyTokens(ctx.home, from, OPERATOR_ASSIGNEE);
   hooks.afterTokenCopied?.();
-  let done: { plan: Plan; preview: Preview };
-  try {
-    done = applyOnce(ctx, from, seen, author);
-  } catch (error) {
-    // Nothing moved, so the connection is where it was and the copy is the only thing there is to take back.
-    if (copied && !readConnection(ctx.db, OPERATOR_ASSIGNEE)) removeTokens(ctx.home, OPERATOR_ASSIGNEE);
-    if (error instanceof Changed) return stale(ctx, error);
-    throw error;
-  }
+  const done = moveRows(ctx, from, seen, author, copied);
+  if ("kind" in done) return done;
   hooks.afterRows?.();
   return { kind: "moved", preview: done.preview, finish: finishing(ctx, done.plan, held, hooks.revoke) };
 }
-

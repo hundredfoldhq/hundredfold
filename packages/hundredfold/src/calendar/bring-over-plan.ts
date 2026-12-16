@@ -129,16 +129,21 @@ function scheduleSteps(db: DatabaseType, from: string, to: string, zones: Plan["
 
 /* ── The other calendar's owner row, and what `@operator`'s takes ──────────── */
 
+/** The default hours the other calendar had, as `@operator`'s will have them: where they went, if they went. */
+function defaultHoursOf(db: DatabaseType, from: string, schedules: Plan["schedules"]): string | null {
+  const id = readCalendarOwner(db, from)?.defaultScheduleId ?? null;
+  const merged = schedules.merged.find((merge) => merge.id === id);
+  if (merged) return merged.into;
+  return schedules.moved.some((move) => move.id === id) ? id : null;
+}
+
 function targetStep(db: DatabaseType, from: string, to: string, schedules: Plan["schedules"], config: BringOverContext["config"]): TargetStep {
   const row = readCalendarOwner(db, to);
   if (row?.enabled) return { turnOn: false, zone: null, defaultSchedule: null };
-  const own = readCalendarOwner(db, from);
-  const defaultId = own?.defaultScheduleId ?? null;
-  const into = schedules.merged.find((merge) => merge.id === defaultId)?.into ?? (schedules.moved.some((move) => move.id === defaultId) ? defaultId : null);
   return {
     turnOn: true,
     zone: row?.timeZone ? null : ownerTimeZone(db, from, config),
-    defaultSchedule: row?.defaultScheduleId ? null : into,
+    defaultSchedule: row?.defaultScheduleId ? null : defaultHoursOf(db, from, schedules),
   };
 }
 

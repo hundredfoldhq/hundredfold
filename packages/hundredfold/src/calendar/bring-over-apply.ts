@@ -18,8 +18,8 @@ import type { BusyStep, OverrideStep, Plan } from "./bring-over-types.js";
 const unique = (boards: readonly string[]): string[] => [...new Set(boards)];
 
 /** A word, from text the calendar's owner typed: private to the operator's personal board, so others read "Busy". */
-function addWord(db: DatabaseType, plan: Plan, entity: string, id: string, field: string, words: string): void {
-  setLiveWords(db, { owner: plan.to, entity, id }, new Map([[field, { words, boards: [plan.board!] }]]));
+function addWord(db: DatabaseType, plan: Plan, thing: { entity: string; id: string }, field: string, words: string): void {
+  setLiveWords(db, { owner: plan.to, ...thing }, new Map([[field, { words, boards: [plan.board!] }]]));
 }
 
 /** Words that were private already go with what they are about, and keep the boards they had besides the personal one. */
@@ -60,7 +60,7 @@ function moveOverride(db: DatabaseType, plan: Plan, step: OverrideStep): void {
   db.prepare("UPDATE calendar_day_overrides SET owner = ?, reason = ? WHERE owner = ? AND date = ?")
     .run(plan.to, asWords ? null : text, plan.from, step.date);
   if (step.held) carryWords(db, plan, "override", overrideId(plan.from, step.date), overrideId(plan.to, step.date));
-  if (step.reason && text !== null) addWord(db, plan, "override", overrideId(plan.to, step.date), "reason", text);
+  if (step.reason && text !== null) addWord(db, plan, { entity: "override", id: overrideId(plan.to, step.date) }, "reason", text);
 }
 
 function moveBusy(db: DatabaseType, plan: Plan, step: BusyStep, at: string): void {
@@ -72,8 +72,8 @@ function moveBusy(db: DatabaseType, plan: Plan, step: BusyStep, at: string): voi
   db.prepare('UPDATE calendar_busy_blocks SET owner = ?, title = ?, "start" = ?, "end" = ?, reason = ?, updated_at = ? WHERE id = ?')
     .run(plan.to, hides("title") ? null : row.title, step.start, step.end, row.noted === 1 && hides("note") ? null : row.reason, at, step.id);
   if (step.held.length > 0) carryWords(db, plan, "busy", step.id, step.id);
-  if (step.words.includes("title")) addWord(db, plan, "busy", step.id, "title", row.title!);
-  if (step.words.includes("note")) addWord(db, plan, "busy", step.id, "note", row.reason!);
+  if (step.words.includes("title")) addWord(db, plan, { entity: "busy", id: step.id }, "title", row.title!);
+  if (step.words.includes("note")) addWord(db, plan, { entity: "busy", id: step.id }, "note", row.reason!);
 }
 
 /** A moved block says one sentence of the calendar's own: its old reason has no field of private words, so it stays behind. */
