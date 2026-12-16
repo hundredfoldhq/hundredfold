@@ -85,6 +85,15 @@ function release(state: State, block: PlanBlock, reason: string): void {
   state.released.push({ block, reason })
 }
 
+/**
+ * Why a Todo's blocks that may move are let go outright. Work carried from a sprint that closed keeps the blocks it had;
+ * what was put in a sprint that has not started never had a right to any.
+ */
+function noLongerHis({ todo }: Job): string | null {
+  if (todo.fixed) return "Covered by its fixed time"
+  return todo.sprintWait === "planned" ? "Its sprint has not started" : null
+}
+
 /** Sorts one existing block into kept, released or movable. */
 function triage(state: State, block: PlanBlock, job: Job | undefined): void {
   if (!job) return keep(state, block)
@@ -93,7 +102,8 @@ function triage(state: State, block: PlanBlock, job: Job | undefined): void {
   if (block.start < state.calendar.now) return keep(state, block)
   if (job.todo.closed) return release(state, block, "Todo closed")
   if (block.pinned || block.source === "google" || block.doneMin > 0) return keep(state, block)
-  if (job.todo.fixed) return release(state, block, "Covered by its fixed time")
+  const gone = noLongerHis(job)
+  if (gone) return release(state, block, gone)
   state.movable.set(block.todoId, [...(state.movable.get(block.todoId) ?? []), block])
 }
 
@@ -327,6 +337,29 @@ function cutExcess(state: State, job: Job): void {
   }
 }
 
+/**
+ * A block that ends after its deadline, in a time that has freed up since it was placed there, moves up: it is let go
+ * when some of its work would now find free time before the deadline, and placed again in the earliest. A deadline's
+ * state is read from a plan made from scratch, so without this the state says the work fits while the block stays.
+ * Where nothing earlier is free nothing is let go, so a second repair changes nothing.
+ */
+function releaseLate(state: State, job: Job): void {
+  if (state.options.mode !== "repair" || !job.schedulable || job.dueAt === null) return
+  const { calendar } = state
+  const due = job.dueAt
+  const late = trimmable(state, job).filter((block) => block.end > due && !isFrozen(calendar, block))
+  if (late.length === 0) return
+  const rest = state.kept.filter((block) => !late.includes(block))
+  const probe = new Workload(calendar.snapshot.buffers.betweenBlocksMin)
+  // The same blocks a placement counts: ended within the last day too, for the breaks owed after them.
+  rest.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => probe.add(block))
+  const own = rest.filter((block) => block.todoId === job.todo.id)
+  const filling: Filling = { job, left: ceilGrid(plannedMin(calendar, late)), used: dayUse(calendar, own) }
+  const early = (spans: readonly Span[]) => spans.reduce((sum, span) => sum + Math.max(0, Math.min(span.end, due) - span.start), 0)
+  // A block that runs over the deadline already holds the time before it: only more than that is a gain.
+  if (early(fill(calendar, probe, filling, due)) > early(late)) late.forEach((block) => drop(state, block, "Was after its deadline"))
+}
+
 function trim(state: State, job: Job): void {
   if (!job.schedulable) return
   if (job.todo.noChunks) rejoin(state, job)
@@ -353,10 +386,12 @@ function reasonFor(state: State, job: Job, { tier, end }: Placement): string {
 }
 
 function fillJob(state: State, job: Job, work: Workload, left: Map<string, number>): void {
-  if (!job.schedulable) return
+  if (!job.schedulable && !job.sprintWait) return
   const own = ownBlocks(state, job)
   const need = ceilGrid(Math.max(0, job.need - plannedMin(state.calendar, own)))
   if (need === 0) return
+  // Told as work with no time, so its Todo can say why; nothing is placed.
+  if (job.sprintWait) return void left.set(job.todo.id, need)
   const filling: Filling = { job, left: need, used: dayUse(state.calendar, own) }
   for (const placed of fill(state.calendar, work, filling, state.options.until(job))) {
     const { start, end } = placed
@@ -380,6 +415,7 @@ export function runPass(calendar: Calendar, options: PassOptions): Pass {
   }
   acceptMovable(state, jobs)
   jobs.forEach((job) => trim(state, job))
+  jobs.forEach((job) => releaseLate(state, job))
   const work = new Workload(gap)
   // Blocks ended within the last day too: a break or a gap is still owed after them (FR-025).
   state.kept.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => work.add(block))

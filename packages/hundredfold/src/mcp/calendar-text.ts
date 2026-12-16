@@ -117,6 +117,7 @@ function deadlineText(clock: Clock, deadline: Row): string {
 const UNPLACED: Readonly<Record<string, string>> = {
   no_free_time: "no free time before the plan ends", beyond_horizon: "not planned yet: it is due after the plan ends",
   no_schedule: "its schedule has no hours", no_single_slot: "no single slot is long enough",
+  sprint_not_started: "its sprint hasn't started",
 };
 
 function riskText(item: Row): string {

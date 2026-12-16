@@ -5,7 +5,7 @@ import { ignoredCalendars, listEvents, readExternalEvents } from "./google/event
 import { externalId } from "./google/shape.js";
 import { listBusy, listOverrides, type BusyBlock } from "./placement-store.js";
 import { expandBusy, place } from "./placer/place.js";
-import type { PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
+import type { PlacerBlock, PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
 import type { Range } from "./range.js";
 import { buildSnapshot } from "./snapshot.js";
 import type { CalendarConfigSource } from "./store.js";
@@ -50,13 +50,20 @@ function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: R
 
 interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null }
 
-function blocksIn(query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>) {
+/**
+ * The blocks in the range. A Todo made from an event holds the event's time as a fixed block, so the event, which says it
+ * is the Todo's, and the block are one thing seen twice: the event is the one given.
+ */
+function blocksIn(
+  query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>, linked: ReadonlySet<string>,
+) {
   const stored = query.db.prepare(
     `SELECT block.id, block.reason, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind
        FROM calendar_work_blocks block LEFT JOIN todo_schedule ts ON ts.todo_id = block.todo_id WHERE block.owner = ?`,
   ).all(query.owner) as BlockExtras[];
   const extras = new Map(stored.map((block) => [block.id, block]));
-  return snapshot.blocks.filter(overlapping(query.range)).map((block) => ({
+  const seenTwice = (block: PlacerBlock) => block.source === "fixed" && linked.has(block.todoId);
+  return snapshot.blocks.filter(overlapping(query.range)).filter((block) => !seenTwice(block)).map((block) => ({
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
     estimateMin: extras.get(block.id)?.estimateMin ?? null, estimateKind: extras.get(block.id)?.estimateKind ?? null,
@@ -163,12 +170,13 @@ export function placementView(query: PlacementQuery): PlacementView {
   const states = new Map((result?.deadlines ?? []).map((status) => [status.todoId, status.state]));
   const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
+  const external = externalIn(db, owner, snapshot.timeZone, range);
   return {
-    external: externalIn(db, owner, snapshot.timeZone, range),
+    external,
     overrides: listOverrides(db, owner).filter((override) => override.date >= days.first && override.date <= days.last)
       .map(({ date, kind, ranges, reason }) => ({ date, kind, ranges, reason })),
     busy: busyIn(listBusy(db, owner), snapshot, range),
-    blocks: blocksIn(query, snapshot, titles, states),
+    blocks: blocksIn(query, snapshot, titles, states, new Set(external.flatMap(({ todoId }) => todoId ?? []))),
     atRisk: result ? atRiskView(result, titles) : [],
     days: (result?.days ?? []).filter((day) => day.date >= days.first && day.date <= days.last),
     changedSinceSeen: changedSinceSeen(db, owner, now),
