@@ -3,7 +3,7 @@ import { context } from "../../gateway/__tests__/todo-route-harness.js";
 import {
   at, busyBy, call, expectStatus, leaks, MONDAY, REASON, resetCast, send, startCast, TITLE, WORD, type Cast,
 } from "./private-words-harness.js";
-import { calendar, planned, settle, stopCalendar } from "./placement-harness.js";
+import { planned, settle, stopCalendar } from "./placement-harness.js";
 
 /**
  * Plan call C56.4: board hooks, their stored runs, Google, scheduler runs, quick fixes and notices read the row, which holds

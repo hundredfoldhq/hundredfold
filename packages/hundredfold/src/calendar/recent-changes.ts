@@ -74,6 +74,16 @@ function wordsReason(db: DatabaseType, visibility: Visibility, held: ChangeWords
   return hearWords(db, visibility, held?.reason, heard) ?? null;
 }
 
+/** The images and the reason of a change as this reader may have them: with the private words they may read put back. */
+function told(db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, heard: Set<string>) {
+  const todoId = todoOfChange(change);
+  return {
+    before: withWords(db, visibility, listed(change.before, todoId), held?.before, heard),
+    after: withWords(db, visibility, listed(change.after, todoId), held?.after, heard),
+    reason: wordsReason(db, visibility, held, heard) ?? reasonFor(db, visibility, change, heard),
+  };
+}
+
 export interface ChangesQuery {
   owner: string;
   limit: number;
@@ -97,9 +107,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
     const held = kept.get(id);
     return {
       id, at, actor, source, entity, entityId,
-      before: withWords(db, visibility, listed(change.before, todoId), held?.before, heard),
-      after: withWords(db, visibility, listed(change.after, todoId), held?.after, heard),
-      reason: wordsReason(db, visibility, held, heard) ?? reasonFor(db, visibility, change, heard), undoable: isUndoable(db, change),
+      ...told(db, visibility, change, held, heard), undoable: isUndoable(db, change),
       // Named apart from the actor, which a member reads as a plain word.
       ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
       ...(todoId === undefined ? {} : { todoId, title: getWorkItem(todoId)?.title ?? null }),

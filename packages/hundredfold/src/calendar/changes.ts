@@ -39,6 +39,11 @@ export interface CalendarChange {
   reason: string | null;
 }
 
+export interface RecordNote {
+  why?: string;
+  held?: Held;
+}
+
 export interface ChangeSet {
   readonly owner: string;
   readonly actor: string;
@@ -46,10 +51,10 @@ export interface ChangeSet {
   readonly at: string;
   /**
    * Record one write; returns the new version of what it wrote, which counts its changes. `why` is this row's own
-   * reason, recorded when whoever made the set gave none. `held` is what the images leave out: the private words of the
-   * thing before and after (C57).
+   * reason, recorded when whoever made the set gave none; with `held`, what the images leave out: the private words of
+   * the thing before and after (C57).
    */
-  record(entity: ChangeEntity, entityId: string, before: object | null, after: object | null, why?: string, held?: Held): number;
+  record(entity: ChangeEntity, entityId: string, before: object | null, after: object | null, why?: string | RecordNote): number;
 }
 
 export interface CommittedSet {
@@ -133,7 +138,8 @@ function changeSetFor(db: DatabaseType, owner: string, author: ChangeAuthor, cha
     actor: author.actor,
     sessionId: author.sessionId,
     at,
-    record(entity, entityId, before, after, why, held) {
+    record(entity, entityId, before, after, note) {
+      const { why, held } = typeof note === "string" ? { why: note, held: undefined } : note ?? {};
       const change: CalendarChange = {
         id: `chg_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
         owner, at, actor: author.actor, source: author.source, entity, entityId,

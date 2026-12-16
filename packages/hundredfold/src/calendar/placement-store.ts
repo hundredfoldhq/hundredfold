@@ -74,8 +74,8 @@ export function writeBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock, wo
     block.repeat && JSON.stringify(block.repeat), block.bufferBeforeMin, block.bufferAfterMin, block.createdBy,
     block.reason, set.at, set.at);
   if (words) setLiveWords(db, { owner: block.owner, entity: "busy", id: block.id }, words);
-  return set.record("busy", block.id, before ? busyImage(before) : null, busyImage(block), undefined,
-    heldBy(wordsBefore, liveWords(db, "busy", block.id)));
+  return set.record("busy", block.id, before ? busyImage(before) : null, busyImage(block),
+    { held: heldBy(wordsBefore, liveWords(db, "busy", block.id)) });
 }
 
 /** Deleting takes the block's private words off it; the change holds them for as long as it can be undone (C57.2). */
@@ -83,7 +83,7 @@ export function deleteBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock): 
   const wordsBefore = liveWords(db, "busy", block.id);
   db.prepare("DELETE FROM calendar_busy_blocks WHERE id = ?").run(block.id);
   dropLiveWords(db, { owner: block.owner, entity: "busy", id: block.id });
-  return set.record("busy", block.id, busyImage(block), null, undefined, heldBy(wordsBefore, new Map()));
+  return set.record("busy", block.id, busyImage(block), null, { held: heldBy(wordsBefore, new Map()) });
 }
 
 /* ── Day overrides ──────────────────────────────────────────────────────────── */
@@ -126,8 +126,8 @@ export function writeOverride(db: DatabaseType, set: ChangeSet, override: DayOve
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(override.owner, override.date, override.kind, JSON.stringify(override.ranges), override.reason, override.createdBy, set.at);
   if (words) setLiveWords(db, thing, words);
-  return set.record("override", thing.id, before ? overrideImage(before) : null, overrideImage(override), undefined,
-    heldBy(wordsBefore, liveWords(db, thing.entity, thing.id)));
+  return set.record("override", thing.id, before ? overrideImage(before) : null, overrideImage(override),
+    { held: heldBy(wordsBefore, liveWords(db, thing.entity, thing.id)) });
 }
 
 export function deleteOverride(db: DatabaseType, set: ChangeSet, override: DayOverride): number {
@@ -135,7 +135,7 @@ export function deleteOverride(db: DatabaseType, set: ChangeSet, override: DayOv
   const wordsBefore = liveWords(db, thing.entity, thing.id);
   db.prepare("DELETE FROM calendar_day_overrides WHERE owner = ? AND date = ?").run(override.owner, override.date);
   dropLiveWords(db, thing);
-  return set.record("override", thing.id, overrideImage(override), null, undefined, heldBy(wordsBefore, new Map()));
+  return set.record("override", thing.id, overrideImage(override), null, { held: heldBy(wordsBefore, new Map()) });
 }
 
 /* ── Work blocks ────────────────────────────────────────────────────────────── */
