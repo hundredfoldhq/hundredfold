@@ -289,8 +289,6 @@ const SCHEDULER = [
   over('changes-calendar', 'Recent changes: one the calendar skipped itself', changeRow('Read the industry news')),
   over('changes-repeated', 'Recent changes: the Todos repeating ones made, folded', changeRow(REPEATED)),
   over('changes-repeated-open', 'The same, opened', openRepeated),
-  over('changes-event', 'Recent changes: a Google event ignored', changeRow('Google event ignored')),
-  over('changes-event-todo', 'Recent changes: a Todo made from a Google event', changeRow('Made from a Google event')),
   over('changes-undo', 'Recent changes: one with Undo', changeRow('Interview preparation')),
   over('changes-member', 'Recent changes, a member', changes, { who: 'mia' }),
   over('runs-member', 'Calendar history, a member', history, { who: 'mia' }),
@@ -465,7 +463,6 @@ const closedList = async (page) => {
 const PRIVATE = [
   board('board-employees', 'The employees on a private board', employeesOn),
   board('board-employees-remove', 'Taking an employee off it', async (page) => { await employeesOn(page); await page.getByTestId('board-employee-assistant').getByRole('button', { name: /^Remove/ }).click(); await page.waitForTimeout(400) }, { allowContrast: [FILLED_RED] }),
-  board('board-employees-personal', 'The employees on the personal board', employeesOn, personalBoard),
   board('board-employees-member', 'The employees on a board a member made', employeesOn, { who: 'mia', url: ({ world }) => `/todos/b/${world.boards.shoots}` }),
   board('board-collaborator', 'A private board, to a collaborator', closedList, { who: 'ned', root: '[data-slot=large-title-header]' }),
   board('board-dispatch', 'A card that dispatches later', armedCard, { ...studioBoard, root: ':has(> [data-testid=card-dispatches])' }),

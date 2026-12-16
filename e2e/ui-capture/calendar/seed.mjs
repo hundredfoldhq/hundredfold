@@ -292,8 +292,9 @@ async function changesByOthers(call, account) {
   await call('PATCH', `/api/calendar/series/${news.id}`, { template: { title: 'Read the industry news' } })
   await employee('POST', '/api/calendar/busy', { owner: '@operator', title: 'Interview preparation', ...span(workday(2), '15:00', '15:30'), reason: 'The candidate asked for an earlier start.' })
   const event = (id) => `/api/calendar/events/${encodeURIComponent(account)}/${id}`
-  await employee('PATCH', event('standup2'), { owner: '@operator', ignored: true, reason: 'It is cancelled this week.' })
-  await employee('POST', `${event('venue')}/todo`, { owner: '@operator', board: 'studio', reason: 'It needs somebody to prepare for it.' })
+  // By the owner: an employee who is not one of their own may not read their Google events.
+  await call('PATCH', event('standup2'), { ignored: true })
+  await call('POST', `${event('venue')}/todo`, { board: 'studio' })
 }
 
 /* ── Members ────────────────────────────────────────────────────────────────── */
@@ -374,9 +375,10 @@ async function privateBoards(call) {
   return { personal, hiring: slug, hiringTodo: hiring }
 }
 
-/** Who is on them: an employee on the operator's two and on one a member made, and a person on each of those who does not own it. */
+/** Who is on them: an employee on the operator's private board and on one a member made, and a person on it who does not own it.
+ *  A personal board is lent nobody's employees. */
 async function onPrivateBoards(call, boards, people) {
-  for (const board of [boards.personal, boards.hiring]) await call('PUT', `/api/boards/${board}/employees/assistant`)
+  await call('PUT', `/api/boards/${boards.hiring}/employees/assistant`)
   await call('POST', `/api/boards/${boards.hiring}/invites`, { email: 'ned@example.com', role: 'collaborator' })
   const { department } = await people.mia.as('POST', '/api/member/boards', { name: 'Photo shoots' })
   const shoots = typeof department === 'string' ? department : department.slug
@@ -402,7 +404,6 @@ async function seedWorld() {
   const runs = { ...pastRuns(ids), applied: await appliedRun(call, ids) }
   const people = await members(call, baseUrl)
   const shared = await memberStates(call, baseUrl, people)
-  // First, since being on a personal board is what lets an employee read its owner's Google events.
   const all = await onPrivateBoards(call, boards, people)
   await changesByOthers(call, account)
   await hookRuns(call)
