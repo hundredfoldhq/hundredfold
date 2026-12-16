@@ -142,19 +142,39 @@ async function newFields(ask: Ask, department: string): Promise<NewFields | unde
   return fields;
 }
 
+/**
+ * Write the file of a new employee under a name nothing holds. A file that is broken is not in the roster, so its name looks free:
+ * the file is made with `wx`, which fails where one is there, and the next name is taken. Nothing already saved is written over.
+ */
+function writeNewFile(db: ReturnType<typeof initDb>, ask: Ask, department: string, fields: NewFields): { name: string; file: string } {
+  const orgDir = path.join(resolveHundredfoldHome(), "org");
+  const roster = rosterNames(ask.context);
+  const named = employeeYamlPaths(orgDir);
+  const dir = path.join(orgDir, department);
+  fs.mkdirSync(dir, { recursive: true });
+  const held = new Set<string>();
+  for (;;) {
+    const name = freshPersonalEmployeeName(db, slugOf(fields.displayName), (taken) => roster.has(taken.toLowerCase()) || named.has(taken) || held.has(taken));
+    const file = path.join(dir, `${name}.yaml`);
+    try {
+      fs.writeFileSync(file, yaml.dump({
+        name, displayName: fields.displayName, department, rank: "employee", engine: fields.engine,
+        ...(fields.model ? { model: fields.model } : {}), persona: fields.persona,
+      }, { lineWidth: -1 }), { encoding: "utf-8", flag: "wx" });
+      return { name, file };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      held.add(name);
+    }
+  }
+}
+
 async function make(ask: Ask): Promise<true> {
   const department = personalBoard(ask.host, ask.actor).body.department as string;
   const fields = await newFields(ask, department);
   if (!fields) return true;
   const db = initDb();
-  const roster = rosterNames(ask.context);
-  const name = freshPersonalEmployeeName(db, slugOf(fields.displayName), (taken) => roster.has(taken.toLowerCase()));
-  const file = path.join(resolveHundredfoldHome(), "org", department, `${name}.yaml`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, yaml.dump({
-    name, displayName: fields.displayName, department, rank: "employee", engine: fields.engine,
-    ...(fields.model ? { model: fields.model } : {}), persona: fields.persona,
-  }, { lineWidth: -1 }), "utf-8");
+  const { name, file } = writeNewFile(db, ask, department, fields);
   // What it is saved as is what the roster reads of the file, defaults and all, so a fresh one is not "changed outside the app".
   const config = ask.context.getConfig();
   refreshOrg(config);

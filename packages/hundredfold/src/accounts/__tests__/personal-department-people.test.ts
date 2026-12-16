@@ -166,7 +166,7 @@ describe("with somebody else behind it", () => {
     expect(behind(clean)).toEqual(["@operator", s.other.slot].sort());
     expect(await reachesPlanner(async () => {
       const copy = await chat("alice", ["@operator"]);
-      sessionPeople.recordPeople(h.db, copy, sessionPeople.behindSession(h.db, clean));
+      sessionPeople.startPeople(h.db, copy, sessionPeople.behindSession(h.db, clean));
       return copy;
     })).toEqual(NONE);
   });
@@ -201,6 +201,90 @@ describe("a session with no row", () => {
     expect((await tool(other, "POST", `/api/sessions/${before}/message`, { message: "hi" })).status).toBeLessThan(300);
     // What it touched does not come out clean of it: the one it wrote to is unknown now, and no more the planner's.
     expect(behind(other)).toContain("unknown");
+  });
+});
+
+describe("a chat from before the table, written in once", () => {
+  /** A chat as one from before the upgrade: nothing in the table for it, and that is the whole of what it has. */
+  const oldChat = (): Promise<string> => chat("alice", "none");
+  /** What a write must leave: the writer, and the doubt that was there before. */
+  const staysDoubted = async (id: string, writer: string): Promise<void> => {
+    expect(behind(id)).toEqual([writer, "unknown"].sort());
+    expect(await reachesPlanner(() => Promise.resolve(id))).toEqual(NONE);
+  };
+
+  it("is not made clean by what is added to it: the first people added come with unknown", () => {
+    const id = Math.random().toString();
+    const stored = h.db.prepare("INSERT INTO sessions (id, engine, source, source_ref, session_key, status, created_at, last_activity) VALUES (?, 'claude', 'web', ?, ?, 'idle', ?, ?)");
+    const now = new Date().toISOString();
+    stored.run(id, id, id, now, now);
+    sessionPeople.addPeople(h.db, id, ["@operator"]);
+    expect(sessionPeople.peopleOf(h.db, id).sort()).toEqual(["@operator", "unknown"]);
+    // One that has a list is added to as it is, and the one that makes the session starts it clean.
+    sessionPeople.addPeople(h.db, id, [s.other.slot]);
+    expect(sessionPeople.peopleOf(h.db, id).sort()).toEqual(["@operator", s.other.slot, "unknown"].sort());
+    const fresh = Math.random().toString();
+    stored.run(fresh, fresh, fresh, now, now);
+    sessionPeople.startPeople(h.db, fresh, ["@operator"]);
+    expect(sessionPeople.peopleOf(h.db, fresh)).toEqual(["@operator"]);
+  });
+
+  it("stays doubted when the operator writes in it: a message from a session and from a browser", async () => {
+    const bySession = await oldChat();
+    const sender = await chat("alice", ["@operator"]);
+    expect((await tool(sender, "POST", `/api/sessions/${bySession}/message`, { message: "hello" })).status).toBeLessThan(300);
+    await staysDoubted(bySession, "@operator");
+    const byBrowser = await oldChat();
+    expect((await op("POST", `/api/sessions/${byBrowser}/message`, { message: "hello" })).status).toBeLessThan(300);
+    await staysDoubted(byBrowser, s.op.slot);
+  });
+
+  it("stays doubted when a tag wakes it", async () => {
+    const todo = (await op("POST", "/api/work-items", { title: "Tagged", department: "ops" })).body.workItem.id as string;
+    const old = await oldChat();
+    h.db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(todo, old);
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: "@alice have a look" })).status).toBeLessThan(300);
+    expect(behind(old)).toContain(s.op.slot);
+    await staysDoubted(old, s.op.slot);
+  });
+
+  it("stays doubted when a child replies to it", async () => {
+    const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
+    await pointDeliveriesAtTheWorld();
+    const parent = await oldChat();
+    const child = registry.createSession({
+      engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, sessionKey: `web:${Math.random()}`, employee: "alice",
+      parentSessionId: parent, people: ["@operator"],
+    } as never);
+    registry.updateSession(child.id, { attemptToken: "attempt-old" });
+    await notifyParentSessionAndWait(registry.getSession(child.id)!, { result: "done" }, { alwaysNotify: true });
+    for (let i = 0; i < 30 && !h.db.prepare("SELECT 1 FROM callback_deliveries WHERE target_session_id = ? AND status = 'accepted'").get(parent); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await staysDoubted(parent, "@operator");
+  });
+
+  it("stays doubted when a connector's message goes into it, whoever it says it is", async () => {
+    const { SessionManager } = await import("../../sessions/manager.js");
+    const engine = { name: "claude", run: async () => ({ sessionId: "e1", result: "ANSWER" }), isAlive: () => false, kill: () => {}, killAll: () => {} };
+    const config = { ...h.context.getConfig(), engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } }, cron: {} } as any;
+    const manager = new SessionManager(config, new Map([["claude", engine as never]]), "boot");
+    const connector = { name: "telegram", sendMessage: async () => "1", replyMessage: async () => "1", reconstructTarget: (x: unknown) => x, getCapabilities: () => ({}) };
+    const route = (key: string, options: Record<string, unknown>): Promise<unknown> => manager.route(
+      { connector: "telegram", source: "telegram", sessionKey: key, replyContext: {}, channel: "C1", user: "x", userId: "x", text: "hi", attachments: [], raw: {} } as never,
+      connector as never, options as never,
+    );
+    const named = await oldChat();
+    h.db.prepare("UPDATE sessions SET session_key = ? WHERE id = ?").run("telegram:old-named", named);
+    await route("telegram:old-named", { behind: sessionPeople.OPERATOR_BEHIND });
+    await staysDoubted(named, "@operator");
+    // A way in that forgets to say who wrote counts as somebody else, and leaves a chat with nothing as it was.
+    const silent = await oldChat();
+    h.db.prepare("UPDATE sessions SET session_key = ? WHERE id = ?").run("telegram:old-silent", silent);
+    await route("telegram:old-silent", {});
+    expect(behind(silent)).toEqual(["unknown"]);
+    const known = await chat("alice", ["@operator"]);
+    h.db.prepare("UPDATE sessions SET session_key = ? WHERE id = ?").run("telegram:known", known);
+    await route("telegram:known", {});
+    expect(behind(known)).toEqual(["@operator", "unknown"]);
   });
 });
 

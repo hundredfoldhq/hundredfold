@@ -1,5 +1,5 @@
 import { behindConnectorAccount, recordRemoteConnectorRequester } from "../../calendar/privacy/requesters.js";
-import { recordPeople } from "../../calendar/privacy/session-people.js";
+import { startPeople } from "../../calendar/privacy/session-people.js";
 import { createSession, getSessionBySourceRef } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
@@ -23,7 +23,7 @@ export function ensureRemoteMcpAnchor(email: string, engine: string): Session {
     title: `Remote MCP connector (${email})`,
   });
   // The account behind the connector, however many calls it makes: rows are only added, and who stands for the operator is worked out when asked.
-  recordPeople(initDb(), anchor.id, behindConnectorAccount(initDb(), email));
+  startPeople(initDb(), anchor.id, behindConnectorAccount(initDb(), email));
   recordRemoteConnectorRequester(initDb(), anchor.id, email);
   return anchor;
 }

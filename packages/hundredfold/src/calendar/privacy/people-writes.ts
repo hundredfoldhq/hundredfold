@@ -1,6 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { employeeStanding } from "./personal-employees.js";
-import { behindSession, recordPeople, UNKNOWN_BEHIND, type Behind } from "./session-people.js";
+import { addPeople, behindSession, startPeople, UNKNOWN_BEHIND, type Behind } from "./session-people.js";
 
 /**
  * Who is behind a session once somebody writes into it (spec 013, call C85). Every way of writing into an existing session
@@ -18,7 +18,7 @@ import { behindSession, recordPeople, UNKNOWN_BEHIND, type Behind } from "./sess
 export function recordWriters(db: DatabaseType, sessionId: string, behind: readonly string[] | undefined): void {
   const employee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(sessionId) as string | null | undefined;
   if (employeeStanding(db, employee).kind !== "ordinary") return;
-  recordPeople(db, sessionId, behind && behind.length > 0 ? behind : UNKNOWN_BEHIND);
+  addPeople(db, sessionId, behind && behind.length > 0 ? behind : UNKNOWN_BEHIND);
 }
 
 /** The people behind a delivery the gateway claims: the source session's, when a session sent it, and whoever the maker names. */
@@ -33,5 +33,5 @@ export function peopleOfDelivery(
 
 /** A copy of a session has everybody behind its source, and whoever copied it. */
 export function recordCopy(db: DatabaseType, source: string, copy: string, copiedBy: readonly string[]): void {
-  recordPeople(db, copy, [...behindSession(db, source), ...copiedBy]);
+  startPeople(db, copy, [...behindSession(db, source), ...copiedBy]);
 }

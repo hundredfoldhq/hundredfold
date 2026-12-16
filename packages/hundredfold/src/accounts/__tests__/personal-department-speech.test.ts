@@ -125,6 +125,18 @@ describe("what it may say", () => {
     }
   });
 
+  it("hands over no file: an attachment is not its own words, and is held to the mark like any other session's", async () => {
+    const planner = await chat(s.planner);
+    expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
+    const open = (await tool(planner, "POST", "/api/work-items", { title: "For a file", department: "ops" })).body.workItem.id as string;
+    for (const url of [`/api/work-items/${open}/attachments`, `/api/work-items/${s.opTodo}/attachments`]) {
+      const held = await tool(planner, "POST", url, { path: "/etc/hostname" });
+      // The Todo on its own board is the one place the mark lets a write go; the open board's is held.
+      expect([url, held.body?.code === "private_mark"]).toEqual([url, url.includes(open)]);
+    }
+    expect(marks.carriesOnlyItsOwnBoard(h.db, planner)).toBe(true);
+  });
+
   it("delegates to a colleague: a session that acts for nobody and carries no mark, and can't open the board by naming it", async () => {
     const planner = await chat(s.planner);
     expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);

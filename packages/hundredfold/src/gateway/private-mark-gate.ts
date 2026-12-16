@@ -42,7 +42,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * on and nobody sees it happen, so those, and every route the department-scope table refuses, stay held to all its marks.
  */
 const IN_ITS_OWN_WORDS: ReadonlySet<ScopedRouteKind> = new Set<ScopedRouteKind>([
-  "todo", "todo-relation", "todo-reparent", "todo-assign", "todo-dispatch", "dispatch-config", "todo-attach", "todo-create",
+  "todo", "todo-relation", "todo-reparent", "todo-assign", "todo-dispatch", "dispatch-config", "todo-create",
   "delegation", "decision-ask", "spawn", "session-message", "own-session", "own-scheduled-message",
 ]);
 

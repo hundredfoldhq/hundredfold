@@ -64,6 +64,30 @@ describe("making one", () => {
     expect(started.status, started.text).toBeLessThan(300);
   });
 
+  it("never writes over a file that is there: a broken one is not in the roster, and its name is not free", async () => {
+    const broken = fileOf(s.opBoard, "weekly-helper");
+    fs.mkdirSync(path.dirname(broken), { recursive: true });
+    fs.writeFileSync(broken, "name: [this is not closed\npersona: kept as it was\n", "utf-8");
+    const made = await op("POST", BASE, { displayName: "Weekly Helper", persona: "x" });
+    expect(made.status, made.text).toBe(201);
+    expect(made.body.name).toBe("weekly-helper-2");
+    expect(fs.readFileSync(broken, "utf-8")).toBe("name: [this is not closed\npersona: kept as it was\n");
+    // A file that appears between choosing the name and writing it is not written over either.
+    const racing = fileOf(s.opBoard, "racing-helper");
+    const real = fs.writeFileSync;
+    let once = true;
+    const spy = vi.spyOn(fs, "writeFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      if (once && String(file) === racing) { once = false; real(racing, "someone got there first\n"); }
+      return (real as (...args: unknown[]) => void)(file, ...rest);
+    }) as never);
+    try {
+      const second = await op("POST", BASE, { displayName: "Racing Helper", persona: "x" });
+      expect(second.status, second.text).toBe(201);
+      expect(second.body.name).toBe("racing-helper-2");
+      expect(fs.readFileSync(racing, "utf-8")).toBe("someone got there first\n");
+    } finally { spy.mockRestore(); }
+  });
+
   it("lists theirs and not the other person's, with what the file says now where it is not what they saved", async () => {
     const mine = await op("GET", BASE);
     expect(mine.status).toBe(200);

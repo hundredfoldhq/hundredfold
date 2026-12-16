@@ -1,5 +1,6 @@
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
-import { recordPeople, type Behind } from "../calendar/privacy/session-people.js";
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import type { Behind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
 import fs from "node:fs";
 import { refusePersonalEmployeeSession, refuseScopedConnectorSession } from "./scoped-connector.js";
@@ -180,10 +181,10 @@ export class SessionManager {
         ...(opts.model ? { model: opts.model } : {}),
         ...(opts.effortLevel ? { effortLevel: opts.effortLevel } : {}),
       }) ?? session;
+      // Whoever wrote this message is behind the session; one that names nobody counts as somebody else. A new session's row already says so.
+      recordWriters(initDb(), session.id, opts.behind);
     }
 
-    // Whoever wrote this message is behind the session, a new one's row already says so.
-    if (opts.behind) recordPeople(initDb(), session.id, opts.behind);
     // Only a session this source opened: a connector message reaching a cron or board-walk session does not adopt it.
     if (session.source === msg.source) recordRequester(initDb(), session.id, opts.requester);
     session = maybeRevertEngineOverride(session, opts.employee, this.config);

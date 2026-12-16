@@ -30,7 +30,11 @@ Only the person makes one: `POST /api/boards/personal/employees` with `{displayN
 them, `PATCH` and `DELETE` on `/api/boards/personal/employees/:name`). It is refused to anything but the person's own signed-in
 browser (or, as for everything the operator does, the gateway's own token), to an agent session, to a board member, and with
 `409 operator_account_unset` while several owner accounts still share the operator. The name is made new each time, so it brings
-no earlier chat with it. An instance with none behaves as it always has.
+no earlier chat with it, and a file already under that name (even one that cannot be read as an employee) is never written over:
+the next name is taken. `personal` is the name of everyone's own board, so no board a person makes is given that slug (`400
+reserved_board_name`); a department that already has it (one made before this) keeps it, and then its employee grants
+(`/api/boards/personal/employees/:employee`) are answered as the person's own employees' route, so rename that department to reach
+them. An instance with none behaves as it always has.
 
 A personal board's department holds employees that are its person's own. An employee is one only when its file
 names that department **and** the gateway's `personal_employees` table has its row, which only the person's own route
@@ -78,7 +82,8 @@ message, a delegation, a new Todo, a comment or an edit on a board others read. 
 write that makes them, which decides who reads them, but that one mark holds back none of these and is not handed on, so a
 colleague it writes to goes on working freely and is marked with nothing, and so is the chat the person opened with a company
 employee. Anything it read on a private board shared with others holds it exactly as before, the personal board's mark beside it.
-What stays shut is every standing place: shared notes and files, skills, labels, sprints, connectors, hooks, cron and
+What stays shut is every standing place and every file it would hand over: an attachment on a Todo is not its own words, so it holds
+the mark as any other session's does; and shared notes and files, skills, labels, sprints, connectors, hooks, cron and
 configuration. It never moves a Todo of the board, or its parent, off it, by any route, and handing out work hands out no access: a
 session it starts for an employee outside the department acts for nobody. A copy of one of its chats takes every mark.
 
@@ -96,7 +101,7 @@ started it by itself (the board walk, a schedule). Who among them is the operato
 choice, or handing it over, rewrites nothing; `unknown` counts as somebody else once a choice is confirmed. With somebody else
 behind it, a session reaches no personal employee, and is messaged by none; the refusal says so, and a new chat is free. A board
 member behind a session, one whose question they answered included, closes it the same way and leaves what it reaches of the
-company's alone. A chat from before this table has no row, and reaches no personal employee.
+company's alone. A chat from before this table has no row, and reaches no personal employee: nor does one write turn it into a chat with only that person behind it, since the first people added to a chat that has no row come with `unknown` beside them. Only the write that makes a session starts its list clean.
 
 A child's reply to a request a personal employee made comes back to it either way: the chat of a child that somebody else has
 since written in is closed to the employee that started it, which still gets the reply.

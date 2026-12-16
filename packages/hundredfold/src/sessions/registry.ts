@@ -2,7 +2,7 @@ import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
 import { markDelivery } from "../calendar/privacy/marks.js";
 import { peopleOfDelivery, recordWriters } from "../calendar/privacy/people-writes.js";
-import { recordPeople } from "../calendar/privacy/session-people.js";
+import { startPeople } from "../calendar/privacy/session-people.js";
 import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employee-marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
@@ -627,7 +627,7 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
     // A person's own employee's chats are readable only by its person and that department from their first moment, whoever started them.
     markPersonalEmployeeSession(db, id, opts.employee);
     // Everybody behind it, in the same write: a way of starting one that names nobody leaves no row, which reaches no personal employee.
-    if (opts.people) recordPeople(db, id, opts.people);
+    if (opts.people) startPeople(db, id, opts.people);
   });
   write();
 

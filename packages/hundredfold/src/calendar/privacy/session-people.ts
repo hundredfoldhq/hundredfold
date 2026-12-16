@@ -9,7 +9,8 @@ import type { RequestPerson } from "./request-person.js";
  * the operator is worked out when it is asked, so a later confirmation or hand-over rewrites nothing.
  *
  * This is the only module that reads or writes the table. Rows are only added. A session with no row is one from before the
- * table, and reaches no personal employee: a way of starting one that forgets to write a row fails shut.
+ * table, and reaches no personal employee: a way of starting one that forgets to write a row fails shut, and so does one that
+ * writes into it (`addPeople`: the first people added to a session with no row come with `unknown`).
  */
 
 /** The gateway's own token and the messaging connectors: a person on the gateway's machine, who stands for the operator. */
@@ -37,11 +38,28 @@ export function behindRequest(person: RequestPerson): Behind {
   return person.kind === "gateway" ? OPERATOR_BEHIND : UNKNOWN_BEHIND;
 }
 
-/** Add these people behind a session. A session that is gone has no row to add, and the insert is ignored. */
-export function recordPeople(db: DatabaseType, sessionId: string, behind: readonly string[]): void {
+/**
+ * Start the list of a session that is being made now (its own `createSession`, a copy, or the anchor of a connector account,
+ * whose only people are the account its email names). Only this write may start a clean list: it is the one place that knows
+ * the session has nobody behind it yet because it has just been made. A session that is gone has no row to add, and the
+ * insert is ignored.
+ */
+export function startPeople(db: DatabaseType, sessionId: string, behind: readonly string[]): void {
   const add = db.prepare("INSERT OR IGNORE INTO session_people (session_id, person, added_at) VALUES (?, ?, ?)");
   const at = new Date().toISOString();
   for (const person of behind) add.run(sessionId, person, at);
+}
+
+/**
+ * Add these people behind a session that already exists. A session with no row is one from before the table (or one made
+ * without its people), and it stays one nobody can vouch for: `unknown` goes in with the first people added, so that a write
+ * does not turn "no row" into "only that person". The absence has to survive the first write.
+ */
+export function addPeople(db: DatabaseType, sessionId: string, behind: readonly string[]): void {
+  db.transaction(() => {
+    const vouched = db.prepare("SELECT 1 FROM session_people WHERE session_id = ? LIMIT 1").pluck().get(sessionId) === 1;
+    startPeople(db, sessionId, vouched ? behind : [...behind, BEHIND_UNKNOWN]);
+  })();
 }
 
 /** One indexed read: every row of the session, in the order they came. Empty for a session with none. */
@@ -60,7 +78,7 @@ export function behindSession(db: DatabaseType, sessionId: string): Behind {
 
 /** `to` has been handed something, or started, by `from`. */
 export function inheritPeople(db: DatabaseType, from: string, to: string): void {
-  recordPeople(db, to, behindSession(db, from));
+  addPeople(db, to, behindSession(db, from));
 }
 
 /**
