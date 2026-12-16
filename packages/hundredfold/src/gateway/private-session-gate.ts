@@ -1,4 +1,4 @@
-import { Visibility, type Reader } from "../calendar/privacy/readable.js";
+import { readerIsOwner, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
@@ -6,7 +6,6 @@ import { getSession } from "../sessions/registry.js";
 import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import type { Session } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 
 /**
@@ -47,25 +46,60 @@ export function mayMessageSession(seen: Visibility, target: Session): boolean {
 
 const isPost = ({ method, pathname }: ParsedRoute, route: string): boolean => method === "POST" && matchRoute(route, pathname) !== null;
 
-const isOperator = ({ reader }: Visibility): boolean => reader.kind === "person" && reader.slots.includes(OPERATOR_ASSIGNEE);
+/** Stopping a run is a power over the company, which every owner holds: not "holds the `@operator` slot". */
+const isOwner = ({ reader }: Visibility): boolean => readerIsOwner(reader);
 
 function mayUse(route: ParsedRoute, seen: Visibility, session: Session): boolean {
-  if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOperator(seen);
+  if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
   // A copy would be no run's session, and so open to everyone.
   if (isPost(route, "/api/sessions/:id/duplicate") && isMemberRun(initDb(), session.id)) return false;
   if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
+  // A chat a person can't read is not there for them on any route or method: stopping, resetting, compacting, the queue,
+  // attachments, detaching and deleting included, or they could write blind into it or end its work (call C78).
+  if (seen.reader.kind === "person") return canReadSession(seen, session);
   return !answersWithContent(route) || canReadSession(seen, session);
 }
 
+/**
+ * Where a session id sits in a route: the fourth part of `/api/sessions/:id/...`, and the sixth of
+ * `/api/work-items/:id/sessions/:sessionId/(detach|reattach)`, which name a chat by id as well.
+ */
+function sessionIdPart(pathname: string): number | undefined {
+  if (pathname.startsWith("/api/sessions/")) return 3;
+  return matchRoute("/api/work-items/:id/sessions/:sessionId/:action", pathname) ? 5 : undefined;
+}
+
 export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility): void {
-  if (!route.pathname.startsWith("/api/sessions/")) return;
-  const id = matchRoute("/api/sessions/:id", route.pathname.split("/").slice(0, 4).join("/"))?.id;
+  const at = sessionIdPart(route.pathname);
+  if (at === undefined) return;
+  const named = route.pathname.split("/")[at];
+  let id: string | undefined;
+  try {
+    id = named ? decodeURIComponent(named) : undefined;
+  } catch {
+    return; // not a well-formed id: the route's own guards refuse it
+  }
   const session = id ? getSession(id) : undefined;
   if (!session) return;
   if (mayUse(route, visibility(), session)) return;
   const parts = route.url.pathname.split("/");
-  parts[3] = NO_SESSION;
+  parts[at] = NO_SESSION;
   route.url.pathname = parts.join("/");
+}
+
+/**
+ * Whether a request may name this chat: as the parent of a new chat, delegation or terminal, in a `~` tag, or in a list of
+ * ids to delete. One the caller may not read is an id that doesn't exist (call C78), as a run they may not open already is.
+ * An id that names no session is left for the route to answer.
+ */
+export function mayNameSession(seen: Visibility, id: string): boolean {
+  const session = getSession(id);
+  return !session || mayDeleteInBulk(seen, session);
+}
+
+/** Bulk delete leaves out every chat the caller may not read, as it does a run they may not open (call C78). */
+export function mayDeleteInBulk(seen: Visibility, session: Session): boolean {
+  return seen.reader.kind === "person" ? canReadSession(seen, session) : !isClosedRun(seen, session.id);
 }
 
 /** The session a streaming socket (`/ws/pty/:id`, `/ws/voice/:id`) is about. */

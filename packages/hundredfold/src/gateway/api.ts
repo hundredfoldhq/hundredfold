@@ -160,12 +160,12 @@ import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
-import { hidePrivateSession, mayMessageSession } from "./private-session-gate.js";
+import { hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
 import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
 import { inheritMarks } from "../calendar/privacy/marks.js";
-import { isClosedRun, sessionReader } from "../calendar/privacy/session-access.js";
+import { sessionReader } from "../calendar/privacy/session-access.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -816,7 +816,7 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
     getConfig: context.getConfig,
     employees: () => orgRegistry(context.getConfig()).values(),
     isOperator: () => scopedOperatorAuthenticated(req, context),
-    isClosed: (sessionId) => isClosedRun(requestVisibility(req, context), sessionId),
+    isClosed: (sessionId) => !mayNameSession(requestVisibility(req, context), sessionId),
     serialize: (session) => serializeSessionResponse(session, context),
     onCreated: (session) => context.emit("session:created", { sessionId: session.id }),
   };
@@ -1263,7 +1263,7 @@ function rejectScopedIdentityGrant(req: HttpRequest, res: ServerResponse, action
  */
 function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string, seen: Visibility): string | undefined {
   // A run's session the caller may not open is no parent of theirs: its children's replies would be messages to it.
-  const requestedId = typeof requested === "string" && !isClosedRun(seen, requested) ? requested : undefined;
+  const requestedId = typeof requested === "string" && mayNameSession(seen, requested) ? requested : undefined;
   if (caller.kind !== "session") return requestedId;
   if (requestedId && getSession(requestedId)) return requestedId;
   if (getSession(caller.callerId)) return caller.callerId;
@@ -2602,7 +2602,7 @@ export async function handleApiRequest(
       const seen = requestVisibility(req, context);
       const sessions = ids.flatMap((id) => {
         const session = getSession(id);
-        return session && !isClosedRun(seen, id) ? [session] : [];
+        return session && mayDeleteInBulk(seen, session) ? [session] : [];
       });
       const preserved = sessions.filter((session) => session.workItemId || hasTodoDetachmentRow(session.id));
       const deletable = sessions.filter((session) => !preserved.includes(session));
@@ -3305,7 +3305,7 @@ export async function handleApiRequest(
     if (await handleTodoSessionDetachApi(req, res, { method, pathname }, {
       context,
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
-      isClosed: (sessionId) => isClosedRun(requestVisibility(req, context), sessionId),
+      isClosed: (sessionId) => !mayNameSession(requestVisibility(req, context), sessionId),
       userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
       effectiveStatus: (session) => effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
       emitProjection: (id, action) => emitTodoProjectionEvent(context, id, action),
@@ -3442,7 +3442,8 @@ export async function handleApiRequest(
       }
       if (!getWorkItem(params.id)) return notFound(res);
       // A `~` session tag the caller may not deliver refuses the comment, before it is stored, with the reason.
-      const tagRefused = sessionTagRefusal(text, { ...workItemCommentAuthor(caller), sessionId: workItemCommentSession(caller).sessionId });
+      const tagSeen = requestVisibility(req, context);
+      const tagRefused = sessionTagRefusal(text, { ...workItemCommentAuthor(caller), sessionId: workItemCommentSession(caller).sessionId, mayName: (session) => mayNameSession(tagSeen, session.id) });
       if (tagRefused) return json(res, { error: tagRefused.error, code: "session_tag_refused" }, tagRefused.status);
       try {
         const comment = addComment({

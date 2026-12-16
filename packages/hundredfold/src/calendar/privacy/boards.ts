@@ -3,7 +3,8 @@ import { upsertGrant } from "../../accounts/board-members.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { ownsBoard } from "./board-move.js";
 import { personalBoardRefusal } from "./private-board.js";
-import { boardMemberIdOf, type PrivateBoard } from "./readable.js";
+import { accountStandsForOperator } from "../operator-mode.js";
+import { boardMemberIdOf, holdsOwnerRole, type PrivateBoard } from "./readable.js";
 
 /**
  * Making boards and changing who reads them (FR-075, FR-076; plan calls C16, C29, C30). A board is a department slug;
@@ -97,7 +98,8 @@ export interface PrivacyChange {
  * role they hold on it, so nobody takes a shared department from the operator (C33). The operator may make any private.
  */
 export function makePrivateRefusal(db: DatabaseType, actor: BoardActor, department: string): BoardAnswer | undefined {
-  if (actor.slots.includes(OPERATOR_ASSIGNEE)) return undefined;
+  // Making a department private is a power over the company, held by every owner whoever the operator is.
+  if (actor.userId === undefined ? actor.slots.includes(OPERATOR_ASSIGNEE) : holdsOwnerRole(db, actor.by)) return undefined;
   const row = privacyRow(db, department);
   if (row?.private === 1 || row?.created_by === actor.by) return undefined;
   return refused(403, `Only whoever created ${department} can make it private`, "not_board_creator");
@@ -124,6 +126,8 @@ export function changePrivacy(db: DatabaseType, actor: BoardActor, department: s
   const refusal = change.private ? makePrivateRefusal(db, actor, department) : publicRefusal(department, change.confirm);
   if (refusal) return refusal;
   writePrivacy(db, department, { private: change.private, personalOwner: null, by: actor.by });
+  // An owner who is not the operator makes it private and holds the owner role on it: the operator is not on a board another owner made.
+  if (change.private && actor.userId && !accountStandsForOperator(db, actor.userId)) grantOwner(db, actor, department);
   return undefined;
 }
 

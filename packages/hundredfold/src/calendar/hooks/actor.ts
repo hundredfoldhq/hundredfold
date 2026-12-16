@@ -7,7 +7,7 @@ import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { initDb } from "../../shared/db.js";
 import type { CommittedSet } from "../changes.js";
 import { causeOfSeries } from "../causes.js";
-import { boardMemberIdOf } from "../privacy/readable.js";
+import { actingMemberIdOf } from "../privacy/readable.js";
 
 export interface Writer {
   /** The session that wrote it, where the row names its employee alone or Google. */
@@ -29,7 +29,7 @@ function sessionBehind(raw: string, sessionId: string): HookActor {
 
 /** A person's own write, or their Google's: an instance owner is the operator, signed in or not. */
 function personBehind(raw: string, slot: string): HookActor {
-  const member = boardMemberIdOf(initDb(), slot);
+  const member = actingMemberIdOf(initDb(), slot);
   if (member !== undefined) return { raw, kind: "member", member };
   return { raw, kind: raw === GOOGLE ? "system" : "operator" };
 }
