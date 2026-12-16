@@ -98,6 +98,10 @@ fi
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-repeat-(week|day|phone)$'; then
   export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_REPEATS=1
 fi
+# The Planned line's screens read a Todo planned over three days, one with no plan and one a repeating Todo made (seed.mjs).
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "planned-live.mjs" ]] || { [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^todo-planned-'; }; then
+  export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_PLANNED=1
+fi
 "$NODE_BIN" "$CAPTURE_DIR/seed.mjs" db "$SANDBOX_HOME" "$REPO"
 STARTED=1
 env HOME="$HOST_HOME" HUNDREDFOLD_REPO="$REPO" "$HELPER" start "$INSTANCE"

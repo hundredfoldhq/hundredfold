@@ -1,9 +1,11 @@
 import { ChevronRight, CornerDownRight, Flag, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
 import type { Employee, WorkItemEventWire } from "@/lib/api"
 import { STATUS_LABEL } from "@/lib/todos"
-import { displayNameOf, memberActorWord, OPERATOR_ASSIGNEE, type Viewer } from "../util"
-import { EventActor, useViewer } from "../attribution"
+import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "../util"
+import { EventActor, MemberChip, useViewer } from "../attribution"
+import { activityActorWord, describeCreation } from "./activity-words"
 import { FeedLine } from "./feed-line"
+import { SessionRef } from "./session-ref"
 
 /* One audit event read back as a sentence: who did it, and what it was. A field
  * change reads old → new wherever the event carries both values (status, sprint);
@@ -32,7 +34,8 @@ const ESCALATED_TEXT: Record<string, string> = {
 }
 
 const WHISPERS: Record<string, WhisperRule> = {
-  created: { Icon: Plus, text: "created this todo" },
+  // Drawn by `CreatedLine`, which says who made it and from where; this is what it reads as where only the words are asked for.
+  created: { Icon: Plus, text: "created this Todo" },
   child_created: (detail) => ({
     Icon: Plus,
     text: `added a sub-task${typeof detail.childId === "string" ? ` ${detail.childId}` : ""}`,
@@ -95,7 +98,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   attachment_removed: { Icon: Paperclip, text: "removed an attachment" },
   label_changed: { Icon: Tags, text: "changed the labels" },
   sprint_changed: (detail) => ({ Icon: Flag, text: sprintText(detail) }),
-  relation_added: { Icon: Link2, text: "linked a related todo" },
+  relation_added: { Icon: Link2, text: "linked a related Todo" },
   relation_removed: { Icon: Link2, text: "removed a relation" },
   session_linked: { Icon: Link2, text: "linked a session" },
   session_detached: (detail) => ({
@@ -188,18 +191,48 @@ function movedWhisper(moved: { from?: unknown; to?: unknown; with?: unknown }): 
   return { Icon: CornerDownRight, text: `moved it to top level${typeof moved.from === "string" ? `, out of ${moved.from}` : ""}` }
 }
 
+/** Every kind of event this page words, for the test that holds them all to the same rules. */
+export const WHISPER_KINDS: readonly string[] = Object.keys(WHISPERS)
+
 export function whisperOf(event: WorkItemEventWire): Whisper {
   const rule = WHISPERS[event.kind]
   if (rule === undefined) return { Icon: Pencil, text: event.kind.replace(/_/g, " ") }
   return typeof rule === "function" ? rule(event.detail ?? {}, event) : rule
 }
 
+/** Whom a line names. Never a bare `connector`, `session`, `system` or `agent`: those say what kind of thing it was and not which
+ *  (`activity-words.ts`), and the Todo's own creation line says where it came from. */
 export function actorLabel(actor: string | null, byName: Map<string, Employee>, viewer: Viewer): string {
-  const word = memberActorWord(actor, viewer)
-  if (word) return word
-  if (!actor || actor === "system") return viewer === "member" ? "System" : "The gateway"
-  if (actor === "operator") return "You"
-  return displayNameOf(actor, byName, viewer)
+  if (!actor) return viewer === "member" ? "Hundredfold" : "The gateway"
+  if (actor === "operator") return viewer === "member" ? "Operator" : "You"
+  return activityActorWord(actor, viewer) ?? displayNameOf(actor, byName, viewer)
+}
+
+/** The words of a Todo's making, which name a session only as a link, and only for a reader who may open it. */
+function CreationText({ made, byName }: { made: ReturnType<typeof describeCreation>; byName: Map<string, Employee> }) {
+  const viewer = useViewer()
+  const session = (id: string | null | undefined, label: string) => (id ? <SessionRef sessionId={id} byName={byName} inline label={label} /> : label)
+  switch (made.kind) {
+    case "operator": return <>{viewer === "member" ? "Operator" : "You"} created this Todo</>
+    case "member": return <><MemberChip identity={made.identity} /> created this Todo</>
+    case "employee": {
+      const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An employee"
+      return <>{who} created this Todo {made.how === "from a session" ? <>from {session(made.sessionId, "a session")}</> : made.how}</>
+    }
+    default: return made.sessionId ? <>Created in {session(made.sessionId, "chat")}</> : <>{made.text}</>
+  }
+}
+
+/** The first line of the tab: who made the Todo and from where, in words a reader can place. */
+function CreatedLine({ event, byName }: { event: WorkItemEventWire; byName: Map<string, Employee> }) {
+  const detail = event.detail ?? {}
+  const text = (value: unknown) => (typeof value === "string" ? value : null)
+  const made = describeCreation({ source: text(detail.source) ?? event.actor ?? "", sourceRef: text(detail.sourceRef), createdBy: text(detail.createdBy) }, useViewer())
+  return (
+    <FeedLine icon={<Plus size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
+      <span className="font-semibold text-[var(--text-secondary)]"><CreationText made={made} byName={byName} /></span>
+    </FeedLine>
+  )
 }
 
 export function WhisperLine({ event, byName, children }: {
@@ -210,6 +243,7 @@ export function WhisperLine({ event, byName, children }: {
 }) {
   const whisper = whisperOf(event)
   const viewer = useViewer()
+  if (event.kind === "created") return <CreatedLine event={event} byName={byName} />
   return (
     <FeedLine icon={<whisper.Icon size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
       <span className={`font-semibold ${whisper.tinted ? "text-[var(--system-red)]" : "text-[var(--text-secondary)]"}`}>

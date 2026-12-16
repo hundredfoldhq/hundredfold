@@ -114,10 +114,10 @@ describe("run attempts in the history", () => {
   })
 
   it("shows the history with no run lines when nothing has been attempted", () => {
-    const activity = renderHistory([], { events: [event("e1", "created", "2026-07-20T08:00:00.000Z")] })
+    const activity = renderHistory([], { events: [event("e1", "created", "2026-07-20T08:00:00.000Z", { actor: "human" })] })
 
     expect(activity.querySelectorAll('[data-testid^="run-"]').length).toBe(0)
-    expect(activity.textContent).toContain("created this todo")
+    expect(activity.textContent).toContain("You created this Todo")
     expect(activity.textContent).not.toContain("No runs")
   })
 

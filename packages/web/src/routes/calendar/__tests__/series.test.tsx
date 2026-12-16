@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router-dom"
 import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { BlockWire, CalendarWire, PreviewWire, SeriesWire } from "@/lib/calendar-api"
-import { resetCalendarUi } from "../calendar-store"
+import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
 import SidebarDay from "../sidebar-day"
@@ -71,6 +71,16 @@ describe("the repeating list, live", () => {
     expect(within(row).getByText("Every Fri · 1h")).toBeTruthy()
     expect(within(row).getByText("Stack full (5 of 5): 3 waiting")).toBeTruthy()
     expect(calls.getSeries).toHaveBeenCalledWith(undefined)
+  })
+
+  it("opens the repeat a Todo's page asked for, once", async () => {
+    setCalendarUi({ focusSeries: "ser_1" })
+    show(<SidebarDay />, [seriesFixture()])
+    expect(await screen.findByRole("dialog", { name: "Edit repeating Todo" })).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect((await screen.findAllByRole("button", { name: /Weekly review, repeating/ })).length).toBe(1)
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   it("puts a full stack on the at-risk list, opening the series (FR-044)", async () => {

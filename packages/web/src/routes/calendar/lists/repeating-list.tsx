@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Repeat, TriangleAlert } from "@/components/ui/icon"
 import type { SeriesWire } from "@/lib/calendar-api"
+import { setCalendarUi, useCalendarUi } from "../calendar-store"
 import { useSeries } from "../use-series"
 import { SeriesEditor } from "../series/series-editor"
 import { KIND_LABEL, seriesDetail, seriesTitle, seriesWarning, stackText } from "../series/series-text"
@@ -77,6 +78,14 @@ export function RepeatingList({ owner, sheet }: { owner: string | undefined; she
   const [editing, setEditing] = useState<SeriesWire | null>(null)
   const [making, setMaking] = useState(false)
   const day = todayIn(zone, now)
+  // A Todo's page opened the repeat that made it, once.
+  const { focusSeries } = useCalendarUi()
+  useEffect(() => {
+    const wanted = focusSeries && query.data?.find((series) => series.id === focusSeries)
+    if (!wanted) return
+    setEditing(wanted)
+    setCalendarUi({ focusSeries: undefined })
+  }, [focusSeries, query.data])
   return (
     <>
       <Section icon={Repeat} title="Repeating" count={query.data?.length || undefined}>

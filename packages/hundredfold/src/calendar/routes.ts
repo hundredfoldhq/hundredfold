@@ -44,6 +44,8 @@ import {
 import { canonicalTimeZone } from "./time.js";
 import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
+import { nextBlocksOf } from "./planned.js";
+import { scheduleBody, undoOf } from "./schedule-reply.js";
 
 /**
  * The calendar's HTTP surface (specs/013-todo-calendar/contracts/calendar-api.md): `/api/calendar*` and
@@ -197,19 +199,34 @@ function namedTodo(r: CalendarRequest): WorkItem | undefined {
   return item;
 }
 
+/** The most Todos one read of the next blocks answers for: what a board shows at once. */
+const NEXT_BLOCKS_MAX = 100;
+
+/** `GET /api/calendar/planned?ids=A,B`: each Todo's next block, for the cards of a board (C62). */
+function readNextBlocks(r: CalendarRequest): void {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const ids = (r.route.url.searchParams.get("ids") ?? "").split(",").map((id) => id.trim()).filter(isTodoId);
+  const items = [...new Set(ids)].slice(0, NEXT_BLOCKS_MAX).flatMap((id) => getWorkItem(id) ?? []);
+  const visibility = r.deps.visibility();
+  json(r.res, {
+    planned: nextBlocksOf({ db: initDb(), config: r.deps.getConfig(), now: Date.now(), caller, mayReadTodo: (id) => visibility.canReadTodo(id) }, items),
+  });
+}
+
 function readSchedule(r: CalendarRequest): void {
-  if (!r.deps.caller()) return;
+  const caller = r.deps.caller();
+  if (!caller) return;
   const item = namedTodo(r);
   if (!item) return;
   const db = initDb();
-  const view = scheduleView(db, item);
-  r.deps.repair().flush(view.owner);
-  json(r.res, scheduleView(db, item));
+  r.deps.repair().flush(scheduleView(db, item).owner);
+  json(r.res, scheduleBody(db, r.deps.getConfig(), caller, r.deps.visibility(), item));
 }
 
 /** An agent says what it did to whoever asked, so it is also told whether anything will come of it. */
-function scheduleReply(db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
-  const view = scheduleView(db, item);
+function scheduleReply(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
+  const view = scheduleBody(db, r.deps.getConfig(), caller, r.deps.visibility(), item);
   return caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view;
 }
 
@@ -225,10 +242,11 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   const parsed = parseSchedulePatch(body);
   if (!parsed.ok) return answerRefusal(r.res, parsed);
   const db = initDb();
-  const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
+  const context = scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion);
+  const written = writeSchedule(db, item.id, parsed.patch, context);
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
-  json(r.res, scheduleReply(db, caller, written.item));
+  json(r.res, { ...scheduleReply(r, db, caller, written.item), ...undoOf(db, item.id, written.updatedFields, context.mayChooseOwner) });
 }
 
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
@@ -259,6 +277,7 @@ const ROUTES: readonly CalendarRoute[] = [
   { method: "PATCH", pattern: "/api/calendar/settings", run: writeSettings },
   { method: "GET", pattern: "/api/work-items/:id/schedule", run: readSchedule },
   { method: "PATCH", pattern: "/api/work-items/:id/schedule", run: patchSchedule },
+  { method: "GET", pattern: "/api/calendar/planned", run: readNextBlocks },
   { method: "GET", pattern: "/api/calendar/google/status", run: readGoogleStatus },
   { method: "POST", pattern: "/api/calendar/google/start", run: postGoogle(googleStart) },
   { method: "POST", pattern: "/api/calendar/google/finish", run: postGoogle(googleFinish) },
