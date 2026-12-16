@@ -6,7 +6,7 @@ import { SCREENS } from "./build.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const site = path.join(root, "site");
-const ORDER = ["hero-plus"];
+const ORDER = ["hero-plus", "calendar-boards", "calendar-daylight"];
 const ids = fs.readdirSync(site).filter(d => fs.existsSync(path.join(site, d, "meta.json")))
   .sort((a, b) => (ORDER.indexOf(a) + 99 * (ORDER.indexOf(a) < 0)) - (ORDER.indexOf(b) + 99 * (ORDER.indexOf(b) < 0)));
 const concepts = ids.map(id => ({ ...JSON.parse(fs.readFileSync(path.join(site, id, "meta.json"), "utf8")), id }));
@@ -73,20 +73,25 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}dt{c
 <script>
 const CONCEPTS = ${JSON.stringify(concepts)};
 const SCREENS = ${JSON.stringify(SCREENS)};
-const LABELS = ${JSON.stringify(SCREEN_LABELS)};
+const LABELS = Object.assign({}, ...CONCEPTS.map(c => c.screenLabels || {}), ${JSON.stringify(SCREEN_LABELS)});
+// A concept draws the shared screens, or a set of its own at its own sizes.
+const screensOf = id => { if (id === "compare") { const all = [...new Set(CONCEPTS.flatMap(c => screensOf(c.id)))]; return all.filter(s => CONCEPTS.filter(c => screensOf(c.id).includes(s)).length > 1); } const c = CONCEPTS.find(x => x.id === id); return c && c.screenLabels ? Object.keys(c.screenLabels) : SCREENS; };
+const sizeOf = (id, s) => { const c = CONCEPTS.find(x => x.id === id); return (c && c.sizes && c.sizes[s]) || (s.startsWith("m-") ? { width: 390, height: 844 } : { width: 1440, height: 900 }); };
+const fixScreen = () => { if (st.s !== "overview" && !screensOf(st.c).includes(st.s)) st.s = st.c === "compare" ? "cal-week" : "overview"; };
 const q = new URLSearchParams(location.search);
 const pick = (v, ok, d) => ok.includes(v) ? v : d;
-const st = { c: pick(q.get("c"), CONCEPTS.map(x => x.id).concat(["compare"]), (CONCEPTS[0] && CONCEPTS[0].id) || "compare"), s: pick(q.get("s"), ["overview"].concat(SCREENS), "overview"), t: pick(q.get("t"), ["light", "dark", "both"], "both") };
-if (st.c === "compare" && st.s === "overview") st.s = "chat";
+const st = { c: pick(q.get("c"), CONCEPTS.map(x => x.id).concat(["compare"]), (CONCEPTS[0] && CONCEPTS[0].id) || "compare"), s: pick(q.get("s"), ["overview"].concat(SCREENS, ...CONCEPTS.map(c => screensOf(c.id))), "overview"), t: pick(q.get("t"), ["light", "dark", "both"], "both") };
+fixScreen();
+if (st.c === "compare" && st.s === "overview") st.s = "cal-week";
 const $ = id => document.getElementById(id);
 function seg(el, items, key) {
   el.innerHTML = items.map(([v, l]) => '<button type="button" data-v="' + v + '" aria-pressed="' + (st[key] === v) + '">' + l + '</button>').join("");
-  el.onclick = e => { const b = e.target.closest("button"); if (!b) return; st[key] = b.dataset.v; if (key === "c" && st.c === "compare" && st.s === "overview") st.s = "chat"; render(); const f = document.querySelector("#" + el.id + ' [data-v="' + st[key] + '"]'); if (f) f.focus(); };
+  el.onclick = e => { const b = e.target.closest("button"); if (!b) return; st[key] = b.dataset.v; fixScreen(); if (key === "c" && st.c === "compare" && st.s === "overview") st.s = "cal-week"; render(); const f = document.querySelector("#" + el.id + ' [data-v="' + st[key] + '"]'); if (f) f.focus(); };
 }
 const themesFor = () => st.t === "both" ? ["light", "dark"] : [st.t];
 const url = (c, s, t) => c + "/" + s + ".html?theme=" + t;
 function frame(c, s, t, label) {
-  const m = s.startsWith("m-"), W = m ? 390 : 1440, H = m ? 844 : 900;
+  const m = s.startsWith("m-"), { width: W, height: H } = sizeOf(c, s);
   return '<div class="frame' + (m ? " phone" : "") + '"><div class="cap"><span>' + label + '</span><a href="' + url(c, s, t) + '" target="_blank" rel="noopener">open ↗</a></div>' +
     '<div class="vp" data-w="' + W + '" data-h="' + H + '"><iframe title="' + label + '" src="' + url(c, s, t) + '" width="' + W + '" height="' + H + '" tabindex="-1"></iframe></div></div>';
 }
@@ -103,7 +108,7 @@ function cols(n, mobile) { return mobile ? "repeat(auto-fit,minmax(300px,1fr))" 
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 function phoneList() {
   const t = st.t === "dark" ? "dark" : "light";
-  const list = c => { const ph = SCREENS.filter(s => s.startsWith("m-")), dk = SCREENS.filter(s => !s.startsWith("m-"));
+  const list = c => { const ph = screensOf(c.id).filter(s => s.startsWith("m-")), dk = screensOf(c.id).filter(s => !s.startsWith("m-"));
     const li = s => '<li><a href="' + url(c.id, s, t) + '">' + LABELS[s] + '<span>open ›</span></a></li>';
     return '<section><h2>' + c.name + '</h2><p class="tag">' + (c.tagline || "") + '</p><h3>Phone screens</h3><ul>' + ph.map(li).join("") + '</ul><h3>Desktop screens (open zoomed out)</h3><ul>' + dk.map(li).join("") + '</ul></section>'; };
   const cs = st.c === "compare" ? CONCEPTS : CONCEPTS.filter(x => x.id === st.c);
@@ -116,16 +121,16 @@ function render() {
     $("main").innerHTML = CONCEPTS.length ? phoneList() : '<p class="empty">No concepts built yet.</p>'; return; }
   history.replaceState(null, "", "?c=" + st.c + "&s=" + st.s + "&t=" + st.t);
   seg($("concepts"), CONCEPTS.map(c => [c.id, c.name]).concat([["compare", "Compare all"]]), "c");
-  seg($("screens"), (st.c === "compare" ? [] : [["overview", "Overview"]]).concat(SCREENS.map(s => [s, LABELS[s]])), "s");
+  seg($("screens"), (st.c === "compare" ? [] : [["overview", "Overview"]]).concat(screensOf(st.c).map(s => [s, LABELS[s]])), "s");
   seg($("themes"), [["light", "Light"], ["dark", "Dark"], ["both", "Both"]], "t");
   const main = $("main"), c = CONCEPTS.find(x => x.id === st.c);
   $("open").style.visibility = st.s === "overview" || st.c === "compare" ? "hidden" : "visible";
   if (c && st.s !== "overview") $("open").href = url(c.id, st.s, themesFor()[0]);
   if (!CONCEPTS.length) { main.innerHTML = '<p class="empty">No concepts built yet.</p>'; return; }
   if (st.c === "compare") {
-    const n = CONCEPTS.length * themesFor().length;
+    const drawn = CONCEPTS.filter(x => screensOf(x.id).includes(st.s)), n = drawn.length * themesFor().length;
     main.innerHTML = '<div class="frames" style="grid-template-columns:' + cols(n, st.s.startsWith("m-")) + '">' +
-      CONCEPTS.flatMap(x => themesFor().map(t => frame(x.id, st.s, t, x.name + " · " + t))).join("") + "</div>";
+      drawn.flatMap(x => themesFor().map(t => frame(x.id, st.s, t, x.name + " · " + t))).join("") + "</div>";
   } else if (st.s === "overview") {
     const sw = p => p.map(h => '<i style="background:' + h + '" title="' + h + '"></i>').join("");
     const T = c.tradeoffs || {};
@@ -134,7 +139,7 @@ function render() {
       '<div class="card"><h3>System</h3><dl><dt>Navigation</dt><dd>' + (c.nav || "") + '</dd><dt>Type</dt><dd>' + (c.type || "") + '</dd><dt>Shape</dt><dd>' + (c.shape || "") + '</dd><dt>Density</dt><dd>' + (c.density || "") + '</dd></dl>' +
       '<div class="sw">Light ' + sw((c.palette || {}).light || []) + '</div><div class="sw">Dark&nbsp; ' + sw((c.palette || {}).dark || []) + '</div></div></div>' +
       '<div class="grid2"><div class="card"><h3>Accessibility</h3><p>' + (T.accessibility || "") + '</p></div><div class="card"><h3>Density</h3><p>' + (T.density || "") + '</p></div><div class="card"><h3>Implementation cost</h3><p>' + (T.implementation || "") + '</p></div></div>' +
-      '<div class="thumbs">' + SCREENS.map(s => frame(c.id, s, themesFor()[0], LABELS[s])).join("") + '</div></div>';
+      '<div class="thumbs">' + screensOf(c.id).map(s => frame(c.id, s, themesFor()[0], LABELS[s])).join("") + '</div></div>';
   } else {
     const ts = themesFor();
     main.innerHTML = '<div class="frames" style="grid-template-columns:' + cols(ts.length, st.s.startsWith("m-")) + '">' + ts.map(t => frame(c.id, st.s, t, c.name + " · " + LABELS[st.s] + " · " + t)).join("") + "</div>";
