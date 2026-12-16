@@ -393,7 +393,8 @@ export const putSchedule = ({ id, ...schedule }: ScheduleWire) => put(`/api/cale
 export const deleteSchedule = (id: string) => del(`/api/calendar/schedules/${encodeURIComponent(id)}`)
 
 export interface BusyInput {
-  title: string | null
+  /** Left out when it was not edited: the gateway then keeps the words it has. */
+  title?: string | null
   start: string
   end: string
   allDay: boolean
