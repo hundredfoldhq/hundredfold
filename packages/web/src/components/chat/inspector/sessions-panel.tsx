@@ -6,7 +6,6 @@ import { useSettings } from '@/routes/settings-provider'
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from '@/lib/brand'
 import type { Employee } from '@/lib/api'
 import { isTerminalSession } from '@/lib/terminal-session'
-import { cn } from '@/lib/utils'
 import { useOpenSession } from '@/components/chat/file-open-context'
 import { FlatSessionRow, fixSessionTitle } from '@/components/chat/flat-session-row'
 import { hiddenTreeSignal, isDispatchedRoot, resolveRowIdentity } from '@/components/chat/session-row-identity'
@@ -20,7 +19,8 @@ import { sessionFamily, type SessionsScope } from './session-family'
 /**
  * The Sessions tab: the chat's sessions as the same tree the sidebar's Tree view draws, row for row (the
  * sidebar's own row, with its avatar, status dot, fold toggle and actions menu), cut to the whole tree the chat
- * sits in or only what hangs below it, switched in place. A session that is working is marked where it sits.
+ * sits in or only what hangs below it, switched in place. A session that is working is marked where it sits, by its
+ * pulsing status dot and the count above the tree; the row's fill stays for the pointer and the open chat alone.
  * The tree opens unfolded, so the way down to a working session from the top is on screen; folding a parent
  * says how many it hides and whether one of them is still working.
  */
@@ -192,7 +192,7 @@ function PanelRow({ row, current, working, treeMeta, identity, rowProps }: {
       data-session-row={session.id}
       data-session-working={working ? '' : undefined}
       aria-current={current ? 'true' : undefined}
-      className={cn('rounded-[var(--radius-md)]', working && 'bg-[var(--accent-fill)]')}
+      className="rounded-[var(--radius-md)]"
     >
       <FlatSessionRow session={session} avatarName={identity.avatarName} displayName={identity.displayName} tree={treeMeta} {...rowProps} />
       {working ? <span className="sr-only">working</span> : null}
