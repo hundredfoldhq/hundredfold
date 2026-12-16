@@ -237,10 +237,9 @@ describe("what was set for later from a browser with no account", () => {
     };
     await confirmNow();
     // Stored: a request with no account is the mark whatever name came with it; an account is its id; the gateway's token keeps its name.
-    expect(recordedPerson({ kind: "none" }, "alice@proxy.example")).toBe(NO_ACCOUNT_MARK);
-    expect(recordedPerson({ kind: "none" }, undefined)).toBe(NO_ACCOUNT_MARK);
-    expect(recordedPerson({ kind: "account", userId: s.op.id }, undefined)).toBe(s.op.id);
-    expect(recordedPerson({ kind: "gateway" }, undefined)).toBeUndefined();
+    expect(recordedPerson({ kind: "none" })).toBe(NO_ACCOUNT_MARK);
+    expect(recordedPerson({ kind: "account", userId: s.op.id })).toBe(s.op.id);
+    expect(recordedPerson({ kind: "gateway" })).toBeUndefined();
     // Read back, a name that is no account, from an older version or by hand, is nobody's and not the gateway's own.
     for (const recorded of ["alice@proxy.example", "someone", "usr_aaaaaaaaaaaa"]) {
       expect(personRecorded(h.db, recorded)).toEqual({ kind: "none" });

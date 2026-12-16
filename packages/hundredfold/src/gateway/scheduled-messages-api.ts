@@ -196,7 +196,7 @@ async function createRoute(req: IncomingMessage, res: ServerResponse, targetId: 
   const created = insertScheduledMessage({
     targetSessionId: targetId,
     sender: actor,
-    userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson(), options.operatorUserId()) : undefined,
+    userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson()) : undefined,
     ...send,
   });
   tellViews(options, created);

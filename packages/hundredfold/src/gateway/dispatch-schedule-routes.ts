@@ -123,7 +123,7 @@ export function scheduleDispatch(item: WorkItem, start: DispatchStart, armedBy: 
   db.transaction(() => {
     const previous = scheduledDispatchOf(db, item.id);
     const startMoved = writeStart(db, item.id, start.startAt, start.dateOnly);
-    armDispatchSchedule(db, item.id, armedBy, (person ? recordedPerson(person, userId) : userId) ?? null);
+    armDispatchSchedule(db, item.id, armedBy, (person ? recordedPerson(person) : userId) ?? null);
     appendWorkItemEvent({
       workItemId: item.id,
       kind: "dispatch_scheduled",

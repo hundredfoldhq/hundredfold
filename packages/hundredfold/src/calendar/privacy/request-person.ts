@@ -63,7 +63,7 @@ export const NO_ACCOUNT_MARK = "no-account";
  * forwarded with it (that one is not an account, and read back it would be the gateway's own, which is the operator).
  * A request with no account stores the mark, an account its id, and the gateway's own token nothing: no record is its own.
  */
-export function recordedPerson(person: RequestPerson, attributed: string | undefined): string | undefined {
+export function recordedPerson(person: RequestPerson): string | undefined {
   if (person.kind === "none") return NO_ACCOUNT_MARK;
   return person.kind === "account" ? person.userId : undefined;
 }
