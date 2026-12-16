@@ -10,10 +10,6 @@ import type { PaneTabItem } from './pane-tab-strip'
 
 const GLYPH_CLASS = 'grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-opacity duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'
 
-/** On a mouse the glyph takes no room until the tab is hovered or focused; on a touchscreen, which has no hover, it always shows.
- * The negative margin cancels the tab's flex gap while it is collapsed so it costs no space at all. */
-const REVEAL_CLASS = 'transition-[width,margin,opacity] hoverable:w-0 hoverable:-ml-1.5 hoverable:overflow-hidden hoverable:opacity-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:w-4 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:ml-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:w-4 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:opacity-100 hoverable:focus-visible:ml-0 hoverable:focus-visible:w-4 hoverable:focus-visible:opacity-100'
-
 /**
  * In a strip, a tab's buttons are shortcuts for the pointer alone, hidden from assistive tech: a tablist may hold
  * nothing but tabs, so a named button beside a tab is invalid there (axe aria-required-children), as one inside it
@@ -22,27 +18,6 @@ const REVEAL_CLASS = 'transition-[width,margin,opacity] hoverable:w-0 hoverable:
  * tablist, and its button stays a named button.
  */
 const pointerOnlyProps = (pointerOnly: boolean) => (pointerOnly ? { 'aria-hidden': true } : {})
-
-/** The pin button of an unpinned tab: out of sight (and out of the tab's width) until the tab is hovered or focused on a mouse; always there on touch. */
-export function TabPinButton({ title, onPin, pointerOnly = false }: { title: string; onPin: () => void; pointerOnly?: boolean }) {
-  const label = `Pin tab ${title}`
-  return (
-    <button
-      type="button"
-      tabIndex={-1}
-      {...pointerOnlyProps(pointerOnly)}
-      data-pane-focus-preserving
-      data-pane-tab-pin
-      aria-label={label}
-      title={label}
-      onClick={(event) => { event.stopPropagation(); onPin() }}
-      onMouseDown={(event) => event.stopPropagation()}
-      className={`${GLYPH_CLASS} ${REVEAL_CLASS}`}
-    >
-      <Pin size={11} aria-hidden />
-    </button>
-  )
-}
 
 /** A pinned tab's unpin button: an X over the tab's pin mark, where it was, which unpins it. */
 export function TabUnpinButton({ title, onUnpin, className = '', pointerOnly = false }: { title: string; onUnpin: () => void; className?: string; pointerOnly?: boolean }) {
@@ -164,13 +139,12 @@ function pinSlotClass(tab: PaneTabItem): string {
  *  keyboard-focused, when it takes the pin mark's place over it. */
 const PIN_REVEAL_CLASS = 'absolute top-1/2 -translate-y-1/2 hoverable:invisible hoverable:group-hover/pane-tab:visible hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:visible'
 
-/** A strip tab's buttons, for the pointer alone (pointerOnlyProps): the X over a pinned tab's pin mark or the pin
- * button of an unpinned one, and the close button of a tab that can be closed. */
-export function TabControls({ tab, active, onClose, onPin, onUnpin }: { tab: PaneTabItem; active: boolean; onClose: () => void; onPin?: () => void; onUnpin?: () => void }) {
+/** A strip tab's buttons, for the pointer alone (pointerOnlyProps): the X over a pinned tab's pin mark, and the
+ * close button of a tab that can be closed. An unpinned tab has no pin button: pinning is in its tab menu. */
+export function TabControls({ tab, active, onClose, onUnpin }: { tab: PaneTabItem; active: boolean; onClose: () => void; onUnpin?: () => void }) {
   return (
     <>
       {tab.pinned && onUnpin ? <TabUnpinButton title={tab.title} onUnpin={onUnpin} className={`${PIN_REVEAL_CLASS} ${pinSlotClass(tab)}`} pointerOnly /> : null}
-      {!tab.pinned && onPin ? <TabPinButton title={tab.title} onPin={onPin} pointerOnly /> : null}
       {tab.closable === false ? null : <TabCloseButton title={tab.title} active={active} giveWay={(tab.state?.unread ?? 0) > 0} onClose={onClose} />}
     </>
   )

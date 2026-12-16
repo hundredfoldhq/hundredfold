@@ -34,7 +34,8 @@ export interface PaneTabItem {
   filePath?: string
   /** False for a tab that cannot be closed: no close button, and middle-click and Delete do nothing. */
   closable?: boolean
-  /** A pinned tab: full width like the rest, its unpin X shown on hover or touch, and never closed by the user. */
+  /** A pinned tab: full width like the rest, its pin mark at rest turning into the unpin X on hover or focus (the X
+   *  shown outright on touch), and never closed by the user. */
   pinned?: boolean
   /** The tooltip, when it says more than the title (a chat's, with its employee). */
   tooltip?: string
@@ -389,7 +390,7 @@ function middleClickCloses(tab: PaneTabItem, onClose: () => void) {
 }
 
 /**
- * One tab of a strip. The pill is a presentational cell holding the tab and, beside it, its pin and close buttons: a
+ * One tab of a strip. The pill is a presentational cell holding the tab and, beside it, its unpin and close buttons: a
  * tab's children are presentational, so a button inside one would be focusable and still unnamed to assistive tech
  * (as the mock-ups draw it). The cell takes the pointer (click, drag, middle-click, right-click) and carries the flags
  * it is drawn by; the tab takes the keyboard, the name and the tooltip.
@@ -437,7 +438,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
               <PaneTabFace tab={tab} active={active} focused={focused} rename={edit.input} titleId={titleId} nameSuffix={nameSuffixOf(tab)} pinFades={Boolean(tab.pinned && onUnpin)} />
             </div>
           </TabPreviewTrigger>
-          <TabControls tab={tab} active={active} onClose={onClose} onPin={onPin} onUnpin={onUnpin} />
+          <TabControls tab={tab} active={active} onClose={onClose} onUnpin={onUnpin} />
         </div>
       </PaneTabMenu>
     </TabPreview>

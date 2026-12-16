@@ -5,11 +5,26 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PaneTabStrip, type PaneTabItem, type PaneTabStripProps } from '../pane-tab-strip'
 
+vi.mock('@/lib/todo-preview', () => ({ useTodoPreview: () => ({ data: { workItem: { title: 'Write the notes' } } }) }))
+
 const TABS: PaneTabItem[] = [
   { id: 'p1', title: 'Pinned one', employee: 'op', pinned: true, closable: false },
   { id: 'p2', title: 'Pinned two', kind: 'todos', pinned: true, closable: false },
   { id: 'a', title: 'Alpha', employee: 'op' },
   { id: 'b', title: 'Beta', employee: 'op' },
+]
+
+/** Every kind of tab the layout can pin: an app page is not pinnable (pinned-tabs.ts). */
+const PINNABLE: Array<[string, PaneTabItem]> = [
+  ['a chat', { id: 'chat-1', title: 'Alpha', employee: 'op' }],
+  ['a new chat', { id: 'new:1', title: 'New chat', kind: 'new-chat' }],
+  ['a file', { id: 'file:1', title: 'report.md', kind: 'file' }],
+  ['a todo', { id: 'todo:MAR-1', title: 'MAR-1', kind: 'todo' }],
+  ['a subagent', { id: 'subagent:1', title: 'Subagent', kind: 'subagent' }],
+  ['a view', { id: 'view:1', title: 'View', kind: 'view' }],
+  ['the Todos board', { id: 'todos:', title: 'Todos', kind: 'todos' }],
+  ['the calendar', { id: 'calendar:', title: 'Calendar', kind: 'calendar' }],
+  ['a Todo sub-board', { id: 'todo-board:MAR-1', title: 'MAR-1', kind: 'todo-board' }],
 ]
 
 const classesOf = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
@@ -65,24 +80,20 @@ describe('a strip with pinned tabs', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('offers a pin-glyph button beside the close button of an unpinned tab only', () => {
-    const { tab, onPin, onActivate } = setup()
-    expect(tab('p1').querySelector('[aria-label^="Pin tab"]')).toBeNull()
-    const pin = tabButton('Pin tab Beta')
-    expect(pin.querySelector('svg')?.getAttribute('data-icon')).toBe('Pin')
-    expect(pin.title).toBe('Pin tab Beta')
-    fireEvent.click(pin)
-    expect(onPin).toHaveBeenCalledWith('b')
-    expect(onActivate).not.toHaveBeenCalled()
+  it('offers no pin button on an unpinned tab, on mouse or touch; pinning is in its menu', () => {
+    const { tab } = setup()
+    for (const id of ['a', 'b']) {
+      expect(cellOf(tab(id)).querySelector('[data-pane-tab-pin]')).toBeNull()
+      expect(cellOf(tab(id)).querySelector('[aria-label^="Pin tab"]')).toBeNull()
+    }
+    // A pinned tab has no separate pin button either: its unpin X is the control.
+    expect(cellOf(tab('p1')).querySelector('[data-pane-tab-pin]')).toBeNull()
+    expect(cellOf(tab('p1')).querySelector('[data-pane-tab-unpin]')).not.toBeNull()
   })
 
-  it('hides the pin and unpin glyphs and emoji on a mouse until hover or focus, and swaps the pin for the X in place', () => {
+  it('matches the pin mark and the X over it, swapping them on hover or focus and showing the X on touch', () => {
     const { tab } = setup()
-    const hidden = ['hoverable:w-0', 'hoverable:opacity-0', 'hoverable:group-hover/pane-tab:w-4', 'hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:w-4']
-    const pin = cellOf(tab('a')).querySelector('[data-pane-tab-pin]')!
-    for (const cls of hidden) expect(pin.className).toContain(cls)
-    // Collapsed state is only under the hoverable variant: with no hover (touch) none of it applies.
-    expect(pin.className.split(' ').filter((cls) => cls.startsWith('w-0') || cls === 'opacity-0')).toEqual([])
+    for (const id of ['a', 'b']) expect(cellOf(tab(id)).querySelector('[data-pane-tab-pin]')).toBeNull()
 
     // On a mouse the pin mark shows at rest, and it and the X swap on hover or keyboard focus; on touch the X
     // shows in the mark's place from the start.
@@ -102,6 +113,14 @@ describe('a strip with pinned tabs', () => {
     // Its title stays whole, and its name says it is pinned.
     expect(tab('p1').querySelector('[data-pane-tab-title]')?.firstChild?.textContent).toBe('Pinned one')
     expect(screen.getByRole('tab', { name: 'Pinned one, pinned' })).toBe(tab('p1'))
+  })
+
+  it.each(PINNABLE)('offers Pin tab in the menu for %s', async (_name, item) => {
+    const { tab, onPin } = setup({ tabs: [item, { id: 'other', title: 'Other', employee: 'op' }], activeId: 'other' })
+    fireEvent.contextMenu(tab(item.id), { clientX: 10, clientY: 10 })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin tab' }))
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(onPin).toHaveBeenCalledWith(item.id)
   })
 
   it('does nothing for Delete, Backspace or a middle-click on a pinned tab', () => {
