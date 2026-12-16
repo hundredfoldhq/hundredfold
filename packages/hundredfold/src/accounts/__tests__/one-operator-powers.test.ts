@@ -138,7 +138,7 @@ describe("every place that decides who the operator is, from both sides", () => 
     const { Visibility } = await import("../../calendar/privacy/readable.js");
     const { recordRequester, startedRequester, CONNECTOR_REQUESTER } = await import("../../calendar/privacy/requesters.js");
     const { createSession } = await import("../../sessions/registry.js");
-    const sessionFor = (requester: Parameters<typeof recordRequester>[2]): Visibility => {
+    const sessionFor = (requester: Parameters<typeof recordRequester>[2]): InstanceType<typeof Visibility> => {
       const id = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice" } as never).id;
       recordRequester(h.db, id, requester);
       return new Visibility(h.db, { kind: "session", sessionId: id, employee: "alice" });

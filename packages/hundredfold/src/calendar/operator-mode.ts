@@ -1,5 +1,4 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { getUserById } from "../accounts/users.js";
 
 /**
  * Whether the operator's account has been confirmed, and so what `@operator` stands for (spec 013, calls C78 and C79).
@@ -7,7 +6,8 @@ import { getUserById } from "../accounts/users.js";
  * Until the choice is confirmed every owner account stands for the operator, as it always has. Once it is, `@operator`
  * is the chosen account alone, and an owner who is not it is a person like any other for what is personal, and an
  * owner for everything about the company. This is the one place that says which of the two it is, so it only reads:
- * `operator-account.ts` writes the row and keeps the rest of the setting.
+ * `operator-account.ts` writes the row and keeps the rest of the setting. It imports nothing from the accounts or the
+ * calendar: `todo-schedule.ts` builds a query from it when it loads, and a cycle through here leaves that query empty.
  *
  * A choice that lapses (its account was demoted, disabled or deleted) stays confirmed and stays closed: nobody holds
  * `@operator` but the gateway's own token, until that token chooses again.
@@ -51,15 +51,14 @@ export function operatorMode(db: DatabaseType): OperatorMode {
  * not its account is switched on at the moment (hooks are still told of it as the operator's).
  */
 export function ownerRoleStandsForOperator(db: DatabaseType, userId: string): boolean {
-  if (getUserById(db, userId)?.instanceRole !== "owner") return false;
+  if (db.prepare("SELECT 1 FROM users WHERE id = ? AND instance_role = 'owner'").get(userId) === undefined) return false;
   const mode = operatorMode(db);
   return !mode.closed || mode.account === userId;
 }
 
 /** Whether the account has the owner role and is active: what it takes to run the company, whoever is the operator. */
 export function isActiveOwner(db: DatabaseType, userId: string): boolean {
-  const user = getUserById(db, userId);
-  return user?.status === "active" && user.instanceRole === "owner";
+  return db.prepare("SELECT 1 FROM users WHERE id = ? AND status = 'active' AND instance_role = 'owner'").get(userId) !== undefined;
 }
 
 /**

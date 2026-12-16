@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
 import { readExternalEvents, removedSlots } from "./google/events-store.js";
-import { OPERATOR_SLOT_SQL } from "./operator-account.js";
+import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
 import { handPlaced } from "./placer/pass.js";
 import type { PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
