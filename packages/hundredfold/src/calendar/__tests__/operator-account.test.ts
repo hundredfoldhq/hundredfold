@@ -147,6 +147,39 @@ describe("a choice that lapsed", () => {
   });
 });
 
+describe("confirmed_at, kept for a later reader", () => {
+  const confirm = (): void => { h.db.prepare("UPDATE calendar_operator_account SET confirmed_at = '2027-01-01T00:00:00.000Z' WHERE id = 1").run(); };
+  const confirmedAt = (): string | null => h.db.prepare("SELECT confirmed_at FROM calendar_operator_account WHERE id = 1").pluck().get() as string | null;
+
+  it("is cleared by a change of account and by an unset", () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    confirm();
+    account.setOperatorAccount(h.db, ben, "@operator");
+    expect(confirmedAt()).toBeNull();
+    confirm();
+    account.setOperatorAccount(h.db, null, "@operator");
+    expect(confirmedAt()).toBeNull();
+  });
+
+  it("is kept by choosing the same account again, by a demotion and by reconcile", () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    confirm();
+    account.setOperatorAccount(h.db, ana, "@operator");
+    expect(confirmedAt()).toBe("2027-01-01T00:00:00.000Z");
+    reconcile();
+    expect(confirmedAt()).toBe("2027-01-01T00:00:00.000Z");
+    users.updateUser(h.db, ana, { instanceRole: "member" });
+    reconcile();
+    expect(confirmedAt()).toBe("2027-01-01T00:00:00.000Z");
+  });
+
+  it("is not in what the route says", async () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    confirm();
+    expect(JSON.stringify(await expectStatus(call("GET", "/api/calendar/operator-account"), 200))).not.toContain("confirmed");
+  });
+});
+
 describe("the route", () => {
   it("is read and set by an owner, and says who may be chosen", async () => {
     const before = await expectStatus(call("GET", "/api/calendar/operator-account"), 200);

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS calendar_operator_account (
   chosen_by       TEXT NOT NULL,
   chosen_at       TEXT NOT NULL,
   own_off_user_id TEXT,
+  confirmed_at    TEXT,
   CHECK (id = 1)
 )`;
 
@@ -115,10 +116,16 @@ function fireChange(): void {
 
 /* ── Choosing ────────────────────────────────────────────────────────────────── */
 
+/**
+ * `confirmed_at` is written by nothing here and read by nothing here: it is for the day a choice must be told from one
+ * made before it was confirmed. A write that changes the account (an unset included) clears it; choosing the same
+ * account again, a demotion and `reconcile` leave it alone.
+ */
 function write(db: DatabaseType, userId: string | null, chosenBy: string, at: string): void {
   db.prepare(
     `INSERT INTO calendar_operator_account (id, user_id, chosen_by, chosen_at, own_off_user_id) VALUES (1, ?, ?, ?, NULL)
-     ON CONFLICT(id) DO UPDATE SET user_id = excluded.user_id, chosen_by = excluded.chosen_by, chosen_at = excluded.chosen_at`,
+     ON CONFLICT(id) DO UPDATE SET user_id = excluded.user_id, chosen_by = excluded.chosen_by, chosen_at = excluded.chosen_at,
+       confirmed_at = CASE WHEN calendar_operator_account.user_id IS excluded.user_id THEN calendar_operator_account.confirmed_at ELSE NULL END`,
   ).run(userId, chosenBy, at);
 }
 
