@@ -30,7 +30,7 @@ Four checks point the same way:
 |---|---|
 | Where the money goes: about 1,300 Claude chats on one installation | What agents write for each other is about 2.7% of the cost (3.4% at most), counting every time it is read again. Tool output is 29%, but most of that is files and diffs an agent is working on. What may safely be cut is 3.3% |
 | Two trials of cutting with a small model, 80 real tool results each | 13% of the text went. Of the 21 results that were cut in the second, 1 lost something the agent needed. Half the answers took over 3.6 seconds |
-| A first try of our own instruction, 18 answers | Reports and findings to agents 44% to 60% shorter, briefs 10%, memory no shorter. Answers to people stayed normal. One fact of 183 was dropped |
+| Two tries of our own instruction, 18 answers each, made-up cases | Reports and findings to agents about half as long. Messages and memory hardly shorter, and opening briefs longer, because they said more. Answers to people stayed normal. No fact was lost |
 | Other people's tests of caveman itself | Output 8.5% to 44% shorter. Total cost unchanged in the one test that reports it (300 runs a side, +0.06%) |
 
 So this spec:
@@ -255,8 +255,8 @@ to Shortest.
 
 **Shorter writing**
 
-- **FR-010**: The instruction MUST be at most 400 tokens at any level, and MUST work on every engine. (A draft is in research.md, R9. It has
-  399.)
+- **FR-010**: The instruction MUST be at most 400 tokens at any level, and MUST work on every engine. (The draft
+  in research.md, R9, has 379. Shortest is not drafted yet, so the limit may have to move, and the estimate with it.)
 - **FR-011**: Where the text goes MUST decide the style, not who wrote last. These MUST be terse: briefs, messages, reports, review findings
   and handoffs sent to an agent with a tool; memory; and everything in an agents' chat, working notes and the final report included.
 - **FR-012**: These MUST be normal: everything in a person's chat, working notes and answers to agents' reports included; voice,
@@ -273,8 +273,10 @@ to Shortest.
   - Warnings, anything irreversible and steps in order are in full sentences. The language does not change. Where a house style asks for a
     format, the house style wins.
 - **FR-015**: One fixed instruction MUST cover both kinds of reader, so a chat with both never has its instructions changed.
-- **FR-016**: Every chat's instructions MUST say who started it: a person, an agent (and its chat), a schedule, the board or a Todo. Today a chat
-  that an agent started looks the same as a person's. A Todo comment that starts a chat counts as the person who wrote it.
+- **FR-016**: The instruction MUST say who started the chat: a person, an agent (and its chat), a schedule, the board or a Todo. Today a
+  chat that an agent started looks the same as a person's. A Todo comment that starts a chat counts as the person who wrote it. When the
+  instruction is renewed after a compaction (FR-004), it MUST also say if a person has written in the chat, because the summary may not. This
+  is part of the instruction, so chats without the token saver, comparison chats included, MUST NOT get it.
 
 **Cutting tool output** (built only if FR-040 passes)
 
@@ -321,7 +323,8 @@ to Shortest.
   ordered steps, code and other languages, on Claude and opencode. At least 20 MUST be briefs, reports and review findings that a
   second agent then answers questions from. At least 10 of those MUST
   be briefs or findings that the second agent also carries out, because a limit that went missing does not show up in a quiz. At least 5 MUST be
-  a person's chat where an agent reports back and the next text is for the person. At least 10 MUST be addressed to a person, and stay normal.
+  a person's chat where an agent reports back and the next text is for the person. At least 2 MUST be agents' chats that a person has
+  written in and that were then compacted. At least 10 MUST be addressed to a person, and stay normal.
 
 **What it could save (off)**
 

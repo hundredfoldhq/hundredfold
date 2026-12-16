@@ -132,9 +132,9 @@ output: tried on 2.1.348, the model got all 400 lines. So a test run with a fail
 
 | | Sum | Share of cost |
 |---|---|---|
-| Writing, low | 2.7% in reach × 8.5% shorter, less the instruction (0.15%) | 0.1% |
-| Writing, likely | 2.7% × 20% (our guess, see R9), less 0.15% | **0.4%** |
-| Writing, high | 3.4% × 44%, less 0.15% | 1.4% |
+| Writing, low | 2.7% in reach × 8.5% shorter, less the instruction (0.14%) | 0.1% |
+| Writing, likely | 2.7% × 20% (our guess, see R9), less 0.14% | **0.4%** |
+| Writing, high | 3.4% × 44%, less 0.14% | 1.4% |
 | Cutting, as the trial went | 3.3% × 13%, less the model (0.1%) | 0.3% |
 | Cutting, at FR-040's minimum | 3.3% × 25%, less 0.1% | 0.7% |
 
@@ -229,7 +229,7 @@ the operator's chat. So everything in a person's chat is normal.
 **An agent must be told who started its chat.** Of 1,340 chats, only 9 open with the mark that messages from agents carry: a brief arrives as plain
 text, and the chat is labelled as if a person had opened it. Without FR-016 a delegated agent would have to guess, and would write its report normally.
 
-**The draft instruction** (Short, 399 tokens):
+**The draft instruction** (Short, 379 tokens, after the line that says who started the chat):
 
 > **Writing to agents and to people**
 >
@@ -239,32 +239,37 @@ text, and the chat is labelled as if a person had opened it. Without FR-016 a de
 > writes in it. Messages from agents and from Hundredfold start with a mark such as 📨 or 📩. After the opening brief, one without a mark is from
 > a person.
 >
-> Normal: everything in a chat a person started or has written in, even when you answer an agent's report there; voice, connectors, notifications,
-> questions, Todos; code, commits, pull requests, documents, public text; warnings, anything irreversible, steps in order; and whenever you are unsure.
+> Normal: everything in a chat a person started or has written in, even when you answer an agent there; voice, connectors, notifications, questions,
+> Todos; code, commits, pull requests, documents, public text; warnings, anything irreversible, steps in order; and whenever unsure.
 >
-> Terse means the answer first, no greeting, recap or filler; fragments are fine. Never drop or change: not, never, only; if, unless; numbers, names,
-> ids, links, paths, commands, errors; how sure you are; who decided what. Quote a person, do not paraphrase.
+> Terse means the answer first, no greeting, recap or filler. Never drop or change: not, never, only; if, unless; numbers, names, ids, paths,
+> commands, errors; how sure you are; who decided what. Quote a person.
 >
-> A brief keeps the outcome, how it is accepted, the limits, and who to report to. A finding keeps the verdict and commit, file and line, what goes
-> wrong, how to reproduce it, whether it blocks, the fix, and what was not checked. A memory must make sense alone.
+> A brief keeps the outcome, how it is accepted, the limits, and to report back to you. A finding keeps the verdict and commit, file and line, what
+> goes wrong, how to reproduce it, whether it blocks, the fix, and what was not checked. A memory must make sense alone.
 
-**A first try**: 6 made-up cases, 3 runs each, with and without it, on Claude Sonnet 5.5. The chats said who started them in both. Average words:
+**Two tries**: 6 made-up cases, 3 runs each, with and without it, on Claude Sonnet 5.5. Every chat was told who started it. The first try was of an earlier
+wording (399 tokens). It told 2 of 3 agents to report to "the person in this chat", who is not in theirs, so that rule was rewritten. Average words:
 
-| Case | Where it goes | Without | With |
-|---|---|---|---|
-| Report in an agents' chat | Agent | 205 | 81 |
-| Review findings in an agents' chat | Agent | 136 | 76 |
-| Go-ahead sent to another agent | Agent | 71 | 64 |
-| Memory | Agent | 72 | 73 |
-| Question answered in a person's chat | Person | 237 | 211 |
-| What the manager then says, after an agent's report | Person | 101 | 123 |
-| A person joins an agents' chat | Person | 274 | 312 |
+| Case | For | First: without | With | Second: without | With |
+|---|---|---|---|---|---|
+| Report in an agents' chat | Agent | 205 | 81 | 193 | 89 |
+| Review findings in an agents' chat | Agent | 136 | 76 | 147 | 90 |
+| Opening brief to another agent | Agent | not counted | | 34 | 54 |
+| Go-ahead to another agent | Agent | 71 | 64 | 76 | 79 |
+| Memory | Agent | 72 | 73 | 76 | 71 |
+| Question answered in a person's chat | Person | 237 | 211 | 237 | 230 |
+| What the manager then says, after an agent's report | Person | 101 | 123 | 100 | 116 |
+| A person joins an agents' chat | Person | 274 | 312 | 308 | 274 |
 
-- Style followed where the text went in every case we read (one run of each).
-- 182 of 183 facts were kept with it, and 182 of 183 without. With it, one report left out a decision the operator had made ("retry at 2").
-  One loss is enough to fail FR-041, so the wording is not finished.
-- Reports shrank most, and messages and memory hardly at all: agents already write those short. With the shares in R2 that comes to about 20%,
-  which is why R3a uses it. It is a small test on made-up cases, so it is still a guess.
+- The style followed where the text went in every answer we read: all 18 with the first wording, and the 9 for people with the second.
+- **No fact was lost**, with each text checked by itself. The go-ahead left out some of what the other agent had just reported, as often without the
+  instruction as with it (9 of 213 facts both ways in the first try, 8 without and 7 with in the second).
+- Opening briefs got longer, not shorter: without the instruction they left out what to report and what was not known. In the second try all three
+  said to report back to the sender.
+- Only reports and findings got shorter. With the shares in R2, the first try comes to about 22% off and the second to about 14%. R3a uses 20%. It is
+  a guess from small tests on made-up cases.
+- The wording is not finished. FR-041 is the real test.
 
 **Risk**: a brief or a finding that is too short makes another agent do the wrong work, which costs more than the words. So FR-014 lists
 what must stay, FR-041 has a second agent use the text, and FR-065 compares how often work is sent back.
