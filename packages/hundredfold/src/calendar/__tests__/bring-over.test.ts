@@ -127,6 +127,44 @@ describe("schedules (calendar_schedules, todo_schedule)", () => {
     expect(count("calendar_schedules", ana)).toBe(0);
   });
 
+  it.each([["the same zone", undefined], ["another zone", "Asia/Tokyo"]])(
+    "does not move hours nobody typed, in %s: what names them is pointed at the Operator's, and the preview does not list them", async (_label, zone) => {
+      turnOnOwn(rig, zone);
+      const [ours] = rowsOf<{ id: string }>("SELECT id FROM calendar_schedules WHERE owner = ? AND name = 'Any time'", ana);
+      const [theirs] = rowsOf<{ id: string }>("SELECT id FROM calendar_schedules WHERE owner = ? AND name = 'Any time'", OPERATOR);
+      rig.db.prepare("INSERT OR REPLACE INTO todo_schedule (todo_id, schedule_id, updated_at) VALUES ('GEN-1', ?, ?)").run(ours!.id, when("08:00"));
+      schedule(rig, ana, "Mornings", MORNINGS);
+      const seen = await preview();
+      expect(seen.named.schedules).toEqual(["Mornings"]);
+      expect(seen.keepsClockTime.workHours).toEqual(zone ? ["Mornings"] : []);
+      await expectStatus(rig.press({ fingerprint: seen.fingerprint }), 200);
+      expect(rowsOf("SELECT name FROM calendar_schedules WHERE owner = ? ORDER BY name", OPERATOR)).toEqual([{ name: "Any time" }, { name: "Mornings" }, { name: "Work hours" }]);
+      expect(rig.db.prepare("SELECT schedule_id FROM todo_schedule WHERE todo_id = 'GEN-1'").pluck().get()).toBe(theirs!.id);
+      expect(count("calendar_schedules", ana)).toBe(0);
+    });
+
+  it("moves nothing, and finds nothing to bring, when the only schedules are the seeded ones", async () => {
+    turnOnOwn(rig, "Asia/Tokyo");
+    const row = rowsOf<{ id: string }>("SELECT id FROM calendar_schedules WHERE owner = ?", ana);
+    expect(row).toHaveLength(2);
+    await expectStatus(rig.press({ preview: true }), 409);
+    expect(count("calendar_schedules", ana)).toBe(2);
+  });
+
+  it("points the default at the Operator's same-named hours when the other calendar's default was a seeded one, and the Operator's was never on", async () => {
+    turnOnOwn(rig);
+    const [any] = rowsOf<{ id: string }>("SELECT id FROM calendar_schedules WHERE owner = ? AND name = 'Any time'", ana);
+    rig.db.prepare("UPDATE calendar_owners SET default_schedule_id = ? WHERE owner = ?").run(any!.id, ana);
+    schedule(rig, ana, "Mornings", MORNINGS);
+    rig.db.prepare("DELETE FROM calendar_schedules WHERE owner = ?").run(OPERATOR);
+    rig.db.prepare("DELETE FROM calendar_owners WHERE owner = ?").run(OPERATOR);
+    const seen = await preview();
+    await expectStatus(rig.press({ fingerprint: seen.fingerprint }), 200);
+    const name = rig.db.prepare("SELECT s.name FROM calendar_owners o JOIN calendar_schedules s ON s.id = o.default_schedule_id WHERE o.owner = ?").pluck().get(OPERATOR);
+    expect(name).toBe("Any time");
+    expect(rowsOf("SELECT name FROM calendar_schedules WHERE owner = ? ORDER BY name", OPERATOR)).toEqual([{ name: "Any time" }, { name: "Mornings" }, { name: "Work hours" }]);
+  });
+
   it("is told, where the zones differ, which hours keep their clock time", async () => {
     turnOnOwn(rig, "Asia/Tokyo");
     schedule(rig, ana, "Mornings", MORNINGS);

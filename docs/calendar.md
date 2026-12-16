@@ -634,9 +634,11 @@ When something you typed keeps the own-name calendar on, **Settings → Calendar
 accounts share the instance (until then every owner account reads the operator's calendar and personal board, and what you
 typed would reach them). It shows first exactly what it will do, and does exactly that:
 
-- Busy time, days off, changed days, working hours, blocks you placed by hand or marked done, repeating Todos and a Google
+- Busy time, days off, changed days, working hours you changed or added, blocks you placed by hand or marked done, repeating Todos and a Google
   connection move to the operator's calendar, with their ids. The Google connection moves with its token file if the
   operator's has none; if it has, the operator's stays and the other is disconnected. Scheduler runs never move.
+  Working hours nobody changed (the two every calendar starts with) do not move: whatever used them uses the operator's of
+  the same name instead.
 - Every title, note and reason you typed becomes a **private word** under your personal board: you read it as you typed it,
   and everyone else, employees included, reads "Busy". The times become visible as busy time. A block you placed gets one
   sentence of the calendar's own instead of its reason. If you have no personal board the move is refused, and none is made.

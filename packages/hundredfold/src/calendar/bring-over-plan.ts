@@ -4,13 +4,13 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { readConnection } from "./google/connections.js";
 import { tokenFilePath } from "./google/token-files.js";
-import { fileIsSeeded, hashOfCalendarFile, TYPED_BLOCKS_SQL } from "./operator-account.js";
+import { fileIsSeeded, hashOfCalendarFile, scheduleIsSeeded, TYPED_BLOCKS_SQL } from "./operator-account.js";
 import { listBusy, listOverrides, overrideId, type BusyBlock } from "./placement-store.js";
 import { personalBoardFor } from "./privacy/boards.js";
 import { liveWordsOf } from "./privacy/words.js";
 import { OWN_REASONS } from "./privacy/calendar-words.js";
 import { readConfigText } from "./runs/config.js";
-import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarSchedule } from "./store.js";
+import { listSchedules, ownerTimeZone, readCalendarOwner, SEEDED_SCHEDULES, type CalendarSchedule } from "./store.js";
 import { localDate, startOfDay, wallTime, WEEKDAYS, zonedInstant } from "./time.js";
 import type {
   BringOverContext, BusyStep, ConnectionStep, FileStep, OverrideStep, Plan, ScheduleMerge, ScheduleMove, TargetStep,
@@ -93,11 +93,11 @@ const blockIds = (db: DatabaseType, from: string): string[] =>
 
 /* ── Schedules ──────────────────────────────────────────────────────────────── */
 
-const canonicalWeekly = (schedule: CalendarSchedule): string =>
+const canonicalWeekly = (schedule: Pick<CalendarSchedule, "weekly">): string =>
   JSON.stringify(WEEKDAYS.map((day) => schedule.weekly[day] ?? null));
 
 /** Hours that mean the same: the same days and clocks, in the same zone as each calendar reads it. */
-function sameHours(schedule: CalendarSchedule, other: CalendarSchedule, zones: Plan["zones"]): boolean {
+function sameHours(schedule: CalendarSchedule, other: Pick<CalendarSchedule, "timeZone" | "weekly">, zones: Plan["zones"]): boolean {
   return canonicalWeekly(schedule) === canonicalWeekly(other)
     && (schedule.timeZone ?? zones.from) === (other.timeZone ?? zones.to);
 }
@@ -109,15 +109,24 @@ function freeName(name: string, taken: Set<string>): string {
   }
 }
 
-function scheduleSteps(db: DatabaseType, from: string, to: string, zones: Plan["zones"]): Plan["schedules"] {
+/** What `@operator`'s calendar has, or will have once turned on: a calendar with none is given the two it starts with. */
+function schedulesThere(db: DatabaseType, to: string): Array<Pick<CalendarSchedule, "name" | "timeZone" | "weekly">> {
   const there = listSchedules(db, to);
+  return there.length === 0 && !readCalendarOwner(db, to)?.enabled
+    ? SEEDED_SCHEDULES.map((seed) => ({ name: seed.name, timeZone: null, weekly: seed.weekly }))
+    : there;
+}
+
+function scheduleSteps(db: DatabaseType, from: string, to: string, zones: Plan["zones"]): Plan["schedules"] {
+  const there = schedulesThere(db, to);
   const taken = new Set(there.map((schedule) => schedule.name));
   const moved: ScheduleMove[] = [];
   const merged: ScheduleMerge[] = [];
   for (const schedule of listSchedules(db, from)) {
     const same = there.find((other) => other.name === schedule.name);
-    if (same && sameHours(schedule, same, zones)) {
-      merged.push({ id: schedule.id, into: same.id, name: schedule.name });
+    // What nobody typed is not moved: it is what the calendar had been given, and `@operator`'s has its own.
+    if (scheduleIsSeeded(schedule) || (same && sameHours(schedule, same, zones))) {
+      merged.push({ id: schedule.id, name: schedule.name });
       continue;
     }
     const as = same ? freeName(schedule.name, taken) : schedule.name;
@@ -129,21 +138,21 @@ function scheduleSteps(db: DatabaseType, from: string, to: string, zones: Plan["
 
 /* ── The other calendar's owner row, and what `@operator`'s takes ──────────── */
 
-/** The default hours the other calendar had, as `@operator`'s will have them: where they went, if they went. */
-function defaultHoursOf(db: DatabaseType, from: string, schedules: Plan["schedules"]): string | null {
+/** The default hours the other calendar had, as `@operator`'s will have them: what moved, or the name of what was not moved. */
+function defaultHoursOf(db: DatabaseType, from: string, schedules: Plan["schedules"]): Pick<TargetStep, "defaultSchedule" | "defaultNamed"> {
   const id = readCalendarOwner(db, from)?.defaultScheduleId ?? null;
   const merged = schedules.merged.find((merge) => merge.id === id);
-  if (merged) return merged.into;
-  return schedules.moved.some((move) => move.id === id) ? id : null;
+  if (merged) return { defaultSchedule: null, defaultNamed: merged.name };
+  return { defaultSchedule: schedules.moved.some((move) => move.id === id) ? id : null, defaultNamed: null };
 }
 
 function targetStep(db: DatabaseType, from: string, to: string, schedules: Plan["schedules"], config: BringOverContext["config"]): TargetStep {
   const row = readCalendarOwner(db, to);
-  if (row?.enabled) return { turnOn: false, zone: null, defaultSchedule: null };
+  if (row?.enabled) return { turnOn: false, zone: null, defaultSchedule: null, defaultNamed: null };
   return {
     turnOn: true,
     zone: row?.timeZone ? null : ownerTimeZone(db, from, config),
-    defaultSchedule: row?.defaultScheduleId ? null : defaultHoursOf(db, from, schedules),
+    ...(row?.defaultScheduleId ? { defaultSchedule: null, defaultNamed: null } : defaultHoursOf(db, from, schedules)),
   };
 }
 

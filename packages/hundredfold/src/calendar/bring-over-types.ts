@@ -36,7 +36,8 @@ export interface OverrideStep {
 }
 
 export interface ScheduleMove { id: string; name: string; as: string; zoned: boolean }
-export interface ScheduleMerge { id: string; into: string; name: string }
+/** A schedule that is not moved: what names it is pointed at the same-named one on `@operator`'s calendar, or at its default if none. */
+export interface ScheduleMerge { id: string; name: string }
 
 export type ConnectionStep =
   | { kind: "none" }
@@ -57,8 +58,9 @@ export interface TargetStep {
   turnOn: boolean;
   /** The zone it takes, when it had none. */
   zone: string | null;
-  /** The default schedule it takes, when it had none. */
+  /** The default schedule it takes, when it had none: a moved one by id, or one not moved by the name of the schedule it is pointed at. */
   defaultSchedule: string | null;
+  defaultNamed: string | null;
 }
 
 export interface Plan {
@@ -109,7 +111,7 @@ export const TABLE_RULES: Readonly<Record<string, { rule: TableRule; note: strin
   todo_schedule: { rule: "kept", note: "Not touched: the alias already answers `@operator`, and a `schedule_id` of a merged schedule is pointed at the one it merged into" },
   todo_time_precision: { rule: "kept", note: "Not moved: it is about a Todo, not a calendar" },
   calendar_owners: { rule: "adjusted", note: "`@operator`'s row keeps its zone and defaults, or takes the other's and is turned on if it never was. The other's row ends off, with no zone and no default" },
-  calendar_schedules: { rule: "moved", note: "Moved with their ids. One equal in hours and zone to a same-named one is not: what names it is pointed at that one. Same name, other hours: moved as `<name> (2)`" },
+  calendar_schedules: { rule: "moved", note: "Moved with their ids. One still exactly as turning the calendar on made it is not moved, in any zone, nor is one equal in hours and zone to a same-named one: what names it is pointed at the same-named one on `@operator`, or at its default. Same name, other hours: moved as `<name> (2)`" },
   calendar_day_overrides: { rule: "moved", note: "Moved unless `@operator` has one that day, which stays and the other is left behind" },
   calendar_busy_blocks: { rule: "moved", note: "Moved with their ids; titles and notes become private words; a whole-day one is cut again to the same dates in the new zone" },
   calendar_busy_kinds: { rule: "follows", note: "Follows its busy row, by the same id" },

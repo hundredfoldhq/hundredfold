@@ -6,7 +6,7 @@ import { revokeOpenResets } from "../accounts/tokens.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { OPERATOR_SLOT_SQL, operatorDecisionPending } from "./operator-mode.js";
 import { readConfigText } from "./runs/config.js";
-import { instanceTimeZone, listSchedules, readCalendarOwner, SEEDED_SCHEDULES, updateOwnerSettings, type CalendarConfigSource } from "./store.js";
+import { instanceTimeZone, listSchedules, readCalendarOwner, SEEDED_SCHEDULES, updateOwnerSettings, type CalendarConfigSource, type CalendarSchedule } from "./store.js";
 
 /**
  * Which account is the operator (spec 013, call C60). `@operator` is one person, but an instance may have several owner
@@ -260,12 +260,16 @@ export const TYPED_BLOCKS_SQL = "owner = ? AND (source = 'person' OR (pinned = 1
 
 const count = (db: DatabaseType, sql: string, owner: string): number => (db.prepare(sql).pluck().get(owner) as number) > 0 ? 1 : 0;
 
+/** Whether one schedule is still exactly as turning the calendar on made it: a seeded name, hours and no zone of its own. */
+export const scheduleIsSeeded = (schedule: CalendarSchedule): boolean => schedule.timeZone === null
+  && SEEDED_SCHEDULES.some((seed) => seed.name === schedule.name && JSON.stringify(schedule.weekly) === JSON.stringify(seed.weekly));
+
 function schedulesAreSeeded(db: DatabaseType, owner: string): boolean {
   const own = listSchedules(db, owner);
   if (own.length === 0) return true;
   const row = readCalendarOwner(db, owner);
-  const sameSet = own.length === SEEDED_SCHEDULES.length && SEEDED_SCHEDULES.every((seed) =>
-    own.some((schedule) => schedule.name === seed.name && schedule.timeZone === null && JSON.stringify(schedule.weekly) === JSON.stringify(seed.weekly)));
+  const sameSet = own.length === SEEDED_SCHEDULES.length && SEEDED_SCHEDULES.every((seed) => own.some((schedule) => schedule.name === seed.name))
+    && own.every(scheduleIsSeeded);
   return sameSet && row?.defaultScheduleId === own[0]!.id;
 }
 

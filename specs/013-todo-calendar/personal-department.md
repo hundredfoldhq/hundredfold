@@ -174,7 +174,7 @@ days and repeats keep their clock time, which is then another moment. The previe
 |---|---|
 | `calendar_owners` | Not moved. `@operator`'s row keeps its zone and defaults. If that calendar was never turned on, it takes the other's zone and is turned on. The other's row ends off |
 | `todo_schedule` | Not touched. The alias already answers `@operator`, and its `schedule_id` works again once the hours have moved |
-| `calendar_schedules` | Moved with their ids. One equal in hours and zone to one of the same name there is not: what names it is pointed at that one. Same name, other hours: moved as "<name> (2)" |
+| `calendar_schedules` | Only what somebody changed or added is moved, with its id. A schedule still exactly as turning the calendar on made it (`scheduleIsSeeded`: a seeded name, its seeded hours, no zone of its own) is not moved, in any zone, and neither is one equal in hours and zone to one of the same name there: whatever names it (`todo_schedule`, the default) is pointed at the one of that name on `@operator`'s calendar, or at its default if there is none. A moved schedule whose name is taken there, with other hours, is moved as "<name> (2)" |
 | `calendar_day_overrides` | Kept by date and clock time. Moved, unless `@operator` has one that day. Then `@operator`'s stays, and the other is listed as left behind |
 | `calendar_busy_blocks` | Moved with their ids. A whole-day one is stored as the instants its day began and ended in the old zone, so where the zones differ it is cut again to the same dates in the new one. One that repeats keeps its clock time, one that does not keeps its moment |
 | `calendar_busy_kinds` | Follows its busy row, by the same id |

@@ -35,23 +35,28 @@ function carryWords(db: DatabaseType, plan: Plan, entity: string, from: string, 
 
 /* ── The other calendar's rows ──────────────────────────────────────────────── */
 
-/** `@operator`'s calendar, when it was off or never on, is turned on, and takes the zone and default hours the other had. */
+/** `@operator`'s calendar, when it was off or never on, is turned on, and takes the zone it had. */
 function takeOver(db: DatabaseType, plan: Plan, config: CalendarConfigSource): void {
   if (!plan.target.turnOn) return;
   updateOwnerSettings(db, plan.to, { enabled: true, ...(plan.target.zone ? { timeZone: plan.target.zone } : {}) }, config);
-  if (plan.target.defaultSchedule) {
-    db.prepare("UPDATE calendar_owners SET default_schedule_id = ? WHERE owner = ?").run(plan.target.defaultSchedule, plan.to);
-  }
+}
+
+/** What a schedule that is not moved is pointed at: the one of its name on `@operator`'s calendar, or else its default. */
+function pointedAt(db: DatabaseType, plan: Plan, name: string): string | null {
+  const same = db.prepare("SELECT id FROM calendar_schedules WHERE owner = ? AND name = ?").pluck().get(plan.to, name) as string | undefined;
+  return same ?? (db.prepare("SELECT default_schedule_id FROM calendar_owners WHERE owner = ?").pluck().get(plan.to) as string | null);
 }
 
 function moveSchedules(db: DatabaseType, plan: Plan, at: string): void {
+  for (const merge of plan.schedules.merged) {
+    db.prepare("UPDATE todo_schedule SET schedule_id = ? WHERE schedule_id = ?").run(pointedAt(db, plan, merge.name), merge.id);
+  }
   for (const move of plan.schedules.moved) {
     db.prepare("UPDATE calendar_schedules SET owner = ?, name = ?, updated_at = ? WHERE id = ?").run(plan.to, move.as, at, move.id);
   }
-  for (const merge of plan.schedules.merged) {
-    db.prepare("UPDATE todo_schedule SET schedule_id = ? WHERE schedule_id = ?").run(merge.into, merge.id);
-    db.prepare("DELETE FROM calendar_schedules WHERE id = ?").run(merge.id);
-  }
+  const wanted = plan.target.defaultSchedule ?? (plan.target.defaultNamed && pointedAt(db, plan, plan.target.defaultNamed));
+  if (wanted) db.prepare("UPDATE calendar_owners SET default_schedule_id = ? WHERE owner = ?").run(wanted, plan.to);
+  for (const merge of plan.schedules.merged) db.prepare("DELETE FROM calendar_schedules WHERE id = ?").run(merge.id);
 }
 
 function moveOverride(db: DatabaseType, plan: Plan, step: OverrideStep): void {
@@ -139,8 +144,8 @@ export function planRefusal(plan: Plan): { code: string; message: string } | und
 }
 
 export function applyPlan(db: DatabaseType, plan: Plan, set: ChangeSet, config: CalendarConfigSource): void {
-  moveSchedules(db, plan, set.at);
   takeOver(db, plan, config);
+  moveSchedules(db, plan, set.at);
   for (const step of plan.overrides.moved) moveOverride(db, plan, step);
   for (const step of plan.busy) moveBusy(db, plan, step, set.at);
   moveBlocks(db, plan, set.at);
