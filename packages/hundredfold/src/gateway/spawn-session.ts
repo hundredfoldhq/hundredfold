@@ -4,6 +4,7 @@ import { initDb } from "../shared/db.js";
 import { detach } from "../sessions/detachments.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { createSession, getSession, insertMessage, updateSession, enqueueQueueItem } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { validateNewSessionSelection, type NewSessionSelectionResult } from "../sessions/session-patch.js";
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
@@ -291,6 +292,8 @@ function recordFirstMessage(session: Session, input: FirstMessageInput): void {
   rehomeAttachmentsToSession(input.attachments, session.id);
   const newSessionMedia = fileIdsToMedia(input.attachments);
   insertMessage(session.id, "user", input.prompt, newSessionMedia.length > 0 ? newSessionMedia : undefined);
+  // The operator's own start, a hook or a calendar run (it has a provenance and no caller), or a session's brief.
+  recordMessageEvent(session.id, incomingKindOf("user", undefined, input.operatorCaller ? "operator" : input.provenance ? "system" : "agent"));
 }
 
 export async function spawnSession(

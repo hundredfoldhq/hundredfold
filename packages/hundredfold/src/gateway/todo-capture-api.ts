@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from "../sessions/account-pin.js";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { createSession, getSession, insertMessage, updateSession } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
 import { getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
 import { logger } from "../shared/logger.js";
@@ -158,6 +159,7 @@ async function startCapture(req: HttpRequest, res: ServerResponse, context: ApiC
   chargeAccountStart(pin);
   actForCapturer(req, context, session.id);
   insertMessage(session.id, "user", visible);
+  recordMessageEvent(session.id, incomingKindOf("user", undefined, "operator"));
   updateSession(session.id, { status: "running", lastActivity: new Date().toISOString() });
   session.status = "running";
 

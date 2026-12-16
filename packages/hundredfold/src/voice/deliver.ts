@@ -26,6 +26,7 @@ import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../terminals/sessi
 import { foregroundWorkOf } from "./barge-in-policy.js";
 import { withVoiceEnvelope } from "./envelope.js";
 import type { VoiceDelivery, VoiceDeliveryMode, VoiceDeliveryResult, VoiceHubDeps } from "./hub-types.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 
 /** Whether a turn is running in the session now, as the message route reads it. */
 export function turnRunningFor(session: Pick<Session, "status">, engine: Engine, sessionId: string): boolean {
@@ -89,6 +90,7 @@ function acceptMessage(session: Session, delivery: VoiceDelivery, mode: VoiceDel
     content: delivery.text, meta: delivery.meta,
   });
   if (!claim.messageId) throw new Error("the message could not be recorded");
+  if (!claim.deduplicated) recordMessageEvent(session.id, incomingKindOf("user", undefined, "operator"));
   endStopOnDeliberateSend(session);
   const queueItemId = enqueueQueueItem(session.id, sessionKey, delivery.text, {
     messageId: claim.messageId,

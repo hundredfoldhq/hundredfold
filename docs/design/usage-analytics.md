@@ -100,6 +100,31 @@ key Limits lists the login under (`shared/engine-account.ts`, `shared/engine-log
 | Sessions | `sessions` | Once, on the day it started. Terminals and remote connectors' anchors are rows there and are left out: no engine runs in them. |
 | Messages to agents | `messages`, role `user` | Everything sent to a session, people and agents alike. System notifications and block cards (rows with `blocks`) are not counted. |
 | Messages from agents | `messages`, role `assistant` | The turn's reply. Progress text (`seq` set), partial rows, tool calls and block cards are not counted. |
+| Messages by kind | `message_events` | One row per message as it was sent, by who sent it and to whom (below). The screen shows these, not the two role counts above, which stay in the answer as `messages`. |
+| Problems | `message_events` | Counts of `notDelivered`, `turnError` and `limitStop`, never text (below). |
+| Todo comments | `work_item_comments` | By `created_at`, by an operator or an employee. System and deleted comments are not counted. Only the employee and department filters apply: a comment has no engine, model, login or source. |
+
+### Message kinds and problems
+
+The role counts cannot say who sent a message: a `user` row is what the operator typed, but also the prompt that starts a
+Todo's session or a scheduled run, a delegation brief and a connector's message, and an `assistant` row is a reply
+whether or not anyone reads it. So the gateway writes down a kind as each message is sent, in `message_events`
+(`at_ms`, `session_id`, `kind`: no text, no title, no error wording).
+
+| Kind | Written when |
+|---|---|
+| `operatorToAgent` | The operator's message is accepted (typed, spoken, a quick capture, or the first message of a chat they start). |
+| `agentToOperator` | A turn's reply is stored in a session no other session is waiting on. |
+| `agentToAgent` | A session's `send_to_session` is accepted, a child's report reaches its parent, a session spawns or delegates to another (the brief), or a reply is stored in a session that reports to another. |
+| `systemToAgent` | The gateway starts or feeds an agent: a Todo's start prompt, a scheduled or hook run, a connector's inbound message, or a notice it relays. |
+| `notDelivered` | A queued message is cancelled before it ran (a trigger on `queue_items`, so every path counts: withdrawn, replaced, cleared), a scheduled message fails (a trigger on `scheduled_messages`), or `send_to_session` is refused by a guard or because the session was stopped. |
+| `turnError` | A turn settles as failed (`settleTurn`, once per turn). |
+| `limitStop` | A turn hits a rate or usage limit (`runRateLimitTurn`), whether it then waits, falls back or recovers. |
+
+Nothing is written for messages sent before this was added. The answer's `messageKindsSince` is the first event; the
+`unrecorded` count is the role-counted messages before it (the same rows as `messages`, cut at that instant), shown as
+"Kind not recorded". Each event is counted against the session it happened in, so the session filters apply to it, and
+an event of a deleted session is dropped with it. A write that fails is logged and skipped; it never fails the message.
 
 Duplicating a chat copies its messages with their dates. A message older than its session is such a copy, and is counted
 only in the chat it was sent in.
@@ -170,6 +195,8 @@ Made once at boot (`ensureUsageAnalyticsIndexes`, called from `initDb`), and wha
 | `idx_turn_usage_engine_account_model_at` on `turn_usage`, led by `engine, account, model, at_ms` and holding every column read | Every turn. | The ledger figures, one seek per bucket for each engine, account and model, in order, with nothing to sort. |
 | `idx_turn_usage_employee_at`, `idx_turn_usage_source_at` | Every turn. | The employees and sources of the range, found by hopping from one value to the next. |
 | `idx_turn_usage_with_tokens` on `turn_usage (at_ms)` where a token count is set | Turns with tokens. | `tokensSince`. |
+| `idx_message_events_at` on `message_events (at_ms, kind, session_id)` | Every event. | Kinds and problems per slice, and `messageKindsSince`, from the index alone. Made with the table in `initDb`. |
+| `idx_wi_comments_created` on `work_item_comments (created_at, author_kind, author, deleted_at)` | Every comment. | Todo comments per slice. Made with the table in `initDb`. |
 
 ## Screen
 
@@ -190,6 +217,9 @@ Made once at boot (`ensureUsageAnalyticsIndexes`, called from `initDb`), and wha
 - Charts are our own SVG and CSS. A bar chart needs a scale and some rectangles; a library would add about 100 kB for that.
 - Every chart has a table with the same figures, its own empty, loading and error state, and works by keyboard.
 - When the range starts before `tokensSince`, or some turns reported no tokens, the screen says so.
+- **Messages over time** is stacked by kind, with "Kind not recorded" at the bottom in the neutral. Under it, each kind is
+  explained in a line and the date recording began is stated. **Todo comments** and **Problems** are charts of their own,
+  with their meanings under them. The Messages tile is the sum of the kinds and `unrecorded`.
 
 ### Commands
 

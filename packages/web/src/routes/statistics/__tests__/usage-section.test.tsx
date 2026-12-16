@@ -209,6 +209,27 @@ describe("the bucket", () => {
   })
 })
 
+describe("message kinds, comments and problems", () => {
+  it("explains each kind and problem under its chart, and says when recording began", async () => {
+    renderAt("")
+    await ready()
+    const messages = await screen.findByTestId("chart-messages")
+    for (const label of ["You to agents", "Agents to you", "Agent to agent", "System to agents"]) expect(within(within(messages).getByTestId("messages-meanings")).getByText(label)).toBeTruthy()
+    expect(within(messages).getByTestId("messages-meanings").textContent).toMatch(/from 16 Dec 2026/)
+    const problems = await screen.findByTestId("chart-problems")
+    expect(within(problems).getByTestId("problems-meanings").textContent).toContain("never the message or the error text")
+    expect(within(problems).getByTestId("problems-meanings").textContent).toContain("Limit stops")
+  })
+
+  it("says nothing is counted yet when no kind has been recorded", async () => {
+    getMock.mockImplementation(async () => ({ ...usageFixture(), messageKindsSince: null }))
+    renderAt("")
+    await ready()
+    expect((await screen.findByTestId("messages-meanings")).textContent).toContain("nothing is counted yet")
+    expect(screen.getByTestId("problems-meanings").textContent).toContain("nothing is counted yet")
+  })
+})
+
 describe("what it shows", () => {
   it("draws the tiles from the totals", async () => {
     renderAt("")
@@ -216,7 +237,12 @@ describe("what it shows", () => {
     const data = usageFixture()
     expect(tile("tile-tokens")).toContain("Total tokens")
     expect(tile("tile-sessions")).toContain(String(data.totals.sessions))
-    expect(tile("tile-to-agents")).toContain(String(data.totals.messages.toAgents))
+    const kinds = data.totals.messageKinds
+    expect(tile("tile-messages")).toContain("Messages")
+    for (const label of ["You to agents", "Agents to you", "Agent to agent", "System to agents", "Kind not recorded"]) expect(tile("tile-messages")).toContain(label)
+    expect(tile("tile-messages")).toContain(String(kinds.operatorToAgent + kinds.agentToOperator + kinds.agentToAgent + kinds.systemToAgent + kinds.unrecorded))
+    expect(tile("tile-comments")).toContain(String(data.totals.comments.byOperator + data.totals.comments.byAgents))
+    expect(tile("tile-problems")).toContain(String(data.totals.problems.notDelivered + data.totals.problems.turnError + data.totals.problems.limitStop))
     expect(tile("tile-cost")).toContain("$")
     expect(tile("tile-active")).toMatch(/\d+h/)
   })
@@ -224,7 +250,7 @@ describe("what it shows", () => {
   it("gives every chart a name and a table with the same figures its marks say", async () => {
     renderAt("?range=7d")
     await ready()
-    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages"]) {
+    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages", "chart-comments", "chart-problems"]) {
       const card = await screen.findByTestId(id)
       expect(card.getAttribute("aria-labelledby")).toBeTruthy()
       fireEvent.click(within(card).getByRole("button", { name: "Show as table" }))
@@ -409,7 +435,7 @@ describe("the pointer and the keyboard together", () => {
 
 describe("an answer that is held", () => {
   afterEach(() => onlineManager.setOnline(true))
-  const CARDS = ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages"]
+  const CARDS = ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages", "chart-comments", "chart-problems"]
   const statuses = () => CARDS.map((id) => screen.getByTestId(id).getAttribute("data-status"))
 
   it("keeps every chart when a refresh fails, under the error and its retry", async () => {
@@ -482,7 +508,7 @@ describe("loading, empty and failing", () => {
     })
     renderAt("")
     await ready()
-    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages"]) expect(screen.getByTestId(`${id}-empty`)).toBeTruthy()
+    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages", "chart-comments", "chart-problems"]) expect(screen.getByTestId(`${id}-empty`)).toBeTruthy()
     expect(tile("tile-sessions")).toContain("0")
     expect(tile("tile-cost")).toContain("Not recorded")
   })

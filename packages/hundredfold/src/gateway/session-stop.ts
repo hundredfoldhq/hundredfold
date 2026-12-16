@@ -13,6 +13,7 @@ import { removePendingSwitch } from "../sessions/pending-switch.js";
 import { hasOpenTypedTurn, interruptSessionTurn, killSessionEngines, sessionBackgroundTasks } from "./session-interrupt.js";
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
+import { recordMessageEvent } from "../sessions/message-events.js";
 
 export { isStoppedByUser } from "../sessions/stopped-marker.js";
 
@@ -32,6 +33,7 @@ export function endStopOnDeliberateSend(session: Pick<Session, "id">): void {
 
 /** Refuse a message that would silently restart a stopped session. True when it refused. */
 export function refuseStoppedSession(res: ServerResponse, session: Session): boolean {
+  recordMessageEvent(session.id, "notDelivered");
   res.writeHead(409, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, error: STOPPED_SESSION_NOT_DELIVERED }));
   return true;

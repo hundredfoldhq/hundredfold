@@ -46,13 +46,46 @@ export interface UsageSpend {
   turnsWithoutTokens: number;
 }
 
+/**
+ * Who a message was from and to. Written down when the message is sent, so older messages have no kind.
+ * - `operatorToAgent`: typed or spoken by the operator.
+ * - `agentToOperator`: an agent's reply in a session no other session is waiting on.
+ * - `agentToAgent`: a message one session sent another, a brief that started a delegated or spawned session, a child's report to its parent, and a reply in a session that reports to another.
+ * - `systemToAgent`: what the gateway itself sent an agent: the prompt that starts a Todo's session or a scheduled run, an inbound connector message, and the notices it relays.
+ */
+export const MESSAGE_KINDS = ["operatorToAgent", "agentToOperator", "agentToAgent", "systemToAgent"] as const;
+export type MessageKind = (typeof MESSAGE_KINDS)[number];
+
+/**
+ * Things that went wrong, counted and never described. A message that did not reach its session (`notDelivered`: a queued
+ * one withdrawn, cancelled or replaced, a scheduled one that failed, a send a guard refused), a turn that ended in an
+ * error (`turnError`), and a turn stopped by a rate or usage limit (`limitStop`).
+ */
+export const PROBLEM_KINDS = ["notDelivered", "turnError", "limitStop"] as const;
+export type ProblemKind = (typeof PROBLEM_KINDS)[number];
+
+/** Messages by kind, plus the ones sent before kinds were written down. */
+export type MessageKindCounts = Record<MessageKind, number> & { unrecorded: number };
+
+/** Todo comments, by who wrote them. System comments are left out. */
+export interface UsageComments {
+  byOperator: number;
+  byAgents: number;
+}
+
 /** What is counted from sessions and messages, plus the time engines spent on turns. */
 export interface UsageActivity {
   /** Sessions started. */
   sessions: number;
   /** Wall-clock time an engine was working on a turn, in milliseconds. */
   activeMs: number;
+  /** Every message row in an agent's session by its role, as before kinds: "user" rows to agents, "assistant" rows from them. */
   messages: { toAgents: number; fromAgents: number };
+  /** The same messages by who sent them and to whom. `unrecorded` is `messages` from before `messageKindsSince`. */
+  messageKinds: MessageKindCounts;
+  problems: Record<ProblemKind, number>;
+  /** Todo comments. They follow the date, employee and department filters, and ignore the others, which comments have no value for. */
+  comments: UsageComments;
 }
 
 export interface UsageBucket extends UsageSpend, UsageActivity {
@@ -95,6 +128,8 @@ export interface UsageAnalytics {
   range: { from: string; to: string; timeZone: string; bucket: UsageBucketSize };
   /** When the oldest recorded token count was recorded (ISO-8601), or null when there is none. Earlier days have none. */
   tokensSince: string | null;
+  /** When the oldest message kind or problem was recorded (ISO-8601), or null when there is none. Earlier messages are `unrecorded`. */
+  messageKindsSince: string | null;
   totals: UsageSpend & UsageActivity;
   /** Every bucket of the range in order, empty ones included. */
   buckets: UsageBucket[];

@@ -91,6 +91,7 @@ import {
   recordChildReportedToParent,
   RESTART_ACK_META_KEY,
 } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
@@ -4296,6 +4297,7 @@ export async function handleApiRequest(
       rehomeAttachmentsToSession(attachments, session.id);
       const delegationMedia = fileIdsToMedia(attachments);
       insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
+      recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
 
       // 3. LINK — BEFORE any dispatch step (017d codex review finding 1). The
       //    whole point of the in-process transaction is that the work item ↔
@@ -4604,6 +4606,7 @@ export async function handleApiRequest(
             || callerIsAboveTarget || isAboveSession(caller, session.id),
         });
         if (!plan.ok) {
+          recordMessageEvent(caller.id, "notDelivered");
           res.writeHead(plan.status, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: plan.error }));
           return;
@@ -4891,6 +4894,7 @@ export async function handleApiRequest(
         incomingMessageId = claim.messageId;
       }
       // Every duplicate answer has returned above, so what reaches here is queued.
+      recordMessageEvent(session.id, incomingKindOf(messageRole, notificationMeta, msgCaller.kind === "session" ? "agent" : "operator"));
       chargeLateralSend?.();
       if (parentFollowUp) {
         const preview = clipSessionMessage(parentFollowUp.message, 220);
