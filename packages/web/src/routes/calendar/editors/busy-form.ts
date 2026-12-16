@@ -1,14 +1,26 @@
-import type { BusyInput, BusyWire, RepeatWire } from "@/lib/calendar-api"
+import type { BusyInput, BusyKindWire, BusyWire, RepeatWire } from "@/lib/calendar-api"
 import { addDays, clock, daysBetween, instantAt, minuteOf, zoned } from "../time"
 
-/* A busy block as its editor holds it, and as the gateway is sent it. */
+/* Blocked time as its editor holds it, and as the gateway is sent it. */
 
 export type RepeatChoice = "none" | RepeatWire["freq"]
 
+/** Whole days are Days off, whichever kind a row was made as. */
+export type EditorKind = BusyKindWire | "days_off"
+
+/** Where a new one opens: a day, and the times already filled in (a click or a drag on a slot of the grid). */
+export interface Prefill {
+  day: string
+  /** Clock times in the calendar's zone. */
+  start?: string
+  end?: string
+}
+
 export interface BusyForm {
   title: string
+  note: string
   day: string
-  /** The last day of an all-day block. */
+  /** The last day of Days off. */
   lastDay: string
   start: string
   end: string
@@ -25,6 +37,9 @@ export interface BusyForm {
 
 export const DEFAULT_BUFFER = "default"
 
+/** Which editor a stored row is opened in. */
+export const editorKindOf = (busy: BusyWire): EditorKind => (busy.allDay ? "days_off" : busy.kind)
+
 /** An end before the start runs into the next day. */
 const endDayOf = (day: string, from: number, to: number): string => (to < from ? addDays(day, 1) : day)
 
@@ -36,15 +51,30 @@ export const onDay = (form: BusyForm, day: string): BusyForm => ({
   endsOn: form.endsOn && day && form.heldDay ? addDays(form.endsOn, daysBetween(form.heldDay, day)) : form.endsOn,
 })
 
-/** An existing block is edited at its series' own times; a new one starts on `day`. */
-export function busyForm(busy: BusyWire | undefined, day: string, zone: string): BusyForm {
+/** The default length of what is made without an end: an hour. */
+const HOUR = 60
+
+function openedWith(prefill: Prefill | undefined): { start: string; end: string } {
+  const start = prefill?.start ?? "13:00"
+  if (prefill?.end) return { start, end: prefill.end }
+  const from = minuteOf(start) ?? 13 * HOUR
+  return { start, end: from + HOUR >= 24 * HOUR ? "23:55" : clock(from + HOUR) }
+}
+
+/** An existing block is edited at its series' own times; a new one starts on the day, and at the times it was opened with. */
+export function busyForm(busy: BusyWire | undefined, day: string, zone: string, kind: EditorKind = "unavailable", prefill?: Prefill): BusyForm {
   if (!busy) {
-    return { title: "", day, heldDay: day, lastDay: day, start: "13:00", end: "14:00", endsOn: null, allDay: false, repeat: "none", before: DEFAULT_BUFFER, after: DEFAULT_BUFFER }
+    const { start, end } = openedWith(prefill)
+    return {
+      title: "", note: "", day, heldDay: day, lastDay: day, start, end, endsOn: null, allDay: kind === "days_off", repeat: "none",
+      before: DEFAULT_BUFFER, after: DEFAULT_BUFFER,
+    }
   }
   const start = zoned(busy.seriesStart, zone)
   const end = zoned(busy.seriesEnd, zone)
   return {
     title: busy.title ?? "",
+    note: busy.note ?? "",
     day: start.day,
     heldDay: start.day,
     lastDay: zoned(Date.parse(busy.seriesEnd) - 1, zone).day,
@@ -67,7 +97,7 @@ function repeatOf(choice: RepeatChoice, was: RepeatWire | null | undefined): Rep
 const buffer = (value: string): number | null => (value === DEFAULT_BUFFER ? null : Number(value))
 
 /** Timed values go as instants, so they are read the same whoever's zone the calendar keeps; whole days as dates. */
-function timesOf(form: BusyForm, zone: string): { start: string; end: string } | string {
+function timesOf(form: BusyForm, zone: string, kind: EditorKind): { start: string; end: string } | string {
   if (form.allDay) {
     if (!form.day || form.lastDay < form.day) return "The last day is before the first"
     return { start: form.day, end: form.lastDay }
@@ -75,19 +105,40 @@ function timesOf(form: BusyForm, zone: string): { start: string; end: string } |
   const from = minuteOf(form.start)
   const to = minuteOf(form.end)
   if (!form.day || form.endsOn === "" || from === undefined || to === undefined) return "Give a day, a start and an end"
+  // A Block time is one stretch of one day: it does not run into the next.
+  if (kind === "block" && to <= from) return "A block of time ends on the day it starts: give an end after the start"
   const endDay = form.endsOn ?? endDayOf(form.day, from, to)
   const start = instantAt(form.day, from, zone)
   const end = instantAt(endDay, to, zone)
   return Date.parse(end) > Date.parse(start) ? { start, end } : "The end must be after the start"
 }
 
-export function busyInput(form: BusyForm, was: BusyWire | undefined, zone: string): BusyInput | string {
-  const times = timesOf(form, zone)
+/** The title a Fixed event cannot be saved without, unless it is one whose title this person was never shown. */
+function needsTitle(kind: EditorKind, form: BusyForm, was: BusyWire | undefined): boolean {
+  return kind === "event" && form.title.trim() === "" && (!was || was.title !== null)
+}
+
+/** The note as sent: left out when it was not edited, so one this person was never shown is kept; null clears it. */
+function noteInput(form: BusyForm, was: BusyWire | undefined): Pick<BusyInput, "note"> {
+  const note = form.note.trim()
+  if (!was) return note ? { note } : {}
+  return note === (was.note?.trim() ?? "") ? {} : { note: note || null }
+}
+
+export function busyInput(form: BusyForm, was: BusyWire | undefined, zone: string, kind: EditorKind = "unavailable"): BusyInput | string {
+  const times = timesOf(form, zone, kind)
   if (typeof times === "string") return times
+  if (needsTitle(kind, form, was)) return "A fixed event needs a title"
   const title = form.title.trim() || null
+  const days = kind === "days_off"
   return {
+    ...(was || days ? {} : { kind: kind as BusyKindWire }),
     // A title nobody edited is left out: the gateway may keep words this person is not shown (or is, and need not send back).
-    ...(was && title === (was.title?.trim() || null) ? {} : { title }), ...times, allDay: form.allDay, repeat: repeatOf(form.repeat, was?.repeat),
-    bufferBeforeMin: buffer(form.before), bufferAfterMin: buffer(form.after),
+    ...(was && title === (was.title?.trim() || null) ? {} : days ? {} : { title }),
+    ...noteInput(form, was), ...times, allDay: days,
+    repeat: kind === "unavailable" || kind === "event" ? repeatOf(form.repeat, was?.repeat) : null,
+    // A Block time has none and a Fixed event keeps the default: the gateway holds each to it.
+    bufferBeforeMin: kind === "unavailable" ? buffer(form.before) : null,
+    bufferAfterMin: kind === "unavailable" ? buffer(form.after) : null,
   }
 }

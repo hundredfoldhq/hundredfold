@@ -12,9 +12,9 @@ export const countOf = (count: number, one: string): string => `${count} ${one}$
 
 export const TRIGGER: Record<RunTriggerWire, string> = {
   hourly: "The hourly check",
-  time_off: "Time off changed",
-  busy: "Busy time changed",
-  override: "A day's hours changed",
+  time_off: "Days off changed",
+  busy: "Blocked time changed",
+  override: "A day's hours or a Block time changed",
   sync: "Google Calendar changed",
   edit: "A Todo or schedule changed",
   manual: "Run now",

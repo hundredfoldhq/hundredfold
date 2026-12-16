@@ -94,7 +94,7 @@ export const staggerOf = (owner: string): number => createHash("sha256").update(
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** What kind of trigger a change set is, or null for one that asks for no run. */
-function triggerOf(set: CommittedSet): RunTrigger | null {
+export function triggerOf(set: CommittedSet): RunTrigger | null {
   if (set.source === "placer" || set.source === "run") return null;
   if (set.source === "sync") return "sync";
   for (const change of set.changes) {

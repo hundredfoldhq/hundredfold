@@ -8,7 +8,7 @@ import { Trash2 } from "@/components/ui/icon"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { CalendarDialog, EditorError, Field } from "../editors/calendar-dialog"
 import { useCalendarWrite } from "../use-calendar"
-import { seriesForm, seriesInput, type RepeatFreq, type SeriesForm } from "./series-form"
+import { laterTime, seriesForm, seriesInput, type RepeatFreq, type SeriesForm } from "./series-form"
 import { kindHint, KIND_LABEL, WEEKDAYS } from "./series-text"
 import { useSeriesBoards } from "./use-series-boards"
 
@@ -202,13 +202,6 @@ function Standing({ series, form, change }: { series: SeriesWire; form: SeriesFo
   )
 }
 
-/** Four hours on, as far as the day allows: where a second time of day is likely to be, which the person then sets. */
-function laterTime(time: string): string {
-  const minutes = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 240
-  const clamped = Math.min(minutes, 22 * 60)
-  return `${String(Math.floor(clamped / 60)).padStart(2, "0")}:${String(clamped % 60).padStart(2, "0")}`
-}
-
 interface EditorProps {
   series?: SeriesWire
   day: string
@@ -224,12 +217,12 @@ interface EditorProps {
  */
 export function SeriesEditor(props: EditorProps) {
   const [next, setNext] = useState<{ form: SeriesForm; count: number } | undefined>()
-  if (!next) return <Editor {...props} onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) }, count: 1 })} />
+  if (!next) return <Editor {...props} onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) ?? form.fixedTime }, count: 1 })} />
   // The same settings again, as a new repeat: its own editor, and it can be followed by another.
   return (
     <Editor
       key={next.count} {...props} series={undefined} seed={next.form}
-      onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) }, count: next.count + 1 })}
+      onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) ?? form.fixedTime }, count: next.count + 1 })}
     />
   )
 }
@@ -248,7 +241,7 @@ function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorP
         <Choice label="Board" value={board} options={boards.map((option) => [option.value, option.label])} onChange={(next) => change({ board: next })} />
         <Kind form={form} change={change} />
         <Rule form={form} change={change} />
-        <Timing form={form} change={change} another={() => save({ ...form, board }, () => onAnother({ ...form, board }))} />
+        <Timing form={form} change={change} another={laterTime(form.fixedTime) === undefined ? undefined : () => save({ ...form, board }, () => onAnother({ ...form, board }))} />
         {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
         {series && <Standing series={series} form={form} change={change} />}
         <EditorError>{error}</EditorError>
