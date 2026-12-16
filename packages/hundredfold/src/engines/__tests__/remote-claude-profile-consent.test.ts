@@ -292,3 +292,22 @@ describe.skipIf(process.platform === "win32")("buildClaudeProfileProbe", () => {
     });
   });
 });
+
+describe.skipIf(process.platform === "win32")("a confined remote session's staged settings", { timeout: 60_000 }, () => {
+  const stagedSettings = async (confined: boolean) => {
+    writeJson(path.join(profile, "settings.json"), { skipDangerousModePermissionPrompt: true });
+    const t = target();
+    const readiness = await ready(t);
+    if (!readiness.ready) throw new Error(readiness.reason);
+    const staging = await prepareRemoteSession({ target: t, remote, facts: readiness.facts, engine: "claude", hundredfoldSessionId: "s1", gatewayPort: 40123, ...(confined ? { confined } : {}) });
+    return JSON.parse(fs.readFileSync(staging.settingsPath, "utf-8"));
+  };
+
+  it("deny Claude Code's own tools, as a local one's do", async () => {
+    expect((await stagedSettings(true)).permissions.deny).toContain("Read");
+  });
+
+  it("deny nothing in an ordinary session", async () => {
+    expect(await stagedSettings(false)).not.toHaveProperty("permissions");
+  });
+});

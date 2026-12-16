@@ -1254,6 +1254,8 @@ export interface PrepareRemoteSessionOpts {
    *  goes into a 0600 file of its own (never the command line, never the session-env file the terminal
    *  view sources too). */
   opencodeAccounts?: OpencodeAccountStaging;
+  /** Claude only: the session's turns are confined to a purpose-built toolset, so its staged settings deny Claude Code's own tools. */
+  confined?: boolean;
 }
 
 interface RemoteSessionStagingBase {
@@ -1372,6 +1374,7 @@ export async function prepareRemoteSession(opts: PrepareRemoteSessionOpts): Prom
     carry: remoteOperatorSettingsCarry(resolveRemoteClaudeConfigDir(target, remote)),
     // A scoped session skips every CLAUDE.md above its stage directory (`ancestorMemoryExcludes`).
     ...(department ? { claudeMdExcludes: ancestorMemoryExcludes([target.remoteCwd!, realStageDir!]) } : {}),
+    ...(opts.confined ? { confined: true } : {}),
   });
   const mcp = { resolved: resolvedMcp, departmentFileRoots: remoteDepartmentFileRoots(target) };
   const mcpConfigPath = await stageMcpConfig(destination, facts, sessionHome, tunnelPort, mcp);
@@ -1523,8 +1526,8 @@ async function stageSettings(
   hundredfoldSessionId: string,
   /** What a named profile carries from the operator's settings: `attribution` and
    *  a true-only bypass consent (`remoteOperatorSettingsCarry`), and the CLAUDE.md
-   *  files a scoped session skips. */
-  keys: Pick<SessionSettingsOpts, "carry" | "claudeMdExcludes">,
+   *  files a scoped session skips, and whether the session is confined. */
+  keys: Pick<SessionSettingsOpts, "carry" | "claudeMdExcludes" | "confined">,
 ): Promise<string> {
   const settingsPath = path.posix.join(sessionHome, "tmp", "settings.json");
   const settings = buildSessionSettings({

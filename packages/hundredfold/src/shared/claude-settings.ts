@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { confinedClaudePermissions } from "../board-walk/confined-permissions.js";
 import type { OperatorSettingsCarry } from "./claude-profile-settings.js";
 
 export interface SessionSettingsOpts {
@@ -21,6 +22,11 @@ export interface SessionSettingsOpts {
    * `thinking_delta` the stream carries is empty. A local session's stream is read by the gateway's proxy.
    */
   showThinkingSummaries?: boolean;
+  /**
+   * A turn whose only tools are a purpose-built toolset (the board walk's turn, a scheduler run's): the settings
+   * deny Claude Code's own tools too ({@link confinedClaudePermissions}).
+   */
+  confined?: boolean;
 }
 
 interface HookCommand { type: "command"; command: string; }
@@ -61,6 +67,7 @@ export interface ClaudeSettings {
   skipDangerousModePermissionPrompt?: boolean;
   claudeMdExcludes?: string[];
   showThinkingSummaries?: boolean;
+  permissions?: { deny: string[] };
 }
 
 function shellQuote(value: string): string {
@@ -115,6 +122,7 @@ export function buildSessionSettings(opts: SessionSettingsOpts): ClaudeSettings 
       : {}),
     ...(opts.claudeMdExcludes?.length ? { claudeMdExcludes: opts.claudeMdExcludes } : {}),
     ...(opts.showThinkingSummaries ? { showThinkingSummaries: true } : {}),
+    ...(opts.confined ? { permissions: confinedClaudePermissions() } : {}),
   };
 }
 

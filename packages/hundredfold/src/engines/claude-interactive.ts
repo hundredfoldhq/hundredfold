@@ -6,7 +6,7 @@ import { logger } from "../shared/logger.js";
 import { ENGINE_SWITCHED_REASON, type LostBackgroundCause } from "../shared/engine-switch.js";
 import { HUNDREDFOLD_HOME, CLAUDE_SETTINGS_DIR } from "../shared/paths.js";
 import { cleanupSessionSettings } from "../shared/claude-settings.js";
-import { assertClaudeProfileDirExists, claudeResetSource, ensureClaudeProfileTrust, writeClaudeSessionSettings } from "./claude-profile-launch.js";
+import { assertClaudeProfileDirExists, claudeResetSource, ensureClaudeProfileTrust, isConfinedClaudeSession, writeClaudeSessionSettings } from "./claude-profile-launch.js";
 import type { ClaudeProfile } from "../shared/claude-profile.js";
 import { runAccountOf } from "../sessions/run-account.js";
 import { claudeAutoCompactWindow } from "../shared/claude-auto-compact.js";
@@ -3598,6 +3598,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       hundredfoldSessionId,
       gatewayPort: this.readGatewayPort(),
       ...(resolvedMcp ? { resolvedMcp } : {}),
+      // A confined session runs on the gateway today (its employee's remote fields are stripped); this keeps it confined if one ever runs elsewhere.
+      ...(isConfinedClaudeSession(hundredfoldSessionId) ? { confined: true } : {}),
     });
     return { facts: readiness.facts, staging, remote: remote! };
   }
