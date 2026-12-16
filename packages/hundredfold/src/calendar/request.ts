@@ -9,6 +9,7 @@ import type { ChangeAuthor } from "./changes.js";
 import { actorOfChange } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
 import type { CalendarApiDeps } from "./routes.js";
+import { readCalendarOwner } from "./store.js";
 
 /** What every calendar route does with a request: its body, its caller, the calendar it names, and its refusals. */
 
@@ -57,13 +58,25 @@ export async function readOptionalBody(req: IncomingMessage, res: ServerResponse
 }
 
 /**
+ * An agent changes nothing on a calendar its owner has not turned on: they would be told of a booking they cannot see and
+ * nothing keeps (call C51). A person is shown that theirs is off.
+ */
+function refuseTurnedOff(r: CalendarRequest, caller: CalendarCaller, owner: string): void {
+  if (caller.kind !== "session" || r.route.method === "GET" || readCalendarOwner(initDb(), owner)?.enabled === true) return;
+  throw new CalendarError(409, "calendar_not_enabled", `The calendar of ${owner} is not turned on. Only its owner can turn it on, in the app under Calendar`);
+}
+
+/**
  * The calendar a request names (`owner`), if this caller may use it; else undefined once answered. A person whose
  * account went while their request was still arriving has no calendar any more, and nothing is written for them.
  */
 export function ownerFor(r: CalendarRequest, caller: CalendarCaller, requested: unknown): string | undefined {
   const asked = resolveCalendarOwner(caller, requested);
   const resolved = asked.ok && caller.kind === "person" && !ownerIsActive(initDb(), asked.owner) ? CALENDAR_FORBIDDEN : asked;
-  if (resolved.ok) return resolved.owner;
+  if (resolved.ok) {
+    refuseTurnedOff(r, caller, resolved.owner);
+    return resolved.owner;
+  }
   json(r.res, { error: resolved.error, code: resolved.code }, resolved.status);
   return undefined;
 }

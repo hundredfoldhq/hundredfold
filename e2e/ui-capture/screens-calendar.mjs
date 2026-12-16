@@ -1,8 +1,8 @@
 // The calendar's shell (specs/013-todo-calendar): the rail section and its sidebar, the calendar's tab, the phone's
 // calendar and More sheet, and the calendar-off state. screens.mjs spreads them into SCREENS.
 //
-// The screens marked `calendar` need a sandbox with `calendar.enabled: true`, which capture-ui.sh seeds when one of
-// them is named. `calendar-off` is the other sandbox, the default one.
+// The screens marked `calendar` need a sandbox with the calendar on, which capture-ui.sh seeds when one of them is named.
+// `calendar-off` needs the other sandbox, the one every other screen reads, where it is switched off.
 
 import { asMember } from './screens-admin.mjs'
 

@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { calendarOn } from "../shared/calendar-config.js";
 import { logger } from "../shared/logger.js";
 import { writeAutoStartRow } from "../work-items/auto-start.js";
 import { boardOfTodo } from "../work-items/board-of.js";
@@ -439,7 +440,7 @@ export interface SweepResult {
  */
 export function sweepSeries(db: DatabaseType, config: CalendarConfigSource, now: number): SweepResult {
   const result: SweepResult = { made: 0, skipped: 0 };
-  if (config.calendar?.enabled !== true) return result;
+  if (!calendarOn(config)) return result;
   reconcileOccurrences(db, now);
   const ctx: SweepContext = { db, config, now };
   for (const series of activeSeries(db)) {
@@ -463,7 +464,7 @@ function sweepOne(ctx: SweepContext, series: Series): SweepResult {
 
 /** The same for one series, as a change to it is saved, so its next occurrence is on the board at once. */
 export function sweepOneSeries(ctx: SweepContext, seriesId: string): SweepResult {
-  const series = ctx.config.calendar?.enabled === true ? readSeries(ctx.db, seriesId) : undefined;
+  const series = calendarOn(ctx.config) ? readSeries(ctx.db, seriesId) : undefined;
   if (!series) return { made: 0, skipped: 0 };
   reconcileOccurrences(ctx.db, ctx.now, seriesId);
   return sweepOne(ctx, series);

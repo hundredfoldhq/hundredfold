@@ -157,6 +157,8 @@ describe("a write", () => {
   const busy = { title: "Dentist", start: "2027-01-05T09:00", end: "2027-01-05T10:00" };
 
   it("lands on the calendar of the person the session acts for, and nowhere the server refuses", async () => {
+    const { updateOwnerSettings } = await import("../store.js");
+    updateOwnerSettings(db, bob, { enabled: true }, { calendar: {} });
     const made = await expectStatus(call("POST", "/api/calendar/busy", busy, await session({ actsFor: bob })), 201);
     expect(made.busy.owner).toBe(bob);
     for (const who of [await session(), await session({ actsFor: eve })]) {

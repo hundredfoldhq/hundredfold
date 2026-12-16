@@ -236,8 +236,8 @@ fire on a private board is this rule, not a fault.
 
 ## Calendar events
 
-A calendar has no Todo to name, so its events have their own payload and their own run log. They fire only while
-`calendar.enabled` is on, and are heard once where a change set commits (or, for the last two, where the placer finds
+A calendar has no Todo to name, so its events have their own payload and their own run log. They fire unless
+`calendar.enabled` is `false`, and are heard once where a change set commits (or, for the last two, where the placer finds
 the at-risk list changed or a Google sync brings changes in), on the next turn of the loop like every hook.
 
 | Event | Fires when | Carries |

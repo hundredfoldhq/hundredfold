@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { HookActor } from "../../board-hooks/types.js";
 import { notifyOperatorChannel } from "../../sessions/operator-notification.js";
+import { calendarOn } from "../../shared/calendar-config.js";
 import { logger } from "../../shared/logger.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { isPlaced } from "../apply.js";
@@ -222,7 +223,7 @@ export class GoogleSync {
   }
 
   private tick(): void {
-    if (this.deps.config().calendar?.enabled !== true) return;
+    if (!calendarOn(this.deps.config())) return;
     for (const owner of listConnectedOwners(this.deps.db())) {
       if (!ownerIsActive(this.deps.db(), owner)) continue;
       if ((this.due.get(owner) ?? 0) <= this.now()) void this.sync(owner);

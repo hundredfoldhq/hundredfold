@@ -24,16 +24,18 @@ your work blocks in Google beside them.
 
 ## Turn it on
 
-The calendar is off until the instance switch is on, in `config.yaml`:
+Open **Calendar** and press **Turn on calendar**. Each person turns on their own, and no agent can do it for
+them. Until somebody does, nothing is placed and no AI model is used.
+
+A new calendar takes the instance's time zone, which is the host's unless `config.yaml` names another, so set that first:
 
 ```yaml
 calendar:
-  enabled: true
-  timeZone: Europe/London   # optional; the host's time zone without it
+  timeZone: Europe/London
 ```
 
-Then open **Calendar** and press **Turn on calendar**. Each person turns on their own, and it takes the instance's time
-zone at that moment, so set `timeZone` first.
+The first calendar turned on, a board member's included, also starts the hourly [scheduler](#the-scheduler). Its runs use
+your AI account, within the [limits](#costs-and-limits).
 
 A new calendar has two schedules, which say when work may be placed:
 
@@ -44,6 +46,16 @@ A new calendar has two schedules, which say when work may be placed:
 
 Change them, add another schedule or choose the default under **Working time** in [the settings](#settings). To work
 different hours on one day only, see [Change one day](#change-one-day).
+
+### Turn it off for the whole instance
+
+```yaml
+calendar:
+  enabled: false
+```
+
+**Calendar** then goes from the app for everyone, and nothing is placed, planned or synced. What is already on a calendar
+is kept for when you turn it back on.
 
 ## Plan your week
 
@@ -344,6 +356,9 @@ Friday afternoon free and move what was there." Board members have no chats; the
 time and time off, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
 it, start a scheduler run, and re-plan from now. It cannot make or change a repeating Todo with this tool.
 
+**On a calendar that is not turned on,** an agent can only read it and set a Todo's scheduling, and is told that nothing
+will be planned. It cannot turn one on.
+
 **Whose calendar:**
 
 | Calendar | Agents that can use it |
@@ -496,7 +511,6 @@ Only runs use an AI model. The operator limits them in `config.yaml`, or the fir
 
 ```yaml
 calendar:
-  enabled: true
   maxRunsPerUserPerDay: 30      # runs started per person per day
   runs:
     monthlyUsdPerUser: 10       # US dollars per person per month; 0 stops every run

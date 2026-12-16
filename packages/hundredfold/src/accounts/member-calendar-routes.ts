@@ -10,6 +10,7 @@ import { peekJsonObject } from "../gateway/department-scope/body.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
 import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
+import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
@@ -213,7 +214,7 @@ const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
 
 /** The one switch a member's pages ask about; notes and chat are not theirs. */
 function features(ctx: MemberRouteContext): void {
-  json(ctx.res, { notesEnabled: false, calendarEnabled: ctx.deps.getConfig().calendar?.enabled === true, staleChat: { enabled: false } });
+  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(ctx.deps.getConfig()), staleChat: { enabled: false } });
 }
 
 export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolean> {
@@ -222,7 +223,7 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
     return true;
   }
   // With the calendar off the routes answer for themselves, before anything here reads or refuses.
-  const enabled = ctx.deps.getConfig().calendar?.enabled === true;
+  const enabled = calendarOn(ctx.deps.getConfig());
   if (enabled && !(await mayWrite(ctx))) return true;
   const named = ctx.route.pathname === "/api/calendar/changes" ? memberRecentChanges : memberChanges;
   if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? named(ctx, body) : body));

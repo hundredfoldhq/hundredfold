@@ -57,7 +57,8 @@ pi, +132 rpc, +135 openai**. A fully typed schema (every op's fields as properti
 descriptions) measured **+504** on pi and was rejected; precedent tools cost 45
 (`end_voice_call`, :329) and 98 (`move_work_item_department`, :344). A second budget case
 builds the belt with the calendar on and pins its ceiling to the measured total; the
-existing case keeps 4760 and 53. The run toolset is not on any belt.
+existing case keeps 4760 and 53. The run toolset is not on any belt. Since call C51 the belt with the
+calendar is what an instance serves by default, so the second case's total is the default one.
 
 **Alternatives**: extending `edit_work_item` (rung 1), rejected because it taxes every session
 on every instance whether or not the calendar is used, and `edit_work_item` would grow by

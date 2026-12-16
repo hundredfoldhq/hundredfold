@@ -4,7 +4,7 @@ import { assertIdentity, gatewayFailure } from "./work-item-result.js";
 
 /**
  * `calendar`: one compact tool over the calendar's routes (specs/013-todo-calendar/contracts/mcp-calendar.md), on the
- * belt only while `calendar.enabled` is on. Each op is the HTTP call a person's app makes, with the session's caller
+ * belt unless `calendar.enabled` is false. Each op is the HTTP call a person's app makes, with the session's caller
  * headers, so whose calendar it may use, private boards, marks and the record are the gateway's to decide. What an op's
  * `args` hold is in the shipped skill `calendar`; the gateway checks them and its refusal names the field.
  */

@@ -1,5 +1,6 @@
 import type { HookActor } from "../board-hooks/types.js";
 import { notifyOperatorChannel } from "../sessions/operator-notification.js";
+import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
@@ -66,7 +67,7 @@ export class CalendarRepair {
   }
 
   private enabled(): boolean {
-    return this.options.config().calendar?.enabled === true;
+    return calendarOn(this.options.config());
   }
 
   private todoChanged(event: WorkItemEvent): void {

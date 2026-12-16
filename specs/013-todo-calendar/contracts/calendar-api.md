@@ -17,7 +17,7 @@ QA diffs each route below, live, for status and response keys (department rule).
 
 | Method and path | Query / body | 200 response keys |
 |---|---|---|
-| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, nextRunAt` |
+| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, enabled, nextRunAt` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, configPath, configProblems` (the file's problems), `runsHeld` (as below) |
 | `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, warnings, settings, caps, runsHeld` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35). `runsHeld` is why runs are held although the file has no problem (call C37), or null |
 | `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo, a skip of a repeating one included): what anyone but the owner changed, newest first (FR-072) |
@@ -95,8 +95,8 @@ body has no `reason`; with one it is `403 private_mark` unless that board may ta
 |---|---|---|
 | `GET /api/features` | | `notesEnabled, staleChat` (unchanged) and the added `calendarEnabled: boolean` |
 
-`calendarEnabled` is `config.calendar.enabled === true`: false when the switch is off or
-missing. It is the instance switch, not the viewer's own calendar (call C18), and needs no
+`calendarEnabled` is `config.calendar.enabled !== false`: false only when the switch is set to
+off (call C51). It is the instance switch, not the viewer's own calendar (call C18), and needs no
 sign-in beyond what the route already asks. The web hook's error fallback sets it to false,
 so a failed feature read leaves the rail and the phone tab bar as they are today.
 
@@ -105,7 +105,7 @@ so a failed feature read leaves the rail and the phone tab bar as they are today
 | Method and path | Body | Response |
 |---|---|---|
 | `GET /api/work-items/:id/schedule` | | `todoId, owner, estimateMin, estimateKind, progressMin, remainingMin, autoSchedule, minChunkMin, noChunks, dailyCapMin, scheduleId, deadlineKind, fixedStart, fixedDurationMin, seriesId, dueDateOnly, startDateOnly, deadlineState, riskReason, version` |
-| `PATCH /api/work-items/:id/schedule` | any of the fields above except derived ones, `expectedVersion`, `reason?` | the same keys |
+| `PATCH /api/work-items/:id/schedule` | any of the fields above except derived ones, `expectedVersion`, `reason?` | the same keys, and for a session `calendarEnabled`: whether that calendar's owner has turned it on |
 
 A write that leaves a Todo auto-scheduled with no estimate (turning `autoSchedule` on, or
 clearing `estimateMin`) stores the default estimate, 30 minutes, with `estimateKind: "default"`
@@ -151,7 +151,7 @@ also where its Todo's board may take it, and never on `@operator`'s calendar, wh
 | `DELETE /api/calendar/blocks/:id` | | |
 | `PUT /api/calendar/schedules/:id` | `name, timeZone?, weekly` | |
 | `DELETE /api/calendar/schedules/:id` | | `409` when Todos use it |
-| `PATCH /api/calendar/settings` | `owner?, enabled?, timeZone?, defaultScheduleId?` | enabling seeds schedules and the config file |
+| `PATCH /api/calendar/settings` | `owner?, enabled?, timeZone?, defaultScheduleId?` | enabling seeds schedules and the config file. `enabled` is the owner's alone: `403 calendar_owner_forbidden` to a session |
 | `PUT /api/calendar/config` | `owner?, text, expectedVersion` | Writes the owner's config file whole (FR-051), for users who cannot reach the instance's files. Owner rules as every route; only the owner, or the operator for `@operator`, may write it, never an employee or session (`403 calendar_config_forbidden`). `409 version_conflict` when `expectedVersion` is not the file's current version (a hash of its bytes), so an edit on disk or in another tab is never overwritten. The file is parsed before it is written: problems that would hold runs are returned as `422 {problems, issues}` and nothing is written; warnings are returned with `200 {version, problems}`. Written atomically (temp file and rename). Records a `calendar_changes` row with no file body. |
 | `PATCH /api/calendar/config` | `owner?, set, expectedVersion` | Changes the settings `set` names and nothing else in the file: its comments, other settings and rules stay (call C35). `set` takes the keys of contracts/config-file.md, a nested one by the keys it changes (`{notify: {blockStart: true}}`), and `null` to turn off a setting that may be null; any other key is `400`. Who may write, `409 version_conflict`, the atomic write and `200 {version, problems}` are the `PUT`'s. `422 {problems, issues}` when the file already has problems that hold runs, or would after the change; `422 calendar_config_uneditable` when the change would alter anything else (an anchor another setting points at), or the file is not UTF-8. Nothing is written on a refusal. |
 

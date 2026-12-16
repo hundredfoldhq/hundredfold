@@ -389,7 +389,7 @@ const ATTESTED = {
   openai: { tokens: 4682, sha256: "24ba0f1584029530238e6d669d924e3e9d138dea9681c447db0a8307006ceec0" },
 } as const;
 
-// The belt with `calendar.enabled` on carries one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
+// The belt an instance serves unless `calendar.enabled` is false: one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
 // measured total and nothing over it: whatever grows `calendar` is measured here first, and the belt without it is the
 // one above, unchanged. `args` shapes live in the shipped `calendar` skill, so the schema names only what every op
 // shares, and `ranges`, which reads as easily as the hours kept as the hours taken out.
