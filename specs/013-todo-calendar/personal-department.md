@@ -56,8 +56,8 @@ with other employees, both ways; the scheduler is one of them.
 ## 1. One operator (C78, C79)
 
 `@operator` is one person. The setting that names the operator's account decides it. Once an account is chosen and
-confirmed, other owner accounts keep every power over the company and lose sight of what is personal to the operator. It
-works both ways: the operator loses sight of what is personal to them.
+confirmed, other owner accounts keep every power over the company, except over a chat they can't see, and lose sight of
+what is personal to the operator. It works both ways: the operator loses sight of what is personal to them.
 
 | What | Another owner account, once the operator's is confirmed |
 |---|---|
@@ -68,7 +68,7 @@ works both ways: the operator loses sight of what is personal to them.
 | Their own calendar, personal board, Google account, personal department | Theirs alone, as a member's are |
 | A private board | Only with a role on it, as for a member. One they made private themselves gives them the owner role, in the same step for those made before |
 | A chat that has read the operator's private things | Closes to them, and an open one is cut off at once, as when anyone loses a board. **It is not there for them on any route**: message, one set for later, attachments, the queue, stop, reset, compact, detach, reattach, copy, archive, delete and bulk delete answer as for an id that doesn't exist. So does naming it as the parent of something new, or with a `~` tag in a comment. Otherwise they could write blind into it and have it change private Todos, or end its work. This holds for a personal employee's chats and for any other employee's that has read something personal |
-| Stopping work they can't see | A scheduler run, as now, with an answer that says nothing of what it holds. Nothing else. What such a chat may spend is held by the employee's monthly cap, which they can set |
+| Stopping work they can't see | A scheduler run, as now, with an answer that says nothing of what it holds. Nothing else. The employee's monthly cap, if one is set, refuses its next turn. It doesn't stop one that is running, and today it doesn't count chats begun in an earlier month (`G/gateway/budgets.ts:28`). To stop one at once, they ask the operator |
 | Their remote connector | Acts for them, not for `@operator` |
 | A browser with no account (paired by code), or a connector whose email has none | The company as now, and nobody's personal things until someone signs in on it |
 

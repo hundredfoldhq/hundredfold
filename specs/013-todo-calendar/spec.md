@@ -863,7 +863,7 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   Google events, scheduler runs, personal employees' chats, and private boards they hold no role on.
   A chat they can't read MUST answer them as one that doesn't exist, on every route that acts on a
   session and wherever a request or a comment names one; only a scheduler run may still be stopped.
-  What an owner may do with the company MUST not change. (C78)
+  Apart from that, what an owner may do with the company MUST not change. (C78)
 - **FR-081**: The choice MUST say, before it is confirmed, what closes and to whom, and what it can't
   stop. Nothing may close before it is confirmed. It MUST be recorded with who made it. An owner may
   first choose only their own account; once confirmed, only that account or the gateway's own token may
