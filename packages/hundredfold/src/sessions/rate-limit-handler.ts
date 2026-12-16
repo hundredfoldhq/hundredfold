@@ -49,6 +49,8 @@ import { runtimeSessionSource } from "./context.js";
 import { handBackDue, ownTargetClearedCheck, withOwnClearWake } from "./rate-limit-own-clear.js";
 import { EARLY_RESET_POLL_MS, earlyResetWatch, type EarlyReset } from "./rate-limit-early-reset.js";
 import { stampSessionPause } from "./pause-notice.js";
+import { timedEngine } from "./run-timed.js";
+import { recordCutOffSpend } from "./turn/accounting.js";
 import { HostRetryStreak, HOST_RETRY_WINDOW_MS, hostNotReadyFromThrown, isHostNotReadyError } from "./rate-limit-host-retry.js";
 
 const WAIT_CANCEL_POLL_MS = 5000;
@@ -313,7 +315,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       // The retry also carries any pause notice the wait earned (`retryPrompt`), built now that the wait is over.
       const { promptToRun: retryPrompt, carriedLeftBackgroundTaskIds } = withLeftBackgroundTasksNote(getSession(session.id) ?? currentSession, opts.retryPrompt?.() ?? prompt);
       try {
-        retryResult = await engine.run({
+        retryResult = await timedEngine(engine).run({
           prompt: retryPrompt,
           resumeSessionId: currentSession.engineSessionId ?? undefined,
           systemPrompt,
@@ -360,6 +362,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       const retryRateLimit = !retryInterrupted ? detectRateLimit(retryResult) : { limited: false as const };
 
       if (retryRateLimit.limited) {
+        recordCutOffSpend(session.id, retryResult, { engine: session.engine, model: retryModel });
         recordAccountRateLimit(account, session.engine, engineLabel, retryRateLimit.resetsAt, {
           healthKey: limitedKey, model: retryModel, error: retryResult.error, config: opts.config, host: remote?.remoteHost,
         });

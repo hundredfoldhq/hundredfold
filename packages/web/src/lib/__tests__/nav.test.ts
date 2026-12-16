@@ -35,6 +35,7 @@ describe('OVERFLOW_ITEMS (the More screen)', () => {
       '/org',
       '/cron',
       '/limits',
+      '/statistics',
       '/auto-dispatch',
       '/hooks',
       '/logs',

@@ -203,6 +203,7 @@ describe("the lines fed to OpencodeTurn", () => {
       result: "tool done",
       numTurns: 2,
       cost: 0.75,
+      usage: [{ inputTokens: 3200, outputTokens: 40, cacheReadTokens: 300, cacheWriteTokens: 100 }],
       contextTokens: 2000,
     });
     expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "context", "text", "context"]);

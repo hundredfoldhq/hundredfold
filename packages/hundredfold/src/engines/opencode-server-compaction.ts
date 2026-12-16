@@ -1,9 +1,10 @@
 import http from "node:http";
-import type { CompactionStats, EngineResult, EngineRunOpts } from "../shared/types.js";
+import type { EngineResult, EngineRunOpts } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { basicAuthHeader, type OpencodeServer } from "./opencode-server.js";
 import { agentFromCliFlags, promptModel } from "./opencode-server-turn.js";
-import { contextTokensFromStep, type StepTokens } from "./opencode-protocol.js";
+import { contextTokensFromStep, recordedCostField, usageOfStepTokens, type StepTokens } from "./opencode-protocol.js";
+import { usageField } from "../shared/turn-usage.js";
 import { metadataTag } from "./opencode-metadata-tag.js";
 
 /**
@@ -103,13 +104,13 @@ function summaryText(summary: StoredMessage | undefined): string | undefined {
 }
 
 /** See {@link OpencodeServerCompaction.summaryReport}. Exported for tests. */
-export function summaryReport(messages: StoredMessage[]): { cost?: number; compaction: CompactionStats; summary?: string } {
+export function summaryReport(messages: StoredMessage[]): Pick<EngineResult, "cost" | "usage" | "compaction"> & { summary?: string } {
   const { summary, replaced } = summaryAndReplaced(messages);
-  const cost = summary?.info?.cost;
   const preTokens = tokensOf(replaced) ?? tokensOf(summary);
   const text = summaryText(summary);
   return {
-    ...(typeof cost === "number" && cost > 0 ? { cost } : {}),
+    ...recordedCostField(summary?.info?.cost),
+    ...usageField(usageOfStepTokens(summary?.info?.tokens)),
     compaction: preTokens ? { preTokens } : {},
     ...(text ? { summary: text } : {}),
   };
@@ -174,11 +175,12 @@ export class OpencodeServerCompaction {
     logger.info(`opencode compaction summarized session ${sessionId} (${model.providerID}/${model.modelID})`);
 
     const reseedFailure = await this.reseed(route, model);
-    const { cost, compaction, summary } = await this.summaryReport(route);
+    const { cost, usage, compaction, summary } = await this.summaryReport(route);
     return {
       sessionId, result: "", numTurns: 1, compaction,
       ...(summary ? { compactionSummary: summary } : {}),
       ...(cost ? { cost } : {}),
+      ...usageField(usage),
       ...(reseedFailure ? { notices: [reseedFailure] } : {}),
     };
   }
@@ -203,7 +205,7 @@ export class OpencodeServerCompaction {
    * switching to another engine and carries it over. Best effort: summarize already answered, so the compaction
    * happened either way.
    */
-  private async summaryReport(route: string): Promise<{ cost?: number; compaction: CompactionStats; summary?: string }> {
+  private async summaryReport(route: string): Promise<ReturnType<typeof summaryReport>> {
     try {
       return summaryReport(await this.messages(route, 10));
     } catch {

@@ -31,6 +31,7 @@ export const ICON_MAP = {
   CalendarClock: "calendar-dots",
   CalendarDays: "calendar-dots",
   CalendarRange: "calendar-blank",
+  ChartBar: "chart-bar",
   Check: "check",
   CheckCircle: "check-circle",
   CheckIcon: "check",

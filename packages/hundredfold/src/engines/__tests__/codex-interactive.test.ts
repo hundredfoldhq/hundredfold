@@ -590,4 +590,32 @@ describe("CodexInteractiveEngine — terminal-marker gating + transcript discove
     }));
     lifecycle.dispose();
   }, 15000);
+
+  it("reports each turn's tokens by kind beside its cost: only the growth of the counters, cached ones out of the input", async () => {
+    const first = engine.run({ prompt: "first", sessionId: "it-usage", cwd: "/tmp", model: "gpt-5.5" });
+    const file = freshTranscriptPath();
+    fs.writeFileSync(
+      file,
+      sessionMeta("codex-usage")
+      + taskStarted("t-1")
+      + tokenCount({ input_tokens: 1_000, cached_input_tokens: 200, output_tokens: 100 })
+      + tokenCount({ input_tokens: 5_000, cached_input_tokens: 1_200, output_tokens: 600 })
+      + taskComplete("t-1", "first done"),
+    );
+    const firstResult = await first;
+    expect(firstResult.usage).toEqual([{
+      model: "gpt-5.5", inputTokens: 3_000, outputTokens: 500, cacheReadTokens: 1_000, cacheWriteTokens: 0, cost: firstResult.cost,
+    }]);
+
+    const second = engine.run({ prompt: "second", sessionId: "it-usage", resumeSessionId: "codex-usage", cwd: "/tmp", model: "gpt-5.5" });
+    fs.appendFileSync(
+      file,
+      taskStarted("t-2")
+      + tokenCount({ input_tokens: 8_000, cached_input_tokens: 2_200, output_tokens: 1_000 })
+      + taskComplete("t-2", "second done"),
+    );
+    const secondResult = await second;
+    expect(secondResult.usage).toEqual([expect.objectContaining({ inputTokens: 2_000, outputTokens: 400, cacheReadTokens: 1_000, cost: secondResult.cost })]);
+    lifecycle.dispose();
+  }, 15000);
 });

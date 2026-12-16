@@ -14,13 +14,12 @@ import { tailTranscriptLines, type TranscriptTailer } from "./transcript-tailer.
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtySnapshotSubscription, PtyViewEngine } from "./pty-view-engine.js";
 import {
   codexCliFlags,
-  codexUsageDelta,
+  codexTurnSpend,
   extractCodexContextTokens,
   extractCodexTokenUsage,
   type CodexTokenUsage,
 } from "./codex.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
-import { costOfUsage } from "../shared/model-pricing.js";
 import { processStartFailure } from "../shared/process-start.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
@@ -304,9 +303,9 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
       cleanup();
       resolveFn(r);
     };
-    const turnCost = (): number | undefined => {
-      if (!usageAtTurnStart || !latestTotalUsage) return undefined;
-      return costOfUsage(opts.model, codexUsageDelta(usageAtTurnStart, latestTotalUsage));
+    const turnSpend = (): Pick<EngineResult, "cost" | "usage"> => {
+      if (!usageAtTurnStart || !latestTotalUsage) return {};
+      return codexTurnSpend(opts.model, usageAtTurnStart, latestTotalUsage);
     };
     turn.interrupt = (reason: string) =>
       finish({ sessionId: codexSessionId ?? opts.resumeSessionId ?? "", result: "", error: reason });
@@ -385,13 +384,13 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
             ? parsed.taskComplete.lastAgentMessage
             : latestAnswer;
           if (!text.trim()) logger.warn(`CodexInteractiveEngine: task_complete with no text for ${hundredfoldSessionId}`);
-          const cost = turnCost();
+          const spend = turnSpend();
           finish({
             sessionId: codexSessionId ?? "",
             result: text,
             numTurns: 1,
             contextTokens: lastContextTokens,
-            ...(cost === undefined ? {} : { cost }),
+            ...spend,
           });
           return;
         } else {
@@ -404,13 +403,13 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
         if (turn.doneTimer) clearTimeout(turn.doneTimer);
         turn.doneTimer = setTimeout(
           () => {
-            const cost = turnCost();
+            const spend = turnSpend();
             finish({
               sessionId: codexSessionId ?? "",
               result: latestAnswer,
               numTurns: 1,
               contextTokens: lastContextTokens,
-              ...(cost === undefined ? {} : { cost }),
+              ...spend,
             });
           },
           DONE_DEBOUNCE_MS,

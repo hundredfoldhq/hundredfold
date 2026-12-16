@@ -29,6 +29,9 @@
       "@hundredfold/fallback-chain-wire": [
         "../hundredfold/src/shared/fallback-chain-wire.ts"
       ],
+      "@hundredfold/usage-analytics-wire": [
+        "../hundredfold/src/shared/usage-analytics-wire.ts"
+      ],
       "@hundredfold/effort-mechanism": [
         "../hundredfold/src/shared/effort-mechanism.ts"
       ],

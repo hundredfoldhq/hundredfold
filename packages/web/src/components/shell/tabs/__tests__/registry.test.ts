@@ -53,6 +53,7 @@ describe('paths and tabs', () => {
     ['/cron', 'app:cron', undefined],
     ['/cron/nightly', 'app:cron', { jobId: 'nightly' }],
     ['/limits', 'app:limits', undefined],
+    ['/statistics', 'app:statistics', undefined],
     ['/notes', 'app:notes', undefined],
     ['/notes/n/ideas.md', 'app:notes', { path: 'n/ideas.md' }],
     ['/auto-dispatch', 'app:auto-dispatch', undefined],
@@ -69,6 +70,16 @@ describe('paths and tabs', () => {
     expect(tab?.tabId).toBe(tabId)
     expect(tab?.state && Object.keys(tab.state as object).length ? tab.state : undefined).toEqual(state)
     expect(tabPath(tabId, tab?.state)).toBe(path)
+  })
+
+  it('keeps Statistics\' filters as its tab\'s, so switching tabs away and back returns them', () => {
+    const search = '?range=7d&bucket=week&engine=claude&engine=codex&account=claude%3Awork&split=account&hide=cacheRead'
+    const tab = at(`/statistics${search}`)
+    expect(tab).toEqual({ tabId: 'app:statistics', state: { search } })
+    expect(tabPath('app:statistics', tab?.state)).toBe(`/statistics${search}`)
+    // Opened bare, the tab has no filters to carry.
+    expect(at('/statistics')?.state).toEqual({})
+    expect(tabPath('app:statistics', undefined)).toBe('/statistics')
   })
 
   it('keeps an app page\'s query as tab state, so a filtered list comes back as it was', () => {
@@ -93,7 +104,7 @@ describe('paths and tabs', () => {
   })
 
   it('names every rail destination in the route table as an app tab', () => {
-    const pages = APP_ROUTES.map((route) => route.surface).filter((surface) => ['settings', 'org', 'cron', 'limits', 'notes', 'auto-dispatch', 'hooks', 'logs', 'skills'].includes(surface))
+    const pages = APP_ROUTES.map((route) => route.surface).filter((surface) => ['settings', 'org', 'cron', 'limits', 'statistics', 'notes', 'auto-dispatch', 'hooks', 'logs', 'skills'].includes(surface))
     for (const surface of new Set(pages)) expect(isAppTabId(`app:${surface}`), surface).toBe(true)
   })
 

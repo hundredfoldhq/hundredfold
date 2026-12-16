@@ -1,4 +1,5 @@
-import type { EngineResult, StreamDelta } from "../shared/types.js";
+import type { EngineResult, StreamDelta, TurnTokenUsage } from "../shared/types.js";
+import { mergeTokenUsage, usageField } from "../shared/turn-usage.js";
 import { isBillingFailureMessage } from "../shared/engine-failure.js";
 import { isRateLimitMessage } from "../shared/rateLimit.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
@@ -14,6 +15,7 @@ import {
   toolIdentity,
   trimmedString,
   type StepTokens,
+  usageFromStepTokens,
 } from "./opencode-protocol.js";
 
 /**
@@ -47,6 +49,8 @@ export class OpencodeTurn {
   /** Text arrived after the last finished step, i.e. in a step that did not end on a tool call. */
   private textSinceStepFinish = false;
   private cost = 0;
+  /** The tokens of the steps that finished, one entry each: the cost's own requests. */
+  private stepUsage: TurnTokenUsage[] = [];
   /** The first assistant message this turn's events named: where the turn begins in the session's history. */
   private firstMessageId: string | undefined;
   private contextTokens: number | undefined;
@@ -175,6 +179,8 @@ export class OpencodeTurn {
     this.lastFinishReason = trimmedString(part.reason);
     this.textSinceStepFinish = false;
     this.cost += numberOr(part.cost, 0);
+    const usage = usageFromStepTokens(part.tokens);
+    if (usage) this.stepUsage.push(usage);
     const context = contextTokensFromStep(asRecord(part.tokens) as StepTokens | undefined);
     if (context === undefined) return;
     this.contextTokens = context;
@@ -195,15 +201,19 @@ export class OpencodeTurn {
   /** Replace the event-derived cost with the one opencode recorded for the turn's
    *  messages. OpenCode 2's `run` stream ends a step on a tool call with a `step_finish`
    *  and a step that answers with none, so what the events carried is partial. */
-  adoptRecordedCost(cost: number): void {
-    this.cost = cost;
+  adoptRecordedCost(recorded: { cost: number; usage?: TurnTokenUsage[] }): void {
+    this.cost = recorded.cost;
+    // The tokens go with the cost: what the events carried is partial in the same way, and the two must cover the same steps.
+    this.stepUsage = recorded.usage ?? [];
   }
 
   /** The turn's step accounting, as far as it went. */
-  private accounting(): Pick<EngineResult, "numTurns" | "cost" | "contextTokens"> {
+  private accounting(): Pick<EngineResult, "numTurns" | "cost" | "usage" | "contextTokens"> {
+    const usage = mergeTokenUsage(this.stepUsage);
     return {
       ...(this.steps > 0 ? { numTurns: this.steps } : {}),
       ...(this.cost > 0 ? { cost: this.cost } : {}),
+      ...usageField(usage),
       ...(this.contextTokens === undefined ? {} : { contextTokens: this.contextTokens }),
     };
   }
