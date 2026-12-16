@@ -130,6 +130,23 @@ describe("choosing the operator's account", () => {
   });
 });
 
+describe("a choice that lapsed", () => {
+  it("keeps its row and does not hand the account to the one owner left", () => {
+    account.setOperatorAccount(h.db, ana, "@operator");
+    users.updateUser(h.db, ana, { instanceRole: "member" });
+    users.updateUser(h.db, ana, { status: "disabled" });
+    // Ben is now the only active owner, and the row still exists, so he is not chosen.
+    expect(account.chooseOnlyOwner(h.db)).toBe(false);
+    users.updateUser(h.db, ben, { status: "active" });
+    expect(account.readOperatorChoice(h.db)).toMatchObject({ state: "lapsed", accountId: ana, chosenBy: "@operator" });
+    expect(account.operatorAccountOf(h.db)).toBeUndefined();
+    expect(account.standsForOperator(h.db, slot(ben))).toBe(false);
+    const row = h.db.prepare("SELECT user_id AS userId, chosen_at AS chosenAt FROM calendar_operator_account WHERE id = 1").get() as { userId: string; chosenAt: string };
+    expect(row.userId).toBe(ana);
+    expect(row.chosenAt).toBeTruthy();
+  });
+});
+
 describe("the route", () => {
   it("is read and set by an owner, and says who may be chosen", async () => {
     const before = await expectStatus(call("GET", "/api/calendar/operator-account"), 200);
