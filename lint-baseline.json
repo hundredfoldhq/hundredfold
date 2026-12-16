@@ -427,9 +427,6 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/components/chat/chat-employee-picker.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/chat-input.tsx": [
       "complexity",
       "max-lines-per-function",

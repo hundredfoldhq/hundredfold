@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const api = vi.hoisted(() => ({
@@ -26,7 +27,8 @@ function show(node: React.ReactNode) {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>)
 }
 
-const choices = () => [...(screen.getByLabelText("Employee to add") as HTMLSelectElement).options].map((option) => option.text)
+const picker = () => screen.findByRole("listbox", { name: "Employee to add" })
+const option = (name: string) => within(screen.getByRole("listbox", { name: "Employee to add" })).getByRole("option", { name: new RegExp(name) })
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -37,16 +39,53 @@ beforeEach(() => {
 })
 
 describe("the employees on a private board", () => {
-  it("lists those added by name, and adds one of the rest, never a system employee", async () => {
+  it("lists those added, marks them Added, and adds one of the rest, never a system employee", async () => {
     api.addBoardEmployee.mockResolvedValue(["planner", "writer"])
     show(<BoardEmployees department="mine" mode="operator" personal />)
     expect((await screen.findByTestId("board-employee-planner")).textContent).toContain("Planner")
-    await waitFor(() => expect(choices()).toEqual(["Choose an employee", "Writer"]))
-    fireEvent.change(screen.getByLabelText("Employee to add"), { target: { value: "writer" } })
+    await picker()
+    expect(option("Planner").textContent).toContain("Added")
+    expect(option("Planner").getAttribute("aria-disabled")).toBe("true")
+    expect(screen.queryByText("Todo Dispatcher")).toBeNull()
+    fireEvent.click(option("Writer"))
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
     expect((await screen.findByTestId("board-employee-writer")).textContent).toContain("Writer")
     expect(api.addBoardEmployee).toHaveBeenCalledWith("mine", "writer")
     expect(screen.getByText("There is no other employee to add.")).toBeTruthy()
+  })
+
+  it("adds nobody until Add is pressed, and says what the choice grants", async () => {
+    show(<BoardEmployees department="mine" mode="operator" personal />)
+    await picker()
+    fireEvent.click(option("Writer"))
+    expect(api.addBoardEmployee).not.toHaveBeenCalled()
+    expect(option("Writer").getAttribute("aria-selected")).toBe("true")
+    expect(screen.getByText("Writer will be able to read and change this board's Todos.")).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it("adds by keyboard alone, and Enter on a row does not submit the form", async () => {
+    const user = userEvent.setup()
+    api.addBoardEmployee.mockResolvedValue(["planner", "writer"])
+    show(<BoardEmployees department="mine" mode="operator" personal />)
+    const listbox = await picker()
+    listbox.focus()
+    await user.keyboard("{Enter}")
+    expect(api.addBoardEmployee).not.toHaveBeenCalled()
+    expect(screen.getByText("Writer will be able to read and change this board's Todos.")).toBeTruthy()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add" }))
+    await user.keyboard("{Enter}")
+    expect(api.addBoardEmployee).toHaveBeenCalledWith("mine", "writer")
+    expect((await screen.findByTestId("board-employee-writer")).textContent).toContain("Writer")
+  })
+
+  it("links the picker to what adding gives", async () => {
+    show(<BoardEmployees department="mine" mode="operator" personal />)
+    const listbox = await picker()
+    const describedBy = listbox.getAttribute("aria-describedby")
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)?.textContent).toBe(grantText("operator", true))
   })
 
   it("removes one only once asked again", async () => {
@@ -77,11 +116,15 @@ describe("the employees on a private board", () => {
   it("keeps the list and says why when a change is refused", async () => {
     api.addBoardEmployee.mockRejectedValue(new AccountsError(403, "Only this private board's owner can change who is on it"))
     show(<BoardEmployees department="mine" mode="operator" personal />)
-    await waitFor(() => expect(choices()).toContain("Writer"))
-    fireEvent.change(screen.getByLabelText("Employee to add"), { target: { value: "writer" } })
+    await picker()
+    fireEvent.click(option("Writer"))
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
     expect((await screen.findByTestId("board-employees-error")).textContent).toMatch(/Only this private board's owner/)
     expect(screen.getByTestId("board-employee-planner")).toBeTruthy()
+    // A refused add keeps the choice, so the same press can be tried again.
+    expect(option("Writer").getAttribute("aria-selected")).toBe("true")
+    expect(screen.getByText("Writer will be able to read and change this board's Todos.")).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(false)
   })
 })
 
@@ -105,5 +148,19 @@ describe("the dialog of a personal board", () => {
     expect(await screen.findByTestId("board-employee-planner")).toBeTruthy()
     expect(screen.queryByLabelText("Email")).toBeNull()
     expect(api.getBoardRoster).not.toHaveBeenCalled()
+  })
+
+  it("closes the search on Escape and leaves the dialog open", async () => {
+    const onClose = vi.fn()
+    show(<BoardShareDialog department="mine" mode="operator" people={false} employees personal open onClose={onClose} />)
+    await picker()
+    fireEvent.click(screen.getByRole("button", { name: /search employees/i }))
+    const search = screen.getByPlaceholderText(/filter/i)
+    fireEvent.change(search, { target: { value: "writer" } })
+    fireEvent.keyDown(search, { key: "Escape" })
+    expect(screen.queryByPlaceholderText(/filter/i)).toBeNull()
+    expect(screen.getByRole("button", { name: /search employees/i })).toBeDefined()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole("dialog")).toBeTruthy()
   })
 })
