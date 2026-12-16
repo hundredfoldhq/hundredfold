@@ -96,7 +96,7 @@ for (const theme of THEMES) {
         const page = await open(browser, theme, viewport)
         await mockLimits(page, state)
         await page.goto('/limits', { waitUntil: 'networkidle' })
-        await expect(page.getByRole('heading', { name: 'Limits', level: 1 })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Engines', level: 1 })).toBeVisible()
         // One flat grid: the engine card plus one card per extra Claude account,
         // and codex beside it. No group headings and no "other engines" section.
         await expect(page.getByTestId('engine-card')).toHaveCount(CARD_COUNTS[state])

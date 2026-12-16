@@ -27,7 +27,7 @@ export default function LimitsPage() {
         contentWidth="1080px"
         header={
           <LargeTitleHeader
-            title="Limits"
+            title="Engines"
             subtitle="Engine usage windows and quotas"
             trailing={<RefreshButton reading={reading} onClick={forceRefresh} />}
           />

@@ -13,7 +13,7 @@ const BASE_STATIC_PAGES = [
   { id: "page-todos", label: "Todos", icon: ListChecks, href: TODOS_TAB_HREF },
   { id: "page-org", label: "Organization", icon: Users, href: "/org" },
   { id: "page-cron", label: "Cron", icon: Clock, href: "/cron" },
-  { id: "page-limits", label: "Limits", icon: Gauge, href: "/limits" },
+  { id: "page-limits", label: "Engines", icon: Gauge, href: "/limits" },
   { id: "page-auto-dispatch", label: "Auto-Dispatch", icon: Rocket, href: "/auto-dispatch" },
   { id: "page-hooks", label: "Hooks", icon: Workflow, href: "/hooks" },
   { id: "page-logs", label: "Activity", icon: Activity, href: "/logs" },
