@@ -121,6 +121,10 @@ describe("the employees on a private board", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
     expect((await screen.findByTestId("board-employees-error")).textContent).toMatch(/Only this private board's owner/)
     expect(screen.getByTestId("board-employee-planner")).toBeTruthy()
+    // A refused add keeps the choice, so the same press can be tried again.
+    expect(option("Writer").getAttribute("aria-selected")).toBe("true")
+    expect(screen.getByText("Writer will be able to read and change this board's Todos.")).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(false)
   })
 })
 

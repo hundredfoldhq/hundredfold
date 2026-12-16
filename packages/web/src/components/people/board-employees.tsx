@@ -122,7 +122,6 @@ function AddEmployee({ choices, added, none, busy, onAdd, describedBy }: {
   const submit = () => {
     if (!pickedEmployee || busy) return
     onAdd(pickedEmployee.name)
-    setPicked(null)
   }
   return (
     <form className="mt-2 flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); submit() }}>
