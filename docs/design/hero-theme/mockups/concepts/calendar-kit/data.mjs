@@ -12,7 +12,7 @@ export const BOARDS = { studio: "Studio", support: "Support", research: "Researc
 export const WORKDAY = [t("9:00"), t("18:00")];
 
 export const DAYS = [
-  { key: "6", wd: "Tue", long: "Tuesday", n: 6, today: true, deadlines: [{ title: "Offsite trains", board: "personal", time: "17:00", planned: "15:45" }, { title: "Refund queue", board: "support", time: "18:00", planned: "14:30" }], anytime: [{ title: "Water the plants", board: "personal", real: true }],
+  { key: "6", wd: "Tue", long: "Tuesday", n: 6, today: true, deadlines: [{ title: "Offsite trains", board: "personal", time: "17:00", planned: "15:45" }, { title: "Refund queue", board: "support", time: "18:00", planned: "14:30" }, { title: "Onboarding draft", board: "studio", time: "18:00", planned: "10:30" }], anytime: [{ title: "Water the plants", board: "personal", real: true }],
     items: [...walks("work").map((w, i) => ({ ...w, done: i === 0, todo: "ME-40" })), standup(),
       at("work", "9:15-10:15", "Draft the release notes", { board: "studio", todo: "STU-31", chunk: "1 of 3", done: true }),
       at("work", "10:30-12:15", "Write the onboarding guide", { board: "studio", todo: "STU-28", chunk: "2 of 4", now: true }),
@@ -24,7 +24,7 @@ export const DAYS = [
     items: [...walks("preview"), standup(), at("work", "9:30-11:30", "Write up the pricing interviews", { board: "research", todo: "RSH-9", chunk: "1 of 2" }),
       at("event", "11:30-12:30", "Design review", { google: true }), lunch(),
       at("work", "13:30-15:30", "Write the onboarding guide", { board: "studio", todo: "STU-28", chunk: "3 of 4" }),
-      at("work", "15:45-17:15", "Rewrite the help macros", { board: "support", todo: "SUP-15" }), at("event", "15:45-17:00", "Vendor demo", { google: true }), at("work", "17:15-18:15", "Check the trial accounts", { board: "support", todo: "SUP-20" })] },
+      at("event", "11:45-12:30", "Vendor demo", { google: true }), at("work", "15:45-17:15", "Rewrite the help macros", { board: "support", todo: "SUP-15" }), at("work", "17:15-18:15", "Check the trial accounts", { board: "support", todo: "SUP-20" })] },
   { key: "8", wd: "Thu", long: "Thursday", n: 8, deadlines: [{ title: "Quarterly report", board: "studio", time: "16:00", late: true }], anytime: [{ title: "Water the plants", board: "personal" }],
     items: [...walks("preview"), standup(), at("fixed", "9:30-10:30", "Dentist"),
       at("work", "10:45-12:30", "Prepare the quarterly report", { board: "studio", todo: "STU-22", chunk: "1 of 2", risk: true }), lunch(),
@@ -52,11 +52,14 @@ export const DAYS = [
   { key: "16", wd: "Fri", long: "Friday", n: 16, deadlines: [{ title: "Autumn release plan", board: "studio" }], anytime: [],
     items: [...walks("preview"), standup(), at("work", "9:30-11:00", "Rewrite the help macros", { board: "support", todo: "SUP-15" }), lunch(), at("event", "16:00-17:00", "Demo hour", { google: true })] },
 ];
-/** Free time in the working day: the hours, less what is fixed in them, less the work planned in them. Negative is over. */
+/** Free time left in the working day, in minutes. Negative is how far work runs past its end. */
 export function freeMinutes(d) {
-  const inHours = i => Math.max(0, Math.min(i.end, WORKDAY[1]) - Math.max(i.start, WORKDAY[0]));
-  const sum = kinds => d.items.filter(i => kinds.includes(i.kind)).reduce((n, i) => n + inHours(i), 0);
-  return WORKDAY[1] - WORKDAY[0] - sum(["event", "fixed", "off", "block"]) - sum(["work"]);
+  const started = d.items.filter(i => i.start < WORKDAY[1] && i.end > WORKDAY[0] && i.kind !== "preview");
+  const past = started.filter(i => i.kind === "work").reduce((n, i) => n + Math.max(0, i.end - WORKDAY[1]), 0);
+  if (past) return -past;
+  let free = 0;
+  for (let m = WORKDAY[0]; m < WORKDAY[1]; m += 5) if (!started.some(i => i.start <= m && i.end > m)) free += 5;
+  return free;
 }
 export const day = key => DAYS.find(d => d.key === key);
 
@@ -78,4 +81,4 @@ export const MONTH_EXTRA = {
   31: [], "1n": [],
 };
 export const MONTH_OFF = new Set(["11", "31"]);
-export const MONTH_DUE = { 2: ["Billing fix"], 6: ["Offsite trains", "Refund queue"], 7: ["Venue reply"], 8: ["Quarterly report"], 9: ["Trip receipts"], 12: ["Release notes"], 14: ["Onboarding guide"], 16: ["Autumn release plan"], 23: ["Launch post"], 30: ["Survey results"] };
+export const MONTH_DUE = { 2: ["Billing fix"], 6: ["Offsite trains", "Refund queue", "Onboarding draft"], 7: ["Venue reply"], 8: ["Quarterly report"], 9: ["Trip receipts"], 12: ["Release notes"], 14: ["Onboarding guide"], 16: ["Autumn release plan"], 23: ["Launch post"], 30: ["Survey results"] };

@@ -2,7 +2,7 @@
   "id": "calendar-boards",
   "name": "Calendar · Boards",
   "tagline": "Colour says which board the work is from. The fill says what kind of thing it is.",
-  "rationale": "Seven equal days on plain white, with the grid running to the edges of the pane. Work is solid in its board's colour, meetings are outlined, blocked time is hatched, and a repeat that is not a Todo yet is dashed, so a week reads from across the room and personal work is told from shared work without a label.",
+  "rationale": "Seven equal days on plain white, with the grid running to the edges of the pane. Work is solid in its board's colour, personal work has a folded corner as well, meetings are outlined, blocked time is hatched, and a repeat that is not a Todo yet is dashed, so a week reads from across the room and personal work is told from shared work without a label.",
   "tradeoffs": {
     "accessibility": "White on every board colour clears 4.5:1 in both themes. Kind is told by fill and outline as well as colour, and a deadline that will be missed says so in words.",
     "density": "Seven to fourteen equal days, as many as fit at 132px.",
@@ -15,17 +15,17 @@
   "palette": {
     "light": [
       "#ffffff",
-      "#1667c7",
-      "#00716f",
-      "#b1267f",
-      "#7743cf"
+      "#24319b",
+      "#037a69",
+      "#800b66",
+      "#8949d0"
     ],
     "dark": [
       "#18181b",
-      "#1f61b7",
-      "#0d6967",
-      "#a02f75",
-      "#7145be"
+      "#2f41ab",
+      "#037a69",
+      "#82126c",
+      "#8c4cd3"
     ]
   },
   "stylesheets": [
@@ -39,6 +39,7 @@
     "cal-create": "Create menu on a dragged slot",
     "cal-form": "Fixed event, with the app's date picker",
     "cal-block": "Blocked time and its note",
+    "cal-open": "A block, opened",
     "cal-status": "Scheduler status",
     "cal-lists": "Lists in the tab, Repeating empty",
     "cal-side": "Sidebar",

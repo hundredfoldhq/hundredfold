@@ -3,7 +3,7 @@ import { screensFor, SCREEN_LABELS, SIZES } from "../calendar-kit/screens.mjs";
 
 // Daylight: the ground is the hour. Today is twice as wide, and the only saturated thing on it is what you are doing now.
 const css = String.raw`
-.pane__b{--slot:572px;--date-x:16px;--block:316px}
+.pane__b{--open:445px;--slot:572px;--date-x:16px;--block:316px}
 [data-theme=light]{--night:oklch(89.5% .042 256);--dusk:oklch(95% .022 250);--noon:var(--surface);--meet:oklch(33% .045 260)}
 [data-theme=dark]{--night:oklch(13% .035 262);--dusk:oklch(19% .03 260);--noon:oklch(25.5% .014 262);--meet:oklch(43% .055 260)}
 .cal--sky .hours{background-image:repeating-linear-gradient(to bottom,var(--rule) 0 1px,transparent 1px var(--pph)),linear-gradient(to bottom,var(--night) 0 18%,var(--dusk) 29%,var(--noon) 37.5% 73%,var(--dusk) 80%,var(--night) 90%);background-position:var(--gut) 0,0 0}
@@ -15,12 +15,12 @@ const css = String.raw`
 .ev--off{background:color-mix(in oklab,var(--night) 48%,var(--noon));color:var(--ink2)}.ev--off .ev__t{font-weight:500}
 .ev--preview{background:none;border:1px dashed color-mix(in oklab,var(--foreground) 38%,transparent);color:var(--ink2)}.ev--preview .ev__t{font-weight:500}
 .col.is-today .ev:not(.is-short){padding:7px 11px;font-size:14px;line-height:18px}.col.is-today .ev:not(.is-short) .ev__meta{font-size:12px}
-.hd.is-today{align-items:center}.hd.is-today .hd__wd{font-size:22px;font-weight:600;color:var(--ink);letter-spacing:-.015em}.hd.is-today .hd__n{display:none}
+.hd.is-today{align-items:center}.hd{padding-block:2px 4px}.hd.is-today .hd__wd{font-size:22px;line-height:26px;font-weight:600;color:var(--ink);letter-spacing:-.015em}.hd.is-today .hd__n{display:none}
 .ml{padding:0 4px}.ml--work{font-weight:500}.ml i{color:var(--ink2)}.ml--event span,.ml--fixed span{color:var(--ink2)}.ml.is-done span{text-decoration:line-through;color:var(--ink2)}
 .ml__day{position:relative;display:block;height:6px;margin:0 4px 4px;border-radius:3px;background:var(--night);overflow:hidden;flex:none}.ml__day i{position:absolute;top:0;bottom:0;background:color-mix(in oklab,var(--foreground) 45%,transparent);border-right:1px solid var(--surface)}.ml__day i.is-work{background:var(--accent)}
 .mc.is-off,.mc:nth-child(7n),.mc:nth-child(7n-1){background:color-mix(in oklab,var(--night) 30%,var(--surface))}
 .dot{background:var(--ink2)}.dot.is-ev{background:none;box-shadow:inset 0 0 0 1.5px var(--ink2)}.pm__g .is-picked .dot:not(.is-ev){background:currentColor}
-.any{border:1px dashed color-mix(in oklab,var(--foreground) 30%,transparent)}
+.any.is-real{border:0;background:var(--overlay);color:var(--ink);font-weight:500;box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--foreground) 16%,var(--overlay))}
 .plan .is-now{background:var(--accent);color:var(--accent-foreground)}.plan li button:not(.is-now,.is-done){box-shadow:inset 0 0 0 1px var(--rule2)}
 `;
 export default {

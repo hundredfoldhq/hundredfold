@@ -39,6 +39,7 @@
     "cal-create": "Create menu on a dragged slot",
     "cal-form": "Fixed event, with the app's date picker",
     "cal-block": "Blocked time and its note",
+    "cal-open": "A block, opened",
     "cal-status": "Scheduler status",
     "cal-lists": "Lists in the tab, Repeating empty",
     "cal-side": "Sidebar",

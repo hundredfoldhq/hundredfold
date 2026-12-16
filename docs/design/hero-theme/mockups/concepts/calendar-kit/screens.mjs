@@ -1,12 +1,12 @@
 // Every calendar screen, drawn once and dressed by a direction (`dir`): { id, daylight, todayFr, nowCard, monthStyle }.
 import { ic } from "./icons.mjs";
 import { DAYS, UNSCHEDULED, BOARDS, MONTH_EXTRA, MONTH_OFF, MONTH_DUE, day } from "./data.mjs";
-import { esc, hm, timeGrid, dated, SCROLL } from "./grid.mjs";
+import { esc, hm, timeGrid, dueOn, SCROLL } from "./grid.mjs";
 import { btn, tabs, CAL_TABS, CHAT_TABS, desktop, pane, chatPane, phone } from "./shell.mjs";
 
 export const SCREEN_LABELS = {
   "cal-week": "Week", "cal-late": "Week, scrolled to the evening", "cal-wide": "Week on a wide screen", "cal-month": "Month", "cal-create": "Create menu on a dragged slot",
-  "cal-form": "Fixed event, with the app's date picker", "cal-block": "Blocked time and its note", "cal-status": "Scheduler status", "cal-lists": "Lists in the tab, Repeating empty",
+  "cal-form": "Fixed event, with the app's date picker", "cal-block": "Blocked time and its note", "cal-open": "A block, opened", "cal-status": "Scheduler status", "cal-lists": "Lists in the tab, Repeating empty",
   "cal-side": "Sidebar", "cal-side-late": "Sidebar, a day with a deadline that will be missed", "cal-side-none": "Sidebar, a day with nothing due", "cal-load": "Sidebar before its data arrives", "cal-drag": "View all dragged to a tab position", "cal-planned": "Planned, on a Todo and its card", "cal-unplanned": "Not scheduled, on a Todo and its card",
   "m-day": "Phone: day", "m-due": "Phone: everything due that day", "m-day-late": "Phone: a day with a deadline that will be missed", "m-day-none": "Phone: a day with nothing due", "m-month": "Phone: month", "m-create": "Phone: add",
 };
@@ -37,7 +37,7 @@ const sideLists = ({ known = true } = {}) => `<div class="rows">${[["At risk", 1
 const PULLED = 'data-pulled="true"';
 /** Seven days from today, as on the phone. A dot means something is due; red, that it will be missed. */
 const dayStrip = (picked = "6", known = true) => `<div class="days" role="group" aria-label="Day">${WEEK.map(d => { const due = known && d.deadlines.length, on = d.key === picked; return `<button type="button" class="${on ? "is-on" : ""}${d.today ? " is-today" : ""}${d.closed ? " is-closed" : ""}" aria-pressed="${on}" aria-label="${d.long} ${d.n}${due ? ", something is due" : ""}"><small>${d.wd}</small><b>${d.n}</b>${due ? `<i class="${d.deadlines.some(x => x.late) ? "is-late" : ""}"></i>` : ""}</button>`; }).join("")}</div>`;
-const STRIP_H = 48; // two dated rows in the sidebar
+const STRIP_H = 64; // two rows of Due and one of Any time, in the sidebar
 function sidebar(dir, { key = "6", bare = false, dragging = false } = {}) {
   const d = day(key), pph = dir.daylight ? 64 : 56, from = dir.daylight ? 7 * 60 + 18 : 9 * 60 - 12;
   const top = `<div class="side__top"><h2>Calendar</h2>${btn("View all", { icon: "CalendarDays", cls: dragging ? "is-dragged" : "", attrs: `draggable="true" ${dragging ? PULLED : ""}` })}${btn("", { icon: "Plus", aria: "Add to the calendar" })}</div>`;
@@ -70,6 +70,12 @@ const blockEditor = cls => `<div class="pop form ${cls}" role="dialog" aria-labe
   <div class="form__2">${field("Start", "16:30")}${field("End", "18:00", { open: true })}</div>
   <div class="form__f">${btn("Delete", { icon: "Trash2", kind: "danger" })}<span class="grow"></span>${btn("Save", { kind: "main" })}</div></div>`;
 
+const swatch = b => `<b class="sw b-${b}" aria-hidden="true"></b>`;
+const blockDetail = cls => `<div class="pop form ${cls}" role="dialog" aria-label="Write the onboarding guide"><div class="form__h"><h2>Write the onboarding guide</h2>${btn("", { icon: "X", kind: "ghost", cls: "bt--sm", aria: "Close" })}</div>
+  <p class="whose">${swatch("studio")}<b>Studio</b><span>STU-28</span></p>
+  <dl class="facts"><dt>Planned</dt><dd>Wed 7 Oct, 13:30 – 15:30</dd><dt>Part</dt><dd>3 of 4</dd><dt>Due</dt><dd>Wed 14 Oct</dd></dl>
+  <div class="form__f">${btn("Mark done", { icon: "Check" })}${btn("Pin here", { icon: "Pin" })}<span class="grow"></span>${btn("Open Todo", { kind: "ghost" })}</div></div>`;
+
 const statusPop = cls => `<div class="pop form ${cls}" role="dialog" aria-label="Scheduler"><div class="form__h"><h2>3 blocks moved at 10:38</h2>${btn("Undo", { icon: "RotateCcw", cls: "bt--sm" })}</div>
   <ul class="moves"><li><b class="dot b-support"></b><span>Rewrite the help macros<small>Tue 14:00 to Wed 15:45, a call was added</small></span></li><li><b class="dot b-personal"></b><span>Book the offsite trains<small>Tue 15:15 to Tue 15:45</small></span></li><li><b class="dot b-research"></b><span>Write up the pricing interviews<small>Wed 10:00 to Wed 09:30</small></span></li></ul>
   <dl class="facts"><dt>Next run</dt><dd>About 11:38</dd><dt>Google</dt><dd>Synced 10:37</dd></dl>
@@ -77,20 +83,21 @@ const statusPop = cls => `<div class="pop form ${cls}" role="dialog" aria-label=
 
 /* ── the lists, beside the grid ──────────────────────────────────────────── */
 
-const listsPanel = () => `<aside class="lists" aria-label="Lists">
+const key = () => `<section><h2>Boards</h2><ul class="key">${Object.entries(BOARDS).map(([b, name]) => `<li>${swatch(b)}${name}</li>`).join("")}</ul></section>`;
+const listsPanel = dir => `<aside class="lists" aria-label="Lists">
   <section><h2>At risk</h2><div class="li"><b class="dot b-studio"></b><span>Prepare the quarterly report<small>Due Thu 8 Oct, 16:00. 1h more than fits before it</small></span></div>${btn("See fixes", { cls: "bt--sm" })}</section>
   <section><h2>Unscheduled <em>drag one onto the grid</em></h2>${UNSCHEDULED.map(u => `<div class="li li--drag">${ic("GripVertical", 14)}<b class="dot b-${u.board}"></b><span>${u.title}<small>${u.why}</small></span></div>`).join("")}</section>
-  <section><h2>Repeating</h2><div class="none">${ic("Repeat", 22)}<p><b>Nothing repeats yet</b>A repeating Todo makes itself again each day, week or month and finds its own time here.</p>${btn("New repeating Todo", { icon: "Plus" })}</div></section></aside>`;
+  <section><h2>Repeating</h2><div class="none">${ic("Repeat", 22)}<p><b>Nothing repeats yet</b>A repeating Todo makes itself again each day, week or month and finds its own time here.</p>${btn("New repeating Todo", { icon: "Plus" })}</div></section>${dir.daylight ? "" : key()}</aside>`;
 
 /* ── month ───────────────────────────────────────────────────────────────── */
 
 const monthLine = (x, dir) => `<span class="ml ml--${x.kind} ${x.board ? "b-" + x.board : ""}${x.done ? " is-done" : ""}">${x.kind === "work" ? "" : `<i>${x.time}</i>`}<span>${esc(x.title)}</span></span>`;
 function month(dir) {
   const cells = monthCells().map(([key, n, out]) => {
-    const all = onceEach(entriesOf(key).sort((a, b) => a.start - b.start)), due = MONTH_DUE[key] || [], cap = 5 - due.length - (dir.daylight ? 1 : 0);
+    const all = onceEach(entriesOf(key).sort((a, b) => a.start - b.start)), dueAll = MONTH_DUE[key] || [], due = dueAll.slice(0, 2), cap = 5 - due.length - (dir.daylight ? 1 : 0);
     const shown = all.slice(0, cap);
     const bar = dir.daylight ? `<span class="ml__day" aria-hidden="true">${all.map(x => `<i class="${x.kind === "work" ? "is-work" : ""}" style="left:${((x.start - 360) / 960) * 100}%;width:${((x.end - x.start) / 960) * 100}%"></i>`).join("")}</span>` : "";
-    return `<button type="button" class="mc${out ? " is-out" : ""}${key === "6" ? " is-today" : ""}${MONTH_OFF.has(key) ? " is-off" : ""}" aria-label="${n}${out ? "" : " October"}, ${all.length} on the calendar${due.map(x => `, ${x} is due`).join("")}"><span class="mc__h"><b>${n}</b>${MONTH_OFF.has(key) ? `<em>Day off</em>` : ""}${all.length > shown.length ? `<em>${all.length - shown.length} more</em>` : ""}</span>${bar}${due.map(x => `<span class="due${key === "8" ? " is-late" : ""}">${ic(key === "8" ? "TriangleAlert" : "Flag", 12)}<span>${x}</span></span>`).join("")}${shown.map(x => monthLine(x, dir)).join("")}</button>`;
+    return `<button type="button" class="mc${out ? " is-out" : ""}${key === "6" ? " is-today" : ""}${MONTH_OFF.has(key) ? " is-off" : ""}" aria-label="${n}${out ? "" : " October"}, ${all.length} on the calendar${dueAll.map(x => `, ${x} is due`).join("")}"><span class="mc__h"><b>${n}</b>${MONTH_OFF.has(key) ? `<em>Day off</em>` : ""}${all.length + dueAll.length > shown.length + due.length ? `<em>${all.length + dueAll.length - shown.length - due.length} more</em>` : ""}</span>${bar}${due.map(x => `<span class="due${key === "8" ? " is-late" : ""}">${ic(key === "8" ? "TriangleAlert" : "Flag", 12)}<span>${x}</span></span>`).join("")}${shown.map(x => monthLine(x, dir)).join("")}</button>`;
   });
   return `<div class="month"><div class="month__wd">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => `<span>${d}</span>`).join("")}</div><div class="month__g">${cells.join("")}</div></div>`;
 }
@@ -118,7 +125,7 @@ const phoneLists = () => `<div class="ph__lists">${[["At risk", 1, "is-warn"], [
 const phoneDay = (dir, key = "6") => { const d = day(key); return `${phoneTop(d.today ? "Today" : d.long, `${d.today ? d.long + " " : ""}${d.n} October, up to date`, "Day")}${dayStrip(key)}${timeGrid([d], { dir, pph: 88, phone: true, heads: false, gutterW: 52, from: 9 * 60 - 10 })}${phoneLists()}`; };
 const phoneMonth = dir => `${phoneTop("October", "2026, up to date", "Month")}<div class="pm"><div class="mini__g mini__wd">${WD}</div><div class="pm__g">${monthCells().map(([key, n, out]) => { const all = entriesOf(key); return `<button type="button" class="${out ? "is-out" : ""}${key === "8" ? " is-picked" : ""}${key === "6" ? " is-today" : ""}" aria-label="${n}, ${all.length} on the calendar"><b>${n}</b><span>${all.slice(0, 4).map(x => `<i class="dot ${x.board ? "b-" + x.board : "is-ev"}"></i>`).join("")}</span></button>`; }).join("")}</div></div>
   <div class="pl"><h2>Thursday 8 October</h2><span class="due is-late">${ic("TriangleAlert", 14)}<span>Quarterly report</span><b>Due 16:00, will miss</b></span>${entriesOf("8").map(x => `<button type="button" class="pl__r"><i>${x.time}</i><b class="dot ${x.board ? "b-" + x.board : "is-ev"}"></b><span>${esc(x.title)}<small>${x.board ? BOARDS[x.board] : x.kind === "fixed" ? "Fixed event" : "Google"}</small></span></button>`).join("")}</div>`;
-const phoneDue = key => { const d = day(key); return `<div class="scrim"></div><div class="sheet" role="dialog" aria-label="Due ${d.long} ${d.n} October"><span class="sheet__g"></span><p class="pop__h">Due ${d.long} ${d.n} October</p>${dated(d).map(x => `<button type="button" class="mi">${ic(x.any ? "Repeat" : "Flag", 20)}<span><b>${esc(x.title)}</b><small>${BOARDS[x.board]}, ${x.any ? "any time that day" : `by ${x.time}. Planned ${x.planned}`}</small></span></button>`).join("")}</div>`; };
+const phoneDue = key => { const d = day(key), row = (x, icon, line) => `<button type="button" class="mi">${ic(icon, 20)}<span><b>${esc(x.title)}</b><small>${BOARDS[x.board]}${line}</small></span></button>`; return `<div class="scrim"></div><div class="sheet" role="dialog" aria-label="${d.long} ${d.n} October"><span class="sheet__g"></span><p class="pop__h">Due ${d.long} ${d.n} October</p>${dueOn(d).map(x => row(x, "Flag", `, by ${x.time}. Planned ${x.planned}`)).join("")}<p class="pop__h">Any time that day</p>${d.anytime.map(x => row(x, "Repeat", ", every day")).join("")}</div>`; };
 const phoneCreate = () => `<div class="scrim"></div><div class="sheet" role="dialog" aria-label="Add to the calendar"><span class="sheet__g"></span><p class="pop__h">Today, 18:00 – 18:30 <span class="grow"></span>${btn("Change", { cls: "bt--44" })}</p>${[...CREATE.map(([i, l, h]) => [i, l, h.replace("Thursday", "today")]), ["Repeat", "Repeating Todo", "Makes itself again each day, week or month"]].map(([i, l, h]) => `<button type="button" class="mi">${ic(i, 20)}<span><b>${l}</b><small>${h}</small></span></button>`).join("")}</div>`;
 
 /* ── the set ─────────────────────────────────────────────────────────────── */
@@ -138,8 +145,9 @@ export function screensFor(dir) {
     "cal-create": cal(week({ ghost: { day: "8", start: 970, end: 1030 }, from: 8 * 60 + 45 }), createMenu("at-create")),
     "cal-form": cal(week({ ghost: { day: "8", start: 970, end: 1030 }, from: 8 * 60 + 45 }), eventForm("at-form") + datePicker("at-date")),
     "cal-block": cal(week({ picked: "6@990", from: 8 * 60 + 45 }), blockEditor("at-block") + timeList("at-time")),
+    "cal-open": cal(week({ picked: "7@810", from: 8 * 60 + 45 }), blockDetail("at-open")),
     "cal-status": cal(week({}, { status: "3 moved", open: true }), statusPop("at-status")),
-    "cal-lists": full(`<div class="with-lists"><div class="with-lists__c">${toolbar("6 – 12 October", "2026", { lists: true })}${timeGrid(WEEK, { dir, noRepeats: true })}</div>${listsPanel()}</div>`),
+    "cal-lists": full(`<div class="with-lists"><div class="with-lists__c">${toolbar("6 – 12 October", "2026", { lists: true })}${timeGrid(WEEK, { dir, noRepeats: true })}</div>${listsPanel(dir)}</div>`),
     "cal-side": beside({}, tabs(CHAT_TABS)),
     "cal-side-late": beside({ key: "8" }, tabs(CHAT_TABS)),
     "cal-side-none": beside({ key: "10" }, tabs(CHAT_TABS)),
