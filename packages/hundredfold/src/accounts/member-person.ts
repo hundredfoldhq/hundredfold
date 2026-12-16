@@ -2,6 +2,7 @@ import { json } from "../gateway/route-helpers.js";
 import { initDb } from "../shared/db.js";
 import { holdLiveSignalsUntilCommit } from "../work-items/live-events.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { boardPersonRefusal, fillBoardPerson, landingOwner } from "../work-items/board-person.js";
 import { planOwnership, writeOwnership } from "../work-items/person-write.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { storedTodoPerson } from "../work-items/todo-people.js";
@@ -48,6 +49,13 @@ function writePerson(ctx: MemberRouteContext, id: string, next: string | null): 
     assertCollaborator(db, userId, access.board);
     // The operator as the person is stored as the agent slot's `@operator` (or a row beside an agent): the operator's to
     // change. A member never moves it, nor takes the operator's place.
+    // On a personal board the person is the board's owner: saying so again changes nothing, anything else is refused.
+    const fixed = boardPersonRefusal(db, current, { humanAssignee: next });
+    if (fixed) throw new PersonRefusedError(fixed.message, 409, fixed.code);
+    if (landingOwner(db, current) !== null) {
+      fillBoardPerson(db, [id], { setBy: actorOf(ctx) });
+      return { item: getWorkItem(id)!, changed: false };
+    }
     if (current.humanAssignee === OPERATOR_ASSIGNEE) throw new PersonRefusedError("Only the operator can change a Todo whose person is the operator", 403, "person_operator_only");
     const problem = next === null ? undefined : personChoiceProblem(db, current, next);
     if (problem) throw new PersonRefusedError(problem, 422, "todo_invalid_person");

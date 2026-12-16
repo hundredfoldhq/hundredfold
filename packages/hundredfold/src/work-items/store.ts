@@ -17,6 +17,7 @@ import { sprintFilterCondition } from './sprints-schema.js';
 import { isNoSprint, placeNewTodoInTxn, subTaskSprintRefusal } from './sprint-membership.js';
 import { HUMAN_ASSIGNEE_COLUMN_SQL, HUMAN_ASSIGNEE_EXPR_SQL, storedTodoPerson } from './todo-people.js';
 import { planOwnership, writeOwnership } from './person-write.js';
+import { boardPersonRefusal, fillBoardPerson, landingOwner, treeOf } from './board-person.js';
 import { applyStartAtEdit, assertTodoDateOrder, START_AT_COLUMN_SQL, startAtInstant, writeWorkItemStartAt } from './start-date.js';
 import { toWorkItemLinkRole, type WorkItemLinkRole } from './link-role.js';
 import { searchWorkItemIds, workItemMatchReasons, type WorkItemMatch } from './search.js';
@@ -467,6 +468,8 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
     }
     if (startAt) writeWorkItemStartAt(db, id, startAt);
     applyDateOnly(db, id, input);
+    // On a personal board the owner is the person from the start, before the `created` event that calendars react to.
+    fillBoardPerson(db, [id], { setBy: createdBy });
     appendWorkItemEvent({ workItemId: id, kind: 'created', toStatus: status, actor: source, detail: createdEventDetail(sourceRef, input.origin, input.createdOnBoard) });
     // Only a Todo this call inserted is placed: the early returns above hand back an existing one untouched.
     if (!parent) placeNewTodoInTxn(db, id, input.sprint, todoDefaultSprintEnabled, { actor: input.sprintActor ?? input.createdBy ?? source, origin: input.origin });
@@ -890,7 +893,11 @@ export function updateWorkItemConditional(
     let item = current;
     if (updateChangesItem(current, input) || dateOnlyChanges(db, id, input)) {
       // Both slots move by the ownership rules (person-write.ts): an edit of one can move the other, never by a second writer.
-      const plan = planOwnership(current, storedTodoPerson(db, id), input);
+      // On a personal board the person is the owner and stays so: a change of it is refused, the agent slot moves alone.
+      const refusal = boardPersonRefusal(db, current, input);
+      if (refusal) throw refusal;
+      const owner = landingOwner(db, current, input.department);
+      const plan = planOwnership(current, storedTodoPerson(db, id), input, owner);
       const assignee = plan.assignee !== current.assignee ? plan.assignee : undefined;
       const owned: UpdateWorkItemInput = { ...input, assignee };
       const fields = (Object.keys(UPDATE_FIELD_COLUMNS) as Array<keyof typeof UPDATE_FIELD_COLUMNS>)
@@ -915,6 +922,10 @@ export function updateWorkItemConditional(
       const clearedByPerson = input.assignee === undefined && owned.assignee !== undefined && owned.assignee !== OPERATOR_ASSIGNEE;
       const updatedFields = [...fields.map((field) => field.name).filter((name) => !(name === 'assignee' && clearedByPerson)), ...(startDateEdit.edited ? ['startAt'] : [])];
       writeOwnership(db, current, plan, { actor: opts.actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+      // A root moved onto a personal board brings its whole tree with it: every Todo in it takes the owner as its person.
+      if (owner !== null && typeof input.department === 'string' && input.department !== current.department) {
+        fillBoardPerson(db, treeOf(db, id), { setBy: opts.actor ?? 'operator', skipClosed: true });
+      }
       // Clearing the start date took a scheduled dispatch with it: say so, since nothing will start the Todo now.
       if (startDateEdit.disarmed) {
         appendWorkItemEvent({
@@ -971,7 +982,8 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
     const current = getWorkItem(id);
     if (!current) return undefined;
     // The agent slot's change settles the person with it (person-write.ts).
-    const plan = planOwnership(current, storedTodoPerson(db, id), { assignee: input.assignee });
+    const owner = landingOwner(db, current, input.department);
+    const plan = planOwnership(current, storedTodoPerson(db, id), { assignee: input.assignee }, owner);
     const changedFields = fields
       .map((field) => (field.name === 'assignee' ? { ...field, value: plan.assignee } : field))
       .filter((field) => current[field.name] !== field.value);
@@ -987,6 +999,9 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
     if (result.changes === 0) return undefined;
     const releasedSessions = releaseOnOwnerChange(db, current, input.assignee !== undefined ? plan.assignee : undefined);
     writeOwnership(db, current, plan, { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+    if (owner !== null && changedFields.some((field) => field.name === 'department')) {
+      fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true });
+    }
     appendWorkItemEvent({
       workItemId: id,
       kind: 'note',

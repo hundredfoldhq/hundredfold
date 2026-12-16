@@ -17,6 +17,7 @@ import {
   type WorkItem,
 } from './store.js';
 import { planOwnership, writeOwnership } from './person-write.js';
+import { fillBoardPerson, landingOwner, treeOf } from './board-person.js';
 import { storedTodoPerson } from './todo-people.js';
 import { todoProvenanceSnapshot, TransitionError, type TransitionResult } from './transitions.js';
 
@@ -154,7 +155,10 @@ export function assignWorkItem(
     // keep the new owner's dispatch refused and keep deriving the Todo's status.
     // The agent slot's change settles the person with it: the operator kept as the person when an agent is set over
     // `@operator`, and an `@operator` row dropped when the Todo goes back to the operator; a user's row stays (person-write.ts).
-    writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, id), { assignee }), { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+    const owner = landingOwner(db, item, department);
+    writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, id), { assignee }, owner), { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+    // Assigning can move a root onto another board, and its tree with it; a personal board's owner is every person on it.
+    if (owner !== null && department !== item.department) fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true });
     const releasedSessions = releaseSelfStartedLinks(db, id, { exceptEmployee: assignee ?? undefined });
     const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, origin, releasedSessions }));
     leftBoard = departmentBefore(item) !== department ? departmentBefore(item) : undefined;
