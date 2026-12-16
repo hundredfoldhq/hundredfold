@@ -18,6 +18,9 @@ const tauriConfig = JSON.parse(readFileSync(resolve(here, "src-tauri/tauri.conf.
 const mainCapability = JSON.parse(
   readFileSync(resolve(here, "src-tauri/capabilities/main.json"), "utf8"),
 ) as { windows: string[]; permissions: string[]; remote?: unknown }
+const phoneNoticesCapability = JSON.parse(
+  readFileSync(resolve(here, "src-tauri/capabilities/phone-notices.json"), "utf8"),
+)
 const probeCapability = JSON.parse(
   readFileSync(resolve(here, "src-tauri/capabilities/probe.json"), "utf8"),
 ) as { windows: string[]; permissions: string[]; remote?: unknown }
@@ -98,6 +101,28 @@ describe("bundled Tauri shell", () => {
     expect(probeCapability.windows).toEqual(["probe"])
     expect(probeCapability.remote).toBeUndefined()
     expect(probeCapability.permissions).toEqual(["core:default"])
+  })
+
+  it("lets a phone schedule its own notifications and nothing else of the plugin, on phones only", () => {
+    expect(phoneNoticesCapability.windows).toEqual(["main"])
+    expect(phoneNoticesCapability.remote).toBeUndefined()
+    expect(phoneNoticesCapability.platforms).toEqual(["android", "iOS"])
+    // Every one is a local notification command: nothing that registers with a push service.
+    expect(phoneNoticesCapability.permissions).toEqual([
+      "notification:allow-notify",
+      "notification:allow-get-pending",
+      "notification:allow-cancel",
+      "notification:allow-remove-active",
+      "notification:allow-is-permission-granted",
+      "notification:allow-request-permission",
+      "notification:allow-create-channel",
+      "notification:allow-register-listener",
+      "notification:allow-remove-listener",
+    ])
+    const manifest = readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")
+    expect(manifest).toMatch(/tauri-plugin-notification = \{ version = "=\d/)
+    // The local-notification plugin alone: no Firebase, FCM or APNs crate.
+    expect(manifest).not.toMatch(/firebase|fcm|apns|onesignal/i)
   })
 
   it("hands the window's frame to the page: no OS title bar, never restored from a saved one", () => {

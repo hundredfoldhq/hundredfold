@@ -7,6 +7,7 @@ import {
 import { GuardedSocket, StaleGatewayGenerationError, quietSocket } from "./native-gateway-socket"
 import { nativeErrorMessage } from "./native-error"
 import { gatewayAddressCandidates } from "./gateway-address"
+import { cancelPhoneNotices } from "@/platform/phone-notices"
 import { createNativeGatewayTransport, pairNativeGateway } from "./native-gateway-transport"
 import {
   loadNativeGatewayProfiles,
@@ -300,6 +301,8 @@ export class NativeGatewayProfiles {
     })
     await this.#flushDurable()
     this.options.forgetProfile?.(id)
+    // Notifications the phone holds were set for this gateway's calendar.
+    if (wasActive) await cancelPhoneNotices(this.options.bridge.phoneNotices)
     await this.options.bridge.forget({ target: { origin: profile.origin } })
   }
 

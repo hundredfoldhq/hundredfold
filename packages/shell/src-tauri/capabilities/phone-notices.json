@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "phone-notices",
+  "description": "The main window may use the notification plugin's local, scheduled notifications on a phone and nothing else of it: set one for later, list and cancel what is scheduled, take down one already shown, ask whether the phone allows them (and ask it to), and hear a tap. No push service is involved: the phone holds each notification itself.",
+  "windows": ["main"],
+  "platforms": ["android", "iOS"],
+  "permissions": [
+    "notification:allow-notify",
+    "notification:allow-get-pending",
+    "notification:allow-cancel",
+    "notification:allow-remove-active",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-create-channel",
+    "notification:allow-register-listener",
+    "notification:allow-remove-listener"
+  ]
+}

@@ -40,7 +40,7 @@ const MEMBER_CALENDAR_ROUTES = [
   "/api/calendar", "/api/calendar/settings", "/api/calendar/blocks", "/api/calendar/blocks/:id", "/api/calendar/busy",
   "/api/calendar/busy/:id", "/api/calendar/time-off", "/api/calendar/overrides/:date", "/api/calendar/schedules/:id",
   "/api/calendar/replan-from-now", "/api/calendar/day-load/:date/defer", "/api/calendar/changes/seen",
-  "/api/calendar/changes", "/api/calendar/changes/:id/undo",
+  "/api/calendar/changes", "/api/calendar/changes/:id/undo", "/api/calendar/notices/upcoming",
   "/api/calendar/config", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo",
   "/api/calendar/series", "/api/calendar/series/:id", "/api/calendar/occurrences/:todoId/skip",
   "/api/calendar/google/status", "/api/calendar/google/start", "/api/calendar/google/finish", "/api/calendar/google",
@@ -77,6 +77,7 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     turnedOn: () => ctx.deps.calendarTurnedOn!(),
     google: () => ctx.deps.calendarGoogle!(),
     googleSync: () => ctx.deps.calendarGoogleSync!(),
+    notices: () => ctx.deps.calendarNotices?.(),
     home: ctx.deps.home,
   };
 }

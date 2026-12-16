@@ -3,6 +3,7 @@ import { RouteFailure } from "@/components/route-failure"
 import { PairingScreen } from "@/components/auth/pairing-screen"
 import { accountsApi, type PrincipalWire } from "@/lib/accounts-api"
 import { queryClient } from "@/lib/query-client"
+import { cancelPhoneNotices } from "@/platform/phone-notices"
 import { createMemberSource } from "@/lib/member-source"
 import {
   setRequestSource,
@@ -171,6 +172,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   const logout = useCallback(async () => {
+    // What the phone was set to show for this person goes with their session.
+    await cancelPhoneNotices()
     await logoutBrowser()
     setDevices([])
     await refresh({ bootstrapLocal: false })
@@ -180,6 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const wasCurrent = devices.some((device) => device.id === deviceId && device.current)
     await requestUnpairDevice(deviceId)
     if (wasCurrent) {
+      await cancelPhoneNotices()
       setDevices([])
       await refresh({ bootstrapLocal: false })
       return

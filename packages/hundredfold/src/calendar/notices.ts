@@ -43,6 +43,16 @@ export interface Notice {
   at: string;
 }
 
+/** A notice as the phone is told of it ahead of time: the in-app notice, and when to show it. */
+export interface UpcomingNotice extends Notice {
+  /** When it falls due: a block's start less the lead, or the start of the working day for the plan. */
+  dueAt: string;
+}
+
+/** How far ahead the phone is told: it has to hold each one, and the phone's own limit on those is 64 (iOS). */
+export const UPCOMING_HORIZON_MS = 48 * 60 * MINUTE_MS;
+export const UPCOMING_MAX = 40;
+
 export interface CalendarNoticesOptions {
   config: () => CalendarConfigSource;
   emit: (payload: { entity: "calendar"; owner: string; kind: "notice"; notice: Notice }) => void;
@@ -287,6 +297,30 @@ export class CalendarNotices {
       title: rows.length === 0 ? "Today's plan: nothing planned" : `Today's plan: ${rows.length} block${rows.length === 1 ? "" : "s"}`,
       body: lines.join("\n"),
     };
+  }
+
+  /**
+   * What `owner` is still to be told in the next two days, as the in-app notices it will be (the same words, and no
+   * more of a Todo than the calendar shows its owner), each with when it falls due. For the phone to hold, since a
+   * phone's own notification has to be set ahead and cannot ask. Empty when the calendar is off or asks for none.
+   */
+  upcoming(owner: string): UpcomingNotice[] {
+    const db = initDb();
+    const now = this.now();
+    return this.candidates(db)
+      .filter((candidate) => candidate.owner === owner && candidate.dueAt > now && candidate.dueAt <= now + UPCOMING_HORIZON_MS)
+      .sort((a, b) => a.dueAt - b.dueAt)
+      .flatMap((candidate) => {
+        const notice = candidate.build();
+        return notice ? [{ ...notice, key: opaque(candidate), dueAt: new Date(candidate.dueAt).toISOString() }] : [];
+      })
+      .slice(0, UPCOMING_MAX);
+  }
+
+  /** Whether `owner` has asked for any notice, and so whether the phone should hold any. */
+  asksForNotices(owner: string): boolean {
+    const { notify } = ownerSettings(owner, this.options.home);
+    return this.enabled() && (notify.blockStart || notify.dailyPlan);
   }
 
   /** Set the one timer for the next notice that can be told; nothing is set when there is none. */

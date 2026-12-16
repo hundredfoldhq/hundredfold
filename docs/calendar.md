@@ -257,12 +257,41 @@ Both are off until you turn them on, under **Notifications** in [the settings](#
 - **Today's plan** lists the day's blocks once, when your working day starts.
 
 They go only to you, in the web app: as a browser notification if you allowed those, and otherwise as a notice on the page.
-The mobile app shows them on the page while it is open, not as phone notifications. The operator also gets theirs in the
+In the mobile app they are also phone notifications, shown with the app in the background or closed; see
+[On the phone](#on-the-phone). The operator also gets theirs in the
 channel set under `notifications` in `config.yaml`, unless `notifications.events.calendar` is `false`. A board member's
 are never sent there.
 
 If the app is closed when a notice is due, you see it on opening the app, as long as the block has not started, or the
 working day started less than an hour ago.
+
+### On the phone
+
+In the mobile app the phone shows each notice itself, at its time, with the app in the background or closed, and
+tapping it opens the calendar. Nothing is sent to the phone: no push service, no Apple or Google account or key is
+involved. Each time the app reads the calendar (when it opens, comes back to the front, or the calendar changes) it asks
+the gateway for the notices due in the next two days (`GET /api/calendar/notices/upcoming`, worded as the in-app ones
+are), takes back everything it set before, and sets those again. The phone's permission is asked for the first time
+the app reads the calendar with a notice turned on, never before; if it is refused the notices stay in the app only, and
+the app says so once.
+
+What can be out of date: a block moved, removed or finished while the app is closed, or after the phone loses its
+connection, is still shown at the time it had when the app last read the calendar, until the app is next opened. A
+notice is also not set for a block the calendar places after the app was last open: it shows in the app when it is
+next opened. The phone is told two days ahead at most (the phone holds a limited number). On Android the time is exact
+only where the phone lets the app set exact alarms; otherwise it can be a few minutes late, and the phone may delay it
+while it is idle. Turning notices off, signing out, unpairing or removing the gateway takes back everything scheduled
+(the phone only hears of that when the app is open, so notices turned off from another device are taken back the next time
+the app is opened). A notice that has just been shown in the open app is taken off the phone.
+
+What it shows: the same title and body as the in-app notice (a block's start time and Todo title, and its end time, or the
+day's plan lines), and nothing else. On Android the notification channel is private on the lock screen: a phone with a
+secure lock screen shows that the app has a notification and hides the words until it is unlocked (unless the person has
+told the phone to show them). A Todo the person may not read is "Busy", as in the app. iOS shows what the phone's
+notification settings allow on the lock screen, not what the app asks.
+
+An older build of the app has no phone notifications and shows them on the page while it is open, as before; a build with
+them needs the gateway of this version to hold any, and an older gateway holds none (the app finds nothing coming).
 
 When the operator's channel does not accept a message, it is sent again for as long as it is still of use. If the gateway
 restarts meanwhile and the app has already shown the notice, the channel does not get it.
