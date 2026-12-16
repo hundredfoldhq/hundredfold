@@ -336,8 +336,8 @@ function seedCalendarHookRuns(repo) {
     const insert = db.prepare(`INSERT INTO calendar_hook_runs (id, hook_id, event, owner, payload_digest, action, status, chain, started_at, ended_at, error)
       VALUES (?, 'calendar-watch', ?, ?, 'fixture', 'command', ?, '[]', ?, ?, ?)`)
     const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString()
-    insert.run('chf_fixture00001', 'calendar.busy_changed', '@operator', 'ok', ago(20), ago(20), null)
-    insert.run('chf_fixture00002', 'calendar.block_changed', 'user:member-fixture', 'error', ago(10), ago(10), 'the action failed (its message is not shown for a member\'s calendar)')
+    insert.run('chf_fixture00001', 'calendar.busy_changed', '@operator', 'ok', ago(0), ago(0), null)
+    insert.run('chf_fixture00002', 'calendar.block_changed', 'user:member-fixture', 'error', ago(0), ago(0), 'the action failed (its message is not shown for a member\'s calendar)')
   } finally {
     db.close()
   }

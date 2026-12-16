@@ -73,6 +73,20 @@ function RunDetail({ runId, detailId, colSpan }: { runId: string; detailId: stri
   )
 }
 
+/** The event, and for a calendar run whose calendar it was. */
+function EventName({ run }: { run: HookRun }) {
+  return (
+    <>
+      <span className="text-[var(--text-secondary)]">{run.event}</span>
+      {run.kind === "calendar" && (
+        <span data-testid={`run-kind-${run.id}`} className="ml-1.5 text-[var(--text-tertiary)]">
+          · calendar{run.owner ? ` of ${run.owner}` : ""}
+        </span>
+      )}
+    </>
+  )
+}
+
 function RunRow({ run, now, expanded, controls, onToggle }: { run: HookRun; now: Date; expanded: boolean; controls: string; onToggle: () => void }) {
   return (
     <tr
@@ -106,12 +120,7 @@ function RunRow({ run, now, expanded, controls, onToggle }: { run: HookRun; now:
         )}
       </Cell>
       <Cell label="Event">
-        <span className="text-[var(--text-secondary)]">{run.event}</span>
-        {run.kind === "calendar" && (
-          <span data-testid={`run-kind-${run.id}`} className="ml-1.5 text-[var(--text-tertiary)]">
-            · calendar{run.owner ? ` of ${run.owner}` : ""}
-          </span>
-        )}
+        <EventName run={run} />
       </Cell>
       <Cell label="Action">
         <span className="text-[var(--text-secondary)]">{run.action}</span>
