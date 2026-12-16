@@ -3,6 +3,7 @@ import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import type { Session } from "../shared/types.js";
 import { listSessionsByWorkItem } from "../sessions/registry.js";
 import { getWorkItem, listWorkItems, type WorkItem, type WorkItemStatus } from "../work-items/store.js";
+import { employeeStanding } from "../calendar/privacy/personal-employees.js";
 import { privateBoardOfTodo, privateBoards } from "../calendar/privacy/readable.js";
 import { commentsTail } from "../work-items/comments.js";
 import { isMemberIdentity, memberDisplayName } from "../work-items/member-identity.js";
@@ -92,6 +93,8 @@ export function statusSince(item: WorkItem): string {
  *  that once did the same is carried into it at boot (retired-opt-out-label.ts). */
 export function noAutoStartReason(item: WorkItem): string | undefined {
   if (privateBoardOfTodo(initDb(), item)?.personalOwner != null) return "on a personal board";
+  // A person's own employee is started by that person and their other employees, never by the walk (call C83).
+  if (item.assignee && item.assignee !== OPERATOR_ASSIGNEE && employeeStanding(initDb(), item.assignee).kind !== "ordinary") return "assigned to a personal employee";
   if (getTodoDispatchConfig(item.id)?.autoStart === false) return "autoStart is false";
   if (item.assignee === OPERATOR_ASSIGNEE) return "assigned to the operator";
   return todoHoldRefusal(item) ?? undefined;

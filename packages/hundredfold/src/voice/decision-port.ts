@@ -3,7 +3,7 @@
  * the same transaction a click uses, so the answer is recorded, delivered and shown exactly as one from a card.
  */
 import { canReadDecision } from "../calendar/privacy/decision-access.js";
-import { Visibility, type Reader } from "../calendar/privacy/readable.js";
+import { starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { DecisionError, answerDecision, type SeesDecision } from "../decisions/service.js";
 import { decisionsTableExists, getDecision, newestOpenDecisionOfAsker } from "../decisions/store.js";
 import { answererName, openWireOf } from "../decisions/wire.js";
@@ -44,7 +44,7 @@ export function decisionPort(): VoiceDecisionPort {
     },
     answer(decisionId, body, reader) {
       try {
-        answerDecision(decisionId, { kind: "operator", sees: seenBy(reader) }, { ...body, surface: "voice" });
+        answerDecision(decisionId, { kind: "operator", sees: seenBy(reader), by: starterOfReader(reader) }, { ...body, surface: "voice" });
         return { ok: true };
       } catch (error) {
         if (error instanceof DecisionError) return { ok: false, code: error.code, resolved: resolutionOf(error.row) };

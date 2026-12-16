@@ -12,6 +12,7 @@ import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
 import { accountStandsForOperator, operatorMode, ownerRoleStandsForOperator } from "../operator-mode.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { employeeStanding, NOBODY, personalSlots, sessionStanding, type EmployeeStanding, type Starter } from "./personal-employees.js";
 import { asPerson, slotsOfPerson, type PersonInput } from "./request-person.js";
 import { requesterOf } from "./requesters.js";
 import { startedForTodo } from "./started-for.js";
@@ -32,6 +33,12 @@ export type Reader =
   | { kind: "session"; sessionId: string; employee: string | null }
   /** A caller that could not be identified, or a reader with no membership of its own (a plugin). */
   | { kind: "nobody" };
+
+/** A reader as who is behind a start, for a person's own employee (call C83): a person under their slots, a session by its employee. */
+export function starterOfReader(reader: Reader): Starter {
+  if (reader.kind === "person") return { kind: "person", slots: reader.slots };
+  return reader.kind === "session" ? { kind: "session", employee: reader.employee } : NOBODY;
+}
 
 export interface PrivateBoard {
   department: string;
@@ -124,13 +131,36 @@ export function slotIsMember(db: DatabaseType, slot: string, board: PrivateBoard
   return userId !== undefined && getUserById(db, userId)?.status === "active" && getGrant(db, userId, board.department) !== undefined;
 }
 
+/** Whether a personal employee's person is on this private board: it is on exactly the boards its person is on. */
+function personalEmployeeIsMember(db: DatabaseType, standing: Extract<EmployeeStanding, { kind: "personal" }>, board: PrivateBoard): boolean {
+  return personalSlots(db, standing.person).some((slot) => slotIsMember(db, slot, board));
+}
+
+/**
+ * Whether an employee is on a private board. A department's employees are on its board, except on a personal one: there
+ * only that person's own employees are (call C81), and exactly where the person is. An employee whose file names a personal
+ * department with no row to say so is on nothing. Employees granted a board before that stay on it.
+ */
 export function employeeIsMember(db: DatabaseType, employee: string, board: PrivateBoard): boolean {
-  if (board.personalOwner === null && employeeDepartment(employee) === board.department) return true;
+  const standing = employeeStanding(db, employee);
+  if (standing.kind === "personal") return personalEmployeeIsMember(db, standing, board);
+  if (standing.kind === "ordinary" && board.personalOwner === null && employeeDepartment(employee) === board.department) return true;
+  return isGranted(db, employee, board);
+}
+
+/** Whether the board lent this employee: a grant given before the board was a person's own, which stays. */
+function isGranted(db: DatabaseType, employee: string, board: PrivateBoard): boolean {
   return db.prepare("SELECT 1 FROM board_employee_grants WHERE department = ? AND employee = ?")
     .get(board.department, employee) !== undefined;
 }
 
 function sessionIsMember(db: DatabaseType, reader: Extract<Reader, { kind: "session" }>, board: PrivateBoard): boolean {
+  const standing = sessionStanding(db, reader.sessionId, reader.employee);
+  // A personal employee reads as its person and no one else, whoever started the session: the requester is never asked (C82).
+  if (standing.kind === "personal") return personalEmployeeIsMember(db, standing, board);
+  // A stray (a file in a personal department that no row backs, or a chat of an employee that is not its person's any more)
+  // reads only what was lent to the employee, through the person who started it no more than as anybody else.
+  if (standing.kind === "stray") return !!reader.employee && isGranted(db, reader.employee, board);
   if (reader.employee && employeeIsMember(db, reader.employee, board)) return true;
   const requester = requesterOf(db, reader.sessionId);
   if (!requester || (requester.scopeBoard !== null && requester.scopeBoard !== board.department)) return false;
@@ -160,7 +190,9 @@ export function readerFor(db: DatabaseType, identity: CallerIdentity, person: ()
 export function readsExternalEvents(db: DatabaseType, reader: Reader, owner: string): boolean {
   if (reader.kind === "person") return reader.slots.includes(owner);
   if (reader.kind !== "session") return false;
-  const requester = requesterOf(db, reader.sessionId);
+  const standing = sessionStanding(db, reader.sessionId, reader.employee);
+  if (standing.kind === "personal") return personalSlots(db, standing.person).includes(owner);
+  const requester = standing.kind === "stray" ? undefined : requesterOf(db, reader.sessionId);
   if (requester && requester.scopeBoard === null && personSlots(db, memberIdOf(requester.person)).includes(owner)) return true;
   if (!reader.employee) return false;
   return db.prepare(
@@ -238,7 +270,19 @@ export class Visibility {
    */
   hiddenBoards(named: ReadonlySet<string> = new Set()): string[] {
     const byDefault = this.reader.kind === "session";
-    return [...this.boards.keys()].filter((board) => !this.canReadBoard(board) || (byDefault && !named.has(board))).sort();
+    const own = this.ownPersonalBoard();
+    return [...this.boards.keys()].filter((board) => !this.canReadBoard(board) || (byDefault && board !== own && !named.has(board))).sort();
+  }
+
+  /**
+   * The personal board a personal employee's plain lists show without it being named: its person's own, where its Todos
+   * are (call C82). Every other private board stays out until named, which is what stops a list from marking a session by accident.
+   */
+  private ownPersonalBoard(): string | undefined {
+    const reader = this.reader;
+    if (reader.kind !== "session") return undefined;
+    const standing = sessionStanding(this.db, reader.sessionId, reader.employee);
+    return standing.kind === "personal" ? standing.department : undefined;
   }
 }
 

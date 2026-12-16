@@ -14,7 +14,7 @@ describe("POST /api/sessions/:id/compact", () => {
 
     expect(h.loopbacks()).toEqual([{
       path: `/api/sessions/${s.id}/message`,
-      body: { message: "/compact", role: "notification", displayMessage: "🗜️ Compacting context — requested from the context meter" },
+      body: { message: "/compact", role: "notification", displayMessage: "🗜️ Compacting context — requested from the context meter", callbackDeliveryId: expect.any(String) },
     }]);
     expect(h.pendingPrompts(s.id)).toEqual(["/compact"]);
     expect(h.registry.getMessages(s.id).map((m) => `${m.role}: ${m.content}`)).toEqual(["notification: 🗜️ Compacting context — requested from the context meter"]);

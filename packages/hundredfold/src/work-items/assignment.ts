@@ -1,3 +1,4 @@
+import { employeeStanding } from '../calendar/privacy/personal-employees.js';
 import { isPrivateBoard } from '../calendar/privacy/private-board.js';
 import { initDb } from '../shared/db.js';
 import { isNonOpenDepartment, scopeDepartmentOfItem } from './department-scope.js';
@@ -89,7 +90,7 @@ export interface AssignWorkItemOptions {
  *  non-open department's boundary: a Todo whose ROOT sits in one keeps its
  *  department, for an employee elsewhere, `@operator` and an engine-only delegate
  *  alike. */
-export function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | null): string | null {
+export function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | null, assignee?: string | null): string | null {
   const rootDepartment = scopeDepartmentOfItem(item, getWorkItem);
   // FR-003: never move a Todo across a non-open boundary, in either direction. A root in a
   // non-open department keeps its Todo there; an open root keeps its Todo out of the
@@ -99,6 +100,9 @@ export function departmentAfterAssignment(item: WorkItem, assigneeDepartment: st
   const db = initDb();
   // A private board's Todo stays on it (FR-073): following an assignee granted on it would move it off.
   if (isPrivateBoard(db, rootDepartment)) return item.department;
+  // A Todo given to a person's own employee stays where it is: the employee's board is the person's, and nobody else's Todo
+  // follows it there (call C83). The same for a file in a personal department that no row backs, which moves nothing in.
+  if (assignee && employeeStanding(db, assignee).kind !== 'ordinary') return item.department;
   const policy = resolveTodoDepartments();
   // An archived department takes no Todos, so assignment never carries one into it: the
   // Todo stays where it is, and the assignee works it from there.
@@ -153,7 +157,7 @@ export function assignWorkItem(
       throw new TransitionError('illegal-edge', `cannot assign work item ${id} while it is in terminal state ${item.status}`);
     }
     assertAssignable(item, assignee);
-    const department = departmentAfterAssignment(item, assigneeDepartment);
+    const department = departmentAfterAssignment(item, assigneeDepartment, assignee);
     if (item.assignee === assignee && item.department === department) {
       return { item, escalated: false };
     }

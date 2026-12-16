@@ -53,6 +53,34 @@ CREATE TABLE IF NOT EXISTS session_private_marks (
   PRIMARY KEY (session_id, department)
 )`;
 
+/**
+ * The employees that are a person's own (specs/013-todo-calendar/personal-department.md, section 3; call C81). A personal
+ * employee is one whose file names a personal board's department AND that has a row here, which only the person's own route
+ * writes: the file alone is whatever anybody who can edit `org/` wrote. `fingerprint` is a hash of the persona, engine and
+ * model as the person last saved them, so a change made outside the app can be told. A new table: nothing existing changes.
+ */
+export const PERSONAL_EMPLOYEES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS personal_employees (
+  employee    TEXT PRIMARY KEY,
+  department  TEXT NOT NULL,
+  person      TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+)`;
+
+/**
+ * The sessions started as a person's own employee, with whose employee it was then: what lets a chat of one that has since
+ * been removed, or moved out of its department, keep reading nothing. A new table: nothing existing changes.
+ */
+export const PERSONAL_EMPLOYEE_SESSIONS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS personal_employee_sessions (
+  session_id TEXT PRIMARY KEY,
+  employee   TEXT NOT NULL,
+  department TEXT NOT NULL,
+  person     TEXT NOT NULL,
+  created_at TEXT NOT NULL
+)`;
+
 export const PRIVACY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   {
     name: "board_privacy",
@@ -63,12 +91,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_board_privacy_personal_owner ON board_priva
   { name: "board_employee_grants", tableDdl: BOARD_EMPLOYEE_GRANTS_TABLE_DDL, ddl: `${BOARD_EMPLOYEE_GRANTS_TABLE_DDL};` },
   { name: "session_requesters", tableDdl: SESSION_REQUESTERS_TABLE_DDL, ddl: `${SESSION_REQUESTERS_TABLE_DDL};` },
   { name: "session_private_marks", tableDdl: SESSION_PRIVATE_MARKS_TABLE_DDL, ddl: `${SESSION_PRIVATE_MARKS_TABLE_DDL};` },
+  { name: "personal_employees", tableDdl: PERSONAL_EMPLOYEES_TABLE_DDL, ddl: `${PERSONAL_EMPLOYEES_TABLE_DDL};` },
+  { name: "personal_employee_sessions", tableDdl: PERSONAL_EMPLOYEE_SESSIONS_TABLE_DDL, ddl: `${PERSONAL_EMPLOYEE_SESSIONS_TABLE_DDL};` },
 ];
 
 /** Boot verification of the rows the DDL's CHECK constraints cannot express: every person named is a person slot. */
 export function privacyRowsAreSound(db: DatabaseType): boolean {
   const people = db.prepare(
-    "SELECT personal_owner FROM board_privacy WHERE personal_owner IS NOT NULL UNION ALL SELECT person FROM session_requesters",
+    "SELECT personal_owner FROM board_privacy WHERE personal_owner IS NOT NULL UNION ALL SELECT person FROM session_requesters UNION ALL SELECT person FROM personal_employees UNION ALL SELECT person FROM personal_employee_sessions",
   ).pluck().all() as string[];
   return people.every(isPersonSlot);
 }

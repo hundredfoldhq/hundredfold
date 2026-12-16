@@ -5,6 +5,7 @@ import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import type { WorkItem } from "../../work-items/store.js";
 import { isCalendarRunSession } from "../runs/confine.js";
 import { isActiveOwner, operatorMode } from "../operator-mode.js";
+import { personalSlots, sessionStanding } from "./personal-employees.js";
 import { holdsOwnerRole, personSlots, readsExternalEvents, type Reader } from "./readable.js";
 import { requesterOf } from "./requesters.js";
 import { worksOnlyFor } from "./started-for.js";
@@ -50,7 +51,28 @@ function isActiveOwnerSlot(db: DatabaseType, slot: string): boolean {
   return id === undefined || isActiveOwner(db, id);
 }
 
+/**
+ * A person's own employee uses its person's calendar and no other (call C82): not the operator's, which every other employee
+ * opens, and nobody's it acts for, since it reads as its person and does not decide as them. A scheduler run is never one of its chats.
+ */
+function personalCalendars(db: DatabaseType, reader: SessionReader, person: string): SessionCalendars {
+  const slots = personalSlots(db, person);
+  const own = slots.includes(OPERATOR_ASSIGNEE) ? OPERATOR_ASSIGNEE : slots[0];
+  const opens = (owner: string): boolean => slots.includes(owner);
+  return { own, opens, actsFor: () => false, actsForOwner: () => false, opensTodo: (item, owner) => opens(owner) || worksOnlyFor(reader.sessionId, item) };
+}
+
+/** What a file in a personal department that no row backs uses: nobody's calendar. */
+const strayCalendars = (reader: SessionReader): SessionCalendars =>
+  ({ own: undefined, opens: () => false, actsFor: () => false, actsForOwner: () => false, opensTodo: (item) => worksOnlyFor(reader.sessionId, item) });
+
 export function sessionCalendars(db: DatabaseType, reader: SessionReader): SessionCalendars {
+  const standing = sessionStanding(db, reader.sessionId, reader.employee);
+  if (standing.kind === "personal") return personalCalendars(db, reader, standing.person);
+  return standing.kind === "stray" ? strayCalendars(reader) : ordinaryCalendars(db, reader);
+}
+
+function ordinaryCalendars(db: DatabaseType, reader: SessionReader): SessionCalendars {
   const requester = requesterOf(db, reader.sessionId);
   const slots = requester ? personSlots(db, memberIdOf(requester.person)) : [];
   const whole = requester?.scopeBoard === null ? slots : [];

@@ -1,0 +1,278 @@
+import crypto from "node:crypto";
+import type { Database as DatabaseType } from "better-sqlite3";
+import type { Employee } from "../../shared/types.js";
+import { employeeDepartment } from "../../work-items/department-scope.js";
+import { memberIdOf } from "../../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
+import { getUserById } from "../../accounts/users.js";
+import { accountStandsForOperator, isActiveOwner, operatorMode } from "../operator-mode.js";
+
+/**
+ * A person's own employees (spec 013, personal-department.md section 3; calls C81 to C83).
+ *
+ * An employee is in a personal department only when two things say so: its file names a personal board's department, and
+ * `personal_employees` has its row for that board's owner. The row is written only by the person's own route, so a file put
+ * there by hand, or a move by the organisation's route, makes nothing (C81). This module is the one place that answers
+ * "whose employee is this, and is that person an active owner", so everything else (what it reads, what may start it, what
+ * the organisation's route may do to it) asks here and never reads the table or the file on its own.
+ *
+ * It reads the roster for the file's department and the database for the rest, imports nothing from `readable.ts`, and
+ * judges every time it is asked: nothing here is cached, so a person who loses their account or their role stops reading
+ * and stops starting their employees on the next request.
+ */
+
+/** What an employee is, as far as a personal department goes. */
+export type EmployeeStanding =
+  /** Its file names no personal board's department. */
+  | { kind: "ordinary" }
+  /** Its file names a personal board's department, and the row for that board's owner agrees. */
+  | { kind: "personal"; department: string; person: string; activeOwner: boolean }
+  /** Its file names a personal board's department and no row agrees (put there by hand, or its person's board changed). */
+  | { kind: "stray"; department: string };
+
+const ORDINARY: EmployeeStanding = { kind: "ordinary" };
+
+/** Whether a person slot is an active owner right now. `@operator` is the operator, who is an owner by being the operator. */
+export function personIsActiveOwner(db: DatabaseType, person: string): boolean {
+  if (person === OPERATOR_ASSIGNEE) return true;
+  const userId = memberIdOf(person);
+  return userId !== undefined && isActiveOwner(db, userId);
+}
+
+/**
+ * The slots a person's own employees read and act as (call C82): the person's own, and for the operator `@operator` and the
+ * chosen account's. A disabled or deleted account holds none, so its employees read nothing on the next request.
+ */
+export function personalSlots(db: DatabaseType, person: string): string[] {
+  if (person === OPERATOR_ASSIGNEE) {
+    const mode = operatorMode(db);
+    return mode.closed && mode.account !== null ? [OPERATOR_ASSIGNEE, `user:${mode.account}`] : [OPERATOR_ASSIGNEE];
+  }
+  const userId = memberIdOf(person);
+  if (userId === undefined || getUserById(db, userId)?.status !== "active") return [];
+  return accountStandsForOperator(db, userId) ? [person, OPERATOR_ASSIGNEE] : [person];
+}
+
+/** The person who owns the personal board `department`, or undefined when it is not one. */
+function personalOwnerOf(db: DatabaseType, department: string): string | undefined {
+  return db.prepare("SELECT personal_owner FROM board_privacy WHERE department = ? AND private = 1 AND personal_owner IS NOT NULL")
+    .pluck().get(department) as string | undefined;
+}
+
+interface Row {
+  employee: string;
+  department: string;
+  person: string;
+  fingerprint: string;
+  createdAt: string;
+}
+
+function rowOf(db: DatabaseType, employee: string): Row | undefined {
+  return db.prepare("SELECT employee, department, person, fingerprint, created_at AS createdAt FROM personal_employees WHERE employee = ?")
+    .get(employee) as Row | undefined;
+}
+
+/**
+ * What `employee` is. A null or unknown employee is an ordinary one. One that has a row is personal only while its file still
+ * names the department of that row and that board's owner is the row's person: a file moved out of the department, or
+ * removed, leaves the row standing for nothing, and the employee is a stray that reads nothing and is started by no route.
+ */
+export function employeeStanding(db: DatabaseType, employee: string | null | undefined): EmployeeStanding {
+  if (!employee) return ORDINARY;
+  const row = rowOf(db, employee);
+  const department = employeeDepartment(employee);
+  const owner = department ? personalOwnerOf(db, department) : undefined;
+  if (department === undefined || owner === undefined) return row ? { kind: "stray", department: row.department } : ORDINARY;
+  if (!row || row.department !== department || row.person !== owner) return { kind: "stray", department };
+  return { kind: "personal", department, person: owner, activeOwner: personIsActiveOwner(db, owner) };
+}
+
+/**
+ * What a session's employee is, for what the session reads. A session started as a person's own employee stays one of its
+ * person's: if its employee is no longer theirs (the row gone, the file moved or removed, a name given to another person) the
+ * session is a stray's, which reads as nothing but its own employee, whoever started it and whoever writes to it now.
+ */
+export function sessionStanding(db: DatabaseType, sessionId: string, employee: string | null | undefined): EmployeeStanding {
+  const standing = employeeStanding(db, employee);
+  const started = db.prepare("SELECT department, person FROM personal_employee_sessions WHERE session_id = ?")
+    .get(sessionId) as { department: string; person: string } | undefined;
+  if (!started || (standing.kind === "personal" && standing.person === started.person)) return standing;
+  return standing.kind === "stray" ? standing : { kind: "stray", department: started.department };
+}
+
+/** What a personal employee is for what it is judged on: its person, and whether that person is an active owner account now. */
+export interface PersonalEmployeeStanding {
+  /** The person slot whose employee it is: the owner of the personal board its file names, `@operator` or `user:<id>`. */
+  person: string;
+  /** Whether that person is an active owner account right now, read live; false for a member, a disabled or deleted account. */
+  activeOwner: boolean;
+}
+
+/**
+ * Whose employee this is, and whether that person is an active owner: undefined for any employee that is not a personal one
+ * (no row, a file that names no personal board, or a row that no longer matches its file). Read live on every call.
+ */
+export function personalEmployeeStanding(db: DatabaseType, employee: string | null | undefined): PersonalEmployeeStanding | undefined {
+  const standing = employeeStanding(db, employee);
+  return standing.kind === "personal" ? { person: standing.person, activeOwner: standing.activeOwner } : undefined;
+}
+
+/** The person slot whose personal employee this is, or undefined. */
+export function personalEmployeePerson(db: DatabaseType, employee: string | null | undefined): string | undefined {
+  return personalEmployeeStanding(db, employee)?.person;
+}
+
+/**
+ * Why this employee is started by no route, or undefined. A stray (a file in the department with no row) and a personal
+ * employee whose person is not an active owner account are started by none: board members' own employees come later, with
+ * limits this does not build, and a disabled account's employees do nothing.
+ */
+export function personalEmployeeStartRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
+  const standing = employeeStanding(db, employee);
+  if (standing.kind === "stray") return `"${employee}" is in a personal department without being one of its person's employees, and is started by nothing`;
+  if (standing.kind === "personal" && !standing.activeOwner) return `"${employee}" belongs to a person who is not an active owner account, and is started by nothing`;
+  return undefined;
+}
+
+/**
+ * Why no cron job or connector may name this employee, or undefined. A job or a connector is nobody's own start, and a
+ * personal employee (or one in a personal department with no row) is started only by its person, so both are refused until
+ * the route that makes one says who may talk to it.
+ */
+export function personalEmployeeJobRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
+  if (employeeStanding(db, employee).kind === "ordinary") return undefined;
+  return `"${employee}" is one of a person's own employees (or sits in a personal department), which only that person starts; no cron job or connector may name it`;
+}
+
+/** A hash of what the person last saved of an employee: its persona, engine and model. */
+export function fingerprintOf(employee: Pick<Employee, "persona" | "engine" | "model">): string {
+  return crypto.createHash("sha256").update(JSON.stringify([employee.persona ?? "", employee.engine ?? "", employee.model ?? ""])).digest("hex");
+}
+
+/** Make a personal employee. Only the person's own route calls this (the route that makes one is a later child's last commit). */
+export function recordPersonalEmployee(
+  db: DatabaseType, input: { employee: string; department: string; person: string; fingerprint: string },
+): void {
+  db.prepare(
+    `INSERT INTO personal_employees (employee, department, person, fingerprint, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(employee) DO UPDATE SET department = excluded.department, person = excluded.person, fingerprint = excluded.fingerprint`,
+  ).run(input.employee, input.department, input.person, input.fingerprint, new Date().toISOString());
+}
+
+/**
+ * The name a new personal employee is made under: the one wanted, or the first of `name-2`, `name-3` and so on that no
+ * session has used, no personal-employee row holds and the roster does not have. It is always made new, so it brings no earlier
+ * chats with it and cannot read through a name something else once held (call C81).
+ */
+export function freshPersonalEmployeeName(db: DatabaseType, wanted: string, inRoster: (name: string) => boolean): string {
+  const taken = (name: string): boolean => inRoster(name)
+    || db.prepare("SELECT 1 FROM personal_employees WHERE employee = ?").get(name) !== undefined
+    || db.prepare("SELECT 1 FROM sessions WHERE employee = ? LIMIT 1").get(name) !== undefined;
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? wanted : `${wanted}-${n}`;
+    if (!taken(name)) return name;
+  }
+}
+
+/** Take the row away: the employee stops being one at once, whatever its file says. */
+export function removePersonalEmployee(db: DatabaseType, employee: string): void {
+  db.prepare("DELETE FROM personal_employees WHERE employee = ?").run(employee);
+}
+
+/** A person saved a change to their employee: the fingerprint moves with it, and the label goes. */
+export function acceptPersonalEmployeeChange(db: DatabaseType, employee: Pick<Employee, "name" | "persona" | "engine" | "model">): void {
+  db.prepare("UPDATE personal_employees SET fingerprint = ? WHERE employee = ?").run(fingerprintOf(employee), employee.name);
+}
+
+/** What the file says now of an employee the person last saved otherwise: shown on their board as "Changed outside the app". */
+export interface ChangedOutside {
+  persona: string;
+  engine: string;
+  model: string | null;
+}
+
+/** Undefined when the file is as the person saved it, or the employee is not a personal one. A label only: nothing is locked. */
+export function changedOutside(db: DatabaseType, employee: Pick<Employee, "name" | "persona" | "engine" | "model">): ChangedOutside | undefined {
+  if (employeeStanding(db, employee.name).kind !== "personal") return undefined;
+  const row = rowOf(db, employee.name);
+  if (!row || row.fingerprint === fingerprintOf(employee)) return undefined;
+  return { persona: employee.persona ?? "", engine: employee.engine, model: employee.model ?? null };
+}
+
+/**
+ * Who is behind a start, for a personal employee (call C83). To start one is to start it, message it, give it a Todo, tag
+ * it or answer it, and only these may:
+ *
+ *  - `person`: a person in the app or the gateway's own token, under the slots they hold. Reaches the employees of the
+ *    person those slots name, and no one else's.
+ *  - `session`: a session of an employee. Reaches the other personal employees of its own person. (An outside employee's
+ *    session reaches one only once who is behind it is recorded, which a later child builds, so until then it reaches none.)
+ *  - `hook`: a board hook or a repeating Todo, which starts an employee on its own person's personal board and nowhere else.
+ *  - `nobody`: the board walk, auto-start and every sweep. Reaches none.
+ *  - `board`: no start at all, only a question of what the board allows (what a hook's payload may carry, what a marked
+ *    session may write). It judges the board and not who is asking.
+ */
+export type Starter =
+  | { kind: "person"; slots: readonly string[] }
+  | { kind: "session"; employee: string | null }
+  | { kind: "hook" }
+  | { kind: "nobody" }
+  | { kind: "board" };
+
+export const NOBODY: Starter = { kind: "nobody" };
+export const BOARD_ONLY: Starter = { kind: "board" };
+
+/** Whether two person slots are one person: the same slot, or both standing for the operator. */
+const samePerson = (db: DatabaseType, left: string, right: string): boolean =>
+  left === right || (personalSlots(db, left).includes(OPERATOR_ASSIGNEE) && personalSlots(db, right).includes(OPERATOR_ASSIGNEE));
+
+/**
+ * Why `starter` may not reach this personal employee, or undefined. A hook is judged where the Todo is (the caller says
+ * whether it is on the employee's own personal board), the rest by who they are.
+ */
+export function reachRefusal(
+  db: DatabaseType,
+  employee: string,
+  person: string,
+  starter: Starter,
+  onOwnBoard: boolean,
+): string | undefined {
+  const refuse = `"${employee}" is one of a person's own employees: only that person and their other personal employees reach it`;
+  return reaches(db, person, starter, onOwnBoard) ? undefined : refuse;
+}
+
+/** Whether this start is one of the person's own: their slots, a hook on their board, or a session of another of their employees. */
+function reaches(db: DatabaseType, person: string, starter: Starter, onOwnBoard: boolean): boolean {
+  switch (starter.kind) {
+    case "board": return true;
+    case "person": return starter.slots.includes(person);
+    case "hook": return onOwnBoard;
+    case "session": return sessionIsOfPerson(db, person, starter.employee);
+    case "nobody": return false;
+  }
+}
+
+/** Whether `employee` is a personal employee of the same person, and that person is an active owner. */
+function sessionIsOfPerson(db: DatabaseType, person: string, employee: string | null): boolean {
+  const other = personalEmployeeStanding(db, employee);
+  return !!other && other.activeOwner && samePerson(db, other.person, person);
+}
+
+/** A person's personal employees, as the roster's names, in name order: the department the person's board shows. */
+export function personalEmployeesOf(db: DatabaseType, person: string): string[] {
+  const names = db.prepare("SELECT employee FROM personal_employees WHERE person = ? ORDER BY employee").pluck().all(person) as string[];
+  return names.filter((name) => personalEmployeeStanding(db, name)?.person === person);
+}
+
+/** Every employee named by the personal-employees table: the ones the organisation's route and bulk writes leave alone. */
+export function personalEmployeeNames(db: DatabaseType): Set<string> {
+  return new Set(db.prepare("SELECT employee FROM personal_employees").pluck().all() as string[]);
+}
+
+/**
+ * Whether a department is a personal board's. The organisation's route moves nobody into or out of one, and its bulk writes
+ * skip whoever is in one.
+ */
+export function isPersonalDepartment(db: DatabaseType, department: string | null | undefined): boolean {
+  return !!department && personalOwnerOf(db, department) !== undefined;
+}
