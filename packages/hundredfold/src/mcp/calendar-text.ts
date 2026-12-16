@@ -15,6 +15,8 @@ export interface CalendarReply {
   external: Row[];
   blocks: Row[];
   deadlines: Row[];
+  /** The occurrences of repeating Todos still to come, which are not Todos yet. */
+  previews?: Row[];
   unscheduled: Row[];
   atRisk: Row[];
   sync: Row;
@@ -114,6 +116,15 @@ function deadlineText(clock: Clock, deadline: Row): string {
   return `${when} ${oneLine(deadline.title)} ${tags(String(deadline.todoId), String(deadline.kind), !!deadline.state && stateText(deadline.state))}`;
 }
 
+/** A repeat's occurrence that is not a Todo yet: its day, its time if it has one, and that it has no number to act on. */
+function previewText(clock: Clock, preview: Row): string {
+  const title = preview.private === true ? "(a repeating Todo you may not read)" : oneLine(preview.title);
+  const when = preview.start
+    ? `${dayText(clock(preview.start))} ${clock(preview.start).time}–${clock(preview.end).time}`
+    : `${String(preview.date)} any time`;
+  return `${when} ${title} ${tags(`repeating ${String(preview.seriesId)}`, "not a Todo yet")}`;
+}
+
 const UNPLACED: Readonly<Record<string, string>> = {
   no_free_time: "no free time before the plan ends", beyond_horizon: "not planned yet: it is due after the plan ends",
   no_schedule: "its schedule has no hours", no_single_slot: "no single slot is long enough",
@@ -153,6 +164,7 @@ export function calendarText(view: CalendarReply): string {
     ...(items.length > 0 ? items.map(([row, text]) => `${whenText(clock, row)} ${text}`) : ["Nothing on it in this range."]),
     ...section("Changed hours:", view.overrides.map(overrideText)),
     ...section("Deadlines:", view.deadlines.map((row) => deadlineText(clock, row))),
+    ...section("Repeating Todos to come, not Todos yet:", (view.previews ?? []).map((row) => previewText(clock, row))),
     ...section("At risk:", view.atRisk.map((row) => `${oneLine(row.title)} ${tags(String(row.todoId))} ${riskText(row)}`)),
     ...section("Not scheduled:", view.unscheduled.map((row) =>
       `${oneLine(row.title)} ${tags(String(row.todoId))}${row.remainingMin === null ? "" : ` ${minutesText(row.remainingMin)} left`}`)),

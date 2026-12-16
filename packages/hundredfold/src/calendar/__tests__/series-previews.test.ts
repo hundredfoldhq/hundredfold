@@ -1,23 +1,46 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { config, context } from "../../gateway/__tests__/todo-route-harness.js";
-import { clearPrivacy } from "./private-boards-fixture.js";
-import { at, call, createTodo, emptyCalendar, expectStatus, MONDAY, readCalendar, startCalendar, stopCalendar } from "./placement-harness.js";
+import { config, context, home } from "../../gateway/__tests__/todo-route-harness.js";
+import { clearPrivacy, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
+import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, readCalendar, sent, settle, startCalendar, stopCalendar } from "./placement-harness.js";
 
 /**
  * The days a repeating Todo has to come, before its Todo is made (call C65): previews in `GET /api/calendar`. The clock is
  * Monday 4 January 2027, 08:00 in London, which is UTC in winter. A Todo is made at most twelve hours before its day.
  */
 
+for (const name of ["insider"]) {
+  fs.writeFileSync(path.join(home, "org", `${name}.yaml`),
+    `name: ${name}\ndisplayName: ${name}\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n`);
+}
+
 type Harness = Awaited<ReturnType<typeof startCalendar>>;
 let db: Harness["db"];
+let registry: Harness["registry"];
+let identity: typeof import("../../mcp/identity.js");
 let series: typeof import("../series.js");
+
+const callerOf = (employee: string): { headers: Record<string, string>; id: string } => {
+  const session = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee } as never);
+  return {
+    id: session.id,
+    headers: {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+      [identity.CALLER_SESSION_HEADER]: session.id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(session.id),
+    },
+  };
+};
 
 interface Preview { seriesId: string; date: string; start: string | null; end: string | null; title: string; private: boolean }
 
 beforeAll(async () => {
-  ({ db } = await startCalendar());
+  ({ db, registry } = await startCalendar());
+  identity = await import("../../mcp/identity.js");
   series = await import("../series.js");
   await createTodo({ title: "seed", department: "platform" });
+  await createTodo({ title: "seed", department: "home" });
 });
 afterAll(stopCalendar);
 
@@ -174,5 +197,158 @@ describe("what a preview is not", () => {
     await make({ stackLimit: 20 });
     expect(days(await previewsOf("2027-01-07", "2027-01-08"))).toEqual(["2027-01-07", "2027-01-08"]);
     expect(await previewsOf("2027-01-04", "2027-01-04")).toEqual([]);
+  });
+});
+
+describe("a repeat on a board its reader may not read", () => {
+  const SECRET = "zebrafish ledger";
+  const secret = (extra: Record<string, unknown> = {}) => make({ board: "home", template: { title: SECRET, estimateMin: 30 }, fixedTime: "11:00", stackLimit: 20, ...extra });
+
+  it("has no title for a page reader who lost the board, as the repeats' own list says", async () => {
+    await secret();
+    makePrivate(db, "home", { personalOwner: "user:somebody-else" });
+    // Its owner can no longer read the board, so it makes nothing at all: nothing to preview, and nothing named.
+    const view = await readCalendar(MONDAY, "2027-01-11");
+    expect(JSON.stringify(view)).not.toContain(SECRET);
+    expect(view.previews).toEqual([]);
+  });
+
+  it("has no title for a session not on the board, and its day and time are all it is told", async () => {
+    await secret();
+    makePrivate(db, "home");
+    grantEmployee(db, "home", "insider");
+    const outsider = callerOf("route-worker");
+    const reply = await expectStatus(call("GET", `/api/calendar?from=${MONDAY}&to=2027-01-11&owner=@operator`, undefined, outsider.headers), 200);
+    expect(JSON.stringify(reply)).not.toContain(SECRET);
+    expect(reply.previews.length).toBeGreaterThan(0);
+    expect(reply.previews[0]).toEqual({ seriesId: expect.any(String), date: "2027-01-05", start: "2027-01-05T11:00:00.000Z", end: "2027-01-05T11:30:00.000Z", title: "", private: true });
+    expect(JSON.stringify(reply.previews)).not.toContain("home");
+  });
+
+  it("has its title for a session on the board, which then carries the board's mark", async () => {
+    await secret();
+    makePrivate(db, "home");
+    grantEmployee(db, "home", "insider");
+    const insider = callerOf("insider");
+    const reply = await expectStatus(call("GET", `/api/calendar?from=${MONDAY}&to=2027-01-11&owner=@operator`, undefined, insider.headers), 200);
+    expect(reply.previews[0]).toMatchObject({ title: SECRET, private: false });
+    const marks = db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(insider.id);
+    expect(marks).toEqual(["home"]);
+  });
+
+  it("is told to an agent without the title, in the text its tool reads", async () => {
+    await secret();
+    await make({ template: { title: "Open one", estimateMin: 30 }, stackLimit: 20 });
+    makePrivate(db, "home");
+    const outsider = callerOf("route-worker");
+    const { calendarText } = await import("../../mcp/calendar-text.js");
+    const reply = await expectStatus(call("GET", `/api/calendar?from=${MONDAY}&to=2027-01-11&owner=@operator`, undefined, outsider.headers), 200);
+    const text = calendarText(reply);
+    expect(text).not.toContain(SECRET);
+    expect(text).toContain("Repeating Todos to come, not Todos yet:");
+    expect(text).toContain("(a repeating Todo you may not read)");
+    expect(text).toContain("Open one");
+    expect(text).toMatch(/- Wed 2027-01-06 .* \[repeating ser_\w+, not a Todo yet\]/);
+  });
+
+  it("is not in what a scheduler run is told, whoever its reader is", async () => {
+    // Starting later, neither has a Todo yet, so what a run is told could only name them through a preview.
+    await secret({ startsOn: "2027-01-08" });
+    await make({ template: { title: "Open one", estimateMin: 30 }, stackLimit: 20, startsOn: "2027-01-08" });
+    expect((await readCalendar(MONDAY, "2027-01-11")).previews).toHaveLength(8);
+    const { runContext } = await import("../runs/context.js");
+    const told = JSON.stringify(runContext({ db, owner: "@operator", runId: "run_test", sessionId: "00000000-0000-4000-8000-000000000001", config: context.getConfig(), now: Date.now() }));
+    expect(told).not.toContain(SECRET);
+    expect(told).not.toContain("Open one");
+    expect(told).not.toContain("previews");
+  });
+});
+
+describe("what a preview never goes to", () => {
+  it("is not an event for Google, nor a change, a hook or a notice, nor in Recent changes", async () => {
+    await make({ fixedTime: "11:00", stackLimit: 20, startsOn: "2027-01-08", template: { title: "Zebra stretch", estimateMin: 30 } });
+    const tables = ["calendar_changes", "calendar_work_blocks", "work_items", "calendar_occurrences"];
+    const count = () => tables.map((table) => db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get());
+    await readCalendar(MONDAY, "2027-01-11");
+    const before = count();
+    const hooks = db.prepare("SELECT COUNT(*) FROM calendar_hook_runs").pluck().get();
+    const { wantedEvents } = await import("../google/wanted.js");
+    const wanted = wantedEvents({ db, owner: "@operator", hideTitles: false, now: Date.now() });
+    expect(JSON.stringify([...wanted.values()])).not.toContain("Zebra");
+    const view = await readCalendar(MONDAY, "2027-01-11");
+    expect(view.previews.length).toBeGreaterThan(0);
+    const changes = await expectStatus(call("GET", "/api/calendar/changes"), 200);
+    expect(JSON.stringify(changes)).not.toContain("Zebra stretch");
+    expect(count()).toEqual(before);
+    // No hook ran and no notice was sent for what is not a change.
+    expect(db.prepare("SELECT COUNT(*) FROM calendar_hook_runs").pluck().get()).toBe(hooks);
+    expect(JSON.stringify(sent)).not.toContain("Zebra");
+  });
+});
+
+describe("the end of a period is not a deadline (call C66)", () => {
+  const todoOf = (seriesId: string): string =>
+    db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? ORDER BY period_start LIMIT 1").pluck().get(seriesId) as string;
+
+  it("lists none and marks none for what an occurrence is made with, on the page and on its Todo", async () => {
+    const made = await make({ template: { title: "Tidy", estimateMin: 30 }, leadMin: 0 });
+    const todo = todoOf(made.id);
+    await settle();
+    const view = await readCalendar();
+    expect(view.deadlines).toEqual([]);
+    const [block] = await blocksOf(todo);
+    expect(block).toBeDefined();
+    expect(block!.deadlineState).toBeNull();
+    const page = await expectStatus(call("GET", `/api/work-items/${todo}/schedule`), 200);
+    expect(page).toMatchObject({ deadlineState: null, dueFromRepeat: true });
+  });
+
+  it("lists a due date a person changed by hand, as one that is theirs", async () => {
+    const made = await make({ template: { title: "Tidy", estimateMin: 30 }, leadMin: 0 });
+    const todo = todoOf(made.id);
+    const item = (await expectStatus(call("GET", `/api/work-items/${todo}`), 200)).workItem as { version: number };
+    await expectStatus(call("PATCH", `/api/work-items/${todo}`, { dueAt: at("2027-01-04", "17:00"), expectedVersion: item.version }), 200);
+    await settle();
+    const view = await readCalendar();
+    expect(view.deadlines).toEqual([expect.objectContaining({ todoId: todo, dueAt: at("2027-01-04", "17:00"), dateOnly: false, kind: "soft", state: "on_track" })]);
+    expect(await expectStatus(call("GET", `/api/work-items/${todo}/schedule`), 200)).toMatchObject({ deadlineState: "on_track", dueFromRepeat: false });
+  });
+
+  it("still marks a must-do that will not fit, in At risk and on its block, though it is not under Deadlines", async () => {
+    // Longer than the day has hours for.
+    const made = await make({ template: { title: "Marathon", estimateMin: 700 }, leadMin: 0, rule: { freq: "daily", interval: 1 } });
+    const todo = todoOf(made.id);
+    await settle();
+    const view = await readCalendar();
+    expect(view.deadlines).toEqual([]);
+    expect(view.atRisk).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "deadline", todoId: todo })]));
+    const states = (await blocksOf(todo)).map((block) => block.deadlineState);
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.every((state) => state === "will_miss" || state === "at_risk")).toBe(true);
+    expect(await expectStatus(call("GET", `/api/work-items/${todo}/schedule`), 200)).toMatchObject({ dueFromRepeat: true, deadlineState: expect.stringMatching(/will_miss|at_risk/) });
+  });
+});
+
+describe("the time a fixed-time repeat will take", () => {
+  it("is kept free for it, and its Todo takes the time with no other block moving", async () => {
+    // It starts tomorrow, at 10:00 for an hour. Work that wants the whole of tomorrow is planned around that hour.
+    const rep = await make({ startsOn: "2027-01-05", fixedTime: "10:00", template: { title: "Standup", estimateMin: 60 }, stackLimit: 20 });
+    const work = await createTodo({ title: "Heads down", department: "platform", startAt: "2027-01-05T00:00:00.000Z", dueAt: "2027-01-05T00:00:00.000Z" });
+    await expectStatus(call("PATCH", `/api/work-items/${work}/schedule`, { autoSchedule: true, estimateMin: 420, estimateKind: "confirmed", minChunkMin: 30, expectedVersion: (await expectStatus(call("GET", `/api/work-items/${work}/schedule`), 200)).version }), 200);
+    await settle();
+    const before = await blocksOf(work);
+    expect(before.length).toBeGreaterThan(1);
+    for (const block of before) expect(block.end <= at("2027-01-05", "10:00") || block.start >= at("2027-01-05", "11:00")).toBe(true);
+    // Tonight its Todo is made, with the time as a fixed block of its own.
+    vi.setSystemTime(new Date(at(MONDAY, "23:00")));
+    series.sweepSeries(db, context.getConfig(), Date.now());
+    const todo = db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ?").pluck().get(rep.id) as string;
+    await settle();
+    const view = await readCalendar();
+    const fixed = (view.blocks as Array<{ todoId: string; start: string; end: string; source: string }>).filter((block) => block.todoId === todo);
+    expect(fixed).toEqual([expect.objectContaining({ start: at("2027-01-05", "10:00"), end: at("2027-01-05", "11:00"), source: "fixed" })]);
+    expect((await blocksOf(work)).map(({ id, start, end }) => ({ id, start, end }))).toEqual(before.map(({ id, start, end }) => ({ id, start, end })));
+    // Nothing of it was moved, so nobody was told of a move.
+    expect(JSON.stringify(sent)).not.toContain("moved");
   });
 });
