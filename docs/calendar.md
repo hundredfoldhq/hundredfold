@@ -497,7 +497,7 @@ What an agent changes is in [Recent changes](#what-others-changed) under its nam
 
 1. Open your personal board in **Todos**.
 2. Press the people icon at the top, **Employees on this board**.
-3. Choose an employee and press **Add**. **Remove** takes it off again.
+3. Pick an employee from the list (or search by name or department) and press **Add**. **Remove** takes it off again.
 
 The employee can then read and change the Todos on that board, and sees the titles of your Google events. A board
 member's calendar is opened to it as well; the operator's is open to every employee already. It is never started on a Todo
