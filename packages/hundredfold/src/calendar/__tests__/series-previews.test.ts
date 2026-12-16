@@ -352,3 +352,26 @@ describe("the time a fixed-time repeat will take", () => {
     expect(JSON.stringify(sent)).not.toContain("moved");
   });
 });
+
+describe("reading 42 days with many daily repeats", () => {
+  it("stays quick with 50 of them, half at a fixed time", async () => {
+    for (let index = 0; index < 50; index++) {
+      await make({
+        template: { title: `Habit ${index}`, estimateMin: 15 }, stackLimit: 100, kind: index % 5 === 0 ? "skippable" : "must_do",
+        ...(index % 2 === 0 ? { fixedTime: `${String(7 + (index % 12)).padStart(2, "0")}:${index % 4 === 0 ? "00" : "30"}` } : {}),
+      });
+    }
+    await readCalendar(MONDAY, "2027-02-14");
+    const timed = async () => {
+      const started = performance.now();
+      const view = await readCalendar(MONDAY, "2027-02-14");
+      return { ms: performance.now() - started, previews: (view.previews as Preview[]).length };
+    };
+    const runs = [await timed(), await timed(), await timed()];
+    const best = Math.min(...runs.map((run) => run.ms));
+    // The number the pull request quotes: one whole read of 42 days, the placer and the previews included.
+    process.stdout.write(`PREVIEW-TIMING 50 daily repeats, 42 days: ${runs.map((run) => `${run.ms.toFixed(0)}ms`).join(" ")} (${runs[0]!.previews} previews)\n`);
+    expect(runs[0]!.previews).toBeGreaterThan(50 * 40);
+    expect(best).toBeLessThan(2500);
+  }, 60_000);
+});
