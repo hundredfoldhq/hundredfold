@@ -1,7 +1,7 @@
 import type {
   BlockWire, BusyWire, CalendarWire, DayLoadWire, DeadlineWire, ExternalWire, OverrideWire, PreviewWire, ScheduleWire,
 } from "@/lib/calendar-api"
-import { addDays, DAY_MIN, instantAt, minuteOf, weekdayKey, zoned } from "./time"
+import { addDays, daysInMonth, DAY_MIN, instantAt, minuteOf, mondayOf, monthStart, weekdayKey, zoned } from "./time"
 
 /* `GET /api/calendar` as days a view can draw. Everything is read in the reader's zone, except what the gateway
  * stores as a whole day, which keeps its own day wherever it is read from. */
@@ -38,6 +38,8 @@ export interface DayModel {
   work: Array<[number, number]>
   /** The parts of the day an override or time off closes. */
   closed: Array<[number, number]>
+  /** Whether any schedule is known, so that hours outside `work` are outside the working day and not just unknown. */
+  scheduled: boolean
   /** The zone the calendar keeps its hours in, which may not be the reader's. */
   calendarZone: string
   load?: DayLoadWire
@@ -162,6 +164,7 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
     override: overrideOn(data, day),
     work: workOn(data, day, zone, defaultScheduleId),
     closed: closedOn(data, day, zone),
+    scheduled: data.schedules.length > 0,
     calendarZone: data.timeZone,
     load: data.days.find((load) => load.date === day),
   }
@@ -169,12 +172,56 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
 
 /* ── Which days a view shows ────────────────────────────────────────────────── */
 
-export type ViewMode = "day" | "week" | "7days"
+export type ViewMode = "day" | "week" | "month"
+
+/** A view as it was kept: the 7-day view an earlier release had is the Week view, which starts on the same day. */
+export function parseView(kept: unknown): ViewMode {
+  if (kept === "day" || kept === "month") return kept
+  return "week"
+}
 
 export const daysFrom = (first: string, count: number): string[] =>
   Array.from({ length: count }, (_, index) => addDays(first, index))
 
-export const viewDays = (mode: ViewMode, anchor: string): string[] => daysFrom(anchor, mode === "day" ? 1 : 7)
+/** The narrowest a day's column may be drawn before the Week view gives up a day, and the most days it holds. */
+export const DAY_COLUMN_PX = 132
+export const WEEK_MIN_DAYS = 7
+export const WEEK_MAX_DAYS = 14
+/** The hours' labels, to the left of the first column. */
+export const HOUR_GUTTER_PX = 48
+
+/** How many days the Week view shows in a pane `width` wide: as many as fit at about 132px, from 7 to 14. A pane that has
+ *  not been measured shows 7. */
+export function weekDayCount(width: number | null): number {
+  if (width === null || !Number.isFinite(width)) return WEEK_MIN_DAYS
+  return Math.min(WEEK_MAX_DAYS, Math.max(WEEK_MIN_DAYS, Math.floor((width - HOUR_GUTTER_PX) / DAY_COLUMN_PX)))
+}
+
+/** The days of the Day and Week views: from `anchor`, one or `count` of them. Month has its own grid (`monthGrid`). */
+export const viewDays = (mode: ViewMode, anchor: string, count: number = WEEK_MIN_DAYS): string[] =>
+  daysFrom(anchor, mode === "day" ? 1 : count)
+
+/** The Month view's days: Monday first, the whole weeks that hold the month, so 28 to 42 days. */
+export interface MonthGrid {
+  /** The first of the month shown. */
+  month: string
+  days: string[]
+}
+
+export function monthGrid(anchor: string): MonthGrid {
+  const month = monthStart(anchor)
+  const first = mondayOf(month)
+  const lead = Math.round((Date.parse(month) - Date.parse(first)) / 86_400_000)
+  const weeks = Math.ceil((lead + daysInMonth(month)) / 7)
+  return { month, days: daysFrom(first, weeks * 7) }
+}
+
+/** The most days a read may cover (`MAX_RANGE_DAYS` in the gateway's `calendar/range.ts`, which this must not exceed). */
+export const MAX_READ_DAYS = 42
+
+/** What the month's own read asks for: its weeks and nothing more, since `readBounds` covers 40 days from its first and a
+ *  month's weeks may start a week before the one it was opened from. */
+export const monthBounds = (grid: MonthGrid): { from: string; to: string } => ({ from: grid.days[0]!, to: grid.days[grid.days.length - 1]! })
 
 /** How many deadlines a day shows besides the ones in trouble, before it folds the rest. */
 const CALM_SHOWN = 2
@@ -187,19 +234,26 @@ export function foldDeadlines(deadlines: DeadlineWire[]): { shown: DeadlineWire[
   return { shown: [...troubled, ...others.slice(0, CALM_SHOWN)], folded: others.slice(CALM_SHOWN) }
 }
 
+/** The hours of a day outside the working day, which the grid shades: all of a day off, and what the days' schedule leaves. A
+ *  day with no schedule known has none. */
+export function restHours(day: Pick<DayModel, "override" | "timeOff" | "work" | "scheduled">): Array<[number, number]> {
+  if (isDayOff(day)) return [[0, DAY_MIN]]
+  if (!day.scheduled) return []
+  const rest: Array<[number, number]> = []
+  let from = 0
+  for (const [start, end] of union(day.work)) {
+    if (start > from) rest.push([from, start])
+    from = Math.max(from, end)
+  }
+  if (from < DAY_MIN) rest.push([from, DAY_MIN])
+  return rest
+}
+
 /** Whether something covers the whole day, time off or an event, for the strip to name. */
 export const hasAllDay = (day: Pick<DayModel, "timeOff" | "allDay">): boolean => day.timeOff.length > 0 || day.allDay.length > 0
 
 /** A day nothing is planned on: time off, or one marked as having no tasks. */
 export const isDayOff = (day: Pick<DayModel, "override" | "timeOff">): boolean => day.override?.kind === "off" || day.timeOff.length > 0
-
-/** The week view leaves out a day with no working hours and nothing on it; the 7-day view keeps all seven. */
-export function weekColumns(days: DayModel[]): DayModel[] {
-  const kept = days.filter((day) =>
-    day.isToday || day.items.length > 0 || day.deadlines.length > 0 || day.anyTime.length > 0 || hasAllDay(day) || Boolean(day.override)
-    || day.work.length > 0)
-  return kept.length > 0 ? kept : days
-}
 
 /**
  * The range a read asks for. It is much wider than any view: a block says which chunk of its Todo it is, and every
@@ -216,27 +270,20 @@ const workRanges = (schedule: ScheduleWire, date: string): Array<[number, number
 
 export interface GridWindow { start: number; end: number }
 
-const DEFAULT_WINDOW: GridWindow = { start: 8 * 60, end: 19 * 60 }
+/** The grid runs the whole day, 00:00 to 24:00. */
+export const FULL_DAY: GridWindow = { start: 0, end: DAY_MIN }
 
-/** Whole hours around the working hours of the days shown, widened to any item that runs into them. Items wholly
- *  before or after are listed above and below the grid instead of stretching it. */
-export function gridWindow(days: DayModel[]): GridWindow {
-  const work = days.flatMap((day) => day.work)
-  let start = Math.min(DEFAULT_WINDOW.start, ...work.map((range) => range[0]))
-  let end = Math.max(DEFAULT_WINDOW.end, ...work.map((range) => range[1]))
-  for (const item of days.flatMap((day) => day.items)) {
-    if (item.start < start && item.end > start) start = item.start
-    if (item.end > end && item.start < end) end = item.end
-  }
-  return { start: Math.floor(start / 60) * 60, end: Math.min(DAY_MIN, Math.ceil(end / 60) * 60) }
-}
+/** The hours the grid opens at, as the minute to put at the top of the hours area, or null to put `now` a third of the way
+ *  down. With today shown it is the time now; otherwise half an hour before the first of the days' working hours and
+ *  items, and 07:30 when there are none. */
+export const OPENING_LEAD_MIN = 30
+const FALLBACK_OPENING_MIN = 8 * 60
 
-export function splitByWindow(items: CalendarItem[], window: GridWindow) {
-  return {
-    early: items.filter((item) => item.end <= window.start),
-    inside: items.filter((item) => item.end > window.start && item.start < window.end),
-    late: items.filter((item) => item.start >= window.end),
-  }
+export function openingTop(days: DayModel[], nowMinute: number | null): { minute: number; third: boolean } {
+  if (nowMinute !== null && days.some((day) => day.isToday)) return { minute: nowMinute, third: true }
+  const firsts = days.flatMap((day) => [...day.work.map((range) => range[0]), ...day.items.map((item) => item.start)])
+  const first = firsts.length > 0 ? Math.min(...firsts) : FALLBACK_OPENING_MIN
+  return { minute: Math.max(0, first - OPENING_LEAD_MIN), third: false }
 }
 
 export type Laned<T> = T & { lane: number; lanes: number }

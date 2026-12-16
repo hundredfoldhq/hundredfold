@@ -13,7 +13,7 @@ import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
 import { TODOS_SCREENS } from './screens-todos.mjs'
-import { CALENDAR_SCREENS } from './screens-calendar.mjs'
+import { CALENDAR_SCREENS, GRID_SCREENS } from './screens-calendar.mjs'
 import { PLANNED_SCREENS } from './screens-planned.mjs'
 import { CONTROL_SCREENS } from './screens-controls.mjs'
 import { USAGE_SCREENS } from './screens-usage.mjs'
@@ -334,6 +334,7 @@ export const SCREENS = [
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
   ...CALENDAR_SCREENS,
+  ...GRID_SCREENS,
   ...PLANNED_SCREENS,
   ...CONTROL_SCREENS,
   ...SHELL_SCREENS,

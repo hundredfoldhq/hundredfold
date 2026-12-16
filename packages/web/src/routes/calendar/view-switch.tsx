@@ -1,11 +1,11 @@
 import type { ViewMode } from "./model"
 
-/* Day | Week | 7 days: native radios in HeroUI's tabs classes, as the board's view switch is. */
+/* Day | Week | Month: native radios in HeroUI's tabs classes, as the board's view switch is. */
 
 const VIEWS: readonly { id: ViewMode; label: string }[] = [
   { id: "day", label: "Day" },
   { id: "week", label: "Week" },
-  { id: "7days", label: "7 days" },
+  { id: "month", label: "Month" },
 ]
 
 export function ViewSwitch({ value, onChange }: { value: ViewMode; onChange: (view: ViewMode) => void }) {

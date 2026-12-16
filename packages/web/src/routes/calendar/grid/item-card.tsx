@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import type { BlockWire, BusyWire, CalendarWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
+import { deleteBusy, type BlockWire, type BusyWire, type CalendarWire, type ExternalWire, type PreviewWire } from "@/lib/calendar-api"
+import { raiseNotice } from "@/lib/notices"
 import { useTodoPreview } from "@/lib/todo-preview"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
@@ -8,9 +9,12 @@ import { Anchored } from "../detail/anchored"
 import { BlockDetail } from "../detail/block-detail"
 import { EventDetail } from "../detail/event-detail"
 import { BusyEditor } from "../editors/busy-editor"
+import { CalendarDialog, EditorError } from "../editors/calendar-dialog"
+import { Button } from "@/components/ui/button"
 import type { CalendarItem } from "../model"
 import { clockRange } from "../time"
 import { stackText } from "../series/series-text"
+import { useCalendarWrite } from "../use-calendar"
 import { useOccurrences } from "../use-series"
 import { cardText, type RepeatLook } from "./card-text"
 import { justDragged } from "./drag"
@@ -93,13 +97,39 @@ function TodoBlockCard(props: BlockCardProps) {
   return <BlockCardBody {...props} parentId={parentId ?? undefined} />
 }
 
+/** Blocked time: one button, which opens its editor, where it can be deleted. A Block time is also deleted from where it is, by
+ *  Delete or Backspace, and comes back by Undo in Recent changes like any other change (nothing else here repeats, so nothing
+ *  else is more than one thing to delete). */
 function BusyCard({ item, busy, owner, data, sheet, time, compact, className }: ItemCardProps & { busy: BusyWire }) {
   const [editing, setEditing] = useState(false)
   const zone = useTimeZone()
+  const write = useCalendarWrite()
+  const text = cardText(item, data.blocks)
+  const removable = busy.kind === "block" && !busy.allDay && !busy.repeat
+  const remove = () => write.run(() => deleteBusy(busy.id), () => raiseNotice({ title: `Deleted ${text.title}`, description: "Undo it from Recent changes." }))
   return (
     <>
-      <EventCard text={cardText(item, data.blocks)} time={time ? clockRange(item.start, item.end) : undefined} compact={compact} className={className} onClick={() => setEditing(true)} />
+      <EventCard
+        text={text}
+        time={time ? clockRange(item.start, item.end) : undefined}
+        compact={compact}
+        className={className}
+        onClick={() => setEditing(true)}
+        onKeyDown={removable ? (event) => {
+          if (event.key !== "Delete" && event.key !== "Backspace") return
+          event.preventDefault()
+          remove()
+        } : undefined}
+        // A card's whole name is its time as well, whatever its height: the grid cannot always draw it.
+        data-busy-kind={busy.kind}
+      />
       {editing && <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={() => setEditing(false)} />}
+      {write.error && (
+        <CalendarDialog title="Couldn't delete it" sheet={sheet} onClose={write.clear}>
+          <EditorError>{write.error}</EditorError>
+          <Button variant="secondary" onClick={write.clear} className="self-end">Close</Button>
+        </CalendarDialog>
+      )}
     </>
   )
 }

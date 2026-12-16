@@ -1,25 +1,31 @@
 import { useRef, useState } from "react"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { Button } from "@/components/ui/button"
-import { Calendar, ChevronLeft, ChevronRight } from "@/components/ui/icon"
+import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
 import { AddMenu } from "../editors/add-menu"
 import { DayMenu } from "../editors/day-menu"
 import { CalendarLists } from "../lists/lists"
-import { dayModel, daysFrom, isDayOff, type DayModel } from "../model"
+import { TimeGrid } from "../grid/time-grid"
+import { useDrop } from "../grid/use-drop"
+import { dayModel, daysFrom, isDayOff, type DayModel, type ViewMode } from "../model"
+import { ViewSwitch } from "../view-switch"
+import { PhoneMonth } from "./phone-month"
 import { OwnerSwitch } from "../owner-switch"
 import { ReadState } from "../read-state"
 import { SchedulerBar } from "../runs/scheduler-bar"
 import { OverCapacity, SyncStatus } from "../status"
-import { addDays, dayLong, daysBetween, dayMonth } from "../time"
+import { addDays, dayLong, daysBetween, dayMonth, monthLabel } from "../time"
 import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "../use-calendar"
 import { AgendaList } from "./agenda-list"
 import { DayStrip } from "./day-strip"
 import { DeadlineCard } from "./deadline-card"
 
 const SWIPE_PX = 60
+/** An hour of the phone's day is this tall: a block of 15 minutes is 22px, and its touch area reaches up to 44px. */
+const PX_PER_HOUR = 88
 
 /** A sideways swipe steps a day; a scroll, which is mostly up and down, does not. */
 function useSwipe(step: (by: number) => void) {
@@ -53,6 +59,7 @@ interface HomeProps {
 
 function DayHome({ data, owner, week, day, select }: HomeProps) {
   const { zone, now, today } = useToday()
+  const { drop, error } = useDrop(owner, zone)
   const swipe = useSwipe((by) => select(addDays(day.day, by)))
   return (
     <>
@@ -67,8 +74,10 @@ function DayHome({ data, owner, week, day, select }: HomeProps) {
       <DeadlineCard day={day} upcoming={data.deadlines} calendarZone={data.timeZone} owner={owner} sheet />
       <SchedulerBar data={data} owner={owner} sheet />
       <OverCapacity days={[day]} owner={owner} />
+      {error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{error}</p>}
       <div {...swipe}>
-        <AgendaList day={day} zone={zone} now={now} data={data} owner={owner} sheet focusable />
+        {/* The same grid as the desktop's, a tap on an empty hour opens a sheet to make something there. */}
+        <TimeGrid days={[day]} pxPerHour={PX_PER_HOUR} zone={zone} now={now} data={data} owner={owner} sheet focusable onDrop={drop} hoursClassName="h-[max(20rem,calc(100dvh-26rem))]" />
       </div>
       <CalendarLists data={data} owner={owner} sheet />
     </>
@@ -112,50 +121,47 @@ function usePhoneWeek(owner: string | undefined) {
 }
 
 interface HeadingProps {
-  whole: boolean
+  view: ViewMode
   selected: string
   day: DayModel | undefined
   owner: string | undefined
   zone: string
-  onToggle: () => void
 }
 
-function Heading({ whole, selected, day, owner, zone, onToggle }: HeadingProps) {
-  const shown = whole ? undefined : day
+function Heading({ view, selected, day, owner, zone }: HeadingProps) {
+  const shown = view === "day" ? day : undefined
+  const title = view === "week" ? "Week" : view === "month" ? monthLabel(selected) : dayLong(selected)
   return (
-    <header className="flex items-start gap-2">
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[length:var(--text-title2)] font-[var(--weight-bold)] text-[var(--text-primary)]">{whole ? "Week" : dayLong(selected)}</h1>
-        {shown && <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{subtitle(shown)}</p>}
+    <header className="flex flex-col gap-2">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[length:var(--text-title2)] font-[var(--weight-bold)] text-[var(--text-primary)]">{title}</h1>
+          {shown && <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{subtitle(shown)}</p>}
+        </div>
+        <AddMenu day={selected} owner={owner} zone={zone} sheet />
       </div>
-      <Button variant="secondary" onClick={onToggle} className="!h-11 flex-none">{whole ? "Day" : "Week"}</Button>
-      <AddMenu day={selected} owner={owner} zone={zone} sheet />
     </header>
   )
 }
 
-/** The phone's daily home (FR-002): one day, its lists, and View all for the week. Nothing scrolls sideways. */
+/** The phone's home (FR-002): the day as the grid the desktop has, or the week as lists, or a small month. Nothing scrolls sideways. */
 export function PhoneCalendar() {
   const { owner, options } = useCalendarOwner()
   const { read, week, selected, day, zone } = usePhoneWeek(owner)
-  const [whole, setWhole] = useState(false)
-  const toggle = () => setWhole((now) => !now)
+  const [view, setView] = useState<ViewMode>("day")
   const data = read.data
   return (
     <PageScaffold scrollLabel="Calendar">
       <div className="flex min-w-0 flex-col gap-2 pb-4 pt-3">
-        <Heading whole={whole} selected={selected} day={day} owner={owner} zone={zone} onToggle={toggle} />
+        <Heading view={view} selected={selected} day={day} owner={owner} zone={zone} />
+        <ViewSwitch value={view} onChange={setView} />
         <OwnerSwitch owner={owner} options={options} />
         {!data || !day ? <ReadState failed={read.isError} error={read.error} onRetry={() => void read.refetch()} /> : (
           <>
             <SyncStatus sync={data.sync} />
-            {whole
-              ? <WeekHome data={data} owner={owner} week={week} />
-              : <DayHome data={data} owner={owner} week={week} day={day} select={(next) => setCalendarUi({ anchor: next })} />}
-            <Button variant="secondary" onClick={toggle} className="!h-11 w-full justify-between">
-              <span className="flex items-center gap-2"><Calendar aria-hidden />{whole ? "Back to the day" : "View all"}</span>
-              <span className="text-[12px] text-[var(--text-secondary)]">{whole ? "Day view" : "Week view"}</span>
-            </Button>
+            {view === "week" && <WeekHome data={data} owner={owner} week={week} />}
+            {view === "day" && <DayHome data={data} owner={owner} week={week} day={day} select={(next) => setCalendarUi({ anchor: next })} />}
+            {view === "month" && <PhoneMonth owner={owner} selected={selected} />}
           </>
         )}
       </div>

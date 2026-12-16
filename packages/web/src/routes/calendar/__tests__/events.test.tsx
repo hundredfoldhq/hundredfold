@@ -14,6 +14,7 @@ import { calendarFixture } from "./fixtures"
 /** One event read from Google, and what its owner can do with it (FR-064, FR-069). */
 
 const calls = vi.hoisted(() => ({ getCalendar: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() }))
+const LINKED = { todoId: "ME-4", blockId: "wb_fixed", doneMin: 0 } as const
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()), post: calls.post, patch: calls.patch, del: calls.del,
@@ -83,6 +84,29 @@ describe("an event from Google", () => {
     expect(screen.getByTestId("event-detail").textContent).toContain("Its time follows Google")
     fireEvent.click(detail.getByRole("button", { name: "Unlink" }))
     await waitFor(() => expect(calls.del).toHaveBeenCalledWith(`${URL_OF}/todo`))
+  })
+
+  it("linked, is marked done as its block is: the whole of its time counts, and the Todo's progress with it", async () => {
+    const detail = await open(event({ ...LINKED, editable: false }))
+    expect(names(detail)).toEqual(["Mark done", "Unlink", "Open Todo"])
+    fireEvent.click(detail.getByRole("button", { name: "Mark done" }))
+    // An hour-long event is 60 minutes done, whatever the Todo's own estimate says.
+    await waitFor(() => expect(calls.patch).toHaveBeenCalledWith("/api/calendar/blocks/wb_fixed", { doneMin: 60 }))
+  })
+
+  it("linked and done, says so and offers no second Mark done", async () => {
+    const detail = await open(event({ ...LINKED, doneMin: 60 }))
+    expect(names(detail)).toEqual(["Unlink", "Open Todo"])
+    expect(screen.getByTestId("event-detail").textContent).toContain("Done: 1h counted")
+  })
+
+  it("offers no Mark done on an event the read does not name a block for, or one this person may not read", async () => {
+    expect(names(await open(event({ todoId: "ME-4" })))).toEqual(["Unlink", "Open Todo"])
+  })
+
+  it("is drawn once, as the event, however many times its Todo is placed", async () => {
+    show(event({ ...LINKED }))
+    expect(await screen.findAllByRole("button", { name: /Partner call/ })).toHaveLength(1)
   })
 
   it.each([[false, "Ignore", true], [true, "Stop ignoring", false]] as const)("with ignored %s, offers %s", async (ignored, name, sent) => {

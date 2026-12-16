@@ -70,6 +70,9 @@ export interface ExternalWire {
   editable?: boolean
   /** The Todo it was turned into. */
   todoId?: string
+  /** With `todoId`: the block that holds the Todo's time, which the read leaves out as the same thing seen twice, and how much of it is done. */
+  blockId?: string
+  doneMin?: number
 }
 
 export type EstimateKindWire = "confirmed" | "suggested" | "default"
