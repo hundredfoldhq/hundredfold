@@ -64,3 +64,10 @@ describe("copying a held chat", () => {
     expect(asked.url.pathname).toContain(id);
   });
 });
+
+describe("the gateway's own handover call from a held chat's server", () => {
+  it("is not a write a session carrying private content is refused: it carries no words", async () => {
+    const { WRITES_BY_KIND, WRITES_BY_REFUSED_ROUTE } = await import("../private-mark-rules.js");
+    expect(WRITES_BY_REFUSED_ROUTE["/api/internal/held/tools-served"]).toBe(WRITES_BY_KIND.pass);
+  });
+});
