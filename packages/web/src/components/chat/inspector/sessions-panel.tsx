@@ -95,7 +95,8 @@ function ScopeTabs({ scope, onScope, children }: { scope: SessionsScope; onScope
       <TabsList aria-label="Sessions shown">
         {SCOPE_OPTIONS.map((option) => <TabsTrigger key={option.value} value={option.value} className="max-md:min-h-11">{option.label}</TabsTrigger>)}
       </TabsList>
-      <TabsContent value={scope} className="flex flex-col gap-2 !px-0">{children}</TabsContent>
+      {/* Keyed: React Aria keeps a mounted panel's first id, so one panel reused for both tabs would not be the one the selected tab names. */}
+      <TabsContent key={scope} value={scope} className="flex flex-col gap-2 !px-0">{children}</TabsContent>
     </Tabs>
   )
 }

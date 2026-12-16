@@ -84,6 +84,15 @@ describe('the Sessions tab', () => {
     expect(rowIds()).toHaveLength(4)
   })
 
+  it('names the tree on screen as the panel of the selected tab, after a switch too', () => {
+    renderPanel()
+    for (const name of ['Whole tree', 'Children only', 'Whole tree']) {
+      const tab = screen.getByRole('tab', { name })
+      fireEvent.click(tab)
+      expect(tab.getAttribute('aria-controls')).toBe(screen.getByRole('tabpanel').id)
+    }
+  })
+
   it('shows a working session where it sits, with the way down to it from the top, and counts them', () => {
     loaded.sessions = loaded.sessions.map((session) => (session.id === 'qa1' ? { ...session, status: 'running' } : session))
     renderPanel('dev2')
