@@ -81,7 +81,7 @@ async function audit(page, label) {
 // A fresh browser context per capture: theme, size, persisted settings and the screen's own network setup.
 async function openPage({ screen, theme, viewport }) {
   const context = await browser.newContext({
-    viewport: { width: viewport.width, height: screen.heights?.[viewport.name] ?? viewport.height },
+    viewport: { width: screen.widths?.[viewport.name] ?? viewport.width, height: screen.heights?.[viewport.name] ?? viewport.height },
     deviceScaleFactor: 2,
     colorScheme: theme,
     // Captures compare states, not transitions.

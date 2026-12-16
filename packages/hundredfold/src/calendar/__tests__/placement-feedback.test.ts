@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyRuns, resetSettings, sized, startRuns, stopRuns, type RunsHarness } from "./runs-harness.js";
-import { at, blocksOf, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, settle, spans } from "./placement-harness.js";
+import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, settle, spans } from "./placement-harness.js";
 import { clearPrivacy } from "./private-boards-fixture.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
@@ -222,5 +222,59 @@ describe("an event made into a Todo", () => {
     await settle();
     await readCalendar();
     expect(await drawn()).toEqual({ blocks: [expect.objectContaining({ todoId })], external: [expect.objectContaining({ eventId: "e1" })], busy: [] });
+  });
+
+  it("names the block that holds its Todo's time, and how much of it is done, so the event can be marked done", async () => {
+    const todoId = await eventTodo();
+    await settle();
+    const [shown] = (await drawn()).external;
+    const [fixed] = h.db.prepare("SELECT id, source FROM calendar_work_blocks WHERE todo_id = ?").all(todoId) as Array<{ id: string; source: string }>;
+    expect(fixed!.source).toBe("fixed");
+    expect(shown).toEqual(expect.objectContaining({ todoId, blockId: fixed!.id, doneMin: 0 }));
+    // Marking that block done is what "Mark done" on the event does: the whole block, which is the whole event.
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${fixed!.id}`, { doneMin: 30 }, sized), 200);
+    expect((await drawn()).external[0]).toEqual(expect.objectContaining({ blockId: fixed!.id, doneMin: 30 }));
+    expect(h.db.prepare("SELECT progress_min FROM todo_schedule WHERE todo_id = ?").pluck().get(todoId)).toBe(30);
+  });
+
+  it("says nothing of the block for an event that is not linked", async () => {
+    await eventTodo();
+    await settle();
+    await expectStatus(call("DELETE", `${event}/todo`, { owner: "@operator" }, sized), 200);
+    await settle();
+    const [shown] = (await drawn()).external;
+    expect(shown).not.toHaveProperty("blockId");
+    expect(shown).not.toHaveProperty("doneMin");
+  });
+});
+
+describe("a Todo made on a slot of the grid", () => {
+  /** What the grid does: a Todo is made, a pinned block placed at the slot, and the estimate suggested from its length. */
+  async function onSlot(todoId: string, start: string, end: string): Promise<void> {
+    await expectStatus(call("POST", "/api/calendar/blocks", { todoId, start, end }), 201);
+    await schedule(todoId, { estimateMin: (Date.parse(end) - Date.parse(start)) / 60_000, estimateKind: "suggested" });
+  }
+
+  it("keeps the one block it was given, and the scheduler adds no second for the same work", async () => {
+    const todoId = await createTodo({ title: "Write it up" });
+    await onSlot(todoId, at(MONDAY, "14:00"), at(MONDAY, "14:30"));
+    await settle();
+    h.repair.run("@operator");
+    await settle();
+    expect(spans(await blocksOf(todoId))).toEqual(["04 14:00-14:30"]);
+    expect(await blocksOf(todoId)).toEqual([expect.objectContaining({ source: "person", pinned: true })]);
+  });
+
+  it("is not planned a second time when the scheduler had already given it time before the block came", async () => {
+    // Auto-scheduled with no estimate of its own: the scheduler places the default length at once.
+    const todoId = await planned("Write it up", {});
+    await settle();
+    const before = await blocksOf(todoId);
+    expect(before.length).toBeGreaterThan(0);
+    await onSlot(todoId, at(MONDAY, "16:00"), at(MONDAY, "16:30"));
+    await settle();
+    h.repair.run("@operator");
+    await settle();
+    expect(await blocksOf(todoId)).toEqual([expect.objectContaining({ start: at(MONDAY, "16:00"), end: at(MONDAY, "16:30"), pinned: true })]);
   });
 });

@@ -54,8 +54,10 @@ function useOwnerOptions(account: { id: string; displayName: string } | undefine
 }
 
 /** The calendar from `first`, the first day shown, read again when the gateway says it changed. */
-export function useCalendar(owner: string | undefined, first: string, enabled = true) {
-  const { from, to } = readBounds(first)
+export const useCalendar = (owner: string | undefined, first: string, enabled = true) => useCalendarBetween(owner, readBounds(first), enabled)
+
+/** The calendar between two days, both included: the Month view asks for its own weeks. */
+export function useCalendarBetween(owner: string | undefined, { from, to }: { from: string; to: string }, enabled = true) {
   return useQuery({
     queryKey: [...CALENDAR_KEY, owner ?? null, from, to],
     queryFn: () => getCalendar({ owner, from, to }),

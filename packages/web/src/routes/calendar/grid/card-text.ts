@@ -6,7 +6,7 @@ import { chunkOf, isDone, type CalendarItem } from "../model"
 
 /* What a card says and how it is tinted. The tint never says anything the words and the icon do not. */
 
-export type Tone = "work" | "pinned" | "done" | "busy" | "warning" | "danger" | "skipped" | "preview"
+export type Tone = "work" | "pinned" | "done" | "busy" | "block" | "event" | "warning" | "danger" | "skipped" | "preview"
 
 export interface CardText {
   title: string
@@ -14,6 +14,10 @@ export interface CardText {
   icon: IconComponent
   tone: Tone
   struck?: boolean
+  /** The second line is a note: wrapped as far as the card has room, then cut, and said whole in the card's name. */
+  wrapSub?: boolean
+  /** What the card's accessible name says before its second line and its time, where that is not the title. */
+  name?: string
   /** Its length is a guess until a person confirms it: drawn dashed, and said in words. */
   guess?: boolean
 }
@@ -24,6 +28,10 @@ export const TONE_CLASS: Record<Tone, string> = {
   pinned: "bg-[color-mix(in_oklab,var(--system-purple)_13%,var(--bg))] border-[color-mix(in_oklab,var(--system-purple)_36%,transparent)]",
   done: "bg-[var(--bg)] border-[var(--separator)]",
   busy: "bg-[var(--default)] border-[color-mix(in_oklab,var(--foreground)_10%,transparent)]",
+  // Hatching is blocked time, and nothing else: a note sits inside it, over a plain ground so it reads.
+  block: "border-transparent bg-[var(--bg)] bg-[repeating-linear-gradient(135deg,transparent,transparent_5px,var(--fill-secondary)_5px,var(--fill-secondary)_7px)]",
+  // A fixed event is outlined, as every event is, and keeps work out of its time.
+  event: "bg-[var(--bg)] border-[var(--text-primary)]",
   warning: "bg-[color-mix(in_oklab,var(--accent)_15%,var(--bg))] border-[var(--warning)]",
   danger: "bg-[color-mix(in_oklab,var(--danger)_15%,var(--bg))] border-[var(--danger)]",
   // A skipped occurrence stays on its day, faded and dashed, and says so in words.
@@ -90,8 +98,12 @@ export const previewTitle = (preview: PreviewWire): string => preview.title || "
 
 const previewText = (preview: PreviewWire): CardText => ({ title: previewTitle(preview), sub: PREVIEW_SUB, icon: Repeat, tone: "preview" })
 
-const busyText = (busy: BusyWire): CardText =>
-  ({ title: busyName(busy), sub: busy.repeat ? `${busyKindName(busy)} · Repeats` : busyKindName(busy), icon: busy.repeat ? Repeat : Ban, tone: "busy" })
+/** A Block time says its note, which is why it was blocked; the others say what kind of time they are. */
+function busyText(busy: BusyWire): CardText {
+  const kind = busyKindName(busy)
+  if (busy.kind === "block" && !busy.allDay) return { title: busyName(busy), sub: busy.note ?? "", icon: Ban, tone: "block", wrapSub: true, name: busy.title ? kind : "" }
+  return { title: busyName(busy), sub: busy.repeat ? `${kind} · Repeats` : kind, icon: busy.repeat ? Repeat : Ban, tone: busy.kind === "event" && !busy.allDay ? "event" : "busy" }
+}
 
 const externalText = (external: ExternalWire): CardText => ({ title: external.title ?? "Busy", sub: eventSub(external), icon: Globe, tone: "busy" })
 

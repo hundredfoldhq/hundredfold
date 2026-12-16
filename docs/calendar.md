@@ -8,6 +8,7 @@ your work blocks in Google beside them.
 
 - [Turn it on](#turn-it-on)
 - [Plan your week](#plan-your-week)
+- [The views](#the-views)
 - [Deadlines](#deadlines)
 - [Repeating Todos](#repeating-todos)
 - [Block out time](#block-out-time)
@@ -58,6 +59,26 @@ calendar:
 is kept for when you turn it back on.
 
 ## Plan your week
+
+### The views
+
+The tab has three views: **Day**, **Week** and **Month**. **Today** goes back to now, and **Previous** and **Next** step a day,
+seven days or a month.
+
+- **The hours run from 00:00 to 24:00** in the tab, the sidebar and a phone's day. They scroll in an area of their own, under
+  the day names, **Due** and **Any time**, which stay where they are. The grid opens with the time now a third of the way
+  down when today is shown, and otherwise half an hour before the first of the working hours and the first thing on the
+  days shown. After that nothing moves it: not new data and not stepping to another week. **Show in calendar** on a Todo
+  still brings its block into view. Hours outside your working day are shaded.
+- **Week starts today** and shows as many days as fit at about 132 pixels, from 7 to 14, by the width of the pane it is in
+  and not of the window. Every day is shown, a weekend as much as a weekday, since a day you cannot see is one you cannot put
+  anything on. Earlier releases also had a 7-day view; it is now Week.
+- **Month** is a grid of the whole weeks that hold the month, Monday first, up to 42 days. In a day: deadlines first (the
+  ones that will be missed before the others), then days off, then work and Fixed events in order. Only an event shows a
+  time, since work can move. A Todo in several blocks is one line a day, and a repeat that happens every day is left out. What
+  does not fit is **N more**. The date, or **N more**, opens that day. A private item is **Busy** here as everywhere.
+- **On a phone** the day is the same grid at a larger size, with the row of days above it. **Week** is a list a day, as it
+  was. **Month** is a small month with a mark on the days that hold something, and the picked day's list under it.
 
 ### Put a Todo on the calendar
 
@@ -115,6 +136,20 @@ work is planned around it. To move it, change the fixed time on the Todo.
 
 On a computer, drag a block to move it, or drag its lower edge to change its length. Drag a Todo from **Unscheduled** onto
 a day to place it. On a phone, tap the block and use **Move to**, or tap **Place** beside an unscheduled Todo.
+
+**Click or drag on empty time** to make something there. A click is 30 minutes from the quarter hour under the pointer (the
+last is 23:30 to 24:00); a drag, up or down, is its own length in 15 minute steps and stays in its day. The slot is drawn, and
+a menu opens beside it headed with the day and times. It offers the same things as **+**, except **Repeating Todo**: **Block
+time**, **Unavailable**, **Days off**, **Fixed event** and **Todo**, each opened with that time filled in (**Days off** takes
+the day). **Todo** opens the new-Todo form, and saving it gives the Todo a pinned block at the slot, as dragging one from
+Unscheduled does, with the slot's length as a suggested estimate. If the block is refused (it is on somebody else's calendar,
+or in the past) the Todo is kept, and the calendar says why. **Escape**, or a click outside the menu, drops the slot and
+makes nothing. Pressing on a block never starts one.
+
+By keyboard, the grid's empty time is one tab stop. **Up** and **Down** move the slot by 15 minutes, **Shift** with them changes
+its length, **Left** and **Right** change the day, and **Enter** opens the menu. The slot's day and times are read out, and
+focus comes back to it when the menu or the editor closes. On a phone, a tap opens the menu as a bottom sheet; there is no
+drag to create, so scrolling is never caught.
 
 A block you place or move is **pinned**: nothing moves it until you choose **Unpin**.
 
@@ -282,7 +317,9 @@ about as usual.
 
 ## Block out time
 
-Press **+** to block out time. There are four kinds, each with an optional **note** that says why:
+Press **+** to block out time, or click an empty stretch of the grid. There are four kinds, each with an optional **note**
+that says why. On the grid, Block time is **hatched** with its note inside in small text (the whole note is in the block's
+name), a Fixed event is **outlined**, and Unavailable is **flat grey**. Days off are named above the day and not hatched.
 
 | Kind | What it is |
 |---|---|
@@ -300,7 +337,8 @@ one](#repeating-todos). The same list is offered on an empty slot of the grid.
 Press **+**, then **Block time**, and set the day and the times. It is the way to keep an afternoon free or to start the
 day later: there is no other kind for it. Without a title it shows as **Block time**. A change to one counts as a change
 to the day for [board hooks](board-hooks.md) (`calendar.time_off_changed`) and for the scheduler, as the one-day changes
-it replaces did.
+it replaces did. A Block time is one button: select it, or press **Enter**, to open its editor, which has **Delete**. With it
+selected, **Delete** or **Backspace** deletes it, and **Undo** in [Recent changes](#see-and-undo-changes) brings it back.
 
 ### Add unavailable time
 
@@ -329,7 +367,8 @@ what an agent writes after reading something private is kept as [private words](
 
 Open the **…** menu on a day and choose **Block time** or **No tasks**. **No tasks** applies to that day only and
 never adds hours. **Reset to normal hours** removes a change to the day, including the Start later, Stop early and Block a time
-changes that were made before these kinds existed.
+changes that were made before these kinds existed. Hours such a change closed are drawn hatched on the grid; select them to
+reset that day.
 
 ## Notifications
 
@@ -859,7 +898,8 @@ Select an event on the calendar:
 - **Ignore** keeps the event on the calendar and frees its time for work. **Stop ignoring** takes it back.
 
 While the two are linked, the calendar shows the event once, with its Todo's id on it, and not the Todo's block as well.
-Unlink them and both are shown.
+Unlink them and both are shown. Select the event to **Mark done** (beside **Unlink**), which counts its whole time as
+progress, as it does on a block.
 
 Only what fits the event is offered. An all-day event, shown above the day's hours, can be ignored but not made a Todo. A
 linked event is not ignored as well, because its Todo holds its time. To bring back an event whose whole calendar is

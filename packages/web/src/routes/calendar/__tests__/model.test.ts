@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { BlockWire, DeadlineWire, ExternalWire } from "@/lib/calendar-api"
-import { chunkOf, closedBy, dayModel, foldDeadlines, gridWindow, layoutLanes, readBounds, splitByWindow, viewDays, weekColumns } from "../model"
+import { chunkOf, closedBy, dayModel, foldDeadlines, layoutLanes, monthBounds, monthGrid, openingTop, parseView, readBounds, restHours, viewDays, weekDayCount } from "../model"
 import { firstOffer } from "../lists/unscheduled-list"
 import { agenda, freeStretches } from "../phone/agenda"
 import { clock, daysBetween, instantAt, spanLabel, zoned } from "../time"
@@ -110,12 +110,6 @@ describe("a day's items", () => {
     expect(lanes.map(({ lane, lanes: of }) => [lane, of])).toEqual([[0, 2], [1, 2], [0, 1]])
   })
 
-  it("fall before, inside or after the working hours", () => {
-    const at = (hour: number) => ({ kind: "block" as const, key: `${hour}`, block: block({}), start: hour * 60, end: hour * 60 + 60 })
-    const split = splitByWindow([at(6), at(9), at(20)], { start: 480, end: 1140 })
-    expect([split.early.length, split.inside.length, split.late.length]).toEqual([1, 1, 1])
-  })
-
   it("number a Todo's chunks, and leave an only block unnumbered", () => {
     const first = block({ id: "a" })
     const second = block({ id: "b", start: "2026-03-06T09:00:00.000Z", end: "2026-03-06T10:00:00.000Z" })
@@ -127,31 +121,64 @@ describe("a day's items", () => {
 describe("the grid's hours and days", () => {
   const data = calendarFixture()
 
-  it("cover the working day and widen to an item running into it", () => {
+  it("open half an hour before the first of the working hours and the first item, and a third of the way down on today", () => {
     const early = calendarFixture({ blocks: [block({ start: "2026-03-05T06:30:00.000Z", end: "2026-03-05T08:30:00.000Z" })] })
-    expect(gridWindow([dayModel(data, "2026-03-05", "UTC", "")])).toEqual({ start: 480, end: 1140 })
-    expect(gridWindow([dayModel(early, "2026-03-05", "UTC", "")])).toEqual({ start: 360, end: 1140 })
+    // Friday's working day starts at 09:00, so a day with nothing earlier opens at 08:30.
+    expect(openingTop([dayModel(data, "2026-03-05", "UTC", "")], null)).toEqual({ minute: 510, third: false })
+    expect(openingTop([dayModel(early, "2026-03-05", "UTC", "")], null)).toEqual({ minute: 360, third: false })
+    // With today shown it is now that is put a third of the way down, whatever else the days hold.
+    expect(openingTop([dayModel(early, "2026-03-05", "UTC", "2026-03-05")], 22 * 60)).toEqual({ minute: 1320, third: true })
+    // Nothing known: half past seven.
+    expect(openingTop([], null)).toEqual({ minute: 450, third: false })
   })
 
-  it("leave an empty weekend out of the week, and keep today", () => {
-    // 2026-03-06 is a Friday.
+  it("name the hours outside the working day, and all of a day off", () => {
+    const friday = dayModel(data, "2026-03-06", "UTC", "")
+    expect(restHours(friday)).toEqual([[0, 540], [1050, 1440]])
+    expect(restHours(dayModel(data, "2026-03-07", "UTC", ""))).toEqual([[0, 1440]])
+    const off = dayModel(calendarFixture({ overrides: [{ date: "2026-03-06", kind: "off", ranges: [], reason: null }] }), "2026-03-06", "UTC", "")
+    expect(restHours(off)).toEqual([[0, 1440]])
+    // With no schedule known nothing is outside it.
+    expect(restHours(dayModel(calendarFixture({ schedules: [] }), "2026-03-06", "UTC", ""))).toEqual([])
+  })
+
+  it("show every day of the week, a weekend and a day with nothing on it too", () => {
     const days = viewDays("week", "2026-03-06").map((day) => dayModel(data, day, "UTC", "2026-03-06"))
-    expect(weekColumns(days).map((day) => day.day)).toEqual(["2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12"])
-    const saturday = viewDays("day", "2026-03-07").map((day) => dayModel(data, day, "UTC", "2026-03-07"))
-    expect(weekColumns(saturday)).toHaveLength(1)
-    expect(saturday[0]!.work).toEqual([])
+    expect(days.map((day) => day.day)).toEqual(["2026-03-06", "2026-03-07", "2026-03-08", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12"])
+    expect(viewDays("week", "2026-03-06", 10)).toHaveLength(10)
+    expect(viewDays("day", "2026-03-07", 10)).toEqual(["2026-03-07"])
   })
 
-  it("are the default schedule's: one that covers every day keeps no weekend in the week and stretches no grid", () => {
+  it("have as many days as fit at about 132px, from 7 to 14, by the pane", () => {
+    // The 48px of hour labels come off first.
+    expect([null, 500, 972, 1000, 1236, 1500, 1800, 1932, 3000].map(weekDayCount)).toEqual([7, 7, 7, 7, 9, 11, 13, 14, 14])
+  })
+
+  it("are the default schedule's: one that covers every day stretches no hours", () => {
     const all = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     const anyTime = { id: "any", name: "Any time", timeZone: null, weekly: Object.fromEntries(all.map((day) => [day, [["07:00", "22:00"]]])) }
     const both = calendarFixture({ schedules: [...data.schedules, anyTime] })
     const days = viewDays("week", "2026-03-06").map((day) => dayModel(both, day, "UTC", "2026-03-06", "work"))
-    expect(weekColumns(days).map((day) => day.day)).toEqual(["2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12"])
     expect(days[0]!.work).toEqual([[540, 1050]])
-    expect(gridWindow(days)).toEqual({ start: 480, end: 1140 })
+    expect(days[1]!.work).toEqual([])
     // Not known yet, or gone: every schedule's hours, rather than none.
     expect(dayModel(both, "2026-03-06", "UTC", "2026-03-06", null).work).toEqual([[420, 1320]])
+  })
+
+  it("keep a view an earlier release stored: its 7 days open Week", () => {
+    expect(["day", "week", "month", "7days", undefined, "nonsense"].map(parseView)).toEqual(["day", "week", "month", "week", "week", "week"])
+  })
+
+  it("make a month of whole weeks, Monday first, and read exactly those days", () => {
+    // March 2026 starts on a Sunday and ends on a Tuesday: six weeks.
+    const march = monthGrid("2026-03-15")
+    expect([march.month, march.days[0], march.days.at(-1), march.days.length]).toEqual(["2026-03-01", "2026-02-23", "2026-04-05", 42])
+    expect(monthBounds(march)).toEqual({ from: "2026-02-23", to: "2026-04-05" })
+    expect(daysBetween("2026-02-23", "2026-04-05") + 1).toBeLessThanOrEqual(42)
+    // February 2027 starts on a Monday and holds exactly four weeks.
+    expect(monthGrid("2027-02-10").days).toHaveLength(28)
+    // Five weeks is the usual.
+    expect(monthGrid("2026-12-20").days).toHaveLength(35)
   })
 
   it("read the same window from a day whatever is shown, inside the gateway's 42 days", () => {
