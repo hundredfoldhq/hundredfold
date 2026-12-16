@@ -1,0 +1,342 @@
+# Feature Specification: Quick actions on a Todo
+
+**Feature Branch**: `spec/quick-actions`
+
+**Created**: 2026-12-16
+
+**Status**: Draft, waiting for the operator's answers. No product code is written until then.
+
+**Input**: Let the operator set up quick actions per department or project, and offer them when they
+right-click a Todo. "Quick actions" opens a list to the side, such as "Merge PR" and "Deploy".
+Choosing one sends a message written in advance to the agent in charge of that Todo, as if the
+operator had typed it into that chat. The agent does the work.
+
+## Problem
+
+Checked on `main` at 9508eb374:
+
+- The last steps of most Todos are the same few messages: "merge it", "deploy it to staging",
+  "where does this stand?". Today the operator opens the Todo, finds the right chat, and types one.
+- The right-click menu can open, dispatch, assign and move a Todo
+  (`packages/web/src/routes/todos/board/card-menu.tsx:250`). Nothing in it talks to the agent.
+- The nearest thing is a comment that mentions the agent. It reaches the right chat
+  (`packages/hundredfold/src/gateway/todo-comment-routing.ts:157`), but it has to be typed each time,
+  and the agent is told that it is being consulted, not asked to act (same file, line 82).
+- Projects do not exist yet. Spec 018 proposes them and is waiting for approval, so the only place
+  to keep settings for a group of Todos today is its department.
+
+**Direction** (constitution, Principle II): this is rung 4. The operator still makes the decision.
+It stops there on purpose, because the first uses are merging and deploying, which the operator
+keeps. An action that proves safe can later be started by a board hook, with no new idea needed.
+
+## Terms
+
+- **Quick action** (or action): a name, an icon and a message, with rules for when it shows.
+- **Run**: one use of an action on one Todo.
+- **The Todo's agent**: the employee the Todo is assigned to.
+- **Recipient**: who a run goes to. The Todo's agent, or an employee the action names.
+
+## Three ways it could look
+
+All three use the same actions, confirmation and settings. They differ only in the menu. The
+mock-ups are in `docs/design/hero-theme/mockups/site/hero-plus/`.
+
+| | How it works | For | Against |
+|---|---|---|---|
+| **A. Flyout** (`qa-menu`) | "Quick actions" is one row. Its list opens to the side | What was asked for. The menu stays short however many actions there are. Same as "Assign to" | One more movement than B |
+| **B. In the menu** (`qa-inline`) | The first two actions are at the top of the menu, the rest under "More" | Fastest | "Merge PR" sits where "Open" was. The menu grows by three rows and differs between departments |
+| **C. Runner** (`qa-runner`) | "Quick actions" opens a window with search, and the message in view | Best for long lists. Nothing is hidden | A window for every action, even a harmless one |
+
+**This spec follows A.** With more than eight actions, the flyout gets the search box "Assign to"
+already has, which covers most of what C offers.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Send a prepared message from the menu (Priority: P1)
+
+The operator right-clicks a Todo in review, opens Quick actions and chooses "Merge PR". They see who
+it goes to, which pull request it is about and what will be said. They confirm, and the agent starts.
+
+**Why this priority**: it is the feature. The rest supports it.
+
+**Independent Test**: with one action set up in the department's file, use it on a Todo whose agent
+is idle, on one whose agent is working, and on one whose agent has no chat. Read the three chats.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Todo in review with an agent and a pull request, **When** the operator hovers "Quick
+   actions", **Then** the actions that apply are listed in their set order, each with who it goes to.
+2. **Given** "Merge PR" asks first, **When** it is chosen, **Then** nothing is sent until the operator
+   confirms. Cancel and Escape send nothing.
+3. **Given** the agent is idle, **When** it is confirmed, **Then** the agent's chat on that Todo gets
+   the message as the operator's, marked with the action's name, and the agent starts.
+4. **Given** the agent is working, **When** it is confirmed, **Then** the agent gets it at its next
+   step or straight after the current turn. The work under way is not cut off.
+5. **Given** the agent has no chat on the Todo that can take a message, **When** it is confirmed,
+   **Then** one is started with that message, and the confirmation had said so.
+6. **Given** an action set to send at once, **When** it is chosen, **Then** it is sent with no window.
+
+---
+
+### User Story 2 - See what came of it (Priority: P1)
+
+The card says "Merge PR · working", then "Merge PR · replied". The operator opens the reply from the
+card, reads it and marks the Todo done.
+
+**Why this priority**: without it the operator has to open the chat to find out, which is the work the
+feature removes.
+
+**Independent Test**: use an action, let the agent finish, and use it again with an agent that fails.
+Watch the card, the Todo's activity and the chat in both.
+
+**Acceptance Scenarios**:
+
+1. **Given** a run was just sent, **When** the board is open, **Then** the card shows the action's name
+   and "waiting" or "working", and a notice offers "Open chat".
+2. **Given** the agent's turn ends, **When** the operator looks at the card, **Then** it says
+   "replied", and opening it shows the start of the reply, "Open chat" and, for a Todo in review,
+   "Mark done".
+3. **Given** the agent stops on an error or a usage limit, **When** the operator looks, **Then** the
+   card says "not finished" with the reason.
+4. **Given** any run, **When** the Todo's activity is opened, **Then** it shows who used which action,
+   when, who it went to, and links to the chat.
+
+---
+
+### User Story 3 - Set up a department's actions (Priority: P1)
+
+In Settings the operator picks Platform, adds "Deploy to staging", writes the message, says it shows
+in review and done, and saves. It is in the menu the next time it opens.
+
+**Why this priority**: the first two stories need actions to exist. A file edit is enough to test
+them, but not to use them.
+
+**Independent Test**: from an empty department, add three actions, reorder them, switch one off and
+edit the file by hand. Check the menu after each step.
+
+**Acceptance Scenarios**:
+
+1. **Given** a department with no actions, **When** the operator opens Quick actions on one of its
+   Todos, **Then** one row offers to set them up, and opens Settings on that department.
+2. **Given** that page is empty, **When** it opens, **Then** it offers "Merge PR", "Deploy to staging"
+   and "Where does this stand?" as drafts to edit and save. None is active until saved.
+3. **Given** another department has actions, **When** "Copy from…" is used, **Then** copies are added.
+   Changing a copy does not change the original.
+4. **Given** the file has an action the gateway cannot use, **When** the page opens, **Then** it names
+   the action and the reason. The other actions keep working.
+
+---
+
+### User Story 4 - Phone, keyboard and the Todo page (Priority: P2)
+
+The operator does the same from a phone, from the keyboard, and while reading the Todo.
+
+**Why this priority**: merging from a phone is a likely use, but the desktop menu proves the feature.
+
+**Independent Test**: complete story 1 on a phone browser with no right-click, and with no mouse.
+
+**Acceptance Scenarios**:
+
+1. **Given** a phone, **When** the card's menu is opened, **Then** "Quick actions…" opens a sheet with
+   rows of at least 44px, and the confirmation is a sheet too.
+2. **Given** a focused card, **When** Shift+F10 or the Menu key is pressed, **Then** the arrow keys,
+   Enter and Escape are enough to use an action, and focus goes back to the card.
+3. **Given** the Todo page, **When** its "Quick actions" button is used, **Then** it offers the same
+   list. On a phone this is also the way in where a long press does nothing.
+4. **Given** the command palette, **When** "Todo: Quick Action…" is chosen, **Then** it asks for a Todo
+   and then an action, as "Todo: Move…" does.
+
+---
+
+### User Story 5 - Projects add their own (Priority: P3, after spec 018)
+
+Integrations offers everything Platform does, plus "Re-run the carrier sync", and leaves out
+"Deploy to staging".
+
+**Why this priority**: projects have to exist first.
+
+**Independent Test**: with one project that adds an action and turns one off, compare the list on a
+Todo in the project with one in the same department and no project.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Todo in a project, **When** Quick actions opens, **Then** the project's own actions come
+   first, then the department's, without those the project turned off.
+2. **Given** a project's action has the same name as the department's, **When** the list opens,
+   **Then** only the project's shows.
+
+### Edge Cases
+
+- **No agent**: the list says the Todo has nobody to send to and offers "Assign an agent". Actions that
+  name an employee still work.
+- **Wrong status**: the action is left out. **Something missing** (a pull request, an agent): the
+  action shows, cannot be chosen, and says what it needs.
+- **More than one pull request on the Todo**: the confirmation always shows, even for an action that
+  sends at once, and asks which one. The newest mention is picked but can be changed.
+- **A pull request already merged**: the gateway does not check. The agent finds out and says so.
+- **Used twice**: while a run is unfinished, the same action on the same Todo cannot be chosen and
+  says when it was sent. A double click sends once.
+- **The agent changes, or the Todo moves on, while the confirmation is open**: sending is refused, the
+  window shows what changed, and the operator confirms again.
+- **The action is edited or deleted while the confirmation is open**: the same.
+- **Closed Todos**: done Todos offer the actions that include Done. Cancelled Todos offer none. A run
+  never reopens a Todo.
+- **A Todo not started yet**: a run does not start it. Its status, its place in the queue and its
+  auto-dispatch stay as they were.
+- **Personal boards**: they never involve an employee, so Quick actions is not shown.
+- **Private boards**: a recipient who is not on the board cannot be sent to, and the action says so.
+- **Sub-Todos**: a sub-Todo uses its own department's actions and its own agent.
+- **The agent's usage limit is reached**: the message waits as any message does, and the card says
+  "waiting".
+- **The gateway restarts**: a confirmed run is still delivered, once.
+- **An older build is run**: it ignores the actions, and keeps them in the file.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Setting up**
+
+- **FR-001**: An action MUST have a name (1 to 40 characters, unique in its department ignoring case),
+  an icon from a fixed set, and a message (1 to 4,000 characters).
+- **FR-002**: An action MUST also have: the statuses it shows in (at least one, never Cancelled);
+  whether it needs a pull request (default no); its recipient (default the Todo's agent); whether it
+  asks before sending (default yes); and whether it is on (default yes).
+- **FR-003**: A department's actions MUST be kept in its own file beside its other settings, in the
+  order they are listed, for every kind of department. A change made in Settings and one made in the
+  file MUST both take effect the next time a menu opens, with no restart.
+- **FR-004**: One unusable action in the file MUST NOT affect the others or the department's other
+  settings. Settings MUST name it with the reason.
+- **FR-005**: If the file changed since the page was opened, saving MUST be refused rather than
+  overwrite it, and MUST keep what was typed.
+- **FR-006**: Settings MUST let the operator add, edit, reorder, switch off, delete and copy actions.
+  Deleting asks first. A department holds at most 30.
+
+**What is sent**
+
+- **FR-010**: A message MAY include the Todo's id, title, status, department and pull request. An
+  unknown placeholder MUST be refused when the action is saved.
+- **FR-011**: Every run MUST also give the recipient the Todo's id, title and link, and the pull request
+  when there is one, so an action works with no placeholders. A branch is not offered: the gateway does
+  not record one, and the pull request names it.
+- **FR-012**: Placeholders MUST be filled once. Text that came from the Todo MUST be marked to the
+  recipient as information about the Todo and not as instructions, because other people and agents
+  write titles and comments.
+- **FR-013**: The message MUST say that the operator chose this action on this Todo, and name the run,
+  so the recipient can check it against the Todo's activity.
+- **FR-014**: The confirmation MUST show the recipient, whether they start now, next or in a new chat,
+  the Todo, the pull request, and the full message. It MUST let the operator add a note, which is sent
+  with it.
+
+**Who gets it**
+
+- **FR-020**: A run MUST go to the chat where the recipient is working on the Todo, else to the chat
+  they own it from, else to a new one. This MUST give the same chat as the operator mentioning that
+  employee in a comment does today.
+- **FR-021**: A run MUST NOT assign the Todo, change its status, or make the recipient its owner.
+- **FR-022**: A run MUST NOT interrupt a turn. It MUST reach a running turn where the engine allows it,
+  and be next in line where it does not.
+- **FR-023**: Each confirmed run MUST be delivered at most once, and MUST survive a restart.
+
+**Authority**
+
+- **FR-030**: Only the operator MUST be able to use or edit actions in this version. An employee's
+  session, a board member and the remote connector MUST be refused by the gateway, not only by a
+  hidden control. Otherwise an agent could give itself the operator's word.
+- **FR-031**: A run MUST NOT widen what an employee may do. Who may close a Todo, and every other rule
+  the gateway enforces, stays as it is. "Merge PR" gives the go-ahead to merge, and the operator still
+  closes the Todo.
+- **FR-032**: What is sent MUST be what the confirmation showed: the message, the note and the facts about
+  the Todo, plus only the fixed wording of FR-012 and FR-013. The gateway MUST refuse to
+  send if the action, the recipient, the status or the pull request changed after it was shown.
+- **FR-033**: Every run MUST be recorded on the Todo with who used it, the action's name, the message
+  as sent, the recipient, the chat, the time and how it ended. Later edits to the action MUST NOT
+  change the record.
+
+**Feedback**
+
+- **FR-040**: A card and the Todo page MUST show the latest run as *waiting*, *working*, *replied* or
+  *not finished*, in words as well as colour, updated live.
+- **FR-041**: "Replied" MUST mean only that the agent's turn ended. The interface MUST NOT claim that a
+  merge or a deploy succeeded. It shows what the agent wrote.
+- **FR-042**: A finished run's mark MUST go when the operator opens it and closes it again, when another
+  run starts, or when the Todo is closed. The record stays in the activity.
+- **FR-043**: For a Todo in review, the reply MUST offer "Mark done", which does what "Move to Done"
+  does, including its checks for open sub-Todos.
+
+**Where it shows**
+
+- **FR-050**: Quick actions MUST be in the right-click menu of board cards, list rows and sub-Todo rows,
+  on a button on the Todo page, and in the command palette.
+- **FR-051**: The menu MUST open as fast as today. What depends on the Todo, such as its pull request,
+  MAY fill in after the list opens, without moving the rows.
+- **FR-052**: The menu MUST end an action's name with "…" when it will ask first, and only then.
+- **FR-053**: It MUST use the shared menu, dialog and sheet, meet AA contrast, be fully usable by
+  keyboard, and not clip or scroll sideways at 1440×900 and 390×844, light and dark.
+
+**Projects, once spec 018 is built**
+
+- **FR-060**: A project MUST be able to add actions and turn off its department's. It MUST NOT edit
+  them. A Todo in no project gets the department's.
+
+**Limits**
+
+- **FR-070**: This MUST add nothing to the tools every agent session is given.
+- **FR-071**: With no actions set up, everything MUST read as it does today, apart from the row and
+  button that offer to set them up.
+
+### Key Entities
+
+- **Quick action**: name, icon, message, statuses, needs a pull request, recipient, asks first, on, and
+  its place in the order. It belongs to a department, or later a project.
+- **Quick action run**: a Todo, the action's name, the message as sent, the note, who used it, the
+  recipient, the chat, its state and its times.
+
+## Success Criteria *(mandatory)*
+
+- **SC-001**: From the board, merging takes three clicks or fewer after the right-click, with no typing.
+- **SC-002**: A new department goes from nothing to a working "Merge PR" in under a minute.
+- **SC-003**: In a test that sends each run twice and restarts the gateway in between, every message
+  arrives exactly once.
+- **SC-004**: In a test over every way an employee's session, a member and the remote connector can call
+  the gateway, none can start a run or change an action.
+- **SC-005**: For every combination of chat that can exist on a Todo, a run and an operator's mention
+  reach the same chat.
+- **SC-006**: A Todo title written as an instruction reaches the agent only inside the part marked as
+  information.
+- **SC-007**: The right-click menu opens within 100 ms on a board of 500 Todos, as today.
+
+## Open questions for the operator
+
+Each has a recommendation, which the spec already follows. A different answer changes the sections named.
+
+1. **Which menu: A, B or C?** Recommended: A, the flyout you described. (FR-050)
+2. **Departments first, projects later?** Recommended: yes. Projects are not built (spec 018 is waiting
+   for you), and department actions are useful without them. (FR-060, story 5)
+3. **May an action go to a named employee instead of the Todo's agent?** Recommended: yes, with the
+   Todo's agent as the default. A deploy may belong to whoever deploys, not to whoever wrote the
+   change. (FR-002)
+4. **After "Merge PR", who closes the Todo?** Recommended: you, with one press of "Mark done" on the
+   reply. The gateway cannot tell a real merge from an agent saying it merged. (FR-031, FR-043)
+5. **Ask before sending by default?** Recommended: yes, and you can switch it off for each action.
+   (FR-002)
+
+## Assumptions
+
+- **A1.** A department has fewer than ten actions in practice.
+- **A2.** The department's file is trusted, as the files that hold employees' instructions and board
+  hooks are. An agent with access to that file could change a message. The confirmation shows the exact
+  text, which is one more reason to keep it on for merges and deploys.
+- **A3.** A Todo's pull request is found as board hooks find it: from a link in its recent comments or
+  its description. Only GitHub links are recognised.
+
+## Out of scope (first version)
+
+- Actions that run without an agent, such as the gateway merging by itself.
+- Chains of actions, schedules and triggers. Board hooks cover triggers.
+- Personal actions for one person, and actions for board members.
+- One action on many Todos at once.
+- Questions to fill in before sending, beyond the note.
+- A company-wide list. "Copy from…" covers the first need.
+- Keyboard shortcuts for single actions.
+- Checking with GitHub that a pull request is open, passing or merged.
