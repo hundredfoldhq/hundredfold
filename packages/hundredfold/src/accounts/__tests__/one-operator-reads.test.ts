@@ -79,6 +79,29 @@ describe("another owner account, once the operator's is confirmed, finds nothing
     expect((await as("other", "GET", "/api/calendar/changes?owner=%40operator")).status).toBe(403);
   });
 
+  it("in a repeating Todo and its previews, which follow the one operator and nobody else", async () => {
+    await as("op", "PATCH", "/api/calendar/settings", { enabled: true });
+    const made = await as("op", "POST", "/api/calendar/series", {
+      board: s.opBoard, template: { title: "Stretch-Heron", estimateMin: 30 }, rule: { freq: "daily", interval: 1 }, kind: "must_do",
+    });
+    expect(made.status, made.text).toBe(201);
+    const id = made.body.series.id as string;
+    const today = new Date().toISOString().slice(0, 10);
+    const range = `from=${today}&to=${new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)}`;
+    expect(mentions((await as("op", "GET", "/api/calendar/series")).body, "Stretch-Heron")).toBe(true);
+    expect(mentions((await as("op", "GET", `/api/calendar?${range}`)).body, "Stretch-Heron")).toBe(true);
+    // The other owner sees no repeat and no preview of it, names none, and changes none.
+    expect(mentions((await as("other", "GET", "/api/calendar/series")).body, "Stretch-Heron")).toBe(false);
+    expect(mentions((await as("other", "GET", `/api/calendar?${range}`)).body, "Stretch-Heron")).toBe(false);
+    expect((await as("other", "GET", "/api/calendar/series?owner=%40operator")).status).toBe(403);
+    expect((await as("other", "POST", "/api/calendar/series", {
+      owner: "@operator", board: s.opBoard, template: { title: "Take-over" }, rule: { freq: "daily", interval: 1 }, kind: "must_do",
+    })).status).toBe(403);
+    expect([403, 404]).toContain((await as("other", "PATCH", `/api/calendar/series/${id}`, { paused: true })).status);
+    expect([403, 404]).toContain((await as("other", "DELETE", `/api/calendar/series/${id}`)).status);
+    expect(mentions((await as("op", "GET", "/api/calendar/series")).body, "Stretch-Heron")).toBe(true);
+  });
+
   it("in a scheduler run's chat and in a chat that read the operator's board", async () => {
     for (const id of [s.opRun, s.opChat]) {
       const real = await as("other", "GET", `/api/sessions/${id}`);
