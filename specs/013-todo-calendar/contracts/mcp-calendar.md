@@ -25,7 +25,7 @@ Schema (all fields optional except `op`):
 | `reason` | string | recorded with the change |
 
 Tool description (measured): "Read or change a user's calendar. op read takes from/to; other
-ops take args (see calendar skill); busy needs no title; errors name missing fields."
+ops take args (see calendar skill); busy needs no title unless kind is event; errors name missing fields."
 
 `args` per op, documented in the shipped skill `calendar` (`T/skills/calendar/SKILL.md`) and
 validated by the gateway, whose error names the missing or wrong field:
@@ -33,11 +33,12 @@ validated by the gateway, whose error names the missing or wrong field:
 | op | args |
 |---|---|
 | `set_todo` | `estimateMin, confirm, progressMin, autoSchedule, minChunkMin, noChunks, dailyCapMin, schedule, deadlineKind, fixedStart, fixedDurationMin` |
-| `busy` (busy blocks, not Todo work) | `id?` (omit to add), `title?` (none reads as "Busy"), `start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin, remove` |
-| `override` | `day, kind` (`start_later`, `stop_early`, `block`, `off`, `reset`), `ranges` (`["13:00-15:00"]`): the hours taken out of the day, for every kind. The tool sends the API the hours that stay open |
+| `busy` (blocked time, not Todo work) | `id?` (omit to add), `kind?` (`unavailable`, `block`, `event`), `title?` (none reads as "Busy"), `note?` (`null` clears), `start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin, remove` |
+| `override` | `day, kind` (`start_later`, `stop_early`, `block`, `off`, `reset`, `lighten`), `ranges` (`["13:00-15:00"]`): the hours taken out of the day, for every kind but `off`, `reset` and `lighten`. The tool sends the API the hours that stay open. `lighten` is the page's "Move lowest-priority work" and changes no hours |
 | `work_block` (a Todo's placed block) | `id?` (omit to add for `todoId`), `start, end, pinned, doneMin, remove` |
 | `link_event` | `calendarId, eventId, board?, unlink?, ignore?` |
-| `run`, `replan_from_now`, `skip`, `time_off`, `read` | none beyond the top-level fields |
+| `time_off` | `from, to, note?` |
+| `run`, `replan_from_now`, `skip`, `read` | none beyond the top-level fields |
 | `settings` | none to read; to change, `set` (the settings of the owner's file, a nested one by its whole name, `runs.enabled`) or `limits` (`runsPerDay`, `monthlyUsd`, `concurrency`, `allowUnpricedModels`; the operator's alone), never both in one call, and no other argument. A refusal lists each problem with its line and says whether the change or the file already had it. Call C75, C76 |
 
 A field may be given beside `op` or inside `args`; the one beside `op` wins. `set_todo` acts on the

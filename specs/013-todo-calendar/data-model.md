@@ -98,10 +98,16 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 | owner | text | |
 | title | text null | null = none given: it reads as "Busy" (call C44) |
 | start, end | text | instants; all-day blocks cover whole days in the owner's zone |
-| all_day | int 0/1 | an all-day busy block is time off |
+| all_day | int 0/1 | an all-day busy block is Days off |
 | repeat | json null | `{ "freq": "daily"\|"weekly"\|"monthly", "interval": n, "days": [...], "until": date? }` |
 | buffer_before_min, buffer_after_min | int null | null = the config's buffers (FR-025) |
-| created_by, reason, created_at, updated_at | text | |
+| created_by, reason, created_at, updated_at | text | `reason` is the block's note (call C69) when `calendar_busy_kinds` has a row for it, and an earlier release's reason, never shown, when it has none |
+
+### `calendar_busy_kinds` (calls C68, C69)
+| column | type | notes |
+|---|---|---|
+| busy_id | text PK | The busy block. No foreign key: a row without a block is ignored |
+| kind | text | `unavailable`, `block` (a Block time) or `event` (a Fixed event). A row says the block's `reason` column is its note. No row: an Unavailable from before kinds, whose `reason` is not a note |
 
 ### `calendar_work_blocks`
 | column | type | notes |
@@ -324,7 +330,7 @@ is decided from the employee when asked, not stored.
 |---|---|---|
 | id | text | PK |
 | owner | text | The calendar |
-| entity, entity_id, field | text | What the words are on: `busy` or `override`, its id (an override's is `owner/date`), and `title` or `reason`. Open on purpose: a new field is one entry in `PRIVATE_FIELDS`, not a new column |
+| entity, entity_id, field | text | What the words are on: `busy` or `override`, its id (an override's is `owner/date`), and `title` or `note` of a busy block, or the `reason` of an override. Open on purpose: a new field is one entry in `PRIVATE_FIELDS`, not a new column |
 | side | text | `live` (what the thing says now), `before` or `after` (what a change's two images left out), `reason` (the change's own reason) |
 | change_id | text | Null for `live`, the change for every other side |
 | words | text | |

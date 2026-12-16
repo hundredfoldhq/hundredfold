@@ -8,7 +8,7 @@ import { Trash2 } from "@/components/ui/icon"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { CalendarDialog, EditorError, Field } from "../editors/calendar-dialog"
 import { useCalendarWrite } from "../use-calendar"
-import { seriesForm, seriesInput, type RepeatFreq, type SeriesForm } from "./series-form"
+import { laterTime, seriesForm, seriesInput, type RepeatFreq, type SeriesForm } from "./series-form"
 import { kindHint, KIND_LABEL, WEEKDAYS } from "./series-text"
 import { useSeriesBoards } from "./use-series-boards"
 
@@ -93,7 +93,7 @@ function Timing({ form, change, another }: { form: SeriesForm; change: Change; a
       </div>
       <div className="grid grid-cols-2 gap-2">
         {fixed && <Field label="Time"><Input type="time" step={300} value={form.fixedTime} onChange={(event) => change({ fixedTime: event.target.value })} /></Field>}
-        {fixed && another && (
+        {fixed && another && laterTime(form.fixedTime) !== undefined && (
           <div className="col-span-2 flex flex-col gap-1">
             <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
             <p className="text-[11.5px] text-[var(--text-secondary)]">A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</p>
@@ -202,13 +202,6 @@ function Standing({ series, form, change }: { series: SeriesWire; form: SeriesFo
   )
 }
 
-/** Four hours on, as far as the day allows: where a second time of day is likely to be, which the person then sets. */
-function laterTime(time: string): string {
-  const minutes = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 240
-  const clamped = Math.min(minutes, 22 * 60)
-  return `${String(Math.floor(clamped / 60)).padStart(2, "0")}:${String(clamped % 60).padStart(2, "0")}`
-}
-
 interface EditorProps {
   series?: SeriesWire
   day: string
@@ -224,12 +217,12 @@ interface EditorProps {
  */
 export function SeriesEditor(props: EditorProps) {
   const [next, setNext] = useState<{ form: SeriesForm; count: number } | undefined>()
-  if (!next) return <Editor {...props} onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) }, count: 1 })} />
+  if (!next) return <Editor {...props} onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) ?? form.fixedTime }, count: 1 })} />
   // The same settings again, as a new repeat: its own editor, and it can be followed by another.
   return (
     <Editor
       key={next.count} {...props} series={undefined} seed={next.form}
-      onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) }, count: next.count + 1 })}
+      onAnother={(form) => setNext({ form: { ...form, fixedTime: laterTime(form.fixedTime) ?? form.fixedTime }, count: next.count + 1 })}
     />
   )
 }

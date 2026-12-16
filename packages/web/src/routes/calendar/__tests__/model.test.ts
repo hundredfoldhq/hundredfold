@@ -86,9 +86,9 @@ describe("a date-only value", () => {
     expect(dayModel(data, "2026-03-06", WEST, "2026-03-04").deadlines).toHaveLength(0)
   })
 
-  it("keeps time off on the calendar's own days, west of its zone", () => {
+  it("keeps days off on the calendar's own days, west of its zone", () => {
     const busy = {
-      id: "b", title: "Time off", start: "2026-03-06T00:00:00.000Z", end: "2026-03-07T00:00:00.000Z", allDay: true, repeat: null,
+      id: "b", kind: "unavailable" as const, note: null, title: "Days off", start: "2026-03-06T00:00:00.000Z", end: "2026-03-07T00:00:00.000Z", allDay: true, repeat: null,
       bufferBeforeMin: null, bufferAfterMin: null, seriesStart: "2026-03-06T00:00:00.000Z", seriesEnd: "2026-03-07T00:00:00.000Z",
     }
     const data = calendarFixture({ timeZone: "UTC", busy: [busy] })

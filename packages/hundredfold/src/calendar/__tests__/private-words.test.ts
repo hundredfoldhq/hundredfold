@@ -33,7 +33,7 @@ describe("what the calendar keeps", () => {
     expect(rowOf(id)).toEqual({ title: null, reason: null });
     expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(false);
     expect(leaks(everyRowOf(cast.db, "calendar_busy_blocks"))).toBe(false);
-    expect(words()).toEqual([{ entity: "busy", field: "reason", words: REASON }, { entity: "busy", field: "title", words: TITLE }]);
+    expect(words()).toEqual([{ entity: "busy", field: "note", words: REASON }, { entity: "busy", field: "title", words: TITLE }]);
     expect(cast.db.prepare("SELECT DISTINCT boards FROM calendar_private_words WHERE side = 'live'").pluck().all()).toEqual(['["home"]']);
   });
 
@@ -56,17 +56,17 @@ describe("what the calendar keeps", () => {
     // A person's own words go on the row, and the private ones are gone.
     await patch(id, undefined, { title: "Dentist" });
     expect(rowOf(id)).toEqual({ title: "Dentist", reason: null });
-    expect(words()).toEqual([{ entity: "busy", field: "reason", words: REASON }]);
+    expect(words()).toEqual([{ entity: "busy", field: "note", words: REASON }]);
     // A marked session writing it again makes it private again, and the row holds null.
     await patch(id, cast.marked, { title: `${TITLE} two` });
     expect(rowOf(id)).toEqual({ title: null, reason: null });
     // Clearing the field clears the words, for someone who may read them. One who may not cannot clear what they cannot see.
     await patch(id, cast.outsider, { title: null });
-    expect(words()).toEqual([{ entity: "busy", field: "reason", words: REASON }, { entity: "busy", field: "title", words: `${TITLE} two` }]);
+    expect(words()).toEqual([{ entity: "busy", field: "note", words: REASON }, { entity: "busy", field: "title", words: `${TITLE} two` }]);
     await patch(id, undefined, { title: null });
-    expect(words()).toEqual([{ entity: "busy", field: "reason", words: REASON }]);
-    // A marked session's reason is replaced by an unmarked one's too.
-    await patch(id, cast.outsider, { reason: "ordinary" });
+    expect(words()).toEqual([{ entity: "busy", field: "note", words: REASON }]);
+    // A marked session's note is replaced by an unmarked one's too.
+    await patch(id, cast.outsider, { note: "ordinary" });
     expect(words()).toEqual([]);
     expect(rowOf(id)).toEqual({ title: null, reason: "ordinary" });
   });
@@ -176,7 +176,7 @@ describe("deleting and undoing", () => {
     const undone = await expectStatus(call("POST", `/api/calendar/changes/${deleted.id}/undo`, {}, cast.outsider), 200);
     expect(leaks(undone)).toBe(false);
     expect(rowOf(id)).toEqual({ title: null, reason: null });
-    expect(words()).toEqual([{ entity: "busy", field: "reason", words: REASON }, { entity: "busy", field: "title", words: TITLE }]);
+    expect(words()).toEqual([{ entity: "busy", field: "note", words: REASON }, { entity: "busy", field: "title", words: TITLE }]);
     expect(leaks(await readAs(cast.outsider))).toBe(false);
     expect((await readAs()).busy).toContainEqual(expect.objectContaining({ id, title: TITLE }));
     // What the deleting change held is let go once it has been taken back.

@@ -162,7 +162,7 @@ session, with a reason, and records each refusal in the session:
 - spawning, delegating or messaging anyone who is not on it. It may still reply to the session that
   asked, and start work for the same person;
 - putting a name on a schedule, or a reason on something that belongs to a Todo, a repeating Todo or an event, unless
-  it is about a Todo of a board it may write to. A title or reason on busy time, time off, a day's change, re-planning or
+  it is about a Todo of a board it may write to. A title, note or reason on blocked time, days off, a day's change, re-planning or
   lightening a day is allowed: on a member's calendar when that member's personal board is the only private board it has
   read, as it is, and otherwise kept as private words, shown only to people who can read every board it has read
   ([after an agent has read something private](calendar.md#after-an-agent-has-read-something-private));

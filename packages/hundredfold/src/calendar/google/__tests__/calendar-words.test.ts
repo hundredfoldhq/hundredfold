@@ -75,7 +75,7 @@ describe("busy time with no title", () => {
     const agent = await session();
     const added = await busy(agent, "@operator");
     const id = /busy_\w+/.exec(added)![0];
-    expect(added).toBe(`Added busy time ${id}: Busy, ${SPAN.start} to ${SPAN.end}.`);
+    expect(added).toBe(`Added Unavailable ${id}: Busy, ${SPAN.start} to ${SPAN.end}.`);
     expect(titles("@operator")).toEqual([null]);
     expect(await read(agent, "@operator")).toContain(`Tue ${TUESDAY} 09:00–10:00 Busy [busy ${id}]`);
     const listed = (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator"), 200)).changes[0];
@@ -104,7 +104,7 @@ describe("busy time with no title", () => {
     const { runContext } = await import("../../runs/context.js");
     const sessionId = (await session()).id;
     const context = runContext({ db: h.db, owner: "@operator", runId: "run_1", sessionId, config: {}, now: Date.now() });
-    expect(context.busy).toEqual([{ title: "Busy", ...SPAN, allDay: false }]);
+    expect(context.busy).toEqual([{ title: "Busy", ...SPAN, kind: "unavailable", allDay: false }]);
     const { fixText } = await import("../../fixes.js");
     expect(fixText({ kind: "free_block", busyId: "busy_1", state: "on_track", shortfallMin: 0 }, "UTC")).toBe("free “Busy”");
   });
@@ -122,7 +122,7 @@ describe("the operator's calendar, once its events are read", () => {
     // Its own words come back to it, since it carries the board they are held under; the row and the log hold none.
     expect(await busy(agent, "@operator", { title: "After the client call" })).toContain("After the client call");
     expect(titles("@operator")).toEqual([null]);
-    expect(await busy(agent, "@operator")).toMatch(/^(?:.*\n)*Added busy time busy_\w+: Busy/);
+    expect(await busy(agent, "@operator")).toMatch(/^(?:.*\n)*Added Unavailable busy_\w+: Busy/);
     expect(titles("@operator")).toEqual([null, null]);
   });
 
@@ -538,7 +538,7 @@ describe("reading the words on a member's calendar", () => {
     // The same row naming a schedule somebody named does.
     change("employee:route-worker", null, { entity: "schedule", before: { name: "Chemo weeks" }, after: null });
     h.db.exec("UPDATE calendar_changes SET at = '2020' WHERE entity = 'schedule'");
-    change("placer", "Overlapped time off; earliest free time in Chemo weeks", { entity: "block", after: { ...moved, todoId } });
+    change("placer", "Overlapped days off; earliest free time in Chemo weeks", { entity: "block", after: { ...moved, todoId } });
     expect(await marksAfter(`${views()[1]!}&limit=1`)).toEqual(["attic"]);
   });
 

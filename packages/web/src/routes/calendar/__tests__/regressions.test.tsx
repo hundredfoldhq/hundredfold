@@ -59,7 +59,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 const busy = (start: string, end: string): BusyWire => ({
-  id: "b1", title: "Away", start, end, allDay: false, repeat: null, bufferBeforeMin: null, bufferAfterMin: null, seriesStart: start, seriesEnd: end,
+  id: "b1", kind: "unavailable", note: null, title: "Away", start, end, allDay: false, repeat: null, bufferBeforeMin: null, bufferAfterMin: null, seriesStart: start, seriesEnd: end,
 })
 
 describe("a timed busy block longer than a night", () => {

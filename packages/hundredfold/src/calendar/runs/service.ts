@@ -95,7 +95,7 @@ export const staggerOf = (owner: string): number => createHash("sha256").update(
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** What kind of trigger a change set is, or null for one that asks for no run. */
-function triggerOf(set: CommittedSet): RunTrigger | null {
+export function triggerOf(set: CommittedSet): RunTrigger | null {
   if (set.source === "placer" || set.source === "run") return null;
   if (set.source === "sync") return "sync";
   for (const change of set.changes) {
@@ -113,9 +113,16 @@ function editTrigger(change: CalendarChange): RunTrigger | null {
   return touches || readScheduleFields(initDb(), change.entityId).autoSchedule ? "edit" : null;
 }
 
+function triggerOfBusy(change: CalendarChange): RunTrigger {
+  const image = change.after ?? change.before;
+  if (image?.allDay) return "time_off";
+  return [change.before, change.after].some((one) => one?.kind === "block") ? "override" : "busy";
+}
+
 function triggerOfChange(change: CalendarChange): RunTrigger | null {
   switch (change.entity) {
-    case "busy": return (change.after ?? change.before)?.allDay ? "time_off" : "busy";
+    // A Block time is a change to the day, as the override it replaces was.
+    case "busy": return triggerOfBusy(change);
     case "override": return "override";
     case "schedule": return "edit";
     case "todo_schedule": return editTrigger(change);

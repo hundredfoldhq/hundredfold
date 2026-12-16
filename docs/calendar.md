@@ -70,7 +70,7 @@ estimate it gets 30 minutes, marked **Default**, and is listed as needing one.
 
 A Todo goes on the calendar of the person it is assigned to. With no person, it goes on the operator's.
 
-Turning **Auto-schedule** off stops the planning. The blocks already placed stay, but one that a meeting, busy time or time
+Turning **Auto-schedule** off stops the planning. The blocks already placed stay, but one that a meeting, blocked time or time
 off lands on is removed and not placed again. Pin a block to keep it.
 
 **Sprints.** A Todo in a sprint that has not started is given no time until the sprint starts, and its blocks are taken
@@ -155,7 +155,7 @@ the quick fixes that would help:
 - move the deadline
 - make the deadline hard
 - shorten the estimate
-- free a busy block, or unpin another block
+- free an unavailable block or a Block time, or unpin another block
 - raise the priority
 
 Each fix says where it would leave the deadline. Choosing one applies it and plans the calendar again.
@@ -267,21 +267,54 @@ about as usual.
 
 ## Block out time
 
-### Add busy time
+Press **+** to block out time. There are four kinds, each with an optional **note** that says why:
 
-Press **+**, then **Busy block**, and set its time. Without a title it shows as **Busy**. It can repeat every day, week or month, and have its own
-buffers. No work is placed in it. Changing or deleting a repeating block changes every occurrence.
+| Kind | What it is |
+|---|---|
+| **Block time** | One stretch of one day. No repeat and no buffers. It replaces what were called Start early, Start late and Block a time |
+| **Unavailable** | Time you cannot work. It can repeat and have its own buffers. It was called a busy block |
+| **Days off** | Whole days. It can repeat, such as every Friday. It was called time off |
+| **Fixed event** | Something that happens at a set time, such as a standing meeting. It needs a title, may repeat, and keeps the usual buffers |
+
+No work is placed in any of them. A deadline warning may offer to free an Unavailable or a Block time that is in the way,
+but never a Fixed event. Press **Todo** in the same menu to make a Todo, or **Repeating Todo** to make a [repeating
+one](#repeating-todos). The same list is offered on an empty slot of the grid.
+
+### Block time
+
+Press **+**, then **Block time**, and set the day and the times. It is the way to keep an afternoon free or to start the
+day later: there is no other kind for it. Without a title it shows as **Block time**. A change to one counts as a change
+to the day for [board hooks](board-hooks.md) (`calendar.time_off_changed`) and for the scheduler, as the one-day changes
+it replaces did.
+
+### Add unavailable time
+
+Press **+**, then **Unavailable**, and set its time. Without a title it shows as **Busy**. It can repeat every day, week or
+month, and have its own buffers. Changing or deleting a repeating block changes every occurrence.
+
+### Fixed events
+
+Press **+**, then **Fixed event**, and give it a title and its time. It may repeat. Work is never placed over it or in its
+buffers, and **Free a busy block** never offers to delete one. It is not sent to Google Calendar: Hundredfold reads your
+Google events, and does not write these back.
 
 ### Take days off
 
-Press **+**, then **Time off**, and choose the first and last day. Work on those days moves elsewhere within seconds.
-Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Time off** at the
+Press **+**, then **Days off**, and choose the first and last day. To have them come back, such as every Friday, choose a **Repeat**; changing a repeating one later, its note for instance, keeps the repeat. Work on those days moves elsewhere within seconds.
+Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Days off** at the
 top of the day and delete it.
+
+### Add a note
+
+Every kind has a **Note** field, for why the time is blocked. Clear it and save to remove it. A note belongs to the block,
+and is not the reason you give for a change, which only the record of changes keeps. Employees can write a note too, and
+what an agent writes after reading something private is kept as [private words](#private-words).
 
 ### Change one day
 
-Open the **…** menu on a day and choose **Start later**, **Stop early**, **Block a time** or **No tasks**. It applies to
-that day only and never adds hours. A second change replaces the first. **Reset to normal hours** removes it.
+Open the **…** menu on a day and choose **Block time** or **No tasks**. **No tasks** applies to that day only and
+never adds hours. **Reset to normal hours** removes a change to the day, including the Start later, Stop early and Block a time
+changes that were made before these kinds existed.
 
 ## Notifications
 
@@ -351,7 +384,7 @@ rule and applies the rest.
 
 ### When a run starts
 
-- **After a change**: busy time, time off, a day's hours, an auto-scheduled Todo, or something new from Google. It waits for
+- **After a change**: blocked time, days off, a day's hours, an auto-scheduled Todo, or something new from Google. It waits for
   two quiet minutes, so several changes make one run. Moving or pinning a block does not start one.
 - **Every hour**, through the **Calendar scheduler** job on the **Cron** page. The job is switched on when the first person
   turns their calendar on.
@@ -395,7 +428,7 @@ who, when, what it was and is now, and the reason if one was given. It covers em
 scheduler, Google Calendar, and **The calendar** itself, which makes and skips the Todos of repeating ones. Your own
 changes are not in it.
 
-**Undo** puts back one change that an employee or another person made to a block, busy time, time off, a day's hours, a
+**Undo** puts back one change that an employee or another person made to a block, blocked time and its note, days off, a day's hours, a
 schedule, a Todo's scheduling, or whether a Google event is ignored or linked to its Todo. A deleted block goes back to
 its old time, and work that can move makes way for it. So does a block that was moved by hand: it goes back to where it
 was, and if something has taken that time since, it stays where you moved it. If it can't go back there, for example
@@ -434,8 +467,8 @@ is going, and earlier runs cannot be undone.
 While the calendar is on, employees have a `calendar` tool. The operator can ask one in a chat, for example: "Keep
 Friday afternoon free and move what was there." Board members have no chats; theirs is reached through a remote connector.
 
-**What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add busy
-time and time off, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
+**What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add blocked
+time (a Block time, an Unavailable, a Fixed event or Days off), with its note, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
 it, start a scheduler run, and re-plan from now. It cannot make or change a repeating Todo with this tool.
 
 **On a calendar that is not turned on,** an agent can only read it and set a Todo's scheduling, and is told that nothing
@@ -479,7 +512,7 @@ what it may write, so that nothing private reaches people who may not see it:
 
 | What it writes to | What it can still do |
 |---|---|
-| The operator's calendar | Move and place blocks, add busy time and time off, change a day's hours and skip a repeating Todo, with a title or a reason if it has one. Those words are kept as [private words](#private-words): only people and agents who can read every private board the agent had read are shown them, and everyone else sees **Busy** and no reason. It can also ignore or unlink an event (without a reason), re-plan, and start a run |
+| The operator's calendar | Move and place blocks, add blocked time and days off, change a day's hours and skip a repeating Todo, with a title, a note or a reason if it has one. Those words are kept as [private words](#private-words): only people and agents who can read every private board the agent had read are shown them, and everyone else sees **Busy** and no reason. It can also ignore or unlink an event (without a reason), re-plan, and start a run |
 | A member's calendar | The same. Words go on the calendar as they are if that member's calendar and personal board are the only private things it has read, and are kept as private words if it has read others |
 | A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Change its due or start date, as long as the edit is only the date. Nothing else about it: not its title, notes, person or priority, and no date with any of those beside it |
 
@@ -488,19 +521,20 @@ remote connector is free again [an hour after its last private read](private-boa
 
 #### Private words
 
-A title or a reason an agent gives after reading something private is kept apart from the calendar: the busy block,
+A title or a note an agent gives after reading something private, or a reason for a change, is kept apart from the calendar: the blocked time,
 the day's change and the record of the change hold none of it. Who is shown it is worked out each time, from the boards
 the agent had read when it wrote it:
 
 - A person or agent who can read **every** one of those boards sees the words, in the calendar, in Recent changes and
   in the answer to a write. An agent shown them is marked with those boards, as for an event's title, and is then held to
   the same limits as above.
-- Everyone else sees **Busy**, or no reason, and nothing says there is more. Google, board hooks and their run history,
+- Everyone else sees **Busy**, or no note, and nothing says there is more. Google, board hooks and their run history,
   notices, quick fixes, search and the scheduler's runs never have the words.
 - Someone who cannot see the words can still move, change or delete the block. The words stay with it. Writing the
-  title or the reason again, by anyone, replaces them, and clearing the field clears them. A title or reason sent back
+  title or the note again, by anyone, replaces them, and clearing the field clears them. A title or note sent back
   exactly as it was read changes nothing, and someone who is shown none cannot clear the words by sending none, so saving
-  only a new time keeps the words private.
+  only a new time keeps the words private. A Fixed event whose title is private still counts as having one, so someone
+  who sees **Busy** can change its time, and is told nothing of a title.
 - Deleting busy time takes the words out of view at once and holds them with the change, so that the delete can still be
   undone. Undoing it gives them back as private words, whoever undoes it, and the answer to the undo does not carry them.
   They are let go once the delete has been undone.
@@ -509,7 +543,7 @@ the agent had read when it wrote it:
 ### Hooks
 
 A [board hook](board-hooks.md#calendar-events) can start an employee, run a command or send a message when
-the operator's calendar changes: busy time, time off, a moved or pinned block, a Google sync, or a Todo that becomes at
+the operator's calendar changes: blocked time, days off, a moved or pinned block, a Google sync, or a Todo that becomes at
 risk. Nothing a board member does sets one off. When an employee changes a member's calendar, a hook is told only
 whose calendar it is, what kind of change it was and how many, never the times, Todos or titles.
 
@@ -659,7 +693,7 @@ Below the settings, write rules in your own words:
 ```
 
 A run reads them as guidance. Placement does not read them, so a new block may break a rule until the next run. Pins,
-fixed times, busy time and time off always win. Text inside `<!-- -->` is ignored, so write your rules outside the
+fixed times, blocked time and days off always win. Text inside `<!-- -->` is ignored, so write your rules outside the
 example comment.
 
 ### If the file has a mistake

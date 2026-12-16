@@ -239,15 +239,15 @@ describe("the calendar tab", () => {
     expect(within(detail).queryAllByRole("button")).toHaveLength(0)
   })
 
-  it("calls busy time with no title Busy, in the grid and over the whole day, and opens it with none to change", async () => {
+  it("calls busy time with no title Busy, and a whole day with none Days off, and opens it with none to change", async () => {
     const untitled = {
-      id: "busy_1", title: null, start: `${TODAY}T13:00:00.000Z`, end: `${TODAY}T14:00:00.000Z`, allDay: false, repeat: null,
+      id: "busy_1", kind: "unavailable" as const, note: null, title: null, start: `${TODAY}T13:00:00.000Z`, end: `${TODAY}T14:00:00.000Z`, allDay: false, repeat: null,
       bufferBeforeMin: null, bufferAfterMin: null, seriesStart: `${TODAY}T13:00:00.000Z`, seriesEnd: `${TODAY}T14:00:00.000Z`,
     }
     const whole = { ...untitled, id: "busy_2", allDay: true, start: `${TODAY}T00:00:00.000Z`, end: "2026-03-07T00:00:00.000Z" }
     show(<DesktopCalendar withLists={false} />, { busy: [untitled, whole] })
-    expect(await screen.findByRole("button", { name: "Busy" })).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Busy, Busy block" }))
+    expect(await screen.findByRole("button", { name: "Days off" })).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Busy, Unavailable" }))
     expect(((await screen.findByLabelText("Title (optional)")) as HTMLInputElement).value).toBe("")
   })
 

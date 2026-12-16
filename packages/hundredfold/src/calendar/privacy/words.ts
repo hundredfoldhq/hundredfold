@@ -19,7 +19,7 @@ import { privateBoards, type Visibility } from "./readable.js";
 
 /** The fields of each thing that can hold private words. */
 export const PRIVATE_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  busy: ["title", "reason"],
+  busy: ["title", "note"],
   override: ["reason"],
 };
 
