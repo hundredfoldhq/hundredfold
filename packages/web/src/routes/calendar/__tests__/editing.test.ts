@@ -109,4 +109,19 @@ describe("the busy block form", () => {
     expect(busyInput({ ...form, title: "  " }, undefined, "UTC")).toMatchObject({ title: null })
     expect(busyForm({ ...stored, title: null }, "", "UTC").title).toBe("")
   })
+
+  it("leaves the title out when it was not edited, so words the gateway keeps are not published or cleared", () => {
+    const moved = (block: BusyWire) => ({ ...busyForm(block, "", "UTC"), start: "16:00", end: "16:30" })
+    // One that reads the title sends it back as it was: left out. One shown none: left out, not sent as null.
+    expect("title" in (busyInput(moved(stored), stored, "UTC") as object)).toBe(false)
+    const hidden = { ...stored, title: null }
+    expect("title" in (busyInput(moved(hidden), hidden, "UTC") as object)).toBe(false)
+    expect(busyInput(moved(hidden), hidden, "UTC")).toMatchObject({ start: "2026-03-02T16:00:00.000Z" })
+  })
+
+  it("sends a title that was edited, or taken away", () => {
+    const form = busyForm(stored, "", "UTC")
+    expect(busyInput({ ...form, title: "Pickup" }, stored, "UTC")).toMatchObject({ title: "Pickup" })
+    expect(busyInput({ ...form, title: " " }, stored, "UTC")).toMatchObject({ title: null })
+  })
 })

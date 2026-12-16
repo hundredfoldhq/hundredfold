@@ -9,7 +9,7 @@ import {
   type BusyBlock, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
 import { addProgress } from "./progress.js";
-import { dropHeld, heldWords, liveWords, patchTo, PRIVATE_FIELDS, sameWords } from "./privacy/words.js";
+import { dropHeld, heldWords, liveWords, patchTo, PRIVATE_FIELDS, sameWords, type WordPatch, type WordSet } from "./privacy/words.js";
 import { makeRoom, PASSED, standing, unsettled, type Placing } from "./put-back.js";
 import { CalendarError } from "./request.js";
 import { withItsRun } from "./runs/store.js";
@@ -71,12 +71,23 @@ function refusal({ source, entity, after }: CalendarChange): CalendarError {
   return new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back");
 }
 
-/** What an undo does to a thing's private words: back to those the change held before it (C57.3), whoever undoes it. */
-const wordsBefore = (db: DatabaseType, change: CalendarChange) => patchTo(change.entity, heldWords(db, change.id, "before"));
+/**
+ * What an undo does to a thing's private words: back to those the change held before it (C57.3), whoever undoes it. A
+ * field named in `leave` is left as it is, as the note on a busy block is by an ordinary undo.
+ */
+function wordsBefore(db: DatabaseType, change: CalendarChange, leave: readonly string[] = []): WordPatch {
+  const patch = patchTo(change.entity, heldWords(db, change.id, "before"));
+  for (const field of leave) patch.delete(field);
+  return patch;
+}
+
+/** A thing's reason is a note on it, which `isStill` does not look at either, so it does not make a change superseded. */
+const withoutNotes = (set: WordSet): WordSet => new Map([...set].filter(([field]) => field !== "reason"));
 
 /** Whether the private words are as the change left them. A change with none, on a thing with none, is as it left them. */
 const wordsAsLeft = (db: DatabaseType, change: CalendarChange): boolean =>
-  !PRIVATE_FIELDS[change.entity] || sameWords(liveWords(db, change.entity, change.entityId), heldWords(db, change.id, "after"));
+  !PRIVATE_FIELDS[change.entity]
+  || sameWords(withoutNotes(liveWords(db, change.entity, change.entityId)), withoutNotes(heldWords(db, change.id, "after")));
 
 /** Whether what is stored is still what the image says; a block's reason is only a note on it. */
 const isStill = (stored: object | undefined, image: Image | null): boolean =>
@@ -201,7 +212,8 @@ const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
       const stored = readBusy(db, change.entityId);
       if (!change.before) return void deleteBusy(db, set, stored!);
       const fresh = { id: change.entityId, owner: change.owner, createdBy: set.actor, reason: null };
-      writeBusy(db, set, { ...(stored ?? fresh), ...change.before } as BusyBlock, wordsBefore(db, change));
+      // A block that is still there keeps its reason, as it does without private words; one put back gets it back.
+      writeBusy(db, set, { ...(stored ?? fresh), ...change.before } as BusyBlock, wordsBefore(db, change, stored ? ["reason"] : []));
     },
   },
   override: {
@@ -210,8 +222,8 @@ const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
       const stored = readOverride(db, change.owner, overrideDate(change));
       if (!change.before) return void deleteOverride(db, set, stored!);
       const words = wordsBefore(db, change);
-      // Put back with its private reason, the day's reason is not the calendar's own word for it.
-      writeOverride(db, set, { owner: change.owner, reason: words.get("reason") ? null : UNDONE, createdBy: set.actor, ...change.before } as DayOverride, words);
+      // The row says "Undone" whatever the day had, so a reader off the board cannot tell it had private words (C57.4).
+      writeOverride(db, set, { owner: change.owner, reason: UNDONE, createdBy: set.actor, ...change.before } as DayOverride, words);
     },
   },
   event: { read: eventState, restore: ({ db, set, change }) => restoreEvent(db, set, change) },

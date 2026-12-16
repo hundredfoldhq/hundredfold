@@ -425,7 +425,8 @@ the agent had read when it wrote it:
 - Everyone else sees **Busy**, or no reason, and nothing says there is more. Google, board hooks and their run history,
   notices, quick fixes, search and the scheduler's runs never have the words.
 - Someone who cannot see the words can still move, change or delete the block. The words stay with it. Writing the
-  title or the reason again, by anyone, replaces them, and clearing the field clears them.
+  title or the reason again, by anyone, replaces them, and clearing the field clears them. A title or reason sent back
+  exactly as it was read changes nothing, so saving only a new time keeps the words private.
 - Deleting busy time takes the words out of view at once and holds them with the change, so that the delete can still be
   undone. Undoing it gives them back as private words, whoever undoes it, and the answer to the undo does not carry them.
   They are let go once the delete has been undone.

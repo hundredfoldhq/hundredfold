@@ -114,7 +114,7 @@ export function readOverride(db: DatabaseType, owner: string, date: string): Day
   return row && overrideOf(row);
 }
 
-const overrideId = (owner: string, date: string): string => `${owner}/${date}`;
+export const overrideId = (owner: string, date: string): string => `${owner}/${date}`;
 const overrideImage = ({ date, kind, ranges }: DayOverride) => ({ date, kind, ranges });
 
 export function writeOverride(db: DatabaseType, set: ChangeSet, override: DayOverride, words?: WordPatch): number {
