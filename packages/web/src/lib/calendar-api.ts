@@ -78,8 +78,19 @@ export interface ExternalWire {
 export type EstimateKindWire = "confirmed" | "suggested" | "default"
 export type BlockSourceWire = "placer" | "run" | "person" | "fixed" | "google"
 
+/** A board the reply names, and its colour's number: 0 is the personal one, and the others are 1 to 5 in the order the
+ *  boards were made, then again from 1. Everybody is sent the same number for a board. */
+export interface BoardHueWire {
+  slug: string
+  displayName: string | null
+  hue: number
+  personal?: true
+}
+
 export interface BlockWire {
   id: string
+  /** Its Todo's board, by slug; absent where the Todo is not told, or is on none. */
+  board?: string
   /** Absent for a viewer who may not read the Todo: the block then reads as busy time. */
   todoId?: string
   title?: string | null
@@ -98,6 +109,7 @@ export interface BlockWire {
 }
 
 export interface DeadlineWire {
+  board?: string
   todoId: string
   title: string
   dueAt: string
@@ -112,6 +124,7 @@ export interface DeadlineWire {
  * and both null for a repeat with no set time, which is a line on its day and not at an hour.
  */
 export interface PreviewWire {
+  board?: string
   seriesId: string
   date: string
   start: string | null
@@ -124,6 +137,7 @@ export interface PreviewWire {
 export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot" | "sprint_not_started"
 
 export interface UnscheduledWire {
+  board?: string
   todoId: string
   title: string
   dueAt: string | null
@@ -206,6 +220,7 @@ export interface SyncWire {
 
 export interface BlockChangeWire {
   kind: "added" | "moved" | "removed"
+  board?: string
   blockId: string
   todoId: string
   title: string | null
@@ -256,6 +271,8 @@ export interface CalendarWire {
   deadlines: DeadlineWire[]
   /** Each repeat's days to come that have no Todo yet; absent from a gateway that does not send them. */
   previews?: PreviewWire[]
+  /** The boards of what the reply names, in the order they were made; absent from a gateway that does not send them. */
+  boards?: BoardHueWire[]
   unscheduled: UnscheduledWire[]
   atRisk: AtRiskWire[]
   days: DayLoadWire[]

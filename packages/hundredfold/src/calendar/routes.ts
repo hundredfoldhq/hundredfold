@@ -9,6 +9,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { BLOCK_ROUTES } from "./block-routes.js";
 import { BUSY_ROUTES } from "./busy-routes.js";
+import { withBoards } from "./board-hues.js";
 import type { CalendarCaller } from "./caller.js";
 import { CHANGE_ROUTES } from "./change-routes.js";
 import { EVENT_ROUTES } from "./google/event-routes.js";
@@ -110,7 +111,7 @@ function readCalendar(r: CalendarRequest): void {
   const range = readRange(query.get("from"), query.get("to"), ownerTimeZone(db, owner, config));
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
-  const reply = calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config));
+  const reply = withBoards(db, calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config)));
   json(r.res, { ...reply, enabled: readCalendarOwner(db, owner)?.enabled === true, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 
