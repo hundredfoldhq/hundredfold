@@ -8,10 +8,14 @@ import { usageFixture } from '@/components/chat/session-status/__tests__/fixture
 import type { ContextUsageWire } from '@/lib/api-context-usage'
 import { ChatInspector } from '../chat-inspector'
 import type { SessionInspectorWire } from '../inspector-api'
-import { resetInspectorStoreForTest, revealInspectorSection } from '../inspector-store'
+import { inspectorTabOf, pendingInspectorReveal, resetInspectorStoreForTest, revealInspectorSection, setInspectorTab } from '../inspector-store'
+import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { takeScheduledEdit, useScheduledEditRequest } from '@/components/chat/scheduled-edit-request'
 
 const fetchMock = vi.fn()
+// The tree itself is covered by its own tests; here only that the tab shows it.
+vi.mock('../sessions-panel', () => ({ SessionsPanel: () => <div data-testid="sessions-panel" /> }))
+const sessionActions = { pinnedIds: new Set<string>() } as unknown as PaneSessionActions
 vi.mock('@/lib/auth', async (orig) => ({ ...(await orig<typeof import('@/lib/auth')>()), authFetch: (...a: unknown[]) => fetchMock(...a) }))
 
 const json = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body), headers: new Headers({ 'content-type': 'application/json' }) })
@@ -56,7 +60,7 @@ beforeEach(() => {
   })
 })
 
-function renderInspector(extra: { loading?: boolean; layout?: 'column' | 'overlay' | 'sheet'; onClose?: () => void } = {}) {
+function renderInspector(extra: { loading?: boolean; layout?: 'column' | 'overlay' | 'sheet'; onClose?: () => void; statusControl?: ReactNode; tabs?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const ui = (node: ReactNode) => (
     <QueryClientProvider client={client}>
@@ -75,6 +79,8 @@ function renderInspector(extra: { loading?: boolean; layout?: 'column' | 'overla
       status="idle"
       modelControl={<button type="button">Opus · High</button>}
       fallbackControl={<button type="button">Fallback</button>}
+      statusControl={extra.statusControl}
+      sessionActions={extra.tabs ? sessionActions : undefined}
       onClose={extra.onClose ?? (() => {})}
     />,
   ))
@@ -117,6 +123,86 @@ describe('the context inspector', () => {
     const model = await section('Model')
     expect(within(model).getByRole('button', { name: 'Opus · High' })).toBeTruthy()
     expect(within(model).getByRole('button', { name: 'Fallback' })).toBeTruthy()
+  })
+
+  it("tells what the session is working on above the sections, and draws no block when it is idle", async () => {
+    const working = renderInspector({ statusControl: <span role="status">Senior Developer working</span> })
+    await section('Model')
+    const status = document.querySelector('[data-inspector-status]') as HTMLElement
+    expect(within(status).getByRole('status').textContent).toBe('Senior Developer working')
+    expect(status.nextElementSibling?.getAttribute('data-inspector-section')).not.toBeNull()
+    working.unmount()
+    renderInspector({ statusControl: null })
+    await section('Model')
+    expect((document.querySelector('[data-inspector-status]') as HTMLElement).childElementCount).toBe(0)
+  })
+
+  it('in the phone sheet has a Context tab and a Sessions tab, and shows the one pressed', async () => {
+    renderInspector({ tabs: true, layout: 'sheet' })
+    await section('Model')
+    expect(screen.getByRole('tab', { name: 'Context' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByTestId('sessions-panel')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    expect(screen.getByRole('tab', { name: 'Sessions' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByTestId('sessions-panel')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Model' })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
+    expect(await section('Model')).toBeTruthy()
+  })
+
+  it('closes the phone sheet when the tab already shown is pressed again', async () => {
+    const onClose = vi.fn()
+    renderInspector({ tabs: true, layout: 'sheet', onClose })
+    await section('Model')
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('tab', { name: 'Sessions' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens on the Sessions tab when the Sessions button asks, and takes the request', async () => {
+    renderInspector({ tabs: true })
+    await section('Model')
+    act(() => { revealInspectorSection('S1', 'sessions') })
+    expect(await screen.findByTestId('sessions-panel')).toBeTruthy()
+    await waitFor(() => expect(pendingInspectorReveal('S1')).toBeNull())
+    act(() => { revealInspectorSection('S1', 'teammates') })
+    expect(inspectorTabOf('S1')).toBe('context')
+    expect(await section('Model')).toBeTruthy()
+  })
+
+  it('beside the chat draws no tabs (the rail chooses the view) and titles the view shown', async () => {
+    const column = renderInspector({ tabs: true })
+    await section('Model')
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Context' })).toBeTruthy()
+    act(() => { setInspectorTab('S1', 'sessions') })
+    expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeTruthy()
+    expect(screen.getByTestId('sessions-panel')).toBeTruthy()
+    act(() => { setInspectorTab('S1', 'context') })
+    column.unmount()
+  })
+
+  it('names itself and its close button after the view shown', async () => {
+    const onClose = vi.fn()
+    renderInspector({ onClose, tabs: true })
+    expect(await screen.findByRole('button', { name: 'Hide Context' })).toBeTruthy()
+    expect(screen.getByRole('complementary', { name: 'Context inspector' })).toBeTruthy()
+    act(() => setInspectorTab('S1', 'sessions'))
+    expect(screen.getByRole('complementary', { name: 'Sessions inspector' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Sessions' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('draws the tabs in the phone sheet, and has none where there are no session actions', async () => {
+    const sheet = renderInspector({ tabs: true, layout: 'sheet' })
+    await section('Model')
+    expect(screen.getByRole('tablist', { name: 'Inspector views' })).toBeTruthy()
+    sheet.unmount()
+    renderInspector()
+    await section('Model')
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Context' })).toBeTruthy()
   })
 
   it('shows the context used with Compact now, and why it cannot run while the turn does', async () => {

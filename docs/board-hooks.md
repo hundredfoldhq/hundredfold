@@ -317,8 +317,18 @@ for it. With no operator channel set up, or `notifications.events.calendar: fals
 
 - **spawn**: `spawnSession` in-process with the rendered prompt, the configured
   employee/engine/model/effortLevel, no parent session (a hook session's callback
-  must not wake the actor's session), and hook provenance. Run outcome: `ok` with
-  the session id, or `error`.
+  must not wake the actor's session), hook provenance and the title `Hook <name>: <Todo id>`. Run outcome:
+  `ok` with the session id, or `error`. The session is linked to the Todo that fired the hook as a
+  consultation (`session_linked`, `role: "consult"`, `via: "hook"`, `hook: "<name>"`, actor `hook:<name>`), so
+  the Todo's session list and the session's inspector name each other. A consultation is never the Todo's
+  executor: it does not derive `executing`, take Dispatch's place or make its employee the Todo's owner. A
+  link the gateway refuses (a department-scoped employee on another department's Todo) is logged and
+  leaves the session running unlinked. A `via: "hook"` link fires no hook. While it only consults, a hook's session is
+  not its employee's session on the Todo: a later delegation or mention starts the employee a session of their
+  own. If the session starts the Todo itself (its employee is the assignee and it moves the Todo to `executing`),
+  it is relinked as `execute` and counts as that employee's session and as the Todo's executor. The hook's link
+  does not hold the session: if it starts a different Todo of its employee's, the link moves there. The first
+  Todo then keeps the `session_linked` event but no longer lists the session.
 - **command**: `/bin/sh -c <run>`, payload JSON on stdin; environment is the
   scrubbed child env plus `HUNDREDFOLD_HOOK_NAME`, `HUNDREDFOLD_HOOK_EVENT`, `HUNDREDFOLD_HOOK_FIRE_ID`,
   `HUNDREDFOLD_HOOK_TODO_ID`, `HUNDREDFOLD_HOOK_FROM`, `HUNDREDFOLD_HOOK_TO`, `HUNDREDFOLD_HOOK_ACTOR`,

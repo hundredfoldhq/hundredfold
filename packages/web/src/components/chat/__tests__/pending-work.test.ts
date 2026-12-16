@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   BACKGROUND_ACTIVITY_STALE_MS,
   answerCaption,
+  hasActivityStatus,
   pendingWork,
   pendingWorkChangesAt,
 } from '../pending-work'
@@ -88,5 +89,19 @@ describe('pendingWorkChangesAt', () => {
     expect(pendingWorkChangesAt(agents, pendingWork(agents, null, NOW))).toBeNull()
     const quiet = activity({ activeMonitors: 1, lastActivityAt: new Date(NOW - BACKGROUND_ACTIVITY_STALE_MS - 1).toISOString() })
     expect(pendingWorkChangesAt(quiet, pendingWork(quiet, null, NOW))).toBeNull()
+  })
+})
+
+describe('hasActivityStatus', () => {
+  it('is true for sessions delegated below this one, or for background work the turn left running', () => {
+    expect(hasActivityStatus(null, delegated(1), NOW)).toBe(true)
+    expect(hasActivityStatus(activity({ backgroundAgents: 1 }), null, NOW)).toBe(true)
+  })
+
+  it('is false when there is nothing to say, and for model requests that went quiet', () => {
+    expect(hasActivityStatus(null, null, NOW)).toBe(false)
+    expect(hasActivityStatus(null, delegated(0), NOW)).toBe(false)
+    const stale = activity({ activeStreams: 2, lastActivityAt: new Date(NOW - BACKGROUND_ACTIVITY_STALE_MS - 1000).toISOString() })
+    expect(hasActivityStatus(stale, null, NOW)).toBe(false)
   })
 })
