@@ -159,7 +159,7 @@ import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
-import { claimedDeliveryInto, deliveryIdOf } from "./own-delivery.js";
+import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal } from "./own-delivery.js";
 import { hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
@@ -4554,6 +4554,14 @@ export async function handleApiRequest(
         res.writeHead(409, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "callback parent mismatch" }));
         return;
+      }
+      // Whoever made a delivery and whenever it was claimed, it is judged again as it is carried out (own-delivery.ts).
+      const refusal = callbackDelivery?.status === "pending" ? deliveryRefusal(callbackDelivery, session) : undefined;
+      if (callbackDelivery && refusal) {
+        deadLetterSessionDelivery(callbackDelivery.id, refusal);
+        releaseSelfCompactionOfDelivery(callbackDelivery);
+        withdrawPendingSwitchOfDelivery(callbackDelivery);
+        return json(res, { status: "not_delivered", sessionId: session.id, reason: refusal }, 409);
       }
       if (callbackDelivery?.status === "accepted") {
         return json(res, {

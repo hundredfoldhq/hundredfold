@@ -150,6 +150,61 @@ describe("cron and connectors", () => {
   });
 });
 
+describe("every place that makes a delivery", () => {
+  /**
+   * Every file that claims a row in the delivery ledger, with how many claims, and who is behind each and how it is judged.
+   * Whatever the maker, `deliveryRefusal` (gateway/own-delivery.ts) judges the delivery again at the message route as it is
+   * carried out: the chat's employee must still be its person's own (C83), and a delivery about a Todo goes only to a chat
+   * `deliveryRefused` lets be told of it (C78). A new maker has to be added here, with its note, or this test fails.
+   */
+  const MAKES_DELIVERIES: Record<string, { claims: number; note: string }> = {
+    "work-items/quiet-watch.ts": { claims: 1, note: "the gateway's own words about a Todo, into the session working it or the owner above; judged live by the Todo" },
+    "work-items/child-settle-wake.ts": { claims: 1, note: "the gateway's own words about a Todo's children, into its owner's session; judged live by the Todo" },
+    "heartbeats/delivery.ts": { claims: 1, note: "a session's own words into itself: the owner is the verified caller, and no route arms one on another chat; judged live by the chat's standing" },
+    "gateway/delegation-handoff.ts": { claims: 1, note: "a delegator's brief into the delegate's live session: reachRefusalFor and dispatchRefusal at the route with the starter of whoever asked, mayMessageSession for a reused chat; judged live by the Todo" },
+    "gateway/todo-employee-session.ts": { claims: 2, note: "a mention, tag, reply or wake: deliveryRefused and wakeRefusal before the claim (a tag by the comment's recorded author, readerOfComment); the same two again live" },
+    "gateway/self-compaction-api.ts": { claims: 2, note: "a session's own handoff into itself; judged live by the chat's standing" },
+    "gateway/lateral-send-watch.ts": { claims: 1, note: "the gateway's notice to the sender of a send mayMessageSession let through, into the sender's own chat; judged live by the chat's standing" },
+    "sessions/callbacks.ts": { claims: 4, note: "a child's reply or state to the parent named where the child was made (mayNameSession with reach, the caller of a delegation), a nudge to the child itself, and a manager's skip-level notice; judged live by the standing and, for the notice, the Todo it names" },
+    "sessions/restart-resume.ts": { claims: 2, note: "the gateway's own nudge into the session it interrupted; judged live by the chat's standing" },
+    "sessions/lost-background-tasks.ts": { claims: 1, note: "the gateway's own nudge into the session that lost them; judged live by the chat's standing" },
+    "decisions/service.ts": { claims: 1, note: "an answer to the asker or the Todo's owner: answerReaches at the route, starterOfRecordedAnswer at the boot retry, deliveryRefused; judged live again" },
+  };
+  /** What puts a person's words into a chat without a ledger row, and how it is judged. */
+  const SPEAKS_WITHOUT_A_ROW: Record<string, string> = {
+    "voice/deliver.ts": "a person's spoken words into the chat they attached to: hidesSessionSocket (reading, C78) when the socket opens, chatStandingRefusal (C83) as each is delivered",
+  };
+  const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "__tests__" ? [] : walk(full);
+    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [full] : [];
+  });
+  const claimsOf = (file: string): number => (fs.readFileSync(file, "utf-8").match(/\bclaimSessionDelivery(?:WithinSourceLimit)?\(/g) ?? []).length;
+
+  it("has a note for each: a maker added without one fails here", () => {
+    const found: Record<string, number> = {};
+    for (const file of walk(src)) {
+      const name = path.relative(src, file);
+      if (name === "sessions/registry.ts" || name === "sessions/migrate.ts") continue;
+      const claims = claimsOf(file);
+      if (claims > 0) found[name] = claims;
+    }
+    expect(found).toEqual(Object.fromEntries(Object.entries(MAKES_DELIVERIES).map(([file, entry]) => [file, entry.claims])));
+    expect(fs.readFileSync(path.join(src, "sessions/registry.ts"), "utf-8").match(/INSERT INTO callback_deliveries \(/g)).toHaveLength(1);
+    for (const file of Object.keys(SPEAKS_WITHOUT_A_ROW)) {
+      const text = fs.readFileSync(path.join(src, file), "utf-8");
+      expect(claimsOf(path.join(src, file)), file).toBe(0);
+      expect(text, `${file} must judge the chat's standing`).toContain("chatStandingRefusal(");
+    }
+    for (const [file, entry] of Object.entries(MAKES_DELIVERIES)) expect(entry.note.length, file).toBeGreaterThan(20);
+  });
+
+  it("is carried out only after the message route has judged it again", () => {
+    const route = fs.readFileSync(path.join(src, "gateway/api.ts"), "utf-8");
+    expect(route).toMatch(/callbackDelivery\?\.status === "pending" \? deliveryRefusal\(callbackDelivery, session\)/);
+  });
+});
+
 describe("where its persona is read", () => {
   const PERSONA = "private words";
 
@@ -511,6 +566,92 @@ describe("the gateway's own sends into a chat", () => {
     const { enqueueViaMessageRoute } = await import("../../gateway/self-compaction-api.js");
     await expect(enqueueViaMessageRoute(id, "compact now", "Compacting")).resolves.toBeUndefined();
     expect(kinds(id)).toEqual([{ kind: "self-compaction-turn", status: "accepted" }]);
+  });
+
+  /** A delivery of any kind claimed and leased the way the gateway does it just before it sends. */
+  function claimedAbout(target: string, label: string, about: { sourceKind: "session" | "work-item"; sourceId: string; deliveryKind: string; meta?: Record<string, unknown> }): string {
+    const { delivery } = registry.claimSessionDelivery({
+      targetSessionId: target, sourceKind: about.sourceKind, sourceId: about.sourceId, sourceAttempt: `probe:${label}:${Math.random()}`,
+      sourceOutcome: "probe", sourceVersion: 1, deliveryKind: about.deliveryKind,
+      payload: { message: "hello", displayMessage: "hello", ...(about.meta ? { meta: about.meta } : {}) },
+    } as never);
+    expect(registry.claimSessionDeliveryAttempt(delivery.id, Date.now(), 60_000)).toBeDefined();
+    return delivery.id;
+  }
+  const statusOf = (id: string): string => h.db.prepare("SELECT status FROM callback_deliveries WHERE id = ?").pluck().get(id) as string;
+
+  it("carries a heartbeat, whatever armed it, into no chat whose employee is not its person's now, and into it again once it is", async () => {
+    await pointDeliveriesAtTheWorld();
+    (await import("../../sessions/callbacks.js")).__resetCallbackRetrySweepForTest();
+    const { armHeartbeat } = await import("../../heartbeats/store.js");
+    const { deliverHeartbeat } = await import("../../heartbeats/delivery.js");
+    const afterwards = async (id: string, kind: string): Promise<string[]> => {
+      for (let i = 0; i < 20; i++) {
+        const rows = h.db.prepare("SELECT status FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = ?").pluck().all(id, kind) as string[];
+        if (rows.length > 0 && rows.every((row) => row !== "pending")) return rows;
+        await wait();
+      }
+      return h.db.prepare("SELECT status FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = ?").pluck().all(id, kind) as string[];
+    };
+    const stored = (id: string): string[] => registry.getMessages(id).map((message) => String(message.content));
+    // Its person is disabled: the employee is started by nothing, and a heartbeat armed earlier is no exception.
+    const samsChat = await chat(s.sams, "other");
+    const beat = armHeartbeat({ ownerSessionId: samsChat, message: "keep going", everySeconds: 60 });
+    h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
+    try {
+      deliverHeartbeat(beat, 1);
+      expect(await afterwards(samsChat, "heartbeat")).toEqual(["dead_letter"]);
+      expect(stored(samsChat)).toEqual([]);
+    } finally {
+      h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.other.id);
+    }
+    deliverHeartbeat(beat, 2);
+    expect(await afterwards(samsChat, "heartbeat")).toEqual(["dead_letter", "accepted"]);
+    expect(stored(samsChat).join("\n")).toContain("keep going");
+    // A file in a personal department with no row behind it is started by nothing either.
+    const strayChat = await chat(s.stray, "op");
+    deliverHeartbeat(armHeartbeat({ ownerSessionId: strayChat, message: "keep going", everySeconds: 60 }), 1);
+    expect(await afterwards(strayChat, "heartbeat")).toEqual(["dead_letter"]);
+    expect(stored(strayChat)).toEqual([]);
+  });
+
+  it("carries what is about a Todo into no chat that may not be told of it, on any creator's delivery", async () => {
+    await pointDeliveriesAtTheWorld();
+    (await import("../../sessions/callbacks.js")).__resetCallbackRetrySweepForTest();
+    const { DELIVERY_ID_HEADER } = await import("../../gateway/own-delivery.js");
+    const outsiderChat = await chat(s.outsider, "op");
+    const plannerChat = await chat(s.planner, "op");
+    const aboutIt = [
+      { label: "quiet-watch", sourceKind: "work-item" as const, sourceId: s.opTodo, deliveryKind: "todo-quiet-nudge" },
+      { label: "child-settle-wake", sourceKind: "work-item" as const, sourceId: s.opTodo, deliveryKind: "todo-child-settled" },
+      { label: "delegation-handoff", sourceKind: "work-item" as const, sourceId: s.opTodo, deliveryKind: "todo-delegation" },
+      { label: "manager-visibility", sourceKind: "session" as const, sourceId: outsiderChat, deliveryKind: "manager-visibility", meta: { workItemId: s.opTodo } },
+    ];
+    for (const about of aboutIt) {
+      const refused = claimedAbout(outsiderChat, about.label, about);
+      const reply = await send(outsiderChat, { [DELIVERY_ID_HEADER]: refused }, { callbackDeliveryId: refused });
+      expect([about.label, reply.status, statusOf(refused)]).toEqual([about.label, 409, "dead_letter"]);
+      const told = claimedAbout(plannerChat, about.label, { ...about, sourceId: about.sourceKind === "session" ? plannerChat : about.sourceId });
+      const accepted = await send(plannerChat, { [DELIVERY_ID_HEADER]: told }, { callbackDeliveryId: told });
+      expect([about.label, accepted.status < 300, statusOf(told)]).toEqual([about.label, true, "accepted"]);
+    }
+  });
+
+  it("says a person's spoken words into no chat whose employee is not its person's now", async () => {
+    const { deliverVoiceMessage } = await import("../../voice/deliver.js");
+    const say = (sessionId: string) => deliverVoiceMessage(h.context, { sessionId, text: "hello there", envelope: "", meta: {}, mode: "queue", operator: true });
+    const strayChat = await chat(s.stray, "op");
+    await expect(say(strayChat)).rejects.toThrow(/started by nothing/);
+    expect(registry.getMessages(strayChat)).toEqual([]);
+    const samsChat = await chat(s.sams, "other");
+    h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
+    try {
+      await expect(say(samsChat)).rejects.toThrow(/not an active owner/);
+      expect(registry.getMessages(samsChat)).toEqual([]);
+    } finally {
+      h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.other.id);
+    }
+    await expect(say(await chat(s.planner, "op"))).resolves.toMatchObject({ messageId: expect.any(String) });
   });
 
   it("gives up on the compaction turn when its send throws, and when the route refuses it, so the retry sweep never sends it later", async () => {

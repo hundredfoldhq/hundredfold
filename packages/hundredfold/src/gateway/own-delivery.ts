@@ -1,4 +1,9 @@
+import { deliveryRefused } from "../calendar/privacy/dispatch-refusal.js";
+import { sessionStanding } from "../calendar/privacy/personal-employees.js";
 import { getSessionDelivery } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
+import type { Session, SessionDelivery } from "../shared/types.js";
+import { getWorkItem, type WorkItem } from "../work-items/store.js";
 
 /** The header a send of the gateway's own carries: the id of the delivery it is making. */
 export const DELIVERY_ID_HEADER = "x-hundredfold-delivery";
@@ -29,4 +34,39 @@ export function claimedDeliveryInto(headers: Record<string, string | string[] | 
 export function deliveryIdOf(headers: Record<string, string | string[] | undefined>): string {
   const given = headers[DELIVERY_ID_HEADER];
   return typeof given === "string" ? given : "";
+}
+
+/** The Todo a delivery is about: the one it is sourced from, or the one a notice names (a manager's skip-level notice). */
+function subjectTodo(delivery: SessionDelivery): WorkItem | undefined {
+  if (delivery.sourceKind === "work-item") return getWorkItem(delivery.sourceId);
+  const named = delivery.payload.meta?.workItemId;
+  return typeof named === "string" ? getWorkItem(named) : undefined;
+}
+
+/**
+ * Why the gateway may not carry this delivery into this chat now, or undefined. Asked when it is carried out, whoever made it
+ * and whenever: a delivery is claimed before it is sent and may be retried or replayed later, and the chat, its person and the
+ * board have changed since. Two things are judged live, each by the function that judged it where it was made:
+ *  - the chat's employee: one that is no longer its person's own, or whose person is not an active owner account, is started
+ *    by nothing, a heartbeat or a restart nudge included (call C83);
+ *  - the Todo it is about: a chat that may not read it, or on a personal board any employee but its person's own, is told
+ *    nothing of it (call C78, `deliveryRefused`, the rule `deliverIntoSessionOutcome` applies before it claims one).
+ */
+export function deliveryRefusal(delivery: SessionDelivery, session: Pick<Session, "id" | "employee">): string | undefined {
+  const standing = chatStandingRefusal(session);
+  if (standing) return standing;
+  const todo = subjectTodo(delivery);
+  return todo && deliveryRefused(initDb(), session, todo) ? `${todo.id} is on a private board that chat may not be told of` : undefined;
+}
+
+/**
+ * Why nothing may be started in this chat now, whoever sends it, or undefined: its employee is no longer one of its person's
+ * own, or its person is not an active owner account (call C83, rule 6). A person's spoken words through the voice socket are
+ * judged by this too, since they go into the chat without a ledger row.
+ */
+export function chatStandingRefusal(session: Pick<Session, "id" | "employee">): string | undefined {
+  const standing = sessionStanding(initDb(), session.id, session.employee ?? null);
+  if (standing.kind === "stray") return "that chat's employee is no longer one of its person's own, and is started by nothing";
+  if (standing.kind === "personal" && !standing.activeOwner) return "that chat's employee belongs to a person who is not an active owner account, and is started by nothing";
+  return undefined;
 }
