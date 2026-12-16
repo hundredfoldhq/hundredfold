@@ -109,6 +109,8 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   // Engine-internal, and nothing in them reaches beyond the caller.
   ...rows("pass", ["GET"], "/api/status", "/api/features"),
   ...rows("pass", ["POST"], "/api/internal/hook"),
+  // A held session's server says the engine has its tools: it answers the caller's own session, and only while it is held.
+  ...rows("pass", ["POST"], "/api/internal/held/tools-served"),
 ];
 
 /**

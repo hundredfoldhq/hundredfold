@@ -2,7 +2,6 @@ export { resumePendingWebQueueItems } from "./callback-queue-recovery.js";
 import { awaitHandover, toolsServed } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { heldEvents } from "../sessions/held/events.js";
-import { TOOLS_SERVED_PATH } from "../mcp/held-handover.js";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -5411,7 +5410,8 @@ export async function handleApiRequest(
     }
 
     // POST /api/internal/held/tools-served: a held session's server says the engine has its tools (sessions/held/handover.ts)
-    if (method === "POST" && pathname === TOOLS_SERVED_PATH) {
+    // (the path is `TOOLS_SERVED_PATH`, spelt out so that the route lists can find it)
+    if (method === "POST" && pathname === "/api/internal/held/tools-served") {
       const identity = resolveCallerIdentity(req.headers, { sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true });
       if (identity.kind !== "session" || !isHeldSession(identity.callerId)) return json(res, { error: "forbidden" }, 403);
       return json(res, { served: toolsServed(identity.callerId) });
