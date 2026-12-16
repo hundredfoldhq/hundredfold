@@ -431,6 +431,24 @@ and cover only their own calendar.
 
 Google has its own sections on the same page; see [Google Calendar](#google-calendar).
 
+### Which account is the operator
+
+The **operator's** calendar is shared by every instance owner account. An owner who signs in with an account also has a
+calendar under their own name, which is a different place to look for the same person's work, so the app offers a choice
+between the two. **Which account is the operator?** names the account that is you, and for it the two become one:
+
+- The Todos assigned to that account, and Todos whose calendar was chosen as that account's, are planned on the operator's
+  calendar. The choice between the two is gone from the calendar and the sidebar.
+- Its own-name calendar is placed once, which lets go of the work it held, and is then turned off, if nothing you typed
+  is on it: busy time, days off, changed days, repeating Todos, blocks you placed by hand, a Google connection, schedules or
+  a calendar file you changed. If something is, the calendar stays on beside the operator's, and so does the choice
+  between them, and the setting says what keeps it. Nothing is moved to the operator's calendar for you.
+- Nothing is deleted. Choosing nobody puts the Todos back and turns the calendar back on if the choice turned it off.
+
+With one owner account it is the operator's by itself, once. With several, nothing changes until one of them chooses in
+**Settings → Calendar**; any owner account may choose, and an agent cannot. If the account that was chosen stops being an
+owner, the choice lapses and the page asks again. Other owner accounts keep both calendars as they were.
+
 ### Your calendar file
 
 Everything from **Planning** to **Scheduler** is kept in one file for each calendar, in the instance home. It is created

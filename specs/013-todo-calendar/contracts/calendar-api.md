@@ -89,6 +89,16 @@ calendar owner is anyone's to schedule.
 A session that carries private content may `PATCH` a Todo's schedule whatever board the Todo is on, as long as the
 body has no `reason`; with one it is `403 private_mark` unless that board may take the content (call C49).
 
+## The operator's account (call C60)
+
+| Method and path | Body | 200 response keys |
+|---|---|---|
+| `GET /api/calendar/operator-account` | | `accountId` (null while none), `lapsed` (a choice was made and its account is no longer an active owner), `state` (`unset`, `merged`, `kept`), `keptFor` (what typed on its own-name calendar keeps it on), `choices` (`[{id, displayName}]`, the active owner accounts) |
+| `PATCH /api/calendar/operator-account` | `accountId`: an account id, or null | the same |
+
+Both are for an owner account or the gateway token, never an agent session: `403 calendar_owner_forbidden`. An account that is not
+an active owner is `400 calendar_invalid`. The reply to the `PATCH` is the state after both calendars have been matched to the choice.
+
 ## Feature flag (existing route, one added key)
 
 | Method and path | Query / body | 200 response keys |
@@ -247,6 +257,7 @@ is on their own `status` (`status: "error"`, `lastError`); only the operator's c
 `company:changed` frames gain `entity: "calendar"` with `{owner, kind}` (no titles), sent only
 to sockets whose principal may read that owner's calendar. They are emitted from the calendar
 store's writes (one per committed change set, not per row), and as `kind: "run"` when a run starts, closes, is skipped
-or is undone and `kind: "sync"` when a sync goes through or fails, since neither need change anything on the calendar.
+or is undone, `kind: "sync"` when a sync goes through or fails, since neither need change anything on the calendar, and
+`kind: "account"` for each of the two calendars when the choice of the operator's account moved Todos between them (call C60).
 They are filtered with the same readable rule as `GET /api/calendar` (task T039b). The web app invalidates
 `['work-items', 'calendar', owner]`.

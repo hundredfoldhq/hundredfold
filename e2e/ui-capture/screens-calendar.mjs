@@ -40,6 +40,21 @@ async function openPlanSettings(page) {
   await putDown(page)
 }
 
+/**
+ * An owner account signed in on one browser (the sandbox answers every browser as the operator, with no account), and
+ * what the gateway says of which account is the operator's. Two owners, so the choice is real.
+ */
+const OWNER = { kind: 'operator', user: { id: 'sample-owner', displayName: 'Sample Owner' } }
+const OWNERS = [{ id: 'sample-owner', displayName: 'Sample Owner' }, { id: 'sample-second', displayName: 'Sample Second' }]
+const operatorAccount = (patch) => ({ accountId: null, lapsed: false, state: 'unset', keptFor: [], choices: OWNERS, ...patch })
+const asOwnerAccount = (setting) => async (page) => {
+  await page.route('**/api/auth/state', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), principal: OWNER } })
+  })
+  await page.route('**/api/calendar/operator-account', (route) => route.fulfill({ json: setting }))
+}
+
 export const CALENDAR_SCREENS = [
   {
     name: 'calendar-side',
@@ -108,6 +123,41 @@ export const CALENDAR_SCREENS = [
       })
     },
     // The service worker would answer the routed requests itself (capture.mjs).
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-owner',
+    calendar: true,
+    title: 'The calendar of the owner account that is the operator: no switch between Operator and their name',
+    url: () => '/calendar',
+    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    prepare: async (page) => {
+      await showDay(page)
+      await page.waitForTimeout(600)
+    },
+    setup: asOwnerAccount(operatorAccount({ accountId: 'sample-owner', state: 'merged' })),
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-owner-kept',
+    calendar: true,
+    title: 'The same, while typed rows keep the own-name calendar on: the switch stays',
+    url: () => '/calendar',
+    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    prepare: async (page) => {
+      await showDay(page)
+      await page.waitForTimeout(600)
+    },
+    setup: asOwnerAccount(operatorAccount({ accountId: 'sample-owner', state: 'kept', keptFor: ['busy time'] })),
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-operator',
+    calendar: true,
+    title: 'Settings, calendar: which account is the operator',
+    url: () => '/settings/calendar',
+    ready: 'Which account is the operator?',
+    setup: asOwnerAccount(operatorAccount()),
     serviceWorkers: 'block',
   },
   {

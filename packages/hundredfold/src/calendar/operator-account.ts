@@ -221,9 +221,10 @@ export function viewOperatorAccount(db: DatabaseType, home?: string): OperatorAc
   const lapsed = readOperatorChoice(db).state === "lapsed";
   if (accountId === null) return { accountId, lapsed, state: "unset", keptFor: [], choices };
   const own = `user:${accountId}`;
-  const on = readCalendarOwner(db, own)?.enabled === true;
-  return on
-    ? { accountId, lapsed, state: "kept", keptFor: typedOnCalendar(db, own, home), choices }
+  // On with nothing typed is a calendar that has yet to be turned off, so it reads as folded: it holds nothing to keep.
+  const keptFor = readCalendarOwner(db, own)?.enabled === true ? typedOnCalendar(db, own, home) : [];
+  return keptFor.length > 0
+    ? { accountId, lapsed, state: "kept", keptFor, choices }
     : { accountId, lapsed, state: "merged", keptFor: [], choices };
 }
 
