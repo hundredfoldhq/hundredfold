@@ -434,7 +434,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
               onKeyDown={onTabKeyDown}
               className={TAB_FACE_CLASS}
             >
-              <PaneTabFace tab={tab} active={active} focused={focused} rename={edit.input} titleId={titleId} nameSuffix={nameSuffixOf(tab)} />
+              <PaneTabFace tab={tab} active={active} focused={focused} rename={edit.input} titleId={titleId} nameSuffix={nameSuffixOf(tab)} pinFades={Boolean(tab.pinned && onUnpin)} />
             </div>
           </TabPreviewTrigger>
           <TabControls tab={tab} active={active} onClose={onClose} onPin={onPin} onUnpin={onUnpin} />

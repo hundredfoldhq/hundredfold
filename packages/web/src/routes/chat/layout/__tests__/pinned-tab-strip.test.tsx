@@ -12,6 +12,8 @@ const TABS: PaneTabItem[] = [
   { id: 'b', title: 'Beta', employee: 'op' },
 ]
 
+const classesOf = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
+
 function setup(props: Partial<PaneTabStripProps> = {}) {
   const handlers = {
     onActivate: vi.fn(), onClose: vi.fn(), onReorder: vi.fn(), onMoveIn: vi.fn(), onDropSession: vi.fn(), onKeep: vi.fn(), onPin: vi.fn(), onUnpin: vi.fn(),
@@ -41,15 +43,23 @@ describe('a strip with pinned tabs', () => {
     expect(document.querySelector('[data-pinned-end]')).toBeNull()
   })
 
-  it('has no close button on a pinned tab, and an X button that unpins it', () => {
+  it('has no close button on a pinned tab, and puts its X unpin button over the pin mark, in its place', () => {
     const { tab, onUnpin, onClose } = setup()
     expect(cellOf(tab('p1')).querySelector('[aria-label^="Close tab"]')).toBeNull()
     expect(cellOf(tab('a')).querySelector('[aria-label="Close tab Alpha"]')).not.toBeNull()
     const unpin = tabButton('Unpin tab Pinned one')
     expect(unpin.querySelector('svg')?.getAttribute('data-icon')).toBe('X')
     expect(unpin.title).toBe('Unpin tab Pinned one')
-    // The tab's pin mark stays, as the indicator that it is pinned.
-    expect(tab('p1').querySelector('[data-tab-pin-mark] svg')?.getAttribute('data-icon')).toBe('Pin')
+    expect(tab('p1').contains(unpin)).toBe(false)
+    const pinMark = tab('p1').querySelector('[data-tab-pin-mark]')!
+    expect(pinMark.querySelector('svg')?.getAttribute('data-icon')).toBe('Pin')
+    expect(pinMark.compareDocumentPosition(tab('p1').querySelector('[data-pane-tab-title]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The X lies over the face's pin mark: after a chat's emoji disc (px-2 + size-5 + gap-1.5), or at the right
+    // end of a kind tab where its mark follows the title (px-2 from the cell's right edge).
+    expect(unpin.className).toContain('absolute')
+    expect(classesOf(unpin)).toContain('left-[2.125rem]')
+    expect(classesOf(cellOf(tab('p2')).querySelector('[data-pane-tab-unpin]')!)).toContain('right-[0.5rem]')
+    expect(cellOf(tab('p1')).querySelectorAll('[data-pane-tab-unpin]')).toHaveLength(1)
     fireEvent.click(unpin)
     expect(onUnpin).toHaveBeenCalledWith('p1')
     expect(onClose).not.toHaveBeenCalled()
@@ -66,14 +76,26 @@ describe('a strip with pinned tabs', () => {
     expect(onActivate).not.toHaveBeenCalled()
   })
 
-  it('hides the pin and unpin glyphs and emoji on a mouse until hover or focus, and shows them on touch', () => {
+  it('hides the pin and unpin glyphs and emoji on a mouse until hover or focus, and swaps the pin for the X in place', () => {
     const { tab } = setup()
     const hidden = ['hoverable:w-0', 'hoverable:opacity-0', 'hoverable:group-hover/pane-tab:w-4', 'hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:w-4']
-    for (const el of [cellOf(tab('a')).querySelector('[data-pane-tab-pin]')!, cellOf(tab('p1')).querySelector('[data-pane-tab-unpin]')!]) {
-      for (const cls of hidden) expect(el.className).toContain(cls)
-      // Collapsed state is only under the hoverable variant: with no hover (touch) none of it applies.
-      expect(el.className.split(' ').filter((cls) => cls.startsWith('w-0') || cls === 'opacity-0')).toEqual([])
+    const pin = cellOf(tab('a')).querySelector('[data-pane-tab-pin]')!
+    for (const cls of hidden) expect(pin.className).toContain(cls)
+    // Collapsed state is only under the hoverable variant: with no hover (touch) none of it applies.
+    expect(pin.className.split(' ').filter((cls) => cls.startsWith('w-0') || cls === 'opacity-0')).toEqual([])
+
+    // On a mouse the pin mark shows at rest, and it and the X swap on hover or keyboard focus; on touch the X
+    // shows in the mark's place from the start.
+    const pinGlyph = tab('p1').querySelector('[data-tab-pin-mark] svg')!
+    for (const cls of ['hidden', 'hoverable:grid', 'hoverable:group-hover/pane-tab:hidden', 'hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:hidden']) {
+      expect(classesOf(pinGlyph)).toContain(cls)
     }
+    const unpin = cellOf(tab('p1')).querySelector('[data-pane-tab-unpin]')!
+    for (const cls of ['hoverable:invisible', 'hoverable:group-hover/pane-tab:visible', 'hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:visible']) {
+      expect(classesOf(unpin)).toContain(cls)
+    }
+    expect(classesOf(unpin).filter((cls) => cls === 'invisible' || cls.startsWith('hoverable:w-0'))).toEqual([])
+
     const emoji = tab('p1').querySelector('[data-pane-tab-emoji]')!
     expect(emoji.className).toContain('hoverable:max-w-0')
     expect(emoji.className).toContain('hoverable:group-hover/pane-tab:max-w-5')
@@ -132,9 +154,11 @@ describe('a strip with pinned tabs', () => {
     expect(tab('b').title).toBe('Beta')
   })
 
-  it('offers no pin controls or menu without the pin callbacks', () => {
+  it('offers no pin controls or menu without the pin callbacks, and a pinned tab keeps its plain pin mark', () => {
     const { tab } = setup({ onPin: undefined, onUnpin: undefined })
     expect(tab('a').querySelector('[data-pane-tab-pin]')).toBeNull()
+    expect(tab('p1').querySelector('[data-pane-tab-unpin]')).toBeNull()
+    expect(classesOf(tab('p1').querySelector('[data-tab-pin-mark] svg')!)).not.toContain('hidden')
     fireEvent.contextMenu(tab('a'), { clientX: 10, clientY: 10 })
     expect(screen.queryByRole('menu')).toBeNull()
   })

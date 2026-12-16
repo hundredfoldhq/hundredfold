@@ -98,6 +98,8 @@ describe('PaneTabsProvider and pinned tabs', () => {
     const pinned = screen.getAllByRole('tab').slice(0, 2)
     expect(pinned.map((tab) => cellOf(tab).getAttribute('data-pinned'))).toEqual(['true', 'true'])
     expect(pinned.every((tab) => tab.querySelector('[aria-label^="Close tab"]') === null)).toBe(true)
+    // Both are documents: their pin mark follows the title at the face's right end, px-2 from the cell's right edge.
+    for (const tab of pinned) expect(cellOf(tab).querySelector<HTMLButtonElement>('[data-pane-tab-unpin]')!.className).toContain('right-[0.5rem]')
 
     fireEvent.click(tabButton('Unpin tab Todos'))
     expect(tabIds()).toEqual([report, TODOS_TAB_ID, 'a', notes])
@@ -114,11 +116,16 @@ describe('PaneTabsProvider and pinned tabs', () => {
     expect(unpin.querySelector('svg')?.getAttribute('data-icon')).toBe('X')
     expect(unpin.getAttribute('aria-label')).toBe('Unpin tab report.md')
     expect(unpin.title).toBe('Unpin tab report.md')
-    expect(reportTab().querySelector('[data-tab-pin-mark] svg')?.getAttribute('data-icon')).toBe('Pin')
+    expect(reportTab().contains(unpin)).toBe(false)
+    expect(unpin.className).toContain('right-[0.5rem]')
+    const pinMark = reportTab().querySelector('[data-tab-pin-mark] svg')!
+    expect(pinMark.getAttribute('data-icon')).toBe('Pin')
+    expect(cellOf(reportTab()).querySelectorAll('[data-pane-tab-unpin]')).toHaveLength(1)
 
     fireEvent.click(unpin)
     expect(h.layout.pinned).toEqual([])
     expect(reportTab().querySelector('[data-tab-pin-mark]')).toBeNull()
+    expect(reportTab().querySelector('[data-pane-tab-unpin]')).toBeNull()
     const pin = cellOf(reportTab()).querySelector<HTMLButtonElement>('[data-pane-tab-pin]')!
     expect(pin.querySelector('svg')?.getAttribute('data-icon')).toBe('Pin')
     expect(pin.getAttribute('aria-label')).toBe('Pin tab report.md')

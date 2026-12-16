@@ -44,7 +44,7 @@ export function TabPinButton({ title, onPin, pointerOnly = false }: { title: str
   )
 }
 
-/** A pinned tab's unpin button: an X where its close button would be, which unpins it. */
+/** A pinned tab's unpin button: an X over the tab's pin mark, where it was, which unpins it. */
 export function TabUnpinButton({ title, onUnpin, className = '', pointerOnly = false }: { title: string; onUnpin: () => void; className?: string; pointerOnly?: boolean }) {
   const label = `Unpin tab ${title}`
   return (
@@ -150,12 +150,26 @@ export function tabTooltip(tab: PaneTabItem): string {
   return tab.filePath ?? tab.tooltip ?? tab.title
 }
 
-/** A strip tab's buttons, beside it in its pill and for the pointer alone (pointerOnlyProps): the X that unpins a
- * pinned tab or the pin button of an unpinned one, and the close button of a tab that can be closed. */
+/**
+ * Where a pinned tab's pin mark sits in its face, so the unpin X can lie over it and the two swap in place. A
+ * chat's mark follows its 1.25rem emoji disc (size-5), after the cell's px-2 (0.5rem) and the face's gap-1.5
+ * (0.375rem), 2.125rem in all; a kind's mark follows its title at the face's right end, the cell's px-2 from its
+ * right edge (a pinned tab cannot close).
+ */
+function pinSlotClass(tab: PaneTabItem): string {
+  return tab.kind ? 'right-[0.5rem]' : 'left-[2.125rem]'
+}
+
+/** The unpin X is a touch target when there is no hover and out of sight on a mouse until the tab is hovered or
+ *  keyboard-focused, when it takes the pin mark's place over it. */
+const PIN_REVEAL_CLASS = 'absolute top-1/2 -translate-y-1/2 hoverable:invisible hoverable:group-hover/pane-tab:visible hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:visible'
+
+/** A strip tab's buttons, for the pointer alone (pointerOnlyProps): the X over a pinned tab's pin mark or the pin
+ * button of an unpinned one, and the close button of a tab that can be closed. */
 export function TabControls({ tab, active, onClose, onPin, onUnpin }: { tab: PaneTabItem; active: boolean; onClose: () => void; onPin?: () => void; onUnpin?: () => void }) {
   return (
     <>
-      {tab.pinned && onUnpin ? <TabUnpinButton title={tab.title} onUnpin={onUnpin} className={REVEAL_CLASS} pointerOnly /> : null}
+      {tab.pinned && onUnpin ? <TabUnpinButton title={tab.title} onUnpin={onUnpin} className={`${PIN_REVEAL_CLASS} ${pinSlotClass(tab)}`} pointerOnly /> : null}
       {!tab.pinned && onPin ? <TabPinButton title={tab.title} onPin={onPin} pointerOnly /> : null}
       {tab.closable === false ? null : <TabCloseButton title={tab.title} active={active} giveWay={(tab.state?.unread ?? 0) > 0} onClose={onClose} />}
     </>

@@ -69,8 +69,8 @@ export const TODOS_TAB_SCREENS = [
     },
   },
   {
-    // The tab bar with pinned tabs: the chat and the Todos tab pinned (pin mark, and the hovered one's unpin X),
-    // the Todo tab unpinned after them.
+    // The tab bar with pinned tabs: the chat and the Todos tab pinned (their pin marks, with the unpin X in the
+    // first one's mark and its close button gone), the Todo tab unpinned after them.
     name: 'todos-tab-pinned',
     viewports: ['desktop'],
     title: 'Tab bar with pinned tabs',
@@ -81,7 +81,7 @@ export const TODOS_TAB_SCREENS = [
       const strip = page.getByTestId('pane-tab-strip')
       await pinTab(page, strip.getByRole('tab').first())
       await pinTab(page, strip.locator('[data-pane-tab-id="todos:"]'))
-      // Hover the pinned chat so its unpin button is revealed; stay under the preview's hover delay.
+      // Hover the pinned chat so its unpin X takes its pin mark's place; stay under the preview's hover delay.
       await strip.getByRole('tab').first().hover()
       await page.waitForTimeout(350)
     },
