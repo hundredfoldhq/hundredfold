@@ -341,3 +341,39 @@ describe("a clash with a block that is no longer planned again", () => {
     expect((await readCalendar()).atRisk.some((item: { kind: string }) => item.kind === "conflict")).toBe(false);
   });
 });
+
+describe("the next block of each Todo, for a board's cards", () => {
+  const stranger = async () => asSession(h.registry.createSession({ engine: "codex", source: "web", sourceRef: "web:stranger-cards" } as never).id);
+  const nextOf = async (ids: string[], who: Record<string, string> = {}) =>
+    (await expectStatus(call("GET", `/api/calendar/planned?ids=${ids.join(",")}`, undefined, who), 200)).planned;
+
+  it("is the soonest block that has not ended, in the calendar's zone, and how many follow it", async () => {
+    const many = await threeBlocks();
+    const single = await planned("One", { estimateMin: 30 });
+    await blocksOf(single);
+    const reply = await nextOf([many, single, "TSK-404"]);
+    expect(reply[many]).toMatchObject({ start: at(MONDAY, "09:00"), end: at(MONDAY, "10:00"), timeZone: "Europe/London", more: 2, fixed: false });
+    expect(reply[single]).toMatchObject({ more: 0 });
+    expect(Object.keys(reply).sort()).toEqual([many, single].sort());
+  });
+
+  it("leaves out a Todo that is closed, has no block, or is on a calendar the reader may not read", async () => {
+    const closed = await planned("Done", { estimateMin: 30 });
+    await blocksOf(closed);
+    h.db.prepare("UPDATE work_items SET status = 'cancelled' WHERE id = ?").run(closed);
+    const none = await createTodo({ title: "Plain" });
+    const placed = await planned("Placed", { estimateMin: 30 });
+    await blocksOf(placed);
+    expect(Object.keys(await nextOf([closed, none, placed]))).toEqual([placed]);
+    expect(await nextOf([placed], await stranger())).toEqual({});
+  });
+});
+
+describe("the Planned line, for a person who has their own calendar alone", () => {
+  it("reads the operator's calendar as not theirs, and their own as theirs", async () => {
+    const { mayReadCalendar } = await import("../planned.js");
+    const member = { kind: "person", slot: "user:usr_member", operator: false, actor: "user:usr_member" } as const;
+    expect(mayReadCalendar(h.db, member, "@operator")).toBe(false);
+    expect(mayReadCalendar(h.db, { ...member, operator: true, slot: "@operator", actor: "@operator" }, "@operator")).toBe(true);
+  });
+});

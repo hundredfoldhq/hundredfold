@@ -1,8 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { getWorkItem, type WorkItem } from "../work-items/store.js";
+import type { WorkItem } from "../work-items/store.js";
 import { isPlaced } from "./apply.js";
+import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { ownerIsActive } from "./owner-active.js";
 import { NOT_SCHEDULED_WORDS, OWN_REASONS, whyText, type NotScheduledWhy } from "./not-scheduled.js";
-import { listBlocks } from "./placement-store.js";
+import { listBlocks, type WorkBlock } from "./placement-store.js";
 import { place } from "./placer/place.js";
 import { buildSnapshot } from "./snapshot.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
@@ -52,6 +54,11 @@ export interface PlannedQuery {
   now: number;
   /** Whether the reader may read the calendar the Todo is on. One who may not is told only what is about the Todo. */
   readsCalendar: boolean;
+}
+
+/** Whether this caller may read that calendar, as the calendar's own routes decide it (`ownerFor`). */
+export function mayReadCalendar(db: DatabaseType, caller: CalendarCaller, owner: string): boolean {
+  return resolveCalendarOwner(caller, owner).ok && (caller.kind !== "person" || ownerIsActive(db, owner));
 }
 
 const NOT_SCHEDULED = (why: NotScheduledWhy): Planned => ({ state: "not_scheduled", why, text: NOT_SCHEDULED_WORDS[why] });
@@ -111,10 +118,40 @@ export function plannedOf(query: PlannedQuery, item: WorkItem): Planned | null {
   return own(unplaced ? (unplaced.why as NotScheduledWhy) : "waiting");
 }
 
-/** Whether a Todo may be taken off the calendar: it holds a block that has not started and has no fixed time. */
-export function mayRemoveFromCalendar(db: DatabaseType, todoId: string, now: number): boolean {
-  const item = getWorkItem(todoId);
-  if (!item || readScheduleFields(db, todoId).fixedStart !== null) return false;
-  const owner = scheduleOwnerOf(readScheduleFields(db, todoId), item);
-  return listBlocks(db, owner).some((block) => block.todoId === todoId && Date.parse(block.start) > now);
+/** The next of a Todo's blocks, for its card: when, in whose zone, and how many more follow it. */
+export interface NextBlock {
+  start: string;
+  end: string;
+  timeZone: string;
+  more: number;
+  fixed: boolean;
+}
+
+/**
+ * The next block of each Todo asked for that the reader may see on a calendar they may read, and no word of the rest: a
+ * Todo that is closed, one they may not read, one on a calendar they may not, and one with nothing to come are left out.
+ */
+export function nextBlocksOf(
+  query: Omit<PlannedQuery, "readsCalendar"> & { caller: CalendarCaller; mayReadTodo(todoId: string): boolean },
+  items: readonly WorkItem[],
+): Record<string, NextBlock> {
+  const { db, config, now, caller } = query;
+  const byOwner = new Map<string, Map<string, WorkBlock[]>>();
+  const blocksOn = (owner: string): Map<string, WorkBlock[]> => {
+    const known = byOwner.get(owner);
+    if (known) return known;
+    const grouped = new Map<string, WorkBlock[]>();
+    for (const block of listBlocks(db, owner)) if (Date.parse(block.end) > now) grouped.set(block.todoId, [...(grouped.get(block.todoId) ?? []), block]);
+    byOwner.set(owner, grouped);
+    return grouped;
+  };
+  const found: Record<string, NextBlock> = {};
+  for (const item of items) {
+    if (item.status === "done" || item.status === "cancelled" || !query.mayReadTodo(item.id)) continue;
+    const owner = scheduleOwnerOf(readScheduleFields(db, item.id), item);
+    if (!mayReadCalendar(db, caller, owner)) continue;
+    const [next, ...more] = blocksOn(owner).get(item.id) ?? [];
+    if (next) found[item.id] = { start: next.start, end: next.end, timeZone: ownerTimeZone(db, owner, config), more: more.length, fixed: next.source === "fixed" };
+  }
+  return found;
 }

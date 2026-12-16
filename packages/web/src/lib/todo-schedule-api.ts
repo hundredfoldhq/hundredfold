@@ -90,3 +90,16 @@ export async function getCalendarSchedules(owner: string, day: string): Promise<
   const query = new URLSearchParams({ owner, from: day, to: day })
   return (await get<{ schedules?: CalendarScheduleWire[] }>(`/api/calendar?${query}`)).schedules ?? []
 }
+
+/** A Todo's next block, as its board card says it. */
+export interface NextBlockWire {
+  start: string
+  end: string
+  timeZone: string
+  /** How many blocks follow it. */
+  more: number
+  fixed: boolean
+}
+
+export const getNextBlocks = async (ids: readonly string[]): Promise<Record<string, NextBlockWire>> =>
+  (await get<{ planned: Record<string, NextBlockWire> }>(`/api/calendar/planned?ids=${ids.map(encodeURIComponent).join(",")}`)).planned

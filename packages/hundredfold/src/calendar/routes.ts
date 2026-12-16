@@ -9,7 +9,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { BLOCK_ROUTES } from "./block-routes.js";
 import { BUSY_ROUTES } from "./busy-routes.js";
-import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import type { CalendarCaller } from "./caller.js";
 import { CHANGE_ROUTES } from "./change-routes.js";
 import { EVENT_ROUTES } from "./google/event-routes.js";
 import { configPathOf } from "./config-path.js";
@@ -44,7 +44,7 @@ import {
 import { canonicalTimeZone } from "./time.js";
 import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
-import { plannedOf } from "./planned.js";
+import { mayReadCalendar, nextBlocksOf, plannedOf } from "./planned.js";
 
 /**
  * The calendar's HTTP surface (specs/013-todo-calendar/contracts/calendar-api.md): `/api/calendar*` and
@@ -196,10 +196,25 @@ function namedTodo(r: CalendarRequest): WorkItem | undefined {
   return item;
 }
 
+/** The most Todos one read of the next blocks answers for: what a board shows at once. */
+const NEXT_BLOCKS_MAX = 100;
+
+/** `GET /api/calendar/planned?ids=A,B`: each Todo's next block, for the cards of a board (C62). */
+function readNextBlocks(r: CalendarRequest): void {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const ids = (r.route.url.searchParams.get("ids") ?? "").split(",").map((id) => id.trim()).filter(isTodoId);
+  const items = [...new Set(ids)].slice(0, NEXT_BLOCKS_MAX).flatMap((id) => getWorkItem(id) ?? []);
+  const visibility = r.deps.visibility();
+  json(r.res, {
+    planned: nextBlocksOf({ db: initDb(), config: r.deps.getConfig(), now: Date.now(), caller, mayReadTodo: (id) => visibility.canReadTodo(id) }, items),
+  });
+}
+
 /** A Todo's scheduling fields and its Planned line, which says no more of the calendar than this reader may read (C62). */
 function scheduleBody(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
   const view = scheduleView(db, item);
-  const readsCalendar = resolveCalendarOwner(caller, view.owner).ok;
+  const readsCalendar = mayReadCalendar(db, caller, view.owner);
   return { ...view, planned: plannedOf({ db, config: r.deps.getConfig(), now: Date.now(), readsCalendar }, item) };
 }
 
@@ -269,6 +284,7 @@ const ROUTES: readonly CalendarRoute[] = [
   { method: "PATCH", pattern: "/api/calendar/settings", run: writeSettings },
   { method: "GET", pattern: "/api/work-items/:id/schedule", run: readSchedule },
   { method: "PATCH", pattern: "/api/work-items/:id/schedule", run: patchSchedule },
+  { method: "GET", pattern: "/api/calendar/planned", run: readNextBlocks },
   { method: "GET", pattern: "/api/calendar/google/status", run: readGoogleStatus },
   { method: "POST", pattern: "/api/calendar/google/start", run: postGoogle(googleStart) },
   { method: "POST", pattern: "/api/calendar/google/finish", run: postGoogle(googleFinish) },
