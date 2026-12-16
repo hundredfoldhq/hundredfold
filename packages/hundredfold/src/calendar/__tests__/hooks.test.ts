@@ -276,7 +276,7 @@ describe("a calendar event and private boards (FR-073)", () => {
 describe("whose calendar it is decides how much a hook is told", () => {
   const WHEN = { start: "2027-01-04T10:00:00.000Z", end: "2027-01-04T11:00:00.000Z" };
   const COUNTS = {
-    "calendar.time_off_changed": "2 time off changes", "calendar.busy_changed": "1 busy block change", "calendar.block_changed": "1 work block change",
+    "calendar.time_off_changed": "2 day changes", "calendar.busy_changed": "1 busy block change", "calendar.block_changed": "1 work block change",
     "calendar.synced": "Google Calendar changes were synced", "calendar.at_risk_changed": "1 deadline changed in the at-risk list",
   } as const;
   type Event = keyof typeof COUNTS;

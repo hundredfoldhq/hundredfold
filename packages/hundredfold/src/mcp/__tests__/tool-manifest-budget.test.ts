@@ -382,11 +382,11 @@ const ATTESTED = {
 // measured total and nothing over it: whatever grows `calendar` is measured here first, and the belt without it is the
 // one above, unchanged. `args` shapes live in the shipped `calendar` skill, so the schema names only what every op
 // shares, and `ranges`, which reads as easily as the hours kept as the hours taken out.
-// Up 2 on every wrapper for `settings`, the op that reads and changes a calendar's settings and the operator's limits: one
+// Up 4 on every wrapper for `kind` and `note` on blocked time, the words "unless kind is event" in the description. Up 2 on every wrapper for `settings`, the op that reads and changes a calendar's settings and the operator's limits: one
 // enum value and nothing else. It is an op and not `args` on `run` or `read` because those two mean "start a run" and "show the
 // calendar", and an agent told to turn runs off should not have to find that under either. The reply's words (what each setting is,
 // where its file is) come from the gateway and the shipped skill, so none of them is in the schema.
-const WITH_CALENDAR = { rpc: 4649, pi: 5057, openai: 4797 } as const;
+const WITH_CALENDAR = { rpc: 4653, pi: 5061, openai: 4801 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([

@@ -12,6 +12,7 @@ import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
 import SidebarDay from "../sidebar-day"
 import { calendarFixture } from "./fixtures"
+import { laterTime } from "../series/series-form"
 import { seriesFixture } from "./series-fixtures"
 
 const calls = vi.hoisted(() => ({
@@ -204,6 +205,34 @@ describe("the series editor", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(3))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("offers a time that is later and not the same, so a second press never saves a repeat twice", () => {
+    expect([laterTime("08:00"), laterTime("18:00"), laterTime("19:55"), laterTime("22:00"), laterTime("23:00"), laterTime("23:50")]).toEqual(["12:00", "22:00", "23:55", "23:55", "23:55", "23:55"])
+    expect(laterTime("23:55")).toBeUndefined()
+    for (let minute = 0; minute < 24 * 60; minute += 5) {
+      const time = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`
+      const later = laterTime(time)
+      expect(later === undefined || later > time).toBe(true)
+    }
+  })
+
+  it("goes on from 22:00 to a later time, and has no second press at the day's last one", async () => {
+    calls.createSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [])
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "Make a repeating Todo" }))
+    const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Wind down" } })
+    fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
+    fireEvent.change(within(dialog).getByLabelText("Time"), { target: { value: "22:00" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
+    await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(((screen.getByRole("dialog")).querySelector("input[type=time]") as HTMLInputElement).value).toBe("23:55"))
+    // From the last time of the day there is nothing later to offer, so there is no button to press.
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Add another time" })).toBeNull()
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(2))
+    expect(calls.createSeries.mock.calls.map((call) => (call[1] as { fixedTime: string }).fixedTime)).toEqual(["22:00", "23:55"])
   })
 
   it("offers no second time for a repeat with no set time, and keeps the editor open when saving fails", async () => {

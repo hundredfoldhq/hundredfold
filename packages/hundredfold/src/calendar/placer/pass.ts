@@ -185,7 +185,7 @@ function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
 function collision(state: State, block: Span): string | null {
   const hits = (spans: readonly Span[]) => spans.some((span) => overlaps(span, block))
   if (hits(state.calendar.meetings)) return "Overlapped a meeting or busy time"
-  if (hits(state.calendar.away)) return "Overlapped time off"
+  if (hits(state.calendar.away)) return "Overlapped days off"
   if (hits(state.calendar.reserved)) return "Overlapped the time a repeating Todo is reserved"
   if (hits(state.work.spans)) return "Overlapped another block"
   return null

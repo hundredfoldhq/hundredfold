@@ -34,7 +34,7 @@ export const PASSED = "Its time has passed";
 /** What the placer says when it would not leave a block where it is, as its owner is told it. */
 const WHY: ReadonlyArray<readonly [string, string]> = [
   ["Overlapped a meeting", MEETING],
-  ["Overlapped time off", "That time is taken off now"],
+  ["Overlapped days off", "That time is taken off now"],
   ["Overlapped another block", TAKEN],
   ["Was before the start date", "It is before the Todo's start date now"],
   ["Was outside its schedule", "It is outside the hours the Todo is planned in now"],

@@ -55,15 +55,15 @@ const shown = (db: DatabaseType, visibility: Visibility, set: WordSet | undefine
   hearWords(db, visibility, set?.get(field), heard);
 
 /**
- * The busy time a write answers with, as its caller may have it: its title and reason are the words the block holds, or
+ * The busy time a write answers with, as its caller may have it: its title and note are the words the block holds, or
  * the private ones when the caller may read them (and then is marked with their boards, as a read marks it).
  */
 export function busyReply(db: DatabaseType, visibility: Visibility, block: BusyBlock, version: number) {
   const heard = new Set<string>();
   const words = liveWords(db, "busy", block.id);
-  const { createdBy: _createdBy, ...row } = block;
+  const { createdBy: _createdBy, noted: _noted, ...row } = block;
   const busy = {
-    ...row, title: shown(db, visibility, words, "title", heard) ?? row.title, reason: shown(db, visibility, words, "reason", heard) ?? row.reason,
+    ...row, title: shown(db, visibility, words, "title", heard) ?? row.title, note: shown(db, visibility, words, "note", heard) ?? row.note,
   };
   return { ...runNotice(db, heard), busy, version };
 }
@@ -160,7 +160,10 @@ function withWords(db: DatabaseType, visibility: Visibility, view: CalendarView,
   const busyWords = liveWordsOf(db, view.owner, "busy");
   const dayWords = liveWordsOf(db, view.owner, "override");
   return {
-    busy: view.busy.map((row) => ({ ...row, title: shown(db, visibility, busyWords.get(row.id), "title", heard) ?? row.title })),
+    busy: view.busy.map((row) => ({
+      ...row, title: shown(db, visibility, busyWords.get(row.id), "title", heard) ?? row.title,
+      note: shown(db, visibility, busyWords.get(row.id), "note", heard) ?? row.note,
+    })),
     overrides: view.overrides.map((row) => ({
       ...row, reason: shown(db, visibility, dayWords.get(`${view.owner}/${row.date}`), "reason", heard) ?? row.reason,
     })),

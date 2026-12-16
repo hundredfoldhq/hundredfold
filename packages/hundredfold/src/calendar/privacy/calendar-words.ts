@@ -11,7 +11,7 @@ type Row = Record<string, unknown> | null | undefined;
 const isNamed = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
 /** The titles and names the calendar gives. */
-const OWN_NAMES: ReadonlySet<string> = new Set(["Busy", "Time off", "Work hours", "Any time"]);
+const OWN_NAMES: ReadonlySet<string> = new Set(["Busy", "Time off", "Days off", "Work hours", "Any time"]);
 
 /** The reasons it records for what a person or an employee did without giving one. */
 const OWN_REASONS: ReadonlySet<string> = new Set([
@@ -52,6 +52,8 @@ export function givesWords(db: DatabaseType, owner: string, reply: Record<string
   return [...busy, ...fixes].some((row) => isName(row?.title))
     || [...schedules, ...changes.flatMap(imagesOf)].some((row) => isName(row?.name) || isName(row?.title))
     || [...busy, ...overrides].some((row) => isReason(row?.reason))
+    // A note is always somebody's words: there is none the calendar writes by itself.
+    || [...busy, ...changes.flatMap(imagesOf)].some((row) => isNamed(row?.note))
     || moved.some((row) => !OWN_ACTORS.has(row?.actor) && isReason(row?.reason))
     || saysASchedule(db, owner, [...moved, ...blocks].map((row) => row?.reason));
 }

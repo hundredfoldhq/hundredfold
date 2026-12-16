@@ -1,7 +1,7 @@
 import type { BlockWire, BusyWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { Ban, Check, Clock, Globe, Pin, Repeat, Sparkles, TriangleAlert, type IconComponent } from "@/components/ui/icon"
-import { DEADLINE_STATE, UNTITLED } from "../labels"
+import { busyKindName, busyName, DEADLINE_STATE } from "../labels"
 import { chunkOf, isDone, type CalendarItem } from "../model"
 
 /* What a card says and how it is tinted. The tint never says anything the words and the icon do not. */
@@ -91,7 +91,7 @@ export const previewTitle = (preview: PreviewWire): string => preview.title || "
 const previewText = (preview: PreviewWire): CardText => ({ title: previewTitle(preview), sub: PREVIEW_SUB, icon: Repeat, tone: "preview" })
 
 const busyText = (busy: BusyWire): CardText =>
-  ({ title: busy.title ?? UNTITLED, sub: busy.repeat ? "Busy block · Repeats" : "Busy block", icon: busy.repeat ? Repeat : Ban, tone: "busy" })
+  ({ title: busyName(busy), sub: busy.repeat ? `${busyKindName(busy)} · Repeats` : busyKindName(busy), icon: busy.repeat ? Repeat : Ban, tone: "busy" })
 
 const externalText = (external: ExternalWire): CardText => ({ title: external.title ?? "Busy", sub: eventSub(external), icon: Globe, tone: "busy" })
 

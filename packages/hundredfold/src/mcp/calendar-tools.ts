@@ -1,4 +1,4 @@
-import { calendarText, minutesText, restOfDay, scheduleText, type CalendarReply } from "./calendar-text.js";
+import { busyTitle, calendarText, minutesText, restOfDay, scheduleText, type CalendarReply } from "./calendar-text.js";
 import { changedText, settingsText, type SettingsReply } from "./calendar-settings-text.js";
 import { gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { assertIdentity, gatewayFailure } from "./work-item-result.js";
@@ -89,6 +89,11 @@ async function setTodo(call: Call): Promise<string> {
 
 const spanText = (item: Fields): string => `${item.start} to ${item.end}`;
 
+/** What a kind of busy time is called in a reply: Unavailable is the plain one (plan call C68). */
+const KIND_WORDS: Readonly<Record<string, string>> = { block: "Block time", event: "Fixed event" };
+
+const kindWord = (row: Fields): string => (row.allDay === true ? "Days off" : KIND_WORDS[String(row.kind)] ?? "Unavailable");
+
 async function busy(call: Call): Promise<string> {
   const { fields } = call;
   if (removes(fields, "busy")) {
@@ -100,12 +105,13 @@ async function busy(call: Call): Promise<string> {
     ? await send(call, "adding busy time", "POST", "/api/calendar/busy", body)
     : await send(call, "changing busy time", "PATCH", `/api/calendar/busy/${segment(fields, "id", "busy")}`, body);
   const row = reply.busy as Fields;
-  return `${fields.id === undefined ? "Added" : "Changed"} busy time ${row.id}: ${row.title ?? "Busy"}, ${spanText(row)}${row.repeat ? ", repeating" : ""}.`;
+  const note = typeof row.note === "string" && row.note ? ` Note: ${row.note}.` : "";
+  return `${fields.id === undefined ? "Added" : "Changed"} ${kindWord(row)} ${row.id}: ${busyTitle(row)}, ${spanText(row)}${row.repeat ? ", repeating" : ""}.${note}`;
 }
 
 async function timeOff(call: Call): Promise<string> {
-  const row = (await send(call, "marking time off", "POST", "/api/calendar/time-off", call.fields)).busy as Fields;
-  return `Marked time off ${row.id}, ${call.fields.from} to ${call.fields.to}. To unmark it: op busy, args { id, remove: true }.`;
+  const row = (await send(call, "marking days off", "POST", "/api/calendar/time-off", call.fields)).busy as Fields;
+  return `Marked days off ${row.id}, ${call.fields.from} to ${call.fields.to}. To unmark them: op busy, args { id, remove: true }.`;
 }
 
 const WALL_RANGE = /^((?:[01]\d|2[0-3]):[0-5]\d)\s*[-–]\s*((?:[01]\d|2[0-3]):[0-5]\d|24:00)$/;
@@ -140,6 +146,12 @@ async function override(call: Call): Promise<string> {
   if (kind === "reset") {
     await send(call, "resetting the day", "DELETE", path, { owner, reason });
     return `${fields.day} is back to its usual hours.`;
+  }
+  // The page's "Move lowest-priority work" on a day that holds more than it has time for: not a change to the day's hours.
+  if (kind === "lighten") {
+    const done = await send(call, "lightening the day", "POST", `/api/calendar/day-load/${segment(fields, "day", "override")}/defer`, { owner, reason });
+    const moved = (done.moved as unknown[] | undefined)?.length ?? 0;
+    return moved === 0 ? `No block needed to move off ${fields.day}.` : `Moved ${moved} blocks off ${fields.day}.`;
   }
   const ranges = Object.hasOwn(TAKEN_OUT, String(kind)) ? openHours(String(kind), fields.ranges) : fields.ranges;
   await send(call, "changing the day", "PUT", path, { ...without(fields, "day"), ranges });
@@ -262,7 +274,7 @@ const OPS: Readonly<Record<string, (call: Call) => Promise<string>>> = {
 export function buildCalendarTools(): HundredfoldMcpTool[] {
   return [{
     name: "calendar",
-    description: "Read or change a user's calendar. op read takes from/to; other ops take args (see calendar skill); busy needs no title; errors name missing fields.",
+    description: "Read or change a user's calendar. op read takes from/to; other ops take args (see calendar skill); busy needs no title unless kind is event; errors name missing fields.",
     inputSchema: {
       type: "object",
       properties: {

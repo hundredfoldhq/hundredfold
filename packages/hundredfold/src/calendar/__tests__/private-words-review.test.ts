@@ -64,9 +64,9 @@ describe("a client that sends a field back as it read it", () => {
     const { id } = await busyBy(cast.marked);
     const shown = (await readAs()).busy.find((busy: { id: string }) => busy.id === id);
     expect(shown.title).toBe(TITLE);
-    await patch(id, undefined, { title: shown.title, reason: REASON, start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
+    await patch(id, undefined, { title: shown.title, note: REASON, start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
     expect(rowOf(id)).toEqual({ title: null, reason: null });
-    expect(liveFields()).toEqual(["reason", "title"]);
+    expect(liveFields()).toEqual(["note", "title"]);
     expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(false);
     const hidden = await readAs(cast.outsider);
     expect(hidden.busy).toContainEqual(expect.objectContaining({ id, title: null, start: at(MONDAY, "13:00") }));
@@ -78,7 +78,7 @@ describe("a client that sends a field back as it read it", () => {
   it("changes nothing when it leaves the title out, as the editor does for one it was not shown", async () => {
     const { id } = await busyBy(cast.marked);
     await patch(id, cast.outsider, { start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00"), allDay: false, repeat: null });
-    expect(liveFields()).toEqual(["reason", "title"]);
+    expect(liveFields()).toEqual(["note", "title"]);
     expect((await readAs()).busy).toContainEqual(expect.objectContaining({ id, title: TITLE }));
   });
 
@@ -86,7 +86,7 @@ describe("a client that sends a field back as it read it", () => {
     const { id } = await busyBy(cast.marked);
     await patch(id, undefined, { title: "Dentist" });
     expect(rowOf(id)).toEqual({ title: "Dentist", reason: null });
-    expect(liveFields()).toEqual(["reason"]);
+    expect(liveFields()).toEqual(["note"]);
   });
 });
 
@@ -111,15 +111,19 @@ describe("undoing", () => {
     expect((await readAs()).overrides).toContainEqual(expect.objectContaining({ date: "2027-01-08", reason: REASON }));
   });
 
-  it("an earlier change stays undoable when only a private reason was added since, and keeps that reason", async () => {
-    const { id } = await busyBy(cast.outsider, { title: "Dentist", reason: undefined });
+  it("an earlier change is superseded once a private note was put on the block since, and is undoable again when that is undone", async () => {
+    const { id } = await busyBy(cast.outsider, { title: "Dentist", note: undefined, reason: undefined });
     await patch(id, cast.outsider, { start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
-    await patch(id, cast.marked, { reason: REASON });
-    const moved = (await changesAs(cast.outsider)).find((change) => change.entityId === id && change.before?.start === at(MONDAY, "10:00"))!;
-    expect(moved.undoable).toBe(true);
-    await expectStatus(call("POST", `/api/calendar/changes/${moved.id}/undo`, {}, cast.outsider), 200);
+    await patch(id, cast.marked, { note: REASON });
+    const movedOf = async () => (await changesAs(cast.outsider)).find((change) => change.entityId === id && change.before?.start === at(MONDAY, "10:00"))!;
+    // The note is part of what an undo compares (plan call C69), so the move is not put back over it.
+    expect((await movedOf()).undoable).toBe(false);
+    const noted = (await changesAs(cast.outsider)).find((change) => change.entityId === id && change.after?.note === null && change.before?.start === at(MONDAY, "13:00"))!;
+    await expectStatus(call("POST", `/api/calendar/changes/${noted.id}/undo`, {}, cast.outsider), 200);
+    expect(cast.db.prepare("SELECT field, words FROM calendar_private_words WHERE side = 'live'").all()).toEqual([]);
+    expect((await movedOf()).undoable).toBe(true);
+    await expectStatus(call("POST", `/api/calendar/changes/${(await movedOf()).id}/undo`, {}, cast.outsider), 200);
     expect((await readAs()).busy).toContainEqual(expect.objectContaining({ id, start: at(MONDAY, "10:00") }));
-    expect(cast.db.prepare("SELECT field, words FROM calendar_private_words WHERE side = 'live'").all()).toEqual([{ field: "reason", words: REASON }]);
   });
 
   it("is still refused when the private title it would put over has changed", async () => {
@@ -133,13 +137,13 @@ describe("undoing", () => {
 
 describe("clearing and replacing a busy block's reason", () => {
   it("a null reason clears a private one, and a private reason leaves the row null", async () => {
-    const { id } = await busyBy(cast.outsider, { title: "Dentist", reason: "ordinary" });
+    const { id } = await busyBy(cast.outsider, { title: "Dentist", note: "ordinary" });
     expect(rowOf(id)).toEqual({ title: "Dentist", reason: "ordinary" });
-    await patch(id, cast.marked, { reason: REASON });
+    await patch(id, cast.marked, { note: REASON });
     expect(rowOf(id)).toEqual({ title: "Dentist", reason: null });
-    expect(liveFields()).toEqual(["reason"]);
+    expect(liveFields()).toEqual(["note"]);
     expect(leaks(everyRowOf(cast.db, "calendar_busy_blocks"))).toBe(false);
-    await patch(id, undefined, { reason: null });
+    await patch(id, undefined, { note: null });
     expect(rowOf(id)).toEqual({ title: "Dentist", reason: null });
     expect(liveFields()).toEqual([]);
     expect(leaks(await readAs())).toBe(false);
@@ -147,12 +151,12 @@ describe("clearing and replacing a busy block's reason", () => {
 
   it("an empty reason or title from someone who may not read the words leaves them, as it cannot clear what it cannot see", async () => {
     const { id } = await busyBy(cast.marked);
-    await patch(id, cast.outsider, { reason: null, title: null });
-    expect(liveFields()).toEqual(["reason", "title"]);
-    await patch(id, cast.outsider, { reason: "  ".trim() === "" ? null : "x", title: null });
-    expect(liveFields()).toEqual(["reason", "title"]);
+    await patch(id, cast.outsider, { note: null, title: null });
+    expect(liveFields()).toEqual(["note", "title"]);
+    await patch(id, cast.outsider, { note: null, title: null });
+    expect(liveFields()).toEqual(["note", "title"]);
     // The reply shows nothing either way, and one who may read them clears them.
-    await patch(id, undefined, { reason: null, title: null });
+    await patch(id, undefined, { note: null, title: null });
     expect(liveFields()).toEqual([]);
   });
 });
@@ -165,11 +169,11 @@ describe("the whole entry sent back with only the time changed", () => {
     const { id } = await busyBy(cast.marked);
     const shown = (who?: Record<string, string>) => readAs(who).then((read) => read.busy.find((busy: { id: string }) => busy.id === id));
     const reader = await shown();
-    await patch(id, undefined, { title: reader.title, reason: REASON, ...later, allDay: false, repeat: null, bufferBeforeMin: null, bufferAfterMin: null });
+    await patch(id, undefined, { title: reader.title, note: REASON, ...later, allDay: false, repeat: null, bufferBeforeMin: null, bufferAfterMin: null });
     const other = await shown(cast.outsider);
     expect(other.title).toBeNull();
-    await patch(id, cast.outsider, { title: other.title, reason: null, start: at(MONDAY, "15:00"), end: at(MONDAY, "16:00") });
-    expect(liveFields()).toEqual(["reason", "title"]);
+    await patch(id, cast.outsider, { title: other.title, note: null, start: at(MONDAY, "15:00"), end: at(MONDAY, "16:00") });
+    expect(liveFields()).toEqual(["note", "title"]);
     expect(rowOf(id)).toEqual({ title: null, reason: null });
     expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(false);
     expect((await shown()).title).toBe(TITLE);
@@ -177,13 +181,13 @@ describe("the whole entry sent back with only the time changed", () => {
   });
 
   it("time off", async () => {
-    await expectStatus(send("POST", "/api/calendar/time-off", { owner: "@operator", from: "2027-01-06", to: "2027-01-07", reason: REASON }, cast.marked), 201);
+    await expectStatus(send("POST", "/api/calendar/time-off", { owner: "@operator", from: "2027-01-06", to: "2027-01-07", note: REASON }, cast.marked), 201);
     const id = cast.db.prepare("SELECT id FROM calendar_busy_blocks").pluck().get() as string;
-    const whole = (read: { title: string | null }) => ({ title: read.title, reason: null, start: "2027-01-07", end: "2027-01-08", allDay: true });
+    const whole = (read: { title: string | null }) => ({ title: read.title, note: null, start: "2027-01-07", end: "2027-01-08", allDay: true });
     const one = (who?: Record<string, string>) => readAs(who, "2027-01-04").then((read) => read.busy.find((busy: { id: string }) => busy.id === id));
-    await patch(id, undefined, { ...whole(await one()), reason: REASON });
+    await patch(id, undefined, { ...whole(await one()), note: REASON });
     await patch(id, cast.outsider, whole(await one(cast.outsider)));
-    expect(liveFields()).toEqual(["reason"]);
+    expect(liveFields()).toEqual(["note"]);
     expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(false);
     expect(leaks(await readAs(cast.outsider, "2027-01-04"))).toBe(false);
   });
@@ -213,13 +217,13 @@ describe("the whole entry sent back with only the time changed", () => {
     const inside = await mcpClient(cast.unmarkedId);
     // The employee on the board reads it, then sends it back with a new time.
     expect(await inside.calendar({ op: "read", owner: "@operator", from: MONDAY, to: "2027-01-10" })).toContain(TITLE);
-    expect(await update(cast.unmarkedId, { title: TITLE, ...later })).toMatch(/Changed busy time/);
-    expect(liveFields()).toEqual(["reason", "title"]);
+    expect(await update(cast.unmarkedId, { title: TITLE, ...later })).toMatch(/Changed Unavailable/);
+    expect(liveFields()).toEqual(["note", "title"]);
     expect(rowOf(id)).toEqual({ title: null, reason: null });
     // One off the board is shown "Busy" and sends no title, or a null one.
-    expect(await update(cast.outsiderId, { title: null, start: at(MONDAY, "15:00"), end: at(MONDAY, "16:00") })).toMatch(/^Changed busy time \S+: Busy,/);
-    expect(await update(cast.outsiderId, { start: at(MONDAY, "17:00"), end: at(MONDAY, "18:00") })).toMatch(/^Changed busy time/);
-    expect(liveFields()).toEqual(["reason", "title"]);
+    expect(await update(cast.outsiderId, { title: null, start: at(MONDAY, "15:00"), end: at(MONDAY, "16:00") })).toMatch(/^Changed Unavailable \S+: Busy,/);
+    expect(await update(cast.outsiderId, { start: at(MONDAY, "17:00"), end: at(MONDAY, "18:00") })).toMatch(/^Changed Unavailable/);
+    expect(liveFields()).toEqual(["note", "title"]);
     expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(false);
     expect((await readAs()).busy).toContainEqual(expect.objectContaining({ id, title: TITLE, start: at(MONDAY, "17:00") }));
   });

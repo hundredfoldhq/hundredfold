@@ -173,7 +173,9 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
     defaultScheduleId: readCalendarOwner(db, owner)?.defaultScheduleId ?? schedules[0]?.id ?? "",
     schedules,
     overrides: listOverrides(db, owner),
-    busy: listBusy(db, owner),
+    // What the placer needs of busy time and no more: a note, or a change of kind, plans nothing differently, and must not
+    // look like a change to a run's fingerprint. `reason: null` keeps the shape (and the hash) of a row without one.
+    busy: listBusy(db, owner).map(({ kind: _kind, noted: _noted, note: _note, ...row }) => ({ ...row, reason: null })),
     external: placerExternal(events, todos),
     blocks: listBlocks(db, owner),
     ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot) } : {}),

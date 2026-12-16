@@ -152,6 +152,8 @@ function unpinBlock({ db, body, owner, caller, r }: FixWrite): void {
 function removeBusyTime({ db, body, owner, caller }: FixWrite): void {
   const busy = readBusy(db, readText(body.busyId, "busyId", 64));
   if (!busy || busy.owner !== owner) throw missing("busy block on this calendar");
+  // A fixed event is never offered, so one named here is a request for what no fix does.
+  if (busy.kind === "event") throw new CalendarError(409, "calendar_fix_not_offered", "A fixed event is not freed by a quick fix: delete it from the calendar if it is not wanted");
   commitChangeSet(db, owner, authorOf(caller, owner, "Quick fix"), (set) => deleteBusy(db, set, busy));
 }
 

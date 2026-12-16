@@ -52,6 +52,8 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["POST", "/api/calendar/events/:calendarId/:eventId/todo"], ["DELETE", "/api/calendar/events/:calendarId/:eventId/todo"],
   ["PATCH", "/api/calendar/events/:calendarId/:eventId"],
   ["POST", "/api/calendar/occurrences/:todoId/skip"], ["POST", "/api/calendar/runs"], ["POST", "/api/calendar/replan-from-now"],
+  // `override` with kind `lighten`: move the lowest-priority work off a day.
+  ["POST", "/api/calendar/day-load/:date/defer"],
   // `settings`: read, and change single settings (never the file's text, which stays off) and the operator's limits.
   ["GET", "/api/calendar/config"], ["PATCH", "/api/calendar/config"], ["PATCH", "/api/calendar/limits"],
 ];

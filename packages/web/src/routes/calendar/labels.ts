@@ -1,4 +1,4 @@
-import type { AtRiskWire, BlockChangeWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
+import type { AtRiskWire, BlockChangeWire, BusyKindWire, BusyWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { clock, clockRange, dayMonth, dayShort, dueLabel, todayIn, weekdayShort, zoned } from "./time"
 
@@ -21,6 +21,24 @@ export const UNPLACED_WHY: Record<UnplacedWhy, string> = {
 
 /** What is shown where time has no title, or none its reader may have. */
 export const UNTITLED = "Busy"
+
+/** What each kind of blocked time is called. All-day ones, of any kind, are Days off. */
+export const DAYS_OFF = "Days off"
+export const BUSY_KIND_LABEL: Record<BusyKindWire, string> = { unavailable: "Unavailable", block: "Block time", event: "Fixed event" }
+
+type Named = Pick<BusyWire, "kind" | "title" | "allDay">
+
+/** What a kind of blocked time is called, wherever it is told apart: the grid's sub-line, the editor's heading. */
+export const busyKindName = (busy: Pick<BusyWire, "kind" | "allDay">): string => (busy.allDay ? DAYS_OFF : BUSY_KIND_LABEL[busy.kind])
+
+/**
+ * What blocked time is called on a card or a chip: its title, or with none (or none its reader is shown) what it is.
+ * A whole day an earlier release called "Time off" is Days off.
+ */
+export function busyName(busy: Named): string {
+  if (busy.allDay && (busy.title === null || busy.title === "Time off")) return DAYS_OFF
+  return busy.title ?? (busy.kind === "block" ? BUSY_KIND_LABEL.block : UNTITLED)
+}
 
 const CONFLICT_WITH = { todo: "another block", busy: "busy time", external: "a meeting", override: "time you closed" } as const
 
