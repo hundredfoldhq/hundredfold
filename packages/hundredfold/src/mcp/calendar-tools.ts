@@ -1,4 +1,6 @@
 import { busyTitle, calendarText, minutesText, restOfDay, scheduleText, type CalendarReply } from "./calendar-text.js";
+import { changeHours, HOURS_ARGS, hoursText, type HoursReply } from "./calendar-hours.js";
+import { repeat } from "./calendar-repeat.js";
 import { changedText, settingsText, type SettingsReply } from "./calendar-settings-text.js";
 import { gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { assertIdentity, gatewayFailure } from "./work-item-result.js";
@@ -10,9 +12,9 @@ import { assertIdentity, gatewayFailure } from "./work-item-result.js";
  * `args` hold is in the shipped skill `calendar`; the gateway checks them and its refusal names the field.
  */
 
-type Fields = Record<string, unknown>;
+export type Fields = Record<string, unknown>;
 
-interface Call {
+export interface Call {
   ctx: HundredfoldMcpContext;
   /** `args` with the tool's own fields over them: a field means the same in either place. */
   fields: Fields;
@@ -23,14 +25,14 @@ type Method = Parameters<typeof gatewayRequest>[1];
 /** A scheduler run reads Google first, which may take it longer than any other call waits. */
 const RUN_TIMEOUT_MS = 150_000;
 
-async function send({ ctx }: Call, what: string, method: Method, path: string, body?: Fields): Promise<Fields> {
+export async function send({ ctx }: Call, what: string, method: Method, path: string, body?: Fields): Promise<Fields> {
   const reply = await gatewayRequest(ctx, method, path, body);
   if (reply.status >= 400) throw gatewayFailure(what, reply.status, reply.body);
   return (reply.body ?? {}) as Fields;
 }
 
 /** One segment of a path. A `.` or `..` would be resolved away and name another route. */
-function segment(fields: Fields, name: string, op: string): string {
+export function segment(fields: Fields, name: string, op: string): string {
   const value = fields[name];
   if (typeof value !== "string" || value.trim() === "" || /^\.{1,2}$/.test(value.trim())) {
     throw new HundredfoldMcpToolError(`${op} needs ${name}`);
@@ -38,7 +40,7 @@ function segment(fields: Fields, name: string, op: string): string {
   return encodeURIComponent(value.trim());
 }
 
-const without = (fields: Fields, ...names: string[]): Fields =>
+export const without = (fields: Fields, ...names: string[]): Fields =>
   Object.fromEntries(Object.entries(fields).filter(([name]) => !names.includes(name)));
 
 /** Whether the op takes the thing away, which needs to know which. */
@@ -49,7 +51,7 @@ function removes(fields: Fields, op: string): boolean {
   return true;
 }
 
-function query(fields: Fields, ...names: string[]): string {
+export function query(fields: Fields, ...names: string[]): string {
   const params = new URLSearchParams();
   for (const name of names) if (fields[name] !== undefined) params.set(name, String(fields[name]));
   return params.toString();
@@ -212,7 +214,7 @@ async function replanFromNow(call: Call): Promise<string> {
 }
 
 /** What `settings` takes. Anything else is refused: a change sent outside `set` or `limits` would otherwise read as a read. */
-const SETTINGS_ARGS = ["owner", "set", "limits"];
+const SETTINGS_ARGS = ["owner", "set", "limits", ...HOURS_ARGS];
 
 /**
  * `settings`: read a calendar's settings, or change them. A change is the form's own write, so the file's comments, unknown
@@ -228,13 +230,24 @@ async function settings(call: Call): Promise<string> {
       `settings does not take ${stray.join(", ")}. To change a calendar's settings send set: { "runs.enabled": false }; to change the instance's limits send limits: { monthlyUsd: 20 }; to read them send neither.`,
     );
   }
-  if (set === undefined && limits === undefined) return settingsText(await readSettings(call));
-  if (set !== undefined && limits !== undefined) {
-    throw new HundredfoldMcpToolError("settings changes either set (the calendar's settings) or limits (the instance's), not both in one call; send two calls.");
+  const hours = HOURS_ARGS.some((name) => call.fields[name] !== undefined);
+  if (set === undefined && limits === undefined && !hours) return await readAll(call);
+  if ([set !== undefined, limits !== undefined, hours].filter(Boolean).length > 1) {
+    throw new HundredfoldMcpToolError(
+      "settings changes one of set (the calendar's settings), limits (the instance's) or timeZone, defaultSchedule and schedule (its hours) in a call, not both of two; send one call for each.",
+    );
   }
+  if (hours) return changeHours(call);
   if (limits !== undefined) await send(call, "changing the instance's limits", "PATCH", "/api/calendar/limits", { set: limits });
   else await changeSettings(call, set);
   return changedText(owner === undefined ? undefined : String(owner), set as Fields | undefined, limits as Fields | undefined);
+}
+
+/** The file's settings, then the zone and hours that are kept beside it. */
+async function readAll(call: Call): Promise<string> {
+  const file = await readSettings(call);
+  const hours = await send(call, "the calendar's time zone and schedules", "GET", `/api/calendar/settings?${query(call.fields, "owner")}`);
+  return settingsText(file) + hoursText(hours as unknown as HoursReply, file.may?.changeSettings === true);
 }
 
 const readSettings = async (call: Call): Promise<SettingsReply> =>
@@ -268,7 +281,7 @@ async function changeSettings(call: Call, set: unknown): Promise<void> {
 
 const OPS: Readonly<Record<string, (call: Call) => Promise<string>>> = {
   read, set_todo: setTodo, busy, time_off: timeOff, override, work_block: workBlock, skip, link_event: linkEvent, run,
-  replan_from_now: replanFromNow, settings,
+  replan_from_now: replanFromNow, settings, repeat,
 };
 
 export function buildCalendarTools(): HundredfoldMcpTool[] {

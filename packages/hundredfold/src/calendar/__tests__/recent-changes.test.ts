@@ -47,6 +47,13 @@ const undo = (id: string, who: Record<string, string> = {}) => call("POST", `/ap
 const latest = async (entity: string): Promise<Change> => (await changes()).find((change) => change.entity === entity)!;
 const asAgent = (method: string, url: string, body: Record<string, unknown>, status = 200) =>
   expectStatus(call(method, url, body, agent), status);
+/** An agent that acts for the operator, which is who may write a calendar's settings, schedules among them (call 12). */
+async function asOperatorsAgent(method: string, url: string, body: Record<string, unknown>) {
+  const headers = toolCaller();
+  const { recordRequester, startedRequester } = await import("../privacy/requesters.js");
+  recordRequester(db, headers[identity.CALLER_SESSION_HEADER]!, startedRequester(undefined));
+  return expectStatus(call(method, url, body, headers), 200);
+}
 const busyBody = { owner: "@operator", title: "Roofer", start: at(TUESDAY, "09:00"), end: at(TUESDAY, "10:00") };
 
 describe("the list", () => {
@@ -293,9 +300,9 @@ describe("undo", () => {
   });
 
   it("puts a schedule back, and not over another of its name", async () => {
-    const { schedule: mornings } = await asAgent("PUT", "/api/calendar/schedules/mornings", { owner: "@operator", name: "Mornings", weekly: { mon: [["08:00", "10:00"]] } });
+    const { schedule: mornings } = await asOperatorsAgent("PUT", "/api/calendar/schedules/mornings", { owner: "@operator", name: "Mornings", weekly: { mon: [["08:00", "10:00"]] } });
     expect(mornings.id).toBe("mornings");
-    await asAgent("DELETE", "/api/calendar/schedules/mornings", {});
+    await asOperatorsAgent("DELETE", "/api/calendar/schedules/mornings", {});
     const removed = await latest("schedule");
     await expectStatus(call("PUT", "/api/calendar/schedules/other", { name: "Mornings", weekly: { tue: [["08:00", "10:00"]] } }), 200);
     expect((await undo(removed.id)).body.code).toBe("calendar_schedule_name_taken");
@@ -323,7 +330,7 @@ describe("undo", () => {
   });
 
   it("does not take away a schedule that open Todos use", async () => {
-    await asAgent("PUT", "/api/calendar/schedules/late", { owner: "@operator", name: "Late", weekly: { mon: [["18:00", "20:00"]] } });
+    await asOperatorsAgent("PUT", "/api/calendar/schedules/late", { owner: "@operator", name: "Late", weekly: { mon: [["18:00", "20:00"]] } });
     const made = await latest("schedule");
     const id = await createTodo({ title: "in the evening" });
     await schedule(id, { scheduleId: "late" });

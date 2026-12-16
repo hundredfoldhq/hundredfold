@@ -34,7 +34,7 @@ you may not see.
 A repeating Todo's Todo is made at most 12 hours before its day, so the read also lists "Repeating Todos
 to come, not Todos yet": the days after that, each with its repeat's id. They are not Todos: there is no
 number to act on, and one with a time holds that time, so nothing is planned there. Change the repeat, not
-the line (a repeating Todo is made and changed in the app).
+the line (`op: "repeat"` changes it).
 
 ## Times
 
@@ -50,11 +50,12 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | `op: "time_off"` | `from`, `to`: whole days off (Days off), both included, and `note` if wanted. To unmark, remove it with `op: "busy"` by its id |
 | `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
 | `op: "work_block"` | `todoId` and `args` `start`, `end` to place a block, which is pinned. With `id`: `start`, `end`, `pinned`, `doneMin`, or `remove: true` |
+| `op: "repeat"` | A repeating Todo; see below. `args` with nothing to make lists them (`board` narrows it) |
 | `op: "skip"` | `todoId` of one Todo of a repeating series. It is cancelled and the next one comes as usual; see below |
 | `op: "link_event"` | `args`: `calendarId`, `eventId`. Makes the event a Todo, on `board` or the owner's personal board. `unlink: true` parts them; `ignore: true` or `false` says whether the event takes up time |
 | `op: "run"` | Starts a scheduler run, which reconsiders estimates and order. It says so when none is needed |
 | `op: "replan_from_now"` | Lets go of unfinished blocks in the past and places that work again from now |
-| `op: "settings"` | Reads a calendar's settings, or changes them with `args` `set` (and the operator's limits with `limits`); see Settings below |
+| `op: "settings"` | Reads a calendar's settings, time zone and work hours, or changes them with `args` `set` (and the operator's limits with `limits`, its zone and hours with `timeZone`, `defaultSchedule` or `schedule`); see Settings below |
 
 - **Taking a Todo off the calendar.** `autoSchedule: false` takes away the Todo's blocks that have not started and are not
   pinned, in the same change. `removeFromCalendar: true` (alone) takes every block that has not started, pinned ones too, and
@@ -73,6 +74,17 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 - **Fixed event** (`kind: "event"`) needs a `title`, may `repeat`, and keeps the default buffers. Nothing is placed over it and a quick fix never offers to delete it. It is not sent to Google Calendar.
 - **A fixed time** is the Todo's, not its block's: change `fixedStart`.
 - **`repeat`** is `{ freq: "daily" | "weekly" | "monthly", interval, days: ["mon"], until: "2027-06-30" }`.
+
+### Repeating Todos
+
+`op: "repeat"` does what the app's editor does, to the repeats of the calendar's owner. It uses `args`:
+
+- `{ op: "repeat" }` lists them, each with its id, rule, board, open Todos and next day; `args: { board }` narrows it. A repeat on a private board is listed only when you name that board and are allowed on it.
+- To make one, give `board`, `template` (`title`, and if wanted `body`, `priority`, `estimateMin`, `deadlineKind`, `minChunkMin`, `noChunks`, `dailyCapMin`, `scheduleId`, `assignee`), `rule` and `kind` (`"must_do"` or `"skippable"`). Also `fixedTime` (`"10:00"`, `null` for none), `stackLimit`, `leadMin`, `startsOn`, `endsOn`, `paused`. The rule is `{ freq: "daily" | "weekly" | "monthly", interval: 1, days: ["mon"], monthDay: 15 }`. The owner's calendar must be turned on.
+- With its `id` and the fields to change it changes that one: what you leave out stays, and a change applies to the Todos it makes from now on, not to ones already made. `paused: true` stops it making Todos until `paused: false`. It stays on its calendar, and you may move it to another board only as you may move a Todo.
+- `remove: true` with its `id` ends it. It makes no more Todos, and its open Todos are left open (`closeOpen: false`) or closed with it (`closeOpen: true`), except any that have open sub-Todos, that somebody is working on or that are on a board you may not change. You are asked which when it has open Todos, and the answer says how many were closed and how many stayed.
+- A repeat has one time of day. Three times a day is three repeats.
+- A repeat on a private board is refused or withheld as it is in the app, and the marks below hold. A scheduler run has no `calendar` tool.
 
 ### A day's hours
 
@@ -103,6 +115,10 @@ words, which you do not write.
 - `runs.enabled: false` stops every AI run of that calendar and so what it costs; placement goes on. Missing means on.
 - The instance's limits are the operator's: `{ op: "settings", args: { limits: { monthlyUsd: null } } }`, written only by the operator or a
   session acting for them. A call changes `set` or `limits`, not both; anything else in `args` is refused. No monthly limit is the default; `monthlyUsd: 0` stops every run.
+- A calendar's time zone, default schedule and work-hour schedules are read with `{ op: "settings" }` (each schedule with its days and hours) and changed in the same way, under the same rule: only a session acting for the calendar's owner writes them, and a scheduler run never does. One kind of change to a call:
+  - `args: { timeZone: "Europe/London" }` and `args: { defaultSchedule: "<id>" }`, together or alone (`timeZone: null` goes back to the instance's zone). Work is planned again in the new zone.
+  - `args: { schedule: { id, name, timeZone, weekly: { mon: [["09:00", "17:00"]], thu: [["09:00", "12:00"], ["13:00", "17:00"]] } } }` saves a schedule, new when the `id` is new. `weekly` maps weekdays (`mon` to `sun`) to sorted, separate ranges, and a day left out has no hours. `timeZone` is the schedule's own, or `null`.
+  - `args: { schedule: { id, remove: true } }` removes one, which is refused while a Todo or the default uses it.
 - Turning a calendar on, and naming the operator's account, stay a person's: neither is a setting here.
 
 | setting | what it is | may be |

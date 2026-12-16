@@ -5,7 +5,7 @@ import { badRequest, json, type ParsedRoute } from "../gateway/route-helpers.js"
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { HookActor } from "../board-hooks/types.js";
 import { initDb } from "../shared/db.js";
-import { CALENDAR_FORBIDDEN, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { CALENDAR_FORBIDDEN, mayChangeSettings, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import type { ChangeAuthor } from "./changes.js";
 import { actorOfChange } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
@@ -66,6 +66,16 @@ export async function readOptionalBody(req: IncomingMessage, res: ServerResponse
 function refuseTurnedOff(r: CalendarRequest, caller: CalendarCaller, owner: string): void {
   if (caller.kind !== "session" || r.route.method === "GET" || readCalendarOwner(initDb(), owner)?.enabled === true) return;
   throw new CalendarError(409, "calendar_not_enabled", `The calendar of ${owner} is not turned on. Only its owner can turn it on, in the app under Calendar`);
+}
+
+/**
+ * A write to a calendar's settings (its zone, its default schedule, its schedules) is its owner's, or a session acting for them:
+ * not one an owner granted, one that acts for nobody, or a scheduler run (call 12). Whoever may use the calendar may read them.
+ */
+export function refuseSettingsWrite(caller: CalendarCaller, owner: string): void {
+  if (!mayChangeSettings(caller, owner)) {
+    throw new CalendarError(403, "calendar_config_forbidden", "Only the calendar's owner, or a session acting for them, may change its settings");
+  }
 }
 
 /**

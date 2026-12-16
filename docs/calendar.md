@@ -708,7 +708,7 @@ An engine, model or effort set on the **Calendar scheduler** cron job overrides 
 
 Everything in the table above is on **Settings → Calendar**, in your file (`calendar/operator.md` for the operator,
 `calendar/user-<id>.md` for anyone else) and, for an employee, in the `calendar` tool: `op: "settings"` reads them with what
-each means, and with `args` `set` changes some. The three are one set of settings: the screen and the tool write the file
+each means, and with `args` `set` changes some; its time zone, default schedule and work-hour schedules are read the same way and changed with `args` `timeZone`, `defaultSchedule` or `schedule`. The three are one set of settings: the screen and the tool write the file
 as the form does, leaving its comments, rules and unknown lines alone, and refuse a file with a mistake. The shipped
 `calendar` skill tells employees the same.
 
@@ -721,7 +721,10 @@ Who may do what through the tool:
 - The instance's [limits](#costs-and-limits) are changed only by the operator, or by a session acting for them. A call changes
   settings or limits, not both. A change that is refused says why, each problem with its line, and whether the value was at
   fault or the file already had a mistake.
+- The time zone, the default schedule and the work-hour schedules are written under the same rule, over the routes the app uses, so a session that may use a calendar and does not act for its owner reads them and cannot change them. Each is one kind of change to a call.
 - Turning a calendar on, and choosing which account is the operator, are a person's to do in the app, never a session's.
+
+An employee also makes, changes, pauses and ends **repeating Todos** with `op: "repeat"`, as the editor does. Ending one asks whether its open Todos stay open or are closed with it, as the editor does, and a repeat on a private board is refused or left out as it is in the app. A scheduler run has no `calendar` tool.
 
 ### Your rules
 

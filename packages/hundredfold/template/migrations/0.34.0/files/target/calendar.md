@@ -45,7 +45,7 @@ notify:
 ---
 <!--
 Your rules, in your own words, one per line. The scheduler session reads them as judgement calls
-within the hard rules (pins, fixed times, busy time and time off always win). For example:
+within the hard rules (pins, fixed times, unavailable time and days off always win). For example:
 
 - Nothing before 10:00 on Mondays.
 - Deep work in the morning; admin after 15:00.
