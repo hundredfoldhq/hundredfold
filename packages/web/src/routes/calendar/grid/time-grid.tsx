@@ -5,6 +5,7 @@ import { DayColumn, type ColumnProps } from "./day-column"
 import { DayHeader } from "./day-header"
 import { Strip } from "./deadline-strip"
 import { ItemCard, type ItemContext } from "./item-card"
+import { AnyTimeLine } from "./preview-card"
 
 export interface TimeGridProps extends ItemContext {
   days: DayModel[]
@@ -69,6 +70,10 @@ export function TimeGrid(props: TimeGridProps) {
             <Row label="Due" days={days} cell={(day) => <Strip day={day} calendarZone={data.timeZone} owner={owner} sheet={sheet} />} />
           )}
         </>
+      )}
+      {days.some((day) => day.anyTime.length > 0) && (
+        // What can happen at any time: not a deadline, so not under Due, and no hour.
+        <Row label="Any time" days={days} cell={(day) => day.anyTime.map((preview) => <AnyTimeLine key={`${preview.seriesId}-${preview.date}`} preview={preview} owner={owner} sheet={sheet} />)} />
       )}
       {outside("early") && <Row label="Early" days={days} cell={chips("early")} />}
       <Hours window={window} pxPerHour={props.pxPerHour} />

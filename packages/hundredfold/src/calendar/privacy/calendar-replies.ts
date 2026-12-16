@@ -167,8 +167,26 @@ function withWords(db: DatabaseType, visibility: Visibility, view: CalendarView,
   };
 }
 
+/**
+ * A repeat's occurrences to come, as this reader may have them. One on a board the reader may not read is there, and
+ * what day and hour it takes is told, but not what it is: it has no title, as a repeat does for its owner who lost the
+ * board (`withheldSeries`), and `private` says so. Nothing says which board it is on. A session that is given the title
+ * of one on a private board takes the board's mark, as it does for a Todo's (FR-078).
+ */
+function previewsReply(db: DatabaseType, visibility: Visibility, previews: CalendarView["previews"]) {
+  const shown = previews.filter(({ board }) => visibility.canReadBoard(board));
+  if (visibility.reader.kind === "session" && shown.length > 0) {
+    recordMarks(db, visibility.reader.sessionId, privateBoardsCarried(db, { boards: shown.map(({ board }) => board) }));
+  }
+  return previews.map(({ board, ...preview }) =>
+    visibility.canReadBoard(board) ? { ...preview, private: false } : { ...preview, title: "", private: true });
+}
+
 export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
-  const view = { ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external) };
+  const view = {
+    ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external),
+    previews: previewsReply(db, visibility, calendar.previews),
+  };
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   const heard = new Set<string>();

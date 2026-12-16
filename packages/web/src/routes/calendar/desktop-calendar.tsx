@@ -69,11 +69,10 @@ function Body({ data, days, columns, owner, withLists }: {
       <div className="min-w-0 rounded-[var(--radius-lg)] bg-surface-secondary p-1">
         <TimeGrid days={columns} window={gridWindow(columns)} pxPerHour={PX_PER_HOUR} zone={zone} now={now} header data={data} owner={owner} sheet={false} focusable onDrop={drop} />
       </div>
-      {withLists && (
-        <div className="grid items-start gap-3 md:grid-cols-3">
-          <CalendarLists data={data} owner={owner} sheet={false} />
-        </div>
-      )}
+      {/* With the Calendar sidebar beside the tab, At risk and Unscheduled are there; Repeating is in every view. */}
+      <div className="grid items-start gap-3 md:grid-cols-3">
+        <CalendarLists data={data} owner={owner} sheet={false} only={withLists ? undefined : "repeating"} />
+      </div>
     </>
   )
 }

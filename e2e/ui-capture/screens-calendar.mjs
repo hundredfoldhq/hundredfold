@@ -55,7 +55,70 @@ const asOwnerAccount = (setting) => async (page) => {
   await page.route('**/api/calendar/operator-account', (route) => route.fulfill({ json: setting }))
 }
 
+/** Scrolls the Repeating list into view, if the build has one for this person yet: the base build draws it only with a repeat. */
+async function showRepeating(place) {
+  await place.getByRole('region', { name: 'Repeating' }).first().scrollIntoViewIfNeeded({ timeout: 3_000 }).catch(() => {})
+}
+
 export const CALENDAR_SCREENS = [
+  {
+    name: 'calendar-repeat-week',
+    calendar: true,
+    viewports: ['desktop'],
+    title: 'Calendar tab, week: a habit three times a day, one with no set time, and what the repeats leave for work',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    prepare: async (page) => {
+      await openCalendarSection(page)
+      await page.getByRole('link', { name: 'View all: open the Calendar tab' }).click()
+      const tab = page.getByTestId('pane-calendar-view')
+      await showDay(tab)
+      await tab.getByRole('button', { name: /Stretch break/ }).first().waitFor({ timeout: 10_000 })
+      await putDown(page)
+    },
+  },
+  {
+    name: 'calendar-repeat-day',
+    calendar: true,
+    viewports: ['desktop'],
+    title: 'Calendar sidebar, a day with repeats to come, as dashed previews',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    prepare: async (page) => {
+      await openCalendarSection(page)
+      await page.getByRole('complementary', { name: 'Calendar' }).getByRole('button', { name: 'Next day' }).click()
+      await page.getByRole('complementary', { name: 'Calendar' }).getByRole('button', { name: 'Next day' }).click()
+      await page.waitForTimeout(800)
+      await putDown(page)
+    },
+  },
+  {
+    name: 'calendar-repeat-phone',
+    calendar: true,
+    viewports: ['narrow'],
+    title: 'Phone: a day with repeats to come',
+    url: () => '/calendar',
+    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    prepare: async (page) => {
+      await showDay(page)
+      await page.getByRole('button', { name: 'Next week' }).first().waitFor({ timeout: 10_000 })
+      await page.getByRole('button', { name: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/ }).nth(2).click().catch(() => {})
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    name: 'calendar-repeating-empty',
+    calendar: true,
+    viewports: ['desktop'],
+    title: 'Calendar sidebar: the Repeating list with no repeating Todo yet',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    prepare: async (page) => {
+      await openCalendarSection(page)
+      await showRepeating(page.getByRole('complementary', { name: 'Calendar' }))
+      await putDown(page)
+    },
+  },
   {
     name: 'calendar-side',
     calendar: true,

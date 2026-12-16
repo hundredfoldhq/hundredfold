@@ -186,8 +186,35 @@ Each Todo appears up to 12 hours before its day starts. It is not planned before
 the day before the next one**. One that repeats daily is due the same day. One for every Thursday has until the end of
 Wednesday, so use a fixed time if it must happen on the Thursday itself.
 
-Your repeating Todos are in the **Repeating** list beside the calendar. Select one to change it. A change applies to the
-Todos made from then on, never to ones already there.
+Your repeating Todos are in the **Repeating** list, in the calendar's sidebar and under the calendar on its tab and on the
+phone. It is always there: with none, it says what a repeating Todo is and has a button, **Make a repeating Todo**, that
+opens the same editor as **+**. While the list loads, or cannot be read, it says so and does not say you have none. Select
+one to change it. A change applies to the Todos made from then on, never to ones already there.
+
+### The days to come
+
+Each Todo is made at most 12 hours before its day, so one that repeats daily would show today and perhaps tomorrow, and
+nothing after. The calendar therefore also shows the days to come as **previews**, drawn with a dashed edge and called
+"Repeating, not a Todo yet":
+
+- A repeat **at a fixed time** is a dashed card at that time, and the time is **kept for it**: other work is not planned
+  there, so when its Todo arrives it takes the time and nothing else moves. A pinned block, a fixed time or a meeting
+  already there is never moved by a preview. On the days the clocks change it keeps its local time.
+- A repeat **with no set time** reserves nothing. It is a dashed line in the **Any time** row of its day, with no hour, and
+  never under **Due**.
+- Select one to open its repeat. A preview is not a Todo: it has no number, cannot be dragged and has no **Done**.
+- There is none for a day that already has its Todo, one that was skipped, a day after **Ends**, or a repeat that is paused,
+  has its board archived or cannot add Todos. A **must-do** shows as many days as its **Stack limit** has room for, and none
+  at the limit, since it makes nothing until some are done.
+- They are worked out when you look. They are not sent to Google, to hooks or to notices, and are not in the day's counts of
+  Todos or in **Recent changes**. For someone who may not read the repeat's board there is a preview with no title.
+
+An agent reads them as a section of the calendar, **Repeating Todos to come, not Todos yet**.
+
+### Three times a day
+
+A repeat has one time of day. For three times a day, make three repeats: press **Add another time** in the editor, which
+saves this repeat and opens a new one with the same settings and a later time, then change the time.
 
 ### When one is missed
 
@@ -223,6 +250,13 @@ Select it in the **Repeating** list:
 
 A repeating Todo makes nothing while its board is archived, or while you may not add to that board. The list says so. Move
 it to another board to start it again.
+
+### The end of its period is not a deadline
+
+Each Todo is made due at the end of its period, so the Todo says when that period is over. Nobody set that as a deadline,
+so it is not listed under **Deadlines**, on any view, and neither the Todo nor its block says "soft, on track". A due date
+you change on the Todo yourself is yours, and is listed as any is. A must-do that stacks up, or does not fit, is still
+marked, in **At risk**.
 
 ### When one is at risk
 

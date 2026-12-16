@@ -59,6 +59,16 @@ interface State {
   movable: Map<string, PlanBlock[]>
 }
 
+/**
+ * The time work blocks hold, to begin with only what is reserved for repeating Todos' occurrences that are not Todos yet:
+ * it is taken as the fixed block they will have, so nothing is planned there, and nothing moves when their Todos arrive.
+ */
+function workloadOf(calendar: Calendar): Workload {
+  const work = new Workload(calendar.snapshot.buffers.betweenBlocksMin)
+  calendar.reserved.forEach((span) => work.add(span))
+  return work
+}
+
 /** A block that has not ended still counts toward the plan. */
 export function unfinished(calendar: Calendar, block: Span): boolean {
   return block.end > calendar.now
@@ -176,6 +186,7 @@ function collision(state: State, block: Span): string | null {
   const hits = (spans: readonly Span[]) => spans.some((span) => overlaps(span, block))
   if (hits(state.calendar.meetings)) return "Overlapped a meeting or busy time"
   if (hits(state.calendar.away)) return "Overlapped time off"
+  if (hits(state.calendar.reserved)) return "Overlapped the time a repeating Todo is reserved"
   if (hits(state.work.spans)) return "Overlapped another block"
   return null
 }
@@ -252,8 +263,7 @@ function longestAlone(job: Job): number {
 export function blockRefusal(calendar: Calendar, job: Job, block: PlanBlock, others: readonly PlanBlock[]): BlockRefusal | null {
   const until = (of: Job) => Math.min(calendar.end, Math.max(calendar.horizonEnd, of.dueAt ?? 0))
   const options: PassOptions = { mode: "repair", urgent: new Set(), until }
-  const gap = calendar.snapshot.buffers.betweenBlocksMin
-  const state: State = { calendar, options, work: new Workload(gap), kept: [], released: [], movable: new Map() }
+  const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map() }
   others.forEach((other) => keep(state, other))
   const hit = collision(state, block)
   if (hit) return refusal(hit)
@@ -361,7 +371,7 @@ function releaseLate(state: State, job: Job): void {
   const late = trimmable(state, job).filter((block) => block.end > due && !isFrozen(calendar, block))
   if (late.length === 0) return
   const rest = state.kept.filter((block) => !late.includes(block))
-  const probe = new Workload(calendar.snapshot.buffers.betweenBlocksMin)
+  const probe = workloadOf(calendar)
   // The same blocks a placement counts: ended within the last day too, for the breaks owed after them.
   rest.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => probe.add(block))
   const own = rest.filter((block) => block.todoId === job.todo.id)
@@ -414,8 +424,7 @@ function fillJob(state: State, job: Job, work: Workload, left: Map<string, numbe
 
 export function runPass(calendar: Calendar, options: PassOptions): Pass {
   const { snapshot } = calendar
-  const gap = snapshot.buffers.betweenBlocksMin
-  const state: State = { calendar, options, work: new Workload(gap), kept: [], released: [], movable: new Map() }
+  const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map() }
   const jobs = snapshot.todos.map((todo) => makeJob(calendar, todo)).sort(byUrgency(options.urgent))
   const byId = new Map(jobs.map((job) => [job.todo.id, job]))
   const existing = snapshot.blocks.map(toPlanBlock)
@@ -429,7 +438,7 @@ export function runPass(calendar: Calendar, options: PassOptions): Pass {
   acceptMovable(state, jobs)
   jobs.forEach((job) => trim(state, job))
   jobs.forEach((job) => releaseLate(state, job))
-  const work = new Workload(gap)
+  const work = workloadOf(calendar)
   // Blocks ended within the last day too: a break or a gap is still owed after them (FR-025).
   state.kept.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => work.add(block))
   const left = new Map<string, number>()
