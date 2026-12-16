@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { Button } from "@/components/ui/button"
 import { Repeat, TriangleAlert } from "@/components/ui/icon"
 import type { SeriesWire } from "@/lib/calendar-api"
 import { useSeries } from "../use-series"
@@ -31,19 +32,52 @@ function SeriesRow({ series, onOpen }: { series: SeriesWire; onOpen: () => void 
   )
 }
 
-/** The owner's repeating Todos (T084), live. Draws nothing until there is one; the + menu makes the first. */
+/** What a repeating Todo is, said once, where there is none yet. */
+const WHAT_IT_IS = "A repeating Todo makes a Todo for you every day, week or month, like a weekly review. It shows its days to come here and on the calendar before they arrive."
+
+/** While the list loads or fails it does not say there are none: there may be. */
+function Unknown({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+  return (
+    <li className="px-1 py-0.5 text-[12px] text-[var(--text-secondary)]" role={failed ? "alert" : "status"}>
+      {failed ? "Couldn't load your repeating Todos." : "Loading your repeating Todos…"}
+      {failed && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={onRetry}>Try again</Button>}
+    </li>
+  )
+}
+
+/** With none yet: what one is, and the way to make the first, which is the editor the + menu opens. */
+function None({ onMake }: { onMake: () => void }) {
+  return (
+    <li className="flex flex-col items-start gap-1.5 px-1 py-0.5" data-testid="repeating-empty">
+      <p className="text-[12px] text-[var(--text-secondary)]">{WHAT_IT_IS}</p>
+      <Button type="button" variant="secondary" size="sm" className="max-[700px]:!h-11" onClick={onMake}>
+        <Repeat aria-hidden />
+        Make a repeating Todo
+      </Button>
+    </li>
+  )
+}
+
+/**
+ * The owner's repeating Todos (T084), live. The section is always there, so people can find where they are made: with none
+ * it says what one is and offers to make the first; while the list loads or cannot be read it says so and not that there
+ * are none.
+ */
 export function RepeatingList({ owner, sheet }: { owner: string | undefined; sheet: boolean }) {
-  const { data } = useSeries(owner)
+  const { data, isError, isPending, refetch } = useSeries(owner)
   const { zone, now } = useToday()
   const [editing, setEditing] = useState<SeriesWire | null>(null)
+  const [making, setMaking] = useState(false)
+  const day = todayIn(zone, now)
   return (
     <>
-      {data && data.length > 0 && (
-        <Section icon={Repeat} title="Repeating" count={data.length}>
-          {data.map((series) => <SeriesRow key={series.id} series={series} onOpen={() => setEditing(series)} />)}
-        </Section>
-      )}
-      {editing && <SeriesEditor series={editing} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
+      <Section icon={Repeat} title="Repeating" count={data?.length || undefined}>
+        {data === undefined && (isPending || isError) && <Unknown failed={isError} onRetry={() => void refetch()} />}
+        {data?.length === 0 && <None onMake={() => setMaking(true)} />}
+        {data?.map((series) => <SeriesRow key={series.id} series={series} onOpen={() => setEditing(series)} />)}
+      </Section>
+      {editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
+      {making && <SeriesEditor day={day} owner={owner} sheet={sheet} onClose={() => setMaking(false)} />}
     </>
   )
 }

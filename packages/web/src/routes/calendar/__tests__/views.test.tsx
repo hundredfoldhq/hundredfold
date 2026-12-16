@@ -21,6 +21,7 @@ vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   getCalendar: calls.getCalendar,
   getCalendarSettings: async () => SETTINGS,
   getOperatorAccount: calls.operatorAccount,
+  getSeries: async () => ({ owner: "@operator", series: [] }),
   patchBlock: calls.patchBlock,
   createBlock: calls.createBlock,
   deferDayLoad: calls.deferDayLoad,
@@ -271,7 +272,17 @@ describe("the calendar tab", () => {
     })
     expect((await screen.findByRole("region", { name: "At risk" })).textContent).toContain("Will miss · Short by 2h before Tue 10, 16:00")
     expect(screen.getByRole("region", { name: "Unscheduled" }).textContent).toContain("~45m · No free time")
-    expect(screen.queryByRole("region", { name: "Repeating" })).toBeNull()
+    // Repeating is there with none yet, saying what it is.
+    expect(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "Make a repeating Todo" })).toBeTruthy()
+  })
+
+  it("keeps the Repeating list on the tab beside the sidebar, which holds the other two", async () => {
+    show(<DesktopCalendar withLists={false} />, {
+      atRisk: [{ kind: "deadline", todoId: "TSK-1", title: "Write the plan", state: "will_miss", shortfallMin: 120, dueAt: "2026-03-10T16:00:00.000Z" }],
+    })
+    expect(await screen.findByRole("region", { name: "Repeating" })).toBeTruthy()
+    expect(screen.queryByRole("region", { name: "At risk" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Unscheduled" })).toBeNull()
   })
 })
 
