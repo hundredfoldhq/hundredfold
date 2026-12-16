@@ -126,29 +126,34 @@ const BUTTONS = (name: string): Record<ClosingAction["kind"], string> => ({
   confirm: "Confirm: this is my account", handover: `Hand over to ${name}`, share: "Share everything",
 })
 
+/** The offer, with a confirmation, to sign the account out of its other browsers. */
+function SignOutOthers({ count, checked, onChange }: { count: number; checked: boolean; onChange: (next: boolean) => void }) {
+  if (count === 0) return null
+  return (
+    <div className="flex items-center justify-between gap-[var(--space-3)]">
+      <span className="text-[length:var(--text-subheadline)] text-[var(--text-primary)]">
+        Sign this account out of its other {count === 1 ? "browser" : `${count} browsers`}
+      </span>
+      <ToggleSwitch checked={checked} onChange={onChange} label="Sign this account out of its other browsers" />
+    </div>
+  )
+}
+
 /** What the dialog reads before its button: the list of what closes, for an account, and the sign-out of its other browsers for a confirmation. */
 function Reading({ action, name, signOutOthers, setSignOutOthers }: {
-  action: ClosingAction
+  action: Exclude<ClosingAction, { kind: "share" }>
   name: string
   signOutOthers: boolean
   setSignOutOthers: (next: boolean) => void
 }) {
-  const accountId = action.kind === "share" ? undefined : action.accountId
-  const list = useQuery({ queryKey: ["operator-closing", accountId], queryFn: () => getOperatorClosing(accountId!), enabled: accountId !== undefined })
-  const others = action.kind === "confirm" && list.data ? list.data.ownBrowsers.length : 0
+  const list = useQuery({ queryKey: ["operator-closing", action.accountId], queryFn: () => getOperatorClosing(action.accountId) })
+  const failed = list.error instanceof Error ? list.error.message : "Couldn't read what it would close"
   return (
     <>
-      {accountId !== undefined && list.isPending && <Hint>Reading what it would close…</Hint>}
-      {list.isError && <EditorError>{list.error instanceof Error ? list.error.message : "Couldn't read what it would close"}</EditorError>}
+      {list.isPending && <Hint>Reading what it would close…</Hint>}
+      {list.isError && <EditorError>{failed}</EditorError>}
       {list.data && <ClosingList list={list.data} name={name} />}
-      {others > 0 && (
-        <div className="flex items-center justify-between gap-[var(--space-3)]">
-          <span className="text-[length:var(--text-subheadline)] text-[var(--text-primary)]">
-            Sign this account out of its other {others === 1 ? "browser" : `${others} browsers`}
-          </span>
-          <ToggleSwitch checked={signOutOthers} onChange={setSignOutOthers} label="Sign this account out of its other browsers" />
-        </div>
-      )}
+      <SignOutOthers count={action.kind === "confirm" && list.data ? list.data.ownBrowsers.length : 0} checked={signOutOthers} onChange={setSignOutOthers} />
     </>
   )
 }
