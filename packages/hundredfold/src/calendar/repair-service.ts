@@ -4,6 +4,7 @@ import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
+import { onSprintChange } from "../work-items/sprints.js";
 import type { WorkItemEvent } from "../work-items/store.js";
 import { repairCalendar, type Applied } from "./apply.js";
 import { readAttentionSwitch } from "./attention.js";
@@ -44,6 +45,17 @@ const AFFECTED_SQL = `
   UNION SELECT ${CALENDAR_OF_TODO_SQL} AS owner FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
     WHERE work_items.id = @id AND (ts.todo_id IS NOT NULL OR work_items.due_at IS NOT NULL)`;
 
+/** Calendars of a root's open Todos, itself and its sub-Todos. */
+const TREE_OWNERS_SQL = `
+  SELECT DISTINCT ${CALENDAR_OF_TODO_SQL} FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+   WHERE work_items.root_id = ? AND work_items.status NOT IN ('done', 'cancelled')`;
+
+/** Calendars of the Todos in these sprints (a sub-Todo is in its root's). */
+const SPRINT_OWNERS_SQL = `
+  SELECT DISTINCT ${CALENDAR_OF_TODO_SQL} FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+   WHERE work_items.root_id IN (SELECT work_item_id FROM work_item_sprints WHERE sprint_id IN (SELECT value FROM json_each(?)))
+     AND work_items.status NOT IN ('done', 'cancelled')`;
+
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export class CalendarRepair {
@@ -63,6 +75,7 @@ export class CalendarRepair {
       // The placer's own writes leave nothing to repair.
       onCalendarChanges((set) => void (set.source !== "placer" && this.request(set.owner, causeOfSet(set)))),
       addWorkItemEventFollower((event) => this.todoChanged(event)),
+      onSprintChange((sprintIds) => this.sprintChanged(sprintIds)),
     ];
   }
 
@@ -70,10 +83,20 @@ export class CalendarRepair {
     return calendarOn(this.options.config());
   }
 
+  /** A sprint started or closed: the work in it is placed now, or no longer, so every calendar holding any is looked at. */
+  private sprintChanged(sprintIds: readonly string[]): void {
+    if (!this.enabled()) return;
+    const owners = initDb().prepare(SPRINT_OWNERS_SQL).pluck().all(JSON.stringify(sprintIds)) as string[];
+    for (const owner of owners) this.request(owner);
+  }
+
   private todoChanged(event: WorkItemEvent): void {
     if (event.kind === "comment_added" || !this.enabled()) return;
     this.occurrenceChanged(event);
-    const owners = initDb().prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[];
+    const db = initDb();
+    // Sub-Todos follow their root's sprint, and may be on other calendars.
+    const tree = event.kind === "sprint_changed" ? (db.prepare(TREE_OWNERS_SQL).pluck().all(event.workItemId) as string[]) : [];
+    const owners = [...new Set([...(db.prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[]), ...tree])];
     const cause = owners.length > 0 ? causeOfEvent(event) : undefined;
     for (const owner of owners) this.request(owner, cause);
   }

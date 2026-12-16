@@ -21,6 +21,11 @@ line that is `---` alone; dashes anywhere else in it, as in a comment, close not
 `employee`, `engine` and `model` must be in the operator's `calendar.runs.allowed` list; a
 value outside it is a config problem and holds runs (plan §3, call C15).
 
+*(Proposed, call C86.)* `employee` may also name one of the calendar owner's own personal employees,
+which needs no place in that list. Turning a calendar on makes the planner and writes its name here. An
+upgrade writes nothing: for a calendar already on, the settings page offers it. Removing that employee in
+the app sets `null`.
+
 | key | type | default | meaning |
 |---|---|---|---|
 | `defaultEstimateMin` | int | 30 | fallback estimate (Q3) |

@@ -2,12 +2,15 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../work-items/store.js";
 import { isPlaced } from "./apply.js";
 import type { ChangeSet } from "./changes.js";
+import { LIGHTENED } from "./actions.js";
 import { deleteBlock, listBlocks, readBlock, type WorkBlock } from "./placement-store.js";
 import { buildCalendar, ceilGrid } from "./placer/free.js";
+import { dailyCapOf, minChunkOf } from "./placer/order.js";
 import { overlapsCommitment } from "./placer/pass.js";
 import { place } from "./placer/place.js";
 import { ownerSettings } from "./runs/config.js";
 import { buildSnapshot } from "./snapshot.js";
+import type { PlacerBlock, PlacerSnapshot } from "./placer/types.js";
 import type { CalendarConfigSource } from "./store.js";
 import { toMin } from "./time.js";
 import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
@@ -39,11 +42,29 @@ const WHY: ReadonlyArray<readonly [string, string]> = [
   ["Was over the daily cap", "The Todo has all the time it may take that day"],
   ["Covered by its fixed time", "The Todo has a fixed time now"],
   ["Nothing left to schedule", PLANNED],
-  ["Was shorter than the minimum chunk", "It is shorter than the Todo's smallest block, and more of the Todo's work is still to be placed"],
+  ["Its sprint has not started", "The Todo's sprint has not started"],
+  ["Was after its deadline", "It would end after the Todo's deadline, and earlier time is free"],
   ["Shortened", "Part of the work it was for is already planned or done"],
 ];
 
-const plain = (reason: string): string => WHY.find(([start]) => reason.startsWith(start))?.[1] ?? "The rest of the Todo's work is planned in a way it no longer fits";
+const SHORT = "Was shorter than the minimum chunk";
+const GENERIC = "The rest of the Todo's work is planned in a way it no longer fits";
+
+/**
+ * The sentence for a block shorter than the Todo's smallest block. The size is the Todo's now, which may be more than
+ * when the block was made, so it says both sizes; and a short block can still stand as the last piece of the work.
+ */
+function shortReason(block: PlacerBlock, snapshot: PlacerSnapshot): string {
+  const todo = snapshot.todos.find(({ id }) => id === block.todoId);
+  if (!todo) return GENERIC;
+  const smallest = Math.min(minChunkOf(todo, snapshot.settings), dailyCapOf(todo) ?? Infinity);
+  return `The Todo's smallest block is now ${smallest} minutes and this one is ${minutes(block)}; a shorter block can only be the last piece of its work`;
+}
+
+function plain(reason: string, block: PlacerBlock, snapshot: PlacerSnapshot): string {
+  if (reason.startsWith(SHORT)) return shortReason(block, snapshot);
+  return WHY.find(([start]) => reason.startsWith(start))?.[1] ?? GENERIC;
+}
 
 /** A block the placer may move again: repair put it there, or a run did, and it has not started. */
 const movable = (block: WorkBlock, now: number): boolean =>
@@ -53,12 +74,19 @@ const movable = (block: WorkBlock, now: number): boolean =>
 const SETS_TIME = `after IS NOT NULL AND (before IS NULL OR json_extract(before, '$.start') <> json_extract(after, '$.start')
   OR json_extract(before, '$.end') <> json_extract(after, '$.end'))`;
 
-const TIMED_BY_SQL = `SELECT source FROM calendar_changes WHERE entity = 'block' AND entity_id = ? AND ${SETS_TIME} ORDER BY rowid DESC LIMIT 1`;
+const TIMED_BY_SQL = `SELECT source, json_extract(after, '$.reason') AS reason FROM calendar_changes
+  WHERE entity = 'block' AND entity_id = ? AND ${SETS_TIME} ORDER BY rowid DESC LIMIT 1`;
 
 const CALENDARS_OWN: ReadonlySet<unknown> = new Set(["placer", "run", undefined]);
 
-/** Whether a person or an employee last said when a block is, as whoever undoes a change does of the one put back. */
-const setByHand = (db: DatabaseType, { id }: WorkBlock): boolean => !CALENDARS_OWN.has(db.prepare(TIMED_BY_SQL).pluck().get(id));
+/**
+ * Whether a person or an employee last said when a block is, as whoever undoes a change does of the one put back.
+ * Lightening a day is asked for by a person, but the calendar chooses the new time: it is not theirs.
+ */
+function setByHand(db: DatabaseType, { id }: WorkBlock): boolean {
+  const last = db.prepare(TIMED_BY_SQL).get(id) as { source: string; reason: string | null } | undefined;
+  return !CALENDARS_OWN.has(last?.source) && last?.reason !== LIGHTENED;
+}
 
 /** Whether the placer plans a Todo's work again once its block is gone, or takes the block away by itself. */
 function plansAgain(db: DatabaseType, owner: string, todoId: string): boolean {
@@ -93,7 +121,8 @@ function excessWith(db: DatabaseType, owner: string, block: Returning, now: numb
  */
 const PLACED_SINCE_SQL = `
   SELECT entity_id FROM calendar_changes
-   WHERE owner = @owner AND entity = 'block' AND source IN ('placer', 'run') AND ${SETS_TIME} AND json_extract(after, '$.todoId') = @todoId
+   WHERE owner = @owner AND entity = 'block' AND ${SETS_TIME} AND json_extract(after, '$.todoId') = @todoId
+     AND (source IN ('placer', 'run') OR json_extract(after, '$.reason') = @lightened)
      AND rowid > (SELECT MIN(rowid) FROM calendar_changes WHERE owner = @owner AND entity = 'block' AND after IS NULL
        AND source <> 'placer' AND json_extract(before, '$.todoId') = @todoId)
    ORDER BY before IS NOT NULL, rowid < @since, rowid`;
@@ -104,7 +133,7 @@ const PLACED_SINCE_SQL = `
  * block. A longer one goes whole, for repair to place what is left of it: where nothing would, it can't go.
  */
 function standIns(db: DatabaseType, owner: string, block: Returning, since: number, now: number): WorkBlock[] | undefined {
-  const placed = db.prepare(PLACED_SINCE_SQL).pluck().all({ owner, todoId: block.todoId, since }) as string[];
+  const placed = db.prepare(PLACED_SINCE_SQL).pluck().all({ owner, todoId: block.todoId, since, lightened: LIGHTENED }) as string[];
   const candidates = [...new Set(placed)].flatMap((id) => readBlock(db, id) ?? [])
     .filter((other) => other.owner === owner && movable(other, now) && !setByHand(db, other))
     .sort((a, b) => Number(overlaps(b, block)) - Number(overlaps(a, block)));
@@ -150,7 +179,10 @@ export function makeRoom(db: DatabaseType, set: ChangeSet, block: Returning, sin
 function repairs(db: DatabaseType, owner: string, { config, now }: Placing) {
   const { snapshot } = buildSnapshot(db, owner, config);
   const { moves, removes } = place(snapshot, new Date(now).toISOString(), "repair");
-  return { snapshot, lost: new Map([...moves, ...removes].map((change) => [change.blockId, plain(change.reason)])) };
+  const stored = new Map(snapshot.blocks.map((block) => [block.id, block]));
+  const sentence = ({ blockId, reason }: { blockId: string; reason: string }): [string, string] =>
+    [blockId, plain(reason, stored.get(blockId)!, snapshot)];
+  return { snapshot, lost: new Map([...moves, ...removes].map(sentence)) };
 }
 
 /** These Todos' blocks whose time was set by hand, or by an undo, and which repair would leave there now. */

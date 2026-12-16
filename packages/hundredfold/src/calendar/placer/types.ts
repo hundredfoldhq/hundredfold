@@ -112,6 +112,11 @@ export interface PlacerTodo {
   periodStart?: LocalDate
   /** Times the owner took this Todo's work away from: it is not placed in them again. */
   avoid?: readonly { start: Instant; end: Instant }[]
+  /**
+   * Its sprint (its root's) is planned and has not started. Nothing new is placed for it, and what it has is let go,
+   * unless it was carried here from a sprint that closed: that work keeps the blocks it already has.
+   */
+  sprintWait?: "planned" | "carried"
 }
 
 export interface PlacerBuffers {
@@ -209,6 +214,8 @@ export type UnplacedWhy =
   | "no_schedule"
   /** One block is wanted (no chunks) and no single slot, or daily cap, holds it. */
   | "no_single_slot"
+  /** Its sprint is planned and has not started: nothing is placed for it until it does. */
+  | "sprint_not_started"
 
 export interface Unplaced {
   todoId: string
