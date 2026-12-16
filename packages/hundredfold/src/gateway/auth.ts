@@ -179,6 +179,16 @@ export function ensureGatewayAuthToken(hundredfoldHome: string): string {
   return token;
 }
 
+/** The gateway's own token as the file holds it, or undefined: unlike `ensureGatewayAuthToken` it never writes one. */
+export function readGatewayAuthToken(hundredfoldHome: string): string | undefined {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(hundredfoldHome, "gateway.json"), "utf-8")) as { token?: unknown };
+    return typeof parsed.token === "string" && parsed.token.length >= 32 ? parsed.token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function safeEqual(a: string, b: string): boolean {
   if (!a || !b) return false;
   const ab = Buffer.from(a);

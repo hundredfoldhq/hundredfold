@@ -1,0 +1,63 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getUserById } from "../accounts/users.js";
+
+/**
+ * Whether the operator's account has been confirmed, and so what `@operator` stands for (spec 013, calls C78 and C79).
+ *
+ * Until the choice is confirmed every owner account stands for the operator, as it always has. Once it is, `@operator`
+ * is the chosen account alone, and an owner who is not it is a person like any other for what is personal, and an
+ * owner for everything about the company. This is the one place that says which of the two it is, so it only reads:
+ * `operator-account.ts` writes the row and keeps the rest of the setting.
+ *
+ * A choice that lapses (its account was demoted, disabled or deleted) stays confirmed and stays closed: nobody holds
+ * `@operator` but the gateway's own token, until that token chooses again.
+ */
+
+/**
+ * The slot of the chosen account, as SQL, when that account is still an active owner and null otherwise: an account
+ * that was demoted or disabled stops being the operator's without anyone unsetting it. `todo-schedule.ts` compares a
+ * Todo's calendar with it, in the same query that finds the calendar.
+ */
+export const OPERATOR_SLOT_SQL = `(SELECT 'user:' || a.user_id FROM calendar_operator_account a JOIN users u ON u.id = a.user_id
+  WHERE a.id = 1 AND u.status = 'active' AND u.instance_role = 'owner')`;
+
+export type OperatorMode =
+  /** Not confirmed (never chosen, unset on purpose, chosen by the gateway or before this existed): every owner is the operator. */
+  | { closed: false }
+  /** Confirmed. `account` is the chosen one while it is still an active owner, and null once it lapsed. */
+  | { closed: true; account: string | null; confirmedAt: string };
+
+const tableMissing = (error: unknown): boolean => error instanceof Error && /no such table/i.test(error.message);
+
+/**
+ * What the setting says now. A database this cannot read answers closed, with nobody, so a failure shuts the
+ * personal things and never opens them (a database with no such table has nothing to close).
+ */
+export function operatorMode(db: DatabaseType): OperatorMode {
+  try {
+    const row = db.prepare("SELECT user_id AS userId, confirmed_at AS confirmedAt FROM calendar_operator_account WHERE id = 1")
+      .get() as { userId: string | null; confirmedAt: string | null } | undefined;
+    if (!row || row.userId === null || row.confirmedAt === null) return { closed: false };
+    const slot = db.prepare(`SELECT ${OPERATOR_SLOT_SQL}`).pluck().get() as string | null;
+    return { closed: true, account: slot ? row.userId : null, confirmedAt: row.confirmedAt };
+  } catch (error) {
+    if (tableMissing(error)) return { closed: false };
+    return { closed: true, account: null, confirmedAt: new Date(0).toISOString() };
+  }
+}
+
+/** Whether the account has the owner role and is active: what it takes to run the company, whoever is the operator. */
+export function isActiveOwner(db: DatabaseType, userId: string): boolean {
+  const user = getUserById(db, userId);
+  return user?.status === "active" && user.instanceRole === "owner";
+}
+
+/**
+ * Whether this account stands for `@operator`: an active owner, and either nothing is confirmed or it is the account
+ * that was. The calendar's alias asks something else (which account is chosen), so it works without a confirmation.
+ */
+export function accountStandsForOperator(db: DatabaseType, userId: string): boolean {
+  if (!isActiveOwner(db, userId)) return false;
+  const mode = operatorMode(db);
+  return !mode.closed || mode.account === userId;
+}
