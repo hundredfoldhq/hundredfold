@@ -317,7 +317,7 @@ describe("several deleted blocks of one Todo put back", () => {
     await remove(long!);
     await blocksOf(todoId);
     const reply = await undo(lastChange(short!.id));
-    expect([reply.status, reply.body.error]).toEqual([409, expect.stringMatching(/shorter than the Todo's smallest block/)]);
+    expect([reply.status, reply.body.error]).toEqual([409, expect.stringMatching(/smallest block is now/)]);
     for (const block of [long!, short!]) await expectStatus(undo(lastChange(block.id)), 200);
     expect(ids(await blocksOf(todoId))).toEqual(ids([long!, short!]));
   });
