@@ -289,20 +289,35 @@ describe("the calendar tab", () => {
   })
 })
 
+const choose = (view: "Day" | "Week" | "Month") => fireEvent.click(screen.getByRole("radio", { name: view }))
+
 describe("the phone's daily home", () => {
-  it("shows the day with its free time, now line and lists, and View all opens the week", async () => {
+  it("shows the day as the grid, at 88px an hour, and the week as lists", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
+    const hours = await screen.findByTestId("hours-scroll")
+    expect(hours.querySelector<HTMLElement>("[data-cal-column]")!.style.height).toBe(`${24 * 88}px`)
+    expect(within(hours).getByTestId("now-line")).toBeTruthy()
+    expect(screen.queryByTestId(`agenda-${TODAY}`)).toBeNull()
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Friday 6 Mar")
+    choose("Week")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Week")
+    expect(screen.getAllByTestId(/^agenda-/)).toHaveLength(7)
+    expect(screen.queryByTestId("hours-scroll")).toBeNull()
+  })
+
+  it("keeps the free time in the week's lists", async () => {
+    show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
+    await screen.findByTestId("hours-scroll")
+    choose("Week")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     expect(agenda.textContent).toContain("Free · 2h")
     expect(within(agenda).getByTestId("now-line").textContent).toContain("20:00")
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Friday 6 Mar")
-    fireEvent.click(screen.getByRole("button", { name: /View all/ }))
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Week")
-    expect(screen.getAllByTestId(/^agenda-/)).toHaveLength(7)
   })
 
-  it("keeps the now mark to the margin of an item going on now, with no line over its card", async () => {
+  it("keeps the now mark to the margin of an item going on now, with no line over its card, in the week's lists", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T19:45:00.000Z`, end: `${TODAY}T20:30:00.000Z` })] })
+    await screen.findByTestId("hours-scroll")
+    choose("Week")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const mark = within(agenda).getByTestId("now-line")
     expect(mark.textContent).toContain("20:00")
@@ -310,8 +325,10 @@ describe("the phone's daily home", () => {
     expect(mark.querySelector('[aria-hidden="true"]')).toBeNull()
   })
 
-  it("keeps the full-width line on a now mark between items", async () => {
+  it("keeps the full-width line on a now mark between items, in the week's lists", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
+    await screen.findByTestId("hours-scroll")
+    choose("Week")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const mark = within(agenda).getByTestId("now-line")
     expect(mark.textContent).toContain("20:00")

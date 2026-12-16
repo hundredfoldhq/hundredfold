@@ -185,7 +185,7 @@ describe("date-only flags", () => {
 describe("/api/work-items/:id/schedule", () => {
   const KEYS = ["todoId", "owner", "estimateMin", "estimateKind", "progressMin", "remainingMin", "autoSchedule", "minChunkMin", "noChunks",
     "dailyCapMin", "scheduleId", "deadlineKind", "fixedStart", "fixedDurationMin", "seriesId", "dueDateOnly", "startDateOnly",
-    "deadlineState", "riskReason", "dueFromRepeat", "version"];
+    "deadlineState", "riskReason", "dueFromRepeat", "version", "planned", "repeat"];
 
   it("reads a Todo that has no scheduling fields", async () => {
     const item = await create({ title: "plain", dueAt: "2026-03-05" });
@@ -206,7 +206,9 @@ describe("/api/work-items/:id/schedule", () => {
       estimateMin: 90, estimateKind: "confirmed", progressMin: 30, remainingMin: 60, autoSchedule: true, minChunkMin: 15, noChunks: true,
       dailyCapMin: 60, deadlineKind: "hard", fixedStart: "2026-07-01T08:00:00.000Z", fixedDurationMin: 45, version: version + 1,
     });
-    expect(await schedule(id)).toEqual(reply.body);
+    const { changeId, ...written } = reply.body;
+    expect(changeId).toMatch(/^chg_/);
+    expect(await schedule(id)).toEqual(written);
     const event = store.listWorkItemEvents(id).at(-1)!;
     expect([event.kind, event.actor, event.detail?.reason]).toEqual(["metadata_edited", "operator", "planning"]);
     expect(event.detail?.updatedFields).toEqual(expect.arrayContaining(["estimateMin", "fixedStart", "deadlineKind"]));

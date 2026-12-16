@@ -378,14 +378,59 @@ async function seedApi(baseUrl, repo) {
   const sessions = await call('GET', '/api/sessions')
   const list = Array.isArray(sessions) ? sessions : sessions.sessions ?? []
   const personal = process.env.HUNDREDFOLD_CAPTURE_SEED_PERSONAL ? await seedPersonalBoard(call) : {}
-  writeFixtures(repo, list, created, personal)
-  await seedCalendarScreens(repo, call)
+  writeFixtures(repo, list, created, { ...personal, ...await seedCalendarScreens(repo, call) })
 }
 
 // What only some calendar screens need, each asked for by its own variable.
 async function seedCalendarScreens(repo, call) {
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_PAGES) seedCalendarHookRuns(repo)
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_REPEATS) await seedRepeats(call)
+  if (process.env.HUNDREDFOLD_CAPTURE_SEED_GRID) await seedGrid(call)
+  return process.env.HUNDREDFOLD_CAPTURE_SEED_PLANNED ? seedPlanned(call) : {}
+}
+
+// A fortnight for the grid screens (the 24-hour grid, Week, Month, blocked time): planned work, deadlines, and each kind of
+// blocked time, with a day an earlier release changed. Days are counted from today in the calendar's zone.
+async function seedGrid(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const day = (offset) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(Date.now() + offset * 86_400_000))
+  const span = (offset, from, to) => ({ start: `${day(offset)}T${from}`, end: `${day(offset)}T${to}` })
+  const work = [['Write the quarterly summary', 150, 1], ['Review the design notes', 90, 2], ['Prepare the demo', 120, 2], ['Reply to the survey', 45, 3], ['Plan the offsite', 60, 2]]
+  for (const [index, [title, estimateMin, priority]] of work.entries()) {
+    const { workItem } = await call('POST', '/api/work-items', { title, priority, dueAt: day(2 + index), body: 'Neutral fixture used for interface captures.' })
+    const { version } = await call('GET', `/api/work-items/${workItem.id}/schedule`)
+    await call('PATCH', `/api/work-items/${workItem.id}/schedule`, { expectedVersion: version, autoSchedule: true, estimateMin, estimateKind: 'confirmed', minChunkMin: 30 })
+  }
+  await call('POST', '/api/calendar/busy', { kind: 'block', ...span(1, '13:00', '14:30'), title: 'Writing', note: 'Deep work on the summary, no meetings please' })
+  await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Team standup', ...span(1, '09:30', '09:45') })
+  await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Planning meeting', ...span(2, '11:00', '12:00') })
+  await call('POST', '/api/calendar/busy', { kind: 'unavailable', title: 'School run', ...span(1, '15:00', '15:45') })
+  await call('POST', '/api/calendar/busy', { kind: 'unavailable', title: 'School run', ...span(2, '15:00', '15:45') })
+  await call('POST', '/api/calendar/time-off', { from: day(5), to: day(5), note: 'Away' })
+  await call('PUT', `/api/calendar/overrides/${day(3)}`, { kind: 'stop_early', ranges: [['00:00', '15:00']] })
+}
+
+// The Todos the Planned line is photographed on: one planned over three days, one with no plan, one made by a repeating
+// Todo (whose page says it repeats, and whose Activity says who made it), and the board that holds them.
+async function seedPlanned(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const body = 'Neutral fixture used for interface captures.'
+  const make = async (title) => (await call('POST', '/api/work-items', { title, body })).workItem
+  const schedule = async (id, patch) => {
+    const { version } = await call('GET', `/api/work-items/${id}/schedule`)
+    await call('PATCH', `/api/work-items/${id}/schedule`, { expectedVersion: version, ...patch })
+  }
+  const scheduled = await make('Prepare the quarterly summary')
+  await schedule(scheduled.id, { autoSchedule: true, estimateMin: 180, estimateKind: 'confirmed', minChunkMin: 30, dailyCapMin: 60 })
+  const none = await make('Book the venue')
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
+  const board = (await call('GET', '/api/calendar/series')).boards?.[0]?.value ?? 'general'
+  const { series } = await call('POST', '/api/calendar/series', {
+    board, kind: 'must_do', rule: { freq: 'daily', interval: 1 }, startsOn: today, fixedTime: '09:00', stackLimit: 5, template: { title: 'Stretch break', estimateMin: 15 },
+  })
+  return { plannedTodos: { scheduled: scheduled.id, none: none.id, occurrence: series.occurrences[0].todoId } }
 }
 
 // Repeats for the calendar-repeat screens: one habit three times a day (three repeats, as the editor makes them), one

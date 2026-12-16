@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
-import { changeAfter, changeBefore, laterFor } from "./change-log.js";
-import { commitChangeSet, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { changeAfter, changeBefore, CHANGE_SELECT, laterFor } from "./change-log.js";
+import { commitChangeSet, parseChange, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { eventMayReturn, eventState, restoreEvent } from "./google/event-changes.js";
 import {
   deleteBlock, deleteBusy, deleteOverride, deleteScheduleRow, insertBlock, readBlock, readBusy, readOverride,
@@ -302,7 +302,11 @@ export function undoChange(db: DatabaseType, named: CalendarChange, { author, ac
   return db.transaction(() => {
     if (!isUndoable(db, named)) throw refusal(named);
     const change = leadOf(db, named);
-    if (change.entity === "todo_schedule") return restoreFields(db, change, schedule(getWorkItem(change.entityId)!.version));
+    if (change.entity === "todo_schedule") {
+      const item = restoreFields(db, change, schedule(getWorkItem(change.entityId)!.version));
+      returnTaken(db, change, { author, actor, placing });
+      return item;
+    }
     const todoId = todoOfChange(change);
     const before = todoId && getWorkItem(todoId);
     commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => ENTITIES[change.entity]!.restore({ db, set, change, actor, placing }));
@@ -317,4 +321,55 @@ function restoreFields(db: DatabaseType, change: CalendarChange, context: Schedu
   const written: ScheduleWrite = writeSchedule(db, change.entityId, schedulePatch(db, change)!, context);
   if (!written.ok) throw new CalendarError(written.status, written.code, written.error);
   return written.item;
+}
+
+/**
+ * The blocks a write to a Todo's fields took off the calendar with it (schedule-patch.ts), recorded in its own change set:
+ * Auto-schedule turned off, or the Todo taken off the calendar (plan call C63). Taking the one back is taking the other.
+ */
+function takenWith(db: DatabaseType, change: CalendarChange): CalendarChange[] {
+  if (change.before === null || !("autoSchedule" in change.before)) return [];
+  // After this change's own row and before the next one that writes this Todo's fields, so that two changes made in the same
+  // moment (a clock that does not move) keep their blocks apart.
+  return db.prepare(
+    `${CHANGE_SELECT} WHERE owner = ? AND at = ? AND actor = ? AND source = ? AND entity = 'block' AND before IS NOT NULL AND after IS NULL
+        AND rowid > (SELECT rowid FROM calendar_changes WHERE id = ?)
+        AND rowid < COALESCE((SELECT MIN(rowid) FROM calendar_changes WHERE entity = 'todo_schedule' AND entity_id = ?
+                                AND rowid > (SELECT rowid FROM calendar_changes WHERE id = ?)), 9223372036854775807)
+      ORDER BY rowid`,
+  ).all(change.owner, change.at, change.actor, change.source, change.id, change.entityId, change.id).map(parseChange)
+    .filter((block) => todoOfChange(block) === change.entityId);
+}
+
+/**
+ * Put those blocks back, those not over, and not where one has been put back since. One whose time has been taken since
+ * is left out when the calendar places it (nothing was set by hand, and the Todo is on Auto-schedule again, so it finds
+ * new time); a pinned one was put there by a person, so the undo is refused with the reason, as one of a move is.
+ */
+function returnTaken(db: DatabaseType, change: CalendarChange, { author, actor, placing }: Pick<UndoContext, "author" | "actor" | "placing">): void {
+  const taken = takenWith(db, change).filter((block) => !readBlock(db, block.entityId) && Date.parse(String(block.before!.end)) > placing.now);
+  const put = (set: ChangeSet, blocks: CalendarChange[]): void => {
+    for (const block of blocks) {
+      returnBlock({ db, set, change: block, actor, placing }, withItsRun(db, block.before as Omit<WorkBlock, "id" | "owner" | "version">, UNDONE));
+    }
+  };
+  const write = (blocks: CalendarChange[]): void => void commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => put(set, blocks));
+  const pinned = taken.filter((block) => block.before!.pinned === true);
+  const loose = taken.filter((block) => block.before!.pinned !== true);
+  if (pinned.length > 0) write(pinned);
+  if (loose.length === 0) return;
+  // All of them together; if one has no room, each on its own set, so the ones that have it go back.
+  if (!noRoomFor(() => write(loose))) return;
+  for (const block of loose) noRoomFor(() => write([block]));
+}
+
+/** Run a write, and say whether it was stopped for want of room. Any other failure is let through. */
+function noRoomFor(write: () => void): boolean {
+  try {
+    write();
+    return false;
+  } catch (error) {
+    if (error instanceof CalendarError && error.code === "calendar_block_no_room") return true;
+    throw error;
+  }
 }

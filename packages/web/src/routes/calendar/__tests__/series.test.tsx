@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router-dom"
 import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { BlockWire, CalendarWire, PreviewWire, SeriesWire } from "@/lib/calendar-api"
-import { resetCalendarUi } from "../calendar-store"
+import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
 import SidebarDay from "../sidebar-day"
@@ -71,6 +71,16 @@ describe("the repeating list, live", () => {
     expect(within(row).getByText("Every Fri · 1h")).toBeTruthy()
     expect(within(row).getByText("Stack full (5 of 5): 3 waiting")).toBeTruthy()
     expect(calls.getSeries).toHaveBeenCalledWith(undefined)
+  })
+
+  it("opens the repeat a Todo's page asked for, once", async () => {
+    setCalendarUi({ focusSeries: "ser_1" })
+    show(<SidebarDay />, [seriesFixture()])
+    expect(await screen.findByRole("dialog", { name: "Edit repeating Todo" })).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect((await screen.findAllByRole("button", { name: /Weekly review, repeating/ })).length).toBe(1)
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   it("puts a full stack on the at-risk list, opening the series (FR-044)", async () => {
@@ -432,7 +442,7 @@ describe("a repeat's days to come, before there is a Todo", () => {
     expect(line.textContent).not.toMatch(/\d:\d\d/)
   })
 
-  it("keeps a day with only a repeat to come in the week, which leaves out days with nothing", async () => {
+  it("keeps a day with only a repeat to come in the week, as every other day", async () => {
     show(<DesktopCalendar withLists={false} />, [seriesFixture()], { previews: [preview({ start: null, end: null })] })
     await screen.findByTestId("any-time-line")
     expect(screen.getAllByRole("heading", { level: 3 }).some((heading) => heading.getAttribute("aria-label")?.includes("Saturday"))).toBe(true)
@@ -443,12 +453,12 @@ describe("a repeat's days to come, before there is a Todo", () => {
     expect(await screen.findByRole("button", { name: /^Repeating Todo, Repeating, not a Todo yet, 09:30–10:30/ })).toBeTruthy()
   })
 
-  it("is in the sidebar's day and the phone's agenda too, as lines and not Todos", async () => {
+  it("is in the sidebar's day and the phone's day too, as lines and not Todos", async () => {
     show(<SidebarDay />, [seriesFixture()], { previews: [preview({ date: FRIDAY, start: null, end: null })] })
     expect(await screen.findByRole("button", { name: "Stretch, Repeating, not a Todo yet, any time" })).toBeTruthy()
     show(<PhoneCalendar />, [seriesFixture()], { previews: [preview({ date: FRIDAY, start: null, end: null }), preview({ date: FRIDAY, start: `${FRIDAY}T14:00:00.000Z`, end: `${FRIDAY}T14:30:00.000Z`, title: "Call" })] })
-    const agenda = await screen.findAllByTestId(`any-time-${FRIDAY}`)
-    expect(agenda.length).toBeGreaterThan(0)
+    // The phone's day is the grid: the repeat with no hour is in its Any time row, and the other is on the hours.
+    expect((await screen.findAllByRole("button", { name: "Stretch, Repeating, not a Todo yet, any time" })).length).toBeGreaterThan(0)
     expect((await screen.findAllByRole("button", { name: /Call, Repeating, not a Todo yet/ })).length).toBeGreaterThan(0)
   })
 })

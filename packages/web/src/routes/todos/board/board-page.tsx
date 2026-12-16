@@ -46,6 +46,7 @@ import { boardKey } from "./board-route"
 import { useSubBoardRoot } from "./sub-board-root"
 import { SubBoardHeader } from "./sub-board-header"
 import { RouteBoardLocationProvider, useBoardLocation } from "./board-location"
+import { NextBlocksProvider, useNextBlocks } from "./card-planned"
 import { BoardErrorCard, BoardSkeleton, TAB_COLUMNS } from "./board-states"
 import { useBoardScroll } from "./use-board-scroll"
 import { BoardViewSwitch, ColumnDots } from "./board-view-switch"
@@ -243,6 +244,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     [data.columns, data.isLoading],
   )
   const trees = useBoardTrees(detailIds)
+  const nextBlocks = useNextBlocks(detailIds)
   const reasonIds = useMemo(
     () =>
       (data.isLoading ? [] : (["executing", "blocked"] as const).flatMap((status) =>
@@ -645,6 +647,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
 
   return (
     <AssignTriggersContext.Provider value={cardMenuEnabled}>
+    <NextBlocksProvider value={nextBlocks}>
     <Frame>
       <PageScaffold
         scroll="external"
@@ -938,6 +941,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       {cardMenu.menu}
       {listMenu.menu}
     </Frame>
+    </NextBlocksProvider>
     </AssignTriggersContext.Provider>
   )
 }
