@@ -19,7 +19,6 @@ import { costSince, runningRuns, startedCount, type SkipReason } from "./store.j
  */
 
 export const DEFAULT_MAX_RUNS_PER_DAY = 30;
-export const DEFAULT_MONTHLY_USD = 10;
 export const DEFAULT_CONCURRENCY = 2;
 export const DEFAULT_DEADLINE_MIN = 15;
 
@@ -131,16 +130,29 @@ export function checkConfig(config: HundredfoldConfig, owner: string): ConfigChe
 /** Engines that say what each turn cost. The rest have it worked out from the model's price. */
 const REPORTS_COST: ReadonlySet<string> = new Set(["opencode"]);
 
-/** Why the monthly limit cannot be applied to this runner, or null when its cost can be counted (call C37). */
+/**
+ * Whether a run on a model with no known price may start (calls C37 and C74). With a monthly limit it may not, unless the
+ * operator allows it, because the limit does nothing for a run that records no cost. With no limit there is nothing to
+ * apply, so it may, unless the file says `allowUnpricedModels: false` in so many words.
+ */
+export function unpricedAllowed(config: HundredfoldConfig): boolean {
+  const said = config.calendar?.runs?.allowUnpricedModels;
+  return said === true || (said === undefined && monthlyLimit(config) === null);
+}
+
+/** Why a run on this runner is held for want of a known price, or null when its cost can be counted or nobody asks for it. */
 export function unpricedProblem(config: HundredfoldConfig, { engine, model }: Runner): string | null {
-  if (config.calendar?.runs?.allowUnpricedModels === true || REPORTS_COST.has(engine)) return null;
+  if (unpricedAllowed(config) || REPORTS_COST.has(engine)) return null;
   const engines = config.engines as unknown as Record<string, { model?: string } | undefined>;
   // A turn with no model of its own is on its engine's configured one.
   const ranOn = model ?? engines[engine]?.model;
   if (priceFor(ranOn)) return null;
   const unknown = ranOn ? `The price of the model ${ranOn} is not known` : `No model is set for ${engine}, so what a run costs is not known`;
-  return `${unknown}, and the monthly limit can't be applied to it. Scheduler runs wait until a model with a known price is chosen, `
-    + "or the operator allows models without one (calendar.runs.allowUnpricedModels).";
+  const why = monthlyLimit(config) === null
+    ? "and the operator has asked that runs on such a model wait (calendar.runs.allowUnpricedModels: false)"
+    : "and the monthly limit can't be applied to it";
+  return `${unknown}, ${why}. Scheduler runs wait until a model with a known price is chosen, `
+    + `or the operator allows models without one (calendar.runs.allowUnpricedModels${monthlyLimit(config) === null ? ": true" : ""}).`;
 }
 
 /** Why the engine cannot run now, or null. */
@@ -169,13 +181,15 @@ export interface CapInput {
 }
 
 export const dailyLimit = (config: HundredfoldConfig): number => config.calendar?.maxRunsPerUserPerDay ?? DEFAULT_MAX_RUNS_PER_DAY;
-export const monthlyLimit = (config: HundredfoldConfig): number => config.calendar?.runs?.monthlyUsdPerUser ?? DEFAULT_MONTHLY_USD;
+/** The US dollars a month one person's runs may cost, or null for no limit (call C74). `0` is a limit: it stops every run. */
+export const monthlyLimit = (config: HundredfoldConfig): number | null => config.calendar?.runs?.monthlyUsdPerUser ?? null;
 
 /** The first cap this trigger is over, in the order FR-058 gives them, or null. */
 export function overCap({ db, config, owner, runner, now, timeZone }: CapInput): SkipReason | null {
   const { day, month } = periodStarts(now, timeZone);
   if (startedCount(db, owner, day) >= dailyLimit(config)) return "daily_cap";
-  if (costSince(db, owner, month) >= monthlyLimit(config)) return "monthly_cost_cap";
+  const monthly = monthlyLimit(config);
+  if (monthly !== null && costSince(db, owner, month) >= monthly) return "monthly_cost_cap";
   // The operator's own cap on the employee stops the run too.
   if (runner.employee && isBudgetExhausted(runner.employee.name, config.budgets?.employees)) return "monthly_cost_cap";
   return runningRuns(db).length >= (config.calendar?.runs?.concurrency ?? DEFAULT_CONCURRENCY) ? "concurrency" : null;

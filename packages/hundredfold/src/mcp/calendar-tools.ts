@@ -1,4 +1,5 @@
 import { calendarText, minutesText, restOfDay, scheduleText, type CalendarReply } from "./calendar-text.js";
+import { changedText, settingsText, type SettingsReply } from "./calendar-settings-text.js";
 import { gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { assertIdentity, gatewayFailure } from "./work-item-result.js";
 
@@ -188,6 +189,7 @@ async function run(call: Call): Promise<string> {
   const { timeoutMs } = call.ctx;
   const patient = { ...call, ctx: { ...call.ctx, timeoutMs: timeoutMs ?? RUN_TIMEOUT_MS } };
   const reply = await send(patient, "starting a scheduler run", "POST", "/api/calendar/runs", call.fields);
+  if (reply.skipped === "runs_off") return "No run started: AI runs are switched off for this calendar (settings, runs.enabled).";
   if (reply.skipped) return `No run started: ${String(reply.skipped).replace(/_/g, " ")}.`;
   return reply.followUp ? "A run is already going; another follows it." : `Scheduler run ${reply.runId} started.`;
 }
@@ -197,9 +199,34 @@ async function replanFromNow(call: Call): Promise<string> {
   return `Planned again from now: ${(reply.released as unknown[]).length} unfinished blocks let go, ${reply.added} added, ${reply.moved} moved, ${reply.removed} removed.`;
 }
 
+/**
+ * `settings`: read a calendar's settings, or change them. A change is the form's own write, so the file's comments, unknown
+ * keys and rules stay and a file with a mistake is refused; the version is read here, and once more if somebody wrote in between.
+ * `limits` are the instance's, in config.yaml, which the gateway lets only the operator write (plan call 12).
+ */
+async function settings(call: Call): Promise<string> {
+  const { fields } = call;
+  const { set, limits, owner } = fields;
+  const what = "the calendar's settings";
+  const read = async (): Promise<SettingsReply> =>
+    await send(call, what, "GET", `/api/calendar/config?${query({ owner }, "owner")}`) as unknown as SettingsReply;
+  if (set === undefined && limits === undefined) return settingsText(await read());
+  if (limits !== undefined) await send(call, "changing the instance's limits", "PATCH", "/api/calendar/limits", { set: limits });
+  if (set !== undefined) {
+    for (let attempt = 0; ; attempt++) {
+      const current = await read();
+      const reply = await gatewayRequest(call.ctx, "PATCH", "/api/calendar/config", { owner, set, expectedVersion: current.version });
+      if (attempt === 0 && reply.status === 409 && (reply.body as Fields | null)?.code === "version_conflict") continue;
+      if (reply.status >= 400) throw gatewayFailure("changing the settings", reply.status, reply.body);
+      break;
+    }
+  }
+  return changedText(String(owner ?? "the calendar you act for"), set as Fields | undefined, limits as Fields | undefined);
+}
+
 const OPS: Readonly<Record<string, (call: Call) => Promise<string>>> = {
   read, set_todo: setTodo, busy, time_off: timeOff, override, work_block: workBlock, skip, link_event: linkEvent, run,
-  replan_from_now: replanFromNow,
+  replan_from_now: replanFromNow, settings,
 };
 
 export function buildCalendarTools(): HundredfoldMcpTool[] {

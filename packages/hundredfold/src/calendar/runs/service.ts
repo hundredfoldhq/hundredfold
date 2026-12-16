@@ -58,7 +58,8 @@ const GONE = "The calendar's owner no longer has an account";
 /** Why a submit past a closed run is refused. */
 const CLOSED = "That run is closed: nothing more is taken from it";
 
-export type FireResult = { runId: string } | { skipped: SkipReason } | { followUp: true };
+/** `runs_off` is no run's skip reason: with AI runs off nothing is recorded (call C75). */
+export type FireResult = { runId: string } | { skipped: SkipReason | "runs_off" } | { followUp: true };
 
 export interface CalendarRunsOptions {
   config: () => HundredfoldConfig;
@@ -198,10 +199,15 @@ export class CalendarRuns {
     for (const listener of this.listeners) this.quietly("telling of a run", () => listener(owner));
   }
 
+  /** Whether this person has switched AI runs off (call C75). The placer does not ask: placing work costs nothing. */
+  private runsOff(owner: string): boolean {
+    return !ownerSettings(owner).runs.enabled;
+  }
+
   /** When this calendar's next run is due, as far as is known: a change waiting out its quiet moment, else the hour. */
   nextRunAt(owner: string): string | null {
     const db = initDb();
-    if (!this.enabled() || !isPlaced(db, owner, this.options.config())) return null;
+    if (!this.enabled() || !isPlaced(db, owner, this.options.config()) || this.runsOff(owner)) return null;
     const waiting = [this.timers, this.staggered].flatMap((timers) => timers.get(owner)?.at ?? []);
     const at = waiting.length > 0 ? Math.min(...waiting) : this.nextHourly(owner);
     return at === null ? null : new Date(at).toISOString();
@@ -215,7 +221,7 @@ export class CalendarRuns {
   /** Whose calendars a check goes over: the hourly one leaves out those that switched it off. */
   private ownersToCheck(trigger: "hourly" | "manual"): string[] {
     const db = initDb();
-    return enabledOwners(db).filter((owner) => ownerIsActive(db, owner) && (trigger === "manual" || ownerSettings(owner).runs.hourly));
+    return enabledOwners(db).filter((owner) => ownerIsActive(db, owner) && !this.runsOff(owner) && (trigger === "manual" || ownerSettings(owner).runs.hourly));
   }
 
   /** More calendars than may run at once take their places over the first minutes of the hour. */
@@ -251,7 +257,7 @@ export class CalendarRuns {
   /** Owe this calendar a run, after a quiet moment. One that is running now is followed up when it closes. `cause` is who asked. */
   request(owner: string, trigger: RunTrigger, cause?: HookActor): void {
     const db = initDb();
-    if (!isPlaced(db, owner, this.options.config())) return;
+    if (!isPlaced(db, owner, this.options.config()) || this.runsOff(owner)) return;
     this.causes.note(owner, cause);
     this.triggers.set(owner, trigger);
     setRunRequested(db, owner, this.at());
@@ -328,9 +334,23 @@ export class CalendarRuns {
     // Every run starts here, so one for a disabled or deleted account is stopped for the timers, the hourly job, a
     // restart and Run now alike; and asked again, since the account may go while the calendar is brought up to date.
     if (!this.enabled() || !ownerIsActive(initDb(), owner)) return undefined;
+    // With AI runs off nothing starts and nothing is read for one: not the hourly tick, a change, a restart or Run now.
+    if (this.runsOff(owner)) return this.turnedAway(owner);
     this.causes.note(owner, cause);
     await this.bringUpToDate(owner);
     return ownerIsActive(initDb(), owner) ? this.decide(owner, trigger) : undefined;
+  }
+
+  /** What is owed a calendar whose runs are off is forgotten, and no row is made: nothing was decided. */
+  private turnedAway(owner: string): FireResult {
+    for (const timers of [this.timers, this.staggered]) {
+      clearTimeout(timers.get(owner)?.timer);
+      timers.delete(owner);
+    }
+    this.triggers.delete(owner);
+    this.causes.clear(owner);
+    setRunRequested(initDb(), owner, null);
+    return { skipped: "runs_off" };
   }
 
   /**
@@ -340,6 +360,8 @@ export class CalendarRuns {
   private async decide(owner: string, trigger: RunTrigger): Promise<FireResult | undefined> {
     const db = initDb();
     const config = this.options.config();
+    // Asked again: the setting may have changed while the calendar was being brought up to date.
+    if (this.runsOff(owner)) return this.turnedAway(owner);
     if (!isPlaced(db, owner, config)) return this.skip(owner, trigger, "disabled");
     if (runningRun(db, owner)) {
       setRunRequested(db, owner, this.at());
@@ -412,7 +434,7 @@ export class CalendarRuns {
     const config = this.options.config();
     const limit = cap === "daily_cap"
       ? `its ${dailyLimit(config)} scheduler runs for today`
-      : `the month's scheduler spend limit ($${monthlyLimit(config)})`;
+      : `the month's scheduler spend limit ($${monthlyLimit(config) ?? 0})`;
     this.tellDaily(owner, cap, timeZone, (whose) => `${whose} has reached ${limit}. Further runs are skipped until it resets.`);
   }
 
