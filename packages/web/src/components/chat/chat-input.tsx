@@ -584,7 +584,7 @@ export function ChatInput({
   async function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     // The clipboard is only readable during the event: take the files now, decode them after.
     const candidates = pastedFileCandidates(e.clipboardData)
-    const unreported = candidates.length === 0 ? readUnreportedImages(e.clipboardData) : null
+    const unreported = candidates.length === 0 ? readUnreportedImages(e.clipboardData, e.currentTarget) : null
     if (candidates.length === 0 && !unreported) return
     if (candidates.some(isPlainlyImage)) e.preventDefault()
     try {

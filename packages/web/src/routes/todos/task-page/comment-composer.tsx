@@ -100,10 +100,10 @@ function sendOnEnter(event: KeyboardEvent, submit: () => void) {
   submit()
 }
 
-function stagePasted(event: ClipboardEvent, stage: (files: File[]) => void, announce: (message: string) => void) {
+function stagePasted(event: ClipboardEvent<HTMLTextAreaElement>, stage: (files: File[]) => void, announce: (message: string) => void) {
   const files = [...event.clipboardData.files]
   if (files.length === 0) {
-    readUnreportedImages(event.clipboardData)?.then(stage).catch(() => announce("Couldn't read the image on the clipboard"))
+    readUnreportedImages(event.clipboardData, event.currentTarget)?.then(stage).catch(() => announce("Couldn't read the image on the clipboard"))
     return
   }
   event.preventDefault()

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   WorkItemCommentWire,
   WorkItemDetailWire,
@@ -84,16 +84,17 @@ function renderActivity(comments: WorkItemCommentWire[] = []) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  const announce = vi.fn()
+  return { announce, ...render(
     <QueryClientProvider client={client}>
       <CommentsSection
         detail={detail}
         byName={new Map()}
         mobile={false}
-        announce={vi.fn()}
+        announce={announce}
       />
     </QueryClientProvider>,
-  )
+  ) }
 }
 
 beforeEach(() => {
@@ -196,17 +197,39 @@ describe("the multiline comment composer", () => {
     expect((await screen.findByTestId("composer-pending")).textContent).toContain("pasted.png")
   })
 
-  it("stages an image the paste event leaves out, as WebKitGTK does", async () => {
-    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15")
-    const read = async () => [{ types: ["image/png"], getType: async () => new Blob(["image"], { type: "image/png" }) }]
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } })
-    try {
-      renderActivity()
-      fireEvent.paste(await screen.findByTestId("composer-input"), { clipboardData: { types: [], files: [] } })
-      expect((await screen.findByTestId("composer-pending")).textContent).toContain("pasted-image.png")
-    } finally {
-      Reflect.deleteProperty(navigator, "clipboard")
-      vi.restoreAllMocks()
+  describe("a paste event that leaves the image out, as WebKitGTK's does", () => {
+    function stubClipboard(read: () => Promise<unknown>) {
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15")
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } })
     }
+    const png = async () => [{ types: ["image/png"], getType: async () => new Blob(["image"], { type: "image/png" }) }]
+    async function pasteUnreported(inserts: string) {
+      const composer = await screen.findByTestId("composer-input")
+      fireEvent.paste(composer, { clipboardData: { types: [], files: [] } })
+      fireEvent(composer, new InputEvent("beforeinput", { inputType: "insertFromPaste", data: inserts, bubbles: true, cancelable: true }))
+    }
+    afterEach(() => { Reflect.deleteProperty(navigator, "clipboard"); vi.restoreAllMocks() })
+
+    it("stages the image", async () => {
+      stubClipboard(png)
+      renderActivity()
+      await pasteUnreported("")
+      expect((await screen.findByTestId("composer-pending")).textContent).toContain("pasted-image.png")
+    })
+
+    it("stages nothing when text was pasted", async () => {
+      stubClipboard(png)
+      renderActivity()
+      await pasteUnreported("Q1 100")
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.queryByTestId("composer-pending")).toBeNull()
+    })
+
+    it("says so when the clipboard cannot be read", async () => {
+      stubClipboard(() => Promise.reject(new DOMException("no", "NotAllowedError")))
+      const { announce } = renderActivity()
+      await pasteUnreported("")
+      await waitFor(() => expect(announce).toHaveBeenCalledWith("Couldn't read the image on the clipboard"))
+    })
   })
 })
