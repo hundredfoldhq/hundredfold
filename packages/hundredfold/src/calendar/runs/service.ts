@@ -301,8 +301,9 @@ export class CalendarRuns {
   private nothingToCheck(): string {
     const db = initDb();
     const on = enabledOwners(db).filter((owner) => ownerIsActive(db, owner));
+    if (on.length === 0) return "no calendar is turned on";
     const off = on.filter((owner) => this.runsOff(owner));
-    if (off.length === 0) return "no calendar is turned on";
+    if (off.length === 0) return "the hourly check is off for every calendar that is turned on";
     return off.length === on.length
       ? "AI runs are off for every calendar that is turned on"
       : "no calendar takes part: AI runs, or the hourly check, are off for each one that is turned on";

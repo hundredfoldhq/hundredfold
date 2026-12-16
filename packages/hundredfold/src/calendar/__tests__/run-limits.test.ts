@@ -267,10 +267,18 @@ describe("AI runs off (call C75)", () => {
     expect(run.runId).toBeTruthy();
   });
 
+  it("says no calendar is turned on only when none is", async () => {
+    off();
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
+    expect(await h.runs.tick("hourly")).toBe("no calendar is turned on");
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+    expect(await h.runs.tick("hourly")).toBe("AI runs are off for every calendar that is turned on");
+  });
+
   it("is not what the hourly switch does: that leaves the runs a change or Run now asks for", async () => {
     writeFile("runs:\n  hourly: false");
     await placedTodo();
-    expect(await h.runs.tick("hourly")).toBe("no calendar is turned on");
+    expect(await h.runs.tick("hourly")).toBe("the hourly check is off for every calendar that is turned on");
     expect(await h.runs.fire("@operator", "manual")).toHaveProperty("runId");
   });
 });

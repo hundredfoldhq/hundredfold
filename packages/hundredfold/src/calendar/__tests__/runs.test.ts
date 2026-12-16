@@ -297,7 +297,7 @@ describe("what starts one", () => {
   it("runs every calendar that wants the hourly tick", async () => {
     await placedTodo("x");
     writeConfigFile("---\nruns:\n  hourly: false\n---\n");
-    expect(await h.runs.tick("hourly")).toBe("no calendar is turned on");
+    expect(await h.runs.tick("hourly")).toBe("the hourly check is off for every calendar that is turned on");
     expect(await h.runs.tick("manual")).toBe("a run started");
     expect(rows()[0]).toMatchObject({ trigger: "manual" });
   });
