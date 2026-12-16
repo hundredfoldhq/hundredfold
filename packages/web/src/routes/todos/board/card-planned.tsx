@@ -42,11 +42,11 @@ export function CardPlanned({ id }: { id: string }) {
   return (
     <div
       data-testid={`board-planned-${id}`}
-      title={`Planned ${blockText(data, data.timeZone)}${data.more > 0 ? `, and ${data.more} more` : ""}`}
+      title={`${data.fixed ? "At its fixed time" : "Planned"} ${blockText(data, data.timeZone)}${data.more > 0 ? `, and ${data.more} more` : ""}`}
       className="flex min-h-4 min-w-0 items-center gap-1.5 text-[calc(11px*var(--text-scale))] text-[var(--text-tertiary)]"
     >
       <CalendarClock size={11} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
-      <span className="min-w-0 truncate tabular-nums">{data.fixed ? "At " : "Planned "}{blockText(data, data.timeZone)}</span>
+      <span className="min-w-0 truncate tabular-nums">{blockText(data, data.timeZone)}</span>
       {data.more > 0 && <span className="flex-none text-[var(--text-quaternary)]">+{data.more}</span>}
     </div>
   )

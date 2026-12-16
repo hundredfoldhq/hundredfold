@@ -21,13 +21,13 @@ describe("a board card's Planned line", () => {
   it("gives the next block in the calendar's zone, and how many follow", () => {
     render(<NextBlocksProvider value={{ "TSK-1": { ...next, timeZone: "America/New_York", more: 2 } }}><CardPlanned id="TSK-1" /></NextBlocksProvider>)
     const line = screen.getByTestId("board-planned-TSK-1")
-    expect(line.textContent).toBe("Planned Wed 16 Dec, 04:00 to 04:30+2")
+    expect(line.textContent).toBe("Wed 16 Dec, 04:00 to 04:30+2")
     expect(line.getAttribute("title")).toBe("Planned Wed 16 Dec, 04:00 to 04:30, and 2 more")
   })
 
   it("says a fixed time is at it, and says nothing for a Todo with no block or no board to ask", () => {
     const { rerender } = render(<NextBlocksProvider value={{ "TSK-1": { ...next, fixed: true } }}><CardPlanned id="TSK-1" /></NextBlocksProvider>)
-    expect(screen.getByTestId("board-planned-TSK-1").textContent).toContain("At Wed 16 Dec, 09:00 to 09:30")
+    expect(screen.getByTestId("board-planned-TSK-1").getAttribute("title")).toBe("At its fixed time Wed 16 Dec, 09:00 to 09:30")
     rerender(<NextBlocksProvider value={{}}><CardPlanned id="TSK-1" /></NextBlocksProvider>)
     expect(screen.queryByTestId("board-planned-TSK-1")).toBeNull()
     rerender(<CardPlanned id="TSK-1" />)

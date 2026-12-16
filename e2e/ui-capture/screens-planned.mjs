@@ -7,6 +7,9 @@ const TODO_READY = 'Neutral fixture used for interface captures.'
 /** Brings the Schedule group of the Todo page into view and gives the plan a moment to be placed and read. */
 async function showSchedule(page) {
   await page.waitForTimeout(2500)
+  // On a phone the properties are folded away under one button.
+  const properties = page.getByRole('button', { name: /All properties/ })
+  if (await properties.isVisible()) await properties.click()
   await page.getByTestId('rail-schedule').first().scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => {})
   await page.mouse.move(0, 0)
   await page.waitForTimeout(500)
@@ -40,7 +43,7 @@ export const PLANNED_SCREENS = [
     calendar: true,
     title: 'Todo page, Schedule: a Todo a repeating Todo made, which says so once',
     url: (f) => `/todos/${f.plannedTodos.occurrence}`,
-    ready: TODO_READY,
+    ready: 'Stretch break',
     prepare: showSchedule,
   },
   {
@@ -48,7 +51,7 @@ export const PLANNED_SCREENS = [
     calendar: true,
     viewports: ['desktop'],
     title: 'Board card: the next block of a planned Todo',
-    url: (f) => `/todos/b/${f.plannedBoard}`,
+    url: () => '/todos',
     ready: 'Prepare the quarterly summary',
     prepare: async (page) => {
       await page.waitForTimeout(3000)
@@ -60,7 +63,7 @@ export const PLANNED_SCREENS = [
     calendar: true,
     title: 'Todo page, Activity: who made the Todo, from a repeating Todo',
     url: (f) => `/todos/${f.plannedTodos.occurrence}`,
-    ready: TODO_READY,
+    ready: 'Stretch break',
     prepare: openActivity,
   },
 ]

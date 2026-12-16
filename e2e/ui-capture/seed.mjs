@@ -403,11 +403,11 @@ async function seedPlanned(call) {
   const none = await make('Book the venue')
   const { timeZone } = await call('GET', '/api/calendar/settings')
   const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
-  const board = (await call('GET', '/api/calendar/series')).boards?.[0]?.value ?? scheduled.department
+  const board = (await call('GET', '/api/calendar/series')).boards?.[0]?.value ?? 'general'
   const { series } = await call('POST', '/api/calendar/series', {
     board, kind: 'must_do', rule: { freq: 'daily', interval: 1 }, startsOn: today, fixedTime: '09:00', stackLimit: 5, template: { title: 'Stretch break', estimateMin: 15 },
   })
-  return { plannedTodos: { scheduled: scheduled.id, none: none.id, occurrence: series.occurrences[0].todoId }, plannedBoard: scheduled.department }
+  return { plannedTodos: { scheduled: scheduled.id, none: none.id, occurrence: series.occurrences[0].todoId } }
 }
 
 // Repeats for the calendar-repeat screens: one habit three times a day (three repeats, as the editor makes them), one
