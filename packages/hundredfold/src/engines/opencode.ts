@@ -431,8 +431,13 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     onStream: ((delta: StreamDelta) => void) | null,
     why: Error,
   ): Promise<EngineResult> {
-    // A held turn is posted to its own server and never runs as a plain `run`, which has no such read-back.
-    if (opts.held) return { sessionId: opts.resumeSessionId || "", result: "", error: `held: the session's server could not be used (${why.message})` };
+    // A held turn is posted to its own server and never runs as a plain `run`, which has no such read-back. A server that
+    // would not start with the gateway's tools is an engine that is slow, not one that is loose: the turn is tried again, and
+    // its person told to try later. What the server said is the log's, and never the person's.
+    if (opts.held) {
+      logger.warn(`opencode held turn for session ${trackingId}: no server (${why.message})`);
+      return { sessionId: opts.resumeSessionId || "", result: "", error: "held: no server", held: { kind: "missing", reason: "the engine's server could not be started with the gateway's tools", engine: "opencode", version: opts.held.version } };
+    }
     logger.warn(`opencode server mode: no server for session ${trackingId} (${why.message}); running this turn as a plain opencode run`);
     await this.servers!.stop(trackingId);
     // Still this turn's slot until the plain run's process exists to be killed.
