@@ -51,6 +51,7 @@
     "cal-unplanned": "Not scheduled, on a Todo and its card",
     "m-day": "Phone: day",
     "m-due": "Phone: everything due that day",
+    "m-due-late": "Phone: that list, with a deadline that will be missed",
     "m-day-late": "Phone: a day with a deadline that will be missed",
     "m-day-none": "Phone: a day with nothing due",
     "m-month": "Phone: month",

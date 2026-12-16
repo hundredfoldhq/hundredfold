@@ -12,7 +12,7 @@ export const BOARDS = { studio: "Studio", support: "Support", research: "Researc
 export const WORKDAY = [t("9:00"), t("18:00")];
 
 export const DAYS = [
-  { key: "6", wd: "Tue", long: "Tuesday", n: 6, today: true, deadlines: [{ title: "Offsite trains", board: "personal", time: "17:00", planned: "15:45" }, { title: "Refund queue", board: "support", time: "18:00", planned: "14:30" }, { title: "Onboarding draft", board: "studio", time: "18:00", planned: "10:30" }], anytime: [{ title: "Water the plants", board: "personal", real: true }],
+  { key: "6", wd: "Tue", long: "Tuesday", n: 6, today: true, deadlines: [{ title: "Offsite trains", board: "personal", time: "17:00", planned: "15:45" }, { title: "Refund queue before the weekend", board: "support", time: "18:00", planned: "14:30" }, { title: "Onboarding draft", board: "studio", time: "18:00", planned: "10:30" }], anytime: [{ title: "Water the plants", board: "personal", real: true }],
     items: [...walks("work").map((w, i) => ({ ...w, done: i === 0, todo: "ME-40" })), standup(),
       at("work", "9:15-10:15", "Draft the release notes", { board: "studio", todo: "STU-31", chunk: "1 of 3", done: true }),
       at("work", "10:30-12:15", "Write the onboarding guide", { board: "studio", todo: "STU-28", chunk: "2 of 4", now: true }),
@@ -25,7 +25,7 @@ export const DAYS = [
       at("event", "11:30-12:30", "Design review", { google: true }), lunch(),
       at("work", "13:30-15:30", "Write the onboarding guide", { board: "studio", todo: "STU-28", chunk: "3 of 4" }),
       at("event", "11:45-12:30", "Vendor demo", { google: true }), at("work", "15:45-17:15", "Rewrite the help macros", { board: "support", todo: "SUP-15" }), at("work", "17:15-18:15", "Check the trial accounts", { board: "support", todo: "SUP-20" })] },
-  { key: "8", wd: "Thu", long: "Thursday", n: 8, deadlines: [{ title: "Quarterly report", board: "studio", time: "16:00", late: true }], anytime: [{ title: "Water the plants", board: "personal" }],
+  { key: "8", wd: "Thu", long: "Thursday", n: 8, deadlines: [{ title: "Quarterly report", board: "studio", time: "16:00", late: true, planned: "10:45 and 13:30" }], anytime: [{ title: "Water the plants", board: "personal" }],
     items: [...walks("preview"), standup(), at("fixed", "9:30-10:30", "Dentist"),
       at("work", "10:45-12:30", "Prepare the quarterly report", { board: "studio", todo: "STU-22", chunk: "1 of 2", risk: true }), lunch(),
       at("work", "13:30-16:00", "Prepare the quarterly report", { board: "studio", todo: "STU-22", chunk: "2 of 2", risk: true }),
@@ -81,4 +81,6 @@ export const MONTH_EXTRA = {
   31: [], "1n": [],
 };
 export const MONTH_OFF = new Set(["11", "31"]);
-export const MONTH_DUE = { 2: ["Billing fix"], 6: ["Offsite trains", "Refund queue", "Onboarding draft"], 7: ["Venue reply"], 8: ["Quarterly report"], 9: ["Trip receipts"], 12: ["Release notes"], 14: ["Onboarding guide"], 16: ["Autumn release plan"], 23: ["Launch post"], 30: ["Survey results"] };
+export const MONTH_DUE = { 2: ["Billing fix"], 6: ["Offsite trains", "Refund queue before the weekend", "Onboarding draft"], 7: ["Venue reply"], 8: ["Quarterly report"], 9: ["Trip receipts"], 12: ["Release notes"], 14: ["Onboarding guide"], 16: ["Autumn release plan"], 23: ["Launch post"], 30: ["Survey results"] };
+/** Whether something is due on a day of the month, and whether it will be missed. */
+export const dueState = key => !MONTH_DUE[key] ? "" : day(key)?.deadlines.some(d => d.late) ? "late" : "due";

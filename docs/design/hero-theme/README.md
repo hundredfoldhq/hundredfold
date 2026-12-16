@@ -8,5 +8,5 @@ Start with [`HANDOVER.md`](HANDOVER.md). To view the mock-ups, run
 `python3 -m http.server 8828 -d mockups/site` and open `http://127.0.0.1:8828/`.
 
 [`CALENDAR-LOOK.md`](CALENDAR-LOOK.md) is the calendar's new look, drawn after it shipped: two
-directions (`calendar-boards`, `calendar-daylight`) over the same 23 screens, the recommendation, and
+directions (`calendar-boards`, `calendar-daylight`) over the same 24 screens, the recommendation, and
 the rules a calendar change is checked against.

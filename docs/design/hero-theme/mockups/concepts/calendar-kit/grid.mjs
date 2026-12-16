@@ -67,6 +67,9 @@ function head(day, dir) {
 
 /** What is due that day: what will be missed first, then by time. */
 export const dueOn = day => [...day.deadlines].sort((a, b) => !!b.late - !!a.late || (a.time || "~").localeCompare(b.time || "~"));
+/** The small mark beside a date: a flag for due, a triangle for will be missed. A dot is never a deadline. */
+export const dueMark = state => state ? `<svg class="mark is-${state}" viewBox="0 0 10 10" aria-hidden="true"><path d="${state === "late" ? "M5 .8 9.8 9.4H.2z" : "M1.4.6h1.1v.5h6.3L7.2 3.6l1.6 2.5H2.5v3.5H1.4z"}"/></svg>` : "";
+export const dueWords = state => ({ due: ", something is due", late: ", something is due and will be missed" })[state] || "";
 const GROUPS = { due: { label: "Due", rows: 2, of: dueOn }, any: { label: "Any time", rows: 1, of: day => day.anytime } };
 const chip = (d, kind, o, roomy) => {
   const tag = o.phone ? "span" : "button", at = kind === "due" && roomy && d.time ? `<em>${d.time}${d.late ? ", will miss" : ""}</em>` : "";
@@ -80,7 +83,9 @@ function group(kind, days, cols, o) {
   const cell = d => {
     const all = of(d), rest = all.length - rows, roomy = o.alone || (d.today && o.dir.todayFr > 1);
     const more = rest > 0 ? `<${o.phone ? "span" : "button"} class="more"${o.phone ? "" : ` type="button" aria-label="${rest} more on ${d.long}"`}>${roomy ? `${rest} more` : `+${rest}`}</${o.phone ? "span" : "button"}>` : "";
-    return `<${tag} class="strip__c">${all.slice(0, rows).map(x => chip(x, kind, o, roomy)).join("")}${more}</${tag}>`;
+    const chips = all.slice(0, rows).map(x => chip(x, kind, o, roomy));
+    if (more) chips.push(`<${tag} class="strip__r">${chips.pop()}${more}</${tag}>`);
+    return `<${tag} class="strip__c">${chips.join("")}</${tag}>`;
   };
   return `<${tag} class="strip" style="${cols}"><span class="strip__l">${label}</span>${days.map(cell).join("")}</${tag}>`;
 }
@@ -88,7 +93,7 @@ function group(kind, days, cols, o) {
 function strips(days, cols, o) {
   const inner = group("due", days, cols, o) + (o.noRepeats ? "" : group("any", days, cols, o));
   if (!inner) return "";
-  return o.phone ? `<button type="button" class="strips" aria-haspopup="dialog" aria-label="${days[0].deadlines.length} due and ${days[0].anytime.length} for any time on ${days[0].long}, show the list">${inner}</button>` : `<div class="strips">${inner}</div>`;
+  return o.phone ? `<button type="button" class="strips" aria-haspopup="dialog" aria-label="${[days[0].deadlines.length && `${days[0].deadlines.length} due`, days[0].deadlines.some(d => d.late) && `${days[0].deadlines.filter(d => d.late).length} will be missed`, days[0].anytime.length && `${days[0].anytime.length} for any time`].filter(Boolean).join(", ")} on ${days[0].long}, show the list">${inner}</button>` : `<div class="strips">${inner}</div>`;
 }
 
 const gutter = o => `<div class="gut">${Array.from({ length: 24 }, (_, h) => h === 0 || Math.abs(h * 60 - NOW) < 24 && o.hasToday ? "" : `<span style="top:${pct(h * 60)}">${hm(h * 60)}</span>`).join("")}${o.hasToday ? `<span class="nowat" style="top:${pct(NOW)}">${hm(NOW)}</span>` : ""}</div>`;

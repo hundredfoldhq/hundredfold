@@ -58,7 +58,7 @@ A calendar change that breaks one of these goes back. Each can be checked on a s
 | 12 | The line for now never crosses a title | A block that began ten minutes ago | It crosses |
 | 13 | The frame is drawn at once: date, hours and the line for now need no data. Counts and blocks appear in their places, and nothing moves. When the Due rows arrive above the hours, the hours scroll by the height of the rows, so each stays where it was | No "Loading". 12:00 is at the same height in `cal-load` and `cal-side` | "Loading calendar" |
 | 14 | No text is under 11px, and a time is never larger or heavier than its title | Computed style | 10px in the date picker |
-| 15 | Colour is never the only sign. Personal work has a folded corner and a square dot, and a block's spoken name says its board. Any two board colours are 9 or more apart (OKLab distance x100) in normal sight and in both kinds of red-green colour blindness, and 12 or more from the accent | `node build/hues.mjs` in `mockups/`, and read a block's accessible name | Colour does not say the board |
+| 15 | Colour is never the only sign. Personal work has a folded corner and a square dot, a deadline that will be missed has a triangle and says so, and a block's spoken name says its board. Any two board colours are 9 or more apart (OKLab distance x100) in normal sight and in both kinds of red-green colour blindness, and 12 or more from the accent | `node build/hues.mjs` in `mockups/`, and read a block's accessible name | Colour does not say the board |
 | 16 | What is selected has an ink ring with a gap, never the accent, which is too close to a block's own colour | Select a block of each board | Accent ring |
 
 The rest is as everywhere: AA contrast, 44px touch targets on a phone, no blur.
@@ -83,7 +83,7 @@ The rest is as everywhere: AA contrast, 44px touch targets on a phone, no blur.
 | `cal-drag` | View all dragged to a place in the tabs |
 | `cal-planned`, `cal-unplanned` | Planned on a Todo and on its card, kept apart from Start after and Due, and the reason when it is not scheduled |
 | `m-day`, `m-month`, `m-create` | The phone. The same grid as the desktop, the lists in one row above the tab bar, and Add |
-| `m-due`, `m-day-late`, `m-day-none` | The list that a tap on those rows opens, a day with a deadline that will be missed, and a day with nothing due |
+| `m-due`, `m-due-late`, `m-day-late`, `m-day-none` | The list that a tap on those rows opens, the same with a deadline that will be missed, a day with a deadline that will be missed, and a day with nothing due |
 
 ## What is due that day, and what can happen whenever
 
@@ -98,7 +98,10 @@ The tab, the sidebar and the phone show them the same way, in two labelled rows 
 - **Quiet.** A deadline is plain text and a flag. Only one that will be missed is red, and it says so in
   words wherever there is room for its time.
 - **Nothing there, nothing drawn.** The hours move up into the space.
-- **Other days.** A dot under a date says something is due then, and a red dot that it will be missed.
+- **The count has its own space.** When the second title is long, the title shortens. Its time and the count do not.
+- **Other days.** Beside a date, a flag says something is due then, and a red triangle that it will be missed, in
+  the row of days and in the phone's month. The date's spoken name says the same. A dot is never a deadline: dots
+  are in the phone's month only, one for each thing on the calendar, in its board's colour.
 
 ## Which colour is which board
 
@@ -137,6 +140,6 @@ all of them (`cal-lists`). On a phone the same details open in a sheet, and the 
 
 ## Checks
 
-`node build/check.mjs calendar-boards` and `calendar-daylight` render all 23 screens in both themes:
+`node build/check.mjs calendar-boards` and `calendar-daylight` render all 24 screens in both themes:
 no errors, no page scroll, no contrast failure. The checker used to skip text on a gradient. It now
 measures the pixels under it, because Daylight's hours sit on one.
