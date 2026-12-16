@@ -17,6 +17,24 @@ import { CALENDAR_SCREENS } from './screens-calendar.mjs'
 import { CONTROL_SCREENS } from './screens-controls.mjs'
 import { USAGE_SCREENS } from './screens-usage.mjs'
 
+/**
+ * One screen to photograph. Said here because the list is too long for TypeScript to work out by itself.
+ * @typedef {object} Screen
+ * @property {string} name
+ * @property {string} title
+ * @property {(fixtures: any) => string} url
+ * @property {string} [ready]
+ * @property {(page: any) => any} [readyLocator]
+ * @property {(page: any, fixtures?: any) => Promise<void>} [setup]
+ * @property {(page: any, fixtures?: any) => Promise<void>} [prepare]
+ * @property {string[]} [viewports]
+ * @property {boolean} [longThread]
+ * @property {boolean} [calendar]
+ * @property {any} [waitUntil]
+ * @property {any} [serviceWorkers]
+ */
+
+/** @type {Screen[]} */
 export const SCREENS = [
   {
     name: 'chat',
