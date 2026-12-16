@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { calendarOn } from "../shared/calendar-config.js";
 import type { HookActor } from "../board-hooks/types.js";
 import { announceDeadlineChanges, commitChangeSet, type ChangeAuthor, type ChangeSet, type DeadlineMove } from "./changes.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock } from "./placement-store.js";
@@ -71,7 +72,7 @@ export interface RepairOptions {
 
 /** Whether this calendar is one the placer keeps: the instance's switch and the owner's are both on. */
 export function isPlaced(db: DatabaseType, owner: string, config: CalendarConfigSource): boolean {
-  return config.calendar?.enabled === true && readCalendarOwner(db, owner)?.enabled === true;
+  return calendarOn(config) && readCalendarOwner(db, owner)?.enabled === true;
 }
 
 /** Undefined for a calendar that is not turned on: nothing places it. */

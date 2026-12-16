@@ -2,13 +2,16 @@
 
 ## `calendar` (gated core tool)
 
-Built into the belt only when `calendar.enabled` is true (the `notesEnabled` pattern at
+Built into the belt unless `calendar.enabled` is `false` (call C51; the `notesEnabled` pattern at
 `G/mcp/server.ts:120`). Every op calls the HTTP API in calendar-api.md with the session's
 caller headers, so authority, privacy, marks and audit are enforced by the gateway, not the
 tool. Budget: measured +138 tokens on the pi projection (+132 rpc, +135 openai) for the schema
 below; a second case in `tool-manifest-budget.test.ts` builds the belt with the calendar on
 and pins the ceiling to the measured total (research R4). `buildTools` takes
 `calendarEnabled`, defaulting to **false**, so the existing case is unchanged.
+
+On a calendar its owner has not turned on, `read` and `set_todo` answer and say so; every other op is refused
+(`409 calendar_not_enabled`, call C51).
 
 Schema (all fields optional except `op`):
 

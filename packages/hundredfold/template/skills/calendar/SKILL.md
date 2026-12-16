@@ -16,6 +16,9 @@ Say what you want in `op`, whose calendar in `owner`, the op's own fields in `ar
 - Leave `owner` out to use the calendar of the person you act for.
 - `@operator` is open to every employee. Another user (`user:<id>`) is open only when you act for
   them, or they granted you on their personal board. The gateway decides; asking again will not help.
+- Each person turns on their own calendar, in the app under **Calendar**, and you cannot do it for them.
+  Until they do, only `op: "read"` and `op: "set_todo"` work on it, and nothing is planned. When a reply says a calendar
+  is not turned on, tell whoever asked that nothing was booked and how to turn it on.
 - Started to work on one Todo? You may set that Todo's own schedule with `op: "set_todo"`, whoever's
   calendar it is on.
 - The owner sees every change you make, with your name on it, and can undo it. Change what you were

@@ -47,6 +47,10 @@ beforeEach(async () => {
   clearPrivacy(h.db);
   for (const table of ["calendar_busy_blocks", "calendar_day_overrides", "calendar_schedules", "calendar_changes"]) h.db.exec(`DELETE FROM ${table} WHERE owner <> '@operator'`);
   h.db.exec("DELETE FROM calendar_busy_blocks; DELETE FROM calendar_work_blocks");
+  h.db.exec("DELETE FROM calendar_owners WHERE owner <> '@operator'");
+  const { updateOwnerSettings } = await import("../../store.js");
+  // A session writes only on a calendar that is turned on.
+  for (const owner of [bob, eve, boss]) updateOwnerSettings(h.db, owner, { enabled: true }, { calendar: {} });
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   // Nobody's is called `personal` here: which board is whose is the table's to say.
   makePrivate(h.db, "den", { personalOwner: "@operator" });
@@ -279,7 +283,7 @@ describe("a member's calendar", () => {
   it("names and changes a schedule that is there, and makes none under an id of its own", async () => {
     const agent = await session({ employee: null, actsFor: bob, mark: "attic" });
     const weekly = { mon: [["09:00", "12:00"]] };
-    h.db.prepare("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES ('sch_bob', ?, 'Work hours', NULL, ?, '', '')").run(bob, JSON.stringify(weekly));
+    h.db.prepare("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES ('sch_bob', ?, 'Mornings', NULL, ?, '', '')").run(bob, JSON.stringify(weekly));
     await expectStatus(send(agent, "PUT", "/api/calendar/schedules/sch_bob", { name: "Recovery", weekly }), 200);
     // The id is on every Todo planned in it, whatever board that is on.
     expect(await refusal(send(agent, "PUT", "/api/calendar/schedules/surgery-week", { owner: bob, name: "Recovery 2", weekly }))).toContain("whose id is shown");
@@ -504,7 +508,6 @@ describe("reading the words on a member's calendar", () => {
   });
 
   it("marks none for what the calendar says of itself: where the placer put a block, or that it was moved by hand", async () => {
-    schedule("Work hours");
     const todoId = await blockOf(PLACED);
     change("placer", PLACED, { entity: "block", after: { ...moved, todoId } });
     for (const url of views()) expect(await marksAfter(url), url).toEqual([]);

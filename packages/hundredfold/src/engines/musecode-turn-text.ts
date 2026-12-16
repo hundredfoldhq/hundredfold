@@ -1,4 +1,5 @@
-import type { StreamDelta } from "../shared/types.js";
+import type { StreamDelta, TurnTokenUsage } from "../shared/types.js";
+import { mergeTokenUsage } from "../shared/turn-usage.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 
 /**
@@ -98,6 +99,29 @@ export function museTurnCost(usage: TokenUsage | undefined, rates: MuseModelCost
   const cached = Math.min(usage.cachedTokens, usage.inputTokens);
   const cost = ((usage.inputTokens - cached) * rates.input + cached * rates.cached + usage.outputTokens * rates.output) / 1_000_000;
   return cost > 0 ? cost : undefined;
+}
+
+/**
+ * A turn's usage as `EngineResult.usage`: the four kinds, with none inside another, and of the same tokens
+ * {@link museTurnCost} bills: `cachedTokens` is the cache reads, taken out of `inputTokens` (never more than it holds).
+ *
+ * Muse counts them inside the input: the cost bills `inputTokens - cachedTokens` at the input rate and `cachedTokens`
+ * at the cached one. That is the premise, and it is not verified against a real cached turn. `cacheReadTokens`, which
+ * a host may send as well, is not used: the repository reads it two ways (the tests pair it with `cachedTokens`, while
+ * `contextTokens()` adds it to the input), so it is neither assumed to be the same count nor added.
+ * `cacheWriteTokens` is outside the input, as `contextTokens()` has it; no price here covers it. A usage with no token
+ * in it is none.
+ */
+export function museTurnUsage(usage: TokenUsage | undefined, cost: number | undefined): TurnTokenUsage[] | undefined {
+  if (!usage) return undefined;
+  const cacheRead = Math.min(usage.cachedTokens, usage.inputTokens);
+  return mergeTokenUsage([{
+    inputTokens: usage.inputTokens - cacheRead,
+    outputTokens: usage.outputTokens,
+    cacheReadTokens: cacheRead,
+    cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+    ...(cost === undefined ? {} : { cost }),
+  }]);
 }
 
 export function numOr(value: unknown, fallback: number): number {

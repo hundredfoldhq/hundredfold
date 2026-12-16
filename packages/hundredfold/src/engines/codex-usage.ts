@@ -1,4 +1,6 @@
-import type { ModelUsage } from '../shared/model-pricing.js';
+import { costOfUsage, type ModelUsage } from '../shared/model-pricing.js';
+import { mergeTokenUsage, tokenUsageOf } from '../shared/turn-usage.js';
+import type { EngineResult } from '../shared/types.js';
 import { CODEX_SESSIONS_DIR, forEachCodexTokenCount } from './codex-transcript.js';
 
 /**
@@ -63,6 +65,30 @@ export function codexUsageDelta(start: CodexTokenUsage, end: CodexTokenUsage): M
 
 
 
+
+/**
+ * What a codex turn used and what it cost: the counters' growth over the turn, with cached tokens (a subset of codex's
+ * input) taken out of the input so that no token is in two kinds. Both are of exactly the same tokens, and `cost` is
+ * absent for a model with no known price while its `usage` is not.
+ */
+export function codexTurnSpend(
+  model: string | undefined, start: CodexTokenUsage, end: CodexTokenUsage,
+): Pick<EngineResult, 'cost' | 'usage'> {
+  const delta = codexUsageDelta(start, end);
+  const cost = costOfUsage(model, delta);
+  const usage = mergeTokenUsage([tokenUsageOf(model, delta, cost)]);
+  return { ...(cost === undefined ? {} : { cost }), ...(usage ? { usage } : {}) };
+}
+
+/** The thread's counters as its rollout last had them: what a resumed turn counts on from when this process has not seen
+ *  the thread. Undefined when the rollout is missing or holds none. */
+export function lastCodexTranscriptTotalUsage(threadId: string, root = CODEX_SESSIONS_DIR): CodexTokenUsage | undefined {
+  let last: CodexTokenUsage | undefined;
+  forEachCodexTokenCount(threadId, root, (payload) => {
+    last = extractCodexTokenUsage(payload.info?.total_token_usage) ?? last;
+  });
+  return last;
+}
 
 export function lastCodexTranscriptContextTokens(sessionId: string, root = CODEX_SESSIONS_DIR): number | undefined {
   let last: number | undefined;

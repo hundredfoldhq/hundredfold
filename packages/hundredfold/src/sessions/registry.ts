@@ -18,6 +18,7 @@ import { mergeToolDetail, type ToolDetail } from '../shared/tool-detail.js';
 import { deleteOrphanedToolDetails } from './tool-details.js';
 import { initDb } from '../shared/db.js';
 import { recordEngineSpend } from './engine-spend.js';
+import { recordTurnUsage } from './usage-ledger.js';
 import { isCurrentCostMark, recordCostMark } from './cost-marks.js';
 import { stripControlChars } from '../shared/sanitize.js';
 import { AUTO_COMPACT_BUDGET_HOLD_KEY } from '../shared/auto-compact-config.js';
@@ -2192,7 +2193,14 @@ export function getInterruptedSessions(): Session[] {
 }
 
 /** One turn's cost and turn delta, as an EngineResult reports them, and what it ran on. `engine` is the session's unless given. */
-export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark"> & { model?: string; engine?: string };
+export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark" | "usage"> & {
+  model?: string;
+  engine?: string;
+  /** How long the engine's `run()` took. Absent for work recorded between turns. */
+  durationMs?: number;
+  /** The login the work ran on, from the run's own options. Absent: not known, and the ledger keeps no account. */
+  login?: import('./run-account.js').RunAccount;
+};
 
 /**
  * Record one completed turn's cost and turn count against a session.
@@ -2215,12 +2223,22 @@ export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedT
  * A turn without a cost adds nothing to total_cost, so it is counted in
  * unpriced_turns: unknown has to stay distinguishable from free.
  *
- * Returns false, and records nothing, when the requests it covers have been
- * counted since it was worked out (CostMarkUpdate).
+ * The usage ledger (usage-ledger.ts) is written in the same transaction: its tokens
+ * cover the requests `cost` covers, so a cost that is refused records no tokens either.
+ * It counts one turn for the receipt (`receipt`) whatever `numTurns` says, and none for
+ * anything else recorded: spend before a usage limit cut a turn off, a compaction run
+ * ahead of a turn, what a session spent between turns.
+ *
+ * Returns false, and records nothing of the cost, when the requests it covers have been
+ * counted since it was worked out (CostMarkUpdate). A receipt still counts its turn and
+ * its engine time in the usage ledger, with no tokens or cost: the record that counted
+ * the requests holds those.
  */
 export function recordTurnAccounting(
   sessionId: string,
   result: TurnAccounting,
+  /** `receipt`: this is the turn's own receipt (`settleTurn`), the one record that counts a turn in the usage ledger. */
+  { receipt = false }: { receipt?: boolean } = {},
 ): boolean {
   const db = initDb();
   const turns = result.numTurns ?? 1;
@@ -2228,9 +2246,15 @@ export function recordTurnAccounting(
   // One transaction, so the session's running total and the timestamped ledger
   // the windowed meters read can never disagree about a turn.
   return db.transaction(() => {
-    if (result.costMark && !isCurrentCostMark(db, sessionId, result.costMark)) return false;
+    if (result.costMark && !isCurrentCostMark(db, sessionId, result.costMark)) {
+      // Its requests were counted by another record, which holds their tokens and cost. The turn and its time are this one's.
+      if (receipt) recordTurnUsage(db, sessionId, Date.now(), result, { turns: 1, durationMs: result.durationMs });
+      return false;
+    }
     accumulateSessionCost(sessionId, result.cost ?? 0, turns, unpricedTurns);
-    recordEngineSpend(db, sessionId, result.cost ?? 0, Date.now(), result);
+    const now = Date.now();
+    recordEngineSpend(db, sessionId, result.cost ?? 0, now, result);
+    recordTurnUsage(db, sessionId, now, result, { turns: receipt ? 1 : 0, cost: result.cost, durationMs: result.durationMs, usage: result.usage });
     recordCostMark(db, sessionId, result.costMark, turns);
     return true;
   })();
@@ -2374,8 +2398,8 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
 
   // Copy session + messages in a single transaction for consistency
   const messages = db.prepare(
-    'SELECT role, content, timestamp, media, blocks, meta FROM messages WHERE session_id = ? ORDER BY timestamp ASC',
-  ).all(sourceId) as Array<{ role: string; content: string; timestamp: number; media: string | null; blocks: string | null; meta: string | null }>;
+    'SELECT role, content, timestamp, media, blocks, meta, seq, tool_call FROM messages WHERE session_id = ? ORDER BY timestamp ASC',
+  ).all(sourceId) as Array<{ role: string; content: string; timestamp: number; media: string | null; blocks: string | null; meta: string | null; seq: number | null; tool_call: string | null }>;
 
   const txn = db.transaction(() => {
     db.prepare(`
@@ -2409,11 +2433,12 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
       scopedDepartmentOf(source.employee),
     );
 
+    // `seq` and `tool_call` are what tell progress text and tool calls from a reply.
     const insertMsg = db.prepare(
-      'INSERT INTO messages (id, session_id, role, content, timestamp, media, blocks, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO messages (id, session_id, role, content, timestamp, media, blocks, meta, seq, tool_call) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     );
     for (const msg of messages) {
-      insertMsg.run(uuidv4(), newId, msg.role, msg.content, msg.timestamp, msg.media ?? null, msg.blocks ?? null, msg.meta ?? null);
+      insertMsg.run(uuidv4(), newId, msg.role, msg.content, msg.timestamp, msg.media ?? null, msg.blocks ?? null, msg.meta ?? null, msg.seq ?? null, msg.tool_call ?? null);
     }
   });
   txn();

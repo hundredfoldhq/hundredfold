@@ -9,7 +9,7 @@ directory, test credentials. Never a live gateway or a real instance home.
 pnpm install && pnpm build
 export HUNDREDFOLD_HOME="$(mktemp -d)"
 node packages/hundredfold/dist/bin/hundredfold.js setup --non-interactive
-# config.yaml: calendar.enabled: true, gateway.port: <free port>
+# config.yaml: gateway.port: <free port> (the calendar is on unless calendar.enabled is false)
 node packages/hundredfold/dist/bin/hundredfold.js start
 ```
 

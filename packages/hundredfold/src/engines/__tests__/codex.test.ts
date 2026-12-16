@@ -293,9 +293,10 @@ describe("CodexEngine — usage / context-token extraction", () => {
     const engine = new CodexEngine({
       codexSessionsDir: fs.mkdtempSync(path.join(os.tmpdir(), "codex-cost-sessions-")),
     });
-    const run = async (usage: Record<string, unknown>, answer: string) => {
+    const run = async (usage: Record<string, unknown>, answer: string, resumeSessionId?: string) => {
       const promise = engine.run({
         prompt: answer,
+        resumeSessionId,
         cwd: "/tmp",
         sessionId: "cost-session",
         model: "gpt-5.5",
@@ -325,12 +326,101 @@ describe("CodexEngine — usage / context-token extraction", () => {
     const second = await run(
       { input_tokens: 8_000, cached_input_tokens: 2_200, output_tokens: 1_000 },
       "second",
+      "cost-thread",
     );
     expect(second.cost).toBe(costOfUsage("gpt-5.5", {
       inputTokens: 2_000,
       cachedInputTokens: 1_000,
       outputTokens: 400,
     }));
+  });
+
+  it("reports each turn's tokens by kind, with the cached ones taken out of the input, for the requests it prices", async () => {
+    const engine = new CodexEngine({
+      codexSessionsDir: fs.mkdtempSync(path.join(os.tmpdir(), "codex-usage-sessions-")),
+    });
+    const run = async (usage: Record<string, unknown>, model: string, resumeSessionId?: string) => {
+      const promise = engine.run({ prompt: "p", cwd: "/tmp", sessionId: "usage-session", model, resumeSessionId } as any);
+      await flush();
+      const call = spawnCalls[spawnCalls.length - 1]!;
+      call.proc.emitStdout([threadStarted("usage-thread"), agentMessage("ok"), turnCompleted(usage), ""].join("\n"));
+      call.proc.close(0);
+      return promise;
+    };
+
+    const first = await run({ input_tokens: 5_000, cached_input_tokens: 1_200, output_tokens: 600 }, "gpt-5.5");
+    expect(first.usage).toEqual([{
+      model: "gpt-5.5", inputTokens: 3_800, outputTokens: 600, cacheReadTokens: 1_200, cacheWriteTokens: 0, cost: first.cost,
+    }]);
+
+    // Only what the turn added: the counters are the thread's.
+    const second = await run({ input_tokens: 8_000, cached_input_tokens: 2_200, output_tokens: 1_000 }, "gpt-5.5", "usage-thread");
+    expect(second.usage).toEqual([expect.objectContaining({ inputTokens: 2_000, outputTokens: 400, cacheReadTokens: 1_000 })]);
+    expect(second.usage![0]!.cost).toBe(second.cost);
+  });
+
+  describe("what a turn counts on from", () => {
+    const THREAD = "thread-baseline";
+    const counters = (input: number, cached: number, output: number) => ({ input_tokens: input, cached_input_tokens: cached, output_tokens: output });
+    const sessionsDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "codex-baseline-"));
+    const writeRollout = (dir: string, ...totals: Array<ReturnType<typeof counters>>) =>
+      fs.writeFileSync(path.join(dir, `rollout-2026-07-20T00-00-00-${THREAD}.jsonl`), [
+        JSON.stringify({ type: "session_meta", payload: { id: THREAD } }),
+        ...totals.map((total) => JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: total } } })),
+        "",
+      ].join("\n"));
+    const turn = async (engine: CodexEngine, usage: ReturnType<typeof counters>, thread: string, resumeSessionId?: string) => {
+      const promise = engine.run({ prompt: "p", cwd: "/tmp", sessionId: "baseline-session", model: "gpt-5.5", resumeSessionId } as any);
+      await flush();
+      const call = spawnCalls[spawnCalls.length - 1]!;
+      call.proc.emitStdout([threadStarted(thread), agentMessage("ok"), turnCompleted(usage), ""].join("\n"));
+      call.proc.close(0);
+      return promise;
+    };
+    const added = [expect.objectContaining({ inputTokens: 500, cacheReadTokens: 500, outputTokens: 20 })];
+
+    it("takes the rollout's last counters for a thread a new process resumes, then its own", async () => {
+      const dir = sessionsDir();
+      writeRollout(dir, counters(5_000_000, 4_000_000, 10_000), counters(8_000_000, 7_000_000, 20_000));
+      const engine = new CodexEngine({ codexSessionsDir: dir });
+      expect((await turn(engine, counters(8_001_000, 7_000_500, 20_020), THREAD, THREAD)).usage).toEqual(added);
+      expect((await turn(engine, counters(8_002_000, 7_001_000, 20_040), THREAD, THREAD)).usage).toEqual(added);
+    });
+
+    it("reports neither tokens nor a cost when the resumed thread's past cannot be read, and counts on from there", async () => {
+      const engine = new CodexEngine({ codexSessionsDir: sessionsDir() });
+      const first = await turn(engine, counters(8_000_000, 7_000_000, 20_000), THREAD, THREAD);
+      expect(first).not.toHaveProperty("usage");
+      expect(first).not.toHaveProperty("cost");
+      expect((await turn(engine, counters(8_001_000, 7_000_500, 20_020), THREAD, THREAD)).usage).toEqual(added);
+    });
+
+    it("starts a new thread of the same session from zero", async () => {
+      const engine = new CodexEngine({ codexSessionsDir: sessionsDir() });
+      await turn(engine, counters(8_000_000, 7_000_000, 20_000), THREAD);
+      const fresh = await turn(engine, counters(30_000, 10_000, 1_000), "thread-new");
+      expect(fresh.usage).toEqual([expect.objectContaining({ inputTokens: 20_000, cacheReadTokens: 10_000, outputTokens: 1_000 })]);
+      expect(fresh.cost).toBeGreaterThan(0);
+    });
+  });
+
+  it("reports the tokens of a model whose price is not known, with no cost", async () => {
+    const engine = new CodexEngine({
+      codexSessionsDir: fs.mkdtempSync(path.join(os.tmpdir(), "codex-usage-unpriced-")),
+    });
+    const promise = engine.run({ prompt: "p", cwd: "/tmp", sessionId: "usage-unpriced", model: "gpt-0-unlisted" } as any);
+    await flush();
+    const call = spawnCalls[spawnCalls.length - 1]!;
+    call.proc.emitStdout([threadStarted("unpriced-thread"), agentMessage("ok"), turnCompleted({ input_tokens: 90, cached_input_tokens: 40, output_tokens: 7 }), ""].join("\n"));
+    call.proc.close(0);
+    const result = await promise;
+    expect(result).not.toHaveProperty("cost");
+    expect(result.usage).toEqual([{ model: "gpt-0-unlisted", inputTokens: 50, outputTokens: 7, cacheReadTokens: 40, cacheWriteTokens: 0 }]);
+  });
+
+  it("reports no usage when the turn carried no token counts", async () => {
+    const { result } = await runWith({}, [threadStarted("t-none"), agentMessage("ok")]);
+    expect(result).not.toHaveProperty("usage");
   });
 
   it("does not use flat turn.completed input_tokens as contextTokens (headless Codex reports it cumulatively)", async () => {

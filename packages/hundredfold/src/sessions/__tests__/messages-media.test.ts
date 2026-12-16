@@ -92,6 +92,22 @@ describe("messages.media column", () => {
     expect(copied[0].media).toEqual(media);
   });
 
+  it("duplicateSession keeps what tells progress text and tool calls from a reply", () => {
+    const db = dbModule.initDb();
+    db.prepare(
+      "INSERT INTO sessions (id, engine, engine_session_id, source, source_ref, status, created_at, last_activity) VALUES ('worked','claude','eng-3','web','web:worked','idle','t','t')",
+    ).run();
+    const add = db.prepare("INSERT INTO messages (id, session_id, role, content, timestamp, seq, tool_call) VALUES (?, 'worked', 'assistant', ?, ?, ?, ?)");
+    add.run("w1", "Looking", 1, 1, null);
+    add.run("w2", "Used Bash", 2, 2, "Bash");
+    add.run("w3", "Done", 3, null, null);
+
+    const { session } = reg.duplicateSession("worked");
+    expect(db.prepare("SELECT content, seq, tool_call FROM messages WHERE session_id = ? ORDER BY timestamp").all(session.id)).toEqual([
+      { content: "Looking", seq: 1, tool_call: null }, { content: "Used Bash", seq: 2, tool_call: "Bash" }, { content: "Done", seq: null, tool_call: null },
+    ]);
+  });
+
   it("duplicateSession does not copy the budget hold, which describes the source's compaction", () => {
     const db = dbModule.initDb();
     db.prepare(

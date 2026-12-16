@@ -14,7 +14,7 @@ import { PublicShell } from './routes/auth/public-shell'
 import { AriaRouter } from './components/ui/aria-router'
 import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
 import { WorkspaceShell } from './components/shell/workspace-shell'
-import { CronPage, LimitsPage, LogsPage, AutoDispatchPage, HooksPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, RESERVED_SEGMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
+import { CronPage, LimitsPage, StatisticsPage, LogsPage, AutoDispatchPage, HooksPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, RESERVED_SEGMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
 import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
 import type { NativeGatewayProfiles, NativeGatewayProfilesSnapshot } from './lib/native-gateway-profiles'
 import { nativeBridge } from './platform/native-bridge'
@@ -41,6 +41,7 @@ registerRoutePrefetch('/todos', async () => {
 registerRoutePrefetch('/notes', NotesPage.prefetch)
 registerRoutePrefetch('/logs', LogsPage.prefetch)
 registerRoutePrefetch('/limits', LimitsPage.prefetch)
+registerRoutePrefetch('/statistics', StatisticsPage.prefetch)
 registerRoutePrefetch('/auto-dispatch', AutoDispatchPage.prefetch)
 registerRoutePrefetch('/hooks', HooksPage.prefetch)
 registerRoutePrefetch('/org', OrgPage.prefetch)

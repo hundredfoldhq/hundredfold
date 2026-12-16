@@ -38,6 +38,7 @@ const READ_ROUTES = [
   { method: "GET", path: "/api/knowledge/search?q=needle", label: "knowledge search" },
   { method: "GET", path: "/api/knowledge/read?path=knowledge/demo.md", label: "knowledge read" },
   { method: "GET", path: "/api/cost/report", label: "cost report" },
+  { method: "GET", path: "/api/usage/analytics?from=2025-03-10&to=2025-03-12&tz=UTC", label: "usage analytics" },
   { method: "GET", path: "/api/cron", label: "cron list" },
   { method: "GET", path: "/api/cron/daily/runs", label: "cron run history" },
   { method: "GET", path: "/api/org", label: "org list" },

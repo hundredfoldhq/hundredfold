@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
+import { calendarOn } from "../shared/calendar-config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig, Connector, Engine, SlackConnectorConfig, TelegramConnectorConfig, WhatsAppConnectorConfig } from "../shared/types.js";
 import { loadConfig, normalizeClaudeEngineConfig } from "../shared/config.js";
@@ -1095,12 +1096,12 @@ export async function startGateway(
   calendarRuns.start();
   setCronActionHandler("calendar", calendarCronHandler(calendarRuns));
   // Nothing about cron changes while the calendar is off.
-  if (currentConfig.calendar?.enabled === true) turnCalendarJobOn(false);
+  if (calendarOn(currentConfig)) turnCalendarJobOn(false);
   const googleSync = calendarServices(apiContext).googleSync();
   followGoogle(calendarRuns, googleSync);
   calendarNotices.start();
   const stopCalendarHooks = installCalendarHooks(apiContext, googleSync);
-  const stopCalendarRealtime = startCalendarRealtime(emit, () => apiContext.getConfig().calendar?.enabled === true, googleSync, calendarRuns);
+  const stopCalendarRealtime = startCalendarRealtime(emit, () => calendarOn(apiContext.getConfig()), googleSync, calendarRuns);
   googleSync.start();
 
   removeRetiredExperimentCheckInJobs();

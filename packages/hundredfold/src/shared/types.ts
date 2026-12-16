@@ -382,12 +382,35 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
 }
 
+/**
+ * What one model used in a turn, by kind. The four kinds never overlap: an engine that counts cached tokens inside its
+ * input subtracts them. Entries are never estimated; an engine that reports no count leaves `EngineResult.usage` out.
+ */
+export interface TurnTokenUsage {
+  /** The model that answered, when the engine names it. Else the model the turn ran on. */
+  model?: string;
+  /** Input tokens neither read from nor written to a cache. */
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  /** What this entry's requests cost, when that is known apart from the turn's. */
+  cost?: number;
+}
+
 export interface EngineResult {
   sessionId: string;
   result: string;
   /** What the turn cost. Absent means unknown, not free. */
   cost?: number;
+  /** The tokens of exactly the requests `cost` covers, one entry per model. Absent: the engine reported none. */
+  usage?: TurnTokenUsage[];
   durationMs?: number;
+  /** How long `run()` took, as the gateway timed it (`runTimed`). Unlike `durationMs`, which an engine reports as it
+   *  sees fit, queueing and waiting for a usage limit to lift are not in it. */
+  runMs?: number;
+  /** The login the run was started on, as the gateway worked it out from the run's own options (`runTimed`). */
+  login?: import("../sessions/run-account.js").RunAccount;
   numTurns?: number;
   /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
   unpricedTurns?: number;

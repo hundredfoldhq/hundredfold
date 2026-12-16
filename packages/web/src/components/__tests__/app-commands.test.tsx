@@ -6,6 +6,7 @@ import { resetCommandPressMemory } from "@/lib/commands/dispatcher"
 import { resetCommandRegistry, runCommand, useRegisterCommands } from "@/lib/commands/registry"
 import { closeShortcutOverlay } from "@/lib/shortcut-overlay-store"
 import type { HundredfoldNativeBridge } from "@/platform/native-bridge"
+import { ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
 import { AppCommands } from "../app-commands"
 import { CommandDispatcher } from "../command-dispatcher"
 import { SearchOverlayProvider, useSearchOverlay } from "../search-overlay-context"
@@ -17,6 +18,7 @@ function Probe() {
   return (
     <div>
       <div data-testid="route">{location.pathname}</div>
+      <div data-testid="route-search">{location.search}</div>
       <div data-testid="request" data-mode={request?.mode ?? ""} data-query={request?.query ?? ""} data-scope={request?.scope ?? ""} data-open={String(isOpen)} />
       <button onClick={() => openSearch({ mode: "commands", query: "new" })}>commands with text</button>
       <button onClick={() => openSearch({ mode: "commands", query: ">new" })}>commands with prefix</button>
@@ -32,9 +34,9 @@ function PageOwner({ run }: { run: () => void }) {
   return null
 }
 
-function renderShell(extra?: React.ReactNode, openTodosTab: (() => void) | null = null) {
+function renderShell(extra?: React.ReactNode, openTodosTab: (() => void) | null = null, at = "/chat") {
   return render(
-    <MemoryRouter initialEntries={["/chat"]}>
+    <MemoryRouter initialEntries={[at]}>
       <TodosTabOpenContext.Provider value={openTodosTab}>
         <SearchOverlayProvider>
           <CommandDispatcher />
@@ -144,6 +146,54 @@ describe("the commands any page can run", () => {
     renderShell()
     act(() => { runCommand("open-todos") })
     expect(screen.getByTestId("route").textContent).not.toBe("/chat")
+  })
+
+  it.each([
+    ["open-statistics", "/statistics", ""],
+    ["statistics-7d", "/statistics", "?range=7d"],
+    ["statistics-30d", "/statistics", ""],
+    ["statistics-90d", "/statistics", "?range=90d"],
+  ] as const)("opens Statistics with %s, the default range left out of the address", (id, path, search) => {
+    renderShell()
+    act(() => { runCommand(id) })
+    expect(screen.getByTestId("route").textContent).toBe(path)
+    expect(screen.getByTestId("route-search").textContent).toBe(search)
+  })
+
+  it("on the Statistics screen, a range command changes only the range", () => {
+    renderShell(null, null, "/statistics?range=90d&bucket=week&engine=claude&hide=cacheRead")
+    act(() => { runCommand("statistics-7d") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?range=7d&bucket=week&engine=claude&hide=cacheRead")
+    act(() => { runCommand("statistics-30d") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&hide=cacheRead")
+    act(() => { runCommand("open-statistics") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&hide=cacheRead")
+  })
+
+  it("from a chat, starts from the open Statistics tab's address, so its filters and split are kept", () => {
+    const address = "/statistics?bucket=week&engine=claude&split=account"
+    const shell: ShellSection = { section: "/", pick: () => {}, addressOf: (href) => (href === "/statistics" ? address : href) }
+    const inWorkspace = () => render(
+      <ShellSectionProvider value={shell}>
+        <MemoryRouter initialEntries={["/"]}>
+          <SearchOverlayProvider><AppCommands /><Probe /></SearchOverlayProvider>
+        </MemoryRouter>
+      </ShellSectionProvider>,
+    )
+    const { unmount } = inWorkspace()
+    act(() => { runCommand("open-statistics") })
+    expect(screen.getByTestId("route").textContent).toBe("/statistics")
+    expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&split=account")
+    unmount()
+    inWorkspace()
+    act(() => { runCommand("statistics-7d") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?bucket=week&engine=claude&split=account&range=7d")
+  })
+
+  it("a range command replaces a custom range", () => {
+    renderShell(null, null, "/statistics?from=2026-10-01&to=2026-10-31")
+    act(() => { runCommand("statistics-90d") })
+    expect(screen.getByTestId("route-search").textContent).toBe("?range=90d")
   })
 
   it("reloads the window, in the desktop app only", () => {

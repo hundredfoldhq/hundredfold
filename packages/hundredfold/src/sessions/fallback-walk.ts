@@ -17,6 +17,7 @@ import { getSession, nextEngineSessionFields, updateSessionForAttempt } from "./
 import { withLeftBackgroundTasksNote, withLeftBackgroundTasksOf } from "./left-background-tasks.js";
 import { handoffPrompt, resumedPrompt } from "./rate-limit-hop-prompt.js";
 import { spawnCwd } from "./session-cwd.js";
+import { recordCutOffSpend } from "./turn/accounting.js";
 import type { RemoteTarget, SessionRemoteTarget } from "../shared/types.js";
 
 /**
@@ -239,6 +240,7 @@ async function launch(w: Walk, found: Found, hop: FallbackHop): Promise<WalkOutc
   const result = await runLink({ walk: w.input, choice, engine: opts.engines.get(choice.engine)!, substitution, prompt: promptFor(w, substitution), cwd });
   const failure = linkFailure(result, choice.engine);
   if (!failure) return await served(w, found, substitution.model ?? substitution.engineConfig.model, { result, startedMs });
+  recordCutOffSpend(opts.session.id, result, { engine: choice.engine, model: substitution.model ?? substitution.engineConfig.model });
   await opts.hooks.onFallbackFailed?.(result);
   if (failure.reason === "auth" && result.error) noteLinkAuthFailure(opts, choice, result.error);
   // A remote profile that is not ready to run there moves the walk on as a login that is down does, but its key was not refused.
