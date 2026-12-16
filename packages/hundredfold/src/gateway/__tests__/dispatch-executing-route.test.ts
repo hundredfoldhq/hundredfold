@@ -414,6 +414,20 @@ describe("Dispatch on a Todo whose session is not linked to it", () => {
     expect((await dispatch(item.id)).status).toBe(201);
   });
 
+  it("refuses a Todo a board hook's session moved to executing before the operator assigned it to that employee", async () => {
+    const hook = registry.createSession({ engine: "codex", source: "hook", sourceRef: "hook:f1", employee: "first-worker", prompt: "act on it" });
+    const item = workItems.createWorkItem({ title: "Started by a hook", source: "human", status: "backlog", department: "platform" });
+    workItems.linkSession(item.id, hook.id, "hook:triage", "consult", { via: "hook", hook: "triage" });
+    registry.updateSession(hook.id, { status: "running" });
+    moveToExecuting(item.id, hook.id);
+    await assignAsOperator(item.id, "first-worker");
+
+    const response = await dispatch(item.id);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: "TODO_ALREADY_EXECUTING", sessionId: hook.id });
+  });
+
   it("does not count a session of somebody else, or a run that has ended", async () => {
     const stranger = busyElsewhere("second-worker", "worker:stranger");
     const item = assignedTodo("Started by a stranger");

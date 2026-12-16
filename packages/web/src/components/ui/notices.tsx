@@ -148,7 +148,7 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
         aria-label="Dismiss"
         onClick={onDismiss}
         className={cn(
-          'size-[34px] shrink-0 cursor-pointer rounded-full bg-[var(--fill-tertiary)]',
+          'size-[34px] shrink-0 max-md:size-11 cursor-pointer rounded-full bg-[var(--fill-tertiary)]',
           'text-[length:var(--text-subheadline)] text-[var(--text-secondary)]',
           'transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] active:scale-[0.97]',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',

@@ -1041,8 +1041,8 @@ export function getWorkItemSpend(id: string): number {
  * redundant re-link (e.g. a cron re-fire re-linking the same item to the same session)
  * does not churn `work_items.updated_at` or the event log.
  *
- * `via` (`delegation` | `dispatch`) is recorded on the event: board hooks key on it.
- * Returns whether the link was written (false for a redundant re-link, which records nothing).
+ * `via` (`delegation` | `dispatch` | `hook`) is recorded on the event: board hooks key on it (a `hook` link, which
+ * names the hook as `hook`, fires none). Returns whether the link was written (false for a redundant re-link, which records nothing).
  *
  * `selfStarted` marks the link as one a session made by starting its own Todo
  * with no dispatch (`gateway/todo-self-start.ts`); any other link clears the
@@ -1054,7 +1054,7 @@ export function linkSession(
   sessionId: string,
   actor?: string | null,
   role: WorkItemLinkRole = 'execute',
-  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' } = {},
+  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' | 'hook'; hook?: string } = {},
 ): boolean {
   const db = initDb();
   const todoId = parseTodoId(workItemId);
@@ -1084,7 +1084,7 @@ export function linkSession(
       workItemId: todoId,
       kind: 'session_linked',
       actor,
-      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}) },
+      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.hook ? { hook: opts.hook } : {}) },
     });
     return true;
   });

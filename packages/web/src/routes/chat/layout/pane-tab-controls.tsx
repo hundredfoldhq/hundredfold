@@ -25,6 +25,7 @@ const pointerOnlyProps = (pointerOnly: boolean) => (pointerOnly ? { 'aria-hidden
 
 /** The pin button of an unpinned tab: out of sight (and out of the tab's width) until the tab is hovered or focused on a mouse; always there on touch. */
 export function TabPinButton({ title, onPin, pointerOnly = false }: { title: string; onPin: () => void; pointerOnly?: boolean }) {
+  const label = `Pin tab ${title}`
   return (
     <button
       type="button"
@@ -32,7 +33,8 @@ export function TabPinButton({ title, onPin, pointerOnly = false }: { title: str
       {...pointerOnlyProps(pointerOnly)}
       data-pane-focus-preserving
       data-pane-tab-pin
-      aria-label={`Pin tab ${title}`}
+      aria-label={label}
+      title={label}
       onClick={(event) => { event.stopPropagation(); onPin() }}
       onMouseDown={(event) => event.stopPropagation()}
       className={`${GLYPH_CLASS} ${REVEAL_CLASS}`}
@@ -42,8 +44,9 @@ export function TabPinButton({ title, onPin, pointerOnly = false }: { title: str
   )
 }
 
-/** A pinned tab's pin glyph, which stands where its close button would and unpins it. */
+/** A pinned tab's unpin button: an X where its close button would be, which unpins it. */
 export function TabUnpinButton({ title, onUnpin, className = '', pointerOnly = false }: { title: string; onUnpin: () => void; className?: string; pointerOnly?: boolean }) {
+  const label = `Unpin tab ${title}`
   return (
     <button
       type="button"
@@ -51,12 +54,13 @@ export function TabUnpinButton({ title, onUnpin, className = '', pointerOnly = f
       {...pointerOnlyProps(pointerOnly)}
       data-pane-focus-preserving
       data-pane-tab-unpin
-      aria-label={`Unpin tab ${title}`}
+      aria-label={label}
+      title={label}
       onClick={(event) => { event.stopPropagation(); onUnpin() }}
       onMouseDown={(event) => event.stopPropagation()}
       className={`${GLYPH_CLASS} ${className}`}
     >
-      <Pin size={11} aria-hidden className="fill-current" />
+      <X size={12} aria-hidden />
     </button>
   )
 }
@@ -146,8 +150,8 @@ export function tabTooltip(tab: PaneTabItem): string {
   return tab.filePath ?? tab.tooltip ?? tab.title
 }
 
-/** A strip tab's buttons, beside it in its pill and for the pointer alone (pointerOnlyProps): the pin glyph of a pinned one (which unpins it) or the pin button of an
- * unpinned one, and the close button of a tab that can be closed. */
+/** A strip tab's buttons, beside it in its pill and for the pointer alone (pointerOnlyProps): the X that unpins a
+ * pinned tab or the pin button of an unpinned one, and the close button of a tab that can be closed. */
 export function TabControls({ tab, active, onClose, onPin, onUnpin }: { tab: PaneTabItem; active: boolean; onClose: () => void; onPin?: () => void; onUnpin?: () => void }) {
   return (
     <>
