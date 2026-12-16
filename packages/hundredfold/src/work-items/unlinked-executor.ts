@@ -2,6 +2,7 @@ import type { Session } from '../shared/types.js';
 import { getSession } from '../sessions/registry.js';
 import { canMessageSession, isConsult } from './employee-sessions.js';
 import { latestExecutingMove } from './event-log.js';
+import { isHookConsultation } from './link-role.js';
 import { listWorkItemRuns } from './runs.js';
 import { isDetachedFromTodo } from './todo-detachments.js';
 import type { WorkItem } from './store.js';
@@ -39,6 +40,12 @@ export function unlinkedExecutor(item: WorkItem): { session: Session; idle: bool
   return liveFirst(unlinkedExecutors(item));
 }
 
+/** A link to this Todo is judged by the linked-session scan, review and consult links included. A board hook's link to
+ *  the Todo it fired for is only a record, so that session is judged here like one with no link. */
+function isJudgedByItsLink(session: Session, item: WorkItem): boolean {
+  return session.workItemId === item.id && !isHookConsultation(session);
+}
+
 /** Every session that counts as working the Todo unlinked; see {@link unlinkedExecutor}. */
 function unlinkedExecutors(item: WorkItem): Session[] {
   if (item.status !== 'executing') return [];
@@ -50,7 +57,7 @@ function unlinkedExecutors(item: WorkItem): Session[] {
   return [...candidates]
     .map((id) => getSession(id))
     .filter((session): session is Session => !!session
-      && session.workItemId !== item.id // a link to this Todo is judged by the linked-session scan, review and consult links included
+      && !isJudgedByItsLink(session, item)
       && !isDetachedFromTodo(session.id, item.id) // the operator took it off this Todo: it was its worker, and is not any more
       && canMessageSession(session)
       && (session.employee

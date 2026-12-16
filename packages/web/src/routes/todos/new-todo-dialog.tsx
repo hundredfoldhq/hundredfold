@@ -256,7 +256,7 @@ export function NewTodoDialog({
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           placeholder="What needs to happen?"
-          className="mt-3 w-full bg-transparent text-[28px] font-semibold leading-tight tracking-[-0.025em] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] sm:text-[32px]"
+          className="mt-3 w-full bg-transparent max-md:mt-1 max-md:h-11 text-[28px] font-semibold leading-tight tracking-[-0.025em] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] sm:text-[32px]"
         />
         <textarea
           aria-label="Description"
@@ -265,7 +265,7 @@ export function NewTodoDialog({
           onChange={(event) => setBody(event.target.value)}
           placeholder="Add context, constraints, or links…"
           rows={3}
-          className="mt-3 min-h-[78px] w-full resize-y bg-transparent text-[14px] leading-6 text-[var(--text-secondary)] outline-none placeholder:text-[var(--text-quaternary)]"
+          className="mt-3 max-md:mt-0 min-h-[78px] w-full resize-y bg-transparent text-[14px] leading-6 text-[var(--text-secondary)] outline-none placeholder:text-[var(--text-quaternary)]"
         />
 
         <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--separator)] pt-4">

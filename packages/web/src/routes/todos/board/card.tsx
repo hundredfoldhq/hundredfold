@@ -7,6 +7,7 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatDispatch, formatFullDispatch, startsWords } from "@/lib/schedule-time"
 import { StateCircle } from "../state-glyph"
 import { AssigneeCircles } from "../assignee-circles"
+import { canAssignFromBoard, useAssignTriggers } from "./assign-triggers"
 import { AutoDispatchStateMark } from "../auto-dispatch-mark"
 import { escalationStopLabel, stopReasonOf } from "../util"
 import { CardTree } from "./card-tree"
@@ -161,6 +162,7 @@ export const BoardCard = memo(function BoardCard({
   // card keeps its height). A member is never shown cost, and the gateway sends null for them.
   const spendUsd = tree?.spendUsd ?? 0
   const member = useMember() !== null
+  const assignTriggers = useAssignTriggers()
   const showCost = !member && tree?.spendUsd !== null
   const zone = useTimeZone()
   const overdue = !!item.dueAt && isOverdue(item.dueAt, item.dueDateOnly === true, zone, Date.now())
@@ -222,7 +224,7 @@ export const BoardCard = memo(function BoardCard({
           )}
           {/* The label gives way before the name: it shortens to an ellipsis, the chip keeps its width. */}
           {item.movedToAnotherBoard && <MovedLabel testId={`board-moved-${item.id}`} className="min-w-0 shrink" />}
-          <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} />
+          <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} assignId={assignTriggers && !ghost && canAssignFromBoard(item) ? item.id : undefined} />
           {onMove && !ghost && <MoveToMenu item={item} openChildren={rollup ? rollup.total - rollup.closed : 0} onMove={onMove} onViewAsBoard={rollup ? onViewAsBoard : undefined} />}
         </span>
       </div>

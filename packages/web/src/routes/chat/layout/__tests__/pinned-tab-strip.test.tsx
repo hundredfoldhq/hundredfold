@@ -41,24 +41,32 @@ describe('a strip with pinned tabs', () => {
     expect(document.querySelector('[data-pinned-end]')).toBeNull()
   })
 
-  it('has no close button on a pinned tab, and a pin glyph that unpins it', () => {
+  it('has no close button on a pinned tab, and an X button that unpins it', () => {
     const { tab, onUnpin, onClose } = setup()
     expect(cellOf(tab('p1')).querySelector('[aria-label^="Close tab"]')).toBeNull()
     expect(cellOf(tab('a')).querySelector('[aria-label="Close tab Alpha"]')).not.toBeNull()
-    fireEvent.click(tabButton('Unpin tab Pinned one'))
+    const unpin = tabButton('Unpin tab Pinned one')
+    expect(unpin.querySelector('svg')?.getAttribute('data-icon')).toBe('X')
+    expect(unpin.title).toBe('Unpin tab Pinned one')
+    // The tab's pin mark stays, as the indicator that it is pinned.
+    expect(tab('p1').querySelector('[data-tab-pin-mark] svg')?.getAttribute('data-icon')).toBe('Pin')
+    fireEvent.click(unpin)
     expect(onUnpin).toHaveBeenCalledWith('p1')
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('offers a pin button beside the close button of an unpinned tab only', () => {
+  it('offers a pin-glyph button beside the close button of an unpinned tab only', () => {
     const { tab, onPin, onActivate } = setup()
     expect(tab('p1').querySelector('[aria-label^="Pin tab"]')).toBeNull()
-    fireEvent.click(tabButton('Pin tab Beta'))
+    const pin = tabButton('Pin tab Beta')
+    expect(pin.querySelector('svg')?.getAttribute('data-icon')).toBe('Pin')
+    expect(pin.title).toBe('Pin tab Beta')
+    fireEvent.click(pin)
     expect(onPin).toHaveBeenCalledWith('b')
     expect(onActivate).not.toHaveBeenCalled()
   })
 
-  it('hides the pin glyph, unpin glyph and emoji on a mouse until hover or focus, and shows them on touch', () => {
+  it('hides the pin and unpin glyphs and emoji on a mouse until hover or focus, and shows them on touch', () => {
     const { tab } = setup()
     const hidden = ['hoverable:w-0', 'hoverable:opacity-0', 'hoverable:group-hover/pane-tab:w-4', 'hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:w-4']
     for (const el of [cellOf(tab('a')).querySelector('[data-pane-tab-pin]')!, cellOf(tab('p1')).querySelector('[data-pane-tab-unpin]')!]) {
