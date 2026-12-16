@@ -315,10 +315,28 @@ const KEPT_PRIVATELY = [
   "/api/calendar/replan-from-now", "/api/calendar/day-load/:date/defer",
 ] as const;
 
+/**
+ * What a calendar's settings take that is words and not a number, a flag or a name the operator allows (call 12): `effort`
+ * is any text up to 200 characters, kept in a file the scheduler's sessions read, so a session that has read private content
+ * may not write it. `employee`, `engine` and `model` are refused unless the operator names them in `calendar.runs.allowed`,
+ * and the limits are numbers and flags. The file's own text, which holds the owner's rules, is no session's to write at all.
+ */
+const FREE_TEXT_SETTINGS = ["effort"] as const;
+
+const SETTING_WORDS = "put words in a calendar's settings file, which people off the private board read; leave effort as it is";
+
+function settingsWrite(body: Record<string, unknown>): string | undefined {
+  const set = body.set;
+  const named = typeof set === "object" && set !== null && !Array.isArray(set) ? set as Record<string, unknown> : {};
+  return FREE_TEXT_SETTINGS.some((key) => named[key] !== undefined && named[key] !== null) ? SETTING_WORDS : undefined;
+}
+
 /** A calendar's free text is held to who reads it: the board of the Todo it is about, or whoever may open the calendar. */
 const calendar: WriteRule = async (write) => {
   if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
   const body = await write.body();
+  if (idOn(write.pathname, "/api/calendar/config")) return settingsWrite(body);
+  if (idOn(write.pathname, "/api/calendar/limits")) return undefined;
   const series = idOn(write.pathname, "/api/calendar/series", "/api/calendar/series/:id");
   if (series) return seriesWrite(write, body, series.id);
   const skipped = idOn(write.pathname, "/api/calendar/occurrences/:todoId/skip");

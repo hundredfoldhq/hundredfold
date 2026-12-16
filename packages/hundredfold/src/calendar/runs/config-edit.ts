@@ -29,10 +29,23 @@ function leavesOf(key: string, value: unknown): Leaf[] {
   });
 }
 
+/** A setting inside another may be named by its whole name, `runs.enabled`, as the file's own problems and the docs name it. */
+function nested(set: Obj): Obj {
+  const out: Obj = {};
+  for (const [name, value] of Object.entries(set)) {
+    const [key, inner, ...more] = name.split(".");
+    if (inner === undefined) out[name] = value;
+    else if (more.length > 0 || !key) throw invalid(`set.${name} is not a setting the form can change`);
+    else if (Object.hasOwn(out, key) && !isObject(out[key])) throw invalid(`set names ${key} both whole and by its parts`);
+    else out[key] = { ...(isObject(out[key]) ? out[key] as Obj : {}), [inner]: value };
+  }
+  return out;
+}
+
 /** The `set` of a request. A setting that may be off is turned off with an explicit null. */
 export function readConfigSet(set: unknown): Leaf[] {
   if (!isObject(set)) throw invalid("set must be an object of settings to change");
-  const leaves = Object.entries(set).flatMap(([key, value]) => leavesOf(key, value));
+  const leaves = Object.entries(nested(set)).flatMap(([key, value]) => leavesOf(key, value));
   if (leaves.length === 0) throw invalid("set must name at least one setting");
   return leaves;
 }

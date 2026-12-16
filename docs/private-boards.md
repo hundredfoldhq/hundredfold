@@ -23,6 +23,14 @@ Nothing on a personal board is given to an employee, by any route. Its Todos car
 by the board of their root, and the app then offers no Dispatch, Dispatch later, auto-start, agent or
 mention on them. An agent a Todo had before it moved there can still be taken off it.
 
+The person on a personal board is always its owner, for every Todo there: a new one, an occurrence of a
+repeating Todo, one moved onto the board, a sub-Todo, and every Todo below a root that moves. It is shown
+with no picker and no Remove, and a change to it is refused, not ignored (`422
+todo_person_fixed_on_personal_board` on the edit route, `409` with the same code on the member route).
+Naming the owner again changes nothing, and clearing an agent leaves the owner as the person. A Todo moved
+off the board keeps its person, who can then be changed. Upgrading fills it in once for the open Todos
+already there; it writes no event and changes no closed Todo.
+
 A remote MCP call acts for the account behind its verified email. An allow-listed email with **no
 account acts as the operator**, until the operator's account is [confirmed](#one-operator-several-owner-accounts) and
 for nobody after, so `gateway.remoteMcp.allowedEmails` is a trust list: add only people who may read

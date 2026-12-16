@@ -30,8 +30,11 @@ warnMarginDays:
 stackLimit: 5
 # Whether new Todos on your personal board are scheduled for you.
 autoScheduleNewPersonalTodos: false
-# Whether the hourly run includes your calendar.
+# AI runs: whether the scheduler's AI runs happen for you at all. false stops every one (the hourly run, a run a
+# change asks for, Run now) and so spends nothing; your blocks are still placed by the settings above. Missing means true.
+# hourly: whether the hourly run includes your calendar.
 runs:
+  enabled: true
   hourly: true
 # A day this full (percent) is marked.
 dayLoadWarnPercent: 85

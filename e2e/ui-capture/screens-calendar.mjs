@@ -78,6 +78,46 @@ const CONFIRMED = operatorAccount({
   events: [{ id: 2, at: '2026-12-16T09:00:00.000Z', kind: 'confirmed', by: 'user:sample-owner', accountId: 'sample-owner', detail: null }],
 })
 
+/**
+ * Settings → Calendar in one of the states the limits and the AI runs switch have. The sandbox has spent nothing, so what the
+ * gateway would say of a month's spend is routed in; `limit` is the instance's monthly limit (null: none, a number: that), and
+ * what it says in config.yaml follows it. A build before this change reads the same replies and shows its own limit.
+ */
+/** The Scheduler section at the top of the window, with Run limits under it. */
+async function showScheduler(page) {
+  await openPlanSettings(page)
+  await page.getByRole('heading', { name: 'Scheduler', exact: true }).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await page.waitForTimeout(500)
+}
+
+const SPEND = [
+  { owner: '@operator', name: 'You', runs: 18, costUsd: 4.62, costUnknownRuns: 0 },
+  { owner: 'user:sample-member', name: 'Sample Member', runs: 9, costUsd: 1.18, costUnknownRuns: 3 },
+]
+const limitsState = ({ limit, used, runsEnabled = true, spend = SPEND }) => async (page) => {
+  await page.route('**/api/calendar/config*', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        caps: { runsPerDay: { used: 4, limit: 30 }, monthlyUsd: { used, limit } },
+        spend,
+        settings: { ...body.settings, runs: { ...body.settings.runs, enabled: runsEnabled } },
+      },
+    })
+  })
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const body = await response.json()
+    const runs = { ...(body.calendar?.runs ?? {}), ...(limit === null ? {} : { monthlyUsdPerUser: limit }) }
+    await route.fulfill({ response, json: { ...body, calendar: { ...body.calendar, runs } } })
+  })
+}
+
 /** Scrolls the Repeating list into view, if the build has one for this person yet: the base build draws it only with a repeat. */
 async function showRepeating(place) {
   await place.getByRole('region', { name: 'Repeating' }).first().scrollIntoViewIfNeeded({ timeout: 3_000 }).catch(() => {})
@@ -209,6 +249,78 @@ export const CALENDAR_SCREENS = [
       })
     },
     // The service worker would answer the routed requests itself (capture.mjs).
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-limits',
+    calendar: true,
+    title: 'Settings, calendar: Scheduler and Run limits as an instance that set no limit has them',
+    url: () => '/settings/calendar',
+    readyLocator: (page) => turnOn(page).or(configFile(page)),
+    prepare: showScheduler,
+  },
+  {
+    name: 'calendar-member-limits',
+    calendar: true,
+    title: 'Member: Scheduler and Run limits on their own settings',
+    url: () => '/calendar/settings',
+    readyLocator: (page) => turnOn(page).or(configFile(page)),
+    prepare: showScheduler,
+    setup: async (page) => {
+      await asMember(page)
+      await page.route('**/api/calendar/config*', async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...await response.json(), allowed: undefined } })
+      })
+    },
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-no-limit',
+    calendar: true,
+    title: 'Settings, calendar: no monthly limit, with what each person has spent',
+    url: () => '/settings/calendar',
+    readyLocator: (page) => turnOn(page).or(configFile(page)),
+    prepare: showScheduler,
+    setup: limitsState({ limit: null, used: 5.8 }),
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-limit-reached',
+    calendar: true,
+    title: 'Settings, calendar: a monthly limit that is reached',
+    url: () => '/settings/calendar',
+    readyLocator: (page) => turnOn(page).or(configFile(page)),
+    prepare: showScheduler,
+    setup: limitsState({ limit: 10, used: 10.4 }),
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-runs-off',
+    calendar: true,
+    title: 'Settings, calendar: AI runs switched off',
+    url: () => '/settings/calendar',
+    readyLocator: (page) => turnOn(page).or(configFile(page)),
+    prepare: showScheduler,
+    setup: limitsState({ limit: null, used: 5.8, runsEnabled: false }),
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-member-settings-spend',
+    calendar: true,
+    title: 'Member, their own calendar settings: their own spend and the operator\'s limit',
+    url: () => '/calendar/settings',
+    readyLocator: (page) => turnOn(page).or(configFile(page)),
+    prepare: showScheduler,
+    setup: async (page) => {
+      await asMember(page)
+      await limitsState({ limit: null, used: 1.18, spend: [SPEND[1]] })(page)
+      await page.route('**/api/calendar/config*', async (route) => {
+        if (route.request().method() !== 'GET') return route.continue()
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...await response.json(), allowed: undefined } })
+      })
+    },
     serviceWorkers: 'block',
   },
   {

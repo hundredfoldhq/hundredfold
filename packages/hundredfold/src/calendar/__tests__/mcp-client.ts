@@ -3,9 +3,9 @@ import type { HundredfoldMcpTool } from "../../mcp/toolkit.js";
 
 /**
  * An MCP client whose tools' gateway calls are answered by the real routes, as one session. `said` is the result's text,
- * which opens with "Error: " when the tool failed.
+ * which opens with "Error: " when the tool failed. `beforeSend` runs as each request goes out, where a test changes what the tool read.
  */
-export async function mcpClient(sessionId: string, tools?: HundredfoldMcpTool[]) {
+export async function mcpClient(sessionId: string, tools?: HundredfoldMcpTool[], beforeSend?: (method: string, pathname: string) => void) {
   const identity = await import("../../mcp/identity.js");
   const mcp = await import("../../mcp/server.js");
   const belt = tools ?? mcp.buildTools({ calendarEnabled: true });
@@ -14,6 +14,7 @@ export async function mcpClient(sessionId: string, tools?: HundredfoldMcpTool[])
     const { pathname, search } = new URL(url);
     const body = init.body === undefined ? undefined : JSON.parse(String(init.body));
     sent.push(`${init.method} ${pathname}`);
+    beforeSend?.(init.method ?? "GET", pathname);
     // Node's own fetch sends a body's length, by which a route that may take none knows there is one.
     const headers = { ...(init.headers as Record<string, string>), ...(init.body ? { "content-length": String(String(init.body).length) } : {}) };
     const reply = await call(init.method ?? "GET", pathname + search, body, headers);

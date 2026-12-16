@@ -14,7 +14,7 @@ import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
  */
 export type CalendarCaller =
   /** `gateway`: made with the gateway's own token, which is nobody's account (call C79). */
-  | { kind: "person"; slot: string; operator: boolean; actor: string; gateway?: boolean }
+  | { kind: "person"; slot: string; operator: boolean; actor: string; gateway?: boolean; owner?: boolean }
   | { kind: "session"; calendars: SessionCalendars; actor: string; sessionId: string };
 
 export type OwnerResolution = { ok: true; owner: string } | { ok: false; status: 400 | 403; error: string; code: string };
@@ -54,4 +54,31 @@ export function resolveCalendarOwner(caller: CalendarCaller, requested: unknown)
 /** The zone a date-time without an offset is read in: the person's own, or for a tool call the calendar owner's (FR-011). */
 export function entryTimeZone(db: DatabaseType, config: CalendarConfigSource, caller: CalendarCaller, owner: string): string {
   return ownerTimeZone(db, caller.kind === "person" ? caller.slot : owner, config);
+}
+
+/**
+ * Whether the caller is the operator: a person who is an instance owner, or a session acting for one. Only they change the
+ * instance's limits on runs (call 12). A member is not, nor an employee that acts for nobody, nor a scheduler run.
+ */
+export function isOperatorCaller(caller: CalendarCaller): boolean {
+  return caller.kind === "person" ? caller.operator : caller.calendars.actsFor(OPERATOR_ASSIGNEE);
+}
+
+/**
+ * Whether the caller may change the instance's limits on runs, and see what they are measured against: the operator, and
+ * every other owner account, which keeps its power over the company when the operator's account is confirmed (call C78),
+ * as a session acting for either does. A limit is the company's, not the operator's own. A member is neither, nor an
+ * employee that acts for nobody, nor a scheduler run. What is personal to the operator stays the operator's: the other
+ * owner's view of spend leaves out the operator's own calendar (see `spendFor`).
+ */
+export function mayChangeLimits(caller: CalendarCaller): boolean {
+  return caller.kind === "person" ? caller.operator || caller.owner === true : caller.calendars.actsForOwner();
+}
+
+/**
+ * Whether the caller may change the settings of `owner`'s calendar, which it has already been allowed to use: its owner, or
+ * a session acting for them (call 12). Anyone who may use a calendar may read them.
+ */
+export function mayChangeSettings(caller: CalendarCaller, owner: string): boolean {
+  return caller.kind === "person" || caller.calendars.actsFor(owner);
 }

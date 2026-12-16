@@ -278,13 +278,26 @@ const sandboxSession = (list, n, title) => list.find((s) => s.sourceRef === `san
 
 // The capture reads ids from here so screens can be addressed without printing them anywhere a
 // screenshot could show.
-function writeFixtures(repo, list, todos) {
+function writeFixtures(repo, list, todos, extra = {}) {
   const chat = sandboxSession(list, 1, 'Chat layout QA')
   const delegation = sandboxSession(list, 2, 'Delegation flow')
   if (chat && todos[0]) mentionTodo(repo, chat.id, todos[0])
   const sessionMessages = sandboxSession(list, 4, 'Session messages')
-  const ids = { todos, chatSession: chat?.id ?? null, delegationSession: delegation?.id ?? null, sessionMessagesSession: sessionMessages?.id ?? null }
+  const ids = { todos, chatSession: chat?.id ?? null, delegationSession: delegation?.id ?? null, sessionMessagesSession: sessionMessages?.id ?? null, ...extra }
   fs.writeFileSync(path.join(sandboxHome, 'ui-capture-fixtures.json'), JSON.stringify(ids, null, 2))
+}
+
+// The operator's personal board with two Todos on it and a sub-Todo under the first, for the screens that show the person
+// there (the Todo's page, its board card, the new-Todo form).
+async function seedPersonalBoard(call) {
+  const { department } = await call('GET', '/api/boards/personal')
+  const ids = []
+  for (const title of ['Sort the shopping list', 'Book the dentist']) {
+    const { workItem } = await call('POST', '/api/work-items', { title, department, body: 'Neutral fixture used for interface captures.' })
+    ids.push(workItem.id)
+  }
+  await call('POST', '/api/work-items', { title: 'Check the pantry', parentId: ids[0], body: 'Neutral fixture used for interface captures.' })
+  return { personalBoard: department, personalTodos: ids }
 }
 
 async function seedApi(baseUrl, repo) {
@@ -323,7 +336,13 @@ async function seedApi(baseUrl, repo) {
   await seedSprints(call, created).catch((err) => console.warn(`sprints skipped: ${err.message}`))
   const sessions = await call('GET', '/api/sessions')
   const list = Array.isArray(sessions) ? sessions : sessions.sessions ?? []
-  writeFixtures(repo, list, created)
+  const personal = process.env.HUNDREDFOLD_CAPTURE_SEED_PERSONAL ? await seedPersonalBoard(call) : {}
+  writeFixtures(repo, list, created, personal)
+  await seedCalendarScreens(repo, call)
+}
+
+// What only some calendar screens need, each asked for by its own variable.
+async function seedCalendarScreens(repo, call) {
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_PAGES) seedCalendarHookRuns(repo)
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_REPEATS) await seedRepeats(call)
 }
