@@ -634,6 +634,71 @@ describe("a warm remote PTY and the profile directory a launch asks for", () => 
     await flush();
     expect(hoisted.spawns).toHaveLength(1);
   });
+
+  describe("with the directory inherited from the instance-wide setting", () => {
+    let shared: string | undefined;
+    beforeEach(() => {
+      shared = OWN;
+      engine = new InteractiveClaudeEngine(lifecycle, { register: () => {}, unregister: () => {} } as any, {
+        remote: () => ({ ...REMOTE_CONFIG, claudeConfigDir: shared }),
+        gatewayPort: () => 8722,
+      });
+    });
+
+    /** A warm PTY for a target that names no directory of its own. */
+    async function warmInherited(): Promise<void> {
+      engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...TARGET } as any);
+      await vi.waitFor(() => expect(engine.hasWarmPty(SID)).toBe(true));
+      (engine as any).spawnParams.set(SID, { ...(engine as any).spawnParams.get(SID), appendApplied: true });
+    }
+    const runInherited = (prompt: string) => void engine.run({ sessionId: SID, prompt, cwd: "/tmp", ...TARGET } as any).catch(() => {});
+
+    it("records the inherited directory as the PTY's profile", async () => {
+      await warmInherited();
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe(`remote:${OWN}`);
+    });
+
+    it("takes the next turn in the same process while the setting stays", async () => {
+      await warmInherited();
+      runInherited("two");
+      await vi.waitFor(() => expect(hoisted.writes.join("")).toContain("two"));
+      expect(hoisted.spawns).toHaveLength(1);
+    });
+
+    it("respawns on the new directory when the setting changes between turns", async () => {
+      await warmInherited();
+      shared = SPARE;
+      runInherited("after the change");
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(2));
+      expect(dirOf(1)).toBe(SPARE);
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe(`remote:${SPARE}`);
+    });
+
+    it("respawns when the setting is cleared, onto the remote user's default", async () => {
+      await warmInherited();
+      shared = undefined;
+      runInherited("after the clear");
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(2));
+      expect(dirOf(1)).toBeUndefined();
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe("remote:");
+    });
+
+    it("drops an idle PTY when the setting changes before the terminal view attaches", async () => {
+      await warmInherited();
+      shared = SPARE;
+      engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...TARGET } as any);
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(2));
+      expect(dirOf(1)).toBe(SPARE);
+    });
+
+    it("leaves a PTY with its own directory alone when only the setting changes", async () => {
+      await warmOn(SPARE);
+      shared = "/home/builder/.claude-c";
+      void engine.run({ sessionId: SID, prompt: "own", cwd: "/tmp", ...TARGET, remoteClaudeConfigDir: SPARE } as any).catch(() => {});
+      await vi.waitFor(() => expect(hoisted.writes.join("")).toContain("own"));
+      expect(hoisted.spawns).toHaveLength(1);
+    });
+  });
 });
 
 /**
