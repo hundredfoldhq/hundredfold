@@ -356,12 +356,13 @@ Per user: the config file (contracts/config-file.md).
 
 ## One operator, personal departments and recurring work (proposed)
 
-No new table and no changed one. What each part stores:
+Two new tables and no changed one. What each part stores:
 
 | Part | Where |
 |---|---|
 | The operator's account, who chose it and when, and when that was confirmed (C79) | The setting's own small table, which the calendar's alias brings. Its row stays when the account stops being an active owner, so "never chosen", "unset on purpose" and "no longer valid" can be told apart. `confirmed_at` is null until somebody has been shown what closes, and again whenever the account changes without that |
-| Personal employees (C81) | Their files, `org/<personal board>/<name>.yaml`, like any employee's |
+| Personal employees (C81) | Their files, `org/<personal board>/<name>.yaml`, like any employee's, and new `personal_employees`: `employee` (key), `department`, `person`, `fingerprint` of the file, `created_at`. Only the person's route writes it |
+| Who is behind a session (C85) | New `session_people`: `session_id`, `person` (a person slot, or `nobody`), `added_at`, keyed on the first two. Rows are only added |
 | What Bring over moved (C80) | One `calendar_changes` row: entity `config`, id `bring-over`, `after` the ids by table and what was left, no words. The rule for each table is in personal-department.md, section 2 |
 | A repeating Todo that starts its employee (C89) | `autoStart: true` in `calendar_series.template`, beside `assignee`. An older build ignores it, and starts nobody |
 | A cron job that keeps no Todo (C90) | `todo: false` on the job in `cron/jobs.json`. Absent means it keeps one. An older build ignores it, and makes one |

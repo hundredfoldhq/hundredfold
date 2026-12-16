@@ -41,7 +41,7 @@ FR-004. Four things change, all in its phase 3, which has not started.
 |---|---|---|
 | spec.md, FR-003 | An owner's grant of an employee on their personal board is also the grant on their personal store | The personal department's own employees may read it. A grant made before still counts |
 | spec.md, FR-005a and FR-008; plan M16 | A private store the session may read is not recalled until it is named, because marking a session at its start would stop it messaging anyone | For a personal employee it is recalled by default. Its sessions carry that mark from the start, and the mark no longer stops them messaging (C84), so the reason for M16 is gone for them, and for them only |
-| spec.md, FR-011 and the edge case on replies | A reply, message, spawn or delegation from a marked session marks the receiver | Except the personal board's mark, from that board's own employees to a receiver who is not on it (C84) |
+| spec.md, FR-011 and the edge case on replies | A reply, message, spawn or delegation from a marked session marks the receiver | Except the personal board's mark, which never travels with what that board's own employees say (C84) |
 | spec.md, SC-005 and Story 4, scenario 4 | A session that read a personal store is refused a message or delegation to a non-member | The same for every session but a personal employee's. For those the test is: a message is allowed, and a company write, another department's, a shared note and a state file are refused |
 
 Not changed:

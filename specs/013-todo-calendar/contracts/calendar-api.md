@@ -267,9 +267,12 @@ The first two rows are what the setting's own route must give, whatever path it 
 | `GET`, `POST /api/boards/personal/employees` † | `{displayName, persona, engine?, model?}` | The person's employees; `201` with the new one. `409 operator_account_unset` where several owners share `@operator` |
 | `PATCH`, `DELETE /api/boards/personal/employees/:name` † | the same fields | `404` for an employee that is not theirs |
 | `PUT /api/boards/:department/employees/:employee` | | gains `409 personal_department` on a personal board: make an employee there instead |
-| `GET /api/org`, `GET /api/org/employees/:name` | | another person's personal employee comes without `persona` |
+| `GET /api/org`, `GET /api/org/employees/:name` | | another person's personal employee comes without `persona` or `role` |
+| `PATCH /api/org/employees/:name` | as now | `409 personal_employee` for a personal employee, and for a move into or out of a personal department |
+| `POST /api/boards/personal/employees/:name/keep` † | | takes the file as it now is, after it was changed some other way. Until then the list shows `changed: true` with the new text |
 | `POST /api/work-items/:id/dispatch`, `POST /api/delegations` | | on a personal board: start the employee named when it is of that department, else `409 personal_board` as now. `409 assignee_required` when the Todo names none |
-| `POST /api/sessions`, `/api/delegations`, `/api/sessions/:id/message` | | `403 personal_employee` when the caller acts for a different person than the employee or session it names, and the other way round |
+| `POST /api/sessions`, `/api/delegations`, `/api/sessions/:id/message` | | `403 personal_employee` when somebody other than the employee's person is the caller or is behind the calling session, and when a personal employee names a session with somebody else behind it |
+| assigning, dispatching or answering on a shared Todo | | the same `403 personal_employee`. A comment that tags one is kept, wakes nobody, and its reply says so |
 | `POST`, `PATCH /api/calendar/series` | `template.autoStart` | needs `template.assignee`; on a personal board one of that department, else `409 personal_board` |
 | `POST`, `PUT /api/cron` | `todo` | `false` keeps no Todo for its runs. A personal employee as `employee` is `409 personal_employee` |
 | `GET /api/cron` | | gains `series[]`: `{id, title, owner, employee, rule, nextAt}` for the repeating Todos that start an employee and that the caller may read |

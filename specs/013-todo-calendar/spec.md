@@ -877,19 +877,22 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 
 - **FR-083**: A person's personal board MAY have employees of its own. Such an employee MUST read what
   that person may read and nothing more, whoever started its session, judged on each request. It MUST
-  write with an employee's authority, never the person's. (C81, C82)
+  write with an employee's authority, never the person's. An employee's file MUST NOT be enough to make
+  it one, and a file changed by anybody but the person MUST give nothing until they keep it. (C81, C82)
 - **FR-084**: The person, another of their personal employees, a repeating Todo and a board hook MAY start
   a personal employee on a Todo of the personal board. No other employee may be given one by any
   route. Assigning a Todo of another board to a personal employee MUST not move it. (C83)
 - **FR-085**: Reading its own person's board and calendar MUST not stop a personal employee from
-  messaging, delegating, commenting or making Todos, and MUST not mark who receives it. Shared notes,
+  messaging, delegating, commenting or making Todos, and MUST not mark who receives it, the person's own
+  chats with other employees included. Shared notes,
   files, skills, connectors and configuration stay refused, and so does moving a Todo off the
   personal board. What it read on another private board is held to FR-078 in full. (C84)
 - **FR-086**: A personal employee's chats MUST be readable only by its person and that department,
-  from their first moment. A session that acts for a different person MUST NOT start it, message it
-  or be messaged by it. (C85)
+  from their first moment. Nobody but its person may start, message, assign, tag or answer it, and no
+  session with anybody else behind it: who started, dispatched or woke it, or wrote in it. (C85)
 - **FR-087**: The documentation MUST say that how much a personal employee tells others is bound by
-  its instructions only. (C84)
+  its instructions only, and that a prompt another owner wrote for a cron job, a hook or a Todo the
+  board walk starts can ask it. (C84, C85)
 
 **The scheduler, cost and who adds them** *(proposed; section 4)*
 
@@ -968,8 +971,10 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   content through any list, search, feed, hook or relation. A session that has read a
   private Todo is refused a shared-note write and a delegation to a non-member. Red tests
   cover each route.
-- **SC-011** *(proposed)*: With two owner accounts and one chosen, a test that asks for every personal
-  thing of the one as the other, by every list, search, feed, socket, tool and route, finds none.
+- **SC-011** *(proposed)*: With two owner accounts and one confirmed, a test that asks for every personal
+  thing of the one as the other, by every list, search, feed, socket, tool and route that is sorted by
+  board, finds none. Not covered, and named in the documentation: the files the app serves, notes, logs,
+  a terminal, and the host itself.
 - **SC-012** *(proposed)*: A personal employee that has read its person's calendar delegates, messages
   and comments, and the colleague's session can still write on its own board. The same employee is
   refused a shared note.
