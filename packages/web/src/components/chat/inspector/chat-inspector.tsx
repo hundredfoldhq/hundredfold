@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Clock, Bot, FileText, Image as ImageIcon } from '@/components/ui/icon'
@@ -16,8 +16,11 @@ import { cn } from '@/lib/utils'
 import { formatWhen } from '@/lib/schedule-time'
 import { requestScheduledEdit } from '@/components/chat/scheduled-edit-request'
 import { useSessionInspector, type ScheduledSend, type InspectorAttachment, type InspectorTodo, type SessionInspectorWire } from './inspector-api'
-import { useInspectorReveal } from './inspector-store'
-import { InspectorFrame, INSPECTOR_LABEL as LABEL, InspectorRow as Row, InspectorSectionBlock as Section, type InspectorLayout, type InspectorReveal as Reveal } from './inspector-frame'
+import { setInspectorTab, type InspectorTab, takeInspectorReveal, useInspectorReveal, useInspectorTab } from './inspector-store'
+import { SessionsPanel } from './sessions-panel'
+import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
+import type { Session } from '@/components/chat/session-signals'
+import { InspectorFrame, INSPECTOR_LABEL as LABEL, TAB_LABEL, InspectorRow as Row, InspectorSectionBlock as Section, type InspectorLayout, type InspectorReveal as Reveal } from './inspector-frame'
 
 /**
  * The chat's context inspector (spec 014 US4): everything about the session that is not the
@@ -38,6 +41,12 @@ export interface ChatInspectorProps {
   modelControl: ReactNode
   /** The usage-limit fallback block (session-fallback.tsx): the mode, the chain and the way to edit it. */
   fallbackControl: ReactNode
+  /** What the session is working on beyond the turn in the transcript (background work, a wait on the terminal); draws nothing when idle. */
+  statusControl?: ReactNode
+  /** The chat's own record, so its Sessions tab can place it when the loaded session list does not hold it. */
+  session?: Session
+  /** What a session row's menu does (pin, rename, archive, delete). Without them there is no Sessions tab, only Context. */
+  sessionActions?: PaneSessionActions
   onClose: () => void
   /** `column` beside the chat; `overlay` over a narrow pane's right side; `sheet` in a phone's sheet. */
   layout: InspectorLayout
@@ -47,32 +56,56 @@ export interface ChatInspectorProps {
   compactFlow?: CompactFlow
 }
 
+/** The session's live status, above the sections: where "working" is told now that the composer does not carry it. A flex row, so what it holds shrinks to the bar rather than run past it. */
+function StatusBlock({ children }: { children: ReactNode }) {
+  return <div data-inspector-status className="flex px-2 py-2 empty:hidden">{children}</div>
+}
+
 function isStatus(status: string): status is WorkItemStatusWire {
   return Object.prototype.hasOwnProperty.call(STATUS_LABEL, status)
 }
 
 export function ChatInspector(props: ChatInspectorProps) {
-  const { sessionId, layout, onClose, topInset } = props
-  const { data } = useSessionInspector(sessionId)
-  const children = useSessionChildren(sessionId)
+  const { sessionId, layout, onClose, topInset, sessionActions } = props
+  const shownTab = useInspectorTab(sessionId)
+  const tab = sessionActions ? shownTab : 'context'
+  const tabs = sessionActions && layout === 'sheet' ? { active: tab, onSelect: (next: InspectorTab) => (next === tab ? onClose() : setInspectorTab(sessionId, next)) } : undefined
   const reveal = useInspectorReveal(sessionId)
+  // A reveal of the Sessions tab has no section to take it, so it is taken once the tab is up.
+  useEffect(() => { if (reveal?.section === 'sessions' && tab === 'sessions') takeInspectorReveal(sessionId, reveal.seq) }, [reveal, tab, sessionId])
   return (
-    <InspectorFrame layout={layout} onClose={onClose} topInset={topInset}>
+    <InspectorFrame layout={layout} onClose={onClose} topInset={topInset} title={TAB_LABEL[tab]} tabs={tabs}>
       <FileLinkSessionContext.Provider value={sessionId}>
-        <TodosSection data={data} reveal={reveal} sessionId={sessionId} />
-        <ModelSection {...props} reveal={reveal} />
-        <ContextSection {...props} reveal={reveal} />
-        {children.hasChildren && (
-          <Section id="teammates" title="Teammates" icon={<Users aria-hidden />} count={children.byId.size} sessionId={sessionId} reveal={reveal}>
-            <ChildSessionsList sessionId={sessionId} state={children} />
-          </Section>
+        <StatusBlock>{props.statusControl}</StatusBlock>
+        {tab === 'sessions' && sessionActions ? (
+          <SessionsPanel sessionId={sessionId} current={props.session} actions={sessionActions} />
+        ) : (
+          <ContextTab {...props} reveal={reveal} />
         )}
-        <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
-        <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
-        <SpendSection data={data} sessionId={sessionId} reveal={reveal} />
-        <ScheduledSection data={data} sessionId={sessionId} reveal={reveal} onPick={layout === 'column' ? undefined : onClose} />
       </FileLinkSessionContext.Provider>
     </InspectorFrame>
+  )
+}
+
+function ContextTab(props: ChatInspectorProps & { reveal: Reveal }) {
+  const { sessionId, layout, reveal } = props
+  const { data } = useSessionInspector(sessionId)
+  const children = useSessionChildren(sessionId)
+  return (
+    <>
+      <TodosSection data={data} reveal={reveal} sessionId={sessionId} />
+      <ModelSection {...props} reveal={reveal} />
+      <ContextSection {...props} reveal={reveal} />
+      {children.hasChildren && (
+        <Section id="teammates" title="Teammates" icon={<Users aria-hidden />} count={children.byId.size} sessionId={sessionId} reveal={reveal}>
+          <ChildSessionsList sessionId={sessionId} state={children} />
+        </Section>
+      )}
+      <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
+      <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
+      <SpendSection data={data} sessionId={sessionId} reveal={reveal} />
+      <ScheduledSection data={data} sessionId={sessionId} reveal={reveal} onPick={layout === 'column' ? undefined : props.onClose} />
+    </>
   )
 }
 

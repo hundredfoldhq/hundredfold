@@ -1,0 +1,173 @@
+import '@/test/preload-menus'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { SessionOpenContext } from '@/components/chat/file-open-context'
+import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
+import type { Session } from '@/components/chat/session-signals'
+import { markSessionRead } from '@/components/chat/chat-sidebar-prefs'
+import { SESSIONS_SCOPE_KEY, SessionsPanel } from '../sessions-panel'
+
+const loaded = vi.hoisted(() => ({ sessions: [] as Session[] }))
+vi.mock('@/hooks/use-sessions', () => ({ useSessions: () => ({ data: loaded.sessions }) }))
+vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [{ name: 'dev', displayName: 'Senior Developer' }, { name: 'qa', displayName: 'Senior QA' }] } }) }))
+vi.mock('@/routes/settings-provider', () => ({ useSettings: () => ({ settings: { employeeOverrides: {}, employeeEmojis: {} } }) }))
+
+const s = (id: string, parentSessionId: string | null, extra: Partial<Session> = {}): Session => ({ id, parentSessionId, title: `Title ${id}`, status: 'idle', ...extra })
+const open = vi.fn()
+const actions: PaneSessionActions = {
+  pinnedIds: new Set(['qa1']),
+  rename: vi.fn(async () => {}),
+  togglePin: vi.fn(),
+  duplicate: vi.fn(),
+  archive: vi.fn(),
+  stop: vi.fn(),
+  copyId: vi.fn(),
+  delete: vi.fn(),
+}
+
+function renderPanel(current = 'dev1') {
+  return render(
+    <MemoryRouter>
+      <SessionOpenContext.Provider value={open}>
+        <SessionsPanel sessionId={current} actions={actions} />
+      </SessionOpenContext.Provider>
+    </MemoryRouter>,
+  )
+}
+const rowIds = () => [...document.querySelectorAll('[data-session-row]')].map((row) => row.getAttribute('data-session-row'))
+const row = (id: string) => document.querySelector(`[data-session-row="${id}"]`) as HTMLElement
+
+beforeEach(() => {
+  localStorage.clear()
+  open.mockClear()
+  loaded.sessions = [
+    s('root', null, { employee: 'coo' }),
+    s('dev1', 'root', { employee: 'dev' }),
+    s('qa1', 'dev1', { employee: 'qa' }),
+    s('dev2', 'root', { employee: 'dev' }),
+  ]
+})
+
+describe('the Sessions tab', () => {
+  it('draws the whole tree the chat sits in, by default, and marks the chat itself', () => {
+    renderPanel()
+    expect(rowIds().sort()).toEqual(['dev1', 'dev2', 'qa1', 'root'])
+    expect(row('dev1').getAttribute('aria-current')).toBe('true')
+    expect(row('dev2').getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Whole tree' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('4 sessions')).toBeTruthy()
+  })
+
+  it('draws each session with the sidebar row: its title, employee avatar and actions menu', () => {
+    renderPanel()
+    const qa = row('qa1')
+    expect(within(qa).getByText('Title qa1')).toBeTruthy()
+    expect(qa.querySelector('[data-tree-depth="2"]')).not.toBeNull()
+    expect(within(qa).getByRole('button', { name: 'Chat actions' })).toBeTruthy()
+    // The row's own tooltip names the employee beside the title, as the sidebar's does.
+    expect(qa.querySelector('[title="Senior QA · Title qa1"]')).not.toBeNull()
+  })
+
+  it('switches to the chat and its children only, without calling the chat an orphan, and keeps the choice', () => {
+    const first = renderPanel()
+    fireEvent.click(screen.getByRole('tab', { name: 'Children only' }))
+    expect(rowIds().sort()).toEqual(['dev1', 'qa1'])
+    expect(document.querySelector('[data-tree-marker]')).toBeNull()
+    expect(localStorage.getItem(SESSIONS_SCOPE_KEY)).toBe('children')
+    first.unmount()
+    renderPanel()
+    expect(screen.getByRole('tab', { name: 'Children only' }).getAttribute('aria-selected')).toBe('true')
+    expect(rowIds().sort()).toEqual(['dev1', 'qa1'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Whole tree' }))
+    expect(rowIds()).toHaveLength(4)
+  })
+
+  it('names the tree on screen as the panel of the selected tab, after a switch too', () => {
+    renderPanel()
+    for (const name of ['Whole tree', 'Children only', 'Whole tree']) {
+      const tab = screen.getByRole('tab', { name })
+      fireEvent.click(tab)
+      expect(tab.getAttribute('aria-controls')).toBe(screen.getByRole('tabpanel').id)
+    }
+  })
+
+  it('shows a working session where it sits, with the way down to it from the top, and counts them', () => {
+    loaded.sessions = loaded.sessions.map((session) => (session.id === 'qa1' ? { ...session, status: 'running' } : session))
+    renderPanel('dev2')
+    const working = document.querySelector('[data-session-working]')
+    expect(working?.getAttribute('data-session-row')).toBe('qa1')
+    expect(document.querySelectorAll('[data-session-working]')).toHaveLength(1)
+    expect(rowIds()).toEqual(expect.arrayContaining(['root', 'dev1', 'qa1']))
+    expect(within(working as HTMLElement).getByText('working')).toBeTruthy()
+    expect(screen.getByText('1 working')).toBeTruthy()
+  })
+
+  it('folds a parent like the sidebar, saying a working child is hidden', () => {
+    loaded.sessions = loaded.sessions.map((session) => (session.id === 'qa1' ? { ...session, status: 'running' } : session))
+    renderPanel('dev2')
+    fireEvent.click(within(row('dev1')).getByRole('button', { name: /^Collapse Title dev1/ }))
+    expect(rowIds()).not.toContain('qa1')
+    expect(within(row('dev1')).getByTitle('1 nested session hidden, one still working')).toBeTruthy()
+    fireEvent.click(within(row('dev1')).getByRole('button', { name: /^Expand Title dev1/ }))
+    expect(rowIds()).toContain('qa1')
+  })
+
+  it('shows no count while nothing is working', () => {
+    renderPanel()
+    expect(document.querySelector('[data-sessions-working-count]')).toBeNull()
+  })
+
+  it('opens a session in the chat tab system when its row is pressed', () => {
+    renderPanel()
+    fireEvent.click(within(row('qa1')).getByText('Title qa1'))
+    expect(open).toHaveBeenCalledWith('qa1')
+  })
+
+  it("answers a row's menu with the page's session actions", async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(within(row('qa1')).getByRole('button', { name: 'Chat actions' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
+    expect(actions.togglePin).toHaveBeenCalledWith('qa1')
+  })
+
+  it('places a chat the loaded list does not hold from its own record', () => {
+    loaded.sessions = []
+    render(
+      <MemoryRouter>
+        <SessionsPanel sessionId="solo" current={s('solo', null, { employee: 'dev' })} actions={actions} />
+      </MemoryRouter>,
+    )
+    expect(rowIds()).toEqual(['solo'])
+  })
+
+  it('says so when the chat is nowhere in the list', () => {
+    loaded.sessions = []
+    renderPanel('solo')
+    expect(screen.getByText(/not in the loaded session list/)).toBeTruthy()
+  })
+  it('leaves out a console opened from the chat, as the sidebar does', () => {
+    loaded.sessions = [s('dev1', null, { employee: 'dev' }), s('term', 'dev1', { engine: 'terminal', source: 'terminal' })]
+    renderPanel()
+    expect(rowIds()).toEqual(['dev1'])
+    expect(screen.getByText('1 session')).toBeTruthy()
+  })
+
+  it('keeps a root from a source the sidebar does not list, and the other branches it holds', () => {
+    loaded.sessions = [s('root', null, { source: 'telegram' }), s('dev1', 'root', { source: 'web' }), s('dev2', 'root', { source: 'web', status: 'running' })]
+    renderPanel()
+    expect(rowIds().sort()).toEqual(['dev1', 'dev2', 'root'])
+    expect(screen.getByText('1 working')).toBeTruthy()
+  })
+
+  it('clears a row\'s unread mark when that session is read in another pane', () => {
+    renderPanel()
+    const unread = row('dev2').innerHTML
+    const other = row('qa1').innerHTML
+    act(() => markSessionRead('dev2'))
+    expect(row('dev2').innerHTML).not.toBe(unread)
+    expect(row('qa1').innerHTML).toBe(other)
+  })
+})

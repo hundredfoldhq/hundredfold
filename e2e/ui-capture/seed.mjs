@@ -164,6 +164,39 @@ function seedSessionMessagesChat(db) {
   rows.forEach(([role, content, toolCall, toolId, meta, blocks], i) => insert.run(crypto.randomUUID(), chatId, role, content, now - (rows.length - i) * 60_000, i + 1, toolCall, toolId, meta, blocks ?? null))
 }
 
+// A family of chats for the session tree: a plan, two chats under it, and under the first of those a chat that is
+// working now and one that is not. The chat the capture opens is the first child, so the tree has a parent above it,
+// a sibling beside it and a working chat below it.
+function seedSessionTreeChats(db) {
+  const now = Date.now()
+  const stamp = (offsetMs) => new Date(now - offsetMs).toISOString()
+  const insert = db.prepare(`
+    INSERT INTO sessions (
+      id, engine, source, source_ref, connector, session_key, model, title,
+      prompt_excerpt, parent_session_id, status, total_cost, total_turns, last_context_tokens,
+      created_at, last_activity
+    ) VALUES (?, 'claude', 'web', ?, 'web', ?, 'opus', ?, ?, ?, ?, 0, 2, 900, ?, ?)
+  `)
+  const ids = Object.fromEntries(['plan', 'endpoint', 'changelog', 'tests', 'notes'].map((key) => [key, crypto.randomUUID()]))
+  /** @type {[string, number, string, string | null, string, number][]} */
+  const rows = [
+    ['plan', 8, 'Plan the export feature', null, 'idle', 600_000],
+    ['endpoint', 9, 'Build the export endpoint', 'plan', 'idle', 300_000],
+    ['changelog', 10, 'Review the changelog entry', 'plan', 'idle', 240_000],
+    ['tests', 11, 'Write the endpoint tests', 'endpoint', 'running', 5_000],
+    ['notes', 12, 'Draft the release notes', 'endpoint', 'idle', 180_000],
+  ]
+  for (const [key, n, title, parent, status, age] of rows) {
+    insert.run(ids[key], `sandbox:${n}`, `web:sandbox:${n}`, title, title, parent ? ids[parent] : null, status, stamp(age + 60_000), stamp(age))
+  }
+  const message = db.prepare('INSERT INTO messages (id, session_id, role, content, timestamp, seq) VALUES (?, ?, ?, ?, ?, ?)')
+  const thread = [
+    ['user', 'Build the endpoint that exports a chat as markdown.'],
+    ['assistant', 'The route is in place and returns the transcript. Which endpoint shape do you prefer: one call for the whole chat, or a page at a time?'],
+  ]
+  thread.forEach(([role, content], i) => message.run(crypto.randomUUID(), ids.endpoint, role, content, now - 290_000 + i * 60_000, i + 1))
+}
+
 function openDb(repo) {
   const requireFromHundredfold = createRequire(path.join(repo, 'packages/hundredfold/package.json'))
   const Database = requireFromHundredfold('better-sqlite3')
@@ -186,6 +219,7 @@ function seedDb(repo) {
   db.prepare('UPDATE sessions SET total_turns = ?, last_activity = ? WHERE id = ?').run(conversation().length === CONVERSATION.length ? 2 : Math.ceil(conversation().length / 2), new Date().toISOString(), session.id)
   seedDelegationChat(db)
   seedSessionMessagesChat(db)
+  seedSessionTreeChats(db)
   db.close()
 }
 
@@ -275,6 +309,7 @@ async function seedSprints(call, todoIds) {
 }
 
 const sandboxSession = (list, n, title) => list.find((s) => s.sourceRef === `sandbox:${n}` || s.title === `#${n} - ${title}`)
+const idOf = (session) => session?.id ?? null
 
 // The capture reads ids from here so screens can be addressed without printing them anywhere a
 // screenshot could show.
@@ -282,8 +317,13 @@ function writeFixtures(repo, list, todos) {
   const chat = sandboxSession(list, 1, 'Chat layout QA')
   const delegation = sandboxSession(list, 2, 'Delegation flow')
   if (chat && todos[0]) mentionTodo(repo, chat.id, todos[0])
-  const sessionMessages = sandboxSession(list, 4, 'Session messages')
-  const ids = { todos, chatSession: chat?.id ?? null, delegationSession: delegation?.id ?? null, sessionMessagesSession: sessionMessages?.id ?? null }
+  const ids = {
+    todos,
+    chatSession: idOf(chat),
+    delegationSession: idOf(delegation),
+    sessionMessagesSession: idOf(sandboxSession(list, 4, 'Session messages')),
+    sessionTreeSession: idOf(sandboxSession(list, 9, 'Build the export endpoint')),
+  }
   fs.writeFileSync(path.join(sandboxHome, 'ui-capture-fixtures.json'), JSON.stringify(ids, null, 2))
 }
 

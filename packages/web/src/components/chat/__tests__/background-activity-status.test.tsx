@@ -66,6 +66,14 @@ describe('BackgroundActivityStatus', () => {
     expect(`${long.className} ${short.className}`).not.toMatch(/(^|\s)(sm|md|lg):/)
   })
 
+  it('in the inspector, says the long words whatever the width, with no composer to measure', () => {
+    render(<BackgroundActivityStatus placement="panel" activity={activity({ activeStreams: 2 })} />)
+    const status = screen.getByRole('status')
+    expect(status.textContent).toBe('2 agents in background')
+    expect(screen.queryByText('2 agents')).toBeNull()
+    expect(status.innerHTML).not.toContain('composer')
+  })
+
   it('falls back to the active-stream count when new fields are absent', () => {
     render(<BackgroundActivityStatus activity={activity({ activeStreams: 2 })} />)
     const status = screen.getByRole('status')
