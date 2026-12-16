@@ -38,6 +38,9 @@
       "@hundredfold/model-id": [
         "../hundredfold/src/shared/model-id.ts"
       ],
+      "@hundredfold/calendar-settings": [
+        "../hundredfold/src/shared/calendar-settings.ts"
+      ],
       "@hundredfold/codename": [
         "../hundredfold/src/shared/codename-constant.ts"
       ],

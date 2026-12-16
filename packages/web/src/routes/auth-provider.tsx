@@ -1,6 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { RouteFailure } from "@/components/route-failure"
-import { PairingScreen } from "@/components/auth/pairing-screen"
 import { accountsApi, type PrincipalWire } from "@/lib/accounts-api"
 import { queryClient } from "@/lib/query-client"
 import { cancelPhoneNotices, endPhoneNotices } from "@/platform/phone-notices"
@@ -21,6 +20,10 @@ import {
   type PairingCode,
   unpairDevice as requestUnpairDevice,
 } from "@/lib/auth"
+
+// Only a browser that is not yet paired or signed in draws it, so it loads then, not with every first screen. If the
+// chunk cannot be fetched the page fails as it does when the gateway cannot be reached (`RouteFailure`: reload).
+const PairingScreen = lazy(() => import("@/components/auth/pairing-screen").then((m) => ({ default: m.PairingScreen })))
 
 type AuthStatus = "checking" | "paired" | "pairing-required" | "pairing" | "failed"
 type PairingMode = "code" | "token"
@@ -212,20 +215,24 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const { status, authState, error, pair, signIn } = useAuth()
   if (status === "paired") return <>{children}</>
   if (status === "failed") return <RouteFailure />
-  if (status === "checking") {
-    return (
-      <div className="min-h-dvh bg-[var(--bg)] text-[var(--text-tertiary)] flex items-center justify-center text-[length:var(--text-footnote)]">
-        Checking gateway access...
-      </div>
-    )
-  }
+  if (status === "checking") return <CheckingAccess />
   return (
-    <PairingScreen
-      authState={authState}
-      pairing={status === "pairing"}
-      error={error}
-      onPair={(secret, mode) => { void pair(secret, mode) }}
-      onSignIn={authState?.accountsEnabled === true && authState.hasAccounts === true ? signIn : undefined}
-    />
+    <Suspense fallback={<div className="min-h-dvh bg-[var(--bg)]" data-testid="pairing-loading" />}>
+      <PairingScreen
+        authState={authState}
+        pairing={status === "pairing"}
+        error={error}
+        onPair={(secret, mode) => { void pair(secret, mode) }}
+        onSignIn={authState?.accountsEnabled === true && authState.hasAccounts === true ? signIn : undefined}
+      />
+    </Suspense>
+  )
+}
+
+function CheckingAccess() {
+  return (
+    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text-tertiary)] flex items-center justify-center text-[length:var(--text-footnote)]">
+      Checking gateway access...
+    </div>
   )
 }

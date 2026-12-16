@@ -63,7 +63,6 @@ describe("the operator's socket broadcast", () => {
     for (const [event, payload] of [
       ["company:changed", changed(secret)],
       ["company:changed", { entity: "sprint", action: "moved", id: secret }],
-      ["todo-capture:stage", { captureId: "c", stage: "landed", workItemId: secret }],
       ["session:delta", { sessionId: "s", type: "block", content: "mortgage", block: { block: { payload: { todoId: secret } } } }],
       ["session:delta", { sessionId: "s", type: "block", content: "mortgage", block: { block: { payload: { workItemId: secret } } } }],
       ["session:delta", { sessionId: "s", type: "block", content: "mortgage", block: { block: { type: "decision", payload: { target: { kind: "todo", workItemId: secret } } } } }],

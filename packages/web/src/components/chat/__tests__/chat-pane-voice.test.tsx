@@ -48,6 +48,7 @@ const liveSession = vi.hoisted(() => ({
 }))
 vi.mock('@/hooks/use-live-session', () => ({ useLiveSession: () => liveSession }))
 vi.mock('@/components/chat/chat-input', () => ({ ChatInput: () => <div data-testid="chat-input" /> }))
+vi.mock('@/components/chat/new-chat-start', () => ({ NewChatStart: () => null }))
 vi.mock('@/components/chat/model-selector-row', () => ({ ModelSelectorRow: () => null }))
 vi.mock('@/components/chat/chat-messages', () => ({ ChatMessages: () => <div data-testid="messages" /> }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))

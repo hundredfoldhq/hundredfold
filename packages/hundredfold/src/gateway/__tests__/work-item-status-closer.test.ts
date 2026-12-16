@@ -491,7 +491,6 @@ describe("asOperator while the operator is talking to a granted employee in a we
     ["a delegation", { sourceRef: "delegation:TST-1:abc", sessionKey: "delegation:TST-1:abc" }],
     ["an idempotent delegation", { sourceRef: "delegation-idempotency:abc", sessionKey: "delegation-idempotency:abc" }],
     ["a Todo dispatcher run", { sourceRef: "todo-dispatcher:TST-1:abc", sessionKey: "todo-dispatcher:TST-1:abc" }],
-    ["a Todo shaper run", { sourceRef: "todo-shaper:abc", sessionKey: "todo-shaper:abc" }],
     ["a board hook", { source: "hook", sourceRef: "hook:fire-1", sessionKey: "hook:fire-1" }],
     ["a chat connector", { source: "slack", sourceRef: "slack:chat-1", sessionKey: "slack:chat-1" }],
     ["a stored talk-source chat", { source: "talk", sourceRef: "talk:call-1", sessionKey: "talk:call-1" }],

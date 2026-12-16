@@ -86,6 +86,8 @@ export interface CalendarApiDeps {
   provenSession(): string | undefined;
   /** A calendar was just turned on: the hourly job is switched on the first time. */
   turnedOn(): void;
+  /** Read `config.yaml` again after a route wrote it, without waiting for the watcher. */
+  reloadConfig?(): void;
 }
 
 export function refuseCalendarDisabled(res: ServerResponse): void {

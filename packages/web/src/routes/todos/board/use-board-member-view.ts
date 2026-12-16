@@ -3,7 +3,7 @@ import type { BoardId } from "./board-route"
 import { useSubBoardRoot } from "./sub-board-root"
 
 export interface BoardMemberView {
-  /** A board member's session: the operator's board controls (drag, move, pin, filters, sprints, capture, sub-task quick-add) are off. */
+  /** A board member's session: the operator's board controls (drag, move, pin, filters, sprints, sub-task quick-add) are off. */
   member: boolean
   /** May file a Todo here: always for the operator, collaborators and owners for a member. */
   canCreate: boolean

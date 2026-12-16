@@ -24,6 +24,9 @@ board, and no way to tell two people apart.
 
 - Sending email. An invite is a link the inviter copies and delivers. Mail delivery is a
   later, optional transport behind the same invite record.
+- *(Decided on 2026-12-16 and not built: board members get employees of their own, on their personal board alone, once
+  an owner allows it. The design is section 6 of `specs/013-todo-calendar/personal-department.md`. What it changes here is
+  marked "spec 013, C9x".)*
 - Members spending money: a member cannot dispatch, assign employees, start agents, or wake
   anyone with an `@mention`. Their Todos are created unassigned and never auto-started.
 - Assigning a Todo to a human **as its agent**. A person is shown as the creator and last toucher of a Todo, and may be
@@ -161,6 +164,11 @@ member sweep with that predicate beside the sign-in: it is closed (4401) within 
 member chat exists it answers here and voice follows; deciding which sessions and roles that covers is a change
 to this security model and is the operator's call, not made here.
 
+*(Planned, not built; spec 013, C95.)* A member will chat with their own employees that are **held** (they have no shell
+and no files), through routes under `/api/member/chats`, and with nobody else's. The predicate then answers yes for those
+chats. Voice gets a predicate of its own that still answers no, because it spends on a provider that the member's limit does
+not count. `/ws/pty/*` stays closed.
+
 **Accounts require gateway auth.** Where `shouldRequireGatewayAuth` is false (loopback-only,
 no auth), every same-origin browser is the operator, so a member identity would be
 meaningless. There, every account endpoint other than reading state refuses with a message
@@ -179,6 +187,9 @@ are closed (4401) and the cookie stops being honoured from the next request.
 | Invite to, change roles on, and remove people from this board | | | yes | yes |
 | Anything in a tree that is not member-only, assignment, dispatch, delete, anything that starts or wakes an agent | | | | yes |
 | Session transcripts, chat, org, settings, other boards | | | | yes |
+
+*(Planned, not built; spec 013, C94 to C97.)* Once an owner has allowed it for a member, that member may assign, start and
+chat with their own employees on their own personal board, and read those chats. The table stands for every other board.
 
 A **member-only tree** is a root Todo whose every Todo (root included) has a `user:`
 `created_by`, no assignee, and no linked session. It is checked over the root's whole tree at
@@ -203,6 +214,9 @@ Why: an agent executes its Todo's title and body, a parent cannot close over an 
 closing a child can wake its parent's owner. A per-Todo rule leaks: a member's sub-task under a
 parent the operator later assigned could be rewritten, or closed to restart the parent's agent.
 The whole-tree rule leaves no agent anywhere in a tree members can write.
+*(Planned, not built; spec 013, C94.)* The one exception will be a member's personal board: an agent there is always
+one of their own held employees, which can do no more than they can, so the member goes on editing. Where any
+other agent or session is in the tree, the rule stands.
 
 **Member status changes.** The member status route allows three edges in a member-only
 tree: `backlog → done` (refused while the Todo has open children; members get no cascade),
@@ -212,7 +226,8 @@ detail says so). Both reopenings pass `human: true` (the reopen edge requires it
 `cascade`, `manual` or `bounce`. `transition()` writes no child-settle row when the actor is
 `user:`, so a member's close never queues a parent wake, whatever the tree.
 
-**Members never start, wake or steer an agent in v1:**
+**Members never start, wake or steer an agent in v1** (their own held employees excepted, once built; what such an
+employee writes on a shared board is held to the same list; spec 013, C94)**:**
 
 - A member-created Todo is unassigned, and its dispatch row is written with
   `autoStart: false` in the same transaction as the create, so the board walk never starts

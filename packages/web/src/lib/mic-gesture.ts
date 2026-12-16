@@ -6,7 +6,7 @@ export type MicGesture = "hold" | "tap"
 /**
  * Pure classifier for a dictation mic button gesture. A press held for at least
  * `threshold` ms is a push-to-talk hold; anything shorter is a quick tap.
- * Shared by the Notes and Todo quick-capture mics.
+ * Used by the Notes mic.
  */
 export function classifyMicGesture(
   downAt: number,

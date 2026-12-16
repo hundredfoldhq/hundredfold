@@ -330,19 +330,6 @@ describe("the proxy identity wins on every route that starts a session", () => {
   });
 });
 
-describe("POST /api/todo-captures: the Shaper session", () => {
-  it("is attributed to the account that captured, and to nobody for the bearer token", async () => {
-    const olive = await joinAsOwner(h, "olive@example.test");
-    const mine = await call("POST", "/api/todo-captures", { text: "capture something" }, asAccount(olive));
-    expect(mine.status).toBe(201);
-    expect(userIdColumn(mine.body.sessionId)).toBe(olive.userId);
-
-    const bare = await call("POST", "/api/todo-captures", { text: "capture from a script" }, asBearer);
-    expect(bare.status).toBe(201);
-    expect(userIdColumn(bare.body.sessionId)).toBeNull();
-  });
-});
-
 describe("GET /api/sessions/:id?messages=0: who the session is attributed to", () => {
   it("returns userId and userEmail to the instance token, null for both when unset, with parentSessionId and source", async () => {
     const olive = await joinAsOwner(h, "Olive@Example.test");

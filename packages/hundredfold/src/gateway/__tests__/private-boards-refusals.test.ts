@@ -107,17 +107,6 @@ describe("a Todo on a personal board is never dispatched", () => {
     expect(registry.getMessages(live.id)).toEqual([]);
   });
 
-  it("by a capture landing on it", async () => {
-    const id = todo("mine");
-    const shaper = session("route-worker");
-    // It acts for the operator, so it reads the board; it is still an employee's session landing on a Todo.
-    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
-    recordRequester(db, shaper, { person: "@operator", source: "started", scopeBoard: null });
-    expect((await call("GET", `/api/work-items/${id}`, undefined, as(shaper))).status).toBe(200);
-    const reply = await call("POST", `/api/work-items/${id}/capture-landing`, {}, as(shaper));
-    expect([reply.status, reply.body.code]).toEqual([409, "personal_board"]);
-    expect(employeesOn(id)).toEqual([]);
-  });
 });
 
 describe("what a Todo says of its board, so that no screen offers to give it to an employee", () => {

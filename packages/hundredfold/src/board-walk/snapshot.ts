@@ -104,7 +104,7 @@ export interface SnapshotDeps {
 
 /** A session whose turns the operator initiates: top-level (no parent — a
  *  delegated or spawned child has one), not started by cron or a Workflow, and
- *  not a system employee's (the Dispatcher and Shaper are started by the
+ *  not a system employee's (the Dispatcher is started by the
  *  gateway on the operator's behalf, not driven by them). */
 export function operatorDrivenSession(session: Session): boolean {
   if (session.parentSessionId) return false;
