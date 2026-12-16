@@ -5,6 +5,7 @@ import { json } from "../gateway/route-helpers.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { refuseNoAccount } from "../gateway/no-account-refusal.js";
+import { secondOwnerRefusal } from "./operator-guard.js";
 import { requestPerson } from "./request-account.js";
 import { timeZoneBody, writeTimeZone } from "./time-zone.js";
 import { checkAttemptLimits, releaseAttempt, reserveAttempt } from "./login-attempts.js";
@@ -38,6 +39,8 @@ async function setupOwnerAccount(ctx: AccountRouteContext): Promise<void> {
   if (authSessionUserId(rt.home, deviceId)) return json(res, { error: "This browser is already signed in as an account" }, 409);
   const input = setupInput(body);
   if (typeof input === "string") return json(res, { error: input }, 400);
+  const blocked = secondOwnerRefusal(rt.getDb());
+  if (blocked) return json(res, { error: blocked.error, code: blocked.code }, blocked.status);
   const passwordHash = await hashOrBusy(ctx, input.password);
   if (passwordHash === undefined) return;
   try {

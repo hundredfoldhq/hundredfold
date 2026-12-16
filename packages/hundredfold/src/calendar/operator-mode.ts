@@ -61,3 +61,19 @@ export function accountStandsForOperator(db: DatabaseType, userId: string): bool
   const mode = operatorMode(db);
   return !mode.closed || mode.account === userId;
 }
+
+/**
+ * Whether somebody still has to decide who the operator is before another owner account may exist: an owner is there, and
+ * nothing is confirmed, nor chosen to be shared (a row with no account).
+ */
+export function operatorDecisionPending(db: DatabaseType): boolean {
+  if (operatorMode(db).closed) return false;
+  try {
+    const owners = db.prepare("SELECT COUNT(*) FROM users WHERE status = 'active' AND instance_role = 'owner'").pluck().get() as number;
+    const sharing = db.prepare("SELECT 1 FROM calendar_operator_account WHERE id = 1 AND user_id IS NULL").get() !== undefined;
+    return owners > 0 && !sharing;
+  } catch (error) {
+    if (tableMissing(error)) return false;
+    throw error;
+  }
+}

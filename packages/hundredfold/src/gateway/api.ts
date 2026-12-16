@@ -688,7 +688,7 @@ function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: Api
     return { kind: "person", slot: memberIdentity(person.userId), operator: accountStandsForOperator(db, person.userId), actor };
   }
   if (standsForNobody(db, person)) return undefined;
-  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, actor };
+  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, actor, ...(person.kind === "gateway" ? { gateway: true } : {}) };
 }
 
 /** The zone a date-time without an offset is read in on a Todo route; `todoId` is undefined on create. */

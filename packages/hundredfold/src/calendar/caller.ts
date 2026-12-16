@@ -13,7 +13,8 @@ import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
  * its requester and its employee open to it, and one that acts for nobody must name the calendar it means.
  */
 export type CalendarCaller =
-  | { kind: "person"; slot: string; operator: boolean; actor: string }
+  /** `gateway`: made with the gateway's own token, which is nobody's account (call C79). */
+  | { kind: "person"; slot: string; operator: boolean; actor: string; gateway?: boolean }
   | { kind: "session"; calendars: SessionCalendars; actor: string; sessionId: string };
 
 export type OwnerResolution = { ok: true; owner: string } | { ok: false; status: 400 | 403; error: string; code: string };

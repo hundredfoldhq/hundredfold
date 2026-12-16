@@ -4,7 +4,7 @@ import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-c
 import { getGrant, upsertGrant } from "../accounts/board-members.js";
 import { revokeOpenResets } from "../accounts/tokens.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
+import { OPERATOR_SLOT_SQL, operatorDecisionPending } from "./operator-mode.js";
 import { readConfigText } from "./runs/config.js";
 import { instanceTimeZone, listSchedules, readCalendarOwner, SEEDED_SCHEDULES, updateOwnerSettings, type CalendarConfigSource } from "./store.js";
 
@@ -319,6 +319,18 @@ export interface OperatorAccountView {
   ownCalendarOn?: boolean;
   /** Who may be chosen, and for whom choosing turns `@operator`'s calendar on: theirs is on while it is off. */
   choices: Array<{ id: string; displayName: string; turnsOnOperator: boolean }>;
+  /** What the setting says: never chosen, unset on purpose, chosen, or a choice that lapsed. Every owner reads it (call C79). */
+  choice: OperatorChoice["state"];
+  /** Who chose and when; null while never chosen. `gateway-token` and `auto` are not accounts. */
+  chosenBy: string | null;
+  chosenAt: string | null;
+  /** Confirmed: other owner accounts have lost sight of what is personal to the operator. Until then nothing is closed. */
+  confirmed: boolean;
+  confirmedAt: string | null;
+  /** What was done to the setting lately, newest first, `recover` included, so nobody changes it unseen. */
+  events: OperatorEvent[];
+  /** Another owner account cannot be made until this one is decided. */
+  secondOwnerBlocked: boolean;
 }
 
 function choicesOf(db: DatabaseType): OperatorAccountView["choices"] {
@@ -338,7 +350,25 @@ function ownCalendarStaysOff(db: DatabaseType): boolean {
   return account !== undefined && !calendarIsOn(db, `user:${account}`) && readRow(db)?.ownOffUserId !== account;
 }
 
+function confirmationOf(db: DatabaseType): Pick<OperatorAccountView, "choice" | "chosenBy" | "chosenAt" | "confirmed" | "confirmedAt" | "events" | "secondOwnerBlocked"> {
+  const choice = readOperatorChoice(db);
+  const row = readRow(db);
+  return {
+    choice: choice.state,
+    chosenBy: row?.chosenBy ?? null,
+    chosenAt: row?.chosenAt ?? null,
+    confirmed: row?.confirmedAt != null && row.userId !== null,
+    confirmedAt: row?.userId !== null ? row?.confirmedAt ?? null : null,
+    events: operatorEvents(db, 10),
+    secondOwnerBlocked: operatorDecisionPending(db),
+  };
+}
+
 export function viewOperatorAccount(db: DatabaseType, config: CalendarConfigSource, home?: string): OperatorAccountView {
+  return { ...viewCalendarFold(db, config, home), ...confirmationOf(db) };
+}
+
+function viewCalendarFold(db: DatabaseType, config: CalendarConfigSource, home?: string): Omit<OperatorAccountView, keyof ReturnType<typeof confirmationOf>> {
   const accountId = operatorAccountOf(db) ?? null;
   const choices = choicesOf(db);
   const lapsed = readOperatorChoice(db).state === "lapsed";
