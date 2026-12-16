@@ -445,3 +445,32 @@ describe("nothing in the past, and nothing that blocks a Todo", () => {
     expect(view.atRisk).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "conflict" })]));
   });
 });
+
+describe("what a scheduler run is started for (its fingerprint)", () => {
+  const fingerprint = async () => (await import("../runs/fingerprint.js")).fingerprintOf(db, "@operator", context.getConfig()).fingerprint;
+
+  it("is the same after a day passes with nothing else changed, though the time kept for repeats slides on", async () => {
+    await make({ startsOn: "2027-01-06", fixedTime: "10:00", stackLimit: 20, template: { title: "Standup", estimateMin: 60 } });
+    await planned("Work", { estimateMin: 60, estimateKind: "confirmed" }, { department: "platform" });
+    await settle();
+    const { buildSnapshot } = await import("../snapshot.js");
+    const reserved = () => JSON.stringify(buildSnapshot(db, "@operator", context.getConfig(), undefined, Date.now()).snapshot.reserved);
+    const [before, held] = [await fingerprint(), reserved()];
+    vi.setSystemTime(new Date(at("2027-01-05", "08:00")));
+    expect(reserved()).not.toEqual(held);
+    expect(await fingerprint()).toBe(before);
+  });
+
+  it("changes when a new repeat at a fixed time moves a block, as any change to what a run would plan from does", async () => {
+    const work = await planned("Work", { estimateMin: 60, estimateKind: "confirmed" }, { department: "platform", startAt: "2027-01-05T00:00:00.000Z" });
+    await settle();
+    const [first] = await blocksOf(work);
+    expect(first!.start).toBe(at("2027-01-05", "09:00"));
+    const before = await fingerprint();
+    await make({ startsOn: "2027-01-05", fixedTime: "09:00", stackLimit: 20, template: { title: "Standup", estimateMin: 60 } });
+    await readCalendar();
+    await settle();
+    expect((await blocksOf(work))[0]!.start).toBe(at("2027-01-05", "10:00"));
+    expect(await fingerprint()).not.toBe(before);
+  });
+});
