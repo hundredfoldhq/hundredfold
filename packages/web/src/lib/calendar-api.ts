@@ -372,7 +372,8 @@ export interface OperatorAccountWire {
   /** `merged`: the chosen account's own-name calendar is the Operator's. `kept`: it stays, for what is typed on it. */
   state: "unset" | "merged" | "kept"
   keptFor: string[]
-  choices: Array<{ id: string; displayName: string }>
+  /** `turnsOnOperator`: this account's own calendar is on while the Operator's is off, so choosing it turns the Operator's on. */
+  choices: Array<{ id: string; displayName: string; turnsOnOperator?: boolean }>
 }
 
 export const getOperatorAccount = () => get<OperatorAccountWire>("/api/calendar/operator-account")

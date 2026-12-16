@@ -1,9 +1,13 @@
+import type { Database as DatabaseType } from "better-sqlite3";
 import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { json } from "../gateway/route-helpers.js";
 import {
-  NotAnOwnerError, reconcile, setOperatorAccount, viewOperatorAccount,
+  leavesNobodyPlanned, NotAnOwnerError, reconcile, setOperatorAccount, viewOperatorAccount,
 } from "./operator-account.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { updateOwnerSettings, type CalendarConfigSource } from "./store.js";
+import type { CalendarCaller } from "./caller.js";
 import { CalendarError, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
 
 /**
@@ -23,7 +27,24 @@ function owner(r: CalendarRequest): void {
 function read(r: CalendarRequest): void {
   if (!r.deps.caller()) return;
   owner(r);
-  json(r.res, viewOperatorAccount(initDb(), r.deps.home));
+  json(r.res, viewOperatorAccount(initDb(), r.deps.getConfig(), r.deps.home));
+}
+
+/** Who chose, as the record keeps it: the signed-in account's slot, and for the gateway token, which is nobody's, its own word. */
+export function chosenBy(caller: CalendarCaller): string {
+  return caller.kind === "person" && caller.slot.startsWith("user:") ? caller.slot : "gateway-token";
+}
+
+/** Sets the account. The page said before this that `@operator`'s calendar is turned on when the own-name one, which folds away, was the one planning. */
+function choose(db: DatabaseType, accountId: string | null, by: string, config: CalendarConfigSource): void {
+  const turnsOn = accountId !== null && leavesNobodyPlanned(db, accountId);
+  try {
+    setOperatorAccount(db, accountId, by);
+  } catch (error) {
+    if (error instanceof NotAnOwnerError) throw new CalendarError(400, "calendar_invalid", error.message);
+    throw error;
+  }
+  if (turnsOn && calendarOn(config)) updateOwnerSettings(db, OPERATOR_ASSIGNEE, { enabled: true }, config);
 }
 
 async function write(r: CalendarRequest): Promise<void> {
@@ -36,17 +57,12 @@ async function write(r: CalendarRequest): Promise<void> {
     throw new CalendarError(400, "calendar_invalid", "accountId must be an account id or null");
   }
   const db = initDb();
-  try {
-    setOperatorAccount(db, accountId, r.deps.caller()!.actor);
-  } catch (error) {
-    if (error instanceof NotAnOwnerError) throw new CalendarError(400, "calendar_invalid", error.message);
-    throw error;
-  }
   const config = r.deps.getConfig();
+  choose(db, accountId, chosenBy(r.deps.caller()!), config);
   if (calendarOn(config)) {
     reconcile(db, { repair: (calendar) => void r.deps.repair().run(calendar), request: (calendar) => r.deps.repair().request(calendar) }, config, r.deps.home);
   }
-  json(r.res, viewOperatorAccount(db, r.deps.home));
+  json(r.res, viewOperatorAccount(db, config, r.deps.home));
 }
 
 export const OPERATOR_ACCOUNT_ROUTES: readonly CalendarRoute[] = [

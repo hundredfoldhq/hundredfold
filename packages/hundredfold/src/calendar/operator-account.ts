@@ -1,11 +1,9 @@
-import fs from "node:fs";
-import path from "node:path";
+import { createHash } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
-import { TEMPLATE_DIR } from "../shared/paths.js";
 import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-changes.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { readConfigText } from "./runs/config.js";
-import { listSchedules, readCalendarOwner, SEEDED_SCHEDULES, updateOwnerSettings, type CalendarConfigSource } from "./store.js";
+import { instanceTimeZone, listSchedules, readCalendarOwner, SEEDED_SCHEDULES, updateOwnerSettings, type CalendarConfigSource } from "./store.js";
 
 /**
  * Which account is the operator (spec 013, call C60). `@operator` is one person, but an instance may have several owner
@@ -142,6 +140,13 @@ export function setOperatorAccount(db: DatabaseType, userId: string | null, by: 
   db.transaction(() => write(db, userId, by, at)).immediate();
 }
 
+const calendarIsOn = (db: DatabaseType, owner: string): boolean => readCalendarOwner(db, owner)?.enabled === true;
+
+/** An own-name calendar that is planning while `@operator`'s is not: folding it would leave that person with none. */
+export function leavesNobodyPlanned(db: DatabaseType, accountId: string): boolean {
+  return calendarIsOn(db, `user:${accountId}`) && !calendarIsOn(db, OPERATOR_ASSIGNEE);
+}
+
 /**
  * With exactly one owner account it is the operator's, chosen by itself once and then stored: a second owner never
  * unsets it, and unsetting it by hand is not undone. With none or several it waits to be chosen. True when it chose.
@@ -150,6 +155,8 @@ export function chooseOnlyOwner(db: DatabaseType, at = new Date().toISOString())
   if (readRow(db)) return false;
   const owners = activeOwners(db);
   if (owners.length !== 1) return false;
+  // Choosing turns the own-name calendar off, and nothing turns `@operator`'s on by itself, so nobody would be planned.
+  if (leavesNobodyPlanned(db, owners[0]!.id)) return false;
   write(db, owners[0]!.id, "auto", at);
   return true;
 }
@@ -175,16 +182,28 @@ function schedulesAreSeeded(db: DatabaseType, owner: string): boolean {
   return sameSet && row?.defaultScheduleId === own[0]!.id;
 }
 
+/**
+ * The sha-256 of every `template/calendar.md` this product has shipped, which is what a calendar file is given when
+ * the calendar is turned on. A file that still hashes to one of them was never edited. When the template changes, the
+ * hash of the old one stays here and the new one is added (a test fails until it is), so a file nobody touched is not
+ * taken for one somebody changed.
+ */
+export const SHIPPED_CALENDAR_FILES: readonly string[] = [
+  "7c9d6230dd922e2c15a677d0db5e6ef6d7cc5248adb7c65cff95c4eda39aaa12",
+];
+
+export const hashOfCalendarFile = (text: string): string => createHash("sha256").update(text).digest("hex");
+
 /** Whether the calendar file is still the one it was given: a missing file is, and so is one nobody edited. */
 function fileIsSeeded(owner: string, home?: string): boolean {
   const text = readConfigText(owner, home);
-  if (text === undefined) return true;
-  try {
-    return text === fs.readFileSync(path.join(TEMPLATE_DIR, "calendar.md"), "utf-8");
-  } catch {
-    // A template that cannot be read leaves the file unproven, and what is unproven is kept.
-    return false;
-  }
+  return text === undefined || SHIPPED_CALENDAR_FILES.includes(hashOfCalendarFile(text));
+}
+
+/** The zone turning the calendar on gave it is the instance's; any other was chosen. */
+function zoneIsSeeded(db: DatabaseType, owner: string, config: CalendarConfigSource): boolean {
+  const zone = readCalendarOwner(db, owner)?.timeZone ?? null;
+  return zone === null || zone === instanceTimeZone(config);
 }
 
 /**
@@ -192,7 +211,7 @@ function fileIsSeeded(owner: string, home?: string): boolean {
  * calendar that holds any of it stays on. Empty when there is none. A schedule, a file or a zone that is still what
  * turning the calendar on gave it is not typed. Read after the placer has had its say, so a block it placed is gone.
  */
-export function typedOnCalendar(db: DatabaseType, owner: string, home?: string): string[] {
+export function typedOnCalendar(db: DatabaseType, owner: string, config: CalendarConfigSource, home?: string): string[] {
   const held: string[] = [];
   if (count(db, "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 0", owner)) held.push("busy time");
   if (count(db, "SELECT COUNT(*) FROM calendar_busy_blocks WHERE owner = ? AND all_day = 1", owner)) held.push("days off");
@@ -203,6 +222,7 @@ export function typedOnCalendar(db: DatabaseType, owner: string, home?: string):
   }
   if (count(db, "SELECT COUNT(*) FROM calendar_connections WHERE owner = ?", owner)) held.push("a Google connection");
   if (!schedulesAreSeeded(db, owner)) held.push("schedules you changed");
+  if (!zoneIsSeeded(db, owner, config)) held.push("a time zone you set");
   if (!fileIsSeeded(owner, home)) held.push("a calendar file you changed");
   return held;
 }
@@ -218,18 +238,22 @@ export interface OperatorAccountView {
   state: OperatorAccountState;
   /** What keeps an own-name calendar on, while `kept`. */
   keptFor: string[];
-  /** Who may be chosen. */
-  choices: Array<{ id: string; displayName: string }>;
+  /** Who may be chosen, and for whom choosing turns `@operator`'s calendar on: theirs is on while it is off. */
+  choices: Array<{ id: string; displayName: string; turnsOnOperator: boolean }>;
 }
 
-export function viewOperatorAccount(db: DatabaseType, home?: string): OperatorAccountView {
+function choicesOf(db: DatabaseType): OperatorAccountView["choices"] {
+  return activeOwners(db).map((owner) => ({ ...owner, turnsOnOperator: leavesNobodyPlanned(db, owner.id) }));
+}
+
+export function viewOperatorAccount(db: DatabaseType, config: CalendarConfigSource, home?: string): OperatorAccountView {
   const accountId = operatorAccountOf(db) ?? null;
-  const choices = activeOwners(db);
+  const choices = choicesOf(db);
   const lapsed = readOperatorChoice(db).state === "lapsed";
   if (accountId === null) return { accountId, lapsed, state: "unset", keptFor: [], choices };
   const own = `user:${accountId}`;
   // On with nothing typed is a calendar that has yet to be turned off, so it reads as folded: it holds nothing to keep.
-  const keptFor = readCalendarOwner(db, own)?.enabled === true ? typedOnCalendar(db, own, home) : [];
+  const keptFor = readCalendarOwner(db, own)?.enabled === true ? typedOnCalendar(db, own, config, home) : [];
   return keptFor.length > 0
     ? { accountId, lapsed, state: "kept", keptFor, choices }
     : { accountId, lapsed, state: "merged", keptFor: [], choices };
@@ -255,9 +279,12 @@ export function reconcile(db: DatabaseType, calendars: Reconciler, config: Calen
   const owners = new Set<string>([OPERATOR_ASSIGNEE]);
   const earlier = readRow(db)?.ownOffUserId ?? undefined;
   if (earlier !== undefined && earlier !== chosen) {
-    updateOwnerSettings(db, `user:${earlier}`, { enabled: true }, config);
+    // An account that was deleted since has no calendar to turn back on.
+    if (db.prepare("SELECT 1 FROM users WHERE id = ?").get(earlier)) {
+      updateOwnerSettings(db, `user:${earlier}`, { enabled: true }, config);
+      owners.add(`user:${earlier}`);
+    }
     db.prepare("UPDATE calendar_operator_account SET own_off_user_id = NULL WHERE id = 1").run();
-    owners.add(`user:${earlier}`);
   }
   if (chosen !== undefined) {
     owners.add(`user:${chosen}`);
@@ -272,9 +299,11 @@ export function reconcile(db: DatabaseType, calendars: Reconciler, config: Calen
 /** Places the chosen account's own-name calendar once, and turns it off if nothing typed is left on it. */
 function foldOwnCalendar(db: DatabaseType, chosen: string, calendars: Reconciler, config: CalendarConfigSource, home?: string): void {
   const own = `user:${chosen}`;
-  if (readCalendarOwner(db, own)?.enabled !== true) return;
+  if (!calendarIsOn(db, own)) return;
   calendars.repair(own);
-  if (typedOnCalendar(db, own, home).length > 0) return;
+  // Where `@operator`'s calendar is off, the own-name one is the one that plans, so it stays.
+  if (!calendarIsOn(db, OPERATOR_ASSIGNEE)) return;
+  if (typedOnCalendar(db, own, config, home).length > 0) return;
   updateOwnerSettings(db, own, { enabled: false }, config);
   db.prepare("UPDATE calendar_operator_account SET own_off_user_id = ? WHERE id = 1").run(chosen);
 }

@@ -29,6 +29,21 @@ describe("which account is the operator", () => {
     expect(screen.getByText(/each owner account keeps its own calendar/)).toBeTruthy()
   })
 
+  it("says before the choice that it turns the Operator's calendar on, and shows for a lone owner who needs it", async () => {
+    api.get.mockResolvedValue(view({ choices: [{ id: "ada", displayName: "Ada", turnsOnOperator: true }] }))
+    show()
+    expect(await screen.findByRole("combobox", { name: "The operator's account" })).toBeTruthy()
+    expect(screen.getByText(/Ada plans on an own calendar while the Operator's is off/)).toBeTruthy()
+    expect(screen.getByText(/turns the Operator's calendar on/)).toBeTruthy()
+  })
+
+  it("says nothing of it when no choice does", async () => {
+    api.get.mockResolvedValue(view())
+    show()
+    await screen.findByRole("combobox", { name: "The operator's account" })
+    expect(screen.queryByText(/turns the Operator's calendar on/)).toBeNull()
+  })
+
   it("sets the account that is picked, and none for 'Nobody yet'", async () => {
     api.get.mockResolvedValue(view())
     // What the gateway holds once it has taken the choice, which the page reads again.

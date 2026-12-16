@@ -1,7 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
 import { readExternalEvents, removedSlots } from "./google/events-store.js";
-import { listBlocks, listBusy, listOverrides } from "./placement-store.js";
+import { OPERATOR_SLOT_SQL } from "./operator-account.js";
+import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
+import { handPlaced } from "./placer/pass.js";
 import type { PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
@@ -82,11 +85,16 @@ function sprintWaitOf({ sprintStatus, sprintReason }: TodoRow): Pick<PlacerTodo,
   return { sprintWait: sprintReason === "carried" ? "carried" : "planned" };
 }
 
-function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>): Omit<PlacerTodo, "avoid"> {
+const handsOver = (row: TodoRow, ownName: boolean): Pick<PlacerTodo, "keepsHandPlaced"> =>
+  ownName && row.calendar === OPERATOR_ASSIGNEE && !isClosed(row.status) ? { keepsHandPlaced: true } : {};
+
+function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>, ownName: boolean): Omit<PlacerTodo, "avoid"> {
   return {
     id: row.id,
     // A Todo that moved to another calendar gives up its future blocks here, as a closed one does: it is planned there.
     closed: isClosed(row.status) || row.calendar !== owner,
+    // The operator's own account hands its Todos to `@operator`, but what a person placed by hand stays where it is.
+    ...handsOver(row, ownName),
     autoSchedule: row.autoSchedule === 1,
     priority: row.priority,
     createdAt: row.createdAt,
@@ -121,12 +129,19 @@ export interface Snapshot {
 }
 
 /** The owner's external events are those the last sync stored; a test may give its own. */
+/** What the operator's own-name calendar keeps by hand for Todos that are `@operator`'s now: planned work, counted once. */
+function heldOnOwnName(db: DatabaseType, ownName: string, rows: readonly TodoRow[]): WorkBlock[] {
+  const ours = new Set(rows.filter((row) => row.calendar === OPERATOR_ASSIGNEE && !isClosed(row.status)).map((row) => row.id));
+  return listBlocks(db, ownName).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
+}
+
 export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, given?: readonly ExternalEvent[]): Snapshot {
   const schedules = listSchedules(db, owner);
   const known = new Set(schedules.map((schedule) => schedule.id));
   const rows = db.prepare(TODOS_SQL).all({ owner }) as TodoRow[];
   const removed = removedSlots(db, owner);
-  const todos = rows.map((row) => ({ ...placerTodo(row, owner, known), periodStart: row.periodStart ?? undefined, avoid: removed.get(row.id) ?? [] }));
+  const operatorSlot = db.prepare(`SELECT ${OPERATOR_SLOT_SQL}`).pluck().get() as string | null;
+  const todos = rows.map((row) => ({ ...placerTodo(row, owner, known, owner === operatorSlot), periodStart: row.periodStart ?? undefined, avoid: removed.get(row.id) ?? [] }));
   const timeZone = ownerTimeZone(db, owner, config);
   const events = given ?? readExternalEvents(db, owner, timeZone);
   const own = ownerSettings(owner);
@@ -138,6 +153,7 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
     busy: listBusy(db, owner),
     external: placerExternal(events, todos),
     blocks: listBlocks(db, owner),
+    ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot, rows) } : {}),
     todos,
     buffers: placerBuffers(own),
     settings: placerSettings(own),

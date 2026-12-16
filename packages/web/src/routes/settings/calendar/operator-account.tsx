@@ -20,7 +20,18 @@ function explain(data: OperatorAccountWire): string {
 }
 
 /** With one owner account there is nothing to choose, unless it is being kept on for what is typed on it. */
-const worthShowing = (data: OperatorAccountWire): boolean => data.choices.length > 1 || data.state === "kept" || data.lapsed
+const worthShowing = (data: OperatorAccountWire): boolean =>
+  data.choices.length > 1 || data.state === "kept" || data.lapsed || data.choices.some((choice) => choice.turnsOnOperator)
+
+/** Said before the choice is made: for these accounts the Operator's calendar, which is off, is the one that plans once theirs joins it. */
+function TurnsOnOperator({ names }: { names: string[] }) {
+  if (names.length === 0) return null
+  return (
+    <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+      {`${names.join(" and ")} ${names.length === 1 ? "plans" : "plan"} on an own calendar while the Operator's is off. Choosing ${names.length === 1 ? "that account" : "one of them"} turns the Operator's calendar on, so the work is still planned, and a calendar that is on may start runs.`}
+    </p>
+  )
+}
 
 /**
  * Which owner account is the operator. "Operator" and an owner's own name are one person in the app's eyes, but an
@@ -52,6 +63,7 @@ export function OperatorAccountSection({ asked }: { asked: boolean }) {
           </Select>
         </div>
         <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{explain(data)}</p>
+        <TurnsOnOperator names={data.choices.filter((choice) => choice.turnsOnOperator).map((choice) => choice.displayName)} />
         {choose.isError && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{choose.error instanceof Error ? choose.error.message : "Couldn't save that"}</p>}
       </FieldBlock>
     </Section>

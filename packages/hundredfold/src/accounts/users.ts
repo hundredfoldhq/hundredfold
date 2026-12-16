@@ -151,5 +151,7 @@ export function deleteUser(db: DatabaseType, id: string, onPeopleCleared?: (todo
     return { deleted, cleared };
   })();
   if (cleared.length > 0) onPeopleCleared?.(cleared);
+  // A deleted account may have been the operator's, or the owner that is left may now be the only one.
+  if (deleted) noteAccountsChanged(db);
   return deleted;
 }

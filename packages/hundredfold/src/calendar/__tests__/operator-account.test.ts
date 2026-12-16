@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, settle, startCalendar, stopCalendar,
 } from "./placement-harness.js";
@@ -180,6 +180,98 @@ describe("confirmed_at, kept for a later reader", () => {
   });
 });
 
+describe("the calendar file a calendar is given", () => {
+  it("is known by its hash, and the template of today is among them", () => {
+    const template = fs.readFileSync(new URL("../../../template/calendar.md", import.meta.url), "utf-8");
+    // Fails when `template/calendar.md` changes until the hash of the old one stays in SHIPPED_CALENDAR_FILES and the new one is added.
+    expect(account.SHIPPED_CALENDAR_FILES).toContain(account.hashOfCalendarFile(template));
+  });
+
+  it("does not take a file made from an earlier template for one that was changed", async () => {
+    const earlier = "Rules as an earlier release shipped them.\n";
+    const shipped = account.SHIPPED_CALENDAR_FILES;
+    (shipped as string[]).push(account.hashOfCalendarFile(earlier));
+    try {
+      turnOnOwn(ana);
+      (await import("../runs/config.js")).writeConfigText(slot(ana), earlier);
+      expect(account.typedOnCalendar(h.db, slot(ana), h.context.getConfig())).toEqual([]);
+    } finally {
+      (shipped as string[]).pop();
+    }
+  });
+});
+
+describe("when only the own-name calendar plans", () => {
+  const operatorOff = (): void => void store.updateOwnerSettings(h.db, "@operator", { enabled: false }, h.context.getConfig());
+  const operatorOn = (): boolean => store.readCalendarOwner(h.db, "@operator")?.enabled === true;
+  afterEach(() => void store.updateOwnerSettings(h.db, "@operator", { enabled: true }, h.context.getConfig()));
+
+  it("does not choose a lone owner by itself, for nobody would be planned", () => {
+    users.updateUser(h.db, ben, { instanceRole: "member" });
+    h.db.prepare("DELETE FROM calendar_operator_account").run();
+    turnOnOwn(ana);
+    operatorOff();
+    expect(account.chooseOnlyOwner(h.db)).toBe(false);
+    expect(account.readOperatorChoice(h.db).state).toBe("never");
+    store.updateOwnerSettings(h.db, "@operator", { enabled: true }, h.context.getConfig());
+    expect(account.chooseOnlyOwner(h.db)).toBe(true);
+  });
+
+  it("is said before the choice, and choosing by hand turns @operator's calendar on", async () => {
+    turnOnOwn(ana);
+    operatorOff();
+    const before = await expectStatus(call("GET", "/api/calendar/operator-account"), 200);
+    expect(before.choices).toEqual(expect.arrayContaining([expect.objectContaining({ id: ana, turnsOnOperator: true }), expect.objectContaining({ id: ben, turnsOnOperator: false })]));
+    await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: ana }), 200);
+    expect(operatorOn()).toBe(true);
+    expect(ownOn(ana)).toBe(false);
+  });
+
+  it("does not fold the own-name calendar while @operator's is off, and turns nothing on", () => {
+    turnOnOwn(ana);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    operatorOff();
+    reconcile();
+    expect(ownOn(ana)).toBe(true);
+    expect(operatorOn()).toBe(false);
+  });
+});
+
+describe("deleting an account", () => {
+  const owner = (name: string): string =>
+    users.createUser(h.db, { email: `${name}${Math.random()}@example.test`, displayName: name, passwordHash: null, createdBy: "@operator", instanceRole: "owner" }).id;
+
+  it("chooses the owner that is left when nobody had been chosen", () => {
+    const dee = owner("dee");
+    users.updateUser(h.db, ana, { instanceRole: "member" });
+    expect(account.readOperatorChoice(h.db).state).toBe("never");
+    users.deleteUser(h.db, dee);
+    expect(account.operatorAccountOf(h.db)).toBe(ben);
+  });
+
+  it("does not hand a lapsed choice to the owner that is left", () => {
+    const dee = owner("dee");
+    users.updateUser(h.db, ana, { instanceRole: "member" });
+    account.setOperatorAccount(h.db, dee, "@operator");
+    users.deleteUser(h.db, dee);
+    expect(account.readOperatorChoice(h.db)).toMatchObject({ state: "lapsed", accountId: dee });
+    expect(account.operatorAccountOf(h.db)).toBeUndefined();
+  });
+
+  it("does not turn a deleted account's calendar back on at the next choice", () => {
+    const dee = owner("dee");
+    turnOnOwn(dee);
+    account.setOperatorAccount(h.db, dee, "@operator");
+    reconcile();
+    expect(ownOn(dee)).toBe(false);
+    users.deleteUser(h.db, dee);
+    account.setOperatorAccount(h.db, ben, "@operator");
+    reconcile();
+    expect(ownOn(dee)).toBe(false);
+    expect(h.db.prepare("SELECT own_off_user_id FROM calendar_operator_account WHERE id = 1").pluck().get()).toBeNull();
+  });
+});
+
 describe("the route", () => {
   it("is read and set by an owner, and says who may be chosen", async () => {
     const before = await expectStatus(call("GET", "/api/calendar/operator-account"), 200);
@@ -188,6 +280,14 @@ describe("the route", () => {
     const after = await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: ana }), 200);
     expect(after).toMatchObject({ accountId: ana, state: "merged" });
     expect(await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: null }), 200)).toMatchObject({ accountId: null, state: "unset" });
+  });
+
+  it("records who chose: the signed-in account's slot, and for the gateway token its own word", async () => {
+    const { chosenBy } = await import("../operator-account-routes.js");
+    expect(chosenBy({ kind: "person", slot: slot(ben), operator: true, actor: "x" })).toBe(slot(ben));
+    expect(chosenBy({ kind: "person", slot: "@operator", operator: true, actor: "x" })).toBe("gateway-token");
+    await expectStatus(call("PATCH", "/api/calendar/operator-account", { accountId: ana }), 200);
+    expect(account.readOperatorChoice(h.db)).toMatchObject({ state: "chosen", chosenBy: "gateway-token" });
   });
 
   it("refuses an account that cannot be chosen, and a body that is not one", async () => {
@@ -225,7 +325,64 @@ describe("folding the own-name calendar in", () => {
     expect(blocksOn(slot(ana))).toBe(0);
     h.repair.run("@operator");
     expect((await blocksOf(todo)).length).toBeGreaterThan(0);
-    expect(account.viewOperatorAccount(h.db).state).toBe("merged");
+    expect(account.viewOperatorAccount(h.db, h.context.getConfig()).state).toBe("merged");
+  });
+
+  const heldOf = (todoId: string): Array<{ owner: string; start: string; end: string }> =>
+    h.db.prepare("SELECT owner, \"start\" AS start, \"end\" AS end FROM calendar_work_blocks WHERE todo_id = ? ORDER BY \"start\"").all(todoId) as Array<{ owner: string; start: string; end: string }>;
+
+  async function withBlockPlacedByHand(): Promise<string> {
+    turnOnOwn(ana);
+    const todo = await planned("Call the bank", { estimateMin: 60 });
+    await personOf(todo, ana);
+    h.db.prepare("INSERT INTO calendar_work_blocks (id, todo_id, owner, \"start\", \"end\", source, pinned, reason, created_at, updated_at) VALUES ('blk_hand', ?, ?, ?, ?, 'person', 1, 'Placed by hand', ?, ?)")
+      .run(todo, slot(ana), at(MONDAY, "15:00"), at(MONDAY, "16:00"), at(MONDAY, "08:00"), at(MONDAY, "08:00"));
+    h.repair.run(slot(ana));
+    return todo;
+  }
+
+  it("keeps what was placed by hand where it is, through the choice, later sweeps and an unset, and plans the work once", async () => {
+    const todo = await withBlockPlacedByHand();
+    const kept = { owner: slot(ana), start: at(MONDAY, "15:00"), end: at(MONDAY, "16:00") };
+    expect(heldOf(todo)).toContainEqual(kept);
+
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    // It is typed, so the calendar stays on, and the block is where it was.
+    expect(ownOn(ana)).toBe(true);
+    expect(account.viewOperatorAccount(h.db, h.context.getConfig())).toMatchObject({ state: "kept", keptFor: ["hand-placed blocks"] });
+    expect(heldOf(todo)).toContainEqual(kept);
+
+    // The hour it holds is the hour of work the Todo asks for, so `@operator`'s calendar plans none of it again.
+    h.repair.run("@operator");
+    h.repair.run(slot(ana));
+    reconcile();
+    expect(heldOf(todo)).toEqual([kept]);
+
+    account.setOperatorAccount(h.db, null, "@operator");
+    reconcile();
+    h.repair.run(slot(ana));
+    expect(heldOf(todo)).toContainEqual(kept);
+  });
+
+  it("keeps it too, with other typed rows on the calendar", async () => {
+    const todo = await withBlockPlacedByHand();
+    insertBusy(slot(ana), 0);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    h.repair.run(slot(ana));
+    expect(heldOf(todo)).toContainEqual({ owner: slot(ana), start: at(MONDAY, "15:00"), end: at(MONDAY, "16:00") });
+  });
+
+  it("releases what the placer put there, and a closed Todo's blocks", async () => {
+    turnOnOwn(ana);
+    const todo = await planned("Write the report", { estimateMin: 60 });
+    await personOf(todo, ana);
+    h.repair.run(slot(ana));
+    h.db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(todo);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    expect(heldOf(todo).filter((block) => block.owner === slot(ana))).toEqual([]);
   });
 
   it("does nothing to another owner account's calendar", async () => {
@@ -245,6 +402,7 @@ describe("folding the own-name calendar in", () => {
     ["a changed day", (owner) => void h.db.prepare("INSERT INTO calendar_day_overrides (owner, date, kind, ranges, created_by, created_at) VALUES (?, ?, 'off', '[]', 'x', ?)").run(owner, MONDAY, at(MONDAY, "08:00")), "changed days"],
     ["a repeating Todo", (owner) => void h.db.prepare("INSERT INTO calendar_series (id, owner, board, template, rule, kind, starts_on, owed_from, created_by, created_at, updated_at) VALUES ('ser_a', ?, 'general', '{}', '{}', 'must_do', ?, ?, 'x', ?, ?)").run(owner, MONDAY, MONDAY, at(MONDAY, "08:00"), at(MONDAY, "08:00")), "repeating Todos"],
     ["a hand-placed block", (owner) => void h.db.prepare("INSERT INTO calendar_work_blocks (id, todo_id, owner, \"start\", \"end\", source, pinned, reason, created_at, updated_at) VALUES ('blk_a', 'GEN-1', ?, ?, ?, 'person', 1, 'Placed by hand', ?, ?)").run(owner, at(MONDAY, "10:00"), at(MONDAY, "11:00"), at(MONDAY, "08:00"), at(MONDAY, "08:00")), "hand-placed blocks"],
+    ["a time zone you set", (owner) => store.setOwnerTimeZone(h.db, owner, "Asia/Tokyo"), "a time zone you set"],
     ["a Google connection", (owner) => void h.db.prepare("INSERT INTO calendar_connections (owner, provider, account, status) VALUES (?, 'google', 'a@example.test', 'ok')").run(owner), "a Google connection"],
     ["a schedule you changed", (owner) => void h.db.prepare("UPDATE calendar_schedules SET weekly = '{\"mon\":[[\"10:00\",\"12:00\"]]}' WHERE owner = ? AND name = 'Work hours'").run(owner), "schedules you changed"],
     ["a schedule you added", (owner) => void h.db.prepare("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES ('sch_x', ?, 'Mornings', NULL, '{}', ?, ?)").run(owner, at(MONDAY, "08:00"), at(MONDAY, "08:00")), "schedules you changed"],
@@ -262,14 +420,14 @@ describe("folding the own-name calendar in", () => {
     account.setOperatorAccount(h.db, ana, "@operator");
     reconcile();
     expect(ownOn(ana)).toBe(true);
-    expect(account.viewOperatorAccount(h.db)).toMatchObject({ accountId: ana, state: "kept", keptFor: [label] });
+    expect(account.viewOperatorAccount(h.db, h.context.getConfig())).toMatchObject({ accountId: ana, state: "kept", keptFor: [label] });
   });
 
   it("does not count the schedules, the file or the zone a turned-on calendar was given", async () => {
     turnOnOwn(ana);
     const template = fs.readFileSync(new URL("../../../template/calendar.md", import.meta.url), "utf-8");
     (await import("../runs/config.js")).writeConfigText(slot(ana), template);
-    expect(account.typedOnCalendar(h.db, slot(ana))).toEqual([]);
+    expect(account.typedOnCalendar(h.db, slot(ana), h.context.getConfig())).toEqual([]);
   });
 
   it("turns the calendar back on when the account is unset, replaced or demoted", () => {

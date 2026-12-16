@@ -93,11 +93,11 @@ body has no `reason`; with one it is `403 private_mark` unless that board may ta
 
 | Method and path | Body | 200 response keys |
 |---|---|---|
-| `GET /api/calendar/operator-account` | | `accountId` (null while none), `lapsed` (a choice was made and its account is no longer an active owner), `state` (`unset`, `merged`, `kept`), `keptFor` (what typed on its own-name calendar keeps it on), `choices` (`[{id, displayName}]`, the active owner accounts) |
+| `GET /api/calendar/operator-account` | | `accountId` (null while none), `lapsed` (a choice was made and its account is no longer an active owner), `state` (`unset`, `merged`, `kept`), `keptFor` (what typed on its own-name calendar keeps it on), `choices` (`[{id, displayName, turnsOnOperator}]`, the active owner accounts; `turnsOnOperator` is true where their own calendar is on while the operator's is off, so choosing them turns the operator's on) |
 | `PATCH /api/calendar/operator-account` | `accountId`: an account id, or null | the same |
 
 Both are for an owner account or the gateway token, never an agent session: `403 calendar_owner_forbidden`. An account that is not
-an active owner is `400 calendar_invalid`. The reply to the `PATCH` is the state after both calendars have been matched to the choice.
+an active owner is `400 calendar_invalid`. The reply to the `PATCH` is the state after both calendars have been matched to the choice. The stored `chosen_by` is the signed-in account's slot, or `gateway-token`.
 
 ## Feature flag (existing route, one added key)
 
