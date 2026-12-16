@@ -2724,9 +2724,9 @@ export async function handleApiRequest(
       if (retired) return badRequest(res, retired);
       const title = typeof body.title === "string" ? stripControlChars(body.title).trim() : "";
       if (!title) return badRequest(res, "title is required");
-      // A Todo made on a private board its maker is not on would be out of their sight at once, and would say that the
-      // board is there: refused as a move onto one is, naming no board.
-      if (caller.kind !== "session" && typeof body.department === "string" && !requestVisibility(req, context).canReadBoard(body.department.trim())) {
+      // A Todo made on a private board its maker is not on (a person, or a session acting for one) would be out of their sight
+      // at once, and would say that the board is there: refused as a move onto one is, naming no board.
+      if (typeof body.department === "string" && !requestVisibility(req, context).canReadBoard(body.department.trim())) {
         return json(res, { error: "This puts the Todo on a board you are not on, and you could no longer see it", code: "private_board_move" }, 409);
       }
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;

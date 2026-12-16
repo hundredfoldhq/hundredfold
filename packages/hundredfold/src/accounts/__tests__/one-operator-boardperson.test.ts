@@ -78,6 +78,90 @@ describe("the person on each owner's personal board", () => {
   });
 });
 
+/**
+ * Every way a Todo gets onto a board, aimed at the operator's personal board by the other owner, by a session acting for
+ * them and by a browser with no account. A name nobody has used is made a board on the spot, so there is no "not there"
+ * answer to copy; what is the same on every route is that the refusal names no board and nothing is written.
+ */
+describe("the operator's personal board, once confirmed, is not one any other owner puts a Todo on", () => {
+  let paired: string;
+  let sessionHeaders: Record<string, string>;
+  let shared: string;
+  let own: string;
+
+  beforeAll(async () => {
+    paired = await w.pairBrowser(h, "Kitchen tablet");
+    const identity = await import("../../mcp/identity.js");
+    const registry = await import("../../sessions/registry.js");
+    const requesters = await import("../../calendar/privacy/requesters.js");
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice" } as never);
+    requesters.recordRequester(h.db, session.id, requesters.startedRequester(s.other.id));
+    sessionHeaders = {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE, [identity.CALLER_SESSION_HEADER]: session.id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(session.id),
+    };
+    await as("other", "PATCH", "/api/calendar/settings", { enabled: true });
+    shared = (await as("other", "POST", "/api/work-items", { title: "Shared-own", department: "ops" })).body.workItem.id as string;
+    own = (await as("other", "POST", "/api/work-items", { title: "Own-child", department: "ops" })).body.workItem.id as string;
+  }, 60_000);
+
+  const todos = (): number => h.db.prepare("SELECT COUNT(*) FROM work_items").pluck().get() as number;
+  const series = (board: string) => ({ board, template: { title: "Rep-Heron", estimateMin: 30 }, rule: { freq: "daily", interval: 1 }, kind: "must_do" });
+  const WHO = ["other", "session", "paired"] as const;
+  const send = (who: (typeof WHO)[number], method: string, url: string, body?: unknown) => {
+    if (who === "other") return as("other", method, url, body);
+    if (who === "paired") return h.request(method, url, { cookie: paired, ...(body === undefined ? {} : { body }) });
+    return h.request(method, url, { bearer: true, headers: sessionHeaders, ...(body === undefined ? {} : { body }) });
+  };
+
+  it("creating a Todo on it is refused for each, naming no board, and makes none", async () => {
+    const before = todos();
+    for (const who of WHO) {
+      const reply = await send(who, "POST", "/api/work-items", { title: "Not-here", department: s.opBoard });
+      expect([who, reply.status, reply.body?.code]).toEqual([who, 409, "private_board_move"]);
+      expect(reply.text).not.toContain(s.opBoard);
+    }
+    expect(todos()).toBe(before);
+  });
+
+  it("moving a Todo onto it is refused for each, naming no board, and moves none", async () => {
+    for (const who of ["other", "paired"] as const) {
+      const reply = await send(who, "POST", `/api/work-items/${shared}/department`, { department: s.opBoard });
+      expect([who, reply.status, reply.body?.code]).toEqual([who, 409, "personal_board"]);
+      expect(reply.text).not.toContain(`"${s.opBoard}"`);
+    }
+    // A session may not move a Todo to another department at all, and says so, and it moves nothing.
+    const bySession = await send("session", "POST", `/api/work-items/${shared}/department`, { department: s.opBoard });
+    expect(bySession.status).toBe(403);
+    expect(bySession.text).not.toContain(`"${s.opBoard}"`);
+    expect(h.db.prepare("SELECT department FROM work_items WHERE id = ?").pluck().get(shared)).toBe("ops");
+  });
+
+  it("putting a Todo under one of its Todos is refused as for a Todo that does not exist, for each", async () => {
+    for (const who of WHO) {
+      const real = await send(who, "POST", `/api/work-items/${own}/parent`, { parentId: s.opTodo });
+      const missing = await send(who, "POST", `/api/work-items/${own}/parent`, { parentId: "ZZZ-99999" });
+      expect([who, real.status, real.text.split(s.opTodo).join("<id>")]).toEqual([who, missing.status, missing.text.split("ZZZ-99999").join("<id>")]);
+      expect(real.status).toBe(404);
+    }
+    expect(h.db.prepare("SELECT parent_id FROM work_items WHERE id = ?").pluck().get(own)).toBeNull();
+  });
+
+  it("a repeating Todo that targets it is refused for each, and none is made", async () => {
+    const count = (): number => h.db.prepare("SELECT COUNT(*) FROM calendar_series").pluck().get() as number;
+    const before = count();
+    for (const who of ["other", "session"] as const) {
+      const reply = await send(who, "POST", "/api/calendar/series", { ...series(s.opBoard), ...(who === "session" ? { owner: s.other.slot } : {}) });
+      expect([who, reply.status, reply.body?.code]).toEqual([who, 404, "calendar_not_found"]);
+      expect(reply.text).not.toContain(s.opBoard);
+    }
+    expect((await send("paired", "POST", "/api/calendar/series", series(s.opBoard))).status).toBe(403);
+    expect(count()).toBe(before);
+    // And the other owner's own board is still theirs to repeat on.
+    expect((await send("other", "POST", "/api/calendar/series", series(s.otherBoard))).status).toBe(201);
+  });
+});
+
 describe("a Todo made on a board its maker is not on", () => {
   it("is refused when it is aimed at the other owner's personal board, by an owner and by a browser with no account, and nothing is made", async () => {
     const paired = await w.pairBrowser(h, "Kitchen tablet");
