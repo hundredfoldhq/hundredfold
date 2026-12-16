@@ -65,10 +65,20 @@ function head(day, dir) {
   return `<button type="button" class="hd${day.today ? " is-today" : ""}" aria-label="${day.long} ${day.n} October, open the day">${name}<span class="hd__n">${day.n}</span>${load}</button>`;
 }
 
+/** What is dated for a day, not at an hour: what will be missed, then deadlines by time, then what can happen whenever. */
+export const dated = (day, noRepeats) => [...[...day.deadlines].sort((a, b) => !!b.late - !!a.late || (a.time || "~").localeCompare(b.time || "~")), ...(noRepeats ? [] : day.anytime.map(a => ({ ...a, any: true })))];
+const ROWS = 2;
+/** Two rows at most, then a count, so the hours never start lower than that. On a phone the rows are one target that opens the day's list. */
 function strip(day, o) {
-  const due = day.deadlines.map(d => `<button type="button" class="due${d.late ? " is-late" : ""}" aria-label="${esc(d.title)} is due${d.late ? ", and will be missed" : ""}">${ic(d.late ? "TriangleAlert" : "Flag", 12)}<span>${esc(d.title)}</span></button>`).join("");
-  const any = o.noRepeats ? "" : day.anytime.map(a => `<button type="button" class="any b-${a.board}${a.real ? " is-real" : ""}" aria-label="${esc(a.title)}, any time${a.real ? "" : ", upcoming repeat"}">${ic("Repeat", 12)}<span>${esc(a.title)}</span></button>`).join("");
-  return `<div class="strip__c">${due}${any}</div>`;
+  const all = dated(day, o.noRepeats), rest = all.length - ROWS, roomy = o.alone || (day.today && o.dir.todayFr > 1), tag = o.phone ? "span" : "button";
+  const rows = all.slice(0, ROWS).map(d => {
+    const name = d.any ? `${d.title}, any time${d.real ? "" : ", upcoming repeat"}` : `${d.title} is due${d.time ? " at " + d.time : ""}${d.late ? ", and will be missed" : ""}`;
+    const at = roomy && (d.time || d.any) ? `<em>${d.any ? "any time" : d.time}${d.late ? ", will miss" : ""}</em>` : "";
+    return `<${tag} class="${d.any ? `any b-${d.board}${d.real ? " is-real" : ""}` : `due${d.late ? " is-late" : ""}`}"${o.phone ? "" : ` type="button" aria-label="${esc(name)}"`}>${ic(d.any ? "Repeat" : d.late ? "TriangleAlert" : "Flag", o.phone ? 14 : 12)}<span>${esc(d.title)}</span>${at}</${tag}>`;
+  });
+  const more = rest > 0 ? `<${tag} class="more"${o.phone ? "" : ` type="button" aria-label="${rest} more on ${day.long}"`}>${roomy ? `${rest} more` : `+${rest}`}</${tag}>` : "";
+  if (o.phone) return `<button type="button" class="strip__c" aria-haspopup="dialog" aria-label="${all.length} due or dated on ${day.long}, show the list">${rows.join("")}${more}</button>`;
+  return `<div class="strip__c">${rows.join("")}${more}</div>`;
 }
 
 const gutter = o => `<div class="gut">${Array.from({ length: 24 }, (_, h) => h === 0 || Math.abs(h * 60 - NOW) < 24 && o.hasToday ? "" : `<span style="top:${pct(h * 60)}">${hm(h * 60)}</span>`).join("")}${o.hasToday ? `<span class="nowat" style="top:${pct(NOW)}">${hm(NOW)}</span>` : ""}</div>`;
@@ -77,11 +87,11 @@ const gutter = o => `<div class="gut">${Array.from({ length: 24 }, (_, h) => h =
 export function timeGrid(days, { dir, pph = 56, from = 7 * 60 + 18, heads = true, gutterW = 52, ...o }) {
   const opts = { dir, pph, alone: days.length === 1, hasToday: days.some(d => d.today), ...o };
   const cols = `grid-template-columns:${gutterW}px ${days.map(d => d.today && days.length > 1 ? `minmax(0,${dir.todayFr}fr)` : "minmax(0,1fr)").join(" ")}`;
-  const hasStrip = heads && !o.bare && days.some(d => d.deadlines.length || (d.anytime.length && !o.noRepeats));
+  const hasStrip = !o.bare && days.some(d => d.deadlines.length || (d.anytime.length && !o.noRepeats));
   return `<div class="cal${dir.daylight ? " cal--sky" : ""}">
     ${heads ? `<div class="heads" style="${cols}"><span></span>${days.map(d => head(d, dir)).join("")}</div>` : ""}
     ${hasStrip ? `<div class="strip" style="${cols}"><span class="strip__l">Due</span>${days.map(d => strip(d, opts)).join("")}</div>` : ""}
-    <div class="scroll" data-from="${(from / 60) * pph}" tabindex="0" role="region" aria-label="Hours, midnight to midnight"><div class="hours" style="${cols};height:${24 * pph}px;--pph:${pph}px;--gut:${gutterW}px">${gutter(opts)}${days.map(d => column(d, opts)).join("")}</div></div></div>`;
+    <div class="scroll" data-from="${Math.round((from / 60) * pph)}" tabindex="0" role="region" aria-label="Hours, midnight to midnight"><div class="hours" style="${cols};height:${24 * pph}px;--pph:${pph}px;--gut:${gutterW}px">${gutter(opts)}${days.map(d => column(d, opts)).join("")}</div></div></div>`;
 }
 /** Puts each 24-hour grid at its opening hour: the working day or now. */
 export const SCROLL = `<script>document.querySelectorAll("[data-from]").forEach(function(e){e.scrollTop=+e.dataset.from})</script>`;

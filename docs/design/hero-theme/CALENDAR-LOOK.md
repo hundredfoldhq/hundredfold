@@ -24,7 +24,7 @@ tone (Daylight). Nothing that exists changes.
 | Days | Equal columns | Today is twice as wide, the rest are equal |
 | Work | Solid, in its board's colour | A plain card; only the one you are in is in the accent |
 | Meetings | Outlined | Dark |
-| Sidebar | A month to jump around in, then the day | The day, from top to bottom |
+| Sidebar | A week to step through, then the day | The day, from top to bottom |
 | Month | Coloured lines | A strip of the day's shape in each cell, then plain lines |
 | At 1440 wide, with the sidebar | 7 days | 7 days, the later ones narrower |
 | Costs | A colour for each board | A wider first column, and new ground tokens |
@@ -43,7 +43,7 @@ A calendar change that breaks one of these goes back. Each can be checked on a s
 
 | # | Rule | How to check | Shipped |
 |---|---|---|---|
-| 1 | The calendar comes first. The hours start within 200px of the top of the window at 1440 by 900, with up to two rows of dated items | Measure the top of the scrolling hours | About 620px |
+| 1 | The calendar comes first. The hours start within 200px of the top of the window at 1440 by 900, in the tab and in the sidebar. On a phone, the same 200px. That is with two rows of dated items, which is the most there ever are | Measure the top of the scrolling hours | About 620px |
 | 2 | One ground. The grid sits on `--surface` and runs to the edges of the pane | No background or radius on anything that holds the grid | Grey well, 16px radius |
 | 3 | No bands. Nothing full-width and tinted stands above the grid. Scheduler status is one 32px text button that opens the rest | Look for a tinted row | Two |
 | 4 | Say it once. A deadline that will be missed is red on the deadline. Its work carries the icon and no red | Count the red things for one deadline | One for the deadline and one for every block |
@@ -55,7 +55,7 @@ A calendar change that breaks one of these goes back. Each can be checked on a s
 | 10 | Nothing to say, nothing drawn. No "No deadlines today", no empty load bar. Spare time shows on a narrow day only when it is under an hour, or over | An empty day is empty | A card that says there are none |
 | 11 | One filled button on a screen, and it is Add. An open form has one more, Save | Count accent fills that are buttons | Add is grey, like everything beside it |
 | 12 | The line for now never crosses a title | A block that began ten minutes ago | It crosses |
-| 13 | The frame is drawn at once: date, hours and the line for now need no data. Counts and blocks appear in their places, and nothing moves | No "Loading", no shift | "Loading calendar" |
+| 13 | The frame is drawn at once: date, hours and the line for now need no data. Counts and blocks appear in their places, and nothing moves. When the Due rows arrive above the hours, the hours scroll by the height of the rows, so each stays where it was | No "Loading". 12:00 is at the same height in `cal-load` and `cal-side` | "Loading calendar" |
 | 14 | No text is under 11px, and a time is never larger or heavier than its title | Computed style | 10px in the date picker |
 
 The rest is as everywhere: AA contrast, 44px touch targets on a phone, no blur.
@@ -73,11 +73,26 @@ The rest is as everywhere: AA contrast, 44px touch targets on a phone, no blur.
 | `cal-block` | Blocked time selected, with its note, Delete, and the time list |
 | `cal-status` | What the scheduler did, Undo, Re-plan from now, and Google's state, behind one quiet button |
 | `cal-lists` | At risk, Unscheduled and Repeating opened from the tab, with nothing repeating yet |
-| `cal-side` | The sidebar. View all is at the top, in the style of the other sidebars' buttons. The three lists are quiet rows at the foot |
+| `cal-side` | The sidebar. View all is at the top, in the style of the other sidebars' buttons. What is due that day is above its hours. The three lists are quiet rows at the foot. The day's name opens the app's date picker |
+| `cal-side-late`, `cal-side-none` | The same on a day with a deadline that will be missed, and on a day with nothing due |
 | `cal-load` | The sidebar the moment it opens |
 | `cal-drag` | View all dragged to a place in the tabs |
 | `cal-planned`, `cal-unplanned` | Planned on a Todo and on its card, kept apart from Start after and Due, and the reason when it is not scheduled |
 | `m-day`, `m-month`, `m-create` | The phone. The same grid as the desktop, the lists in one row above the tab bar, and Add |
+| `m-due`, `m-day-late`, `m-day-none` | The list that a tap on Due opens, a day with a deadline that will be missed, and a day with nothing due |
+
+## What is due that day
+
+The tab, the sidebar and the phone show it the same way: a row marked Due between the date and the hours.
+
+- **Order.** Deadlines that will be missed, then the others by time, then what can happen at any time that day.
+- **Two rows at most,** then "1 more" ("+1" in a narrow column of the week). In the tab and the sidebar the
+  count opens the rest in place. On a phone the two rows are one target, at least 44px tall, and a tap
+  opens the whole list (`m-due`).
+- **Quiet.** Plain text and a flag. Only a deadline that will be missed is red, and it says so in words
+  wherever there is room for its time.
+- **Nothing due, nothing drawn.** The hours move up into the space.
+- **Other days.** A dot under a date says something is due then, and a red dot that it will be missed.
 
 ## For whoever builds it
 
@@ -108,6 +123,6 @@ The rest is as everywhere: AA contrast, 44px touch targets on a phone, no blur.
 
 ## Checks
 
-`node build/check.mjs calendar-boards` and `calendar-daylight` render all 17 screens in both themes:
+`node build/check.mjs calendar-boards` and `calendar-daylight` render all 22 screens in both themes:
 no errors, no page scroll, no contrast failure. The checker used to skip text on a gradient. It now
 measures the pixels under it, because Daylight's hours sit on one.

@@ -12,7 +12,7 @@ export const BOARDS = { studio: "Studio", support: "Support", research: "Researc
 export const WORKDAY = [t("9:00"), t("18:00")];
 
 export const DAYS = [
-  { key: "6", wd: "Tue", long: "Tuesday", n: 6, today: true, deadlines: [], anytime: [{ title: "Water the plants", board: "personal", real: true }],
+  { key: "6", wd: "Tue", long: "Tuesday", n: 6, today: true, deadlines: [{ title: "Offsite trains", board: "personal", time: "17:00", planned: "15:45" }, { title: "Refund queue", board: "support", time: "18:00", planned: "14:30" }], anytime: [{ title: "Water the plants", board: "personal", real: true }],
     items: [...walks("work").map((w, i) => ({ ...w, done: i === 0, todo: "ME-40" })), standup(),
       at("work", "9:15-10:15", "Draft the release notes", { board: "studio", todo: "STU-31", chunk: "1 of 3", done: true }),
       at("work", "10:30-12:15", "Write the onboarding guide", { board: "studio", todo: "STU-28", chunk: "2 of 4", now: true }),
@@ -20,12 +20,12 @@ export const DAYS = [
       at("work", "14:30-15:30", "Answer the refund queue", { board: "support", todo: "SUP-12" }),
       at("work", "15:45-16:15", "Book the offsite trains", { board: "personal", todo: "ME-33", pinned: true }),
       at("block", "16:30-18:00", "Blocked", { note: "School play, back online after six" })] },
-  { key: "7", wd: "Wed", long: "Wednesday", n: 7, deadlines: [{ title: "Reply to the venue", board: "studio" }], anytime: [{ title: "Water the plants", board: "personal" }],
+  { key: "7", wd: "Wed", long: "Wednesday", n: 7, deadlines: [{ title: "Venue reply", board: "studio" }], anytime: [{ title: "Water the plants", board: "personal" }],
     items: [...walks("preview"), standup(), at("work", "9:30-11:30", "Write up the pricing interviews", { board: "research", todo: "RSH-9", chunk: "1 of 2" }),
       at("event", "11:30-12:30", "Design review", { google: true }), lunch(),
       at("work", "13:30-15:30", "Write the onboarding guide", { board: "studio", todo: "STU-28", chunk: "3 of 4" }),
       at("work", "15:45-17:15", "Rewrite the help macros", { board: "support", todo: "SUP-15" }), at("event", "15:45-17:00", "Vendor demo", { google: true }), at("work", "17:15-18:15", "Check the trial accounts", { board: "support", todo: "SUP-20" })] },
-  { key: "8", wd: "Thu", long: "Thursday", n: 8, deadlines: [{ title: "Quarterly report", board: "studio", late: true }], anytime: [{ title: "Water the plants", board: "personal" }],
+  { key: "8", wd: "Thu", long: "Thursday", n: 8, deadlines: [{ title: "Quarterly report", board: "studio", time: "16:00", late: true }], anytime: [{ title: "Water the plants", board: "personal" }],
     items: [...walks("preview"), standup(), at("fixed", "9:30-10:30", "Dentist"),
       at("work", "10:45-12:30", "Prepare the quarterly report", { board: "studio", todo: "STU-22", chunk: "1 of 2", risk: true }), lunch(),
       at("work", "13:30-16:00", "Prepare the quarterly report", { board: "studio", todo: "STU-22", chunk: "2 of 2", risk: true }),
@@ -39,7 +39,7 @@ export const DAYS = [
   { key: "11", wd: "Sun", long: "Sunday", n: 11, closed: true, dayOff: "Day off", deadlines: [], anytime: [], items: [] },
   { key: "12", wd: "Mon", long: "Monday", n: 12, deadlines: [{ title: "Release notes", board: "studio" }], anytime: [],
     items: [...walks("preview"), standup(), at("work", "9:30-12:00", "Plan the autumn release", { board: "studio", todo: "STU-35", chunk: "1 of 2" }), lunch(),
-      at("work", "13:30-14:45", "Answer the refund queue", { board: "support", todo: "SUP-12" }), at("event", "15:00-15:30", "One-to-one", { google: true }),
+      at("work", "13:30-14:45", "Sort the feature requests", { board: "support", todo: "SUP-23" }), at("event", "15:00-15:30", "One-to-one", { google: true }),
       at("work", "15:45-17:15", "Compare the survey tools", { board: "research", todo: "RSH-14" })] },
   { key: "13", wd: "Tue", long: "Tuesday", n: 13, deadlines: [], anytime: [],
     items: [...walks("preview"), standup(), at("work", "9:30-11:00", "Draft the release notes", { board: "studio", todo: "STU-31", chunk: "2 of 3" }), at("event", "11:00-12:00", "Roadmap review", { google: true }), lunch(),
@@ -78,4 +78,4 @@ export const MONTH_EXTRA = {
   31: [], "1n": [],
 };
 export const MONTH_OFF = new Set(["11", "31"]);
-export const MONTH_DUE = { 2: "Billing fix", 7: "Reply to the venue", 8: "Quarterly report", 9: "Trip receipts", 12: "Release notes", 14: "Onboarding guide", 16: "Autumn release plan", 23: "Launch post", 30: "Survey results" };
+export const MONTH_DUE = { 2: ["Billing fix"], 6: ["Offsite trains", "Refund queue"], 7: ["Venue reply"], 8: ["Quarterly report"], 9: ["Trip receipts"], 12: ["Release notes"], 14: ["Onboarding guide"], 16: ["Autumn release plan"], 23: ["Launch post"], 30: ["Survey results"] };
