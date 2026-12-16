@@ -104,7 +104,7 @@ describe("busy time with no title", () => {
     const { runContext } = await import("../../runs/context.js");
     const sessionId = (await session()).id;
     const context = runContext({ db: h.db, owner: "@operator", runId: "run_1", sessionId, config: {}, now: Date.now() });
-    expect(context.busy).toEqual([{ title: "Busy", ...SPAN, allDay: false }]);
+    expect(context.busy).toEqual([{ title: "Busy", ...SPAN, kind: "unavailable", allDay: false }]);
     const { fixText } = await import("../../fixes.js");
     expect(fixText({ kind: "free_block", busyId: "busy_1", state: "on_track", shortfallMin: 0 }, "UTC")).toBe("free “Busy”");
   });
