@@ -93,7 +93,7 @@ describe('ChatPane for a terminal session', () => {
     unmount()
     renderPane()
     expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
     expect(screen.getByRole('complementary', { name: 'Console context' })).toBeTruthy()
   })
   it('has only Context on the rail, and its icon hides the bar even when Sessions was what was last asked for', () => {
@@ -101,12 +101,12 @@ describe('ChatPane for a terminal session', () => {
     live.hydrating = false
     revealInspectorSection('s1', 'sessions')
     renderPane({ sessionActions: { pinnedIds: new Set() } as unknown as PaneSessionActions })
-    expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
-    const context = screen.getByRole('button', { name: 'Context' })
-    expect(context.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByRole('tab', { name: 'Sessions' })).toBeNull()
+    const context = screen.getByRole('tab', { name: 'Context' })
+    expect(context.getAttribute('aria-selected')).toBe('true')
     fireEvent.click(context)
     expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
-    expect(context.getAttribute('aria-pressed')).toBe('false')
+    expect(context.getAttribute('aria-selected')).toBe('false')
   })
 
   it('keeps the working dot on the rail while the bar is shown, since a console\'s bar has no status', () => {

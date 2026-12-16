@@ -376,7 +376,7 @@ describe('ChatPane', () => {
     expect(screen.getByTestId('background-status').textContent).toBe('1:Platform Lead')
     // The bar tells it, so the rail's dot waits until the bar is hidden.
     expect(screen.queryByRole('img', { name: 'Working' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Context' }))
     expect(screen.getByRole('img', { name: 'Working' })).toBeTruthy()
   })
 

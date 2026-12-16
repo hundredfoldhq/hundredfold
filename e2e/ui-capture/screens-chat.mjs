@@ -173,7 +173,7 @@ export const CHAT_SCREENS = [
     ready: 'Which endpoint shape do you prefer',
     prepare: async (page) => {
       // The rail's Sessions icon at the right edge. A build from before it has nothing to press: the screen is then the chat as it was.
-      const icon = page.locator('[data-inspector-rail-button="sessions"]').locator('visible=true').first()
+      const icon = page.locator('[data-inspector-rail-tab="sessions"]').locator('visible=true').first()
       if (await icon.count()) {
         await icon.click()
         await page.locator('[data-sessions-tree]').locator('visible=true').first().waitFor({ timeout: 10_000 })
@@ -189,7 +189,7 @@ export const CHAT_SCREENS = [
     url: (f) => `/?session=${f.sessionTreeSession}`,
     ready: 'Which endpoint shape do you prefer',
     prepare: async (page) => {
-      await page.locator('[data-inspector-rail-button="context"][aria-pressed="true"]').first().click()
+      await page.locator('[data-inspector-rail-tab="context"][aria-selected="true"]').first().click()
       await page.locator('[data-chat-inspector]').first().waitFor({ state: 'detached', timeout: 10_000 })
       // Off the icon, so it is drawn at rest rather than hovered.
       await page.mouse.move(0, 0)
@@ -231,7 +231,7 @@ export const CHAT_SCREENS = [
     ready: 'Which endpoint shape do you prefer',
     prepare: async (page) => {
       await openBeside(page)
-      await page.locator('[data-inspector-rail-button="sessions"]').locator('visible=true').first().click()
+      await page.locator('[data-inspector-rail-tab="sessions"]').locator('visible=true').first().click()
       await page.locator('[data-chat-inspector="overlay"] [data-sessions-tree]').first().waitFor({ timeout: 10_000 })
       await page.waitForTimeout(600)
     },
