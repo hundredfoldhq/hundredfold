@@ -232,7 +232,7 @@ function overCap(state: State, job: Job, block: Span): boolean {
 /** Why a movable block is let go, or null to keep it. */
 function verdict(state: State, job: Job, block: PlanBlock): string | null {
   const hit = collision(state, block)
-  // A Todo that is not auto-scheduled is not placed again, so a meeting, busy time or time off landing on its block
+  // A Todo that is not auto-scheduled is not placed again, so a meeting, Unavailable time or Days off landing on its block
   // would only lose it: it stays, and the clash is listed under At risk (plan call C63).
   if ((hit === MEETING_CLASH || hit === AWAY_CLASH) && !job.todo.autoSchedule) return null
   // Inside the freeze window only a collision moves a block (FR-026).
