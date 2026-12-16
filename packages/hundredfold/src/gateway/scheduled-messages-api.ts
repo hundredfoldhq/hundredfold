@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { recordedPerson, type RequestPerson } from "../calendar/privacy/request-person.js";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import { fireScheduledMessage } from "../sessions/scheduled-message-fire.js";
 import { nudgeScheduledMessageTicker } from "../sessions/scheduled-message-ticker.js";
@@ -48,6 +49,8 @@ export interface ScheduledMessagesApiOptions {
   visibility: () => Visibility;
   /** The signed-in account behind an operator request, when there is one. */
   operatorUserId: () => string | undefined;
+  /** Who the operator-side request is, so that when the message is due it is sent as them (call C79). */
+  operatorPerson: () => RequestPerson;
   emit: ApiContext["emit"];
 }
 
@@ -146,10 +149,12 @@ function sessionSenderOk(res: ServerResponse, actor: Actor, targetId: string): b
 }
 
 /**
- * Whether a waiting message is the reader's to see. Its words are its sender's, whose private content may not be theirs
- * though they may read the session it is for (FR-078). A deleted sender's marks still say whose it was.
+ * Whether a waiting message is the reader's to see: the chat it waits for must be one they may read (what it says, and
+ * whether it exists at all, is that chat's), and so must its sender's. Its words are its sender's, whose private content
+ * may not be theirs though they may read the session it is for (FR-078). A deleted sender's marks still say whose it was.
  */
-export function readsScheduledMessage(visibility: Visibility, { sender }: ScheduledMessage): boolean {
+export function readsScheduledMessage(visibility: Visibility, { sender, targetSessionId }: ScheduledMessage): boolean {
+  if (!canReadSession(visibility, getSession(targetSessionId) ?? { id: targetSessionId })) return false;
   return sender.kind !== "session" || canReadSession(visibility, getSession(sender.sessionId) ?? { id: sender.sessionId });
 }
 
@@ -191,7 +196,7 @@ async function createRoute(req: IncomingMessage, res: ServerResponse, targetId: 
   const created = insertScheduledMessage({
     targetSessionId: targetId,
     sender: actor,
-    userId: actor.kind === "operator" ? options.operatorUserId() : undefined,
+    userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson()) : undefined,
     ...send,
   });
   tellViews(options, created);

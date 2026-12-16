@@ -5,21 +5,31 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OperatorAccountWire } from "@/lib/calendar-api"
 import { OperatorAccountSection } from "../calendar/operator-account"
 
-const api = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }))
+const api = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), closing: vi.fn() }))
+const auth = vi.hoisted(() => ({ value: null as unknown }))
+vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => auth.value }))
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/calendar-api")>()),
   getOperatorAccount: api.get,
   setOperatorAccount: api.set,
+  getOperatorClosing: api.closing,
 }))
 
 const choices = [{ id: "ada", displayName: "Ada" }, { id: "bo", displayName: "Bo" }]
-const view = (patch: Partial<OperatorAccountWire> = {}): OperatorAccountWire => ({ accountId: null, lapsed: false, state: "unset", keptFor: [], choices, ...patch })
+const view = (patch: Partial<OperatorAccountWire> = {}): OperatorAccountWire => ({
+  accountId: null, lapsed: false, state: "unset", keptFor: [], choices,
+  choice: "never", chosenBy: null, chosenAt: null, confirmed: false, confirmedAt: null, events: [], secondOwnerBlocked: true, ...patch,
+})
 
 function show() {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><OperatorAccountSection asked /></QueryClientProvider>)
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  auth.value = null
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
+})
 
 describe("which account is the operator", () => {
   it("asks an instance with several owner accounts, and says what waiting means", async () => {
@@ -86,7 +96,7 @@ describe("which account is the operator", () => {
     await waitFor(() => expect(api.set).toHaveBeenCalledWith("ada"))
     expect(await screen.findByText(/part of the Operator's/)).toBeTruthy()
     await user.click(screen.getByRole("combobox", { name: "The operator's account" }))
-    await user.click(await screen.findByRole("option", { name: "Nobody yet" }))
+    await user.click(await screen.findByRole("option", { name: /Nobody yet/ }))
     await waitFor(() => expect(api.set).toHaveBeenLastCalledWith(null))
   })
 
@@ -117,5 +127,80 @@ describe("which account is the operator", () => {
     await user.click(await screen.findByRole("combobox", { name: "The operator's account" }))
     await user.click(await screen.findByRole("option", { name: "Bo" }))
     expect((await screen.findByRole("alert")).textContent).toContain("Only an active owner")
+  })
+})
+
+describe("confirming which account is the operator's (call C79)", () => {
+  const closing = {
+    accountId: "ada", otherOwners: [{ id: "bo", displayName: "Bo" }],
+    boards: [{ department: "personal", kind: "personal" as const, closesTo: "other-owners" as const }, { department: "design", kind: "private" as const, closesTo: "operator" as const }],
+    browsers: [{ id: "d1", name: "Kitchen tablet", kind: "remote", lastSeenAt: "2026-12-10T10:00:00.000Z" }],
+    connectors: [{ email: "phone@example.test" }],
+    messaging: [{ id: "telegram", type: "telegram", answers: "42" }],
+    chatsActingForNobody: 3, resetLinks: 1, ownBrowsers: [{ id: "d2", name: "Laptop", lastSeenAt: "2026-12-11T10:00:00.000Z" }],
+    cannotStop: "This keeps things private between people who trust each other.",
+  }
+  const asAccount = (id: string) => ({ principal: { kind: "operator", user: { id, displayName: id } } })
+
+  it("offers the button only to the account being confirmed, and lists what closes and to whom before it", async () => {
+    auth.value = asAccount("ada")
+    api.get.mockResolvedValue(view({ accountId: "ada", choice: "chosen", state: "merged", choices }))
+    api.closing.mockResolvedValue(closing)
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByRole("button", { name: /Confirm this is my account/ }))
+    const list = await screen.findByTestId("closing-list")
+    expect(list.textContent).toContain("Closes to Bo")
+    expect(list.textContent).toContain("Kitchen tablet")
+    expect(list.textContent).toContain("sign in on it with this account")
+    expect(list.textContent).toContain("phone@example.test")
+    expect(list.textContent).toContain("telegram (telegram) answers 42")
+    expect(list.textContent).toContain("3 chats begun from a browser with no account")
+    expect(list.textContent).toContain("The private board design, which another owner made private")
+    expect(list.textContent).toContain("trust each other")
+    expect(list.textContent).toContain("hundredfold operator-account recover")
+    expect(api.set).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "Confirm: this is my account" }))
+    await waitFor(() => expect(api.set).toHaveBeenCalledWith("ada", { confirm: true, signOutOthers: false }))
+  })
+
+  it("has no confirm button for another owner account, whose own account is the only one it may choose", async () => {
+    auth.value = asAccount("bo")
+    api.get.mockResolvedValue(view({ accountId: "ada", choice: "chosen", state: "merged", choices }))
+    show()
+    await screen.findByRole("combobox", { name: "The operator's account" })
+    expect(screen.queryByRole("button", { name: /Confirm this is my account/ })).toBeNull()
+  })
+
+  it("once confirmed says who the operator is, who chose it and when, and offers the other owner nothing to change", async () => {
+    auth.value = asAccount("bo")
+    api.get.mockResolvedValue(view({
+      accountId: "ada", choice: "chosen", state: "merged", confirmed: true, confirmedAt: "2026-12-16T10:00:00.000Z", chosenBy: "user:ada", chosenAt: "2026-12-16T10:00:00.000Z", choices,
+      events: [{ id: 1, at: "2026-12-16T10:00:00.000Z", kind: "confirmed", by: "user:ada", accountId: "ada", detail: null }],
+    }))
+    show()
+    expect(await screen.findByText(/Ada is the operator\. You run the company as an owner/)).toBeTruthy()
+    expect(screen.getByText(/Chosen by Ada/)).toBeTruthy()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Hand over|Share everything/ })).toBeNull()
+    expect(screen.getByText(/Ada confirmed Ada/)).toBeTruthy()
+  })
+
+  it("lets the operator's own account hand over and share again, after a list or a sentence", async () => {
+    auth.value = asAccount("ada")
+    api.get.mockResolvedValue(view({ accountId: "ada", choice: "chosen", state: "merged", confirmed: true, confirmedAt: "2026-12-16T10:00:00.000Z", chosenBy: "user:ada", choices }))
+    const user = userEvent.setup()
+    show()
+    await user.click(await screen.findByRole("button", { name: "Share everything again" }))
+    expect(await screen.findByText(/Every owner account will read everything personal to you again/)).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Share everything" }))
+    await waitFor(() => expect(api.set).toHaveBeenCalledWith(null, { share: true }))
+  })
+
+  it("says plainly when the confirmed account is no longer an owner and what to do", async () => {
+    auth.value = asAccount("bo")
+    api.get.mockResolvedValue(view({ accountId: null, choice: "lapsed", lapsed: true, confirmed: true, confirmedAt: "2026-12-16T10:00:00.000Z", choices }))
+    show()
+    expect(await screen.findByText(/stays closed to every owner account until someone on the gateway's machine runs/)).toBeTruthy()
   })
 })

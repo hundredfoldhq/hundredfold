@@ -5,6 +5,7 @@ import { userCookieHeader } from "./cookie.js";
 import { upsertGrant } from "./board-members.js";
 import { checkAttemptLimits, checkInstanceBudget, recordFailure, recordSuccess, releaseAttempt, reserveAttempt } from "./login-attempts.js";
 import { PASSWORD_MAX_LENGTH, passwordProblem, verifyAgainstDummy, verifyPassword } from "./passwords.js";
+import { secondOwnerRefusal } from "./operator-guard.js";
 import {
   findToken, linkTokenToUser, listOpenBoardInvitesFor, markTokenUsed, revokeOpenResets, tokenState, type TokenPurpose, type TokenRecord,
 } from "./tokens.js";
@@ -148,11 +149,16 @@ async function inspectInvite(ctx: AccountRouteContext): Promise<void> {
  * open for the same address are honoured too: the first acceptance creates the account, and a second
  * "accept" would otherwise answer "sign in instead" and never grant that board.
  */
-function acceptInTransaction(ctx: AccountRouteContext, token: TokenRecord, input: { displayName: string; passwordHash: string }): UserRecord | "gone" | "taken" {
+const isOwnerInvite = (token: TokenRecord): boolean => token.department === null && token.instanceRole === "owner";
+
+function acceptInTransaction(ctx: AccountRouteContext, token: TokenRecord, input: { displayName: string; passwordHash: string }): UserRecord | "gone" | "taken" | "blocked" {
   const db = ctx.rt.getDb();
   const now = ctx.rt.now();
   try {
-    return db.transaction((): UserRecord | "gone" => {
+    return db.transaction((): UserRecord | "gone" | "blocked" => {
+      // An owner invite opened before the operator was confirmed is refused here, in the same step that would make the account,
+      // and its token is left unused so it can be accepted once the choice is made.
+      if (isOwnerInvite(token) && secondOwnerRefusal(db)) return "blocked";
       if (!markTokenUsed(db, token.id, now)) return "gone";
       const user = createUser(db, {
         email: token.email, displayName: input.displayName, passwordHash: input.passwordHash,
@@ -190,6 +196,10 @@ async function acceptInvite(ctx: AccountRouteContext): Promise<void> {
   const result = acceptInTransaction(ctx, token, { displayName, passwordHash });
   if (result === "gone") return json(res, { error: LINK_DEAD }, 410);
   if (result === "taken") return json(res, { error: "An account with this email already exists. Sign in instead." }, 409);
+  if (result === "blocked") {
+    const refusal = secondOwnerRefusal(ctx.rt.getDb())!;
+    return json(res, { error: refusal.error, code: refusal.code }, refusal.status);
+  }
   json(res, { status: "ok", ...startSession(ctx, result) });
 }
 

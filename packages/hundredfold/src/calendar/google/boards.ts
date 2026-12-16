@@ -1,8 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getGrant } from "../../accounts/board-members.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
-import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
-import { personSlots, Visibility } from "../privacy/readable.js";
+import { holdsOwnerRole, personSlots, Visibility } from "../privacy/readable.js";
 
 /**
  * Which boards a calendar's owner may put Todos on, and which person slots they hold. A Todo made from an event
@@ -17,7 +16,8 @@ export const ownerSlots = (db: DatabaseType, owner: string): string[] => personS
 
 /** Whether the owner's role lets them write to the board: grants decide for a member, and the operator needs none. */
 export function ownerMayWriteTo(db: DatabaseType, owner: string, department: string): boolean {
-  if (ownerSlots(db, owner).includes(OPERATOR_ASSIGNEE)) return true;
+  // Writing on every board they can read is the owner role's, and an owner who is not the operator keeps it.
+  if (holdsOwnerRole(db, owner)) return true;
   const userId = memberIdOf(owner);
   const grant = userId ? getGrant(db, userId, department) : undefined;
   return grant !== undefined && grant.role !== "viewer";

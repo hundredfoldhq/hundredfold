@@ -173,10 +173,13 @@ describe("confirmed_at, kept for a later reader", () => {
     expect(confirmedAt()).toBe("2027-01-01T00:00:00.000Z");
   });
 
-  it("is not in what the route says", async () => {
+  it("is what the route says, with who chose and when, once somebody confirms (call C79)", async () => {
     account.setOperatorAccount(h.db, ana, "@operator");
+    expect(await expectStatus(call("GET", "/api/calendar/operator-account"), 200)).toMatchObject({ choice: "chosen", confirmed: false, confirmedAt: null, chosenBy: "@operator" });
     confirm();
-    expect(JSON.stringify(await expectStatus(call("GET", "/api/calendar/operator-account"), 200))).not.toContain("confirmed");
+    expect(await expectStatus(call("GET", "/api/calendar/operator-account"), 200)).toMatchObject({
+      choice: "chosen", confirmed: true, confirmedAt: "2027-01-01T00:00:00.000Z", chosenBy: "@operator",
+    });
   });
 });
 

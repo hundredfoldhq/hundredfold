@@ -3,8 +3,7 @@ import { getGrant } from "../accounts/board-members.js";
 import { isDepartmentArchived } from "../work-items/department-archive.js";
 import { mayHoldTodo } from "../work-items/department-scope.js";
 import { memberIdOf } from "../work-items/member-identity.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { personSlots, privateBoards, Visibility } from "./privacy/readable.js";
+import { holdsOwnerRole, personSlots, privateBoards, Visibility } from "./privacy/readable.js";
 
 /**
  * What a repeating Todo's owner may do on its board now. Making a series takes the standing that creating a Todo there
@@ -17,9 +16,9 @@ export function ownerStanding(db: DatabaseType, owner: string, board: string): S
   const userId = memberIdOf(owner);
   const slots = personSlots(db, userId);
   if (!new Visibility(db, { kind: "person", slots }).canReadBoard(board)) return "none";
-  // The operator, and an instance owner in their place, writes on every board they read; a person on their own.
-  if (userId === undefined || slots.includes(OPERATOR_ASSIGNEE) || privateBoards(db).get(board)?.personalOwner === owner) return "write";
-  const role = getGrant(db, userId, board)?.role;
+  // The operator, and any instance owner, writes on every board they read (a power over the company, whoever the operator is); a person on their own.
+  if (holdsOwnerRole(db, owner) || privateBoards(db).get(board)?.personalOwner === owner) return "write";
+  const role = userId === undefined ? undefined : getGrant(db, userId, board)?.role;
   if (!role) return "none";
   return role === "viewer" ? "read" : "write";
 }

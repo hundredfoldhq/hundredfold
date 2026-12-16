@@ -45,15 +45,38 @@ async function openPlanSettings(page) {
  * what the gateway says of which account is the operator's. Two owners, so the choice is real.
  */
 const OWNER = { kind: 'operator', user: { id: 'sample-owner', displayName: 'Sample Owner' } }
+const OTHER_OWNER = { kind: 'operator', user: { id: 'sample-second', displayName: 'Sample Second' } }
 const OWNERS = [{ id: 'sample-owner', displayName: 'Sample Owner' }, { id: 'sample-second', displayName: 'Sample Second' }]
-const operatorAccount = (patch) => ({ accountId: null, lapsed: false, state: 'unset', keptFor: [], choices: OWNERS, ...patch })
-const asOwnerAccount = (setting) => async (page) => {
+const operatorAccount = (patch) => ({
+  accountId: null, lapsed: false, state: 'unset', keptFor: [], choices: OWNERS,
+  choice: 'never', chosenBy: null, chosenAt: null, confirmed: false, confirmedAt: null, events: [], secondOwnerBlocked: true, ...patch,
+})
+/** What confirming would close, as the gateway lists it, with made-up people only. */
+const CLOSING = {
+  accountId: 'sample-owner',
+  otherOwners: [{ id: 'sample-second', displayName: 'Sample Second' }],
+  boards: [{ department: 'personal', kind: 'personal', closesTo: 'other-owners' }, { department: 'garden', kind: 'private', closesTo: 'other-owners' }],
+  browsers: [{ id: 'd1', name: 'Kitchen tablet', kind: 'remote', lastSeenAt: '2026-12-14T09:30:00.000Z' }],
+  connectors: [{ email: 'phone@example.test' }],
+  messaging: [{ id: 'telegram', type: 'telegram', answers: '1 account' }],
+  chatsActingForNobody: 2,
+  resetLinks: 0,
+  ownBrowsers: [{ id: 'd2', name: 'Laptop', lastSeenAt: '2026-12-15T09:30:00.000Z' }],
+  cannotStop: 'This keeps things private between people who trust each other. An owner runs the company, and so can reach round it: on the gateway\'s machine, in its database or its configuration, or by asking an employee that has a shell to look there. Somebody who sets out to read another person\'s things should be a board member, not an owner.',
+}
+const asOwnerAccount = (setting, principal = OWNER) => async (page) => {
   await page.route('**/api/auth/state', async (route) => {
     const response = await route.fetch()
-    await route.fulfill({ response, json: { ...await response.json(), principal: OWNER } })
+    await route.fulfill({ response, json: { ...await response.json(), principal } })
   })
   await page.route('**/api/calendar/operator-account', (route) => route.fulfill({ json: setting }))
+  await page.route('**/api/calendar/operator-account/closing**', (route) => route.fulfill({ json: CLOSING }))
 }
+const CONFIRMED = operatorAccount({
+  accountId: 'sample-owner', choice: 'chosen', state: 'merged', confirmed: true, chosenBy: 'user:sample-owner',
+  chosenAt: '2026-12-16T09:00:00.000Z', confirmedAt: '2026-12-16T09:00:00.000Z',
+  events: [{ id: 2, at: '2026-12-16T09:00:00.000Z', kind: 'confirmed', by: 'user:sample-owner', accountId: 'sample-owner', detail: null }],
+})
 
 /**
  * Settings → Calendar in one of the states the limits and the AI runs switch have. The sandbox has spent nothing, so what the
@@ -333,6 +356,41 @@ export const CALENDAR_SCREENS = [
     url: () => '/settings/calendar',
     ready: 'Which account is the operator?',
     setup: asOwnerAccount(operatorAccount()),
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-operator-confirm',
+    calendar: true,
+    title: 'Settings, calendar: the list of what confirming closes, before its button',
+    url: () => '/settings/calendar',
+    ready: 'Which account is the operator?',
+    setup: asOwnerAccount(operatorAccount({ accountId: 'sample-owner', choice: 'chosen', state: 'merged', chosenBy: 'user:sample-owner', chosenAt: '2026-12-16T09:00:00.000Z' })),
+    prepare: async (page) => {
+      await page.getByRole('button', { name: /Confirm this is my account/ }).click()
+      await page.getByTestId('closing-list').waitFor({ timeout: 10_000 })
+    },
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-settings-operator-confirmed',
+    calendar: true,
+    title: 'Settings, calendar: the operator is confirmed, as the other owner account reads it',
+    url: () => '/settings/calendar',
+    ready: 'Which account is the operator?',
+    setup: asOwnerAccount(CONFIRMED, OTHER_OWNER),
+    serviceWorkers: 'block',
+  },
+  {
+    name: 'calendar-other-owner',
+    calendar: true,
+    title: 'The calendar of another owner account once the operator is confirmed: their own, with no switch to the Operator\'s',
+    url: () => '/calendar',
+    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    prepare: async (page) => {
+      await showDay(page)
+      await page.waitForTimeout(600)
+    },
+    setup: asOwnerAccount(CONFIRMED, OTHER_OWNER),
     serviceWorkers: 'block',
   },
   {
