@@ -41,7 +41,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | op | fields |
 |---|---|
 | `op: "set_todo"` | `todoId`, and in `args` any of `estimateMin`, `progressMin`, `autoSchedule`, `minChunkMin`, `noChunks`, `dailyCapMin`, `schedule` (an id from a read), `deadlineKind` (`soft` or `hard`), `fixedStart` with `fixedDurationMin`. `null` clears a field that can be empty |
-| `op: "busy"` | `args`: `start`, `end`, and if wanted `title`, `allDay`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. With no title it shows as Busy. If a title or reason is refused because you have read private content, send it without. With `id` it changes that one; with `id` and `remove: true` it goes |
+| `op: "busy"` | `args`: `start`, `end`, and if wanted `title`, `allDay`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. With no title it shows as Busy. A title or reason you give after reading private content is accepted and kept apart: only people who can read every board you read are shown it, and everyone else sees Busy. With `id` it changes that one; with `id` and `remove: true` it goes |
 | `op: "time_off"` | `from`, `to`: whole days off, both included. To unmark, remove it with `op: "busy"` by its id |
 | `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
 | `op: "work_block"` | `todoId` and `args` `start`, `end` to place a block, which is pinned. With `id`: `start`, `end`, `pinned`, `doneMin`, or `remove: true` |
@@ -77,6 +77,8 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 ## Private boards
 
 A result that opens with `PRIVATE BOARD` carries a private board's content, and so do you from then
-on. Keep it out of notes, other boards and messages to anyone not on that board. Afterwards the
-gateway refuses you a title or reason on a calendar, where others read it: send the change without one.
+on. Keep it out of notes, other boards and messages to anyone not on that board. Afterwards a title or
+reason you put on busy time, time off or a day, or give when re-planning, is kept as private words: shown only to people who can read
+every board you read, and as Busy to everyone else. A reason on a Todo's own change, an event or a schedule's name
+is still refused: send it without.
 You may still change a Todo's scheduling fields with `op: "set_todo"`, without a reason.

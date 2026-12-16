@@ -304,6 +304,17 @@ function wordsWrite(write: MarkedWrite, body: Record<string, unknown>): string |
     : `write a schedule's name ${OPEN_CALENDAR}, and a schedule has to have one; leave that to the calendar's owner`;
 }
 
+/**
+ * The writes whose words belong to the calendar and not to a Todo, a schedule or an event: a busy block's title and
+ * reason, time off, a day's change, and the reason on re-planning or lightening a day. A marked session may give them:
+ * they are kept as private words, shown to those who may read every board the session carries and to nobody else, and
+ * no row or record holds them (plan call C56, calendar/privacy/words.ts).
+ */
+const KEPT_PRIVATELY = [
+  "/api/calendar/busy", "/api/calendar/busy/:id", "/api/calendar/time-off", "/api/calendar/overrides/:date",
+  "/api/calendar/replan-from-now", "/api/calendar/day-load/:date/defer",
+] as const;
+
 /** A calendar's free text is held to who reads it: the board of the Todo it is about, or whoever may open the calendar. */
 const calendar: WriteRule = async (write) => {
   if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
@@ -316,7 +327,7 @@ const calendar: WriteRule = async (write) => {
   if (eventTodo || idOn(write.pathname, "/api/calendar/events/:calendarId/:eventId")) {
     return eventWrite(write, body, write.method === "POST" && eventTodo !== undefined);
   }
-  return wordsWrite(write, body);
+  return idOn(write.pathname, ...KEPT_PRIVATELY) ? undefined : wordsWrite(write, body);
 };
 
 export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {

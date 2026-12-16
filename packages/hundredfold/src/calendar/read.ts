@@ -3,7 +3,7 @@ import { isPlaced } from "./apply.js";
 import { blockChangesSince, type CalendarChange } from "./changes.js";
 import { ignoredCalendars, listEvents, readExternalEvents } from "./google/events-store.js";
 import { externalId } from "./google/shape.js";
-import { listBusy, listOverrides, type BusyBlock } from "./placement-store.js";
+import { listBusy, listOverrides, type BusyBlock, type DayOverride } from "./placement-store.js";
 import { expandBusy, place } from "./placer/place.js";
 import type { PlacerBlock, PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
 import type { Range } from "./range.js";
@@ -148,8 +148,8 @@ function externalIn(db: DatabaseType, owner: string, zone: string, range: Range)
 
 export interface PlacementView {
   external: ReturnType<typeof externalIn>;
-  overrides: unknown[];
-  busy: unknown[];
+  overrides: Array<Pick<DayOverride, "date" | "kind" | "ranges" | "reason">>;
+  busy: ReturnType<typeof busyIn>;
   blocks: ReturnType<typeof blocksIn>;
   atRisk: ReturnType<typeof atRiskView>;
   days: unknown[];

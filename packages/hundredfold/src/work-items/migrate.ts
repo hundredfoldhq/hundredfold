@@ -21,8 +21,8 @@ import { clearAutoKeptOnce, WORK_ITEM_KEPT_DDL } from "./kept.js";
 import { GOOGLE_SYNC_TABLES, GOOGLE_TABLES, googleRowsAreSound } from "../calendar/google/schema.js";
 import { CALENDAR_TABLES, calendarRowsAreSound } from "../calendar/schema.js";
 import { CALENDAR_HOOK_TABLES, hookRowsAreSound } from "../calendar/hooks/schema.js";
-import { PLACEMENT_TABLES, placementRowsAreSound } from "../calendar/placement-schema.js";
 import { CALENDAR_OPERATOR_TABLES } from "../calendar/operator-account.js";
+import { PLACEMENT_TABLES, placementRowsAreSound, PRIVATE_WORDS_TABLES } from "../calendar/placement-schema.js";
 import { CALENDAR_RUN_TABLES, runRowsAreSound } from "../calendar/runs/schema.js";
 import { CALENDAR_SERIES_TABLES, seriesRowsAreSound } from "../calendar/series-schema.js";
 import { migrateRetiredWorkItemData } from "./retired-approvals.js";
@@ -549,6 +549,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ...CALENDAR_SERIES_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...CALENDAR_HOOK_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...CALENDAR_OPERATOR_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...PRIVATE_WORDS_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
 /** Tables added additively AFTER the v2 rebuild first shipped, in ship order. A v2 database whose
@@ -593,6 +594,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   CALENDAR_SERIES_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   CALENDAR_HOOK_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   CALENDAR_OPERATOR_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  PRIVATE_WORDS_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
 );
 /**
  * Copy a shadow-column table's `approval_*` values into `work_item_approvals`,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { changeVersion, type ChangeSet } from "./changes.js";
+import { dropLiveWords, liveWords, setLiveWords, type Held, type WordPatch } from "./privacy/words.js";
 import type { BlockSource, OverrideKind, PlacerRepeat } from "./placer/types.js";
 import type { Weekly } from "./time.js";
 
@@ -50,9 +51,18 @@ export function readBusy(db: DatabaseType, id: string): BusyBlock | undefined {
 const busyImage = ({ title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin }: BusyBlock) =>
   ({ title, start, end, allDay, repeat, bufferBeforeMin, bufferAfterMin });
 
-/** Add a busy block, or write it over the one with its id. */
-export function writeBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock): number {
+/** What a write left of a thing's private words, or nothing to keep when there were none before or after (C57). */
+function heldBy(before: ReturnType<typeof liveWords>, after: ReturnType<typeof liveWords>): Held | undefined {
+  return before.size > 0 || after.size > 0 ? { before, after } : undefined;
+}
+
+/**
+ * Add a busy block, or write it over the one with its id. `words` is what the write does to the block's private words
+ * (C56): the row holds null where they are, and a field it leaves out keeps the words it has.
+ */
+export function writeBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock, words?: WordPatch): number {
   const before = readBusy(db, block.id);
+  const wordsBefore = liveWords(db, "busy", block.id);
   db.prepare(
     `INSERT INTO calendar_busy_blocks (id, owner, title, "start", "end", all_day, repeat, buffer_before_min,
        buffer_after_min, created_by, reason, created_at, updated_at)
@@ -63,12 +73,17 @@ export function writeBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock): n
   ).run(block.id, block.owner, block.title, block.start, block.end, Number(block.allDay),
     block.repeat && JSON.stringify(block.repeat), block.bufferBeforeMin, block.bufferAfterMin, block.createdBy,
     block.reason, set.at, set.at);
-  return set.record("busy", block.id, before ? busyImage(before) : null, busyImage(block));
+  if (words) setLiveWords(db, { owner: block.owner, entity: "busy", id: block.id }, words);
+  return set.record("busy", block.id, before ? busyImage(before) : null, busyImage(block),
+    { held: heldBy(wordsBefore, liveWords(db, "busy", block.id)) });
 }
 
+/** Deleting takes the block's private words off it; the change holds them for as long as it can be undone (C57.2). */
 export function deleteBusy(db: DatabaseType, set: ChangeSet, block: BusyBlock): number {
+  const wordsBefore = liveWords(db, "busy", block.id);
   db.prepare("DELETE FROM calendar_busy_blocks WHERE id = ?").run(block.id);
-  return set.record("busy", block.id, busyImage(block), null);
+  dropLiveWords(db, { owner: block.owner, entity: "busy", id: block.id });
+  return set.record("busy", block.id, busyImage(block), null, { held: heldBy(wordsBefore, new Map()) });
 }
 
 /* ── Day overrides ──────────────────────────────────────────────────────────── */
@@ -99,21 +114,28 @@ export function readOverride(db: DatabaseType, owner: string, date: string): Day
   return row && overrideOf(row);
 }
 
-const overrideId = (owner: string, date: string): string => `${owner}/${date}`;
+export const overrideId = (owner: string, date: string): string => `${owner}/${date}`;
 const overrideImage = ({ date, kind, ranges }: DayOverride) => ({ date, kind, ranges });
 
-export function writeOverride(db: DatabaseType, set: ChangeSet, override: DayOverride): number {
+export function writeOverride(db: DatabaseType, set: ChangeSet, override: DayOverride, words?: WordPatch): number {
   const before = readOverride(db, override.owner, override.date);
+  const thing = { owner: override.owner, entity: "override", id: overrideId(override.owner, override.date) };
+  const wordsBefore = liveWords(db, thing.entity, thing.id);
   db.prepare(
     `INSERT OR REPLACE INTO calendar_day_overrides (owner, date, kind, ranges, reason, created_by, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(override.owner, override.date, override.kind, JSON.stringify(override.ranges), override.reason, override.createdBy, set.at);
-  return set.record("override", overrideId(override.owner, override.date), before ? overrideImage(before) : null, overrideImage(override));
+  if (words) setLiveWords(db, thing, words);
+  return set.record("override", thing.id, before ? overrideImage(before) : null, overrideImage(override),
+    { held: heldBy(wordsBefore, liveWords(db, thing.entity, thing.id)) });
 }
 
 export function deleteOverride(db: DatabaseType, set: ChangeSet, override: DayOverride): number {
+  const thing = { owner: override.owner, entity: "override", id: overrideId(override.owner, override.date) };
+  const wordsBefore = liveWords(db, thing.entity, thing.id);
   db.prepare("DELETE FROM calendar_day_overrides WHERE owner = ? AND date = ?").run(override.owner, override.date);
-  return set.record("override", overrideId(override.owner, override.date), overrideImage(override), null);
+  dropLiveWords(db, thing);
+  return set.record("override", thing.id, overrideImage(override), null, { held: heldBy(wordsBefore, new Map()) });
 }
 
 /* ── Work blocks ────────────────────────────────────────────────────────────── */

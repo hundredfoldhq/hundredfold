@@ -9,6 +9,7 @@ import {
   type BusyBlock, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
 import { addProgress } from "./progress.js";
+import { dropHeld, heldWords, liveWords, patchTo, PRIVATE_FIELDS, sameWords, type WordPatch, type WordSet } from "./privacy/words.js";
 import { makeRoom, PASSED, standing, unsettled, type Placing } from "./put-back.js";
 import { CalendarError } from "./request.js";
 import { withItsRun } from "./runs/store.js";
@@ -69,6 +70,24 @@ function refusal({ source, entity, after }: CalendarChange): CalendarError {
   if (entity === "config") return never("A change to the calendar's file is not undone from here: edit the file instead");
   return new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back");
 }
+
+/**
+ * What an undo does to a thing's private words: back to those the change held before it (C57.3), whoever undoes it. A
+ * field named in `leave` is left as it is, as the note on a busy block is by an ordinary undo.
+ */
+function wordsBefore(db: DatabaseType, change: CalendarChange, leave: readonly string[] = []): WordPatch {
+  const patch = patchTo(change.entity, heldWords(db, change.id, "before"));
+  for (const field of leave) patch.delete(field);
+  return patch;
+}
+
+/** A thing's reason is a note on it, which `isStill` does not look at either, so it does not make a change superseded. */
+const withoutNotes = (set: WordSet): WordSet => new Map([...set].filter(([field]) => field !== "reason"));
+
+/** Whether the private words are as the change left them. A change with none, on a thing with none, is as it left them. */
+const wordsAsLeft = (db: DatabaseType, change: CalendarChange): boolean =>
+  !PRIVATE_FIELDS[change.entity]
+  || sameWords(withoutNotes(liveWords(db, change.entity, change.entityId)), withoutNotes(heldWords(db, change.id, "after")));
 
 /** Whether what is stored is still what the image says; a block's reason is only a note on it. */
 const isStill = (stored: object | undefined, image: Image | null): boolean =>
@@ -193,7 +212,8 @@ const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
       const stored = readBusy(db, change.entityId);
       if (!change.before) return void deleteBusy(db, set, stored!);
       const fresh = { id: change.entityId, owner: change.owner, createdBy: set.actor, reason: null };
-      writeBusy(db, set, { ...(stored ?? fresh), ...change.before } as BusyBlock);
+      // A block that is still there keeps its reason, as it does without private words; one put back gets it back.
+      writeBusy(db, set, { ...(stored ?? fresh), ...change.before } as BusyBlock, wordsBefore(db, change, stored ? ["reason"] : []));
     },
   },
   override: {
@@ -201,7 +221,9 @@ const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
     restore: ({ db, set, change }) => {
       const stored = readOverride(db, change.owner, overrideDate(change));
       if (!change.before) return void deleteOverride(db, set, stored!);
-      writeOverride(db, set, { owner: change.owner, reason: UNDONE, createdBy: set.actor, ...change.before } as DayOverride);
+      const words = wordsBefore(db, change);
+      // The row says "Undone" whatever the day had, so a reader off the board cannot tell it had private words (C57.4).
+      writeOverride(db, set, { owner: change.owner, reason: UNDONE, createdBy: set.actor, ...change.before } as DayOverride, words);
     },
   },
   event: { read: eventState, restore: ({ db, set, change }) => restoreEvent(db, set, change) },
@@ -241,7 +263,7 @@ function isAsLeft(db: DatabaseType, change: CalendarChange): boolean {
     return !!item && schedulePatch(db, change) !== undefined && isStill(readScheduleFields(db, item.id), change.after);
   }
   const entity = ENTITIES[change.entity];
-  return !!entity && isStill(entity.read(db, change), change.after) && (MAY_RETURN[change.entity]?.(db, change) ?? true);
+  return !!entity && isStill(entity.read(db, change), change.after) && wordsAsLeft(db, change) && (MAY_RETURN[change.entity]?.(db, change) ?? true);
 }
 
 export interface UndoContext {
@@ -262,6 +284,8 @@ export function undoChange(db: DatabaseType, named: CalendarChange, { author, ac
     const todoId = todoOfChange(change);
     const before = todoId && getWorkItem(todoId);
     commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => ENTITIES[change.entity]!.restore({ db, set, change, actor, placing }));
+    // What it held is the words' way back, and it has been taken (C57.2).
+    dropHeld(db, change.id);
     const after = todoId && getWorkItem(todoId);
     return before && after && after.version !== before.version ? after : undefined;
   }).immediate();

@@ -70,7 +70,7 @@ email address); for a linked Todo the viewer cannot read, `title` and `todoId` a
 Todos with remaining work and no block, with `reason`.
 
 A change about a Todo the reader may not read is left out of `changes[]`, and undoing it answers `404`;
-a run's `reason` is there only for a reader who is on every private board its session carries; `before` and `after` never carry a
+a run's `reason` is there only for a reader who is on every private board its session carries, and so is a private `reason` (call C57); `before` and `after` never carry a
 block's reason. `undoable` says whether it could be put back at the time of reading, so an undo may still be
 refused and the page shows the refusal. A change to a repeating Todo, or a skip of one of its Todos (listed with that
 Todo's `todoId` and `title`), is never undoable from here (`409
@@ -146,9 +146,13 @@ version}`, `{schedule, version}` or `{block, version}` (the block with the `bloc
 delete answers `{deleted: true, version}`. `replan-from-now` answers `{owner, released[], added,
 moved, removed}`. A block's version is its own; the others count the changes recorded for them.
 
-A session that carries private content writes a title, a reason or a schedule's name here only where that
-content may go (`403 private_mark` otherwise): on a member's calendar as on their personal board, on a block
-also where its Todo's board may take it, and never on `@operator`'s calendar, which any employee reads (call C44).
+A session that carries private content writes a schedule's name, or a reason on a block, a repeating Todo or a Todo's dates, only
+where that content may go (`403 private_mark` otherwise): on a member's calendar as on their personal board, on a block also
+where its Todo's board may take it, and never on `@operator`'s calendar, which any employee reads (call C44). A busy block's
+title and reason, time off's reason, a day change's reason, and the reason on re-plan from now, lighten a day, deleting busy
+time and resetting a day are taken from it as **private words** (call C56): the row, the change record's `before`, `after` and
+`reason` hold none, and a reader sees them only if it may read every board they came from; anyone else reads "Busy" or no
+reason, and nothing in a reply says more was kept. A title or reason sent back exactly as a reader reads it changes nothing, and an empty one from a caller who may not read the words leaves them.
 
 | Method and path | Body | Notes |
 |---|---|---|

@@ -84,8 +84,10 @@ function timesOf(form: BusyForm, zone: string): { start: string; end: string } |
 export function busyInput(form: BusyForm, was: BusyWire | undefined, zone: string): BusyInput | string {
   const times = timesOf(form, zone)
   if (typeof times === "string") return times
+  const title = form.title.trim() || null
   return {
-    title: form.title.trim() || null, ...times, allDay: form.allDay, repeat: repeatOf(form.repeat, was?.repeat),
+    // A title nobody edited is left out: the gateway may keep words this person is not shown (or is, and need not send back).
+    ...(was && title === (was.title?.trim() || null) ? {} : { title }), ...times, allDay: form.allDay, repeat: repeatOf(form.repeat, was?.repeat),
     bufferBeforeMin: buffer(form.before), bufferAfterMin: buffer(form.after),
   }
 }

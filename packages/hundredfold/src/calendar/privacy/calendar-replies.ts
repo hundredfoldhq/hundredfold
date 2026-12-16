@@ -7,6 +7,8 @@ import { privateBoardsCarried } from "./detect.js";
 import { recordMarks } from "./marks.js";
 import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
+import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
+import type { BusyBlock, DayOverride } from "../placement-store.js";
 
 /**
  * Private boards on what the calendar answers (FR-073, call C23). A calendar holds every Todo of its owner and the
@@ -39,10 +41,40 @@ export function hearRunSession(
   return true;
 }
 
-/** What a reply that hands a session a run's words opens with, when those carry private content. */
+/**
+ * What a reply that hands a session a run's words, or private words kept on a calendar, opens with: those carry private
+ * content. `heard` holds the runs' sessions, and `hearWords` notes the boards of the words beside it.
+ */
 export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): { [PRIVATE_NOTICE_KEY]?: string } {
-  const notice = privateNotice(db, { sessions: [...heard].map((id) => ({ id })) });
+  const notice = privateNotice(db, { sessions: [...heard].map((id) => ({ id })), boards: heardBoards(heard) });
   return notice ? { [PRIVATE_NOTICE_KEY]: notice } : {};
+}
+
+/** A field of a thing's private words as this reader may have it (C56.3), or undefined. */
+const shown = (db: DatabaseType, visibility: Visibility, set: WordSet | undefined, field: string, heard: Set<string>): string | undefined =>
+  hearWords(db, visibility, set?.get(field), heard);
+
+/**
+ * The busy time a write answers with, as its caller may have it: its title and reason are the words the block holds, or
+ * the private ones when the caller may read them (and then is marked with their boards, as a read marks it).
+ */
+export function busyReply(db: DatabaseType, visibility: Visibility, block: BusyBlock, version: number) {
+  const heard = new Set<string>();
+  const words = liveWords(db, "busy", block.id);
+  const { createdBy: _createdBy, ...row } = block;
+  const busy = {
+    ...row, title: shown(db, visibility, words, "title", heard) ?? row.title, reason: shown(db, visibility, words, "reason", heard) ?? row.reason,
+  };
+  return { ...runNotice(db, heard), busy, version };
+}
+
+/** The same for a day's change. */
+export function overrideReply(db: DatabaseType, visibility: Visibility, override: DayOverride, version: number) {
+  const heard = new Set<string>();
+  const words = liveWords(db, "override", `${override.owner}/${override.date}`);
+  const { date, kind, ranges } = override;
+  const reason = shown(db, visibility, words, "reason", heard) ?? override.reason;
+  return { ...runNotice(db, heard), override: { date, kind, ranges, reason }, version };
 }
 
 /** On whatever a run's words were kept from, so that a reader can be told so and not that there were none. */
@@ -123,6 +155,18 @@ function lastRunReply(db: DatabaseType, visibility: Visibility, lastRun: Calenda
   return changes ? { ...lastRun, changeCount: changes.filter((change) => visibility.canReadTodo(change.todoId)).length } : lastRun;
 }
 
+/** The busy time and day changes of a calendar, with the private words the reader may have put on them (C56). */
+function withWords(db: DatabaseType, visibility: Visibility, view: CalendarView, heard: Set<string>) {
+  const busyWords = liveWordsOf(db, view.owner, "busy");
+  const dayWords = liveWordsOf(db, view.owner, "override");
+  return {
+    busy: view.busy.map((row) => ({ ...row, title: shown(db, visibility, busyWords.get(row.id), "title", heard) ?? row.title })),
+    overrides: view.overrides.map((row) => ({
+      ...row, reason: shown(db, visibility, dayWords.get(`${view.owner}/${row.date}`), "reason", heard) ?? row.reason,
+    })),
+  };
+}
+
 export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
   const view = { ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external) };
   if (!visibility.active) return view;
@@ -135,8 +179,9 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
       ? { ...entry, reason: null, reasonWithheld: true } : entry;
   });
   return {
-    ...runNotice(db, heard),
     ...view,
+    ...withWords(db, visibility, calendar, heard),
+    ...runNotice(db, heard),
     blocks,
     deadlines: view.deadlines.filter(readable),
     unscheduled: view.unscheduled.filter(readable),

@@ -319,6 +319,23 @@ comment, attachment, calendar title or brief, or the words on a member's calenda
 transaction that inserts the session. No column changes: whether a mark holds a write back or travels
 is decided from the employee when asked, not stored.
 
+### `calendar_private_words` (calls C56, C57)
+| column | type | notes |
+|---|---|---|
+| id | text | PK |
+| owner | text | The calendar |
+| entity, entity_id, field | text | What the words are on: `busy` or `override`, its id (an override's is `owner/date`), and `title` or `reason`. Open on purpose: a new field is one entry in `PRIVATE_FIELDS`, not a new column |
+| side | text | `live` (what the thing says now), `before` or `after` (what a change's two images left out), `reason` (the change's own reason) |
+| change_id | text | Null for `live`, the change for every other side |
+| words | text | |
+| boards | text | JSON list of the private boards the words came from: the writing session's marks. Only a reader of every one is shown them |
+| created_at | text | |
+
+A session carrying private content that gives a title or reason on a calendar others read has them kept here, and the row and
+the change log hold null. At most one live row per thing and field, and one held row per change, side and field. Deleting the
+thing removes its live rows and leaves the change's `before` rows, which are removed when the change is undone. No existing table
+changes shape.
+
 ## Hooks
 
 ### `calendar_hook_runs`
