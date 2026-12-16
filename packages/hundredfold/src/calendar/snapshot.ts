@@ -7,7 +7,7 @@ import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement
 import { handPlaced } from "./placer/pass.js";
 import type { PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
-import { seriesPreviews } from "./series-preview.js";
+import { seriesPreviews, type PreviewQuery } from "./series-preview.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
 import { addDays, localDate } from "./time.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
@@ -129,9 +129,9 @@ export function placerExternal(events: readonly ExternalEvent[], todos: readonly
  * their Todos exist: the placer plans around it, so the real Todo takes its time with nothing else moving. A repeat with
  * no set time reserves none.
  */
-function reservedTimes(db: DatabaseType, owner: string, config: CalendarConfigSource, timeZone: string, horizonDays: number, now: number) {
-  const lastDate = addDays(localDate(now, timeZone), horizonDays);
-  return seriesPreviews(db, owner, config, now, lastDate, { fixedOnly: true })
+function reservedTimes(query: Omit<PreviewQuery, "lastDate" | "fixedOnly">, timeZone: string, horizonDays: number) {
+  const lastDate = addDays(localDate(query.now, timeZone), horizonDays);
+  return seriesPreviews({ ...query, lastDate, fixedOnly: true })
     .flatMap((preview) => (preview.start && preview.end ? [{ start: preview.start, end: preview.end }] : []));
 }
 
@@ -167,7 +167,7 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
   const events = given ?? readExternalEvents(db, owner, timeZone);
   const own = ownerSettings(owner);
   const settings = placerSettings(own);
-  const reserved = reservedTimes(db, owner, config, timeZone, settings.horizonDays, now);
+  const reserved = reservedTimes({ db, owner, config, now }, timeZone, settings.horizonDays);
   const snapshot: PlacerSnapshot = {
     timeZone,
     defaultScheduleId: readCalendarOwner(db, owner)?.defaultScheduleId ?? schedules[0]?.id ?? "",

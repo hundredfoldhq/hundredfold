@@ -1,4 +1,4 @@
-import type { BlockWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
+import type { BlockWire, BusyWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { Ban, Check, Clock, Globe, Pin, Repeat, Sparkles, TriangleAlert, type IconComponent } from "@/components/ui/icon"
 import { DEADLINE_STATE, UNTITLED } from "../labels"
@@ -88,14 +88,18 @@ export const PREVIEW_SUB = "Repeating, not a Todo yet"
 /** A repeat that is private to a reader has no title to give; it is still a repeat, and says so. */
 export const previewTitle = (preview: PreviewWire): string => preview.title || "Repeating Todo"
 
+const previewText = (preview: PreviewWire): CardText => ({ title: previewTitle(preview), sub: PREVIEW_SUB, icon: Repeat, tone: "preview" })
+
+const busyText = (busy: BusyWire): CardText =>
+  ({ title: busy.title ?? UNTITLED, sub: busy.repeat ? "Busy block · Repeats" : "Busy block", icon: busy.repeat ? Repeat : Ban, tone: "busy" })
+
+const externalText = (external: ExternalWire): CardText => ({ title: external.title ?? "Busy", sub: eventSub(external), icon: Globe, tone: "busy" })
+
 export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: string, repeat?: RepeatLook): CardText {
-  if (item.kind === "preview") return { title: previewTitle(item.preview), sub: PREVIEW_SUB, icon: Repeat, tone: "preview" }
   if (item.kind === "block") {
     const look: Pick<CardText, "icon" | "tone" | "struck"> = repeat?.skipped ? { icon: Ban, tone: "skipped", struck: true } : blockLook(item.block)
     return { title: item.block.title ?? "Busy", sub: blockSub(item.block, blocks, parentId, repeat), ...look }
   }
-  if (item.kind === "busy") {
-    return { title: item.busy.title ?? UNTITLED, sub: item.busy.repeat ? "Busy block · Repeats" : "Busy block", icon: item.busy.repeat ? Repeat : Ban, tone: "busy" }
-  }
-  return { title: item.external.title ?? "Busy", sub: eventSub(item.external), icon: Globe, tone: "busy" }
+  if (item.kind === "busy") return busyText(item.busy)
+  return item.kind === "preview" ? previewText(item.preview) : externalText(item.external)
 }

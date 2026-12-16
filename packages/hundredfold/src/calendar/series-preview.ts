@@ -117,32 +117,39 @@ function makesOf(db: DatabaseType): (series: Series) => boolean {
   };
 }
 
-export interface PreviewOptions {
+export interface PreviewQuery {
+  db: DatabaseType;
+  owner: string;
+  config: CalendarConfigSource;
+  now: number;
+  /** The last day to show, in the owner's zone. */
+  lastDate: string;
   /** Only those with a fixed time: what the placer reserves. */
   fixedOnly?: boolean;
 }
 
-/**
- * The previews of `owner`'s repeats from today to `lastDate`, in the order a view lists them: by day, then time, then
- * series. A calendar that is off, or whose owner cannot be worked for, has none, as it makes no Todos.
- */
-export function seriesPreviews(
-  db: DatabaseType, owner: string, config: CalendarConfigSource, now: number, lastDate: string, options: PreviewOptions = {},
-): SeriesPreview[] {
+/** The repeats that could have a preview: a calendar that is off, or whose owner cannot be worked for, has none. */
+function candidates({ db, owner, config, fixedOnly }: PreviewQuery): Series[] {
   if (!calendarOn(config) || !isPlaced(db, owner, config) || !ownerIsActive(db, owner)) return [];
-  const live = listSeries(db, owner).filter((series) => !series.paused && (!options.fixedOnly || series.fixedTime !== null));
-  if (live.length === 0) return [];
+  const live = listSeries(db, owner).filter((series) => !series.paused && (!fixedOnly || series.fixedTime !== null));
+  return live.filter(makesOf(db));
+}
+
+/**
+ * The previews of `owner`'s repeats from today to `lastDate`, in the order a view lists them: by day, then time, then series.
+ */
+export function seriesPreviews(query: PreviewQuery): SeriesPreview[] {
+  const { db, owner, config, now, lastDate } = query;
+  const series = candidates(query);
+  if (series.length === 0) return [];
   const zone = ownerTimeZone(db, owner, config);
   const reading: Reading = {
     db, zone, now, today: localDate(now, zone), lastDate, estimateMin: ownerSettings(owner).defaultEstimateMin, known: knownOf(db, owner),
   };
-  const found: SeriesPreview[] = [];
-  for (const series of live.filter(makesOf(db))) {
-    for (const { date, over } of unmade(series, reading)) {
-      const preview = !over && date >= reading.today ? previewOf(series, date, reading) : undefined;
-      if (preview) found.push(preview);
-    }
-  }
+  const found = series.flatMap((one) => unmade(one, reading).flatMap(({ date, over }) => {
+    const preview = !over && date >= reading.today ? previewOf(one, date, reading) : undefined;
+    return preview ? [preview] : [];
+  }));
   return found.sort((a, b) =>
     a.date.localeCompare(b.date) || (a.start ?? "").localeCompare(b.start ?? "") || a.seriesId.localeCompare(b.seriesId));
 }

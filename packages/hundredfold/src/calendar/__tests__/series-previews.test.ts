@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { config, context, home } from "../../gateway/__tests__/todo-route-harness.js";
-import { clearPrivacy, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, readCalendar, sent, settle, startCalendar, stopCalendar } from "./placement-harness.js";
 
 /**

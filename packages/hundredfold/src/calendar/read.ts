@@ -162,6 +162,11 @@ export interface PlacementView {
   held: Set<string>;
 }
 
+/** The end of a repeat's period is no deadline of anybody's: an occurrence on track for it is not said to be (C66). */
+function leaveUnmarked(db: DatabaseType, states: Map<string, string>, zone: string): void {
+  for (const todoId of periodEndDues(db, [...states.keys()], zone)) if (states.get(todoId) === "on_track") states.delete(todoId);
+}
+
 export function placementView(query: PlacementQuery): PlacementView {
   const { db, owner, range, config, now } = query;
   const { snapshot } = buildSnapshot(db, owner, config, undefined, now);
@@ -169,8 +174,7 @@ export function placementView(query: PlacementQuery): PlacementView {
   // A calendar that is off is not placed, so the placer has nothing true to say about it.
   const result = isPlaced(db, owner, config) ? place(snapshot, at, "repair") : undefined;
   const states = new Map((result?.deadlines ?? []).map((status) => [status.todoId, status.state]));
-  // The end of a repeat's period is no deadline of anybody's: an occurrence on track for it is not said to be (C66).
-  for (const todoId of periodEndDues(db, [...states.keys()], snapshot.timeZone)) if (states.get(todoId) === "on_track") states.delete(todoId);
+  leaveUnmarked(db, states, snapshot.timeZone);
   const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
   const external = externalIn(db, owner, snapshot.timeZone, range);

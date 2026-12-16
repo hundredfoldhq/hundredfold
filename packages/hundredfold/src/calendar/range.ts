@@ -3,7 +3,7 @@ import { readConnection } from "./google/connections.js";
 import { placementView, type PlacementView } from "./read.js";
 import type { CalendarRun } from "./runs/store.js";
 import { periodEndDues } from "./series-due.js";
-import { previewDays, seriesPreviews } from "./series-preview.js";
+import { previewDays, seriesPreviews, type PreviewQuery } from "./series-preview.js";
 import { listSchedules, ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { addDays, DAY_MS, localDate, MINUTE_MS, readDateInput, startOfDay } from "./time.js";
 import { CALENDAR_OF_TODO_SQL, remainingMinutes, type DeadlineKind, type EstimateKind } from "./todo-schedule.js";
@@ -120,9 +120,9 @@ function syncState(db: DatabaseType, owner: string) {
  * not Todos: none has a number, a block or a state, and each opens its repeat. `board` is for the reply to decide who
  * may read the title, and goes no further.
  */
-function previews(db: DatabaseType, owner: string, range: Range, config: CalendarConfigSource, zone: string, now: number) {
+function previews(query: Omit<PreviewQuery, "lastDate">, range: Range, zone: string) {
   const { first, last } = previewDays(range.from, range.to, zone);
-  return seriesPreviews(db, owner, config, now, last).filter((preview) => preview.date >= first);
+  return seriesPreviews({ ...query, lastDate: last }).filter((preview) => preview.date >= first);
 }
 
 /** The `GET /api/calendar` body. */
@@ -140,7 +140,7 @@ export function calendarView(db: DatabaseType, owner: string, range: Range, conf
     external: placed.external,
     blocks: placed.blocks,
     deadlines: deadlines(db, owner, range, timeZone).map((row) => ({ ...row, state: placed.states.get(row.todoId) ?? null })),
-    previews: previews(db, owner, range, config, timeZone, now),
+    previews: previews({ db, owner, config, now }, range, timeZone),
     unscheduled: unscheduled(db, owner, placed),
     atRisk: placed.atRisk,
     days: placed.days,

@@ -59,25 +59,25 @@ function coversDay(busy: Pick<BusyWire, "start" | "end">, day: string, calendarZ
   return first <= day && day <= last
 }
 
-function timedItems(data: CalendarWire, day: string, zone: string): CalendarItem[] {
+/** What each kind of item is drawn from on the day, clipped to it. */
+function itemsOn(data: CalendarData, day: string, zone: string): CalendarItem[] {
   const items: CalendarItem[] = []
-  for (const block of data.blocks) {
-    const span = clip(block.start, block.end, day, zone)
-    if (span) items.push({ kind: "block", key: block.id, block, ...span })
+  const add = (item: { kind: CalendarItem["kind"]; key: string } & Record<string, unknown>, span: { start: number; end: number } | null) => {
+    if (span) items.push({ ...item, ...span } as CalendarItem)
   }
-  for (const busy of data.busy) {
-    const span = busy.allDay ? null : clip(busy.start, busy.end, day, zone)
-    if (span) items.push({ kind: "busy", key: `${busy.id}@${busy.start}`, busy, ...span })
-  }
-  for (const external of data.external) {
-    const span = external.allDay ? null : clip(external.start, external.end, day, zone)
-    if (span) items.push({ kind: "external", key: external.id, external, ...span })
-  }
+  for (const block of data.blocks) add({ kind: "block", key: block.id, block }, clip(block.start, block.end, day, zone))
+  for (const busy of data.busy) add({ kind: "busy", key: `${busy.id}@${busy.start}`, busy }, busy.allDay ? null : clip(busy.start, busy.end, day, zone))
+  for (const external of data.external) add({ kind: "external", key: external.id, external }, external.allDay ? null : clip(external.start, external.end, day, zone))
   for (const preview of data.previews ?? []) {
-    const span = preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null
-    if (span) items.push({ kind: "preview", key: `preview-${preview.seriesId}-${preview.date}`, preview, ...span })
+    add({ kind: "preview", key: `preview-${preview.seriesId}-${preview.date}`, preview }, preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null)
   }
-  return items.sort((a, b) => a.start - b.start || b.end - a.end || a.key.localeCompare(b.key))
+  return items
+}
+
+type CalendarData = Pick<CalendarWire, "blocks" | "busy" | "external" | "previews">
+
+function timedItems(data: CalendarWire, day: string, zone: string): CalendarItem[] {
+  return itemsOn(data, day, zone).sort((a, b) => a.start - b.start || b.end - a.end || a.key.localeCompare(b.key))
 }
 
 /** A date-only deadline names a day, the UTC date of its instant; a timed one falls where the reader's zone puts it. */

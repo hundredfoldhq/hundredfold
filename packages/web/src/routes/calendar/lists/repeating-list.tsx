@@ -58,23 +58,29 @@ function None({ onMake }: { onMake: () => void }) {
   )
 }
 
+/** The rows: what the list holds, or why it holds none that can be told yet, or what to do with none. */
+function Rows({ query, onOpen, onMake }: { query: ReturnType<typeof useSeries>; onOpen: (series: SeriesWire) => void; onMake: () => void }) {
+  const { data, isError, isPending, refetch } = query
+  if (data === undefined) return isPending || isError ? <Unknown failed={isError} onRetry={() => void refetch()} /> : null
+  if (data.length === 0) return <None onMake={onMake} />
+  return data.map((series) => <SeriesRow key={series.id} series={series} onOpen={() => onOpen(series)} />)
+}
+
 /**
  * The owner's repeating Todos (T084), live. The section is always there, so people can find where they are made: with none
  * it says what one is and offers to make the first; while the list loads or cannot be read it says so and not that there
  * are none.
  */
 export function RepeatingList({ owner, sheet }: { owner: string | undefined; sheet: boolean }) {
-  const { data, isError, isPending, refetch } = useSeries(owner)
+  const query = useSeries(owner)
   const { zone, now } = useToday()
   const [editing, setEditing] = useState<SeriesWire | null>(null)
   const [making, setMaking] = useState(false)
   const day = todayIn(zone, now)
   return (
     <>
-      <Section icon={Repeat} title="Repeating" count={data?.length || undefined}>
-        {data === undefined && (isPending || isError) && <Unknown failed={isError} onRetry={() => void refetch()} />}
-        {data?.length === 0 && <None onMake={() => setMaking(true)} />}
-        {data?.map((series) => <SeriesRow key={series.id} series={series} onOpen={() => setEditing(series)} />)}
+      <Section icon={Repeat} title="Repeating" count={query.data?.length || undefined}>
+        <Rows query={query} onOpen={setEditing} onMake={() => setMaking(true)} />
       </Section>
       {editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
       {making && <SeriesEditor day={day} owner={owner} sheet={sheet} onClose={() => setMaking(false)} />}
