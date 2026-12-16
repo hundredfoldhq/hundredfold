@@ -44,6 +44,9 @@ async function setupOwnerAccount(ctx: AccountRouteContext): Promise<void> {
   const passwordHash = await hashOrBusy(ctx, input.password);
   if (passwordHash === undefined) return;
   try {
+    // Asked again where it is written: the hash took a while, and another owner may have come first. Nothing waits between this and the write.
+    const second = secondOwnerRefusal(rt.getDb());
+    if (second) return json(res, { error: second.error, code: second.code }, second.status);
     const user = createUser(rt.getDb(), { email: input.email, displayName: input.displayName, passwordHash, instanceRole: "owner", createdBy: "operator", now: rt.now() });
     // A bearer-token caller has no browser session to link; their next sign-in is by password.
     const linked = deviceId ? linkAuthSessionToUser(rt.home, deviceId, user.id) : false;

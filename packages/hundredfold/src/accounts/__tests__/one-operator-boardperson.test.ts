@@ -77,3 +77,22 @@ describe("the person on each owner's personal board", () => {
     expect((await personOf(moved.body.workItem.id)).row).toBe(s.other.slot);
   });
 });
+
+describe("a Todo made on a board its maker is not on", () => {
+  it("is refused when it is aimed at the other owner's personal board, by an owner and by a browser with no account, and nothing is made", async () => {
+    const paired = await w.pairBrowser(h, "Kitchen tablet");
+    const count = (): number => h.db.prepare("SELECT COUNT(*) FROM work_items").pluck().get() as number;
+    const before = count();
+    for (const [who, board] of [["other", s.opBoard], ["op", s.otherBoard]] as const) {
+      const reply = await as(who, "POST", "/api/work-items", { title: "Not-mine", department: board });
+      expect([who, reply.status, reply.body.code]).toEqual([who, 409, "private_board_move"]);
+      expect(reply.text).not.toContain(board);
+    }
+    const byPaired = await h.request("POST", "/api/work-items", { cookie: paired, body: { title: "Not-mine", department: s.opBoard } });
+    expect([byPaired.status, byPaired.body.code]).toEqual([409, "private_board_move"]);
+    expect(count()).toBe(before);
+    // Their own board, and an ordinary one, are still open to them.
+    expect((await as("op", "POST", "/api/work-items", { title: "Mine", department: s.opBoard })).status).toBe(201);
+    expect((await as("other", "POST", "/api/work-items", { title: "Shared", department: "ops" })).status).toBe(201);
+  });
+});

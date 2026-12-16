@@ -202,6 +202,32 @@ describe("who may choose, confirm, hand over and unset", () => {
   });
 });
 
+describe("the list of what closes", () => {
+  beforeEach(state.never);
+
+  it("leaves out a private board a member made, and a hand-over does not list the boards the one handing over made themselves", async () => {
+    const { createUser } = await import("../users.js");
+    const { ensureDepartmentRegistered } = await import("../../work-items/store.js");
+    const { closingList } = await import("../../calendar/operator-closing.js");
+    const member = createUser(h.db, { email: "mia-list@example.test", displayName: "Mia", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    const board = (department: string, changedBy: string): void => {
+      ensureDepartmentRegistered(department);
+      h.db.prepare("INSERT OR REPLACE INTO board_privacy (department, private, personal_owner, changed_by, changed_at, created_by) VALUES (?, 1, NULL, ?, 't', ?)").run(department, changedBy, changedBy);
+    };
+    board("members-secret", `user:${member.id}`);
+    board("olives-secret", op.slot);
+    board("sams-secret", other.slot);
+    const listed = (viewer?: string, accountId = op.id) => closingList(h.db, accountId, {}, h.home, viewer).boards.filter((entry) => entry.kind === "private").map((entry) => [entry.department, entry.closesTo]);
+    // Confirming Olive: hers close to Sam, Sam's to her, and a member's change nothing, so are not listed.
+    expect(listed(op.id, op.id)).toEqual([["olives-secret", "other-owners"], ["sams-secret", "operator"]]);
+    // Olive handing over to Sam: the list is Sam's, and what Olive made herself stays hers, so it is not among what closes.
+    expect(listed(op.id, other.id)).toEqual([["sams-secret", "other-owners"]]);
+    // The same list for Sam as the one confirming has it, as the account being chosen sees what it will lose.
+    expect(listed(other.id, other.id)).toEqual([["olives-secret", "operator"], ["sams-secret", "other-owners"]]);
+    h.db.prepare("DELETE FROM board_privacy WHERE department IN ('members-secret', 'olives-secret', 'sams-secret')").run();
+  });
+});
+
 describe("another owner cannot take the place", () => {
   beforeEach(state.confirmed);
 
@@ -300,6 +326,11 @@ describe("another owner cannot take the place", () => {
     expect((await h.operator("PATCH", `/api/people/${member.id}`, { instanceRole: "owner" })).body.code).toBe("operator_unconfirmed");
     updateUser(h.db, other.id, { status: "disabled" });
     expect((await h.operator("PATCH", `/api/people/${other.id}`, { status: "active" })).body.code).toBe("operator_unconfirmed");
+    // The first-account setup is a way to make one too, and is refused the same way until it is decided.
+    const setup = { email: "setup@example.test", displayName: "Setup", password: "A-long-enough-pass-1!" };
+    const refused = await h.operator("POST", "/api/account/setup", setup);
+    expect([refused.status, refused.body.code]).toEqual([409, "operator_unconfirmed"]);
+    expect(h.db.prepare("SELECT COUNT(*) FROM users WHERE email = ?").pluck().get(setup.email)).toBe(0);
     // A member, and a board invite, are not a second owner.
     expect((await h.operator("POST", "/api/people/invites", { email: "y@example.test", instanceRole: "member" })).status).toBe(200);
     await state.confirmed();
@@ -317,6 +348,14 @@ describe("another owner cannot take the place", () => {
       if (how === "demoted") updateUser(h.db, gone.id, { instanceRole: "member" });
       if (how === "deleted") deleteUser(h.db, gone.id);
       // Put into the table by hand: nobody holds `@operator`, so the operator's things are closed to every owner, the operator's old account included.
+      const { operatorMode } = await import("../../calendar/operator-mode.js");
+      const { choiceRefusal } = await import("../../calendar/operator-authority.js");
+      expect(operatorMode(h.db)).toMatchObject({ closed: true, account: null, chosen: gone.id });
+      // Neither it (with a session of its own from before) nor any other account may hand the place on: only the token.
+      for (const userId of [gone.id, other.id, op.id]) {
+        expect(choiceRefusal(h.db, { kind: "account", userId }, { target: userId, confirm: true, share: false }, true)).toMatchObject({ code: "operator_lapsed" });
+      }
+      expect(choiceRefusal(h.db, { kind: "token" }, { target: other.id, confirm: true, share: false }, true)).toBeUndefined();
       expect(await reads(other)).toEqual(CLOSED);
       expect(await reads(op)).toEqual(CLOSED);
       expect((await choose(other, { accountId: other.id, confirm: true })).status).toBe(403);

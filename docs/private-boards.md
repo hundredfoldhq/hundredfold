@@ -69,7 +69,7 @@ After confirming, no other owner can take the place by choosing, demoting, disab
 account or accepting an owner invite that was open before. The operator's account may hand over to another owner, or share
 everything again, after a list or a sentence saying what that does. A second owner account cannot be invited, promoted, re-enabled
 or set up until the first has confirmed, or chosen to share. If the operator's account stops being an active owner all the same,
-what is personal stays closed to every owner until someone on the gateway's machine chooses again.
+what is personal stays closed to every owner until someone on the gateway's machine chooses again. That holds while the account is only switched off or demoted: switching it back on, promoting it, making it a sign-in link or deleting it stay with the gateway's own token, so no other owner can take the place through it.
 
 **Getting back in.** On the gateway's machine, with the app open or closed:
 
@@ -82,8 +82,17 @@ hundredfold operator-account recover [<email>]
 
 `recover` makes the operator's account an active owner again if it was disabled or demoted, and prints a link, good once and for a day,
 that sets a new password. The choice and its confirmation stay. With the email of another owner account it makes that one the
-operator's, which is the way when the operator's account was deleted, and it says what that opens before it does it. Each use is
+operator's, which is the way when the operator's account was deleted. It only does that for an account you name on purpose: it says who is the operator now, what the named account is (a board member's becomes an owner), and what that opens, and asks. Without a terminal it needs `--yes`, and it never does it unasked. Each use is
 recorded and shown on the setting beside who chose and when. None of it runs inside an agent's session.
+
+**What stays the company's.** The instance's limits on runs (concurrency, runs a day, the monthly cost, the models allowed) are the company's, not the
+operator's own, so every owner account still reads and changes them, and a session acting for one may. What they are measured against
+leaves out the operator's own calendar. The operator's calendar settings are the operator's: another owner, and a session acting for them,
+neither reads nor writes them.
+
+**What was set for later.** A message or a dispatch set for later acts, when it is due, for the person who set it, by what the request was (an account,
+no account, or the gateway's own token) and never by a name a sign-in proxy forwarded with it. One that waits for a chat a person may not read
+is not theirs to see, change, send or cancel: it answers as an id that does not exist.
 
 **What it cannot stop.** This keeps things private between people who trust each other. An owner runs the company, and so can reach
 round it: on the gateway's machine, in its database or its configuration (who a messaging connector answers to, for one), or by

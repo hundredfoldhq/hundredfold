@@ -44,7 +44,7 @@ function whoWas(data: OperatorAccountWire, by: string): string {
   if (by === "gateway-token") return "Someone on the gateway's machine"
   if (by === "auto") return "The gateway"
   const known = data.choices.find((choice) => `user:${choice.id}` === by)
-  return known?.displayName ?? (by.startsWith("user:") ? "An account that no longer exists" : by)
+  return known?.displayName ?? (by.startsWith("user:") ? "An account that is no longer an owner, or was removed" : by)
 }
 
 /** Who the operator is, who chose and confirmed it, and what was done to the setting lately: every owner reads it. */

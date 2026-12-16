@@ -67,15 +67,30 @@ function connectorsOf(type: string, value: unknown): ClosingList["messaging"] {
   return [{ id: described.id ?? type, type, answers: answersOf(described.allowFrom) }];
 }
 
-export function closingList(db: DatabaseType, accountId: string, config: unknown, home: string): ClosingList {
-  const others = operatorAccountChoices(db).filter((owner) => owner.id !== accountId);
-  const boards = (db.prepare("SELECT department, personal_owner AS personalOwner, changed_by AS changedBy FROM board_privacy WHERE private = 1 ORDER BY department")
-    .all() as Array<{ department: string; personalOwner: string | null; changedBy: string }>).flatMap((board): ClosingBoard[] => {
+const isMember = (db: DatabaseType, slot: string): boolean =>
+  slot.startsWith("user:") && db.prepare("SELECT 1 FROM users WHERE id = ? AND instance_role = 'member'").get(slot.slice("user:".length)) !== undefined;
+
+/**
+ * The boards the confirmation changes who reads. A private board a member made is no owner's now, and stays so. One the
+ * person looking at the list made themselves stays theirs when they hand over: it closes to the account being chosen
+ * and to nobody else, so it is not "yours" to lose.
+ */
+function closingBoards(db: DatabaseType, accountId: string, others: Array<{ id: string }>, viewerId: string | undefined): ClosingBoard[] {
+  const handingOver = viewerId !== undefined && viewerId !== accountId;
+  const rows = db.prepare("SELECT department, personal_owner AS personalOwner, changed_by AS changedBy FROM board_privacy WHERE private = 1 ORDER BY department")
+    .all() as Array<{ department: string; personalOwner: string | null; changedBy: string }>;
+  return rows.flatMap((board): ClosingBoard[] => {
     if (board.personalOwner === "@operator" || board.personalOwner === `user:${accountId}`) return [{ department: board.department, kind: "personal", closesTo: "other-owners" }];
-    if (board.personalOwner !== null) return [];
+    if (board.personalOwner !== null || isMember(db, board.changedBy)) return [];
+    if (handingOver && board.changedBy === `user:${viewerId}`) return [];
     const byOther = others.some((owner) => board.changedBy === `user:${owner.id}`);
     return [{ department: board.department, kind: "private", closesTo: byOther ? "operator" : "other-owners" }];
   });
+}
+
+export function closingList(db: DatabaseType, accountId: string, config: unknown, home: string, viewerId?: string): ClosingList {
+  const others = operatorAccountChoices(db).filter((owner) => owner.id !== accountId);
+  const boards = closingBoards(db, accountId, others, viewerId);
   const browsers = listAuthSessions(home).filter((device) => device.userId === undefined)
     .map((device) => ({ id: device.id, name: device.name, kind: device.kind, lastSeenAt: device.lastSeenAt }));
   const anchors = db.prepare("SELECT source_ref AS ref FROM sessions WHERE source = ?").all(REMOTE_MCP_SESSION_SOURCE) as Array<{ ref: string }>;

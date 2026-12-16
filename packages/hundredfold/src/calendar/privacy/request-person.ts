@@ -61,11 +61,11 @@ export const NO_ACCOUNT_MARK = "no-account";
 /**
  * What to store for the person who set something for later: the request's own person decides, never a name a proxy
  * forwarded with it (that one is not an account, and read back it would be the gateway's own, which is the operator).
- * A request with no account stores the mark; an account, its id; the gateway's own token, what the route attributed it to.
+ * A request with no account stores the mark, an account its id, and the gateway's own token nothing: no record is its own.
  */
 export function recordedPerson(person: RequestPerson, attributed: string | undefined): string | undefined {
   if (person.kind === "none") return NO_ACCOUNT_MARK;
-  return person.kind === "account" ? person.userId : attributed;
+  return person.kind === "account" ? person.userId : undefined;
 }
 
 /**

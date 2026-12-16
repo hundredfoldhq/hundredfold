@@ -54,7 +54,8 @@ function closing(r: CalendarRequest): void {
   if (!accountId || !operatorAccountChoices(db).some((owner) => owner.id === accountId)) {
     throw new CalendarError(400, "calendar_invalid", "accountId must be an active owner account");
   }
-  json(r.res, closingList(db, accountId, r.deps.getConfig(), r.deps.home));
+  const viewer = caller.slot.startsWith("user:") ? caller.slot.slice("user:".length) : undefined;
+  json(r.res, closingList(db, accountId, r.deps.getConfig(), r.deps.home, viewer));
 }
 
 /** Whether `@operator`'s calendar has to be turned on for this choice: the page says so before the choice. */
