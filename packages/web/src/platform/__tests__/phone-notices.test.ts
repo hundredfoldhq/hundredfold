@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { NativePhoneNotices } from "../native-bridge"
-import { cancelPhoneNotices, dismissPhoneNotice, phoneNoticeId, syncPhoneNotices, type UpcomingNoticeWire } from "../phone-notices"
+import { cancelPhoneNotices, dismissPhoneNotice, phoneNoticeEpoch, phoneNoticeId, syncPhoneNotices, type UpcomingNoticeWire } from "../phone-notices"
 
 /** What the app asks of the phone for calendar notices: set ahead, taken back, and asked for only once wanted. */
 
@@ -122,5 +122,40 @@ describe("what is taken back", () => {
     } finally {
       delete (window as unknown as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
     }
+  })
+})
+
+describe("a session that ends while notices are being set", () => {
+  const three = { asked: true, notices: [notice("a", "2027-01-04T10:00:00.000Z"), notice("b", "2027-01-04T11:00:00.000Z"), notice("c", "2027-01-04T12:00:00.000Z")] }
+
+  it("a cancel in the middle of a replacement stops it, and nothing is left set", async () => {
+    const { bridge, held } = fakePhone("granted")
+    const schedule = bridge.schedule
+    let scheduled = 0
+    let cancelling: Promise<void> | undefined
+    bridge.schedule = vi.fn(async (options) => {
+      await schedule(options)
+      if (++scheduled === 1) cancelling = cancelPhoneNotices(bridge)
+    })
+    await syncPhoneNotices(bridge, three, NOW)
+    await cancelling
+    expect(scheduled).toBe(1)
+    expect(held.size).toBe(0)
+  })
+
+  it("a read that began before the cancel and resolves after it sets nothing", async () => {
+    const { bridge, held } = fakePhone("granted")
+    const epoch = phoneNoticeEpoch()
+    await cancelPhoneNotices(bridge)
+    await syncPhoneNotices(bridge, three, NOW, epoch)
+    expect(held.size).toBe(0)
+    expect(bridge.schedule).not.toHaveBeenCalled()
+  })
+
+  it("a read begun after someone signs in again sets notices as normal", async () => {
+    const { bridge, held } = fakePhone("granted")
+    await cancelPhoneNotices(bridge)
+    expect(await syncPhoneNotices(bridge, three, NOW, phoneNoticeEpoch())).toBe("scheduled")
+    expect(held.size).toBe(3)
   })
 })

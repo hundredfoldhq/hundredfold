@@ -282,7 +282,12 @@ next opened. The phone is told two days ahead at most (the phone holds a limited
 only where the phone lets the app set exact alarms; otherwise it can be a few minutes late, and the phone may delay it
 while it is idle. Turning notices off, signing out, unpairing or removing the gateway takes back everything scheduled
 (the phone only hears of that when the app is open, so notices turned off from another device are taken back the next time
-the app is opened). A notice that has just been shown in the open app is taken off the phone.
+the app is opened). The same holds when the session ends elsewhere (unpaired from another device, expired, or the account
+disabled): the app takes everything back the next time it reads the calendar and is told so (a 401), or shows the sign-in or
+pairing screen. A network error or a server fault takes back nothing, since being offline is when these notices matter. While
+the app is closed it cannot know, so a session that ends then leaves its notices on the phone for as long as they last: two
+days at most, as nothing is set further ahead. A read begun before a sign-out, an unpairing or a switch to another gateway
+sets nothing if it answers after it. A notice that has just been shown in the open app is taken off the phone.
 
 What it shows: the same title and body as the in-app notice (a block's start time and Todo title, and its end time, or the
 day's plan lines), and nothing else. On Android each notification is marked private on the lock screen: a phone with a

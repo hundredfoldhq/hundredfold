@@ -4,11 +4,28 @@ import { useNavigate } from "react-router-dom"
 import { ApiError, get } from "@/lib/api"
 import { raiseNotice } from "@/lib/notices"
 import {
-  PHONE_NOTICE_PATH, phoneNotices, syncPhoneNotices, type UpcomingNoticesWire,
+  PHONE_NOTICE_PATH, cancelPhoneNotices, phoneNoticeEpoch, phoneNotices, syncPhoneNotices, type UpcomingNoticesWire,
 } from "@/platform/phone-notices"
+import { useAuthOptional } from "@/routes/auth-provider"
 
 /** Whether the person has been told, in this run of the app, that the phone refuses notifications. */
 let toldOfRefusal = false
+
+/**
+ * One read of what is coming. A 401 means the session is over (unpaired elsewhere, expired, the account disabled):
+ * what the phone holds is taken back. A 403 or 404 is a calendar that is off or a gateway that predates this: no
+ * notices. A network error or a 5xx changes nothing: offline is when these notices matter most.
+ */
+export async function readUpcomingNotices(signal?: AbortSignal): Promise<UpcomingNoticesWire & { epoch: number }> {
+  const epoch = phoneNoticeEpoch()
+  try {
+    return { ...(await get<UpcomingNoticesWire>("/api/calendar/notices/upcoming", { signal })), epoch }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) void cancelPhoneNotices()
+    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return { owner: "", asked: false, notices: [], epoch }
+    throw error
+  }
+}
 
 /**
  * Keeps the phone's own notifications in step with the calendar (mobile shell only): read what is coming whenever the
@@ -18,6 +35,7 @@ let toldOfRefusal = false
 export function usePhoneNotices(): void {
   const bridge = phoneNotices()
   const navigate = useNavigate()
+  const status = useAuthOptional()?.status
 
   const upcoming = useQuery({
     queryKey: ["work-items", "calendar", null, "phone-notices"],
@@ -26,20 +44,12 @@ export function usePhoneNotices(): void {
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
-    queryFn: async ({ signal }) => {
-      try {
-        return await get<UpcomingNoticesWire>("/api/calendar/notices/upcoming", { signal })
-      } catch (error) {
-        // A calendar that is off, or a gateway that predates this, holds no notices for the phone.
-        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return { owner: "", asked: false, notices: [] }
-        throw error
-      }
-    },
+    queryFn: ({ signal }) => readUpcomingNotices(signal),
   })
 
   useEffect(() => {
     if (!bridge || !upcoming.data) return
-    void syncPhoneNotices(bridge, upcoming.data).then((outcome) => {
+    void syncPhoneNotices(bridge, upcoming.data, Date.now(), upcoming.data.epoch).then((outcome) => {
       if (outcome !== "refused" || toldOfRefusal) return
       toldOfRefusal = true
       raiseNotice({
@@ -50,6 +60,11 @@ export function usePhoneNotices(): void {
       })
     }).catch(() => undefined)
   }, [bridge, upcoming.data])
+
+  // The sign-in or pairing screen showing, for whatever reason, means there is no session to hold notices for.
+  useEffect(() => {
+    if (bridge && (status === "pairing-required" || status === "pairing")) void cancelPhoneNotices(bridge)
+  }, [bridge, status])
 
   useEffect(() => {
     if (!bridge) return
