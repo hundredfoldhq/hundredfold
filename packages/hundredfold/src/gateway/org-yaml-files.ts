@@ -96,6 +96,13 @@ export function setPersonalEmployeeGuard(guard: ((name: string) => boolean) | un
   isPersonalEmployeeName = guard;
 }
 
+/** The organisation's route and every write to many files at once leave a person's own employees alone. */
+function refusedAsPersonal(name: string, byPersonalRoute: boolean): boolean {
+  if (byPersonalRoute || !isPersonalEmployeeName?.(name)) return false;
+  logger.warn(`Employee YAML for ${name} was not written: it is one of a person's own employees`);
+  return true;
+}
+
 /** Fields of an employee YAML that may be mutated via the update API.
  *  `name` is intentionally excluded — it is the immutable identity/lookup key. */
 export interface EmployeeUpdate {
@@ -152,11 +159,7 @@ export function updateEmployeeYaml(
   /** `personal`: the person's own route, the only writer of a personal employee's file. */
   options: { personal?: boolean } = {},
 ): boolean {
-  // The organisation's route and every write to many files at once leave a person's own employees alone.
-  if (!options.personal && isPersonalEmployeeName?.(name)) {
-    logger.warn(`Employee YAML for ${name} was not written: it is one of a person's own employees`);
-    return false;
-  }
+  if (refusedAsPersonal(name, options.personal === true)) return false;
   const filePath = employeeYamlFor(name);
   if (!filePath) return false;
   const systemEmployee = isSystemEmployeeName(name);
