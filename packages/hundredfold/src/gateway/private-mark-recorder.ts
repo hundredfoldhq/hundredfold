@@ -50,8 +50,9 @@ function holdsSessionContent(pathname: string): boolean {
  * list or a search hands it nothing. A connector's client reads delivered results back this way (C34).
  */
 function readsItself(route: ParsedRoute, sessionId: string): boolean {
-  const own = `/api/sessions/${sessionId}`;
-  return route.method === "GET" && route.pathname !== `${own}/children` && `${route.pathname}/`.startsWith(`${own}/`);
+  // The id as the route reads it: a percent-encoded one is the same session, and must not be a way to read it unmarked.
+  const named = matchRoute("/api/sessions/:id", route.pathname.split("/").slice(0, 4).join("/"))?.id;
+  return route.method === "GET" && named === sessionId && matchRoute("/api/sessions/:id/children", route.pathname) === null;
 }
 
 /** A read is about what its path names: a file or a log of a Todo or session names neither in its body. */
