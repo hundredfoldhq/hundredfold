@@ -45,7 +45,7 @@ internally and no product intent reaches it.
 
 Image paste: the composers read the images a `paste` event carries. WebKitGTK, the Linux desktop app's web view, leaves
 a copied image out of the event, so there (and only there) they read it from the async clipboard while handling the paste
-(`packages/web/src/platform/clipboard-images.ts`). An image file copied in a file manager still pastes as its path there.
+(`packages/web/src/platform/clipboard-images.ts`). An image file copied in a file manager still pastes as its `file://` address there.
 
 The table describes shipped code, not desired parity. Update it in the same
 change that implements and verifies a capability.
