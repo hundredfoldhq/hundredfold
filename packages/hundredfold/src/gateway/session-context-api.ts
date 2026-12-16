@@ -18,7 +18,7 @@ import {
 } from "../sessions/self-compaction.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { isTerminalSession } from "../terminals/session.js";
-import { CompactionTurnRefusedAsStopped, enqueueViaMessageRoute, STOPPED_SESSION_COMPACT_REFUSAL } from "./self-compaction-api.js";
+import { CompactionTurnRefused, CompactionTurnRefusedAsStopped, enqueueViaMessageRoute, STOPPED_SESSION_COMPACT_REFUSAL } from "./self-compaction-api.js";
 import { json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 import { callerMayActOnSession } from "./session-reach-guard.js";
@@ -201,6 +201,8 @@ async function requestCompact(res: ServerResponse, session: Session, options: Se
     logger.warn(`[context-meter] ${session.id}: compaction turn not queued: ${reason}`);
     // Stopped after the availability check above: the same answer it would have given.
     if (error instanceof CompactionTurnRefusedAsStopped) return refusalResponse(res, refusal("stopped", reason));
+    // Refused for a reason of the chat's own (it is no longer its person's, its person is no active owner): said as it was.
+    if (error instanceof CompactionTurnRefused) return json(res, { error: `Nothing was queued: ${reason}` }, 409);
     return json(res, { error: `Nothing was queued: ${reason}` }, 502);
   }
   stampSessionPause(session.id, "compaction", new Date(claim.at));

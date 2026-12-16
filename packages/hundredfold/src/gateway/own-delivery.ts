@@ -1,5 +1,6 @@
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { sessionStanding } from "../calendar/privacy/personal-employees.js";
+import { disarmHeartbeat } from "../heartbeats/store.js";
 import { getSessionDelivery } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import type { Session, SessionDelivery } from "../shared/types.js";
@@ -78,6 +79,15 @@ function deliveryReachRefusal(delivery: SessionDelivery, session: Pick<Session, 
   if (delivery.sourceKind === "session" || tokens === undefined || tokens.length === 0) return undefined;
   const refused = reachRefusalFor(initDb(), session.employee, { kind: "behind", tokens });
   return refused?.message;
+}
+
+/**
+ * A heartbeat whose chat can no longer start is stopped, and not left to fire every interval for ever and be refused each time
+ * (call C83): it was armed by the chat itself, and the chat is no longer one anything may be told in. Nothing else's delivery
+ * is touched, and a chat that is its person's again arms a new one.
+ */
+export function stopRefusedHeartbeat(delivery: Pick<SessionDelivery, "sourceKind" | "sourceId">, refusal: string): void {
+  if (delivery.sourceKind === "heartbeat") disarmHeartbeat(delivery.sourceId, `its chat takes no turn: ${refusal}`);
 }
 
 /**

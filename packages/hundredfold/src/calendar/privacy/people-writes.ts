@@ -30,3 +30,8 @@ export function peopleOfDelivery(
   const all = [...own, ...sent];
   return (all.length > 0 ? [...new Set(all)] : [...UNKNOWN_BEHIND]) as unknown as Behind;
 }
+
+/** A copy of a session has everybody behind its source, and whoever copied it. */
+export function recordCopy(db: DatabaseType, source: string, copy: string, copiedBy: readonly string[]): void {
+  recordPeople(db, copy, [...behindSession(db, source), ...copiedBy]);
+}

@@ -56,7 +56,9 @@ const tool = (id: string, method: string, url: string, body?: unknown) =>
   h.request(method, url, { bearer: true, headers: asSession(id), ...(body === undefined ? {} : { body }) });
 async function chat(employee: string | null, by?: "op" | "other"): Promise<string> {
   const { recordRequester } = await import("../../calendar/privacy/requesters.js");
-  const id = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, sessionKey: `web:${Math.random()}`, employee } as never).id;
+  // The chat of whoever it acts for, with that person behind it: a chat a person opens has them behind it from its first moment.
+  const people = by === "other" ? [s.other.slot] : by === "op" ? ["@operator"] : undefined;
+  const id = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, sessionKey: `web:${Math.random()}`, employee, ...(people ? { people } : {}) } as never).id;
   if (by) recordRequester(h.db, id, { person: by === "op" ? "@operator" : s.other.slot, source: "started", scopeBoard: null });
   return id;
 }
@@ -197,6 +199,29 @@ describe("every place that makes a delivery", () => {
       expect(text, `${file} must judge the chat's standing`).toContain("chatStandingRefusal(");
     }
     for (const [file, entry] of Object.entries(MAKES_DELIVERIES)) expect(entry.note.length, file).toBeGreaterThan(20);
+  });
+
+  /**
+   * Every maker says who is behind what it says (call C85): a delivery that names nobody is `unknown`, which counts as somebody
+   * else, so one that forgets would shut a chat off from the planner. A maker whose source is a session carries that session's
+   * people with it, and the gateway's own say `nobody`; the ones a person or a comment is behind say who.
+   */
+  const SAYS_WHO: Record<string, string> = {
+    "work-items/quiet-watch.ts": "nobody", "work-items/child-settle-wake.ts": "nobody", "heartbeats/delivery.ts": "nobody",
+    "gateway/delegation-handoff.ts": "the delegator", "gateway/todo-employee-session.ts": "the comment, the press or the answer",
+    "decisions/service.ts": "whoever answered",
+    "gateway/self-compaction-api.ts": "a session's own, as its source", "gateway/lateral-send-watch.ts": "a session's own, as its source",
+    "sessions/callbacks.ts": "a session's own, as its source", "sessions/restart-resume.ts": "a session's own, as its source",
+    "sessions/lost-background-tasks.ts": "a session's own, as its source",
+  };
+  it("says who is behind each, or draws them from its source session", () => {
+    expect(Object.keys(SAYS_WHO).sort()).toEqual(Object.keys(MAKES_DELIVERIES).sort());
+    for (const [file, who] of Object.entries(SAYS_WHO)) {
+      const text = fs.readFileSync(path.join(src, file), "utf-8");
+      const claims = claimsOf(path.join(src, file));
+      if (who.includes("source")) expect(text, file).toMatch(/sourceKind: ["']session["']/);
+      else expect((text.match(/\bbehind\b/g) ?? []).length, `${file} says who is behind (${who})`).toBeGreaterThanOrEqual(claims);
+    }
   });
 
   it("is carried out only after the message route has judged it again", () => {
@@ -364,12 +389,15 @@ describe("a message to its chat", () => {
     const planner = await chat(s.planner, "op");
     const target = registry.getSession(planner)!;
     const by = (sessionId: string, employee: string | null) => mayMessageSession(new Visibility(h.db, { kind: "session", sessionId, employee }), target);
+    // A session with no row (a chat from before who is behind a session was kept) reaches none; one with only its person behind it does (call C85).
     expect([by(await chat("alice"), "alice"), by(await chat("alice", "op"), "alice"), by(await chat(s.sams), s.sams), by(await chat("scribe"), "scribe")])
-      .toEqual([false, false, false, true]);
-    // Over the routes: an outside session acting for the operator, and a child it made under the planner's chat.
+      .toEqual([false, true, false, true]);
+    // Over the routes: a session with only the operator behind it, a chat with no row, and a child the second kind made under the planner's chat.
     const outside = await chat("alice", "op");
-    expect((await tool(outside, "POST", `/api/sessions/${planner}/message`, { message: "what is on the board?" })).status).toBe(404);
-    const child = await tool(await chat("alice"), "POST", "/api/sessions", { prompt: "x", employee: "alice", parentSessionId: planner });
+    expect((await tool(outside, "POST", `/api/sessions/${planner}/message`, { message: "what is on the board?" })).status).toBeLessThan(300);
+    const unrecorded = await chat("alice");
+    expect((await tool(unrecorded, "POST", `/api/sessions/${planner}/message`, { message: "what is on the board?" })).status).toBe(404);
+    const child = await tool(unrecorded, "POST", "/api/sessions", { prompt: "x", employee: "alice", parentSessionId: planner });
     if (child.status < 300) expect((await tool(child.body.id, "POST", `/api/sessions/${planner}/message`, { message: "what is on the board?" })).status).toBe(404);
     expect((await sam("POST", `/api/sessions/${planner}/message`, { message: "hi" })).status).toBe(404);
     expect(registry.listSessionsByWorkItem(s.opTodo).length).toBeGreaterThanOrEqual(0);
@@ -582,7 +610,7 @@ describe("the gateway's own sends into a chat", () => {
   }
   const statusOf = (id: string): string => h.db.prepare("SELECT status FROM callback_deliveries WHERE id = ?").pluck().get(id) as string;
 
-  it("carries a heartbeat, whatever armed it, into no chat whose employee is not its person's now, and into it again once it is", async () => {
+  it("carries a heartbeat, whatever armed it, into no chat whose employee is not its person's now, stops it, and carries a new one once the chat is", async () => {
     await pointDeliveriesAtTheWorld();
     (await import("../../sessions/callbacks.js")).__resetCallbackRetrySweepForTest();
     const { armHeartbeat } = await import("../../heartbeats/store.js");
@@ -607,14 +635,37 @@ describe("the gateway's own sends into a chat", () => {
     } finally {
       h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.other.id);
     }
-    deliverHeartbeat(beat, 2);
-    expect(await afterwards(samsChat, "heartbeat")).toEqual(["dead_letter", "accepted"]);
+    // The refusal stopped it: it is not left to fire every minute and be refused each time.
+    const { getHeartbeat } = await import("../../heartbeats/store.js");
+    expect(getHeartbeat(beat.id)).toMatchObject({ status: "disarmed" });
+    expect(getHeartbeat(beat.id)?.disarmedReason).toContain("takes no turn");
+    // The chat is its person's again: one armed now is carried.
+    deliverHeartbeat(armHeartbeat({ ownerSessionId: samsChat, message: "keep going", everySeconds: 60 }), 1);
+    expect((await afterwards(samsChat, "heartbeat")).sort()).toEqual(["accepted", "dead_letter"]);
     expect(stored(samsChat).join("\n")).toContain("keep going");
     // A file in a personal department with no row behind it is started by nothing either.
     const strayChat = await chat(s.stray, "op");
     deliverHeartbeat(armHeartbeat({ ownerSessionId: strayChat, message: "keep going", everySeconds: 60 }), 1);
     expect(await afterwards(strayChat, "heartbeat")).toEqual(["dead_letter"]);
     expect(stored(strayChat)).toEqual([]);
+  });
+
+  it("gives the real reason when the compaction turn is refused, and calls a stop a stop", async () => {
+    await pointDeliveriesAtTheWorld();
+    const { enqueueViaMessageRoute, CompactionTurnRefused, CompactionTurnRefusedAsStopped } = await import("../../gateway/self-compaction-api.js");
+    h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
+    try {
+      const refusal = await enqueueViaMessageRoute(await chat(s.sams, "other"), "compact now", "Compacting").catch((error) => error);
+      expect(refusal).toBeInstanceOf(CompactionTurnRefused);
+      expect(refusal).not.toBeInstanceOf(CompactionTurnRefusedAsStopped);
+      expect(refusal.message).toContain("not an active owner account");
+    } finally {
+      h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.other.id);
+    }
+    const stopped = await chat(s.sams, "other");
+    (await import("../../sessions/stopped-marker.js")).markSessionStopped(stopped);
+    const stop = await enqueueViaMessageRoute(stopped, "compact now", "Compacting").catch((error) => error);
+    expect(stop).toBeInstanceOf(CompactionTurnRefusedAsStopped);
   });
 
   it("carries what is about a Todo into no chat that may not be told of it, on any creator's delivery", async () => {
@@ -767,11 +818,11 @@ describe("the gateway's own sends into a chat", () => {
     expect(accepted.status, accepted.text).toBeLessThan(300);
   });
 
-  it("is what a child's reply is, so an outside session cannot name a personal employee's chat as its child's parent", async () => {
+  it("is what a child's reply is, so a session with another person behind it cannot name a personal employee's chat as its child's parent", async () => {
     await pointDeliveriesAtTheWorld();
     const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
     const planner = await chat(s.planner, "op");
-    const alice = await chat("alice", "op");
+    const alice = await chat("alice", "other");
     const started = await tool(alice, "POST", "/api/sessions", { prompt: "x", employee: "alice", parentSessionId: planner });
     expect(started.status, started.text).toBeLessThan(300);
     // The parent it was given is the session that asked, not the planner's chat.
@@ -871,5 +922,200 @@ describe("a renamed or linked file", () => {
     } finally {
       fs.rmSync(link);
     }
+  });
+});
+
+describe("every way of writing into a session records who wrote", () => {
+  const behindOf = (id: string): string[] => (h.db.prepare("SELECT person FROM session_people WHERE session_id = ? ORDER BY person").pluck().all(id) as string[]);
+  const sourceOf = (file: string): string => fs.readFileSync(path.join(src, file), "utf-8");
+  const walkSource = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "__tests__" ? [] : walkSource(full);
+    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [full] : [];
+  });
+
+  /**
+   * Every route the gateway's two tables list that names a session in its path and is not a read, with how what it writes is
+   * recorded: `records` says the file whose code does, and `none` that it puts no words into the session. A route added to a table
+   * without a line here fails this test, so a new way of writing into a session cannot go in without saying who is behind it.
+   */
+  const WRITES_INTO_A_SESSION: Record<string, { records: [file: string, call: string] | "none"; note: string }> = {
+    "POST /api/sessions/:id/message": { records: ["gateway/api.ts", "recordWriters("], note: "a message, whoever sends it; a delivery the gateway claims records its people when it is claimed" },
+    "POST /api/sessions/:id/scheduled-messages": { records: ["gateway/api.ts", "recordWriters("], note: "kept as the account that set it, and sent through the message route as them when it is due" },
+    "PATCH /api/scheduled-messages/:id": { records: ["gateway/scheduled-messages-api.ts", "recordWriters("], note: "whoever edits the words is behind the chat they will go to" },
+    "DELETE /api/scheduled-messages/:id": { records: "none", note: "cancels" },
+    "POST /api/scheduled-messages/:id/send": { records: ["gateway/api.ts", "recordWriters("], note: "sent through the message route as whoever set it" },
+    "POST /api/sessions/:id/attachments": { records: ["gateway/session-file-read.ts", "recordWriters("], note: "a file pushed into the chat" },
+    "POST /api/sessions/:id/duplicate": { records: ["gateway/api.ts", "recordCopy("], note: "a copy has everybody behind its source, and whoever copied it" },
+    "POST /api/sessions/:id/stop": { records: "none", note: "no words" },
+    "POST /api/sessions/:id/compact": { records: "none", note: "the session's own turn, no words of anyone's" },
+    "POST /api/sessions/:id/detach": { records: "none", note: "no words" },
+    "POST /api/sessions/:id/reattach": { records: "none", note: "no words" },
+    "PUT /api/sessions/:id": { records: "none", note: "a title and a model, no words to the engine" },
+    "PATCH /api/sessions/:id": { records: "none", note: "a title and a model, no words to the engine" },
+    "DELETE /api/sessions/:id": { records: "none", note: "removes it" },
+    "POST /api/sessions/:id/archive": { records: "none", note: "no words" },
+    "POST /api/sessions/:id/unarchive": { records: "none", note: "no words" },
+    "POST /api/sessions/:id/reset": { records: "none", note: "no words" },
+    "POST /api/sessions/bulk-delete": { records: "none", note: "removes them" },
+    "* /api/sessions/:id/queue*": { records: ["gateway/queue-routes.ts", "recordWriters("], note: "editing a queued message is writing it" },
+    "* /api/sessions/:id/files/:mode": { records: "none", note: "reads a file" },
+  };
+
+  it("has a line for each route that names a session, from the route tables", async () => {
+    const { SCOPED_ROUTES, REFUSED_ROUTES } = await import("../../gateway/department-scope/rules.js");
+    const { OPERATOR_ONLY_ROUTES } = await import("../../gateway/control-plane-routes.js");
+    const named = (route: string): boolean => /^\/api\/(sessions\/[^/]+|sessions\/bulk-delete|scheduled-messages)/.test(route);
+    const found = new Set<string>();
+    for (const row of SCOPED_ROUTES) if (row.method !== "GET" && named(row.route)) found.add(`${row.method} ${row.route}`);
+    for (const [method, route] of OPERATOR_ONLY_ROUTES) if (method !== "GET" && named(route)) found.add(`${method} ${route}`);
+    for (const route of Object.keys(REFUSED_ROUTES)) if (named(route)) found.add(`* ${route}`);
+    // The refused table lists a route once whatever its method; what the scoped table lists by method is the same set.
+    const { routePattern } = await import("../../gateway/department-scope/rules.js");
+    const covered = (key: string): boolean => {
+      const [method, pattern] = [key.slice(0, key.indexOf(" ")), key.slice(key.indexOf(" ") + 1)];
+      const concrete = pattern.replace(/:[a-zA-Z]+/g, "x");
+      return Object.keys(WRITES_INTO_A_SESSION).some((line) => {
+        const [lineMethod, linePattern] = [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)];
+        return (lineMethod === "*" || lineMethod === method || method === "*") && routePattern(linePattern).test(concrete);
+      });
+    };
+    expect([...found].filter((key) => !covered(key))).toEqual([]);
+    // Every line still names a route the tables have.
+    for (const key of Object.keys(WRITES_INTO_A_SESSION)) {
+      const pattern = key.slice(key.indexOf(" ") + 1);
+      expect([...found].some((one) => one.endsWith(` ${pattern}`) || routePattern(pattern).test(one.slice(one.indexOf(" ") + 1).replace(/:[a-zA-Z]+/g, "x"))), key).toBe(true);
+    }
+    for (const [key, entry] of Object.entries(WRITES_INTO_A_SESSION)) {
+      expect(entry.note.length, key).toBeGreaterThan(5);
+      if (entry.records !== "none") expect(sourceOf(entry.records[0]), `${key}: ${entry.records[0]}`).toContain(entry.records[1]);
+    }
+  });
+
+  /** The ways that start or write into a session without a route naming it, from the callers in the source. */
+  const CALLERS_SAY_WHO: Record<string, string[]> = {
+    "spawnSession(": ["gateway/api.ts", "board-hooks/actions.ts", "calendar/hooks/actions.ts", "calendar/runs/session.ts", "plugins/runtime.ts"],
+    "runCronJob(": ["cron/scheduler.ts", "gateway/cron-api.ts"],
+    "startTodoDispatcher(": ["gateway/api.ts", "gateway/todo-redispatch.ts", "board-walk/walk.ts"],
+    "wakeEmployeeOnTodo(": ["gateway/todo-comment-routing.ts", "decisions/service.ts", "gateway/todo-dispatch.ts"],
+    "deliverIntoSessionOutcome(": ["gateway/todo-comment-routing.ts", "gateway/todo-session-tags.ts", "gateway/todo-employee-session.ts"],
+  };
+  it("is told by every caller of the ways that start or wake a session", () => {
+    for (const [call, files] of Object.entries(CALLERS_SAY_WHO)) {
+      const callers = walkSource(src)
+        .filter((file) => new RegExp(`(?<![.\\w])${call.replace("(", "\\(")}`).test(fs.readFileSync(file, "utf-8")))
+        .map((file) => path.relative(src, file)).filter((file) => !/(^|\/)(spawn-session|todo-dispatch|todo-employee-session|runner)\.ts$/.test(file) || files.includes(file));
+      expect(callers.sort(), call).toEqual([...files].sort());
+      // The plugin host hands on what its verb builds, which says who (`plugins/host/sessions.ts`).
+      for (const file of files.filter((one) => one !== "plugins/runtime.ts")) expect(sourceOf(file), `${file} says who is behind ${call}`).toMatch(/\bbehind\b/);
+    }
+    expect(sourceOf("plugins/host/sessions.ts")).toContain("behind: UNKNOWN_BEHIND");
+    // A scheduled dispatch goes through the same start by the function it names, and says who armed it.
+    expect(sourceOf("gateway/dispatch-schedule-fire.ts")).toMatch(/behind: caller\.kind === "session"/);
+    // And the one door every connector message comes through, and the one place a session row is made.
+    expect(sourceOf("gateway/server.ts")).toContain("behind: OPERATOR_BEHIND");
+    expect(sourceOf("board-walk/route-turn.ts")).toContain("behind: NOBODY_BEHIND");
+    for (const file of ["gateway/spawn-session.ts", "gateway/terminal-api.ts", "gateway/todo-employee-session.ts", "gateway/todo-dispatch.ts", "sessions/manager.ts"]) {
+      expect(sourceOf(file), file).toMatch(/\bpeople\b/);
+    }
+    expect(sourceOf("gateway/api.ts")).toMatch(/people: behindStart\(/);
+  });
+
+  async function attachedTarget(): Promise<string> { return chat("alice", "op"); }
+
+  it("a message, a pushed file and an edit of a queued message: the account that wrote is behind the chat", async () => {
+    const target = await attachedTarget();
+    expect((await sam("POST", `/api/sessions/${target}/message`, { message: "hello" })).status).toBeLessThan(300);
+    expect(behindOf(target)).toEqual(["@operator", s.other.slot].sort());
+    const filed = await attachedTarget();
+    const pushed = await sam("POST", `/api/sessions/${filed}/attachments`, { content: "dentist on Thursday", filename: "note.txt" });
+    expect(pushed.status, pushed.text).toBeLessThan(300);
+    expect(behindOf(filed)).toContain(s.other.slot);
+    const queued = await attachedTarget();
+    const item = registry.enqueueQueueItem(queued, `web:${queued}`, "hold this");
+    registry.updateSession(queued, { status: "running" });
+    h.db.prepare("UPDATE queue_items SET status = 'pending' WHERE id = ?").run(item);
+    const edited = await sam("PATCH", `/api/sessions/${queued}/queue/${item}`, { prompt: "hold that" });
+    expect(edited.status, edited.text).toBeLessThan(300);
+    expect(behindOf(queued)).toContain(s.other.slot);
+  });
+
+  it("a message set for later: sent as whoever set it, and an edit puts the editor behind the chat", async () => {
+    const target = await attachedTarget();
+    const sendAt = new Date(Date.now() + 3_600_000).toISOString();
+    const made = await sam("POST", `/api/sessions/${target}/scheduled-messages`, { message: "later", sendAt });
+    expect(made.status, made.text).toBeLessThan(300);
+    const id = made.body.scheduledMessage.id as string;
+    // Not yet written: nobody but the operator who owns the chat is behind it.
+    expect(behindOf(target)).toEqual(["@operator"]);
+    const edited = await op("PATCH", `/api/scheduled-messages/${id}`, { message: "sooner" });
+    expect(edited.status, edited.text).toBeLessThan(300);
+    expect(behindOf(target)).toEqual(["@operator", s.op.slot].sort());
+    // Due: it is sent through the message route as the one who set it.
+    const { GATEWAY_INFO_FILE } = await import("../../shared/paths.js");
+    const { GATEWAY_TOKEN } = await import("./accounts-harness.js");
+    fs.writeFileSync(GATEWAY_INFO_FILE, JSON.stringify({ port: Number(new URL(h.baseUrl).port), host: "127.0.0.1", token: GATEWAY_TOKEN, pid: process.pid }));
+    const queue = h.context.sessionManager.getQueue();
+    for (const name of ["releaseCallbackDrain", "holdForCallbackDrain", "hasInFlightItem", "isRunning", "isPaused", "clearCancelled"]) queue[name] ??= () => false;
+    const { fireScheduledMessage } = await import("../../sessions/scheduled-message-fire.js");
+    const fired = await fireScheduledMessage(id, {});
+    expect(fired?.sent, JSON.stringify(fired?.message)).toBe(true);
+    expect(behindOf(target)).toEqual(["@operator", s.op.slot, s.other.slot].sort());
+  });
+
+  it("a spoken word, typing in the terminal view and a copy: the person speaking or typing is behind the chat", async () => {
+    const spoken = await attachedTarget();
+    const { deliverVoiceMessage } = await import("../../voice/deliver.js");
+    await deliverVoiceMessage(h.context, { sessionId: spoken, text: "what is on Thursday?", envelope: "", meta: {}, mode: "queue", operator: true, behind: [s.other.slot] } as never);
+    expect(behindOf(spoken)).toEqual(["@operator", s.other.slot].sort());
+    const unsaid = await attachedTarget();
+    await deliverVoiceMessage(h.context, { sessionId: unsaid, text: "and Friday?", envelope: "", meta: {}, mode: "queue", operator: true } as never);
+    expect(behindOf(unsaid)).toEqual(["@operator", "unknown"].sort());
+
+    const typed = await attachedTarget();
+    const { attachPtyWebSocket } = await import("../../gateway/pty-ws.js");
+    const handlers = new Map<string, (data: Buffer) => void>();
+    const ws = { readyState: 1, OPEN: 1, send: () => {}, close: () => {}, on: (event: string, handler: (data: Buffer) => void) => { handlers.set(event, handler); } };
+    const engine = {
+      subscribeWithSnapshot: () => ({ snapshot: new Promise(() => {}), start: () => {}, unsubscribe: () => {} }),
+      writeStdin: () => {}, writeRaw: () => {}, setViewing: () => {}, hasWarmPty: () => true, resizePty: () => {}, exitNotice: () => undefined, restartPty: () => {},
+    };
+    attachPtyWebSocket(ws as never, typed, engine as never, { reader: () => ({ kind: "person", slots: ["@operator"] }), behind: () => [s.other.slot] });
+    handlers.get("message")?.(Buffer.from(JSON.stringify({ type: "input", data: "ls\n" })));
+    expect(behindOf(typed)).toEqual(["@operator", s.other.slot].sort());
+
+    const { recordCopy } = await import("../../calendar/privacy/people-writes.js");
+    const original = await attachedTarget();
+    const copy = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice" } as never).id;
+    recordCopy(h.db, original, copy, [s.other.slot]);
+    expect(behindOf(copy)).toEqual(["@operator", s.other.slot].sort());
+  });
+
+  it("Run now on a cron job is the person who pressed it; the schedule is nobody", async () => {
+    const seen: unknown[] = [];
+    const original = h.context.sessionManager.route;
+    h.context.sessionManager.route = (async (_msg: unknown, _connector: unknown, opts: { behind?: unknown }) => { seen.push(opts.behind); return undefined; }) as never;
+    try {
+      const made = await op("POST", "/api/cron", { id: "j-run-now", name: "Ask alice", schedule: "0 9 * * *", employee: "alice", prompt: "Hello" });
+      expect(made.status, made.text).toBeLessThan(300);
+      expect((await sam("POST", "/api/cron/j-run-now/trigger", {})).status).toBeLessThan(300);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect((await op("POST", "/api/cron/j-run-now/trigger", {})).status).toBeLessThan(300);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(seen).toEqual([[s.other.slot], [s.op.slot]]);
+      await op("DELETE", "/api/cron/j-run-now");
+    } finally {
+      h.context.sessionManager.route = original;
+    }
+  });
+
+  it("a comment that wakes it, and a reply to one, carry the commenter; a child's reply carries the child's people", async () => {
+    const todo = (await op("POST", "/api/work-items", { title: "Woken by a comment", department: "ops" })).body.workItem.id as string;
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: "@alice what do you think?" })).status).toBeLessThan(300);
+    const woken = registry.listSessionsByWorkItem(todo).find((session) => session.employee === "alice")!;
+    expect(behindOf(woken.id)).toEqual([s.other.slot]);
+    registry.updateSession(woken.id, { status: "idle" });
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: "@alice and I?" })).status).toBeLessThan(300);
+    expect(behindOf(woken.id)).toEqual([s.op.slot, s.other.slot].sort());
   });
 });

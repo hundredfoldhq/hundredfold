@@ -159,7 +159,7 @@ import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
-import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal } from "./own-delivery.js";
+import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
 import { hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
@@ -292,8 +292,8 @@ import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
 import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
-import { recordWriters } from "../calendar/privacy/people-writes.js";
-import { behindSession, behindStart, recordPeople, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
+import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { behindCaller, behindRequestOf, starterOfCaller } from "./starter.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
@@ -1654,6 +1654,7 @@ export async function handleApiRequest(
       visibility: () => requestVisibility(req, context),
       operatorUserId: () => requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
       operatorPerson: () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken),
+      behind: () => behindOfWrite(req, context),
       emit: context.emit,
     })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
@@ -2577,7 +2578,7 @@ export async function handleApiRequest(
         newSessionId = newSession.id;
         copyMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, all its marks, though not its Todo link
         // The copy has everybody behind its source, and whoever copied it (call C85).
-        recordPeople(initDb(), newSession.id, [...behindSession(initDb(), params.id), ...behindOfWrite(req, context)]);
+        recordCopy(initDb(), params.id, newSession.id, behindOfWrite(req, context));
         recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), source.employee));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through
@@ -4576,6 +4577,7 @@ export async function handleApiRequest(
       const refusal = callbackDelivery?.status === "pending" ? deliveryRefusal(callbackDelivery, session) : undefined;
       if (callbackDelivery && refusal) {
         deadLetterSessionDelivery(callbackDelivery.id, refusal);
+        stopRefusedHeartbeat(callbackDelivery, refusal);
         releaseSelfCompactionOfDelivery(callbackDelivery);
         withdrawPendingSwitchOfDelivery(callbackDelivery);
         return json(res, { status: "not_delivered", sessionId: session.id, reason: refusal }, 409);

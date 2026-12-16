@@ -9,7 +9,7 @@ import { matchRoute } from "./route-helpers.js";
  * match wins, in the order the original chain tested them. A route ending in
  * `*` is a prefix.
  */
-const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: string, action: string]> = [
+export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: string, action: string]> = [
   ["PUT", "/api/config", "config update"],
   ["PATCH", "/api/config", "config update"],
   ["POST", "/api/onboarding", "onboarding config update"],
@@ -53,6 +53,8 @@ const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: strin
   ["POST", "/api/departments/:slug/unarchive", "department unarchive"],
   ["GET", "/api/boards/personal", "personal board"],
   ["POST", "/api/boards", "board creation"],
+  ["POST", "/api/boards/personal/employees", "personal employee creation"],
+  ["PATCH", "/api/boards/personal/employees/:name", "personal employee update"],
   ["GET", "/api/boards/:department/employees", "board employee grants"],
   ["PUT", "/api/boards/:department/employees/:employee", "board employee grants"],
   ["DELETE", "/api/boards/:department/employees/:employee", "board employee grants"],

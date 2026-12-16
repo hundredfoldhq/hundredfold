@@ -26,8 +26,11 @@ person's own employees come with them). An agent a Todo had before it moved ther
 
 ## A person's own employees
 
-**Nothing opens yet.** The route that makes one of these employees ships with the rule for who may talk to
-them, so until it does they exist only in tests, and an instance with none behaves as it always has.
+Only the person makes one: `POST /api/boards/personal/employees` with `{displayName, persona, engine?, model?}` (and `GET` to list
+them, `PATCH` and `DELETE` on `/api/boards/personal/employees/:name`). It is refused to anything but the person's own signed-in
+browser (or, as for everything the operator does, the gateway's own token), to an agent session, to a board member, and with
+`409 operator_account_unset` while several owner accounts still share the operator. The name is made new each time, so it brings
+no earlier chat with it. An instance with none behaves as it always has.
 
 A personal board's department holds employees that are its person's own. An employee is one only when its file
 names that department **and** the gateway's `personal_employees` table has its row, which only the person's own route
@@ -51,7 +54,7 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   nobody. A cron job that names one is not saved, and one written by hand is refused when it fires, before it makes anything.
   An employee whose person is not an active owner account is started by no route, judged live from the account's role.
   Dispatch of a Todo it was already woken on (by a mention) makes it that Todo's executor, so a second press is refused.
-  Every delivery the gateway makes (a heartbeat, a nudge, a Todo's wake, a child's reply, a decision's answer, a skip-level notice) is judged again when it is carried out, whoever made it: a chat whose employee is no longer its person's own, or whose person is not an active owner account, takes none, and a delivery about a Todo goes only to a chat that may be told of it. What a person says by voice is judged the same way. `personal-department-reach.test.ts` lists every place that makes one and how it is judged.
+  A session of an outside employee reaches one only while nobody but its person is behind it (below). Every delivery the gateway makes (a heartbeat, a nudge, a Todo's wake, a child's reply, a decision's answer, a skip-level notice) is judged again when it is carried out, whoever made it: a chat whose employee is no longer its person's own, or whose person is not an active owner account, takes none, and a delivery about a Todo goes only to a chat that may be told of it. What a person says by voice is judged the same way. `personal-department-reach.test.ts` lists every place that makes one and how it is judged.
   A `~` tag is judged again when the comment is delivered, by who wrote it recorded on the comment (what they may read and reach), not by the request that made it: a tag its author may not name wakes nobody and puts nothing on the thread.
   A chat of one is named as a parent only by those who reach it, so an outside session cannot make it the parent of a child
   (the child's reply would be a message into it). A delivery the gateway itself makes into a chat (a child's reply, a mention,
@@ -66,10 +69,41 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
 - **Where its Todos go.** A shared Todo given to one stays on its own board. One made by delegating to it goes on the
   personal board only when whoever asked can read that board.
 
-Not built here, and written down so nobody assumes it: an outside employee's session reaches one only once who is behind
-that session is recorded, so until then it reaches none; and what a personal employee may say to others is not
-yet freed from the private-board marks, so a chat of one still holds back its writes where others read. A calendar run that
-names one is refused.
+A calendar run that names one is refused.
+
+### What it may say
+
+A personal employee reads what its person reads and may pass on, in its own words, what it read of *theirs*, as they could: a
+message, a delegation, a new Todo, a comment or an edit on a board others read. Its chats carry the personal board's mark from the
+write that makes them, which decides who reads them, but that one mark holds back none of these and is not handed on, so a
+colleague it writes to goes on working freely and is marked with nothing, and so is the chat the person opened with a company
+employee. Anything it read on a private board shared with others holds it exactly as before, the personal board's mark beside it.
+What stays shut is every standing place: shared notes and files, skills, labels, sprints, connectors, hooks, cron and
+configuration. It never moves a Todo of the board, or its parent, off it, by any route, and handing out work hands out no access: a
+session it starts for an employee outside the department acts for nobody. A copy of one of its chats takes every mark.
+
+### Who may reach it
+
+To reach one is to start it, message it, assign it a Todo, tag it or answer it. Its person may, in the app or through their
+connectors, and so may their other personal employees. So may another employee's session, **if nobody else is behind it**.
+
+Who is behind a session is kept in `session_people`, one row for each person: everybody who started it, dispatched it, woke it
+with a comment, answered its question or wrote in it (a message, one sent for later, typing in the terminal view, a spoken
+word, a file pushed into it, an edit of a queued message), with everybody behind its parent and behind each session that sent it
+something, and a copy has its source's. A row is the account whenever it is known, `@operator` for the gateway's own token and the
+messaging connectors, `unknown` for a browser with no account (or one that could not be read) and `nobody` where the gateway
+started it by itself (the board walk, a schedule). Who among them is the operator is worked out when it is asked, so confirming a
+choice, or handing it over, rewrites nothing; `unknown` counts as somebody else once a choice is confirmed. With somebody else
+behind it, a session reaches no personal employee, and is messaged by none; the refusal says so, and a new chat is free. A board
+member behind a session, one whose question they answered included, closes it the same way and leaves what it reaches of the
+company's alone. A chat from before this table has no row, and reaches no personal employee.
+
+A child's reply to a request a personal employee made comes back to it either way: the chat of a child that somebody else has
+since written in is closed to the employee that started it, which still gets the reply.
+
+A chat of the operator's that another owner writes in no longer acts for the operator on personal things. A way of starting a
+session that forgets to write a row fails shut, a way of writing into one that forgets would not, so every one records its author
+and `personal-department-reach.test.ts` goes over all of them.
 
 The person on a personal board is always its owner, for every Todo there: a new one, an occurrence of a
 repeating Todo, one moved onto the board, a sub-Todo, and every Todo below a root that moves. It is shown
@@ -148,10 +182,10 @@ round it: on the gateway's machine, in its database or its configuration (who a 
 asking an employee that has a shell to look there. The terminal, the files the app serves and the logs are not sorted by board.
 Somebody who sets out to read another person's things should be a board member, not an owner.
 
-**Until chats the operator started are judged by who writes in them**, a chat of the operator's that has read nothing private is open
-to every owner, as before, and another owner who writes in it still acts for the operator inside it. It is not closed by the
-confirmation. Where sign-in is turned off everyone who reaches the app is the operator, so nothing can be confirmed, and turning it
-off later leaves what is personal closed.
+**A chat of the operator's that has read nothing private** is open to every owner, as before, and is not closed by the confirmation.
+Another owner who writes in it is recorded behind it, and from then on it no longer acts for the operator on personal things (it
+reads and changes none of them), while the other owner loses none of their company powers. Where sign-in is turned off everyone
+who reaches the app is the operator, so nothing can be confirmed, and turning it off later leaves what is personal closed.
 
 ## A board a member made private
 
@@ -197,7 +231,7 @@ touched. See [Who can open a run](calendar.md#privacy).
 Its answers go back to whoever asked, so a session off those boards cannot message it or land a
 delegation in it, unless it is the session it reports to or one of its own children.
 
-**A session that has received private content is marked for the rest of its life.** The mark
+**A session that has received private content is marked for the rest of its life.** (A [person's own employee](#a-persons-own-employees) carries its person's personal board's mark from its first moment, and that one mark holds back none of what it says in its own words and is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
 sends: a reply to its parent, a message, a spawn or a delegation. The gateway refuses such a
 session, with a reason, and records each refusal in the session:
@@ -256,6 +290,11 @@ none of the above does anything.
 
 These are bound by the session's instructions only:
 
+- **How much a personal employee tells others.** Nothing can tell whether a sentence to a colleague holds something its person would
+  rather keep. What it has said cannot be called back, and the colleague's chat is read by whoever reads that colleague's chats, every
+  other owner included. And what another owner wrote earlier in a cron job, a hook, a Todo or a shared note can still ask it once
+  somebody else starts that: its author is not behind the session, so it may ask, and only the employee's instructions stop it
+  from answering. Closing that would close every cron job and hook to it.
 - **What a remote connector's client remembers.** Once the hour has passed, a conversation that read
   private content may still hold it, and the gateway no longer refuses its writes.
 - **An engine's own memory.** What a session remembers in Claude's, Codex's or another engine's

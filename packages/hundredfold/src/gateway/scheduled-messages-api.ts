@@ -1,3 +1,6 @@
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import type { Behind } from "../calendar/privacy/session-people.js";
+import { initDb } from "../shared/db.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { recordedPerson, type RequestPerson } from "../calendar/privacy/request-person.js";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
@@ -51,6 +54,8 @@ export interface ScheduledMessagesApiOptions {
   operatorUserId: () => string | undefined;
   /** Who the operator-side request is, so that when the message is due it is sent as them (call C79). */
   operatorPerson: () => RequestPerson;
+  /** Who is behind this request, as `session_people` keeps them (call C85): whoever edits a pending message is behind the chat it will be sent to. */
+  behind?: () => Behind;
   emit: ApiContext["emit"];
 }
 
@@ -240,6 +245,8 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
   if (!changes) return;
   const edited = updatePendingScheduledMessage(id, changes);
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
+  // It goes out as whoever set it, but these are the editor's words now: they are behind the chat from this moment.
+  if (changes.message !== undefined) recordWriters(initDb(), edited.targetSessionId, options.behind?.());
   tellViews(options, edited);
   nudgeScheduledMessageTicker();
   json(res, { scheduledMessage: serializeScheduledMessage(edited) });
