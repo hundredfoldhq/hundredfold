@@ -291,9 +291,13 @@
 /* The accent is a step darker by day and lighter by night than HeroUI's, so it
    reads at AA as text on every ground as well as under its own foreground; by
    night no single blue does both with white on it, so the foreground there is
-   the dark ink (the old palette made the same trade). */
+   the dark ink (the old palette made the same trade).
+   HeroUI's hover mixes a fill towards the text on it, which takes the accent
+   back under AA, so here it moves away from that text: darker under white,
+   lighter under the dark ink. */
 [data-theme="light"] {
   --accent: oklch(53% 0.195 253.83);
+  --accent-hover: color-mix(in oklab, var(--accent) 90%, black);
   --muted: oklch(48% 0.014 286);
   --accent-soft-foreground: color-mix(in oklab, var(--accent) 62%, var(--foreground));
   --success-soft-foreground: color-mix(in oklab, var(--success) 50%, var(--foreground));
@@ -302,6 +306,7 @@
 }
 [data-theme="dark"] {
   --accent: oklch(64% 0.195 253.83);
+  --accent-hover: color-mix(in oklab, var(--accent) 90%, white);
   --accent-foreground: var(--eclipse);
 }
 
@@ -351,8 +356,12 @@
 }
 /* A picked accent swatch is written inline on <html> under the product's names
    (hooks/use-root-css-variables.ts); HeroUI's controls read its own name for
-   the text on it. */
-:root[style*="--accent-contrast"] { --accent-foreground: var(--accent-contrast); }
+   the text on it. Its hover is darker in both themes: a swatch light enough for
+   black text has contrast to spare, and one under white text has not. */
+:root[style*="--accent-contrast"] {
+  --accent-foreground: var(--accent-contrast);
+  --accent-hover: color-mix(in oklab, var(--accent) 90%, black);
+}
 
 :root, [data-theme] {
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -1357,14 +1366,16 @@ h1, h2, h3, h4, h5, h6 {
    ============================================
    One ring for everything the keyboard reaches: 2px of --focus, 2px off the
    edge. A HeroUI control draws its own (its focus-ring utilities read the same
-   token), so the HeroUI classes are left out. */
-:where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab) {
+   token), so the HeroUI classes are left out. So is a menu's list: a click puts
+   focus on the list itself, where a ring would go round the whole menu and be
+   cut off by its surface; the item an arrow key moves to draws the ring. */
+:where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab, .menu) {
   outline: 2px solid var(--focus);
 }
 /* The offset is layered for the same reason as .focus-outline's: utilities
    can then move the ring. */
 @layer components {
-  :where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab) {
+  :where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab, .menu) {
     outline-offset: 2px;
   }
 }

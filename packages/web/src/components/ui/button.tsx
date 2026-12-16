@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils"
 const HERO_VARIANT = {
   default: "primary",
   destructive: "danger",
-  // The quiet destructive action of a confirmation: it keeps AA contrast where the filled red does not.
+  // The quiet destructive action of a confirmation, where a filled red would shout.
   "destructive-soft": "danger-soft",
   outline: "outline",
   secondary: "secondary",
