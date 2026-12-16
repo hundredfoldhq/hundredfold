@@ -515,8 +515,14 @@ between the two. **Which account is the operator?** names the account that is yo
 - Nothing is deleted. Choosing nobody puts the Todos back and turns the calendar back on if the choice turned it off.
 
 With one owner account it is the operator's by itself, once. With several, nothing changes until one of them chooses in
-**Settings → Calendar**; any owner account may choose, and an agent cannot. If the account that was chosen stops being an
-owner, or is deleted, the choice lapses and the page asks again. Other owner accounts keep both calendars as they were.
+**Settings → Calendar**; an owner account chooses its own account, and an agent cannot. If the account that was chosen
+stops being an owner, or is deleted, the choice lapses and the page asks again.
+
+Choosing is not confirming. Until the account is **confirmed**, other owner accounts keep both calendars as they were, and
+read the operator's. Confirming, after a list of what closes and to whom, makes the operator's calendar, Google events,
+scheduler runs, notices and personal board the operator's alone; every other owner account has a calendar and a personal board
+of its own, as a board member does, and no longer sees the operator's or a chat that has read it. See [One operator, several
+owner accounts](private-boards.md#one-operator-several-owner-accounts).
 
 Nothing turns the operator's calendar on by itself, because a calendar that is on may start runs. So where an account's
 own calendar is planning while the operator's is off, the account is not chosen by itself, the page says before you

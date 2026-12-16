@@ -14,7 +14,8 @@ alone. This page says what the gateway enforces about a private board, and what 
   acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
   the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
 - The operator, when the operator (or an instance owner) made the board private, or no other user
-  owns it.
+  owns it. Once the operator's account is [confirmed](#one-operator-several-owner-accounts), a board
+  another owner account made private is that owner's, and the operator is not on it.
 - The Todo Dispatcher the gateway starts for a Todo reads and acts on that one Todo, and nothing
   else on the board.
 
@@ -23,12 +24,68 @@ by the board of their root, and the app then offers no Dispatch, Dispatch later,
 mention on them. An agent a Todo had before it moved there can still be taken off it.
 
 A remote MCP call acts for the account behind its verified email. An allow-listed email with **no
-account acts as the operator**, so `gateway.remoteMcp.allowedEmails` is a trust list: add only
-people who may read everything the operator reads. See [Remote MCP](remote-mcp.md).
+account acts as the operator**, until the operator's account is [confirmed](#one-operator-several-owner-accounts) and
+for nobody after, so `gateway.remoteMcp.allowedEmails` is a trust list: add only people who may read
+everything the operator reads. See [Remote MCP](remote-mcp.md).
 
 To add or remove an employee, open the board and press **Employees on this board**, or **Share board**
 where the board can also be shared with people. Only the board's owner can. A board member can choose
 only employees that have worked on a board they are on.
+
+## One operator, several owner accounts
+
+`@operator` is one person, but an instance can have several owner accounts, who are different people. **Settings → Calendar →
+Which account is the operator?** names the account that is you. Until you **confirm** it, every owner account is the operator
+and reads everything personal, as it always has: a choice the gateway made for a lone owner, one made before this existed
+and one nobody has confirmed close nothing. Once it is confirmed:
+
+| | Another owner account |
+|---|---|
+| Open boards, the company board, sprints, hooks, cron, costs, engines, settings, people | As before: it is still an owner |
+| Chats with employees that carry nothing private | As before: every owner reads them all |
+| The operator's personal board, its Todos, its employees' chats | Nothing. They answer as a board that does not exist |
+| The operator's calendar page, Google events, scheduler runs, notices and live updates | Nothing |
+| Its own calendar, personal board and Google account | Its alone, as a member's are |
+| A private board | Only with a role on it. One it made private itself gives it the owner role, and the operator is not on it |
+| A chat that has read the operator's private things | Not there for it, on any route: message, one set for later, attachments, the queue, stop, reset, compact, detach, reattach, copy, archive, delete and bulk delete answer as for an id that does not exist, and so does naming it as the parent of something new or with a `~` tag in a comment. Only a scheduler run can still be stopped, and the answer says nothing of what it holds |
+| Its remote connector | Acts for it, not for the operator |
+
+It works both ways: the operator stops seeing what is personal to another owner. A browser paired by a code that has no account,
+and a connector whose email has none, stand for the operator only until it is confirmed. After, they keep the company and read
+nothing personal until someone signs in on them. The page that confirms lists each of them by name before its button, with how to
+keep it (sign in on the browser, connect the connector again with the operator's email), and lists what closes, to whom, which
+chats will act for nobody, and which messaging connectors go on acting for the operator, since anyone on one acts as the operator.
+Nothing closes before the button.
+
+After confirming, no other owner can take the place by choosing, demoting, disabling, deleting, making a reset link for the
+account or accepting an owner invite that was open before. The operator's account may hand over to another owner, or share
+everything again, after a list or a sentence saying what that does. A second owner account cannot be invited, promoted, re-enabled
+or set up until the first has confirmed, or chosen to share. If the operator's account stops being an active owner all the same,
+what is personal stays closed to every owner until someone on the gateway's machine chooses again.
+
+**Getting back in.** On the gateway's machine, with the app open or closed:
+
+```sh
+hundredfold operator-account show
+hundredfold operator-account set <email>
+hundredfold operator-account unset
+hundredfold operator-account recover [<email>]
+```
+
+`recover` makes the operator's account an active owner again if it was disabled or demoted, and prints a link, good once and for a day,
+that sets a new password. The choice and its confirmation stay. With the email of another owner account it makes that one the
+operator's, which is the way when the operator's account was deleted, and it says what that opens before it does it. Each use is
+recorded and shown on the setting beside who chose and when. None of it runs inside an agent's session.
+
+**What it cannot stop.** This keeps things private between people who trust each other. An owner runs the company, and so can reach
+round it: on the gateway's machine, in its database or its configuration (who a messaging connector answers to, for one), or by
+asking an employee that has a shell to look there. The terminal, the files the app serves and the logs are not sorted by board.
+Somebody who sets out to read another person's things should be a board member, not an owner.
+
+**Until chats the operator started are judged by who writes in them**, a chat of the operator's that has read nothing private is open
+to every owner, as before, and another owner who writes in it still acts for the operator inside it. It is not closed by the
+confirmation. Where sign-in is turned off everyone who reaches the app is the operator, so nothing can be confirmed, and turning it
+off later leaves what is personal closed.
 
 ## A board a member made private
 
