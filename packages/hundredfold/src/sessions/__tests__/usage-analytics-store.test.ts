@@ -288,7 +288,7 @@ describe("message kinds, problems and comments", () => {
 
   const event = (sessionId: string, kind: string, when: string) => db.prepare("INSERT INTO message_events (at_ms, session_id, kind) VALUES (?, ?, ?)").run(at(when), sessionId, kind);
   const comment = (n: number, authorKind: string, author: string, when: string, deleted: string | null = null) =>
-    db.prepare("INSERT INTO work_item_comments (id, work_item_id, author_kind, author, body, created_at, deleted_at) VALUES (?, 'MAR-1', ?, ?, 'x', ?, ?)")
+    db.prepare("INSERT INTO work_item_comments (id, work_item_id, author_kind, author, body, created_at, deleted_at) VALUES (?, 'wi_x', ?, ?, 'x', ?, ?)")
       .run(`wic_${String(n).padStart(12, "0")}`, authorKind, author, when, deleted);
   const kinds = (answer: UsageAnalytics) => answer.buckets.map((b) => b.messageKinds);
 

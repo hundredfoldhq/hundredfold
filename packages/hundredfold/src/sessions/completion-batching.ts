@@ -194,9 +194,10 @@ function compactCompletionRun(database: Database.Database, run: PendingQueueOrde
   }
   for (const row of run) {
     if (canonicalIds.has(row.id)) continue;
+    // Coalesced into the canonical row, whose turn delivers them: stamped as handed over, so never counted as not delivered.
     compacted += database.prepare(
-      "UPDATE queue_items SET status = 'cancelled' WHERE id = ? AND status = 'pending'",
-    ).run(row.id).changes;
+      "UPDATE queue_items SET status = 'cancelled', completed_at = ? WHERE id = ? AND status = 'pending'",
+    ).run(new Date().toISOString(), row.id).changes;
   }
   return compacted;
 }

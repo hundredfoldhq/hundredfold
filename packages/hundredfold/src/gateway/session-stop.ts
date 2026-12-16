@@ -1,7 +1,7 @@
 // `POST /api/sessions/:id/stop`, made durable: a stop cancels the messages
 // parked for the session as well as the turn, and a session stopped on purpose
 // then takes no message from anyone but the operator or whoever may stop it.
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { JsonObject, Session } from "../shared/types.js";
 import type { BackgroundTaskWait } from "../shared/session-waits.js";
 import { USER_STOP_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
@@ -14,6 +14,7 @@ import { hasOpenTypedTurn, interruptSessionTurn, killSessionEngines, sessionBack
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
 import { recordMessageEvent } from "../sessions/message-events.js";
+import { isScheduledReplay } from "../sessions/message-events-schema.js";
 
 export { isStoppedByUser } from "../sessions/stopped-marker.js";
 
@@ -32,8 +33,8 @@ export function endStopOnDeliberateSend(session: Pick<Session, "id">): void {
 }
 
 /** Refuse a message that would silently restart a stopped session. True when it refused. */
-export function refuseStoppedSession(res: ServerResponse, session: Session): boolean {
-  recordMessageEvent(session.id, "notDelivered");
+export function refuseStoppedSession(res: ServerResponse, session: Session, headers?: IncomingMessage["headers"]): boolean {
+  if (!isScheduledReplay(headers)) recordMessageEvent(session.id, "notDelivered");
   res.writeHead(409, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ status: "not_delivered", sessionId: session.id, error: STOPPED_SESSION_NOT_DELIVERED }));
   return true;

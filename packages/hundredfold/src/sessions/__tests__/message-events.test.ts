@@ -87,6 +87,37 @@ describe("what the database writes down by itself", () => {
     for (const { at: ms } of at) expect(Math.abs(Date.now() - ms)).toBeLessThan(10_000);
   });
 
+  it("does not count rows folded into another by a send-now, which that row's turn delivers", async () => {
+    const merge = await import("../queue-merge.js");
+    const id = session();
+    const dispatch = { attachments: [], speechDerived: false };
+    const [one, two, three] = ["a", "b", "c"].map((text) => queue.enqueueQueueItem(id, `key-${id}`, text, { dispatch }));
+    expect(merge.mergePendingQueueItems(`key-${id}`, three!)).toEqual([one, two]);
+    expect(rows()).toEqual([]);
+    expect(db.prepare("SELECT status FROM queue_items WHERE id IN (?, ?)").all(one, two)).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
+    // A parked message the operator withdraws is still not delivered.
+    const withdrawn = queue.enqueueQueueItem(id, `key-${id}`, "d", { dispatch });
+    queue.cancelQueueItem(withdrawn);
+    expect(rows()).toEqual([{ sessionId: id, kind: "notDelivered" }]);
+  });
+
+  it("does not count lateral sends folded into the survivor", async () => {
+    const supersede = await import("../queued-send-supersede.js");
+    const { lateralSendDedupeKey } = await import("../incoming-turn.js");
+    const from = session();
+    const to = session();
+    const key = `key-${to}`;
+    const make = (text: string) => {
+      const itemId = queue.enqueueQueueItem(to, key, text);
+      db.prepare("UPDATE queue_items SET dedupe_key = ? WHERE id = ?").run(lateralSendDedupeKey(from, to, text), itemId);
+      return itemId;
+    };
+    const [first, , last] = [make("one"), make("two"), make("three")];
+    expect(supersede.foldParkedLateralSends(key, last!)).toHaveLength(2);
+    expect(first).toBeTruthy();
+    expect(rows()).toEqual([]);
+  });
+
   it("counts a scheduled message that fails, once", () => {
     const id = session();
     const made = scheduled.insertScheduledMessage({ targetSessionId: id, sender: { kind: "operator" }, message: "later", sendAt: new Date(Date.now() + 3_600_000).toISOString() });

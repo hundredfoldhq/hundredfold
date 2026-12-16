@@ -6,6 +6,7 @@ import {
   ensureSessionCapability,
 } from "../mcp/identity.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "./callback-connection.js";
+import { SCHEDULED_REPLAY_HEADER } from "./message-events-schema.js";
 import { getSession, unarchiveSession } from "./registry.js";
 import { deletePendingArchive } from "./todo-archive-pending.js";
 import { isStoppedByUser } from "./stopped-marker.js";
@@ -59,7 +60,7 @@ export interface ScheduledMessageFireResult {
 }
 
 function replayHeaders(message: ScheduledMessage, gateway: { token?: string }, deps: ScheduledMessageFireDeps): Record<string, string> {
-  const headers = internalGatewayHeaders(gateway);
+  const headers = { ...internalGatewayHeaders(gateway), [SCHEDULED_REPLAY_HEADER]: "1" };
   if (message.sender.kind !== "session") return headers;
   const sessionId = message.sender.sessionId;
   return {

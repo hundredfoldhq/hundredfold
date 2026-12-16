@@ -21,15 +21,19 @@ CREATE INDEX IF NOT EXISTS idx_message_events_at ON message_events (at_ms, kind,
 /**
  * A queued message that is cancelled before it ran, and a scheduled message that fails, are written by several paths
  * (a withdrawal, a replacement, a clear, a crash recovery, a failed send), so they are caught where the status changes
- * rather than at each. A message that ran is never cancelled, so none of these is counted twice.
+ * rather than at each. A message that ran is never cancelled. A row folded into another (a send-now merging what was
+ * parked, a coalesced batch) is cancelled too, but delivered by the row it joined: those writers stamp `completed_at`,
+ * which the trigger leaves alone. The triggers are replaced on every start so an older definition never lingers.
  */
 export const CREATE_NOT_DELIVERED_TRIGGERS = `
-CREATE TRIGGER IF NOT EXISTS trg_message_events_queue_cancelled AFTER UPDATE OF status ON queue_items
-WHEN OLD.status = 'pending' AND NEW.status = 'cancelled'
+DROP TRIGGER IF EXISTS trg_message_events_queue_cancelled;
+DROP TRIGGER IF EXISTS trg_message_events_scheduled_failed;
+CREATE TRIGGER trg_message_events_queue_cancelled AFTER UPDATE OF status ON queue_items
+WHEN OLD.status = 'pending' AND NEW.status = 'cancelled' AND NEW.completed_at IS NULL
 BEGIN
   INSERT INTO message_events (at_ms, session_id, kind) VALUES (CAST(unixepoch('subsec') * 1000 AS INTEGER), NEW.session_id, 'notDelivered');
 END;
-CREATE TRIGGER IF NOT EXISTS trg_message_events_scheduled_failed AFTER UPDATE OF status ON scheduled_messages
+CREATE TRIGGER trg_message_events_scheduled_failed AFTER UPDATE OF status ON scheduled_messages
 WHEN OLD.status <> 'failed' AND NEW.status = 'failed'
 BEGIN
   INSERT INTO message_events (at_ms, session_id, kind) VALUES (CAST(unixepoch('subsec') * 1000 AS INTEGER), NEW.target_session_id, 'notDelivered');
@@ -48,3 +52,13 @@ export function migrateMessageEvents(database: Database.Database): void {
   database.exec(CREATE_COMMENTS_TIME_INDEX);
 }
 
+
+/**
+ * Sent on the request a scheduled message is replayed through. A replay the route refuses is failed by the scheduled
+ * message's own trigger, so the route does not count it a second time.
+ */
+export const SCHEDULED_REPLAY_HEADER = 'x-hundredfold-scheduled-replay';
+
+export function isScheduledReplay(headers: Record<string, string | string[] | undefined> | undefined): boolean {
+  return headers?.[SCHEDULED_REPLAY_HEADER] === '1';
+}

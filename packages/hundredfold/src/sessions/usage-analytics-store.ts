@@ -324,12 +324,13 @@ interface MessageCounts {
 /**
  * Message kinds and problems in one slice, from the events the gateway wrote down as they happened (`message-events.ts`).
  * The index holds every column read; each event probes the session set once, so an event of a session the filters leave
- * out, or of a session that is gone, is not counted.
+ * out, or of a session that is gone, is not counted. The index is named and the `+` keeps the planner from driving off
+ * the session set when a filter makes it small, which would scan every event ever written once for each slice.
  */
 function eventsStatement(): string {
   return `SELECT e.kind AS kind, COUNT(*) AS n
-    FROM message_events e
-    WHERE e.at_ms >= ? AND e.at_ms < ? AND e.session_id IN (SELECT id FROM ${MATCHING})
+    FROM message_events e INDEXED BY idx_message_events_at
+    WHERE e.at_ms >= ? AND e.at_ms < ? AND +e.session_id IN (SELECT id FROM ${MATCHING})
     GROUP BY e.kind`;
 }
 

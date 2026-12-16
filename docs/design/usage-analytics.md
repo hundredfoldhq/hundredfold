@@ -114,10 +114,10 @@ whether or not anyone reads it. So the gateway writes down a kind as each messag
 | Kind | Written when |
 |---|---|
 | `operatorToAgent` | The operator's message is accepted (typed, spoken, a quick capture, or the first message of a chat they start). |
-| `agentToOperator` | A turn's reply is stored in a session no other session is waiting on. |
+| `agentToOperator` | A turn's reply is stored in a session no other session is waiting on, or an agent pushes a file with a caption there. A turn that is answered and also carries an error is a reply and a `turnError`, as the role counts always had it. |
 | `agentToAgent` | A session's `send_to_session` is accepted, a child's report reaches its parent, a session spawns or delegates to another (the brief), or a reply is stored in a session that reports to another. |
 | `systemToAgent` | The gateway starts or feeds an agent: a Todo's start prompt, a scheduled or hook run, a connector's inbound message, or a notice it relays. |
-| `notDelivered` | A queued message is cancelled before it ran (a trigger on `queue_items`, so every path counts: withdrawn, replaced, cleared), a scheduled message fails (a trigger on `scheduled_messages`), or `send_to_session` is refused by a guard or because the session was stopped. |
+| `notDelivered` | A queued message is cancelled before it ran (a trigger on `queue_items`, so every path counts: withdrawn, replaced, cleared), a scheduled message fails (a trigger on `scheduled_messages`), or `send_to_session` is refused by a guard or because the session was stopped. Rows folded into another (a send-now merging what was parked, a coalesced batch) are cancelled but delivered by the row they joined: those writers stamp `completed_at`, which the trigger skips. A scheduled message the route refuses is counted by its own failure, and the replay carries a header so the route does not count it again. |
 | `turnError` | A turn settles as failed (`settleTurn`, once per turn). |
 | `limitStop` | A turn hits a rate or usage limit (`runRateLimitTurn`), whether it then waits, falls back or recovers. |
 
