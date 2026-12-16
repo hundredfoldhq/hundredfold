@@ -33,6 +33,17 @@ export function setHoldCheckStarter(next: StartCheck | undefined): void {
   startCheck = next;
 }
 
+/**
+ * Whether a held turn may run on this engine now, for a run that asks before it makes a session: a version nobody has
+ * tried is started on, and the run waits for it, as it waits for an engine out of allowance.
+ */
+export function heldEngineMayRun(engine: string, config: HundredfoldConfig): boolean {
+  if (!isHeldEngine(engine)) return false;
+  const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
+  const version = readEngineVersion(engine, bin);
+  return gateVerdict(engine, version, startCheck).ok;
+}
+
 export function heldTurnGate(
   session: Pick<Session, "id" | "engine">,
   employee: Pick<Employee, "remoteHost"> | undefined,

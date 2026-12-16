@@ -1,3 +1,5 @@
+import { standingOf } from "../../sessions/held/standing.js";
+import { heldEngineMayRun } from "../../sessions/held/turn-gate.js";
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
 import type { HookActor } from "../../board-hooks/types.js";
@@ -423,7 +425,9 @@ export class CalendarRuns {
     } else if (cap) {
       this.tellOverCap(owner, cap, timeZone);
     }
-    const reason = cap ?? (runnerRefusal(config, runner, this.now()) ? "engine_unavailable" : null);
+    // A run on a board member's calendar is held: it waits for the check of the engine's version, as it waits for an engine out of allowance.
+    const heldWait = standingOf(db, owner) === "member" && !heldEngineMayRun(runner.engine, config);
+    const reason = cap ?? (runnerRefusal(config, runner, this.now()) || heldWait ? "engine_unavailable" : null);
     return reason ? this.skip(owner, trigger, reason, fingerprint) : undefined;
   }
 

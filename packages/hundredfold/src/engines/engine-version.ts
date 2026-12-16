@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
-import fs from "node:fs";
 import { resolveBin } from "../shared/resolve-bin.js";
 
 /**
- * The version of the engine binary a process would start from, read each time a held process starts (engines update
- * themselves). `bin --version` is asked only when the file changed: its path, size and modification time are the key.
+ * The version of the engine binary a process would start from, read each time a held process starts: engines update
+ * themselves, and a wrapper or a link in front of one can be pointed at another version without a change to itself, so
+ * what `bin --version` says is not remembered.
  */
-const known = new Map<string, string>();
 
 export function parseEngineVersion(output: string): string | undefined {
   return /\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/.exec(output)?.[0];
@@ -20,22 +19,11 @@ export function readEngineVersion(name: "claude" | "opencode", override?: string
   } catch {
     return undefined;
   }
-  let key: string | undefined;
-  try {
-    const real = fs.realpathSync(bin);
-    const stat = fs.statSync(real);
-    key = `${real}\0${stat.size}\0${stat.mtimeMs}`;
-  } catch {
-    // a bare name that does not resolve to a file is asked every time
-  }
-  const cached = key === undefined ? undefined : known.get(key);
-  if (cached) return cached;
   let version: string | undefined;
   try {
-    version = parseEngineVersion(execFileSync(bin, ["--version"], { encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"] }));
+    version = parseEngineVersion(execFileSync(bin, ["--version"], { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] }));
   } catch {
     version = undefined;
   }
-  if (key !== undefined && version) known.set(key, version);
   return version;
 }
