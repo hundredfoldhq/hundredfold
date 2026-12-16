@@ -17,7 +17,7 @@ Schema (all fields optional except `op`):
 
 | field | type | notes |
 |---|---|---|
-| `op` | enum `read`, `set_todo`, `busy`, `time_off`, `override`, `work_block`, `skip`, `link_event`, `run`, `replan_from_now`, `settings` | |
+| `op` | enum `read`, `set_todo`, `busy`, `time_off`, `override`, `work_block`, `skip`, `link_event`, `run`, `replan_from_now`, `settings`, `repeat` | |
 | `owner` | string | person slot; default the session's requester; required when the session has none |
 | `from`, `to` | string | `read`, `time_off` |
 | `todoId` | string | `set_todo`, `skip`, and `work_block` when adding |
@@ -38,8 +38,9 @@ validated by the gateway, whose error names the missing or wrong field:
 | `work_block` (a Todo's placed block) | `id?` (omit to add for `todoId`), `start, end, pinned, doneMin, remove` |
 | `link_event` | `calendarId, eventId, board?, unlink?, ignore?` |
 | `time_off` | `from, to, note?` |
+| `repeat` (a repeating Todo) | none to list (`board?` narrows it); `id?` (omit to make), `board, template, rule, kind, fixedTime, stackLimit, leadMin, startsOn, endsOn, paused, confirm`: the series routes' own body; `remove: true` with `id` ends it, and `closeOpen` (`true` or `false`) says what happens to its open Todos, which is asked for when it has some. A private board's repeat is refused or left out as the routes do |
 | `run`, `replan_from_now`, `skip`, `read` | none beyond the top-level fields |
-| `settings` | none to read; to change, `set` (the settings of the owner's file, a nested one by its whole name, `runs.enabled`) or `limits` (`runsPerDay`, `monthlyUsd`, `concurrency`, `allowUnpricedModels`; the operator's alone), never both in one call, and no other argument. A refusal lists each problem with its line and says whether the change or the file already had it. Call C75, C76 |
+| `settings` | none to read; to change, `set` (the settings of the owner's file, a nested one by its whole name, `runs.enabled`) or `limits` (`runsPerDay`, `monthlyUsd`, `concurrency`, `allowUnpricedModels`; the operator's alone), never both in one call, and no other argument. The zone and hours beside the file are `timeZone`, `defaultSchedule` (together, over `PATCH /api/calendar/settings`) or `schedule` (`{ id, name, timeZone, weekly }`, or `{ id, remove: true }`, over `/api/calendar/schedules/:id`), one kind to a call; a read adds them. They are written under the same rule as the file (call 12). A refusal lists each problem with its line and says whether the change or the file already had it. Call C75, C76 |
 
 A field may be given beside `op` or inside `args`; the one beside `op` wins. `set_todo` acts on the
 calendar the Todo is on, and refuses an `owner` that is not it. `skip` acts on the calendar its repeating

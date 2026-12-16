@@ -29,7 +29,7 @@ import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
-import { CalendarError, causeOf, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
+import { CalendarError, causeOf, ownerFor, readCalendarBody, refuseSettingsWrite, type CalendarRequest, type CalendarRoute } from "./request.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
 import type { LiveWork } from "./series-live-work.js";
@@ -38,7 +38,7 @@ import type { CalendarRuns } from "./runs/service.js";
 import { scheduleWriteFor } from "./schedule-access.js";
 import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
 import {
-  ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
+  listSchedules, ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
   type OwnerSettingsPatch,
 } from "./store.js";
 import { canonicalTimeZone } from "./time.js";
@@ -123,6 +123,7 @@ function settingsBody(owner: string, deps: CalendarApiDeps) {
     enabled: row?.enabled ?? false,
     timeZone: ownerTimeZone(db, owner, config),
     defaultScheduleId: row?.defaultScheduleId ?? null,
+    schedules: listSchedules(db, owner),
     configPath: configPathOf(owner),
     configProblems: checkConfig(config, owner).problems,
     // Why runs are held though the file is not at fault (call C37).
@@ -177,6 +178,7 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
   if (patch.enabled !== undefined && caller.kind === "session") {
     throw new CalendarError(403, "calendar_owner_forbidden", "Only its owner turns a calendar on or off, in the app");
   }
+  refuseSettingsWrite(caller, owner);
   const config = r.deps.getConfig();
   refuseOperatorsOwnCalendar(r, owner, patch.enabled === true, config);
   try {
