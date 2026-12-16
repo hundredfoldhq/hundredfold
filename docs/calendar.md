@@ -83,7 +83,7 @@ Turning **Auto-schedule** off stops the planning, and takes away at once the Tod
 pinned, in the same change: one **Undo** puts back the setting and the blocks. A pinned block, a fixed time, and a block that is
 under way or over stay. **Remove from calendar** on the Planned line goes further: it takes every block that has not started,
 pinned ones too, and turns Auto-schedule off, as one change one **Undo** puts back. **Schedule it** turns Auto-schedule on
-again. A Todo at a fixed time has no Remove: change or clear its fixed time instead. A block that a meeting, busy time or a day off
+again. If the time of a block has been taken or has gone by the time you Undo, an unpinned block is left out (the calendar plans it new time) and the rest go back; a pinned block whose time has gone is left out, and one whose time is taken refuses the Undo and says why. A Todo at a fixed time has no Remove: change or clear its fixed time instead. A block that a meeting, busy time or a day off
 lands on while Auto-schedule is off is kept, and listed under **At risk** as overlapping time that is taken. Upgrading removes no block.
 
 **Sprints.** A Todo in a sprint that has not started is given no time until the sprint starts, and its blocks are taken

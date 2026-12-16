@@ -282,6 +282,48 @@ describe("Remove from calendar", () => {
     expect(remaining(todoId)).toBe(3);
   });
 
+  it("leaves out, when put back, a block whose time has been taken since, and puts the rest back", async () => {
+    const todoId = await threeBlocks();
+    const [first, ...rest] = await blocksOf(todoId);
+    const kept = spans(rest);
+    await patch(todoId, { autoSchedule: false });
+    await busy(first!.start, first!.end);
+    const reply = await undo(lastChange("entity = 'todo_schedule' AND entity_id = ?", todoId));
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    // The calendar plans what is left of the work again, in time that is free.
+    const back = await blocksOf(todoId);
+    expect(spans(back)).toEqual(expect.arrayContaining(kept));
+    expect(back.map((block) => block.id)).not.toContain(first!.id);
+    expect(back.some((block) => block.start < first!.end && block.end > first!.start)).toBe(false);
+    expect((await expectStatus(call("GET", `/api/work-items/${todoId}/schedule`), 200)).autoSchedule).toBe(true);
+  });
+
+  it("is refused when put back, whole, if the time of a pinned block has been taken since", async () => {
+    const todoId = await threeBlocks();
+    const [first] = await blocksOf(todoId);
+    await pin(first!.id);
+    await patch(todoId, { removeFromCalendar: true });
+    await busy(first!.start, first!.end);
+    const reply = await undo(lastChange("entity = 'todo_schedule' AND entity_id = ?", todoId));
+    expect(reply.status).toBe(409);
+    expect(reply.body).toMatchObject({ code: "calendar_block_no_room" });
+    expect(remaining(todoId)).toBe(0);
+    expect((await expectStatus(call("GET", `/api/work-items/${todoId}/schedule`), 200)).autoSchedule).toBe(false);
+  });
+
+  it("leaves out, when put back, a pinned block that is over by then, and puts the rest back", async () => {
+    const todoId = await threeBlocks();
+    const [first, ...rest] = await blocksOf(todoId);
+    for (const block of [first!, ...rest]) await pin(block.id);
+    await patch(todoId, { removeFromCalendar: true });
+    vi.setSystemTime(new Date(first!.end));
+    expect((await undo(lastChange("entity = 'todo_schedule' AND entity_id = ?", todoId))).status).toBe(200);
+    // The first is not put back in a time that has gone; the others are, and the calendar plans what is still to do.
+    const back = await blocksOf(todoId);
+    expect(back.map((block) => block.id)).not.toContain(first!.id);
+    expect(back.filter((block) => block.pinned).map((block) => block.start)).toEqual(rest.map((block) => block.start));
+  });
+
   it("is refused for a Todo with a fixed time, which says where to change it", async () => {
     const todoId = await createTodo({ title: "Meeting" });
     await schedule(todoId, { fixedStart: at(TUESDAY, "09:00"), fixedDurationMin: 30 });

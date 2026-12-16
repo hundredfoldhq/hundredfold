@@ -314,13 +314,35 @@ function takenWith(db: DatabaseType, change: CalendarChange): CalendarChange[] {
     .filter((block) => todoOfChange(block) === change.entityId);
 }
 
-/** Put those blocks back, those not over, and not where one has been put back since. */
+/**
+ * Put those blocks back, those not over, and not where one has been put back since. One whose time has been taken since
+ * is left out when the calendar places it (nothing was set by hand, and the Todo is on Auto-schedule again, so it finds
+ * new time); a pinned one was put there by a person, so the undo is refused with the reason, as one of a move is.
+ */
 function returnTaken(db: DatabaseType, change: CalendarChange, { author, actor, placing }: Pick<UndoContext, "author" | "actor" | "placing">): void {
   const taken = takenWith(db, change).filter((block) => !readBlock(db, block.entityId) && Date.parse(String(block.before!.end)) > placing.now);
-  if (taken.length === 0) return;
-  commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => {
-    for (const block of taken) {
+  const put = (set: ChangeSet, blocks: CalendarChange[]): void => {
+    for (const block of blocks) {
       returnBlock({ db, set, change: block, actor, placing }, withItsRun(db, block.before as Omit<WorkBlock, "id" | "owner" | "version">, UNDONE));
     }
-  });
+  };
+  const write = (blocks: CalendarChange[]): void => void commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => put(set, blocks));
+  const pinned = taken.filter((block) => block.before!.pinned === true);
+  const loose = taken.filter((block) => block.before!.pinned !== true);
+  if (pinned.length > 0) write(pinned);
+  if (loose.length === 0) return;
+  // All of them together; if one has no room, each on its own set, so the ones that have it go back.
+  if (!noRoomFor(() => write(loose))) return;
+  for (const block of loose) noRoomFor(() => write([block]));
+}
+
+/** Run a write, and say whether it was stopped for want of room. Any other failure is let through. */
+function noRoomFor(write: () => void): boolean {
+  try {
+    write();
+    return false;
+  } catch (error) {
+    if (error instanceof CalendarError && error.code === "calendar_block_no_room") return true;
+    throw error;
+  }
 }
