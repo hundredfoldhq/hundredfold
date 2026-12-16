@@ -37,10 +37,19 @@ interface TodoRow {
   fixedStart: string | null;
   fixedDurationMin: number | null;
   periodStart: string | null;
+  sprintStatus: string | null;
+  sprintReason: string | null;
 }
 
 const flag = (field: "due" | "start") =>
   `EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = work_items.id AND p.field = '${field}')`;
+
+/** The status of the sprint a Todo is in, which for a sub-Todo is its root's. */
+const SPRINT_STATUS_SQL = `(SELECT s.status FROM work_item_sprints ws JOIN sprints s ON s.id = ws.sprint_id WHERE ws.work_item_id = work_items.root_id)`;
+
+/** Why its root last moved sprint: `carried` when a sprint closed with the work unfinished (work-items/sprints.ts). */
+const CARRIED_SQL = `(SELECT json_extract(e.detail, '$.reason') FROM work_item_events e
+    WHERE e.work_item_id = work_items.root_id AND e.kind = 'sprint_changed' ORDER BY e.rowid DESC LIMIT 1)`;
 
 /**
  * Every Todo with a block on this calendar, closed ones included (FR-028), and every open one on it that the placer
@@ -54,7 +63,9 @@ const TODOS_SQL = `
     ts.auto_schedule AS autoSchedule, ts.min_chunk_min AS minChunkMin, ts.no_chunks AS noChunks,
     ts.daily_cap_min AS dailyCapMin, ts.schedule_id AS scheduleId, ts.deadline_kind AS deadlineKind,
     ts.fixed_start AS fixedStart, ts.fixed_duration_min AS fixedDurationMin,
-    (SELECT period_start FROM calendar_occurrences o WHERE o.todo_id = work_items.id) AS periodStart
+    (SELECT period_start FROM calendar_occurrences o WHERE o.todo_id = work_items.id) AS periodStart,
+    ${SPRINT_STATUS_SQL} AS sprintStatus,
+    CASE WHEN ${SPRINT_STATUS_SQL} = 'planned' THEN ${CARRIED_SQL} END AS sprintReason
   FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
   WHERE work_items.id IN (SELECT todo_id FROM calendar_work_blocks WHERE owner = @owner)
     OR (work_items.status NOT IN ('done', 'cancelled') AND ${CALENDAR_OF_TODO_SQL} = @owner
@@ -64,6 +75,12 @@ const TODOS_SQL = `
 const dateOf = (at: string, dateOnly: number): PlacerDate => (dateOnly === 1 ? { date: at.slice(0, 10) } : { at });
 
 const isClosed = (status: string): boolean => status === "done" || status === "cancelled";
+
+/** A Todo in a sprint that has not started waits for it, unless it was carried there from one that closed. */
+function sprintWaitOf({ sprintStatus, sprintReason }: TodoRow): Pick<PlacerTodo, "sprintWait"> {
+  if (sprintStatus !== "planned") return {};
+  return { sprintWait: sprintReason === "carried" ? "carried" : "planned" };
+}
 
 function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>): Omit<PlacerTodo, "avoid"> {
   return {
@@ -83,6 +100,7 @@ function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>)
     deadline: row.dueAt ? { due: dateOf(row.dueAt, row.dueDateOnly), kind: row.deadlineKind ?? "soft" } : null,
     start: row.start_at ? dateOf(row.start_at, row.startDateOnly) : null,
     fixed: row.fixedStart && row.fixedDurationMin ? { start: row.fixedStart, durationMin: row.fixedDurationMin } : null,
+    ...sprintWaitOf(row),
   };
 }
 

@@ -149,14 +149,40 @@ function returnBlock({ db, set, change, placing }: Undo, before: Omit<WorkBlock,
   if (why) throw noRoom(why);
 }
 
+type Span = Pick<WorkBlock, "start" | "end">;
+const sameTime = (one: Span, other: Span): boolean => one.start === other.start && one.end === other.end;
+
+/**
+ * Make room for a block to move back to the time it left, or throw why it can't be there: that time has been taken
+ * since, and the calendar would only move the block again. Without this the undo would answer that it was done, and the
+ * block would be somewhere else. Answers what to ask once the block and its Todo's progress are written, or nothing
+ * for one that was over when it was moved, which is a record of what was.
+ */
+function roomForMove({ db, set, change, placing }: Undo, block: WorkBlock, back: WorkBlock): ((moved: WorkBlock) => void) | undefined {
+  const over = Date.parse(back.end);
+  if (over <= Date.parse(change.at)) return undefined;
+  if (over <= placing.now) throw noRoom(PASSED);
+  const others = standing(db, set.owner, new Set([block.todoId]), placing).filter((other) => other.id !== block.id);
+  const full = makeRoom(db, set, back, undefined, { ...placing, keep: new Set([block.id]) });
+  if (full) throw noRoom(full);
+  return (moved) => {
+    const [why] = unsettled(db, set.owner, [moved, ...others], placing).values();
+    if (why) throw noRoom(why);
+  };
+}
+
 function restoreBlock(undo: Undo): void {
   const { db, set, change, actor } = undo;
   const block = readBlock(db, change.entityId);
   if (!change.before) return deleteBlock(db, set, block!, UNDONE);
   const before = withItsRun(db, change.before as Omit<WorkBlock, "id" | "owner" | "version">, UNDONE);
   if (!block) return returnBlock(undo, before);
-  updateBlock(db, set, block, { ...block, ...before }, UNDONE);
+  const back = { ...block, ...before };
+  const verify = sameTime(block, back) ? undefined : roomForMove(undo, block, back);
+  const moved = updateBlock(db, set, block, back, UNDONE);
   addProgress(db, set, block.todoId, -progressOf(db, change), actor);
+  // After the progress: with it still marked done the calendar would cut the block short.
+  verify?.(moved);
 }
 
 const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {

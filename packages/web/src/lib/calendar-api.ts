@@ -97,7 +97,7 @@ export interface DeadlineWire {
   state: DeadlineStateWire | null
 }
 
-export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot"
+export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot" | "sprint_not_started"
 
 export interface UnscheduledWire {
   todoId: string

@@ -169,6 +169,7 @@ export function hardAtRisk(calendar: Calendar, pass: Pass): Set<string> {
 }
 
 function whyUnplaced(calendar: Calendar, job: Job): UnplacedWhy {
+  if (job.sprintWait) return "sprint_not_started"
   if (total(calendar.scheduleSpans(job.todo.scheduleId)) === 0) return "no_schedule"
   if (job.dueAt !== null && job.dueAt > calendar.horizonEnd) return "beyond_horizon"
   return job.todo.noChunks ? "no_single_slot" : "no_free_time"
@@ -204,7 +205,8 @@ export function atRiskList(calendar: Calendar, pass: Pass, deadlines: DeadlineSt
     state === "on_track" ? [] : [{ kind: "deadline", todoId, state, shortfallMin }],
   )
   const waiting = unplaced
-    .filter((item) => item.why !== "beyond_horizon")
+    // Neither is a fault: the work is further out than the plan, or it waits for its sprint to start.
+    .filter((item) => item.why !== "beyond_horizon" && item.why !== "sprint_not_started")
     .map((item): AtRiskItem => ({ kind: "unplaced", ...item }))
   const guesses = pass.jobs.filter(needsEstimate).map((job): AtRiskItem => ({ kind: "needs_estimate", todoId: job.todo.id }))
   return [...late, ...waiting, ...guesses, ...conflicts(calendar, pass)]

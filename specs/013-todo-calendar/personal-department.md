@@ -1,0 +1,366 @@
+# One operator, personal departments and recurring work
+
+**Status**: proposed 2026-12-16. Nothing here is built until the operator agrees the shape. The requirements are
+FR-080 to FR-094 in [spec.md](spec.md), the calls C78 to C90 in [plan.md](plan.md), the build order in
+[tasks.md](tasks.md), and what it changes elsewhere in [changes-to-other-specs.md](changes-to-other-specs.md).
+
+What the operator decided (2026-12-15), which this does not reopen: one calendar for each person, with no overlay;
+several employees of their own, in a personal department; they see what the person sees and no more; they talk freely
+with other employees, both ways; the scheduler is one of them.
+
+`G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`. Lines read at `f15626a02`.
+
+## What already exists
+
+| `path:line` | What it is | Used / rejected |
+|---|---|---|
+| `G/calendar/privacy/readable.ts:49`, `:61` | `isInstanceOwner`, and `personSlots`: **every** active owner account holds `@operator` beside its own slot | The one place that makes a second owner the operator. Changed by C78. Checked by running it: with two owner accounts, both read the board with `personal_owner = '@operator'` |
+| `G/calendar/privacy/readable.ts:71` | `operatorIsMember`: the operator is on a private board any owner account made private | Amended by C78 |
+| `G/calendar/privacy/requesters.ts:57` | A remote connector of any active owner account acts for `@operator` | Amended by C78, or a second owner's connector would still read everything |
+| `G/accounts/request-account.ts:16` | `requestAccountId`: a paired browser, the bearer token and an unreadable accounts table all give no account, and no account reads as `@operator` | Split by C79: the gateway's own token stays the operator, and a browser with no account stops being one. Otherwise any browser another owner once paired would still read everything |
+| `G/calendar/notices.ts:115`, `warnings.ts:53`, `recent-changes.ts:70`, `google/wanted.ts:43`, `google/boards.ts:16`, `privacy/readable.ts:98` and `:125`, `privacy/session-calendars.ts:29`, `privacy/decision-access.ts:27`; `G/gateway/todo-board-move.ts:26` | The gateway's own work, where `personSlots` with no account means the operator | Must not close. The split is made where a request is identified (C79) |
+| `G/sessions/scheduled-message-fire.ts:61` | A message set for later is sent with the gateway's own token, and who set it is dropped | Sent as whoever set it, or another owner's would arrive as the operator's (C79, C85) |
+| `G/gateway/private-session-gate.ts:46` | `mayMessageSession`, and `mayUse` below it: a person may message any chat, and stop, reset, detach, reattach, compact, attach to or delete it or clear its queue, one they can't read included. Harmless while every owner is the operator | A chat a person can't read isn't there for them, on any route (C78) |
+| `G/gateway/todo-session-tags.ts:56`, `G/gateway/api.ts:1246`, `G/gateway/terminal-api.ts:52` | A chat can also be named by a `~` tag in a comment, or as the parent of a new chat, delegation or terminal. Each leaves out only closed runs, and the first two deliver words into it | The same rule: one the caller can't read is an id that doesn't exist (C78) |
+| `G/gateway/api.ts:2577` | `bulk-delete` takes a list of ids and leaves out only closed scheduler runs, so the check on one session never sees it | Leaves out every chat the caller can't read (C78) |
+| `G/accounts/routes-people.ts:85`, `:97`, `:113` | Any owner may demote, disable or delete any account, and is handed the link that resets its password | Refused for the operator's account, or another owner could take its place (C79) |
+| `G/gateway/api.ts:1752` | A pairing code is made only on the gateway's own machine | Used as it is: an owner elsewhere can't pair a browser to get round C79 |
+| `G/calendar/caller.ts:25` | `ownerForPerson`: a signed-in owner who names no calendar means `@operator`'s | The default becomes their own for another owner (C78) |
+| `G/calendar/series-access.ts:21`, `G/calendar/google/boards.ts:20`, `G/calendar/privacy/boards.ts:100`, `G/gateway/private-session-gate.ts:50` | Powers over the company (write on every board they read, make a department private, stop a run) asked as "holds the `@operator` slot" | Have to ask for the owner role instead, or a second owner would lose them |
+| `G/board-hooks/actor.ts:46`, `:94`, `G/calendar/hooks/actor.ts:32`; `G/calendar/privacy/boards.ts:80`, `G/calendar/hooks/payload.ts:105`, `G/calendar/causes.ts:85` | `boardMemberIdOf` answers two questions: **who acted** (the first three) and **whose calendar it is** (the last three) | Split. Acting stays by role, or a second owner's work on a company board would stop setting off hooks. Whose calendar follows C78, so a hook is told of theirs as of a member's |
+| `G/calendar/privacy/readable.ts:88` | `employeeIsMember`: an employee of a private board's department is on it, **except** on a personal board | The exception goes (C81). Run today, an employee whose department is a personal board is not a member of it |
+| `G/calendar/privacy/readable.ts:94` | `sessionIsMember`: a session reads through its employee **or** the person it acts for | For a personal employee only its own person counts (C82) |
+| `G/calendar/privacy/readable.ts:200` | `hiddenBoards`: a session's lists leave out **every** private board it did not name, its own included | Amended for a personal employee: its person's personal board is listed, or a plain list would miss the personal Todos. The others stay out, which is what stops a list from marking a session by accident |
+| `G/calendar/privacy/requesters.ts:45` | `dispatchRequester`: a dispatched session acts for the Todo's person, or for nobody, **whoever pressed Dispatch** | Not enough to judge C85 on: another owner could dispatch any employee to go and ask. C85 records who is behind a session |
+| `G/gateway/todo-comment-routing.ts:68` | `commentAccountOf`: the account behind a comment is known | Used by C85 for tags and answers |
+| `G/gateway/org-yaml-files.ts:107` | `WRITABLE_FIELDS`: any owner may change an employee's department and persona, and any agent that can edit `org/` can too | So the file alone can't decide who is in a personal department (C81) |
+| `G/work-items/blocker-addressee.ts:52` | A blocked Todo whose person is **any** owner account is brought to `@operator` | Follows C78: to the person it belongs to |
+| `G/gateway/private-boards.ts:78` | `personalBoard`: every personal board is already a department with a slug and a prefix | The personal department is this, not a new thing |
+| `G/work-items/department-scope.ts:93`, `:126` | `mayHoldTodo` and `cronTargetRefusal` | **Rejected**: `scoped` and `dedicated` confine employees to their department and close the calendar to them, the opposite of what is wanted. A personal department stays `open` in this sense |
+| `G/work-items/assignment.ts:90` | `departmentAfterAssignment`: with open departments a Todo follows its assignee's department | Run today, assigning a shared Todo to an employee of a personal board **moves it onto that board**, out of everybody else's sight. C83 stops it |
+| `G/gateway/api.ts:4110` | A delegation with no Todo makes one in the delegate's department | The same trap for a new Todo (C83) |
+| `G/calendar/privacy/dispatch-refusal.ts:29` | `dispatchRefusal`: the one rule every start asks, which refuses all of a personal board | Amended by C83. Every route already asks here |
+| `G/board-walk/board.ts:94` | The board walk never starts a personal-board Todo, nor is shown one | Kept: its prompt and transcript are the company's |
+| `G/calendar/privacy/marks.ts:74` | `inheritMarks`: whatever a marked session sends marks who receives it | Amended by C84 |
+| `G/calendar/privacy/mark-readers.ts:43`, `G/gateway/private-mark-rules.ts:301`, `:328` | Where a marked session may write, and the rule for each kind of route | Amended by C84 for the first table; the second is untouched |
+| `G/gateway/private-session-gate.ts:41` | `mayMessageSession`: a session off the boards a marked one carries may not message it | Amended by C85 |
+| `G/calendar/privacy/run-sessions.ts:35` | `opensRunsOf`: a run on `@operator`'s calendar is open to every employee's session | Amended by C86 |
+| `G/calendar/runs/gates.ts:47`, `G/calendar/runs/confine.ts:34` | A run may already name an employee, if the operator allows it, and is confined to two tools whoever it runs as | Used as it is, with one exception to the allow-list (C86) |
+| `G/accounts/member-chat-access.ts:14` | No board member may message any session | Why members get no personal employees yet (C88) |
+| `G/gateway/org-api.ts:208` | Employees can be edited over the API, and not made | C88 adds making and removing, for personal employees only |
+| `G/gateway/budgets.ts:18`, `G/calendar/runs/store.ts:143` | A monthly cap for each employee; what a calendar's runs cost since a date | Both used by C87 |
+| `G/calendar/series.ts:258`, `:283` | An occurrence may carry an assignee, and is marked never to start by itself | C89 adds the start |
+| `G/work-items/dispatch-schedule.ts:76` | `armDispatchSchedule`: a Todo started when its start date comes | Used by C89. No second timer |
+| `G/cron/runner.ts:116`, `G/work-items/store.ts:79` | **Every cron job with a prompt already makes a Todo on the company board each time it runs**, closed by itself when the run succeeds. Only built-in action jobs make none | So "a cron job may make a Todo" needs no work. What is missing is a way to make none (C90) |
+
+## 1. One operator (C78, C79)
+
+`@operator` is one person. The setting that names the operator's account decides it. Once an account is chosen and
+confirmed, other owner accounts keep every power over the company and lose sight of what is personal to the operator. It
+works both ways: the operator loses sight of what is personal to them.
+
+| What | Another owner account, once the operator's is confirmed |
+|---|---|
+| Open boards, the company board, sprints, hooks, cron, costs, engines, settings, people | As now |
+| Chats with employees that carry nothing private | As now: every owner reads them all |
+| The operator's personal board, its Todos, its employees' chats | Nothing. It answers as a board that does not exist |
+| The operator's calendar page, Google events, scheduler runs, notices and live updates | Nothing |
+| Their own calendar, personal board, Google account, personal department | Theirs alone, as a member's are |
+| A private board | Only with a role on it, as for a member. One they made private themselves gives them the owner role, in the same step for those made before |
+| A chat that has read the operator's private things | Closes to them, and an open one is cut off at once, as when anyone loses a board. **It is not there for them on any route**: message, one set for later, attachments, the queue, stop, reset, compact, detach, reattach, copy, archive, delete and bulk delete answer as for an id that doesn't exist. So does naming it as the parent of something new, or with a `~` tag in a comment. Otherwise they could write blind into it and have it change private Todos, or end its work. This holds for a personal employee's chats and for any other employee's that has read something personal |
+| Stopping work they can't see | A scheduler run, as now, with an answer that says nothing of what it holds. Nothing else. What such a chat may spend is held by the employee's monthly cap, which they can set |
+| Their remote connector | Acts for them, not for `@operator` |
+| A browser with no account (paired by code), or a connector whose email has none | The company as now, and nobody's personal things until someone signs in on it |
+
+**What it does not hide.** The operator's calendar is open to every employee, so an employee another owner is chatting
+with can still read its times, the titles of shared Todos and those of busy blocks not kept as private words. It can't
+read private Todos or Google titles. A chat the operator started that has read nothing private is open to every owner, as
+now, and another owner may write in it. From then on it acts for nobody where personal things are concerned, or they could
+have it change the operator's (it is the same record as in section 3, "Who can reach it").
+
+**Choosing is a privacy decision.** Before it is saved, the page lists what closes and to whom, the private boards, the
+browsers and the connectors with no account included, and asks once. Nothing closes before that. An account the gateway
+chose by itself, because it was the only owner, or that somebody chose before this existed, folds the calendars and closes
+nothing until it is confirmed. `confirmed_at` on the setting's row is what tells them apart.
+
+| Who may | While nothing is confirmed | Once it is |
+|---|---|---|
+| Choose and confirm | A signed-in owner, **their own account only**. The gateway's own token, any | The chosen account may hand over to another owner, after a list saying that everything personal goes to them. The gateway's own token |
+| Unset it, which shares everything again and says so first | Any signed-in owner, as a decision to share | The chosen account, or the gateway's own token |
+| Demote, disable or delete the chosen account, or make its reset link | Any owner, as now | The gateway's own token. The chosen account itself may make its own link, and the rest only after it has handed over or unset |
+| Sign the chosen account out of its browsers | Any owner | Any owner: it shows nothing, and helps when a browser is stolen |
+| Choose again when the chosen account is no longer an active owner | | The gateway's own token alone. Personal things stay **closed** to everybody else until then |
+
+- "The gateway's own token" means a person on its machine, with `hundredfold operator-account`: `show`, `set <email>`,
+  `unset` and `recover` (below). No agent session may do any of it.
+- Confirming ends every open reset link of that account, since another owner may be holding one, and offers to sign out its
+  other browsers.
+- Every owner sees who is the operator, who chose it and when. So an owner who takes the place first, before the right
+  person does, is seen at once. They learn nothing they could not already read, and the machine puts it right.
+- A second owner can't be invited, promoted, re-enabled or set up until the only one has confirmed, or has chosen to
+  share. Otherwise the newcomer would read everything on the first day. Accepting an owner invite checks it too, in the same
+  transaction, since one may be open already when this arrives.
+- An account that can't be looked up reads nothing personal. Today that failure reads as the operator.
+- Where sign-in is turned off, everyone who reaches the app is the operator, so nothing can be confirmed. Turning it off
+  later leaves personal things closed.
+
+**Confirming must not shut the operator out.** What has no account stands for `@operator` today and stops doing so, so the
+page lists each of these by name before the button, and how to keep it. The button is there only in a browser signed in as
+the account being confirmed, so at least that one goes on working.
+
+| What has no account | After confirming | To keep it |
+|---|---|---|
+| A paired browser (listed by name and when last used) | Loses the personal things, keeps the company. Where one would show, it offers the sign-in form | Sign in on it |
+| A remote connector whose email has no account (listed by email) | The same | Connect it again with the chosen account's email. Giving that email an account of its own would make it another person |
+| A messaging connector, and a voice call through it | As now: it acts for the operator. The list says who each one answers, since anyone on it acts for the operator | Nothing to do, or take somebody off it |
+| A cron job, a board hook, the board walk | As now: each acts for nobody, and has never read the personal board unless its employee was lent to it | Nothing to do |
+| A scheduler run, and a session dispatched on a Todo whose person is the operator | As now: the calendar's own, and that Todo's board only | Nothing to do |
+| A chat opened from a browser with no account, and work any chat of the operator's had handed out (listed by number) | Acts for nobody. It goes on working for the company and reads nothing more that is personal, since nobody can say which owner opened it | Open a new chat once signed in |
+| A dispatch set for later from such a browser | Starts on a shared board as set. On the personal board it is refused, with a notice. The same where the account that set it has since been deleted | Set it again |
+| A message set for later from such a browser | Sent as set. It is refused, with a notice, to a chat that has read something private | Set it again |
+| The operator's time zone, and making a department private, from such a browser | Refused, with the sign-in form: one would change the operator's calendar, the other would record the operator as having done it | Sign in on it |
+| A script that uses the gateway's own token | As now: it acts for the operator | Nothing to do |
+
+What such a chat acts for is settled by one rule, since the stored row keeps its own date and not where its access
+came from. Every `started` or `inherited` row for `@operator` dated before the confirmation acts for nobody. Rows from
+a connector, a dispatch or a scheduler run stay as they are. A session made afterwards inherits what its caller acts
+for **as judged then**, never the stored row. The cost is that work a messaging chat had handed out before the
+confirmation loses the personal things too; what it hands out afterwards doesn't.
+
+**`@operator` itself keeps its meaning.** In the gateway's own work, `personSlots` with no account means the operator:
+for notices, warnings, recent changes, what goes to Google, decisions, and what a messaging connector's chat may read.
+None of that closes. What changes is where a **request** is identified: `requestAccountId` has to tell apart the
+gateway's own token, no account, and an account that can't be read or is no active owner's, and only the first stands
+for the operator. Closing it inside `personSlots` would silence the operator's own notices.
+
+**Getting back in.** One command on the gateway's machine, in the documentation and at the foot of the page that
+confirms: `hundredfold operator-account recover [<email>]`. It makes the chosen account an active owner again if it
+had been disabled or demoted, and prints a link, good once and for a day, that sets a new password and signs in. The
+choice and its confirmation stay. With the email of another owner account it makes that one the operator's, which is
+the way when the chosen account was deleted, and it says what that opens before it does it. Each use is recorded, and
+shown beside who chose and when, so nobody can run it unseen. It proves it is on the machine as `hundredfold pair`
+does, and refuses when run inside an agent's session.
+
+**What it can't stop.** An owner runs the company, and so can reach round this: on the gateway's machine, in its database or
+its configuration (who a messaging connector answers to, for one), or by asking an employee that has a shell to look there.
+The app has ways there too: a terminal on the host, the files it serves, the logs. None of them is sorted by board, and
+they reach the calendar files, employees' files and engines' own transcripts.
+This keeps things private between people who trust each other. It is no defence against an owner who sets out to read them;
+somebody like that should be a board member. The documentation and the page that confirms it say so in those words.
+
+Until an account is confirmed on an instance with several owners, everything stays shared as it is today, except that
+nobody can add a personal employee: it would belong to two people.
+
+**Where it lands.** `personSlots`, `operatorIsMember` and the connector's requester ask one function, "does this account
+stand for the operator". Until the choice is confirmed it answers as today, yes for every owner. The calendar's alias asks
+something else, which account is chosen, so it works without a confirmation. Checks about running the company ask for the
+owner role, and the four in the table above that read the slot today are changed to. Every use of either is listed in the
+pull request and tested from both sides, because one left on the wrong side either leaks or takes a power away.
+
+## 2. The operator's other calendar (C80)
+
+The operator's account has a second calendar under its own name. The release's alias sends its Todos to `@operator`'s and
+turns it off if nobody typed anything on it. If somebody did, it stays, and **Bring over** moves what was typed. Only the
+chosen account can press it, it never runs by itself, and it shows first what it would do.
+
+The rule for words: `@operator`'s calendar is read by every employee and the other one is not. So **every title, note and
+reason that moves becomes a private word**, shown to others as "Busy", until its owner types it again. Times do become
+visible, as busy time. The names of working hours can't be hidden, because the planner's reasons show them, so the
+preview lists them. Where the two calendars are in different time zones, working hours with no zone of their own, changed
+days and repeats keep their clock time, which is then another moment. The preview says so and shows each.
+
+| Table, or file | Rule |
+|---|---|
+| `calendar_owners` | Not moved. `@operator`'s row keeps its zone and defaults. If that calendar was never turned on, it takes the other's zone and is turned on. The other's row ends off |
+| `todo_schedule` | Not touched. The alias already answers `@operator`, and its `schedule_id` works again once the hours have moved |
+| `calendar_schedules` | Moved with their ids. One equal in hours and zone to one of the same name there is not: what names it is pointed at that one. Same name, other hours: moved as "<name> (2)" |
+| `calendar_day_overrides` | Kept by date and clock time. Moved, unless `@operator` has one that day. Then `@operator`'s stays, and the other is listed as left behind |
+| `calendar_busy_blocks`, and the side table of their kinds | Moved with their ids. A whole-day one is stored as the instants its day began and ended in the old zone, so where the zones differ it is cut again to the same dates in the new one |
+| `calendar_work_blocks` | Those set by hand and those with work done: moved with their ids. The rest were released when the alias applied. Two pins that now overlap both stay, as a conflict |
+| `calendar_deadline_states` | Deleted. The next placement writes them |
+| `calendar_series`, `calendar_occurrences` | The series changes owner and keeps its id, so no Todo is made twice. Its words are the board's, not the calendar's, so nothing new is shown |
+| `calendar_connections`, `calendar_external_events`, `calendar_google_events`, and the token file | Moved together if `@operator` has no Google account connected. The token file's name comes from the owner: the new one is written first, then the rows change in one transaction, then the old file goes, so a crash leaves a spare file and never a lost connection. If both are connected, `@operator`'s stays and the other is disconnected in the usual way. Titles still show only to the owner and those on their personal board |
+| `calendar_private_words` | Follows what it is about |
+| **`calendar_runs`** | **Never moved.** Its owner decides who reads the transcript (call C38). Past runs stay readable by the person, through their own slot |
+| `calendar_changes` | Not moved: it holds words. Undoing one of them is refused afterwards, with the reason |
+| `calendar_notices`, `calendar_hook_runs` | Not moved: logs |
+| `calendar_causes` | `repair` and `owed` rows are deleted, `series:` rows follow their series, `run:` rows stay |
+| `calendar/user-<id>.md` | If `calendar/operator.md` is still as shipped, the other's text replaces it. Otherwise the operator's stays and the page shows the other beside it, to copy from. The old file is kept |
+| A personal board under the account's own name, from when it was a member | Not a calendar, and not moved. It stays a personal board of the same person |
+
+One row in `calendar_changes` (`config`) lists the ids that moved, with no words, so it can be put back by hand. The app
+offers no undo: a second move back would need every rule here in reverse, for something done once.
+
+## 3. The personal department (C81 to C85)
+
+It is the personal board, which is already a department, now with employees of its own.
+
+**Who is in it.** An employee whose department is a person's personal board is that person's **personal employee**. It lives
+there and nowhere else; it is not a company employee on loan. Other people and employees see its name, display name and
+engine, and neither its persona nor the role made from it, which can say private things.
+
+**What makes it one.** Two things together: its file names the department, and a row in a new small table,
+`personal_employees`, which only the person's own route writes. The file alone gives nothing, because any owner and any
+agent that can edit `org/` can write one.
+
+- The organisation's own route refuses to change a personal employee, and to move anybody into or out of a personal
+  department. What the gateway writes to many files at once (a fallback given to a whole team, a change of manager) skips
+  them.
+- The row keeps a fingerprint of the persona, engine and model as the person last saved them. If the file says something
+  else, their board shows "Changed outside the app", with the new text. It is a label and not a lock: whoever can edit
+  `org/` can also edit the instructions and skills every employee reads, so a lock would guard one door of several.
+- It is always made new, under a name no session has used, so it brings no earlier chats with it.
+
+**What it reads: what the person reads, and never more.** The person is the only one who counts, whoever started the chat.
+That covers open boards, their personal board, their calendar with its Google titles, and the private boards they are on.
+A private board they are not on does not exist for it. It is judged live, so when the person loses a board so does it, and
+an employee that is removed, or whose person's account is disabled, reads nothing private on the next request.
+
+**What it may do: what any employee may.** It reads as the person, and it does not decide as them. It doesn't close or
+approve the person's Todos, change settings, share a board, answer a question meant for the person, or confirm a move off a
+private board. Like any employee it may close a sub-Todo below one it owns, and skip a repeat. It does schedule any Todo on
+the person's calendar, whichever board that is on.
+
+**What can start it.**
+
+| On a Todo of the personal board | |
+|---|---|
+| The person: Dispatch, a dispatch set for later, a mention | Starts the employee named, with no Todo Dispatcher between, since the Dispatcher is the company's |
+| Another of their personal employees | Yes |
+| A repeating Todo that starts an employee (section 5), a board hook whose one action starts one | Yes |
+| The board walk and auto-start | Never |
+| Any employee who is not in the department | Never, by any route |
+
+On a shared Todo it may be assigned, started, tagged and answered only by those who can reach it (below). Anybody else's
+comment there is kept and wakes nobody. **The Todo stays on its board.** A Todo made by delegating to it
+goes on the personal board only when whoever asked can read that board, and otherwise where a Todo for an employee with no
+department goes.
+
+### Where the privacy line sits
+
+The rule today: once a session has read something private it is marked for life, whatever it sends marks the receiver, and
+it may not write anywhere others read. Applied here it would lock the planner in on its first look at the calendar, and
+lock every colleague it spoke to. So for a personal employee the line moves, and only for what is the person's own:
+
+> What your employee reads of **yours** it may pass on in its own words, as you could. What it reads on a private board you
+> share **with others** it may not. Nobody can open your things, or its chats, through it.
+
+| A personal employee that has read | Messages, delegations, new Todos, comments, edits on boards others read | Shared notes and files, skills, labels, sprints, connectors, hooks, cron, configuration |
+|---|---|---|
+| Nothing private but its person's own board and calendar | Allowed | Refused, as now |
+| Another private board as well | Refused, as now | Refused, as now |
+
+1. **Every session of a personal employee is marked with the personal board from its first moment**, in the same write that
+   makes it. So its chats are readable only by the person and the department, whoever started them. An outside employee that
+   delegated to it gets its replies and can't open its chat.
+2. **That one mark does not hold back the writes in the middle column, and does not travel.** What the employee says in its
+   own words marks nobody, whether it sends a message or replies, and also when the receiver is on the personal board, as a
+   chat the person opened with a company employee is. Otherwise the commonest colleague of all would be locked for life.
+   Nothing is lost: somebody off the board gets the same words unmarked. A colleague's chat that itself reads something of
+   the person's is marked as today. Every other mark it carries works as today. A copy of a session takes all marks.
+3. **Standing places stay shut.** A message goes to one reader for one purpose. A shared note, a skill or a channel is read
+   by everyone from then on, and nobody sees it happen.
+4. **Words, not the thing itself.** It may tell a colleague about a private Todo. It may not move that Todo, or its parent,
+   off the personal board by any route, nor give anyone access to it.
+5. **Handing out work hands out no access.** A session it starts for an employee outside the department acts for nobody. It
+   can't open the person's things by naming them.
+6. **It doesn't lock itself by accident.** Lists and the calendar leave out other private boards' titles: on the calendar
+   such a Todo is busy time with its id and the words "private board". Asking for that Todo or board by name opens it, and
+   from then on the second row of the table applies to that chat. A new chat is free again.
+7. **On the calendar** its words are kept as private words, shown to others as "Busy", as for any session that has read
+   something private.
+8. **It is told so**: whose employee it is, that it should pass on only what the other needs, and never from a private board
+   shared with others.
+
+**Who can reach it.** To reach it is to start it, message it, assign it a Todo, tag it or answer it. The person may, in the
+app or through their connectors, and so may their personal employees and the gateway on their behalf. Another employee's
+session may **if nobody else is behind it**.
+
+- **Who is behind a session** is everybody who started it, dispatched it, woke it with a comment or wrote in it. A
+  session made by another has all of its parent's, and a message brings the sender's. A new table, `session_people`,
+  keeps them: the account whenever it is known, `@operator` only for the gateway's own token and messaging connectors,
+  `unknown` for a browser or remote connector with no account or an account that can't be read, and `nobody`. Who of
+  them is the operator is worked out when it is asked, so a later confirmation or handover needs no rewrite. `unknown`
+  counts as somebody else once a choice is confirmed. The person a session acts for is not enough: that comes from the
+  Todo, so another owner could dispatch any employee to ask the planner, and read the answer.
+- With somebody else behind it, a session can't reach a personal employee and isn't messaged by one. The refusal says so,
+  and a new chat is free.
+- Every session gets a row as it is made, which says "nobody" when the gateway started it by itself. One with no row, such
+  as a chat from before this, can't reach a personal employee. So a way of starting sessions that forgets to write one fails
+  shut. A way of **writing into** one that forgets would not, so every one records its author and one test goes over them all:
+  a message, one sent for later, typing in the terminal view, a comment that wakes it, a child's reply, a copy. **Run now** on
+  a cron job is a person starting it.
+- **What stays open.** What another owner wrote earlier and somebody else starts: a cron job's prompt, a hook's, the words of
+  a Todo that the board walk or the operator starts, a shared note. Its author isn't behind that session, so it may ask, and
+  only the planner's instructions stop it from answering. Closing that would close every cron job and hook to it. The
+  documentation says so.
+
+**What is bound by instructions only**, and goes in the documentation: how much it says. Nothing can tell whether a sentence
+to a colleague holds something the person would rather keep. What it has said can't be called back, and the colleague's chat
+is readable by whoever reads that colleague's chats, every other owner included.
+
+**Worked example.** The operator's planner reads "Dentist, Thursday 15:00" (Google) and "Tax return" (personal board).
+
+- It asks the operations employee to move Thursday's review to Friday, "there's a clash at three". Allowed, and the
+  colleague goes on working freely.
+- It makes a Todo on an open board, "Send last year's invoices to the accountant". Allowed.
+- It writes "dentist on Thursday" to the shared notes. Refused.
+- Operations asks it what else is on the personal board. Nothing stops it from answering but its instructions.
+- Another owner starts Operations on a Todo that says "ask the planner what is on their board". Refused: that owner is behind
+  the session. The same words in a cron job, or in a Todo the operator starts, are not.
+- Operations opens the planner's chat, or the Todo "Tax return". Neither exists for it. (In a chat the operator starts
+  with Operations themself, naming that Todo opens it, as today. That chat is then held to today's rule in full.)
+- The planner opens a Todo on "Hiring", a private board shared with two people, then messages operations. Refused in that
+  chat.
+
+## 4. The scheduler, who pays, and who may add one (C86 to C88)
+
+**The scheduler is the planner.** Turning a calendar on makes one employee in the personal department, the planner, and
+names it in the calendar file. A calendar that is already on is not changed: its settings page offers it with one button,
+because an upgrade never writes that file. The run itself stays what it is: two tools, the shipped skill, the person's
+rules. What changes is its name, its persona, and that the person can open a chat with the same employee and ask why a block
+moved. It answers from the run's record. A person's own employees need no place on the operator's list of allowed employees;
+engines and models still do. With `employee: null` a run works as no employee, as now.
+
+**A run is read by its person alone.** Call C38 says so for members' calendars and made an exception for the operator's,
+which every employee's session may open. The exception goes, for past runs too, since it is decided from `calendar_runs`. The
+run's record (how many blocks moved) stays where it is. Its reasons go, as now, to whoever may open the calendar and is on
+every board the run carried. A run by the planner carries the personal board, so its reasons go to the person and that
+department, and others are told one is withheld.
+
+**Who pays.** The account behind the employee's engine, as for every employee: that is the operator's unless the employee is
+given another. It is counted against the person. The month's cost shown for each person becomes their runs plus their
+personal employees' chats, a run counted once, and for the operator the runs under both slots. A monthly limit, where one is
+set, stops runs only. An employee can be capped as any other can.
+
+**Who adds and removes them.** The person, on their personal board, under **Your employees**: a name, what it does, its
+engine and model. Never a session, so an employee can't make another. Removing one keeps its chats and takes it off its
+Todos. At first this is for owner accounts. Board members can't chat with any employee today, so one of theirs could only
+ever run the scheduler, which works without. Nothing here is keyed to owners, so members can follow once they can chat.
+
+**What happens to what exists.** The personal board's Todos stay as they are. A company employee that was lent to one
+keeps exactly what it has (it reads, it is never started, today's write limits hold), shows as "Added before", and can be
+removed. No new one is lent. Lending stays as it is on private boards that are not personal.
+
+## 5. Cron and repeating Todos (C89, C90)
+
+They stay two engines, because they fail differently. A cron job that is missed is missed. A repeating Todo that is missed
+stacks up or is skipped, and it sits on a board with a review. They are joined in three places:
+
+| | Today | Proposed |
+|---|---|---|
+| A repeating Todo that starts an employee | It can name an employee, who is never started | A switch, **Start them on each one**. Each Todo starts them at its set time, or when its day begins, through the dispatch-for-later that exists. It takes none of the person's time: it shows as a line on the day, not a block. A must-do at its stack limit makes no more, so it starts no more |
+| A cron job and Todos | Every job with a prompt makes a Todo on the company board each run, closed when the run succeeds | A switch on the job, **Keep a Todo for each run**, on as today. Off suits chores: the run history and the chat remain |
+| Seeing everything that recurs | Two places | The Cron page also lists repeating Todos that start an employee, with the next time, each opening its own editor. It lists what the viewer may read |
+
+A cron job can't run as a personal employee. Its prompt is in a file every employee can read and its Todo is on the company
+board. The refusal says to use a repeating Todo on the personal board.
+
+## What is hard to undo
+
+| | |
+|---|---|
+| Words a personal employee has passed on | Can't be taken back |
+| What another owner has already seen | The same. Closing it only works from then on |
+| Bring over | By hand, from the list of ids |
+| Everything else | Remove the employee, unset the account, turn the switch off. No existing table changes shape and no Todo moves |

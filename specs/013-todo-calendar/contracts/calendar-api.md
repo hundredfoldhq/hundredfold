@@ -253,3 +253,35 @@ store's writes (one per committed change set, not per row), and as `kind: "run"`
 or is undone and `kind: "sync"` when a sync goes through or fails, since neither need change anything on the calendar.
 They are filtered with the same readable rule as `GET /api/calendar` (task T039b). The web app invalidates
 `['work-items', 'calendar', owner]`.
+
+## One operator, personal departments and recurring work (proposed)
+
+None of this is built (calls C78 to C90). Errors are `{error, code}` like the rest. "The person" is the
+signed-in owner account, or the gateway's own token for `@operator`. No session may call a route marked †.
+The first two rows are what the setting's own route must give, whatever path it ships under.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/calendar/operator-account` † | | `{account, chosenBy, chosenAt, confirmedAt, recoveredAt, valid, choices[], closes}`. `choices` is who this caller may choose. `closes` is what each would close, and to whom, with `noAccount`: `{browsers: [{name, lastSeenAt}], connectors: [{email}], messaging: [{name, answers[]}], chats: <number>, dispatches: <number>, messages: <number>}`, what will stop standing for the operator |
+| `PUT /api/calendar/operator-account` † | `{account: <user id> \| null, confirm: true}` | `409 operator_account_confirm` without `confirm`, with the list. `403 operator_account_chosen` once one is confirmed, to anyone but that account and the gateway's own token, and to everyone but the token when it is no longer valid. `403 operator_account_not_yours` for an owner whose first choice is another's account. `409 sign_in_required` where sign-in is turned off |
+| `PATCH`, `DELETE /api/people/:id`, `POST /api/people/:id/reset-link` † | as now | on the confirmed account: `403 operator_account_protected` to another owner. To the account itself, for a demotion, disabling or deletion: `409 operator_account_in_use`, hand over or unset it first. A new display name is as now |
+| `POST /api/people/invites`, `PATCH /api/people/:id`, `POST /api/account/setup` †, `POST /api/auth/invites/accept` | as now | `409 operator_account_confirm` when it would make a second active owner and the only one has neither confirmed nor unset |
+| every `/api/sessions/:id…` route, a message set for later when it is sent, and the chat's sockets | as now | once one is confirmed, `404` to a person who can't read that chat, the same as for an id that doesn't exist. `POST …/stop` on a scheduler run stays as now |
+| `parentSessionId` on `POST /api/sessions`, `/api/delegations` and `/api/terminals`; a `~<id>` tag in a comment | as now | a chat the caller can't read is treated as an id that doesn't exist: the same refusal where there is one, else as naming none. For a tag it is left out before the prefix is matched, so it can't make one ambiguous. Nothing is delivered to it |
+| `POST /api/sessions/bulk-delete` | as now | leaves out, as it does an unknown id, every chat the caller can't read |
+| `PATCH /api/account/time-zone`, making a department private | as now | once one is confirmed, `403 sign_in_required` from a browser with no account |
+| `POST /api/calendar/bring-over` † | `{preview?: true}` | `{moves, left, named}`: counts for each table, what is left and why, and the names of hours others will see. Without `preview` it does it, in one transaction. `409 nothing_to_bring` |
+| `GET`, `POST /api/boards/personal/employees` † | `{displayName, persona, engine?, model?}` | The person's employees, with `changedOutside: true` on one whose file is not what they last saved; `201` with the new one. `409 operator_account_unset` where several owners share `@operator` |
+| `PATCH`, `DELETE /api/boards/personal/employees/:name` † | the same fields | `404` for an employee that is not theirs |
+| `PUT /api/boards/:department/employees/:employee` | | gains `409 personal_department` on a personal board: make an employee there instead |
+| `GET /api/org`, `GET /api/org/employees/:name` | | another person's personal employee comes without `persona` or `role` |
+| `PATCH /api/org/employees/:name` | as now | `409 personal_employee` for a personal employee, and for a move into or out of a personal department |
+| `POST /api/work-items/:id/dispatch`, `POST /api/delegations` | | on a personal board: start the employee named when it is of that department, else `409 personal_board` as now. `409 assignee_required` when the Todo names none |
+| `POST /api/sessions`, `/api/delegations`, `/api/sessions/:id/message` | | `403 personal_employee` when somebody other than the employee's person is the caller or is behind the calling session, and when a personal employee names a session with somebody else behind it |
+| assigning, dispatching or answering on a shared Todo | | the same `403 personal_employee`. A comment that tags one is kept, wakes nobody, and its reply says so |
+| `POST`, `PATCH /api/calendar/series` | `template.autoStart` | needs `template.assignee`; on a personal board one of that department, else `409 personal_board` |
+| `POST`, `PUT /api/cron` | `todo` | `false` keeps no Todo for its runs. A personal employee as `employee` is `409 personal_employee` |
+| `GET /api/cron` | | gains `series[]`: `{id, title, owner, employee, rule, nextAt}` for the repeating Todos that start an employee and that the caller may read |
+
+A `403 private_mark` is not given to a personal employee for a write that only its own person's board would
+hold back (call C84). Moving a Todo off that board still gives it, by whichever route.

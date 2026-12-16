@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
+import { dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { TimeGrid } from "./grid/time-grid"
 import { useDrop } from "./grid/use-drop"
@@ -18,10 +19,12 @@ const PX_PER_HOUR = 52
 
 function Heading({ day, today, onSelect }: { day: string; today: string; onSelect: (day: string | undefined) => void }) {
   return (
-    <header className="flex items-center gap-1 px-2 pb-2">
-      <div className="min-w-0 flex-1">
-        <h2 className="truncate text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{day === today ? "Today" : dayLong(day)}</h2>
-        {day === today && <p className="text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">{`${weekdayShort(day)} ${dayMonth(day)}`}</p>}
+    // The sidebar's top row, so on the desktop shell it steps over the macOS window buttons (the notch is 0 elsewhere,
+    // window-chrome.css) as the chat and console lists' headers do, and its empty space moves the window.
+    <header {...dragRegionProps()} data-window-top-row="" className="flex items-center gap-1 px-2 pb-2 pl-[calc(0.5rem+var(--window-controls-notch))]">
+      <div {...dragRegionProps()} className="min-w-0 flex-1">
+        <h2 {...dragRegionProps()} className="truncate text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{day === today ? "Today" : dayLong(day)}</h2>
+        {day === today && <p {...dragRegionProps()} className="text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">{`${weekdayShort(day)} ${dayMonth(day)}`}</p>}
       </div>
       {day !== today && <Button variant="secondary" size="sm" onClick={() => onSelect(undefined)}>Today</Button>}
       <Button variant="ghost" size="icon-sm" aria-label="Previous day" onClick={() => onSelect(addDays(day, -1))}><ChevronLeft aria-hidden /></Button>

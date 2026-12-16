@@ -16,6 +16,7 @@ export const UNPLACED_WHY: Record<UnplacedWhy, string> = {
   beyond_horizon: "Further out than the plan reaches",
   no_schedule: "Its schedule has no hours",
   no_single_slot: "No single gap is long enough",
+  sprint_not_started: "Its sprint hasn't started",
 }
 
 /** What is shown where time has no title, or none its reader may have. */
