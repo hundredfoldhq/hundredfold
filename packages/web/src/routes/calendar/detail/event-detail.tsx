@@ -2,8 +2,7 @@ import { useEffect, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { eventRef, makeEventTodo, setEventIgnored, unlinkEventTodo, type EventRef } from "@/lib/calendar-events-api"
 import { patchBlock, type ExternalWire } from "@/lib/calendar-api"
-import { Button } from "@/components/ui/button"
-import { Check, ExternalLink, Eye, EyeOff, ListTodo, Unlink } from "@/components/ui/icon"
+import { Check, Eye, EyeOff, ListTodo, Unlink, X } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { when } from "../labels"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
@@ -87,7 +86,7 @@ function useKeptFocus(state: string) {
   return ref
 }
 
-const SAID = "text-[12px] text-[var(--text-secondary)]"
+const SAID = "cal-said2"
 
 /** What the event does to the plan, how much of it is done, and why a Todo cannot be made of it. */
 function Notes({ event, note }: { event: ExternalWire; note: string | null }) {
@@ -110,21 +109,17 @@ export function EventDetail({ event, owner, calendarZone, sheet, onClose }: Even
   const ref = useKeptFocus(`${event.todoId ?? ""} ${event.ignored} ${event.doneMin ?? 0}`)
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(event.todoId!)}`) }
   return (
-    <div ref={ref} tabIndex={-1} className="flex flex-col gap-2.5 outline-none" data-testid="event-detail">
-      <div className="min-w-0">
-        <p className="text-[11.5px] text-[var(--text-secondary)]">{["Google Calendar", event.todoId].filter(Boolean).join(" · ")}</p>
-        <h3 className="break-words text-[15px] font-semibold text-[var(--text-primary)]">{event.title === undefined ? "Busy" : event.title.trim() || "(No title)"}</h3>
-        <p className="text-[12px] tabular-nums text-[var(--text-secondary)]">{eventWhen(event, zone, calendarZone)}</p>
+    <div ref={ref} tabIndex={-1} className="cal cal-pop outline-none" data-testid="event-detail">
+      <div className="cal-pop__h">
+        <h3>{event.title === undefined ? "Busy" : event.title.trim() || "(No title)"}</h3>
+        <button type="button" aria-label="Close" onClick={onClose} className="cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon max-[700px]:!size-11"><X size={14} aria-hidden /></button>
       </div>
+      <p className="cal-whose"><b className="cal-dot" data-event="" aria-hidden /><b>Google Calendar</b><span>{event.todoId}</span></p>
+      <dl className="cal-facts"><dt>When</dt><dd>{eventWhen(event, zone, calendarZone)}</dd></dl>
       <Notes event={event} note={note} />
       <ActionList actions={actionsOn(event, eventRef(event, owner), write)} sheet={sheet} disabled={write.pending} />
-      {event.todoId && (
-        <Button variant="secondary" onClick={openTodo} className="w-full max-[700px]:!h-11">
-          <ExternalLink aria-hidden />
-          Open Todo
-        </Button>
-      )}
-      {write.error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{write.error}</p>}
+      {event.todoId && <div className="cal-pop__f"><span className="cal-grow" /><button type="button" className="cal-bt cal-bt--quiet max-[700px]:!h-11 max-[700px]:flex-1" onClick={openTodo}>Open Todo</button></div>}
+      {write.error && <p role="alert" className="cal-err">{write.error}</p>}
     </div>
   )
 }

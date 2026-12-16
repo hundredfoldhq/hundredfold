@@ -1,7 +1,6 @@
-import type { BlockWire, DeadlineWire } from "@/lib/calendar-api"
-import { cn } from "@/lib/utils"
+import type { BlockWire } from "@/lib/calendar-api"
 import { blockMinutes, isDayOff, isMovable, layoutLanes, restHours, type CalendarItem, type DayModel, type GridWindow } from "../model"
-import { clock, clockRange, DAY_MIN, zoned } from "../time"
+import { clockRange, DAY_MIN, zoned } from "../time"
 import { startDrag, useCalendarDrag, type DragSpec, type DropTarget } from "./drag"
 import { ClosedHours } from "./closed-hours"
 import { ItemCard, type ItemContext } from "./item-card"
@@ -16,10 +15,9 @@ export interface ColumnProps extends ItemContext {
   onDrop: (spec: DragSpec, target: DropTarget) => void
   /** Choosing an empty stretch of the day (call C72). */
   slots: SlotApi
+  /** The only day shown: its cards have room for more. */
+  alone: boolean
 }
-
-/** Hours outside the working day, and all of a day off: shaded, never hatched (hatching is blocked time). */
-const SHADE = "bg-[color-mix(in_oklab,var(--foreground)_7%,transparent)]"
 
 /** Where a stretch of the day sits in the column, as percentages of it. */
 function band(window: GridWindow, start: number, end: number): React.CSSProperties {
@@ -55,8 +53,13 @@ function dragOf(item: CalendarItem, { sheet, onDrop, zone, day: { day } }: Colum
   return { move: starts ? move : undefined, resize: ends ? resize : undefined }
 }
 
-/** The shortest a card is drawn, so a title still reads. */
-const MIN_PX = 20
+/** The shortest a card is drawn: a quarter of an hour on a desktop. */
+const MIN_PX = 14
+/** A card tall enough to be pulled by its lower edge and still be pressed. */
+const RESIZABLE_PX = 28
+
+/** Blocked time lies under the rest of the day, across all of it, and is in nobody's way. */
+const isGround = (item: CalendarItem): boolean => item.kind === "busy" && item.busy.kind === "block"
 
 /** Items as they are drawn: one too short to read takes the room of the shortest card, and lanes are laid out on
  *  that, so whatever follows it sits beside it and not over it. */
@@ -65,35 +68,44 @@ function drawn(items: CalendarItem[], pxPerHour: number) {
   return items.map((item) => ({ start: item.start, end: Math.max(item.end, item.start + shortest), item }))
 }
 
-function Placed({ item, until, lane, lanes, ...props }: ColumnProps & { item: CalendarItem; until: number; lane: number; lanes: number }) {
-  const { window, pxPerHour, day } = props
-  const height = ((Math.min(item.end, window.end) - Math.max(item.start, window.start)) / 60) * pxPerHour
-  const drag = dragOf(item, props)
-  return (
-    <div
-      className="group absolute px-px pb-px"
-      style={{ ...band(window, item.start, until), left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}
-      data-testid={`cal-item-${item.key}`}
-      data-cal-item=""
-      data-day={day.day}
-    >
-      <ItemCard {...props} item={item} compact={height < 40} time={height >= 56} className={cn("h-full", drag?.move && "cursor-grab")} onPointerDown={drag?.move} />
-      {drag?.resize && height >= 30 && (
-        <div aria-hidden data-testid={`resize-${item.key}`} onPointerDown={drag.resize} className="absolute inset-x-2 bottom-0 flex h-2 cursor-ns-resize items-end justify-center opacity-0 group-hover:opacity-100">
-          <span className="h-0.5 w-6 rounded-full bg-[var(--fill-primary)]" />
-        </div>
-      )}
-    </div>
-  )
+/** Two things at once share the width. More are dealt like cards, each a step over the one before, as far as the steps fit. */
+export function across(lane: number, lanes: number): React.CSSProperties {
+  if (lanes === 1) return { left: 2, right: 3 }
+  if (lanes === 2) return lane === 0 ? { left: 2, right: "calc(49% + 1px)" } : { left: "calc(51% + 1px)", right: 3 }
+  return { left: `calc(${lane * Math.min(26, 72 / (lanes - 1))}% + 2px)`, right: 3 }
 }
 
-/** A timed deadline's mark in the grid (FR-004). */
-function DeadlineMark({ deadline, window, zone }: { deadline: DeadlineWire; window: GridWindow; zone: string }) {
-  const { minute } = zoned(deadline.dueAt, zone)
-  if (minute < window.start || minute > window.end) return null
+const toneOf = (item: CalendarItem): string => (isGround(item) ? "block" : item.kind)
+
+function Placed({ item, until, lane, lanes, ...props }: ColumnProps & { item: CalendarItem; until: number; lane: number; lanes: number }) {
+  const { window, pxPerHour, day, zone, now, alone, sheet } = props
+  // A gap of a pixel above and below, unless it is too short to give them up.
+  const full = ((Math.min(until, window.end) - Math.max(item.start, window.start)) / 60) * pxPerHour
+  const height = full < 20 ? full : full - 2
+  const drag = dragOf(item, props)
+  const { top } = band(window, item.start, until)
+  const place = isGround(item) ? { left: 0, right: 0 } : across(lane, lanes)
   return (
-    <div className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-[var(--danger)]" style={{ top: band(window, minute, minute).top }} data-testid="deadline-mark">
-      <span className="absolute right-0 top-0 rounded-bl-[6px] bg-[var(--bg)] px-1 text-[11px] font-semibold text-[var(--text-primary)]">{deadline.todoId} due {clock(minute)}</span>
+    <div
+      className="cal-slot group"
+      style={{ top: `calc(${top} + ${full < 20 ? 0 : 1}px)`, height, ...place }}
+      data-testid={`cal-item-${item.key}`}
+      data-cal-item=""
+      data-tone={toneOf(item)}
+      data-day={day.day}
+    >
+      <ItemCard
+        data={props.data} owner={props.owner} sheet={sheet} focusable={props.focusable}
+        item={item}
+        room={{ height, roomy: alone, phone: sheet, half: lanes === 2, over: lanes > 2 && lane > 0, past: day.isToday && item.end <= zoned(now, zone).minute }}
+        className={drag?.move && "cursor-grab"}
+        onPointerDown={drag?.move}
+      />
+      {drag?.resize && height >= RESIZABLE_PX && (
+        <div aria-hidden data-testid={`resize-${item.key}`} onPointerDown={drag.resize} className="absolute inset-x-2 bottom-0 flex h-2 cursor-ns-resize items-end justify-center pb-0.5 opacity-0 group-hover:opacity-100">
+          <span className="h-0.5 w-6 rounded-full bg-white/70" />
+        </div>
+      )}
     </div>
   )
 }
@@ -104,59 +116,54 @@ function Ghost({ day, window }: Pick<ColumnProps, "day" | "window">) {
   if (!drag || target?.day !== day.day) return null
   const end = target.minute + target.length
   return (
-    <div data-testid="drag-ghost" className="pointer-events-none absolute inset-x-0.5 z-10 overflow-hidden rounded-[var(--radius-sm)] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)] px-1.5 text-[11px] font-semibold text-[var(--text-primary)]" style={band(window, target.minute, end)}>
-      {drag.title} · {clockRange(target.minute, end > DAY_MIN ? end - DAY_MIN : end)}
+    <div data-testid="drag-ghost" className="cal-ghost pointer-events-none" style={band(window, target.minute, end)}>
+      {clockRange(target.minute, end > DAY_MIN ? end - DAY_MIN : end)} {drag.title}
     </div>
   )
 }
 
+/** The time it is, in ink, under whatever is going on. The gutter says it in figures. */
 export function NowLine({ window, zone, now }: Pick<ColumnProps, "window" | "zone" | "now">) {
   const { minute } = zoned(now, zone)
-  if (minute < window.start || minute > window.end) return null
+  return <div aria-hidden data-testid="now-line" className="cal-now" style={{ top: band(window, minute, minute).top }} />
+}
+
+/** The hours nothing is planned in: outside the working day, all of a day off, and what an older day change closed. */
+function Shaded({ day, window, owner, sheet }: Pick<ColumnProps, "day" | "window" | "owner" | "sheet">) {
+  // Hours an older day change closed are hatched and can be selected; anything else that closes hours is shaded.
+  const changed = !isDayOff(day) && day.override !== undefined && day.override.kind !== "off"
   return (
-    <div aria-hidden data-testid="now-line" className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-[var(--danger)]" style={{ top: band(window, minute, minute).top }}>
-      <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-[var(--danger)]" />
-    </div>
+    <>
+      {restHours(day).map(([start, end]) => <div key={`rest-${start}`} aria-hidden data-testid="rest-hours" className="cal-shut" style={band(window, start, end)} />)}
+      {!isDayOff(day) && day.closed.map(([start, end]) => (changed
+        ? <ClosedHours key={start} day={day.day} owner={owner} sheet={sheet} style={band(window, start, end)} />
+        : <div key={`closed-${start}`} aria-hidden data-testid="closed-hours" className="cal-shut" style={band(window, start, end)} />))}
+    </>
   )
 }
 
 /** One day of the grid. */
 export function DayColumn(props: ColumnProps) {
-  const { day, window, pxPerHour, zone, slots, owner, sheet } = props
-  const hours = (window.end - window.start) / 60
-  const inside = day.items.filter((item) => item.end > window.start && item.start < window.end)
-  // Hours an older day change closed are hatched and can be selected; anything else that closes hours is shaded.
-  const changed = !isDayOff(day) && day.override !== undefined && day.override.kind !== "off"
+  const { day, window, pxPerHour, zone, slots } = props
+  const inside = drawn(day.items.filter((item) => item.end > window.start && item.start < window.end), pxPerHour)
+  const ground = inside.filter(({ item }) => isGround(item)).map((one) => ({ ...one, lane: 0, lanes: 1 }))
+  const laned = layoutLanes(inside.filter(({ item }) => !isGround(item)))
   return (
     <div
       data-cal-column={day.day}
       data-cal-from={window.start}
       data-cal-to={window.end}
-      className={cn("relative min-w-0 select-none border-l border-[var(--separator)]", day.isToday && "bg-[var(--fill-quaternary)]")}
-      style={{ height: hours * pxPerHour }}
+      className="cal-col"
+      style={{ height: ((window.end - window.start) / 60) * pxPerHour }}
       onPointerDown={(event) => slots.press(event, day.day)}
       onClick={(event) => slots.tap(event, day.day)}
     >
-      {Array.from({ length: hours }, (_, index) => (
-        <div key={index} aria-hidden className="absolute inset-x-0 border-t border-[var(--separator)]" style={{ top: index * pxPerHour }} />
-      ))}
-      {restHours(day).map(([start, end]) => (
-        <div key={`rest-${start}`} aria-hidden data-testid="rest-hours" className={cn("pointer-events-none absolute inset-x-0", SHADE)} style={band(window, start, end)} />
-      ))}
-      {changed
-        ? day.closed.map(([start, end]) => <ClosedHours key={start} day={day.day} owner={owner} sheet={sheet} style={band(window, start, end)} />)
-        : !isDayOff(day) && day.closed.map(([start, end]) => (
-          <div key={`closed-${start}`} aria-hidden data-testid="closed-hours" className={cn("pointer-events-none absolute inset-x-0", SHADE)} style={band(window, start, end)} />
-        ))}
-      {layoutLanes(drawn(inside, pxPerHour)).map(({ item, end, lane, lanes }) => (
-        <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} />
-      ))}
-      {day.deadlines.filter((deadline) => !deadline.dateOnly).map((deadline) => (
-        <DeadlineMark key={deadline.todoId} deadline={deadline} window={window} zone={zone} />
-      ))}
+      <Shaded {...props} />
+      {/* Before the cards, and so under them. */}
+      {day.isToday && <NowLine window={window} zone={zone} now={props.now} />}
+      {[...ground, ...laned].map(({ item, end, lane, lanes }) => <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} />)}
       <SlotMark api={slots} day={day.day} />
       <Ghost day={day} window={window} />
-      {day.isToday && <NowLine window={window} zone={zone} now={props.now} />}
     </div>
   )
 }

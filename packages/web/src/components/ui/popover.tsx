@@ -121,6 +121,79 @@ function PopoverContent({
   )
 }
 
+/* ---- Beside something that is not its trigger ---------------------------- */
+
+/** What has opened over the page on its own layer: a press in it is not a press outside what opened it. */
+const OVERLAY = '[data-slot="popover-content"], [data-slot="select-content"], [data-slot="field-list"], [role="dialog"], [role="listbox"], [role="menu"]'
+
+export const inAnOverlay = (target: Element | Node): boolean => {
+  const element = target instanceof Element ? target : target.parentElement
+  return element !== null && element.closest(OVERLAY) !== null
+}
+
+/**
+ * The same popover for something opened by other means than its trigger's press: a form beside the slot of a calendar it
+ * is about. It is open for as long as it is mounted, is placed by `anchor`, and closes on Escape. `holds` keeps it open
+ * when the press or the focus goes elsewhere (a form somebody has begun to fill in).
+ */
+function AnchoredPopover({ anchor, onClose, holds, side = "right", align = "start", className, "aria-label": ariaLabel, children }: {
+  anchor: React.RefObject<Element | null>
+  onClose: () => void
+  holds?: () => boolean
+  side?: Side
+  align?: Align
+  className?: string
+  "aria-label": string
+  children?: React.ReactNode
+}) {
+  const surface = React.useRef<HTMLElement | null>(null)
+  const stays = React.useCallback((target: Element | Node) => Boolean(surface.current?.contains(target)) || inAnOverlay(target) || Boolean(holds?.()), [holds])
+  useClosesOnOutsidePress({ isOpen: true, close: onClose, isInside: stays })
+  return (
+    <AriaPopover
+      ref={surface}
+      data-slot="popover-content"
+      isOpen
+      isNonModal
+      triggerRef={anchor}
+      onOpenChange={(open) => { if (!open) onClose() }}
+      shouldCloseOnInteractOutside={(element) => !stays(element)}
+      placement={placementOf(side, align)}
+      offset={8}
+      containerPadding={8}
+      className="popover overflow-hidden"
+    >
+      <Dialog aria-label={ariaLabel} className={cn("outline-none", className)}>{children}</Dialog>
+    </AriaPopover>
+  )
+}
+
+/** A field's own list of choices, under it: focus stays in the field, which says which choice is the active one. */
+function FieldList({ anchor, onClose, className, children }: {
+  anchor: React.RefObject<Element | null>
+  onClose: () => void
+  className?: string
+  children?: React.ReactNode
+}) {
+  return (
+    <AriaPopover
+      data-slot="field-list"
+      trigger="ComboBox"
+      isOpen
+      isNonModal
+      triggerRef={anchor}
+      onOpenChange={(open) => { if (!open) onClose() }}
+      shouldCloseOnInteractOutside={(element) => !anchor.current?.contains(element)}
+      placement="bottom start"
+      offset={6}
+      containerPadding={8}
+      className={cn("popover overflow-hidden", className)}
+    >
+      {children}
+    </AriaPopover>
+  )
+}
+
 /* ---- Hover and focus mode ----------------------------------------------- */
 
 /**
@@ -340,4 +413,4 @@ function HoverPopoverContent({
   )
 }
 
-export { Popover, PopoverTrigger, PopoverContent, HoverPopover, HoverPopoverTrigger, HoverPopoverContent }
+export { AnchoredPopover, FieldList, Popover, PopoverTrigger, PopoverContent, HoverPopover, HoverPopoverTrigger, HoverPopoverContent }

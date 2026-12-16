@@ -1,0 +1,67 @@
+import { useNavigate } from "react-router-dom"
+import type { CalendarWire, DeadlineWire } from "@/lib/calendar-api"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Flag, Repeat, TriangleAlert } from "@/components/ui/icon"
+import { boardLook } from "../board"
+import { anyTimeOf, type AnyTimeEntry } from "../grid/day-extras"
+import { useOpenRepeat } from "../grid/preview-card"
+import { dueTime } from "../grid/strip-chips"
+import { DEADLINE_STATE } from "../labels"
+import { dueOrder, isLate, type DayModel } from "../model"
+import { ruleText } from "../series/series-text"
+import { clock, dayFull, zoned } from "../time"
+import { useSeries } from "../use-series"
+
+const listed = (words: string[]): string => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`)
+
+/** `Studio, by 16:00, will miss. Planned 10:45 and 13:30`. */
+function dueLine(deadline: DeadlineWire, day: DayModel, data: CalendarWire, zone: string): string {
+  const time = dueTime(deadline, zone)
+  const planned = data.blocks.filter((block) => block.todoId === deadline.todoId && zoned(block.start, zone).day === day.day).map((block) => clock(zoned(block.start, zone).minute)).sort()
+  const said = [boardLook(data, deadline.board).name, time && `by ${time}`, isLate(deadline) && DEADLINE_STATE[deadline.state!].toLowerCase()].filter(Boolean).join(", ")
+  return [said || "Due that day", planned.length > 0 && `Planned ${listed(planned)}`].filter(Boolean).join(". ")
+}
+
+function RepeatRow({ entry, owner, line }: { entry: Extract<AnyTimeEntry, { kind: "preview" }>; owner: string | undefined; line: string }) {
+  const { open, disabled, editor } = useOpenRepeat(owner, true, entry.preview.seriesId)
+  return <><button type="button" className="cal-mi" disabled={disabled} onClick={open}><Repeat size={20} aria-hidden /><span><b>{entry.title}</b><small>{line}</small></span></button>{editor}</>
+}
+
+interface SheetProps { day: DayModel; data: CalendarWire; owner: string | undefined; zone: string; onClose: () => void }
+
+/** Everything a tap on a phone's two rows opens: all that is due that day, and all that can happen at any time of it. */
+export function DueSheet({ day, data, owner, zone, onClose }: SheetProps) {
+  const navigate = useNavigate()
+  const series = useSeries(owner).data ?? []
+  const due = dueOrder(day.deadlines)
+  const any = anyTimeOf(day, data, series)
+  const open = (todoId: string) => { onClose(); void navigate(`/todos/${encodeURIComponent(todoId)}`) }
+  const anyLine = (entry: AnyTimeEntry) => {
+    const rule = entry.kind === "preview" ? series.find((one) => one.id === entry.preview.seriesId)?.rule : undefined
+    return [entry.board.name, entry.kind === "event" ? "All day" : rule ? ruleText(rule).toLowerCase() : "Repeating"].filter(Boolean).join(", ")
+  }
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent placement="sheet-bottom" showCloseButton={false} className="cal cal-sheet !gap-0">
+        <DialogTitle className={due.length > 0 ? "cal-sheet__h" : "sr-only"}>{due.length > 0 ? `Due ${dayFull(day.day)}` : dayFull(day.day)}</DialogTitle>
+        {due.map((deadline) => {
+          const Icon = isLate(deadline) ? TriangleAlert : Flag
+          return (
+            <button key={deadline.todoId} type="button" className="cal-mi" data-late={isLate(deadline) ? "" : undefined} onClick={() => open(deadline.todoId)}>
+              <Icon size={20} aria-hidden /><span><b>{deadline.title}</b><small>{dueLine(deadline, day, data, zone)}</small></span>
+            </button>
+          )
+        })}
+        {any.length > 0 && <h3 className="cal-sheet__h">Any time that day</h3>}
+        {any.map((entry) => (entry.kind === "preview"
+          ? <RepeatRow key={entry.key} entry={entry} owner={owner} line={anyLine(entry)} />
+          : (
+            <button key={entry.key} type="button" className="cal-mi" disabled={entry.kind === "event"} onClick={entry.kind === "todo" ? () => open(entry.todoId) : undefined}>
+              {entry.kind === "todo" ? <Repeat size={20} aria-hidden /> : <b className="cal-dot mx-1.5" data-event="" aria-hidden />}
+              <span><b>{entry.title}</b><small>{anyLine(entry)}</small></span>
+            </button>
+          )))}
+      </DialogContent>
+    </Dialog>
+  )
+}

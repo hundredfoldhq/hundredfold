@@ -74,10 +74,11 @@ export function deadlineHeading(deadline: DeadlineWire, zone: string): string {
 
 export const deadlineDue = (deadline: DeadlineWire, zone: string): string => dueLabel(deadline.dueAt, deadline.dateOnly, zone)
 
+/** `Wed 7 Oct, 13:30–15:30`. */
 export const when = (span: { start: string; end: string }, zone: string): string => {
   const start = zoned(span.start, zone)
   const end = zoned(span.end, zone)
-  return `${dayShort(start.day)} ${clockRange(start.minute, end.day === start.day ? end.minute : 24 * 60)}`
+  return `${weekdayShort(start.day)} ${dayMonth(start.day)}, ${clockRange(start.minute, end.day === start.day ? end.minute : 24 * 60)}`
 }
 
 export interface Clock { zone: string; now: number }
@@ -107,14 +108,6 @@ export const CHANGE_GROUPS: { kind: BlockChangeWire["kind"]; label: string }[] =
   { kind: "added", label: "Added" },
   { kind: "removed", label: "Removed" },
 ]
-
-/** The banner's line: what moved, else what was added or removed. */
-export function changesTitle(changes: BlockChangeWire[]): string {
-  const verbs = { moved: "moved", added: "added", removed: "removed" } as const
-  const kind = CHANGE_GROUPS.find((group) => changes.some((change) => change.kind === group.kind))!.kind
-  const count = changes.filter((change) => change.kind === kind).length
-  return `Scheduler ${verbs[kind]} ${count} ${count === 1 ? "block" : "blocks"}`
-}
 
 /** What a quick fix would do, and where it leaves the deadline. */
 export function fixLabel(fix: FixWire, zone: string): string {

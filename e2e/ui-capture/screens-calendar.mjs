@@ -10,7 +10,7 @@ const PLAN_READY = 'Add a step for the changelog'
 
 /** The day, inside `place`. The person's own calendar starts off, and the first of these captures turns it on. */
 async function showDay(place) {
-  const day = place.getByTestId('scheduler-bar').first()
+  const day = place.getByTestId('time-grid').first()
   const enable = place.getByRole('button', { name: 'Turn on calendar' })
   await day.or(enable).waitFor({ timeout: 10_000 })
   if (await enable.isVisible()) await enable.click()

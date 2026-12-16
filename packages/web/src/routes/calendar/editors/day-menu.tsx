@@ -2,7 +2,7 @@ import { useState } from "react"
 import { putOverride, resetOverride } from "@/lib/calendar-api"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Clock, Ellipsis, Moon, RotateCcw } from "@/components/ui/icon"
+import { Ban, Ellipsis, Moon, RotateCcw } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import type { DayModel } from "../model"
 import { dayLong } from "../time"
@@ -11,31 +11,21 @@ import { BusyEditor } from "./busy-editor"
 import { CalendarDialog, EditorError } from "./calendar-dialog"
 import { overrideHeading } from "./override"
 
-/** One day's hours: a Block time on it, no tasks, or back to normal (FR-029a). */
-export function DayMenu({ day, owner, sheet }: { day: DayModel; owner: string | undefined; sheet: boolean }) {
+/** One day's hours: a Block time on it, no tasks, or back to normal (FR-029a). `items` go in a menu, `after` beside it. */
+export function useDayChanges(day: DayModel, owner: string | undefined, sheet: boolean): { items: React.ReactNode[]; after: React.ReactNode } {
   const [blocking, setBlocking] = useState(false)
   const zone = useTimeZone()
   const write = useCalendarWrite()
-  return (
+  const items = [
+    <DropdownMenuItem key="block" className="max-[700px]:min-h-11" onClick={() => setBlocking(true)}><Ban aria-hidden />Block time…</DropdownMenuItem>,
+    <DropdownMenuItem key="off" className="max-[700px]:min-h-11" onClick={() => write.run(() => putOverride(owner, day.day, "off", []))}><Moon aria-hidden />No tasks</DropdownMenuItem>,
+    ...(day.override ? [
+      <DropdownMenuSeparator key="line" />,
+      <DropdownMenuItem key="reset" className="max-[700px]:min-h-11" onClick={() => write.run(() => resetOverride(owner, day.day))}><RotateCcw aria-hidden />Reset to normal hours</DropdownMenuItem>,
+    ] : []),
+  ]
+  const after = (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-xs" aria-label={`Change ${dayLong(day.day)}`} className="max-[700px]:!size-11">
-            <Ellipsis aria-hidden />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuLabel>{overrideHeading(day.day)}</DropdownMenuLabel>
-          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => setBlocking(true)}><Clock aria-hidden />Block time…</DropdownMenuItem>
-          <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => write.run(() => putOverride(owner, day.day, "off", []))}><Moon aria-hidden />No tasks</DropdownMenuItem>
-          {day.override && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="max-[700px]:min-h-11" onClick={() => write.run(() => resetOverride(owner, day.day))}><RotateCcw aria-hidden />Reset to normal hours</DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
       {write.error && (
         <CalendarDialog title={`Couldn't change ${dayLong(day.day)}`} sheet={sheet} onClose={write.clear}>
           <EditorError>{write.error}</EditorError>
@@ -43,6 +33,26 @@ export function DayMenu({ day, owner, sheet }: { day: DayModel; owner: string | 
         </CalendarDialog>
       )}
       {blocking && <BusyEditor kind="block" prefill={{ day: day.day }} owner={owner} zone={zone} sheet={sheet} onClose={() => setBlocking(false)} />}
+    </>
+  )
+  return { items, after }
+}
+
+/** The menu of a day in the tab's heads. */
+export function DayMenu({ day, owner, sheet }: { day: DayModel; owner: string | undefined; sheet: boolean }) {
+  const { items, after } = useDayChanges(day, owner, sheet)
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" aria-label={`Change ${dayLong(day.day)}`} className="cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon pointer-coarse:!size-11"><Ellipsis size={14} aria-hidden /></button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>{overrideHeading(day.day)}</DropdownMenuLabel>
+          {items}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {after}
     </>
   )
 }

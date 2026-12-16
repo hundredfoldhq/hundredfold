@@ -1147,13 +1147,13 @@ function ChatPage() {
             aria-hidden data-chat-top-scrim data-chat-scrim-flat={effectiveViewMode === 'cli' ? '' : undefined}
             className={cn(
               "pointer-events-none absolute inset-x-0 top-0 z-[5] h-[var(--chat-top-scrim)]",
-              onMobileList && "hidden lg:block",
+              (onMobileList || phone.ownsTop) && "hidden lg:block",
             )}
           />}
 
           {/* Mobile keeps its nav chrome; multi-pane desktop moves identity into panes. */}
           <ChatPageHeader
-            hideOnMobile={onMobileList}
+            hideOnMobile={onMobileList || phone.ownsTop}
             title={headerTitle} subtitle={frontIsDoc ? undefined : chatHeaderEmployeeLine(headerTitle, headerEmployee)} chatId={frontIsDoc ? (viewport.mobile ? phone.frontId : TODOS_TAB_ID) : focusedSessionId}
             backTo={phone.back ?? backTo ?? phoneConsoles.backTo}
             onBack={phoneConsoles.onBack}
@@ -1202,7 +1202,7 @@ function ChatPage() {
                 handling new-chat (sessionId=null) and the selected session. See
                 usePaneIdentity for what the key does and does not remount. */}
             {phone.frontDoc && phone.frontId ? (
-              <PhoneTabView tabId={phone.frontId} doc={phone.frontDoc} strip={Boolean(phone.strip)} bottomBar={phone.showsBottomBar} />            ) : emptyWorkspace.pending ? <div className="flex-1" /> : emptyWorkspace.active ? (
+              <PhoneTabView tabId={phone.frontId} doc={phone.frontDoc} strip={Boolean(phone.strip)} bottomBar={phone.showsBottomBar} ownsTop={phone.ownsTop} />            ) : emptyWorkspace.pending ? <div className="flex-1" /> : emptyWorkspace.active ? (
               <EmptyWorkspace onNewChat={handleNewChat} onReopen={closedTabs.snapshot().length > 0 ? reopenClosedTab : undefined} onOpenTodos={() => { openTodosTab() }} />
             ) : awaitingOpen ? <div className="flex-1" /> : (
               <SplitGridContext.Provider value={{ split: workingSet.split, sessionForKey: gridAdd.sessionForKey, onLeaveRoute: leaveRoute, onEmptied: viewport.mobile ? undefined : enterEmptyWorkspace }}>

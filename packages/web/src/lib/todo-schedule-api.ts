@@ -1,5 +1,5 @@
 import { get, patch } from "./api"
-import type { SeriesRuleWire } from "./calendar-api"
+import type { BoardHueWire, SeriesRuleWire } from "./calendar-api"
 
 /* A Todo's scheduling fields (specs/013-todo-calendar/contracts/calendar-api.md, "Todo scheduling fields"). The
  * routes answer only while the calendar is enabled. */
@@ -75,6 +75,8 @@ export interface TodoScheduleWire {
   dueFromRepeat?: boolean
   planned?: PlannedWire | null
   repeat?: RepeatWire | null
+  /** Its board and that board's colour; absent from a gateway that does not send it. */
+  board?: BoardHueWire | null
   /** On a write that turned Auto-schedule off: the change one Undo takes back, with the blocks that went with it. */
   changeId?: string
   version: number

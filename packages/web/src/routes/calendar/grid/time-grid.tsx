@@ -1,108 +1,52 @@
-import { Fragment, useLayoutEffect, useRef } from "react"
-import { cn } from "@/lib/utils"
-import { useCalendarUi } from "../calendar-store"
-import { FULL_DAY, hasAllDay, openingTop, type DayModel } from "../model"
-import { clock, zoned } from "../time"
+import "../calendar.css"
+import { FULL_DAY, HOUR_GUTTER_PX, type DayModel } from "../model"
 import { DayColumn, type ColumnProps } from "./day-column"
 import { DayHeader } from "./day-header"
-import { Strip } from "./deadline-strip"
+import { HourNames, hoursStyle } from "./hours-frame"
 import type { ItemContext } from "./item-card"
-import { AnyTimeLine } from "./preview-card"
 import { useSlots } from "./slot-controller"
+import { PhoneStrips, Strips } from "./strips"
+import { useHoursScroll } from "./use-hours-scroll"
 
 export interface TimeGridProps extends ItemContext {
   days: DayModel[]
   pxPerHour: number
   zone: string
   now: number
-  /** Day names, load and the deadline strip over the columns: the tab's grid. The sidebar draws its own. */
+  /** Day names and what is left of each over the columns: the tab's grid. The sidebar and the phone draw their own. */
   header?: boolean
-  /** The height the hours area is given, as a class: it scrolls inside it, and what is above it stays. */
-  hoursClassName?: string
+  /** The calendar has not been read yet: its hours and the time are drawn, and nothing is made on them. */
+  bare?: boolean
   onDrop: ColumnProps["onDrop"]
+  /** A phone's two rows open the whole list of what is due. */
+  onOpenDue?: () => void
 }
 
-const RowLabel = ({ children }: { children?: string }) => (
-  <div className="px-1 py-1 text-right text-[11px] text-[var(--text-secondary)]">{children}</div>
-)
-
-/** A row of things that are not on the hours: deadlines, and what can happen at any time. */
-function Row({ label, days, cell }: { label: string; days: DayModel[]; cell: (day: DayModel) => React.ReactNode }) {
-  return (
-    <Fragment>
-      <RowLabel>{label}</RowLabel>
-      {days.map((day) => <div key={day.day} className="flex min-w-0 flex-col gap-1 border-l border-[var(--separator)] px-0.5 py-1">{cell(day)}</div>)}
-    </Fragment>
-  )
-}
-
-function Hours({ pxPerHour }: Pick<TimeGridProps, "pxPerHour">) {
-  const hours = (FULL_DAY.end - FULL_DAY.start) / 60
-  return (
-    <div className="relative" style={{ height: hours * pxPerHour }}>
-      {Array.from({ length: hours }, (_, index) => (
-        // 00:00 would sit above the first line, outside the area: the label of an hour sits on its line, and the first has none.
-        index > 0 && (
-          <span key={index} className="absolute right-1.5 -translate-y-1/2 text-[11px] tabular-nums text-[var(--text-secondary)]" style={{ top: index * pxPerHour }}>
-            {clock(FULL_DAY.start + index * 60)}
-          </span>
-        )
-      ))}
-    </div>
-  )
-}
-
-/**
- * Opens the hours where the day starts, once: with today shown, now a third of the way down; else half an hour before the
- * first of the working hours and the first item. After that nothing moves it, not new data and not stepping a week. A block
- * the rail asked to be shown is the one thing that does, and does it itself (`useFocused`).
- */
-function useOpeningScroll(days: DayModel[], now: number, zone: string, pxPerHour: number) {
-  const ref = useRef<HTMLDivElement>(null)
-  const opened = useRef(false)
-  const { focusBlock } = useCalendarUi()
-  useLayoutEffect(() => {
-    const area = ref.current
-    if (opened.current || !area || days.length === 0) return
-    opened.current = true
-    if (focusBlock) return
-    const { minute, third } = openingTop(days, zoned(now, zone).minute)
-    const top = (minute / 60) * pxPerHour
-    area.scrollTop = Math.max(0, third ? top - area.clientHeight / 3 : top)
-  })
-  return ref
-}
-
-/** The day and week grid, shared by the calendar tab, the sidebar's day and the phone's. */
+/** The day and week grid, shared by the calendar tab, the sidebar's day and the phone's. It fills the height it is given, and
+ *  its hours scroll in an area of their own under the day names, Due and Any time. */
 export function TimeGrid(props: TimeGridProps) {
-  const { days, header, data, owner, sheet, hoursClassName, pxPerHour, zone, now, onDrop } = props
-  const scroller = useOpeningScroll(days, now, zone, pxPerHour)
-  const { api, stop, editor } = useSlots({ days, zone, calendarZone: data.timeZone, now, owner, sheet, onDrop })
-  const columns = `3rem repeat(${days.length}, minmax(0, 1fr))`
+  const { days, header, data, owner, sheet, pxPerHour, zone, now, onDrop, onOpenDue, bare = false } = props
+  const scroller = useHoursScroll({ days, now, zone, pxPerHour, bare })
+  const { api, stop, editor } = useSlots({ days, zone, calendarZone: data.timeZone, now, owner, sheet, onDrop, off: bare })
+  const columns = `${HOUR_GUTTER_PX}px repeat(${days.length}, minmax(0, 1fr))`
+  const alone = days.length === 1
   return (
-    <div className="flex min-w-0 flex-col" data-testid="time-grid">
-      {/* The same gutter as the hours area has for its scrollbar, so the columns of the two line up. */}
-      <div className="overflow-y-hidden [scrollbar-gutter:stable]">
-        <div className="grid min-w-0" style={{ gridTemplateColumns: columns }} data-testid="time-grid-head">
-          {header && (
-            <>
-              <div />
-              {days.map((day) => <DayHeader key={day.day} day={day} owner={owner} sheet={sheet} />)}
-              {days.some((day) => day.deadlines.length > 0 || hasAllDay(day)) && (
-                <Row label="Due" days={days} cell={(day) => <Strip day={day} calendarZone={data.timeZone} owner={owner} sheet={sheet} />} />
-              )}
-            </>
-          )}
-          {days.some((day) => day.anyTime.length > 0) && (
-            // What can happen at any time: not a deadline, so not under Due, and no hour.
-            <Row label="Any time" days={days} cell={(day) => day.anyTime.map((preview) => <AnyTimeLine key={`${preview.seriesId}-${preview.date}`} preview={preview} owner={owner} sheet={sheet} />)} />
-          )}
-        </div>
+    <div className="cal-grid" data-testid="time-grid">
+      <div className="flex-none" data-testid="time-grid-head">
+        {header && (
+          <div className="cal-heads" style={{ gridTemplateColumns: columns }}>
+            <span />
+            {days.map((day) => <DayHeader key={day.day} day={day} owner={owner} sheet={sheet} />)}
+          </div>
+        )}
+        {!bare && (onOpenDue
+          ? <PhoneStrips day={days[0]!} data={data} owner={owner} columns={columns} onOpen={onOpenDue} />
+          : <Strips key={days[0]!.day} days={days} data={data} owner={owner} columns={columns} alone={alone} />)}
       </div>
-      <div ref={scroller} data-testid="hours-scroll" className={cn("min-h-0 overflow-y-auto [scrollbar-gutter:stable]", hoursClassName)}>
-        <div className="grid min-w-0" style={{ gridTemplateColumns: columns }}>
-          <Hours pxPerHour={pxPerHour} />
-          {days.map((day) => <DayColumn key={day.day} {...props} window={FULL_DAY} day={day} slots={api} />)}
+      <div ref={scroller} data-testid="hours-scroll" data-cal-hours="" className="cal-scroll" role="region" aria-label="Hours, midnight to midnight" tabIndex={bare ? 0 : undefined}>
+        <div className="cal-hours" style={hoursStyle(columns, pxPerHour, HOUR_GUTTER_PX)}>
+          <HourNames now={now} zone={zone} today={days.some((day) => day.isToday)} />
+          {days.map((day) => <DayColumn key={day.day} {...props} window={FULL_DAY} day={day} slots={api} alone={alone} />)}
         </div>
         {stop}
       </div>

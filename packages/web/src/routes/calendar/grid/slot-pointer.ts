@@ -1,4 +1,5 @@
 import { DAY_MIN } from "../time"
+import { edgeScroll, hoursOf } from "./edge-scroll"
 import { clickSlot, dragSlot } from "./slot"
 import type { SlotState } from "./slot-state"
 
@@ -13,7 +14,7 @@ const OWN = "[data-cal-item],[data-cal-slot]"
 const onColumn = (event: React.SyntheticEvent<HTMLElement>): boolean => event.currentTarget.contains(event.target as Node)
 
 const forTheGrid = (event: React.SyntheticEvent<HTMLElement>, state: SlotState): boolean =>
-  onColumn(event) && !state.menuOpen && !(event.target as HTMLElement).closest(OWN)
+  onColumn(event) && !state.menuOpen && !state.adding && !(event.target as HTMLElement).closest(OWN)
 
 /** The minute of the day under a pointer at `y`, in a column as it is on screen now. */
 function minuteAt(column: HTMLElement, y: number): number {
@@ -31,7 +32,10 @@ export function pressOnColumn(state: SlotState, sheet: boolean, event: React.Poi
   const from = minuteAt(column, startY)
   let dragging = false
   let lastY = startY
+  const draw = () => state.setSlot(dragSlot(day, from, minuteAt(column, lastY)))
+  const edge = edgeScroll(draw)
   const finish = (commit: boolean) => {
+    edge.stop()
     window.removeEventListener("pointermove", onMove)
     window.removeEventListener("pointerup", onUp)
     window.removeEventListener("pointercancel", onCancel)
@@ -45,7 +49,8 @@ export function pressOnColumn(state: SlotState, sheet: boolean, event: React.Poi
     dragging = true
     pointer.preventDefault()
     state.setMenuOpen(false)
-    state.setSlot(dragSlot(day, from, minuteAt(column, lastY)))
+    draw()
+    edge.at(hoursOf(column), lastY)
   }
   const onUp = (pointer: PointerEvent) => {
     lastY = pointer.clientY

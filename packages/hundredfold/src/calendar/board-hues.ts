@@ -76,6 +76,12 @@ export function withBoards<T extends Reply>(db: DatabaseType, reply: T) {
   return { ...reply, ...hued, boards: describe(db, [...named]) };
 }
 
+/** The board a Todo is on and its hue, or null for one on none. */
+export function boardOfTodo(db: DatabaseType, todoId: string): BoardHue | null {
+  const board = boardsBy(db, BOARD_OF_TODOS_SQL, [todoId]).get(todoId);
+  return board === undefined ? null : describe(db, [board])[0]!;
+}
+
 /** The boards, in the order they were made, the personal one last, as the key lists them. */
 function describe(db: DatabaseType, slugs: string[]): BoardHue[] {
   const hueOf = boardHues(db);

@@ -146,7 +146,9 @@ export interface UnscheduledWire {
   reason: UnplacedWhy | null
 }
 
-export type AtRiskWire =
+export type AtRiskWire = { board?: string } & AtRiskKind
+
+type AtRiskKind =
   | { kind: "deadline"; todoId: string; title: string | null; state: Exclude<DeadlineStateWire, "on_track">; shortfallMin: number; dueAt?: string; reason?: string | null }
   | { kind: "unplaced"; todoId: string; title: string | null; min: number; why: UnplacedWhy }
   | { kind: "needs_estimate"; todoId: string; title: string | null }

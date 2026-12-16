@@ -1,0 +1,135 @@
+// The fortnight the calendar's mock-ups draw (docs/design/hero-theme/mockups, calendar-kit/data.mjs), as the gateway would send
+// it, so that the app and the mock-up can be laid side by side over the same days. Everything in it is invented. Today is
+// Tuesday 6 October 2026, 10:40, wherever the browser is.
+import { BOARDS, DAYS, MONTH_DUE, MONTH_EXTRA, MONTH_OFF, UNSCHEDULED, WORKDAY, freeMinutes } from '../../../docs/design/hero-theme/mockups/concepts/calendar-kit/data.mjs'
+
+const YEAR = 2026
+const MONTH = 9
+export const NOW = new Date(YEAR, MONTH, 6, 10, 40)
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+const iso = (day, minute, month = MONTH) => new Date(YEAR, month, day, 0, minute).toISOString()
+const pad = (n) => String(n).padStart(2, '0')
+const date = (day, month = MONTH) => `${YEAR}-${pad(month + 1)}-${pad(day)}`
+const minutes = (text) => Number(text.split(':')[0]) * 60 + Number(text.split(':')[1])
+
+const HUE = { studio: 1, support: 2, research: 3, personal: 0 }
+const PREFIX = { studio: 'STU', support: 'SUP', research: 'RSH', personal: 'MEE' }
+const boards = Object.entries(BOARDS).map(([slug, displayName]) => ({ slug, displayName, hue: HUE[slug], ...(slug === 'personal' ? { personal: true } : {}) }))
+
+let next = 100
+const ids = new Map()
+/** One number for a Todo, however many blocks it has. */
+const idOf = (title, board, known) => {
+  const key = `${board} ${title}`
+  if (!ids.has(key)) ids.set(key, known?.replace(/^ME-/, 'MEE-') ?? `${PREFIX[board]}-${(next += 1)}`)
+  return ids.get(key)
+}
+
+const block = (day, item, month = MONTH) => ({
+  id: `wb_${month}_${day}_${item.start}_${item.title.length}`, board: item.board, todoId: idOf(item.title, item.board, item.todo), title: item.title,
+  start: iso(day, item.start, month), end: iso(day, item.end, month), source: 'placer', pinned: item.pinned === true,
+  doneMin: item.done ? item.end - item.start : 0, deadlineState: item.risk ? 'will_miss' : null,
+  estimateMin: item.guess ? 45 : null, estimateKind: item.guess ? 'suggested' : null, private: false, reason: 'The first free time that suits it',
+})
+const external = (day, item, month = MONTH) => ({
+  id: `ev_${month}_${day}_${item.start}`, calendarId: 'main', eventId: `e${day}${item.start}`, title: item.title, start: iso(day, item.start, month), end: iso(day, item.end, month),
+  allDay: false, busy: true, ignored: false, calendarIgnored: false, editable: true,
+})
+const busy = (day, item) => {
+  const span = { start: iso(day, item.start), end: iso(day, item.end) }
+  const kind = { fixed: 'event', off: 'unavailable', block: 'block' }[item.kind]
+  return {
+    id: `busy_${day}_${item.start}`, kind, title: kind === 'block' ? null : item.title, note: item.note ?? null, ...span, allDay: false,
+    repeat: item.repeat ? { freq: 'weekly', interval: 1 } : null, bufferBeforeMin: null, bufferAfterMin: null, seriesStart: span.start, seriesEnd: span.end,
+  }
+}
+
+const SERIES = { 'Morning walk': 'ser_morning', 'Evening walk': 'ser_evening', 'Water the plants': 'ser_plants' }
+const preview = (day, title, span) => ({
+  seriesId: SERIES[title], board: 'personal', date: date(day), start: span ? iso(day, span.start) : null, end: span ? iso(day, span.end) : null, title, private: false,
+})
+const deadline = (day, { title, board, time, late }) => ({
+  todoId: idOf(title, board), board, title, dueAt: time ? iso(day, minutes(time)) : `${date(day)}T00:00:00.000Z`, dateOnly: !time, kind: 'soft', state: late ? 'will_miss' : 'on_track',
+})
+
+const CLOSED = new Set(['sat', 'sun'])
+const weekly = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].filter((day) => !CLOSED.has(day)).map((day) => [day, [['09:00', '18:00']]]))
+const schedules = [{ id: 'work', name: 'Work hours', timeZone: null, weekly }]
+
+/** The days of the month outside the fortnight, which have lines and no hours of their own. */
+function monthOnly() {
+  const out = { blocks: [], external: [] }
+  for (const [key, items] of Object.entries(MONTH_EXTRA)) {
+    const month = key.endsWith('s') ? MONTH - 1 : key.endsWith('n') ? MONTH + 1 : MONTH
+    for (const item of items) {
+      const start = minutes(item.time)
+      const timed = { ...item, start, end: start + 60 }
+      if (item.kind === 'work') out.blocks.push(block(parseInt(key, 10), timed, month))
+      else out.external.push(external(parseInt(key, 10), timed, month))
+    }
+  }
+  return out
+}
+
+const dayItems = (kinds, make) => DAYS.flatMap((day) => day.items.filter((item) => kinds.includes(item.kind)).map((item) => make(day.n, item)))
+const load = (day) => {
+  const free = freeMinutes(day)
+  return { date: date(day.n), freeMin: day.closed ? 0 : 300, plannedMin: day.closed ? 0 : 300 - free, loadPercent: 80, level: free < 0 ? 'over' : 'ok' }
+}
+const dayOff = (day) => ({ date: date(day), kind: 'off', ranges: [], reason: null })
+
+const monthDue = Object.entries(MONTH_DUE).filter(([day]) => !DAYS.some((other) => other.key === day)).flatMap(([day, titles]) => titles.map((title) => deadline(Number(day), { title, board: 'studio' })))
+
+/** `GET /api/calendar`, with `patch` over it. */
+export function calendar(patch = {}) {
+  const rest = monthOnly()
+  return {
+    owner: '@operator', timeZone: ZONE, from: iso(-3, 0), to: iso(38, 0), schedules, boards, overrides: [...MONTH_OFF].map((day) => dayOff(Number(day))),
+    busy: dayItems(['fixed', 'off', 'block'], busy), external: [...dayItems(['event'], external), ...rest.external], blocks: [...dayItems(['work'], block), ...rest.blocks],
+    deadlines: [...DAYS.flatMap((day) => day.deadlines.map((item) => deadline(day.n, item))), ...monthDue],
+    previews: DAYS.flatMap((day) => [
+      ...day.items.filter((item) => item.kind === 'preview').map((item) => preview(day.n, item.title, item)),
+      ...day.anytime.filter((item) => !item.real).map((item) => preview(day.n, item.title)),
+    ]),
+    unscheduled: UNSCHEDULED.map(({ title, todo, board, why }) => ({
+      todoId: idOf(title, board, todo), board, title, dueAt: null, estimateKind: 'confirmed', remainingMin: why.startsWith('Needs') ? null : 45, reason: why.startsWith('Its sprint') ? 'sprint_not_started' : null,
+    })),
+    atRisk: [{ kind: 'deadline', board: 'studio', todoId: idOf('Prepare the quarterly report', 'studio', 'STU-22'), title: 'Prepare the quarterly report', state: 'will_miss', shortfallMin: 60, dueAt: iso(8, 16 * 60) }],
+    days: DAYS.map(load),
+    lastRun: { id: 'run_1', trigger: 'hourly', status: 'applied', failReason: null, startedAt: iso(6, 638), endedAt: iso(6, 639), changeCount: 0 },
+    sync: { connected: true, lastSyncAt: iso(6, 637), status: 'ok', lastError: null }, changedSinceSeen: [], enabled: true, nextRunAt: iso(6, 698), ...patch,
+  }
+}
+
+const moved = (title, board, from, to, reason) => ({
+  kind: 'moved', blockId: `wb_${title.length}`, todoId: idOf(title, board), board, title, start: iso(...to), end: iso(to[0], to[1] + 60), from: { start: iso(...from), end: iso(from[0], from[1] + 60) },
+  reason, actor: 'run:run_1', at: iso(6, 638),
+})
+/** Three blocks moved, as the status button says. */
+export const MOVED = {
+  lastRun: { id: 'run_1', trigger: 'sync', status: 'applied', failReason: null, startedAt: iso(6, 638), endedAt: iso(6, 639), changeCount: 3 },
+  changedSinceSeen: [
+    moved('Rewrite the help macros', 'support', [6, 840], [7, 945], 'A call was added'),
+    moved('Book the offsite trains', 'personal', [6, 915], [6, 945], null),
+    moved('Write up the pricing interviews', 'research', [7, 600], [7, 570], null),
+  ],
+}
+
+const series = (title, fixedTime, periodStart) => ({
+  id: SERIES[title], owner: '@operator', board: 'personal', template: { title, estimateMin: fixedTime ? 30 : 10 }, rule: { freq: 'daily', interval: 1 }, fixedTime, kind: 'skippable', stackLimit: 3, leadMin: 720,
+  startsOn: date(1), endsOn: null, paused: false, openCount: 1, overdueCount: 0, atRisk: null, problem: null, private: false, nextPeriod: date(7), version: 1,
+  occurrences: periodStart ? [{ seriesId: SERIES[title], periodStart, todoId: fixedTime ? 'MEE-40' : 'MEE-41', dueAt: iso(6, 1439), outcome: null, closedAt: null, status: 'backlog' }] : [],
+})
+export const SERIES_REPLY = {
+  owner: '@operator', series: [series('Morning walk', '07:30'), series('Evening walk', '18:30', date(6)), series('Water the plants', null, date(6))],
+  boards: boards.map(({ slug, displayName, personal }) => ({ slug, displayName, ...(personal ? { personal } : {}) })),
+}
+
+export const SETTINGS = { owner: '@operator', enabled: true, timeZone: ZONE, defaultScheduleId: 'work', schedules, configPath: 'calendar.md', configProblems: [], runsHeld: null }
+
+/** What is read of the Todo behind an opened block. */
+export const todoSchedule = (todoId) => ({
+  todoId, owner: '@operator', estimateMin: 345, estimateKind: 'confirmed', progressMin: 70, remainingMin: 275, autoSchedule: true, minChunkMin: null, noChunks: false, dailyCapMin: null,
+  scheduleId: null, deadlineKind: 'soft', fixedStart: null, fixedDurationMin: null, deadlineState: 'on_track', riskReason: null, planned: null, repeat: null, version: 1,
+})

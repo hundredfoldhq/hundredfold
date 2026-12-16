@@ -81,6 +81,7 @@ function problemWith(form: SeriesForm): string | undefined {
   if (!form.board) return "Choose a board"
   if (form.kind === "must_do" && form.stackLimit.trim() !== "" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
   if (!form.startsOn) return "Choose the first day"
+  if (form.fixedTime && !/^\d{2}:\d{2}$/.test(form.fixedTime)) return "Give the time like 07:30"
   return form.endsOn && form.endsOn < form.startsOn ? "It cannot end before it starts" : undefined
 }
 

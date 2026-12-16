@@ -1,5 +1,5 @@
 import type { Prefill } from "../editors/busy-form"
-import { clock, clockRange, DAY_MIN, dayLong, instantAt, zoned } from "../time"
+import { addDays, clock, clockRange, DAY_MIN, dayLong, instantAt, zoned } from "../time"
 
 /* A slot: a stretch of one day that somebody has pointed at on the empty hours of the grid, to make something there
  * (plan call C72). It is in the minutes of the day the grid draws, which is the reader's zone; the editors it opens take
@@ -13,7 +13,7 @@ export interface Slot {
 }
 
 export const SLOT_STEP = 15
-/** What a click makes, and the shortest a drag may be. */
+/** What a click makes. A drag is as long as the quarter hours it covers, so it may be shorter: one of them, at least. */
 export const CLICK_MIN = 30
 
 const CELLS = DAY_MIN / SLOT_STEP
@@ -68,8 +68,9 @@ export const slotWords = (slot: Slot): string => `${dayLong(slot.day)}, ${clockR
 /**
  * What the editors open with. The slot is in the reader's zone and `Prefill` in the calendar's, so a clock time is taken to
  * the instant the grid means and read again where the calendar is, on the day it falls there: the two may differ by hours,
- * and on a day the clocks change a time may not exist (it moves on, as the gateway reads it). An end that is midnight
- * where the calendar is reads `00:00`, which the editor takes as the day after.
+ * and on a day the clocks change a time may not exist (it moves on, as the gateway reads it) or come twice. So the instants
+ * go with the times, which alone could name the wrong one of the two. An end that is midnight where the calendar is reads
+ * `24:00`, on the day that ends then.
  */
 export function slotPrefill(slot: Slot, readerZone: string, calendarZone: string): Prefill {
   const from = instantAt(slot.day, slot.start, readerZone)
@@ -77,6 +78,7 @@ export function slotPrefill(slot: Slot, readerZone: string, calendarZone: string
   // Both ends in a stretch the clocks skip are read on, and may cross: an end is never before its start, which the editor would take for the next day.
   if (Date.parse(to) <= Date.parse(from)) to = new Date(Date.parse(from) + (slot.end - slot.start) * 60_000).toISOString()
   const start = zoned(from, calendarZone)
-  const end = zoned(to, calendarZone)
-  return { day: start.day, start: clock(start.minute), end: clock(end.minute) }
+  const ends = zoned(to, calendarZone)
+  const end = ends.minute === 0 ? { day: addDays(ends.day, -1), minute: DAY_MIN } : ends
+  return { day: start.day, start: clock(start.minute), end: clock(end.minute), at: { start: from, end: to, endDay: end.day } }
 }

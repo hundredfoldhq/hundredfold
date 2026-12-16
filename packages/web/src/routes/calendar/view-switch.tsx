@@ -1,8 +1,8 @@
 import type { ViewMode } from "./model"
 
-/* Day | Week | Month: native radios in HeroUI's tabs classes, as the board's view switch is. */
+/* Day | Week | Month: native radios in the toolbar's own segments, as the board's view switch is. */
 
-const VIEWS: readonly { id: ViewMode; label: string }[] = [
+export const VIEWS: readonly { id: ViewMode; label: string }[] = [
   { id: "day", label: "Day" },
   { id: "week", label: "Week" },
   { id: "month", label: "Month" },
@@ -10,17 +10,13 @@ const VIEWS: readonly { id: ViewMode; label: string }[] = [
 
 export function ViewSwitch({ value, onChange }: { value: ViewMode; onChange: (view: ViewMode) => void }) {
   return (
-    <div className="tabs" data-orientation="horizontal">
-      <div className="tabs__list-container">
-        <div role="radiogroup" aria-label="Calendar view" className="tabs__list" data-orientation="horizontal">
-          {VIEWS.map((view) => (
-            <label key={view.id} className="tabs__tab h-9 min-w-14 cursor-pointer whitespace-nowrap has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)] max-[700px]:h-11" data-selected={value === view.id}>
-              <input type="radio" name="calendar-view" value={view.id} checked={value === view.id} onChange={() => onChange(view.id)} className="sr-only" />
-              {view.label}
-            </label>
-          ))}
-        </div>
-      </div>
+    <div role="radiogroup" aria-label="Calendar view" className="cal-seg">
+      {VIEWS.map((view) => (
+        <label key={view.id} data-selected={value === view.id}>
+          <input type="radio" name="calendar-view" value={view.id} checked={value === view.id} onChange={() => onChange(view.id)} className="sr-only" />
+          {view.label}
+        </label>
+      ))}
     </div>
   )
 }

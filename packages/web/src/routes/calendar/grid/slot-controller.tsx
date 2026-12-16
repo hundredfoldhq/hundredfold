@@ -1,10 +1,11 @@
+import { useRef } from "react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { cn } from "@/lib/utils"
+import { EditorAnchorProvider } from "../editors/calendar-dialog"
 import { EntryEditor, EntryItems, EntryList } from "../editors/entry-editor"
 import type { MenuEntryId } from "../editors/menu-entries"
 import type { DayModel } from "../model"
-import { DAY_MIN, zoned } from "../time"
+import { clockRange, DAY_MIN, zoned } from "../time"
 import type { DragSpec, DropTarget } from "./drag"
 import { firstSlot, slotPrefill, slotWords } from "./slot"
 import { slotKey } from "./slot-keys"
@@ -17,6 +18,8 @@ export interface SlotApi {
   menuOpen: boolean
   sheet: boolean
   stopRef: React.RefObject<HTMLDivElement | null>
+  /** The slot as it is drawn, which what is made on it opens beside. */
+  markRef: React.RefObject<HTMLButtonElement | null>
   press: (event: React.PointerEvent<HTMLElement>, day: string) => void
   tap: (event: React.MouseEvent<HTMLElement>, day: string) => void
   setMenuOpen: (open: boolean) => void
@@ -35,6 +38,8 @@ export interface SlotInput {
   sheet: boolean
   /** A slot's Todo is placed as a drop from Unscheduled is: the one path that pins a block and suggests its estimate. */
   onDrop: (spec: DragSpec, target: DropTarget) => void
+  /** Nothing can be made yet: the calendar's own zone is not known until it has been read. */
+  off?: boolean
 }
 
 /** What a choice made at a slot opens, with the slot's time in it; a Todo made there is given its block. */
@@ -94,7 +99,8 @@ function SlotStop({ state, input }: { state: SlotState; input: SlotInput }) {
  */
 export function useSlots(input: SlotInput): { api: SlotApi; stop: React.ReactNode; editor: React.ReactNode } {
   const state = useSlotState(input.days)
-  const { sheet } = input
+  const markRef = useRef<HTMLButtonElement>(null)
+  const { sheet, off } = input
   const pick = (entry: MenuEntryId) => {
     state.picked.current = true
     state.placed.current = false
@@ -110,12 +116,12 @@ export function useSlots(input: SlotInput): { api: SlotApi; stop: React.ReactNod
   }
   return {
     api: {
-      slot: state.slot, menuOpen: state.menuOpen, sheet, stopRef: state.stopRef, setMenuOpen, pick, dismiss: state.dismiss,
-      press: (event, day) => pressOnColumn(state, sheet, event, day),
-      tap: (event, day) => tapOnColumn(state, sheet, event, day),
+      slot: state.slot, menuOpen: state.menuOpen, sheet, stopRef: state.stopRef, markRef, setMenuOpen, pick, dismiss: state.dismiss,
+      press: (event, day) => { if (!off) pressOnColumn(state, sheet, event, day) },
+      tap: (event, day) => { if (!off) tapOnColumn(state, sheet, event, day) },
     },
-    stop: <SlotStop state={state} input={input} />,
-    editor: <SlotEditor state={state} input={input} />,
+    stop: off ? null : <SlotStop state={state} input={input} />,
+    editor: <EditorAnchorProvider value={markRef}><SlotEditor state={state} input={input} /></EditorAnchorProvider>,
   }
 }
 
@@ -127,15 +133,18 @@ export function SlotMark({ api, day }: { api: SlotApi; day: string }) {
   const style = { top: `${(slot.start / DAY_MIN) * 100}%`, height: `${((slot.end - slot.start) / DAY_MIN) * 100}%` }
   const mark = (
     <button
+      ref={api.markRef}
       type="button"
       data-cal-slot=""
       data-testid="slot-mark"
       aria-label={`Slot ${words}. Open the menu`}
-      className={cn("absolute inset-x-0.5 z-10 rounded-[var(--radius-sm)] border-2 border-[var(--accent)] bg-[var(--accent-soft)] outline-none")}
+      className="cal-ghost text-left"
       style={style}
       tabIndex={-1}
       onClick={api.sheet ? () => api.setMenuOpen(true) : undefined}
-    />
+    >
+      {clockRange(slot.start, slot.end)}
+    </button>
   )
   if (api.sheet) {
     return (
@@ -143,8 +152,8 @@ export function SlotMark({ api, day }: { api: SlotApi; day: string }) {
         {mark}
         <Dialog open={api.menuOpen} onOpenChange={api.setMenuOpen}>
           <DialogContent placement="sheet-bottom" showCloseButton={false}>
-            <DialogTitle className="text-[15px]">{words}</DialogTitle>
-            <EntryList place="slot" onPick={(entry) => { api.pick(entry); api.setMenuOpen(false) }} />
+            <DialogTitle className="text-[14px]">{words}</DialogTitle>
+            <EntryList place="slot" day={slot.day} onPick={(entry) => { api.pick(entry); api.setMenuOpen(false) }} />
           </DialogContent>
         </Dialog>
       </>
@@ -153,9 +162,9 @@ export function SlotMark({ api, day }: { api: SlotApi; day: string }) {
   return (
     <DropdownMenu open={api.menuOpen} onOpenChange={api.setMenuOpen}>
       <DropdownMenuTrigger asChild>{mark}</DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="start" data-testid="slot-menu">
+      <DropdownMenuContent side="right" align="start" data-testid="slot-menu" className="w-[296px]">
         <DropdownMenuLabel>{words}</DropdownMenuLabel>
-        <EntryItems place="slot" onPick={api.pick} />
+        <EntryItems place="slot" day={slot.day} onPick={api.pick} />
       </DropdownMenuContent>
     </DropdownMenu>
   )

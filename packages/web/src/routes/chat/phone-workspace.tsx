@@ -137,6 +137,8 @@ function phoneFront(mobile: boolean, onList: boolean, frontId: string | null, fr
     /** The tab in front is a new chat's composer: the one pane draws that composer. */
     frontNewChat: mobile ? newChat : null,
     showsBottomBar: mobile && (onList || keepsBottomBar(frontId)),
+    /** The tab in front draws its own top, up to the edge of the screen: the page's header and tab strip stand down. */
+    ownsTop: shown && frontDoc?.kind === 'calendar',
     /** The header's title for a tab in front that is no chat; null for a chat, whose own title the page knows. */
     title: shown ? frontTitle(frontId, frontDoc !== null || newChat !== null, frontState) : null,
   }
@@ -209,7 +211,7 @@ function addressToDocTab(args: PhoneWorkspaceArgs, after: SplitLayout, tabId: st
  * The one pane drawing a tab that is no chat: the tab's own body, full screen under the phone's header and above its
  * bottom bar. A page is its page body, the Todos board the board, a file or a gateway file the viewer's pushed view.
  */
-export function PhoneTabView({ tabId, doc, strip, bottomBar }: { tabId: string; doc: DocTabRef; strip: boolean; bottomBar: boolean }) {
+export function PhoneTabView({ tabId, doc, strip, bottomBar, ownsTop = false }: { tabId: string; doc: DocTabRef; strip: boolean; bottomBar: boolean; ownsTop?: boolean }) {
   return (
     <FileLinkSessionContext.Provider value={doc.kind === 'file' ? doc.file.sessionId : null}>
       <div
@@ -218,7 +220,7 @@ export function PhoneTabView({ tabId, doc, strip, bottomBar }: { tabId: string; 
         data-doc-pane-kind={doc.kind}
         className={cn(
           'flex min-h-0 flex-1 flex-col',
-          strip ? 'pt-[calc(var(--safe-top)+48px+var(--mobile-session-tabs-height))]' : 'pt-[calc(var(--safe-top)+48px)]',
+          ownsTop ? null : strip ? 'pt-[calc(var(--safe-top)+48px+var(--mobile-session-tabs-height))]' : 'pt-[calc(var(--safe-top)+48px)]',
           bottomBar && 'pb-[calc(49px+max(var(--safe-bottom),6px))]',
         )}
       >
