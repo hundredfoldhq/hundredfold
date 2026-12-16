@@ -39,7 +39,7 @@ the app sets `null`.
 | `warnMarginDays` | `{soft: n, hard: n}` | `{soft: 1, hard: 2}` | FR-032, in working days |
 | `stackLimit` | int | 5 | FR-044 default for new series |
 | `autoScheduleNewPersonalTodos` | bool | false | FR-020 |
-| `runs` | `{hourly: bool}` | `{hourly: true}` | whether this user takes part in the hourly run |
+| `runs` | `{enabled: bool, hourly: bool}` | `{enabled: true, hourly: true}` | `enabled`: whether any AI run happens for this user (false stops the hourly run, a change's run, a quick fix's and Run now, and nothing is recorded or spent; placement goes on; call C75). `hourly`: whether this user takes part in the hourly run |
 | `dayLoadWarnPercent` | int | 85 | FR-035 |
 | `notify` | `{blockStart: bool, leadMin: n, dailyPlan: bool}` | `{blockStart: false, leadMin: 5, dailyPlan: false}` | FR-037 |
 
