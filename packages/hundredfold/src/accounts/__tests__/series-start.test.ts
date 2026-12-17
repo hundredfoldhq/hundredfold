@@ -297,6 +297,14 @@ describe("saving one", () => {
     expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook" }, behind: ["nobody"] });
   });
 
+  it("is refused for a save that changes only its board, to a personal board whose department its employee is not of", async () => {
+    const created = await make(op);
+    const moved = await op("PATCH", `/api/calendar/series/${created.id}`, { board: s.opBoard });
+    expect([moved.status, moved.body.code ?? moved.body.error]).toEqual([409, "personal_board"]);
+    const kept = (await op("GET", "/api/calendar/series")).body.series.find((one: { id: string }) => one.id === created.id);
+    expect(kept.board).toBe("ops");
+  });
+
   it("is the operator's to switch on: a member may turn it off and not on", async () => {
     const made = await member("POST", "/api/calendar/series", {
       board: s.memberBoard, template: { title: "Read" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
@@ -569,6 +577,19 @@ describe("switching it on and off for Todos already made", () => {
     expect(await scheduleOf(todo)).toMatchObject({ fixedStart: null });
     expect((await switchTo(created.id, false)).status).toBe(200);
     expect(await scheduleOf(todo)).toMatchObject({ autoSchedule: false, fixedStart: at(MONDAY, "09:30") });
+  });
+
+  it("keeps the time of a Todo whose start somebody cancelled when the switch is turned on again", async () => {
+    const created = await make(op, { fixedTime: "09:30", template: { title: "Standup", assignee: "alice", estimateMin: 60, autoStart: true } });
+    const todo = todoOf(created.id, MONDAY);
+    const routes = await import("../../gateway/dispatch-schedule-routes.js");
+    routes.cancelScheduledDispatch(store.getWorkItem(todo)!, "operator");
+    expect((await switchTo(created.id, false)).status).toBe(200);
+    expect((await switchTo(created.id, true)).status).toBe(200);
+    // A start somebody cancelled is theirs: switching on takes no block from it, and starts nobody.
+    expect(await scheduleOf(todo)).toMatchObject({ fixedStart: at(MONDAY, "09:30") });
+    expect((await blocksOf(todo)).map((block) => block.source)).toEqual(["fixed"]);
+    expect(armOf(todo)).toBeUndefined();
   });
 
   it("leaves a block somebody pinned, and a time somebody set by hand, as theirs", async () => {

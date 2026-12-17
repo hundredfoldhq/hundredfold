@@ -398,6 +398,17 @@ describe("a repeat that starts its employee", () => {
     expect(of(plain.id)).toEqual({ seriesId: plain.id, date: "2027-01-05", start: at("2027-01-05", "09:30"), end: at("2027-01-05", "10:30"), title: "Stretch", private: false });
   });
 
+  it("shows no preview for a start that has gone by today, as for a block that has ended", async () => {
+    const timed = await make({ fixedTime: "09:30", template: { title: "Standup", ...starting }, stackLimit: 20 });
+    const plain = await make({ fixedTime: "09:30", template: { title: "Stretch", estimateMin: 240 }, stackLimit: 20 });
+    // Today's Todos are not made yet, so each repeat shows its day by a preview; at 10:00 the start of one is over and the block of the other is not.
+    db.prepare("DELETE FROM calendar_occurrences").run();
+    vi.setSystemTime(new Date(at(MONDAY, "10:00")));
+    const today = (await previewsOf(MONDAY, MONDAY)).filter((preview) => preview.date === MONDAY);
+    expect(today.map((preview) => preview.seriesId)).not.toContain(timed.id);
+    expect(today.map((preview) => preview.seriesId)).toContain(plain.id);
+  });
+
   it("tells a reader who may not read its board no title and no start", async () => {
     grantEmployee(db, "home", "insider");
     makePrivate(db, "home");
