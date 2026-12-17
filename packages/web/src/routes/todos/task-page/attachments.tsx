@@ -1,13 +1,14 @@
 import { useEffect, useRef, type ReactNode } from "react"
 import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { gatewayFileRef } from "@/lib/gateway-file"
-import { FileText, Image as ImageIcon, Paperclip, X } from "@/components/ui/icon"
+import { Paperclip, X } from "@/components/ui/icon"
+import { FileTypeIcon } from "@/lib/file-type-icon"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { useFileDrop } from "@/hooks/use-file-drop"
 import { Button } from "@/components/ui/button"
 import { FileDropOverlay } from "@/components/ui/file-drop-overlay"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
-import { AttachmentTile, isImageMime, useAttachmentPreview } from "./attachment-preview"
+import { AttachmentTile, useAttachmentPreview } from "./attachment-preview"
 
 /* The Files tab: a paperclip that opens the picker, and whatever is already
  * attached riding beside it as chips. Previewable files reuse the same dense
@@ -83,7 +84,7 @@ export function AttachmentsSection({
 
   // A plain tap opens the file in the app's viewer (Save/Share is there); a modified or middle click is the link's own, a browser tab.
   const openAttachment = (attachment: WorkItemAttachmentWire, event: Parameters<typeof openFile>[1]) => {
-    const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename)
+    const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename, attachment.mime)
     if (file) openFile(file, event)
   }
 
@@ -147,7 +148,7 @@ export function AttachmentsSection({
           className="focus-outline flex min-w-0 items-center gap-2 rounded-lg outline-none"
         >
           <span className="grid size-6 flex-none place-items-center rounded-[7px] bg-[var(--fill-secondary)] text-[var(--text-tertiary)]">
-            {isImageMime(attachment.mime) ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
+            <FileTypeIcon mime={attachment.mime} name={attachment.filename} size={12} aria-hidden />
           </span>
           <span className="max-w-[160px] truncate text-[12.5px] font-medium text-[var(--text-primary)]">{attachment.filename}</span>
         </a>
