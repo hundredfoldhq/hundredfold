@@ -66,7 +66,7 @@ describe("what another owner account does with the company, as before", () => {
     expect(boardMemberIdOf(h.db, s.other.slot)).toBe(s.other.id);
     expect(boardMemberIdOf(h.db, s.op.slot)).toBeUndefined();
     expect(boardMemberIdOf(h.db, "@operator")).toBeUndefined();
-    const item = (createdBy: string) => ({ id: "LON-1", createdBy, source: "human" } as never);
+    const item = (createdBy: string) => ({ id: "TST-1", createdBy, source: "human" } as never);
     const event = { actor: "operator" } as never;
     expect(creatorOf(event, item(s.other.slot)).kind).toBe("operator");
     expect(creatorOf(event, item(s.op.slot)).kind).toBe("operator");
