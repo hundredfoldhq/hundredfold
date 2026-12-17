@@ -13,6 +13,8 @@ const boardSlot = vi.hoisted(() => ({ content: null as null | (() => React.React
 vi.mock("@/routes/todos/board/board-page", () => ({ default: () => <div data-testid="board-probe">{boardSlot.content?.()}</div> }))
 vi.mock("@/routes/todos/task-page/task-page", () => ({ default: () => <div data-testid="todo-probe" /> }))
 vi.mock("@/routes/calendar/member-calendar-settings", () => ({ default: () => <div data-testid="calendar-settings-probe" /> }))
+vi.mock("../employees/member-employees", () => ({ default: () => <div data-testid="employees-probe" /> }))
+vi.mock("../employees/member-chat-page", () => ({ default: () => <div data-testid="employee-chat-probe" /> }))
 
 const listMemberBoards = vi.fn()
 const getMemberBoardRoster = vi.fn()
@@ -96,6 +98,14 @@ describe("the member app's routes", () => {
     renderAt("/calendar/settings")
     expect(await screen.findByTestId("calendar-settings-probe")).toBeTruthy()
     expect(screen.getByTestId("where").textContent).toBe("/calendar/settings")
+  })
+
+  it("has their employees and a chat of one, with or without the calendar: nothing there is opened by a flag", async () => {
+    renderAt("/employees")
+    expect(await screen.findByTestId("employees-probe")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/employees")
+    renderAt("/employees/some-chat")
+    expect(await screen.findByTestId("employee-chat-probe")).toBeTruthy()
   })
 
   it("sends /calendar/settings home where the calendar is off", async () => {

@@ -16,6 +16,7 @@ import {
 import { useAuthOptional } from "@/routes/auth-provider"
 import { Section } from "../shared"
 import { InviteToInstance, PendingInvites } from "./instance-invites"
+import { EmployeesPanel } from "./person-employees"
 import { RolesPanel } from "./person-roles"
 import { sessionsKey, usePeople, usePendingInvites, useRefreshPeople } from "./use-people"
 
@@ -106,7 +107,7 @@ function SetupOwnSignIn() {
 }
 
 // ── One person ───────────────────────────────────────────────────────────────
-type Panel = "none" | "roles" | "sessions" | "rename" | "remove"
+type Panel = "none" | "roles" | "employees" | "sessions" | "rename" | "remove"
 
 function usePersonWrites(person: PersonWire, onError: (message: string) => void, onRenamed: () => void) {
   const refresh = useRefreshPeople()
@@ -144,6 +145,7 @@ function PersonRow({ person }: { person: PersonWire }) {
         <Button size="sm" variant="secondary" aria-label={label("Issue reset link for")} disabled={writes.issue.isPending}
           onClick={() => run(() => { setReset(null); writes.issue.mutate(undefined, { onSuccess: (res) => setReset({ link: res.link, expiresAt: res.expiresAt }) }) })}>Reset link</Button>
         <Button size="sm" variant="secondary" aria-label={label("Change roles for")} aria-expanded={panel === "roles"} onClick={() => toggle("roles")}>Roles</Button>
+        <EmployeesToggle person={person} open={panel === "employees"} onToggle={() => toggle("employees")} />
         <Button size="sm" variant="secondary" aria-label={label("Sessions for")} aria-expanded={panel === "sessions"} onClick={() => toggle("sessions")}>Sessions</Button>
         <Button size="sm" variant="secondary" aria-label={label("Rename")} aria-expanded={panel === "rename"} onClick={() => toggle("rename")}>Rename</Button>
         <Button size="sm" variant="secondary" aria-label={label(disabled ? "Enable" : "Disable")} disabled={writes.toggleStatus.isPending}
@@ -158,10 +160,23 @@ function PersonRow({ person }: { person: PersonWire }) {
       {panel === "remove" && (
         <RemoveConfirm name={person.displayName} pending={writes.remove.isPending} onConfirm={() => run(() => writes.remove.mutate())} onCancel={() => setPanel("none")} />
       )}
-      {panel === "roles" && <RolesPanel person={person} />}
-      {panel === "sessions" && <SessionsPanel person={person} onError={(e) => setError(accountsErrorText(e))} />}
+      <OpenPanel panel={panel} person={person} onError={(e) => setError(accountsErrorText(e))} />
     </li>
   )
+}
+
+/** Their own employees are a member's: an owner has the ones they make for themselves, with no allowance to set. */
+function EmployeesToggle({ person, open, onToggle }: { person: PersonWire; open: boolean; onToggle: () => void }) {
+  if (person.instanceRole !== "member") return null
+  return <Button size="sm" variant="secondary" aria-label={`Employees of ${person.displayName}`} aria-expanded={open} onClick={onToggle}>Employees</Button>
+}
+
+/** The panels that open under a person's row and need nothing from it but who it is. */
+function OpenPanel({ panel, person, onError }: { panel: Panel; person: PersonWire; onError: (error: unknown) => void }) {
+  if (panel === "roles") return <RolesPanel person={person} />
+  if (panel === "employees") return <EmployeesPanel person={person} />
+  if (panel === "sessions") return <SessionsPanel person={person} onError={onError} />
+  return null
 }
 
 function PersonSummary({ person }: { person: PersonWire }) {

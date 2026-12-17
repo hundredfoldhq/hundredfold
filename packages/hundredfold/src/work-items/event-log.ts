@@ -76,6 +76,10 @@ export const PARK_EXPIRY_ACTOR = 'park-expiry';
  *  receipts predate that decision, so it raises an evidence floor like a
  *  park's expiry does. */
 export const DEPENDENCY_RELEASE_ACTOR = 'policy:dependency-release';
+/** Actor recorded when a board member's account is removed and the work of their employees is stood down: the Todo it was on goes back to
+ *  the queue and comes off the employee. The run that was stopped is interrupted, and its receipts predate the decision, so this raises an
+ *  evidence floor like a park's expiry: without it the reconciler would read the interrupted attempt and block the Todo. */
+export const ACCOUNT_REMOVAL_ACTOR = 'policy:account-removal';
 /** Actor recorded when a Workflow run reflects its own lifecycle onto its bound
  *  Todo. Derived, not declared: a status a phase set on purpose outranks it. */
 export const WORKFLOW_RUN_ACTOR = 'workflow:run';
@@ -242,7 +246,7 @@ function parseDetail(raw: string | null): Record<string, unknown> | undefined {
 }
 
 /** Actors whose status moves raise the reconciler's evidence floor. */
-const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR, DEPENDENCY_RELEASE_ACTOR];
+const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR, DEPENDENCY_RELEASE_ACTOR, ACCOUNT_REMOVAL_ACTOR];
 
 /**
  * When this Todo was last put somewhere by a decision the attempt receipts must
