@@ -1,0 +1,102 @@
+import "@/test/preload-menus"
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, waitFor } from '@testing-library/react'
+import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
+import { WORKING_SET_STORAGE_KEY } from '../working-set'
+import { fileTabId } from '../layout/file-tab'
+import { closedTabs } from '../layout/closed-tabs'
+import { resetCommandPressMemory } from '@/lib/commands/dispatcher'
+import type { HundredfoldNativeBridge } from '@/platform/native-bridge'
+import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
+
+/**
+ * MAR-734: in a split layout (several tabs on the left, two on the right) closing one right-hand tab, with
+ * Ctrl/Cmd+W or its X, closes that tab and nothing else.
+ */
+interface SeedGroup { tabs: string[]; active?: string }
+
+function seedLayout(groups: SeedGroup[], focused: number) {
+  const children = groups.map(({ tabs, active }, index) => ({ type: 'group', id: `g${index + 1}`, tabs, activeTab: active ?? tabs[0] }))
+  const root = { type: 'split', id: 's1', direction: 'row', children, sizes: children.map(() => 1 / children.length) }
+  const front = groups[focused].active ?? groups[focused].tabs[0]
+  const focusHistory = [...groups.flatMap((group) => group.tabs.filter((id) => id !== front)), front]
+  localStorage.setItem(SPLIT_LAYOUT_STORAGE_KEY, JSON.stringify({
+    version: 1, auto: false, focusedGroupId: `g${focused + 1}`, focusHistory, nextId: 9, root, pinned: [],
+  }))
+  const shown = groups.map(({ tabs, active }) => active ?? tabs[0])
+  localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({ version: 1, sessionIds: shown, focusedId: shown[focused], focusHistory: shown }))
+}
+
+interface StoredGroup { id: string; tabs: string[] }
+const stored = (): StoredGroup[] => {
+  const { root } = JSON.parse(localStorage.getItem(SPLIT_LAYOUT_STORAGE_KEY) ?? 'null') as { root: { type: string; children?: StoredGroup[] } & StoredGroup }
+  return root.type === 'group' ? [root] : root.children ?? []
+}
+const tabsStored = () => stored().map((group) => group.tabs)
+const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
+const panesShown = (count: number) => waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(count))
+const tabEl = (id: string) => document.querySelector<HTMLElement>(`[data-pane-tab-id="${id}"]`)!
+
+describe('closing one tab of a split layout (MAR-734)', () => {
+  beforeEach(() => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const width = Number.parseFloat(this.style.width) || 1200
+      const height = Number.parseFloat(this.style.height) || 800
+      return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height, toJSON: () => ({}) } as DOMRect
+    })
+    window.__HUNDREDFOLD_NATIVE__ = { runtime: 'tauri', platform: 'linux' } as HundredfoldNativeBridge
+    resetCommandPressMemory()
+    closedTabs.clear()
+    sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd', 'e')
+    localStorage.clear()
+    gateway.listeners.clear()
+    apiMocks.createSession.mockClear()
+    chatTabsMock.tabs = []
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1600 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 1000 })
+  })
+  afterEach(() => {
+    delete window.__HUNDREDFOLD_NATIVE__
+    vi.restoreAllMocks()
+  })
+
+  const layouts: ReadonlyArray<readonly [string, readonly SeedGroup[]]> = [
+    ['two tabs in one right pane', [{ tabs: ['a', 'b', 'c'] }, { tabs: ['d', 'e'] }]],
+    ['two single-tab right panes', [{ tabs: ['a', 'b', 'c'] }, { tabs: ['d'] }, { tabs: ['e'] }]],
+    ['a chat and a document in the right pane', [{ tabs: ['a', 'b', 'c'] }, { tabs: ['d', 'todo:ACM-1'] }]],
+    ['a document and a chat in the right pane', [{ tabs: ['a', 'b', 'c'] }, { tabs: ['todo:ACM-1', 'd'], active: 'd' }]],
+    ['a chat and a file in the right pane', [{ tabs: ['a', 'b', 'c'] }, { tabs: ['d', fileTabId({ path: '/tmp/x.md', sessionId: null })] }]],
+  ]
+
+  describe.each(layouts)('%s', (_name, groups) => {
+    const panes = groups.length
+    const all = groups.flatMap((group) => group.tabs)
+
+    it('Ctrl+W on the right-hand tab closes only that tab', async () => {
+      seedLayout(groups.map((group) => ({ ...group })), panes - 1)
+      renderRoute('/?session=' + (groups[panes - 1].active ?? groups[panes - 1].tabs[0]))
+      await panesShown(panes)
+      await settle()
+
+      const closing = groups[panes - 1].active ?? groups[panes - 1].tabs[0]
+      fireEvent.keyDown(window, { key: 'w', ctrlKey: true })
+      await waitFor(() => expect(tabsStored().flat()).not.toContain(closing))
+      await settle()
+      expect(tabsStored().flat().sort()).toEqual(all.filter((id) => id !== closing).sort())
+    })
+
+    it('the X of a right-hand tab closes only that tab', async () => {
+      seedLayout(groups.map((group) => ({ ...group })), 0)
+      renderRoute('/?session=a')
+      await panesShown(panes)
+      await settle()
+
+      const closing = groups[panes - 1].active ?? groups[panes - 1].tabs[0]
+      fireEvent.click(tabEl(closing).closest('[data-pane-tab-cell]')!.querySelector('[aria-label^="Close tab"]')!)
+      await waitFor(() => expect(tabsStored().flat()).not.toContain(closing))
+      await settle()
+      expect(tabsStored().flat().sort()).toEqual(all.filter((id) => id !== closing).sort())
+    })
+  })
+})

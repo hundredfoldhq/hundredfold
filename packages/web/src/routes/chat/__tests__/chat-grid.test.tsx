@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { ChatGrid } from '../chat-grid'
 
 const rect = (left: number, top: number, width = 100, height = 100): DOMRect => ({
@@ -111,132 +111,65 @@ describe('live chat grid', () => {
     expect(screen.queryByTestId('chat-pane-title-bar')).toBeNull()
   })
 
-  it('FLIPs removal through transform and opacity while retaining pane nodes', () => {
-    let layout = 0
+  // MAR-734: a close, an add, a reorder and a drop move the panes in the same frame; nothing slides or fades.
+  const quietGrid = (ids: string[]) => (
+    <ChatGrid sessionIds={ids} focusedId="a" width={1440} height={900} onFocus={vi.fn()} renderPane={(id) => <output data-testid={`content-${id}`}>{id}</output>} />
+  )
+  function setUpMovingPanes(order: () => string[]) {
     const animations = stubAnimations()
     installMotionTokens()
-    vi.stubGlobal('matchMedia', vi.fn(() => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })))
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const id = this.getAttribute('data-testid')?.replace('pane-', '')
-      if (layout === 0) return ({ a: rect(0, 0), b: rect(100, 0), c: rect(0, 100), d: rect(100, 100) } as Record<string, DOMRect>)[id ?? ''] ?? rect(0, 0, 0, 0)
-      return ({ a: rect(0, 0), c: rect(100, 0), d: rect(200, 0) } as Record<string, DOMRect>)[id ?? ''] ?? rect(0, 0, 0, 0)
+      const id = this.getAttribute('data-testid')?.replace('pane-', '') ?? ''
+      return rect(order().indexOf(id) * 100, 0)
     })
+    return animations
+  }
+  const expectNoMotion = (animations: unknown[]) => {
+    expect(animations).toHaveLength(0)
+    expect(screen.getByTestId('chat-grid').dataset.chatGridMotion).toBeUndefined()
+    for (const pane of document.querySelectorAll<HTMLElement>('[data-chat-grid-pane]')) {
+      expect(pane.dataset.gridMotion).toBe('idle')
+      expect(pane.style.willChange).toBe('')
+    }
+  }
 
-    const view = (ids: string[]) => (
-      <ChatGrid
-        sessionIds={ids}
-        focusedId="c"
-        width={1440}
-        height={900}
-        onFocus={vi.fn()}
-        renderPane={(id) => <output data-testid={`content-${id}`} />}
-      />
-    )
-    const { rerender } = render(view(['a', 'b', 'c', 'd']))
+  it('moves the remaining panes at once when one closes, and keeps their nodes', () => {
+    let order = ['a', 'b', 'c', 'd']
+    const animations = setUpMovingPanes(() => order)
+    const { rerender } = render(quietGrid(order))
     const streamingPane = screen.getByTestId('pane-c')
 
-    layout = 1
-    rerender(view(['a', 'c', 'd']))
+    order = ['a', 'c', 'd']
+    rerender(quietGrid(order))
 
     expect(screen.getByTestId('pane-c')).toBe(streamingPane)
-    expect(streamingPane.dataset.gridMotion).toBe('settling')
-    expect(screen.getByTestId('chat-grid').dataset.chatGridMotion).toBe('remove')
-    const cMotion = animations.find((record) => record.target === streamingPane)!
-    expect(cMotion.keyframes[0]?.transform).toContain('translate(-100px, 100px)')
-    expect(cMotion.keyframes[1]).toEqual({ transform: 'none', opacity: 1 })
-    expect(cMotion.options).toMatchObject({ duration: 260, easing: 'cubic-bezier(0.2,0,0,1)' })
-    for (const frame of cMotion.keyframes) {
-      expect(Object.keys(frame).filter((key) => key !== 'offset').every((key) => key === 'transform' || key === 'opacity')).toBe(true)
-    }
+    expectNoMotion(animations)
   })
 
-  it('keeps an add pass holdable at its exact midpoint for screenshot evidence', async () => {
-    let layout = 0
-    const animations = stubAnimations()
-    installMotionTokens()
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const id = this.getAttribute('data-testid')?.replace('pane-', '')
-      if (layout === 0) return id === 'a' ? rect(0, 0, 200, 100) : rect(0, 0, 0, 0)
-      return id === 'a' ? rect(0, 0) : id === 'b' ? rect(100, 0) : rect(0, 0, 0, 0)
-    })
-    const view = (ids: string[]) => (
-      <ChatGrid sessionIds={ids} focusedId="a" width={1440} height={900} onFocus={vi.fn()} renderPane={(id) => <output>{id}</output>} />
-    )
-    const { rerender } = render(view(['a']))
+  it('adds a pane without moving the others through an animation', () => {
+    let order = ['a']
+    const animations = setUpMovingPanes(() => order)
+    const { rerender } = render(quietGrid(order))
     const original = screen.getByTestId('pane-a')
-    layout = 1
-    rerender(view(['a', 'b']))
+
+    order = ['b', 'a']
+    rerender(quietGrid(['a', 'b']))
 
     expect(screen.getByTestId('pane-a')).toBe(original)
-    expect(screen.getByTestId('chat-grid').dataset.chatGridMotion).toBe('add')
-    expect(screen.getByTestId('chat-grid').dataset.chatGridMotionDuration).toBe('260')
-    expect(animations).toHaveLength(1)
-    animations[0].animation.currentTime = 130
-    expect(screen.getByTestId('chat-grid').dataset.chatGridMotion).toBe('add')
-
-    animations[0].finish()
-    await waitFor(() => expect(screen.getByTestId('chat-grid').dataset.chatGridMotion).toBeUndefined())
+    expectNoMotion(animations)
   })
 
-  it('FLIPs reorder without replacing any pane', () => {
-    let layout = 0
-    const animations = stubAnimations()
-    installMotionTokens()
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const id = this.getAttribute('data-testid')?.replace('pane-', '')
-      const order = layout === 0 ? ['a', 'b', 'c'] : ['c', 'a', 'b']
-      return rect(order.indexOf(id ?? '') * 100, 0)
-    })
-    const view = (ids: string[]) => (
-      <ChatGrid sessionIds={ids} focusedId="a" width={1440} height={900} onFocus={vi.fn()} renderPane={(id) => <output>{id}</output>} />
-    )
-    const { rerender } = render(view(['a', 'b', 'c']))
+  it('reorders without replacing any pane or animating one', () => {
+    let order = ['a', 'b', 'c']
+    const animations = setUpMovingPanes(() => order)
+    const { rerender } = render(quietGrid(order))
     const nodes = new Map(['a', 'b', 'c'].map((id) => [id, screen.getByTestId(`pane-${id}`)]))
-    layout = 1
-    rerender(view(['c', 'a', 'b']))
+
+    order = ['c', 'a', 'b']
+    rerender(quietGrid(order))
 
     for (const [id, node] of nodes) expect(screen.getByTestId(`pane-${id}`)).toBe(node)
-    expect(screen.getByTestId('chat-grid').dataset.chatGridMotion).toBe('reorder')
-    expect(animations).toHaveLength(3)
-  })
-
-  it('cuts immediately under reduced motion instead of scheduling a shorter animation', () => {
-    const requestFrame = vi.fn()
-    const animations = stubAnimations()
-    installMotionTokens()
-    vi.stubGlobal('requestAnimationFrame', requestFrame)
-    vi.stubGlobal('cancelAnimationFrame', vi.fn())
-    vi.stubGlobal('matchMedia', vi.fn(() => ({
-      matches: true,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })))
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect(0, 0))
-
-    const view = (ids: string[]) => (
-      <ChatGrid
-        sessionIds={ids}
-        focusedId="a"
-        width={1440}
-        height={900}
-        onFocus={vi.fn()}
-        renderPane={(id) => <output>{id}</output>}
-      />
-    )
-    const { rerender } = render(view(['a']))
-    const original = screen.getByTestId('pane-a')
-    rerender(view(['a', 'b']))
-
-    expect(screen.getByTestId('pane-a')).toBe(original)
-    expect(screen.getByTestId('pane-a').dataset.gridMotion).toBe('idle')
-    expect(screen.getByTestId('chat-grid').dataset.chatGridMotion).toBeUndefined()
-    expect(animations).toHaveLength(0)
-    expect(requestFrame).not.toHaveBeenCalled()
+    expectNoMotion(animations)
   })
 })

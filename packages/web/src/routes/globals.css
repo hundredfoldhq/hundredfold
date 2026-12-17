@@ -751,6 +751,9 @@ h1, h2, h3, h4, h5, h6 {
    resting state, so the transform is gone once it finishes and the transcript's
    ancestor is not left promoted underneath a scroll. */
 [data-chat-pane-session] { animation: hundredfold-chat-open var(--duration-base) var(--ease-smooth); }
+/* A pane of a grid with several panes appears where it is: a tab dropped into another pane, or a close that
+   moves its neighbour, never fades or lifts the chat (MAR-734). Only a lone chat opening plays the animation. */
+[data-single-pane="false"] [data-chat-pane-session] { animation: none; }
 
 @keyframes hundredfold-mobile-chat-crossfade { from { opacity: 0; } }
 

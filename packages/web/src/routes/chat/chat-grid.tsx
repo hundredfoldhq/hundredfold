@@ -1,6 +1,5 @@
-import type { ReactNode, RefCallback } from 'react'
+import type { ReactNode } from 'react'
 import { layoutFor } from './grid-layout'
-import { useChatGridMotion } from './use-chat-grid-motion'
 
 interface ChatGridProps {
   sessionIds: string[]
@@ -16,14 +15,14 @@ interface PaneFrameProps {
   active: boolean
   singlePane: boolean
   onFocus: (sessionId: string) => void
-  paneRef: RefCallback<HTMLElement>
   children: ReactNode
 }
 
-function PaneFrame({ sessionId, active, singlePane, onFocus, paneRef, children }: PaneFrameProps) {
+/** A pane jumps to its new place the frame its siblings change: a close, a reorder and a drop never slide or fade it, so
+ *  data-grid-motion is always idle (the e2e checks read it as the grid's "nothing is moving"). */
+function PaneFrame({ sessionId, active, singlePane, onFocus, children }: PaneFrameProps) {
   return (
     <section
-      ref={paneRef}
       data-testid={`pane-${sessionId}`}
       data-chat-grid-pane={sessionId}
       data-grid-active={String(active)}
@@ -47,11 +46,9 @@ export function ChatGrid({
 }: ChatGridProps) {
   const layout = layoutFor(sessionIds.length, width, height)
   const singlePane = sessionIds.length <= 1
-  const motion = useChatGridMotion(sessionIds)
 
   return (
     <div
-      ref={motion.gridRef}
       data-testid="chat-grid"
       data-columns={layout.columns}
       data-rows={layout.rows}
@@ -71,7 +68,6 @@ export function ChatGrid({
           active={sessionId === focusedId}
           singlePane={singlePane}
           onFocus={onFocus}
-          paneRef={motion.paneRef(sessionId)}
         >
           {renderPane(sessionId, sessionId === focusedId)}
         </PaneFrame>

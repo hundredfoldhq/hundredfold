@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefCallback } from 'react'
 import type { ChatGrid } from '../chat-grid'
-import { useChatGridMotion } from '../use-chat-grid-motion'
 import { focusedGroup, paneKeyOf, paneSessionForTab, setVisibleSplitSizes } from './split-layout'
 import { isChatTabId, isDocTabId } from './tab-kind'
 import { usePaneTabsDocPane } from '@/components/chat/pane-tabs-context'
@@ -40,7 +39,6 @@ interface PaneFrameProps {
   /** The pane mounts because its group switched to a tab it already held. */
   byTabSwitch: boolean
   onFocus: (paneKey: string) => void
-  paneRef: RefCallback<HTMLElement>
   children: ReactNode
 }
 
@@ -51,12 +49,11 @@ const cornerAttrs = (corners: PaneCorners) => ({
 })
 
 /** chat-grid.tsx's PaneFrame, placed by geometry instead of by CSS grid flow. */
-function PaneFrame({ paneKey, active, singlePane, rect, corners, folded, byTabSwitch, onFocus, paneRef, children }: PaneFrameProps) {
+function PaneFrame({ paneKey, active, singlePane, rect, corners, folded, byTabSwitch, onFocus, children }: PaneFrameProps) {
   // Latched at mount: how the pane arrived does not change while it is showing.
   const [arrival] = useState(byTabSwitch ? 'tab-switch' : undefined)
   return (
     <section
-      ref={paneRef}
       data-pane-arrival={arrival}
       data-testid={`pane-${paneKey}`}
       data-chat-grid-pane={paneKey}
@@ -186,12 +183,11 @@ function useChatlessPaneProps(props: ChatGridProps, split: SplitLayoutControls):
   }
 }
 
-/** The grid element, measured, and the motion hook's ref on it. */
-function useGridNode(gridRef: { current: HTMLDivElement | null }) {
+/** The grid element, measured. */
+function useGridNode() {
   const [node, setNode] = useState<HTMLDivElement | null>(null)
   const refCallback = useRef<RefCallback<HTMLDivElement> | null>(null)
   refCallback.current ??= (element) => {
-    gridRef.current = element
     setNode(element)
   }
   return { ref: refCallback.current, ...useBox(node) }
@@ -244,8 +240,7 @@ function SplitHandles({ handles, columns, split, setDrag }: {
 function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
   const props = { ...binding, ...useChatlessPaneProps(binding, binding.split) }
   const { sessionIds, focusedId, onFocus, renderPane, split } = props
-  const motion = useChatGridMotion(sessionIds)
-  const grid = useGridNode(motion.gridRef)
+  const grid = useGridNode()
   const [drag, setDrag] = useState<DragOverride | null>(null)
   const { base, geometry } = useSplitGridGeometry(props, grid.box, grid.spacing, drag)
   const dragAlive = !drag || base.handles.some((handle) => handle.splitId === drag.splitId)
@@ -280,7 +275,6 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
           folded={paneFor.get(paneKey)?.folded ?? false}
           byTabSwitch={switchedIn.has(paneKey)}
           onFocus={onFocus}
-          paneRef={motion.paneRef(paneKey)}
         >
           {renderPane(paneKey, paneKey === focusedId)}
         </PaneFrame>

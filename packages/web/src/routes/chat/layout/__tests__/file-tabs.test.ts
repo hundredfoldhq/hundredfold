@@ -93,10 +93,10 @@ describe('file tabs in the layout', () => {
     expect(openInFocusedGroup(layout, notes)).toBe(layout)
   })
 
-  it('close with their chat, and move to another chat like any tab', () => {
+  it('stay when their chat closes, and move to another chat like any tab', () => {
     const layout = openDocTab(twoPanes(), 'a', report)
     const closed = closeSession(layout, 'a')
-    expect(groupsOf(closed).map((group) => group.tabs)).toEqual([['b']])
+    expect(groupsOf(closed).map((group) => group.tabs)).toEqual([[report], ['b']])
 
     const moved = placeTab(layout, groupOfSession(layout, 'b')!.id, report)
     expect(groupsOf(moved).map((group) => group.tabs)).toEqual([['a'], ['b', report]])
@@ -195,19 +195,20 @@ describe('a group\'s only chat and its file tabs', () => {
     expect(splitGroup(layout, groupsOf(layout)[0].id, 'right', 'a')).toBe(layout)
   })
 
-  it('closing it closes them, and forgets them', () => {
+  it('closing it closes only it: they stay, as a file pane', () => {
     const closed = closeSession(openDocTab(twoPanes(), 'a', report), 'a')
-    expect(groupsOf(closed).map((group) => group.tabs)).toEqual([['b']])
-    expect(closed.focusHistory).toEqual(['b'])
+    expect(groupsOf(closed).map((group) => group.tabs)).toEqual([[report], ['b']])
+    expect(closed.focusHistory).not.toContain('a')
   })
 })
 
 describe('closing the layout\'s only chat', () => {
-  it('takes the files beside it in its group, and leaves every other pane', () => {
+  it('leaves the files beside it in their group, and every other pane', () => {
     const lone = createSplitLayout(['a'], 'a')
-    expect(closeSession(openDocTab(lone, 'a', report), 'a').root).toBeNull()
+    expect(groupsOf(closeSession(openDocTab(lone, 'a', report), 'a')).map((group) => group.tabs)).toEqual([[report]])
+    expect(closeSession(lone, 'a').root).toBeNull()
     const beside = closeSession(openDocTab(twoPanes(), 'a', report), 'a')
-    expect(groupsOf(beside).map((group) => group.tabs)).toEqual([['b']])
+    expect(groupsOf(beside).map((group) => group.tabs)).toEqual([[report], ['b']])
     const twoChats = openDocTab(placeTab(lone, groupsOf(lone)[0].id, 'x'), 'a', report)
     expect(groupsOf(closeSession(twoChats, 'a')).map((group) => group.tabs)).toEqual([[report, 'x']])
   })

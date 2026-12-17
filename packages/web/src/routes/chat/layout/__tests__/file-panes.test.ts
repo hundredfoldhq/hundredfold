@@ -108,17 +108,17 @@ describe('closing, moving and pruning around a file-only pane', () => {
     expect(tabsOf(closed)).toEqual([[report], ['b']])
   })
 
-  it('takes a chat\'s own file tabs with it, but not another group\'s', () => {
+  it('closes a chat alone: its own file tabs and another group\'s stay', () => {
     const layout = showTab(openDocTab(reportSplitOut(), 'b', notes), notes)
     expect(tabsOf(layout)).toEqual([['a'], [report], ['b', notes]])
-    expect(tabsOf(closeSession(layout, 'b'))).toEqual([['a'], [report]])
+    expect(tabsOf(closeSession(layout, 'b'))).toEqual([['a'], [report], [notes]])
   })
 
-  it('closes the last chat with the files in its group, and leaves the file panes standing', () => {
+  it('closes the last chat alone, and leaves the files in its group and the file panes standing', () => {
     const lone = openDocTab(createSplitLayout(['a'], 'a'), 'a', report)
     const wide = splitGroup(materializeLayout(openDocTab(lone, 'a', notes), 1), groupId(lone, 'a'), 'right', report)
     expect(tabsOf(wide)).toEqual([['a', notes], [report]])
-    expect(tabsOf(closeSession(wide, 'a'))).toEqual([[report]])
+    expect(tabsOf(closeSession(wide, 'a'))).toEqual([[notes], [report]])
   })
 
   it('closing a file-only pane\'s tab closes the pane and leaves the chats', () => {

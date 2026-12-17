@@ -21,9 +21,9 @@ import { isSubagentTabId } from './subagent-tab'
  * becomes that chat, in place, when its first send creates it (replaceSession). A document dragged
  * out to its own pane makes a document-only group, whose pane key is its shown tab (paneKeyOf). Every
  * tab anchors the layout: it lives in the app shell, which needs no chat, so it empties only when its last
- * tab closes (and the shell then shows the new-chat empty pane). Closing a group's only chat still closes
- * the documents opened beside it in that group (strandedFiles), but never a standalone tab (the Todos
- * board, an app page, a pinned tab: pinned-order.ts) and never another pane. The working set only ever
+ * tab closes (and the shell then shows the new-chat empty pane). Closing a tab closes that tab alone: the
+ * documents opened beside a group's only chat stay in its group (now a document pane), as does every
+ * standalone tab (the Todos board, an app page, a pinned tab: pinned-order.ts) and every other pane. The working set only ever
  * sees chats (workingSetFromLayout), and feeds session pruning; the URL follows the focused tab, whatever
  * its kind (components/shell/tabs/registry.ts). The grid sees every pane (paneKeysFromLayout).
  */
@@ -495,8 +495,8 @@ function placeOnly(layout: SplitLayout, groupId: string, sessionId: string, inde
 
 /**
  * The file tabs a chat would strand by leaving its group: all of the group's when it is the group's
- * only chat (they belong to it, so closing it closes them). A move carries them along instead. A
- * standalone tab (the Todos board, a pinned tab) belongs to no chat and is never among them.
+ * only chat. A move carries them along. A standalone tab (the Todos board, a pinned tab) belongs to
+ * no chat and is never among them.
  */
 function strandedFiles(layout: SplitLayout, sessionId: string): string[] {
   const owner = isDocTabId(sessionId) ? null : groupOfSession(layout, sessionId)
@@ -543,13 +543,20 @@ function detachForMove(layout: SplitLayout, sessionId: string, destinationGroupI
   return detach(closesFocused ? { ...layout, focusedGroupId: destinationGroupId } : layout, sessionId, false)
 }
 
-/** Closes one tab. Its group closes with its last tab, and focus falls back by recency. A group's
- * only chat takes the file tabs beside it along (a file-only group has no chat to outlive). */
+/** Closes one tab, and only that one. Its group closes with its last tab, and focus falls back by
+ * recency. The file, Todo and other document tabs beside a group's only chat stay open: the group
+ * is then a document pane, as one a document was dragged out into is. */
 export function closeSession(layout: SplitLayout, sessionId: string): SplitLayout {
   if (!groupOfSession(layout, sessionId)) return layout
-  const closing = [sessionId, ...strandedFiles(layout, sessionId)]
-  const detached = closing.reduce((current, id) => detach(current, id), layout)
-  return refocus({ ...detached, focusHistory: detached.focusHistory.filter((id) => !closing.includes(id)) })
+  const detached = detach(layout, sessionId)
+  return refocus({ ...detached, focusHistory: detached.focusHistory.filter((id) => id !== sessionId) })
+}
+
+/** A chat that no longer exists (hydration against the live session list) goes with the documents beside it,
+ * when it is its group's only chat: they were opened from it and have nothing left to sit beside. */
+function closeVanishedChat(layout: SplitLayout, sessionId: string): SplitLayout {
+  const files = strandedFiles(layout, sessionId)
+  return files.reduce(closeSession, closeSession(layout, sessionId))
 }
 
 /** Closes a whole group, every tab in it. */
@@ -849,7 +856,7 @@ export function moveHandle(sizes: readonly number[], index: number, delta: numbe
  * kinds are not sessions and always stay, unless the chat a document sat beside is pruned. */
 export function pruneSessions(layout: SplitLayout, keep: (sessionId: string) => boolean): SplitLayout {
   const doomed = groupsOf(layout).flatMap((g) => g.tabs).filter((id) => isChatTabId(id) && !keep(id))
-  const pruned = doomed.reduce(closeSession, layout)
+  const pruned = doomed.reduce(closeVanishedChat, layout)
   return { ...pruned, focusHistory: pruned.focusHistory.filter((id) => !isChatTabId(id) || keep(id)) }
 }
 
