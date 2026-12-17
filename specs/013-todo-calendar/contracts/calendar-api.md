@@ -17,7 +17,7 @@ QA diffs each route below, live, for status and response keys (department rule).
 
 | Method and path | Query / body | 200 response keys |
 |---|---|---|
-| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, enabled, nextRunAt` |
+| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, previews, starts, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, enabled, nextRunAt` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, schedules` (each `id, name, timeZone, weekly`), `configPath, configProblems` (the file's problems), `runsHeld` (as below) |
 | `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, warnings, settings, caps, spend, file, may, instance, runsHeld` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35). `runsHeld` is why runs are held although the file has no problem (call C37), or null. `caps.monthlyUsd.limit` is `null` for no limit (C74); `spend` is each person's cost this month and runs started, with `costUnknownRuns`: everyone's for the operator, the calendar owner's own for anyone else (C74); `file` is where the settings are kept, `may` is what the caller may change, and `instance.limits` the limits that are not a calendar's own (C75) |
 | `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo, a skip of a repeating one included): what anyone but the owner changed, newest first (FR-072) |
@@ -58,7 +58,7 @@ added and removed blocks since `changes_seen_at` (FR-034); `POST /api/calendar/c
 advances it.
 For a viewer who may not read the Todo, `title`, `todoId`, `estimateMin` and `estimateKind` are absent; the block
 reads as busy (`private: true`, `doneMin: 0`, `deadlineState: null`, `reason: ""`). Its entries in
-`deadlines`, `unscheduled`, `atRisk` and `changedSinceSeen` are left out, and a readable Todo's
+`deadlines`, `starts`, `unscheduled`, `atRisk` and `changedSinceSeen` are left out, and a readable Todo's
 conflict with it is listed under the readable Todo and its block, whichever of the two starts
 first, as `with: {kind: "busy"}` with no `id`. `private` is true on every block of a
 private-board Todo, whoever reads it. The same viewer gets `404 calendar_not_found` from the block
@@ -66,7 +66,7 @@ routes for that Todo or its blocks, no quick fix that names its blocks, and none
 day-defer reply; deadline warnings to the operator name only what the operator may read. `external[]` carries
 `title`, `calendarId`, `eventId`, `calendarIgnored` and `todoId` only for the owner and granted employees (a calendar id can be an
 email address); for a linked Todo the viewer cannot read, `title` and `todoId` are absent.
-`deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `unscheduled[]`: auto-scheduled
+`deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `starts[]`: `todoId, title, employee, at, dateOnly`, the Todos a repeating Todo has armed to start its employee in the range, each at the instant it starts or, with `dateOnly`, as its day begins; a line on the day, no block and no deadline. `unscheduled[]`: auto-scheduled
 Todos with remaining work and no block, with `reason`.
 
 A change about a Todo the reader may not read is left out of `changes[]`, and undoing it answers `404`;
@@ -298,9 +298,9 @@ The first two rows are what the setting's own route must give, whatever path it 
 | `POST /api/sessions/:id/message`, `POST /api/sessions/:id/scheduled-messages` | | `409 personal_employee` to a personal employee writing into a chat it may read that has somebody else behind it (its own child's, say), saying why and that a new chat is free; `404`, as for a chat the caller may not read, to anybody else who may not reach a personal employee's chat. A child's reply to the employee that started it still arrives |
 | assigning or dispatching a personal employee on a shared Todo | | `409 personal_employee` for somebody other than its person, or a session with somebody else behind it |
 | a comment that tags a personal employee | | `201`: the comment is kept and wakes nobody. A personal employee's own `@mention` or reply into a chat with somebody else behind it is delivered nowhere, and the thread says why (`was not woken`, `Reply not delivered`) |
-| `POST`, `PATCH /api/calendar/series` | `template.autoStart` | needs `template.assignee`; on a personal board one of that department, else `409 personal_board` |
-| `POST`, `PUT /api/cron` | `todo` | `false` keeps no Todo for its runs. A personal employee as `employee` is `409 personal_employee` |
-| `GET /api/cron` | | gains `series[]`: `{id, title, owner, employee, rule, nextAt}` for the repeating Todos that start an employee and that the caller may read |
+| `POST`, `PATCH /api/calendar/series` | `template.autoStart` | built. `400` without `template.assignee`; on a personal board one of that department, else `409 personal_board`; judged again each time a start comes due (the Todo is left as made, with the reason once). An owner account or a session may set it; a board member may only turn it off |
+| `POST`, `PUT /api/cron` | `todo` | built. `false` keeps no Todo for its runs; anything but `true` or `false` is `400`, and in the file it skips that one job. A personal employee as `employee` is `409 personal_employee`, and the refusal says to use a repeating Todo on the personal board |
+| `GET /api/cron/series` | | built. `{series: [{id, title, owner, employee, board, rule, fixedTime, paused, nextAt}]}` for the repeating Todos that start an employee and that the caller may read: a person's own calendar's, on boards they read; for an agent's session, the calendars its requester and employee open to it, on boards that are not private, and it marks nothing. A caller with no calendar, a board member, or the calendar turned off is told of none. `GET /api/cron` stays an array of jobs (the plugin SDK reads it as one), each job with `todo` when it sets it and `problem` when its `todo` is wrong; `list_cron_jobs` carries the same list as `series` |
 
 A `403 private_mark` is not given to a personal employee for a write that only its own person's board would
 hold back (call C84). Moving a Todo off that board still gives it, by whichever route.

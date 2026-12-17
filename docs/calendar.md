@@ -301,6 +301,35 @@ Select it in the **Repeating** list:
 A repeating Todo makes nothing while its board is archived, or while you may not add to that board. The list says so. Move
 it to another board to start it again.
 
+### Start an employee on each one
+
+A repeating Todo can **start its employee** on each Todo it makes. It needs an employee to start: the one its Todos are given
+to. Each Todo is then armed with the same start-for-later as one you schedule by hand (**Dispatch** with a time), at the
+repeat's set time, or as the day begins in your calendar's time zone when it has none. So:
+
+- It takes none of your time. Such a Todo has **no block** and is not auto-scheduled; it is a line on its day in the
+  calendar, `starts` in the calendar's reply, and no deadline.
+- It is judged again each time a start comes due, not only when you saved it. If the employee has gone, is no longer of that
+  personal department, belongs to someone who is no longer an owner, or the Todo is no longer open or no longer one that
+  start is allowed to reach, the Todo is made all the same, **nobody is started, and the Todo says why**, once.
+- It starts once. A gateway that was off at the time starts it when it comes back if the Todo is still open, and says how late.
+  A clock that jumps, and the days the clocks change, start nothing twice and nothing at the wrong hour.
+- It starts nobody it has not made a Todo for: a must-do at its **Stack limit** makes no more, so it starts no more; one that
+  was skipped, closed or cancelled starts nobody.
+- Changing the repeat (its time, its employee or the switch), pausing it or deleting it moves the Todos not yet started with it. A
+  Todo already started is left as it is. A start you set by hand on one Todo, one you cancelled, and a start date or employee
+  you changed on a Todo are yours, and are not replaced.
+- On a **personal board** the employee must be one of that board's own employees, else the repeat is refused when saved
+  (`409 personal_board`). An outside employee is never started on a personal board. On the calendar of a board member a repeat
+  starts only that member's own employee; none can exist yet, so it makes its Todos and starts nobody.
+- It acts for nobody, as every start by a schedule does.
+
+The **Cron** page lists these repeating Todos beside the cron jobs, each with its next time, and opens each in its own editor. A
+person is listed their own calendar's, a private board's repeats only to that board's members, and an agent's session sees only
+those of a shared board that its requester opens. A cron job can instead be set to keep no Todo at all for its runs
+(`"todo": false`; see the cron reference), but it cannot run as a person's own employee: for that, use a repeating Todo on their
+personal board.
+
 ### The end of its period is not a deadline
 
 Each Todo is made due at the end of its period, so the Todo says when that period is over. Nobody set that as a deadline,
