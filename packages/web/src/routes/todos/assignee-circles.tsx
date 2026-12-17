@@ -1,4 +1,4 @@
-import { memo } from "react"
+import { memo, useId } from "react"
 import type { Employee } from "@/lib/api"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
 import { HumanAvatar } from "@/components/ui/human-avatar"
@@ -117,8 +117,15 @@ const CirclePair = memo(function CirclePair({ assignee, humanAssignee, agentName
   personOwned: boolean
 }) {
   // On a personal board the person is the board's owner: shown, never offered, so the circle is the plain one with a name and no trigger.
-  const person = personOwned
-    ? <span role="img" aria-label="Board owner" className="flex flex-none"><PersonCircle person={humanAssignee} size={size} /></span>
+  const viewer = useViewer()
+  const nameId = useId()
+  const person = personOwned && humanAssignee
+    ? (
+      <span role="img" aria-labelledby={nameId} className="flex flex-none">
+        <PersonCircle person={humanAssignee} size={size} />
+        <span id={nameId} className="sr-only"><PersonName person={humanAssignee} viewer={viewer} />, board owner</span>
+      </span>
+    )
     : <PersonCircle person={humanAssignee} size={size} />
   const agent = <AgentCircle assignee={assignee} name={agentName} size={size} waitsOnYou={waitsOnOperator({ assignee, humanAssignee })} />
   return (
