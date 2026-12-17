@@ -1,6 +1,6 @@
 import { initDb } from "../../shared/db.js";
 import { loadConfig } from "../../shared/config.js";
-import type { EngineResult, EngineRunOpts, Session } from "../../shared/types.js";
+import type { EngineResult, EngineRunOpts, HundredfoldConfig, Session } from "../../shared/types.js";
 import { checkMemberTurn, tellOwnersOnce, type TurnRefusal } from "./allowance-check.js";
 import { monthOfPerson } from "./allowance-month.js";
 import { getHold, HOLD_CHECK_PERSON } from "./held-sessions.js";
@@ -28,6 +28,15 @@ function refusal(person: string, why: TurnRefusal): EngineResult {
   return refused(why.message);
 }
 
+/**
+ * The model the turn runs on, as the turn runner works it out: the one the turn names, else the session's own, else the one the
+ * engine is configured with. Undefined when none is named, and the engine then runs on its own default, which no owner ticked.
+ */
+function modelOfTurn(config: HundredfoldConfig, session: AllowedTurn["session"], opts: AllowedTurn["opts"]): string | undefined {
+  const configured = (config.engines as unknown as Record<string, { model?: string } | undefined>)[session.engine]?.model;
+  return opts.model ?? session.model ?? configured ?? undefined;
+}
+
 export async function runWithinAllowance(
   { session, opts }: AllowedTurn,
   run: () => Promise<EngineResult>,
@@ -39,8 +48,8 @@ export async function runWithinAllowance(
   // The engine check's own chats are nobody's: no allowance, and no say in a member's two turns.
   if (hold.person === HOLD_CHECK_PERSON) return await run();
   const { person, toolset } = hold;
-  // The model the turn names, else the session's own: a turn on the engine's own model names none.
-  const model = opts.model ?? session.model ?? undefined;
+  const config = loadConfig();
+  const model = modelOfTurn(config, session, opts);
   const ask = () => checkMemberTurn(initDb(), loadConfig(), { person, toolset, engine: session.engine, model });
   const first = ask();
   if (!first.ok) return refusal(person, first);

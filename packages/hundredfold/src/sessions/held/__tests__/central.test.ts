@@ -16,7 +16,7 @@ import { writeGate } from "../version-gate.js";
 import { closeHold, getHold, isHeldSession } from "../held-sessions.js";
 import { allowMember } from "../member-allowance.js";
 
-const config = vi.hoisted(() => ({ value: { engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
+const config = vi.hoisted(() => ({ value: { engines: { claude: { model: "sonnet" }, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
 vi.mock("../../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../shared/config.js")>()), loadConfig: () => config.value }));
 vi.mock("../../../engines/engine-version.js", () => ({ readEngineVersion: () => "2.1.348" }));
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));

@@ -968,13 +968,16 @@ in the app makes a member's employee yet; this is what the owners set first, in 
   chats, the work on their Todos and their scheduler runs together, each turn in the month it ran, by what it cost. The month runs
   from the 1st to the 1st in the time zone of the member's calendar (their own, else the instance's). A chat begun last month
   counts this month's turns only.
+- **A chat runs on the model it names, else its own, else the engine's configured one**, and one that names none is refused: the
+  engine's own default was never ticked. A turn that waits for a place among the two is not run if it was stopped meanwhile.
 - **Engines and models** are ticked by the owner from those that can be held and have a known price, with the Claude Code login
   they run on.
 - **The limit is asked before every turn and before every scheduler run on the member's calendar.** At the limit nothing starts,
   and the chat or the run says so with the day it starts again; the owners are told once in the month. A turn that is running
   finishes. **A member has at most two turns at once**, chats, Todo work and runs together: the next waits, is asked again
   when it gets its turn, and then runs.
-- **A turn whose cost is not known** (an engine reported none, or the model has no price) is not free. Nothing of the member's
+- **A turn whose cost is not known** (it reached a model and reported tokens, but the engine reported no cost and the model has no
+  price; a turn that failed before anything ran, or that the allowance refused, is not one) is not free. Nothing of the member's
   starts until the month ends, and the owners are told once. **An owner saving the member's allowance clears it**, raising the
   limit or saving it as it is: what ran before the save counts at zero, a later unknown turn holds again, and the owners are told
   again. Nothing else clears it, and the member can't. The allowance's page says that a turn of unknown cost holds them and that

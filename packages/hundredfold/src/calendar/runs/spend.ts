@@ -89,11 +89,15 @@ function chatsOf(db: DatabaseType, person: string, since: string): { costUsd: nu
  * Turns of their own employees' chats since `since` that no figure was recorded for: the engine said none and the model has no
  * price. Such a turn is not free, it is not known, and `costUsd` above leaves it out. One turn is one `turn_id`, which has a row
  * for each model that answered: it is unknown only when none of its rows has a cost.
+ *
+ * Only a turn that reached a model counts, which is one that reported tokens. A turn that failed before anything ran (the
+ * allowance refused it, the hold could not be confirmed, the engine did not start) is settled with no cost like any other, and is
+ * not an unknown cost: nothing was spent that was not counted.
  */
 export function chatTurnsWithoutCost(db: DatabaseType, person: string, since: string): number {
   return db.prepare(
     `SELECT COUNT(*) FROM (SELECT turn_id FROM turn_usage WHERE at_ms >= ? AND ${THEIR_CHATS_SQL}
-       GROUP BY turn_id HAVING COUNT(cost) = 0 AND SUM(turns) > 0)`,
+       GROUP BY turn_id HAVING COUNT(cost) = 0 AND SUM(turns) > 0 AND COUNT(input_tokens) > 0)`,
   ).pluck().get(Date.parse(since), JSON.stringify(chatPeopleOf(db, person))) as number;
 }
 

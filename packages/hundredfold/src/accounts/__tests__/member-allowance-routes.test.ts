@@ -122,8 +122,8 @@ describe("what an owner has allowed a member's employees", () => {
     const person = `user:${member.userId}`;
     const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:allowance-month", sessionKey: "web:allowance-month", employee: "their-employee" } as never).id;
     h.db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'their-employee', 'their-board', ?, ?)").run(session, person, new Date().toISOString());
-    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES ('allowance-1', ?, 'claude', 'sonnet', 'web', ?, 1, 1.5)").run(session, Date.now());
-    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES ('allowance-2', ?, 'claude', 'sonnet', 'web', ?, 1, NULL)").run(session, Date.now());
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES ('allowance-1', ?, 'claude', 'sonnet', 'web', ?, 1, 1.5, 10, 1)").run(session, Date.now());
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES ('allowance-2', ?, 'claude', 'sonnet', 'web', ?, 1, NULL, 10, 1)").run(session, Date.now());
     const read = await op("GET", MEL());
     expect(read.body.month).toMatchObject({ timeZone: "Europe/London", costUsd: 1.5, chatsCostUsd: 1.5, chats: 1, costUnknownTurns: 1 });
     expect(read.body.month.startsAgain).toMatch(/^\d{4}-\d{2}-01$/);
@@ -134,7 +134,7 @@ describe("what an owner has allowed a member's employees", () => {
     await op("PUT", MEL(), { ...good, limitUsd: 500 });
     const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:allowance-hold", sessionKey: "web:allowance-hold", employee: "their-employee" } as never).id;
     h.db.prepare("INSERT OR IGNORE INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'their-employee', 'their-board', ?, ?)").run(session, person, new Date().toISOString());
-    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES ('allowance-hold', ?, 'claude', 'sonnet', 'web', ?, 1, NULL)").run(session, Date.now() + 5);
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES ('allowance-hold', ?, 'claude', 'sonnet', 'web', ?, 1, NULL, 10, 1)").run(session, Date.now() + 5);
     const held = await op("GET", MEL());
     expect(held.body.month).toMatchObject({ costUnknownTurns: 1, hold: { reason: "cost-unknown", message: expect.stringMatching(/not known.*saves your allowance/) } });
     // The member cannot clear it, and nothing read changes it.

@@ -3,7 +3,9 @@ import { createUser } from "../../../accounts/users.js";
 import { initDb } from "../../../shared/db.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig } from "../../../shared/types.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
-import { createSession, deleteSession } from "../../registry.js";
+import { chatTurnsWithoutCost } from "../../../calendar/runs/spend.js";
+import { createSession, deleteSession, recordTurnAccounting } from "../../registry.js";
+import { accountingOf } from "../../turn/accounting.js";
 import { timedEngine } from "../../run-timed.js";
 import { removeHeldFolders } from "../folder.js";
 import { allowMember, turnOffMember } from "../member-allowance.js";
@@ -46,7 +48,7 @@ function spend(person: string, cost: number | null, at = Date.now()): void {
   db.prepare("INSERT INTO sessions (id, engine, source, source_ref, session_key, created_at, last_activity, status) VALUES (?, 'claude', 'web', ?, ?, ?, ?, 'idle')")
     .run(id, `web:${id}`, `web:${id}`, new Date(at).toISOString(), new Date(at).toISOString());
   db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'e', 'd', ?, ?)").run(id, person, new Date(at).toISOString());
-  db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES (?, ?, 'claude', 'sonnet', 'web', ?, 1, ?)").run(id, id, at, cost);
+  db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'claude', 'sonnet', 'web', ?, 1, ?, 10, 1)").run(id, id, at, cost);
 }
 
 beforeEach(() => { initDb().exec("DELETE FROM held_engine_checks"); writeGate("claude", "2.1.348", "passed"); told.messages.length = 0; });
@@ -126,8 +128,51 @@ describe("the check before every turn of a member's employee", () => {
     const session = chat(person);
     expect(await timedEngine(engine).run({ ...opts(session), model: "claude-opus-4-1" })).toMatchObject({ error: expect.stringMatching(/model/) });
     expect(engine.run).not.toHaveBeenCalled();
-    const bare = { ...opts(session), model: undefined };
-    expect(await timedEngine(engine).run(bare)).toMatchObject({ result: "ok" });
+  });
+
+  it("judges the model a turn really runs on: the turn's, else the session's, else the engine's configured one, and none is refused", async () => {
+    const person = allowed();
+    const engine = answers();
+    const bare = (session: string) => ({ ...opts(session), model: undefined });
+    // Nothing names a model: the engine would use its own default, which no owner ticked.
+    const none = chat(person);
+    expect(await timedEngine(engine).run(bare(none))).toMatchObject({ result: "", error: expect.stringMatching(/names no model/) });
+    expect(engine.run).not.toHaveBeenCalled();
+    // The engine is configured with one the owners ticked, or with one they did not.
+    const engines = config.value.engines as unknown as Record<string, { model?: string }>;
+    engines.claude = { model: MODEL };
+    expect(await timedEngine(engine).run(bare(none))).toMatchObject({ result: "ok" });
+    engines.claude = { model: "claude-opus-4-1" };
+    expect(await timedEngine(engine).run(bare(none))).toMatchObject({ error: expect.stringMatching(/model your owners have not allowed/) });
+    // The session's own model comes before the engine's.
+    initDb().prepare("UPDATE sessions SET model = ? WHERE id = ?").run(MODEL, none);
+    expect(await timedEngine(engine).run(bare(none))).toMatchObject({ result: "ok" });
+    engines.claude = {};
+    expect(engine.run).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not held for the rest of the month by a turn it refused, or by one that failed before it spent anything, as the turn runner records them", async () => {
+    const person = allowed({ limitUsd: 1000 });
+    initDb().prepare("DELETE FROM turn_usage").run();
+    const session = chat(person);
+    initDb().prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'e', 'd', ?, ?)").run(session, person, new Date().toISOString());
+    // What `settleTurn` does with every result it settles: the accounting of the result, written as the turn's receipt.
+    const settle = (result: EngineResult, model: string) => recordTurnAccounting(session, accountingOf(result, model), { receipt: true });
+    const engine = answers();
+    const refusedOnce = await timedEngine(engine).run({ ...opts(session), model: "claude-opus-4-1" });
+    expect(refusedOnce.error).toMatch(/model/);
+    settle(refusedOnce, "claude-opus-4-1");
+    const broke = await timedEngine({ name: "claude", run: vi.fn().mockResolvedValue({ sessionId: "", result: "", error: "boom" }) }).run(opts(session));
+    settle(broke, MODEL);
+    const ledger = initDb().prepare("SELECT turns, cost, input_tokens AS tokens FROM turn_usage WHERE session_id = ?").all(session);
+    expect(ledger).toEqual([{ turns: 1, cost: null, tokens: null }, { turns: 1, cost: null, tokens: null }]);
+    expect(chatTurnsWithoutCost(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+    // The next turn, on a model that was ticked, runs.
+    expect(await timedEngine(engine).run(opts(session))).toMatchObject({ result: "ok" });
+    // A turn that did reach a model, and reported tokens with no figure for them, is the unknown cost that holds.
+    settle({ sessionId: "e", result: "ok", usage: [{ model: "a-model-without-a-price", inputTokens: 40, outputTokens: 8 }] }, "a-model-without-a-price");
+    expect(chatTurnsWithoutCost(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(1);
+    expect(await timedEngine(engine).run(opts(session))).toMatchObject({ error: expect.stringMatching(/not known/) });
   });
 
   it("is asked again for a turn tried again after a usage limit: each call of the engine is a turn", async () => {

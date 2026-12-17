@@ -30,7 +30,7 @@ function spendOn(person: string, cost: number | null, at = NOW, extra: Array<num
     .run(id, `web:${id}`, `web:${id}`, new Date(at).toISOString(), new Date(at).toISOString());
   db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'e', 'd', ?, ?)").run(id, person, new Date(at).toISOString());
   [cost, ...extra].forEach((rowCost, index) => {
-    db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES (?, ?, 'claude', 'sonnet', 'web', ?, ?, ?)").run(id, id, at, index === 0 ? 1 : 0, rowCost);
+    db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'claude', 'sonnet', 'web', ?, ?, ?, 10, 1)").run(id, id, at, index === 0 ? 1 : 0, rowCost);
   });
 }
 

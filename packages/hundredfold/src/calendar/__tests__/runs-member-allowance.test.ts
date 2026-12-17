@@ -63,7 +63,7 @@ function chatCost(cost: number | null): void {
   h.db.prepare("INSERT INTO sessions (id, engine, source, source_ref, session_key, created_at, last_activity, status) VALUES (?, 'claude', 'web', ?, ?, ?, ?, 'idle')")
     .run(id, `web:${id}`, `web:${id}`, new Date().toISOString(), new Date().toISOString());
   h.db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'e', 'd', ?, ?)").run(id, member, new Date().toISOString());
-  h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES (?, ?, 'claude', 'sonnet', 'web', ?, 1, ?)").run(id, id, Date.now(), cost);
+  h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'claude', 'sonnet', 'web', ?, 1, ?, 10, 1)").run(id, id, Date.now(), cost);
 }
 
 describe("a scheduler run on a board member's calendar", () => {

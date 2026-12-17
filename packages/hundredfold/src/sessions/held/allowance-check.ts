@@ -29,7 +29,7 @@ export interface MemberTurn {
   /** What the session is held to: a chat or Todo work (`held-chat`), or a scheduler run's own session (`calendar-run`). */
   toolset: HeldToolset;
   engine: string;
-  /** The model the turn names, or undefined for the engine's own. */
+  /** The model the turn runs on, or undefined when nothing names one (a chat is then refused). */
   model?: string;
 }
 
@@ -38,7 +38,8 @@ const refuse = (reason: TurnRefusal["reason"], message: string, startsAgain: str
 /**
  * Whether the member's next turn may start.
  *
- *  - A chat or Todo work needs the member's employees to be on, and the engine and model to be ones the owners ticked.
+ *  - A chat or Todo work needs the member's employees to be on, and the engine and model to be ones the owners ticked. The model is
+ *    the one the turn really runs on: a turn that names none is refused, since the engine's own default was never ticked.
  *  - Anything of theirs, a scheduler run too, is stopped by the limit once the month's cost has reached it: 0 stops at once.
  *  - A turn whose cost is not known is not free. While there is one in the month, nothing starts, since the figure cannot be trusted.
  *    An owner saving the allowance clears it (`costClearedAt`): what ran before the save counts at zero and holds nothing.
@@ -60,6 +61,7 @@ export function checkMemberTurn(db: DatabaseType, config: HundredfoldConfig, tur
 /** A chat or Todo work needs the member's employees on, and the engine and the model to be ones the owners ticked. */
 function chatRefusal(allowance: MemberAllowance | undefined, turn: MemberTurn, startsAgain: string): TurnRefusal | undefined {
   if (!allowance?.on) return refuse("not-allowed", "Your assistants are not turned on. An owner can allow them.", startsAgain);
+  if (turn.model === undefined) return refuse("model", "This assistant names no model, so it cannot be held to the ones your owners have allowed.", startsAgain);
   if (!mayChoose(allowance, turn.engine, undefined)) return refuse("engine", "This assistant runs on an engine your owners have not allowed.", startsAgain);
   if (!mayChoose(allowance, turn.engine, turn.model)) return refuse("model", "This assistant runs on a model your owners have not allowed.", startsAgain);
   return undefined;

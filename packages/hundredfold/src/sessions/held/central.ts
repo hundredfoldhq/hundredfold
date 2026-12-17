@@ -1,6 +1,7 @@
 import { loadConfig } from "../../shared/config.js";
 import type { EngineResult, EngineRunOpts } from "../../shared/types.js";
 import { getSession } from "../registry.js";
+import { isStoppedByUser } from "../stopped-marker.js";
 import { ensureHeldFolder } from "./folder.js";
 import { heldMessage, isHeldMessage } from "./line.js";
 import { initDb } from "../../shared/db.js";
@@ -24,7 +25,10 @@ function refused(opts: EngineRunOpts, error: string): EngineResult {
 
 /** Why a held session's turn may not be tried again, or undefined: it is gone, or it was stopped, since the first try. */
 function whyNotAgain(sessionId: string): string | undefined {
-  if (!getSession(sessionId)) return "held: the session cannot be found";
+  const session = getSession(sessionId);
+  if (!session) return "held: the session cannot be found";
+  // Stopped by its person or an owner while it waited (for a usage limit to lift, or for a place among their two turns).
+  if (isStoppedByUser(session)) return "held: this chat was stopped";
   const hold = getHold(sessionId);
   return hold && !hold.closedAt ? undefined : "held: this chat was stopped";
 }

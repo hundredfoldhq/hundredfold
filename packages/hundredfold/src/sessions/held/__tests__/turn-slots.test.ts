@@ -4,6 +4,7 @@ import { initDb } from "../../../shared/db.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig } from "../../../shared/types.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
 import { createSession, deleteSession } from "../../registry.js";
+import { markSessionStopped } from "../../stopped-marker.js";
 import { timedEngine } from "../../run-timed.js";
 import { removeHeldFolders } from "../folder.js";
 import { allowMember } from "../member-allowance.js";
@@ -56,7 +57,7 @@ function spend(person: string, cost: number): void {
   db.prepare("INSERT INTO sessions (id, engine, source, source_ref, session_key, created_at, last_activity, status) VALUES (?, 'claude', 'web', ?, ?, ?, ?, 'idle')")
     .run(id, `web:${id}`, `web:${id}`, new Date().toISOString(), new Date().toISOString());
   db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'e', 'd', ?, ?)").run(id, person, new Date().toISOString());
-  db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES (?, ?, 'claude', 'sonnet', 'web', ?, 1, ?)").run(id, id, Date.now(), cost);
+  db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'claude', 'sonnet', 'web', ?, 1, ?, 10, 1)").run(id, id, Date.now(), cost);
 }
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
@@ -144,6 +145,23 @@ describe("two turns at once for a member", () => {
     expect(await turns[2]).toMatchObject({ result: "", error: expect.stringMatching(/cannot be found/) });
     await tick();
     expect(slow.run).toHaveBeenCalledTimes(3);
+    slow.end(1);
+    slow.end(2);
+    await Promise.all(turns);
+  });
+
+  it("does not run a turn that was stopped while it waited, and the slot goes on to the next", async () => {
+    const person = allowed();
+    const slow = slowEngine();
+    const stopped = chat(person);
+    const turns = [timedEngine(slow.engine).run(opts(chat(person))), timedEngine(slow.engine).run(opts(chat(person))), timedEngine(slow.engine).run(opts(stopped)), timedEngine(slow.engine).run(opts(chat(person)))];
+    await tick();
+    markSessionStopped(stopped);
+    slow.end(0);
+    expect(await turns[2]).toMatchObject({ result: "", error: expect.stringMatching(/this chat was stopped/) });
+    await tick();
+    expect(slow.run).toHaveBeenCalledTimes(3);
+    expect(slow.started).not.toContain(stopped);
     slow.end(1);
     slow.end(2);
     await Promise.all(turns);

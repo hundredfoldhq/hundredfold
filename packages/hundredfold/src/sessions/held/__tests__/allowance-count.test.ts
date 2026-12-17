@@ -36,7 +36,7 @@ function chat(person: string, employee = "their-employee"): string {
 function turn(sessionId: string, cost: number | null, at: number, extra: Array<number | null> = []): void {
   const turnId = `t${n += 1}`;
   [cost, ...extra].forEach((rowCost, index) => {
-    initDb().prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, cost) VALUES (?, ?, 'claude', 'sonnet', NULL, 'web', ?, ?, ?)")
+    initDb().prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'claude', 'sonnet', NULL, 'web', ?, ?, ?, 10, 1)")
       .run(turnId, sessionId, at, index === 0 ? 1 : 0, rowCost);
   });
 }
@@ -145,7 +145,7 @@ describe("a turn whose cost is not known", () => {
 
   it("is a turn that happened: a record with no turn in it and no cost is nothing", () => {
     const person = member();
-    initDb().prepare("INSERT INTO turn_usage (turn_id, session_id, engine, source, at_ms, turns, cost) VALUES ('between', ?, 'claude', 'web', ?, 0, NULL)").run(chat(person), day(11, 3));
+    initDb().prepare("INSERT INTO turn_usage (turn_id, session_id, engine, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES ('between', ?, 'claude', 'web', ?, 0, NULL, 10, 1)").run(chat(person), day(11, 3));
     expect(chatTurnsWithoutCost(initDb(), person, MONTH.since)).toBe(0);
   });
 });
