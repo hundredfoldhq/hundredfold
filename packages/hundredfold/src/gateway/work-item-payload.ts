@@ -237,6 +237,8 @@ export function compactWorkItem(
     rank: item.rank,
     ...compactItemState(item, extras, { waitingOn, personal, reader }),
     updatedAt: item.updatedAt,
+    // When it closed: a board merges its done and cancelled lists on this, since a later comment bumps `updatedAt`.
+    ...(item.closedAt ? { closedAt: item.closedAt } : {}),
   };
 }
 

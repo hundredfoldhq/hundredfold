@@ -250,14 +250,14 @@ describe("moving a card on a phone", () => {
     renderBoard()
     await screen.findByTestId("board-card-TSK-3")
     fireEvent.click(screen.getByTestId("board-closed-rail"))
-    await screen.findByTestId("board-closed-group-done")
+    await screen.findByTestId("board-closed-list")
 
     tap(screen.getByTestId("board-move-TSK-3"))
     await screen.findByRole("menu")
     tap(screen.getByRole("menuitemradio", { name: "Done" }))
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done"))
-    const done = screen.getByTestId("board-closed-group-done")
+    const done = screen.getByTestId("board-closed-list")
     await waitFor(() => expect(done.querySelectorAll("[data-board-card]")[0]?.getAttribute("data-board-card")).toBe("TSK-3"))
     await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
     expect(updateWorkItem).not.toHaveBeenCalled()
