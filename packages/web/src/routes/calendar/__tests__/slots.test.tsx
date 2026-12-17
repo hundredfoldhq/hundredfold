@@ -130,6 +130,20 @@ describe("a click on an empty slot", () => {
     expect(calls.createBlock).not.toHaveBeenCalled()
   })
 
+  it("has a Close button, which makes nothing and drops the slot, for a click and for a drag", async () => {
+    show()
+    const day = await column()
+    for (const make of [() => click(day, 600), () => { press(day, 600); fireEvent.pointerMove(window, { clientX: 10, clientY: y(700) }); release(700) }]) {
+      make()
+      await screen.findByRole("menu")
+      expect(mark()).toBeTruthy()
+      await userEvent.click(within(screen.getByTestId("slot-menu")).getByRole("button", { name: "Close" }))
+      await waitFor(() => expect(mark()).toBeNull())
+      expect(screen.queryByRole("menu")).toBeNull()
+    }
+    expect(calls.createBusy).not.toHaveBeenCalled()
+  })
+
   it("makes nothing on a click outside, and drops the slot", async () => {
     show()
     click(await column(), 600)
@@ -427,7 +441,49 @@ describe("a tap on a phone", () => {
     fireEvent.click(day, { clientX: 10, clientY: y(600) })
     const sheet = await screen.findByRole("dialog")
     expect(within(sheet).getByText("Friday 6 Mar, 10:00–10:30")).toBeTruthy()
-    expect(within(sheet).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Todo", "Fixed event", "Block time", "Unavailable", "Days off"])
+    expect(within(sheet).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Close", "Todo", "Fixed event", "Block time", "Unavailable", "Days off"])
+  })
+
+  it("is closed by its Close button, by Escape and by a press outside, each taking the drawn slot with it", async () => {
+    show({}, <PhoneCalendar />)
+    const day = await column()
+    const tap = () => {
+      fireEvent.pointerDown(day, { clientX: 10, clientY: y(600), pointerType: "touch", button: 0 })
+      fireEvent.click(day, { clientX: 10, clientY: y(600) })
+    }
+    const closers: Array<() => unknown> = [
+      async () => userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" })),
+      () => userEvent.keyboard("{Escape}"),
+      async () => userEvent.click(document.querySelector<HTMLElement>("[data-slot=dialog-overlay]") ?? document.body),
+    ]
+    for (const close of closers) {
+      tap()
+      await screen.findByRole("dialog")
+      expect(mark()).toBeTruthy()
+      await close()
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(mark()).toBeNull()
+    }
+    expect(calls.createBusy).not.toHaveBeenCalled()
+  })
+})
+
+describe("the Add sheet of a phone", () => {
+  it("is closed by its Close button, by Escape and by a press outside, and makes nothing", async () => {
+    show({}, <PhoneCalendar />)
+    const closers: Array<() => unknown> = [
+      async () => userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" })),
+      () => userEvent.keyboard("{Escape}"),
+      () => userEvent.click(document.querySelector<HTMLElement>("[data-slot=dialog-overlay]") ?? document.body),
+    ]
+    for (const close of closers) {
+      await userEvent.click(await screen.findByRole("button", { name: "Add to the calendar" }))
+      await screen.findByRole("dialog")
+      await close()
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    }
+    expect(calls.createBusy).not.toHaveBeenCalled()
+    expect(calls.createBlock).not.toHaveBeenCalled()
   })
 })
 

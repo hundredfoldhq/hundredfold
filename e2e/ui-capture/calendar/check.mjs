@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, firefox } from '@playwright/test'
 import { operatorHeaders, readWorld } from './client.mjs'
-import { FAILING, inspect, TOUCH_PX } from './rules.mjs'
+import { BLOCK_SELECTOR, BLOCK_TOUCH_PX, FAILING, inspect, TOUCH_PX } from './rules.mjs'
 import { SCENES } from './scenes.mjs'
 
 const [home, baseUrl, outDir, ...only] = process.argv.slice(2)
@@ -78,22 +78,25 @@ async function atRest(page) {
 const valueFor = (value, context) => (typeof value === 'function' ? value(context) : value)
 
 /** What is checked of a scene that does not say otherwise. */
-const CHECKED = { root: 'body', touch: TOUCH_PX, ellipsis: [], allowTargets: [], allowContrast: [], floats: [] }
+const CHECKED = { root: 'body', touch: TOUCH_PX, blockTouch: BLOCK_TOUCH_PX, blocks: BLOCK_SELECTOR, ellipsis: [], allowTargets: [], allowContrast: [], floats: [] }
 
 /** Opens the scene, photographs it and adds what it breaks to its entry. */
 async function look(page, scene, entry, file) {
   const phone = entry.viewport === 'phone'
   if (scene.setup) await scene.setup(page, { world, phone })
   // A scene whose look depends on the time of day is held at one: today, at that hour in the calendar's zone.
-  if (scene.time) await page.clock.setFixedTime(new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(Date.now())}T${scene.time}:00Z`))
+  // Any other is held at the instant the sandbox and the seed are (CALENDAR_CHECK_AT, fake-clock.mjs), so the check gives the same answer at any hour.
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(Date.now())
+  if (scene.time) await page.clock.setFixedTime(new Date(`${day}T${scene.time}:00Z`))
+  else if (process.env.CALENDAR_CHECK_AT) await page.clock.setFixedTime(new Date(process.env.CALENDAR_CHECK_AT))
   await page.goto(baseUrl + valueFor(scene.url, { world, phone }), { waitUntil: 'networkidle' })
   await scene.open(page, { world, phone })
   await atRest(page)
   await page.screenshot({ path: `${file}.png` })
   // A scene whose state has gone looks like any other, and would pass for it.
   if (scene.shows) await page.locator(scene.root ?? 'body').filter({ hasText: scene.shows }).first().waitFor()
-  const { root, touch, ellipsis, allowTargets, allowContrast, floats } = { ...CHECKED, ...scene }
-  const found = await inspect(page, { root, touch: phone ? touch : null, ellipsis, allowTargets, allowContrast, floats })
+  const { root, touch, blockTouch, blocks, ellipsis, allowTargets, allowContrast, floats } = { ...CHECKED, ...scene }
+  const found = await inspect(page, { root, touch: phone ? touch : null, blockTouch, blocks, ellipsis, allowTargets, allowContrast, floats })
   for (const [rule, items] of Object.entries(found).filter(([, listed]) => listed.length)) (FAILING.includes(rule) ? entry.broken : entry.toJudge)[rule] = items
   const leaked = await leaks(page)
   if (leaked.length) entry.broken.leaks = leaked

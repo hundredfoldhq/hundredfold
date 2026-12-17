@@ -370,6 +370,15 @@ describe("the repeat that made the Todo", () => {
     expect((await screen.findByTestId("rail-repeat")).textContent).toBe(text)
   })
 
+  it.each([[false], [true]])("is shown with auto-schedule %s, and before the rows the rail scrolls below it", async (autoSchedule) => {
+    getTodoSchedule.mockResolvedValue({ ...view, autoSchedule, repeat })
+    renderGroup()
+    const line = await screen.findByTestId("rail-repeat")
+    for (const later of ["rail-schedule-estimate", "rail-schedule-auto"]) {
+      expect(line.compareDocumentPosition(await screen.findByTestId(later)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
   it("is not on the page of a Todo no repeat made, or one whose repeat the reader may not see", async () => {
     getTodoSchedule.mockResolvedValue({ ...view, repeat: null })
     renderGroup()

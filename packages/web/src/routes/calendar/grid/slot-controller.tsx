@@ -1,5 +1,6 @@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { X } from "@/components/ui/icon"
 import { EntryEditor, EntryItems, EntryList } from "../editors/entry-editor"
 import type { MenuEntryId } from "../editors/menu-entries"
 import type { DayModel } from "../model"
@@ -120,6 +121,13 @@ export function useSlots(input: SlotInput): { api: SlotApi; stop: React.ReactNod
   }
 }
 
+/** Shuts the menu, and with it the slot it drew: the one button that says so, beside Escape and a press outside. */
+function CloseMenu({ onClose, className }: { onClose: () => void; className?: string }) {
+  return (
+    <button type="button" aria-label="Close" onClick={onClose} className={`cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon max-[700px]:!size-11 ${className ?? ""}`}><X size={14} aria-hidden /></button>
+  )
+}
+
 /** The slot, drawn on its day. On a desktop it is also what the menu opens from, and so a button that opens it again. */
 export function SlotMark({ api, day }: { api: SlotApi; day: string }) {
   const { slot } = api
@@ -147,7 +155,10 @@ export function SlotMark({ api, day }: { api: SlotApi; day: string }) {
         {mark}
         <Dialog open={api.menuOpen} onOpenChange={api.setMenuOpen}>
           <DialogContent placement="sheet-bottom" showCloseButton={false}>
-            <DialogTitle className="text-[14px]">{words}</DialogTitle>
+            <div className="cal flex items-center gap-2">
+              <DialogTitle className="min-w-0 flex-1 text-[14px]">{words}</DialogTitle>
+              <CloseMenu onClose={() => api.setMenuOpen(false)} />
+            </div>
             <EntryList place="slot" day={slot.day} onPick={(entry) => { api.pick(entry); api.setMenuOpen(false) }} />
           </DialogContent>
         </Dialog>
@@ -157,8 +168,12 @@ export function SlotMark({ api, day }: { api: SlotApi; day: string }) {
   return (
     <DropdownMenu open={api.menuOpen} onOpenChange={api.setMenuOpen}>
       <DropdownMenuTrigger asChild>{mark}</DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="start" data-testid="slot-menu" className="w-[296px]">
-        <DropdownMenuLabel>{words}</DropdownMenuLabel>
+      <DropdownMenuContent
+        side="right" align="start" data-testid="slot-menu" className="w-[296px]"
+        // The menu is a list, which holds only its items: the button that shuts it lies beside the list, on the heading's line.
+        wrapBody={(body) => <div className="cal relative">{body}<CloseMenu className="absolute right-1.5 top-1.5" onClose={() => api.setMenuOpen(false)} /></div>}
+      >
+        <DropdownMenuLabel className="pr-9">{words}</DropdownMenuLabel>
         <EntryItems place="slot" day={slot.day} onPick={api.pick} />
       </DropdownMenuContent>
     </DropdownMenu>
