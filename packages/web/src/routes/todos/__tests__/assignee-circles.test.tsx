@@ -131,7 +131,10 @@ describe.each(surfaces)("on the %s of an instance with no accounts", (_name, dra
 /** A circle: the full-radius round the employee avatar and the dashed empty slot are drawn with. */
 const isCircle = (el: Element | null) => !!el && ((el as HTMLElement).style.borderRadius === "50%" || /(^|\s)rounded-full(\s|$)/.test(el.getAttribute("class") ?? ""))
 /** The visible badge of a slot: the avatar or dashed outline itself, not the wrapper around it. */
-const slotBadge = (slot: Element) => slot.matches('[data-testid$="-circle-empty"]') ? slot : (slot.querySelector<HTMLElement>('[data-testid="human-avatar"], [data-testid="human-avatar-pending"]') ?? slot.firstElementChild)
+const slotBadge = (slot: Element) => slot.matches('[data-testid$="-circle-empty"]')
+  ? slot
+  // The slot is a button where the circle opens a picker: look through it to the dashed outline or the avatar itself, never stop at the button.
+  : (slot.querySelector<HTMLElement>('[data-testid$="-circle-empty"], [data-testid="human-avatar"], [data-testid="human-avatar-pending"]') ?? slot.firstElementChild?.firstElementChild ?? slot.firstElementChild)
 
 describe.each(surfaces)("on the %s, both slots are circles", (_name, draw) => {
   const states: Array<[string, Partial<WorkItemCompactWire>]> = [
@@ -156,7 +159,7 @@ describe.each(surfaces)("on the %s, both slots are circles", (_name, draw) => {
   })
 
   // jsdom has no layout, so this pins the cause of the pair sitting a few pixels off one line: a badge inside a plain inline wrapper
-  // gets a line box (the font's strut) under it, and an empty slot has none. A badge must be a flex item or a block itself.
+  // gets a line box (the font's strut) under it. A filled badge needs a flex wrapper; the dashed circle must itself be a block.
   it.each(states)("%s: no badge sits in an inline line box, so both circles share one line", async (_state, over) => {
     draw(compact(over))
     const pair = screen.getByTestId("assignee-circles")
@@ -164,7 +167,9 @@ describe.each(surfaces)("on the %s, both slots are circles", (_name, draw) => {
     for (const slot of pair.children) {
       const badge = slotBadge(slot) as HTMLElement
       const hasClass = (el: Element | null, name: string) => !!el && (el.getAttribute("class") ?? "").split(/\s+/).includes(name)
-      expect(hasClass(badge, "block") || hasClass(badge.parentElement, "flex"), badge.parentElement?.outerHTML).toBe(true)
+      // The dashed circle is its own box and must be `block` (an inline-block one grows a line box under it, whatever holds it); a filled avatar is held by a `flex` wrapper.
+      const empty = badge.matches('[data-testid$="-circle-empty"]')
+      expect(empty ? hasClass(badge, "block") : hasClass(badge.parentElement, "flex"), badge.parentElement?.outerHTML).toBe(true)
     }
   })
 
