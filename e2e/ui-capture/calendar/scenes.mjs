@@ -233,6 +233,20 @@ const EDITORS = [
   over('series-monthly', 'Editing a paused monthly one', openSeries('Send the newsletter')),
   over('series-start', 'Editing a repeat that starts an employee on each one', async (page) => { await openSeries('Tidy the reading list')(page); await inDialog(page).getByRole('combobox', { name: 'Employee to start' }).evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.mouse.move(2, 2) }, { shows: 'Start them on each one' }),
   over('series-start-foot', 'The same, its help and its foot', async (page) => { await openSeries('Tidy the reading list')(page); await inDialog(page).getByText(/A change starts nobody at that moment/).scrollIntoViewIfNeeded(); await page.mouse.move(2, 2) }),
+  scene('leave-question', 'Leaving the calendar with an editor that has been changed', { root: '[role="alertdialog"]', open: async (page, context) => {
+    await fromAddMenu('Block time')(page, context)
+    await inDialog(page).getByLabel('Note (optional)').fill('Ring the plumber about the boiler.')
+    // The rail's link, pressed; a phone has none in the page, so there it is a step forward to another address, which is what
+    // the router is told of Back and Forward.
+    const link = page.locator('a[href="/todos"]')
+    if (await link.count()) await link.first().evaluate((el) => el.click())
+    else await page.evaluate(() => {
+      history.pushState({ usr: null, key: 'leave', idx: (history.state?.idx ?? 0) + 1 }, '', '/todos')
+      dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+    })
+    await page.getByRole('alertdialog').waitFor()
+    await page.mouse.move(2, 2)
+  }, shows: 'Leave the calendar?' }),
   over('series-delete', 'Deleting a repeating Todo', async (page) => { await openSeries('Check the backups')(page); await page.getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('button', { name: /^Delete and close/ }).scrollIntoViewIfNeeded() }),
 ]
 

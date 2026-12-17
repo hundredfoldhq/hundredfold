@@ -90,7 +90,7 @@ export function PhoneCalendar() {
   const [view, setView] = useState<ViewMode>("day")
   const home = { data, owner, week, day, bare: !read.data, onDrop: drop }
   return (
-    <EditorHost><div className="cal cal-ph" data-tabs={useContext(UnderStripContext) ? "" : undefined} data-testid="calendar-page">
+    <EditorHost page><div className="cal cal-ph" data-tabs={useContext(UnderStripContext) ? "" : undefined} data-testid="calendar-page">
       <PhoneTop view={view} onView={setView} day={day} week={week} data={read.data} owner={owner} onDrop={drop} />
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
       {error && <p role="alert" className="cal-said">{error}</p>}

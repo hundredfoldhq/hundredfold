@@ -134,7 +134,7 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
   const [lists, setLists] = useState(false)
   const { mode, anchor, grid, read, data, days, title } = useShown(owner, usePaneWidth(main))
   return (
-    <EditorHost><div className="cal cal-page" data-testid="calendar-page">
+    <EditorHost page><div className="cal cal-page" data-testid="calendar-page">
       <div ref={main} className="cal-main">
         <Bar data={read.data} days={days} mode={mode} anchor={anchor} title={title} lists={lists} onLists={() => setLists(!lists)} alone={withLists} />
         {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}

@@ -183,6 +183,8 @@ its length, **Left** and **Right** change the day, and **Enter** opens the menu.
 focus comes back to it when the menu or the editor closes. On a phone, a tap opens the menu as a bottom sheet; there is no
 drag to create, so scrolling is never caught.
 
+An editor you have changed stays open until you close it with **Escape**, its **×** or **Cancel**, whatever you do behind it: other days, another week or view. Leaving the Calendar page with one (a link, the rail, back) asks **Leave the calendar?**: **Stay** keeps everything as you typed it, **Leave** drops it. An editor you have not changed asks nothing. Reloading or closing the browser tab brings up the browser's own question. What you typed is not kept across pages, so coming back finds the editor closed.
+
 A block you place or move is **pinned**: nothing moves it until you choose **Unpin**.
 
 Select a block for the rest:
