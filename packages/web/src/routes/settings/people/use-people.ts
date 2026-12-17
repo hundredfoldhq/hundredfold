@@ -5,6 +5,8 @@ import { PEOPLE_DIRECTORY_KEY } from "@/hooks/use-people-directory"
 export const PEOPLE_KEY = ["people"] as const
 export const PENDING_INVITES_KEY = ["people", "invites"] as const
 export const sessionsKey = (id: string) => ["people", id, "sessions"] as const
+export const allowanceKey = (id: string) => ["people", id, "employee-allowance"] as const
+export const employeeUseKey = (id: string) => ["people", id, "employee-chats"] as const
 
 export function usePeople() {
   return useQuery({ queryKey: PEOPLE_KEY, queryFn: accountsApi.listPeople })
