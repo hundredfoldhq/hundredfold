@@ -648,7 +648,7 @@ Your personal board has [employees of its own](private-boards.md#a-persons-own-e
 
 1. Open your personal board in **Todos**.
 2. Press the people icon at the top, **Employees on this board**. Under **Your employees** it lists yours, with the planner among them.
-3. **Add an employee** takes a name, what it does, and an engine and model. **Change** edits one, and **Remove** takes one away after asking once more; its chats stay, and it comes off its Todos. One whose file was changed outside the app says so, with what the file now says.
+3. **Add an employee** takes a name, what it does, and an engine and model. **Change** edits one, and **Remove** takes one away after asking once more; its chats stay, and a Todo it holds stays as it is, with nobody able to start it. One whose file was changed outside the app says so, with what the file now says.
 
 Where several owner accounts still share the operator, none can be made yet, and the page says so and links to [which account is the operator](#which-account-is-the-operator). A board member sees none of this.
 

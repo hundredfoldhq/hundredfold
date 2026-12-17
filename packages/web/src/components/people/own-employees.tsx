@@ -103,7 +103,7 @@ function Row({ employee, busy, onChange, onRemove }: {
           </div>
         </div>
         <Button size="sm" variant="ghost" disabled={busy} aria-label={`Change ${employee.displayName}`} onClick={onChange}>Change</Button>
-        <RemoveControl name={employee.displayName} isSelf={false} busy={busy} onRemove={onRemove} question={`Remove ${employee.displayName}? Its chats stay, and it comes off its Todos.`} />
+        <RemoveControl name={employee.displayName} isSelf={false} busy={busy} onRemove={onRemove} question={`Remove ${employee.displayName}? Its chats stay, and a Todo it holds stays as it is.`} />
       </div>
       {employee.changedOutside && (
         <details className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
@@ -173,7 +173,7 @@ export function OwnEmployees() {
       section.current?.focus()
     },
   })
-  const intro = "They work for you and read only what you can. Removing one keeps its chats and takes it off its Todos."
+  const intro = "They work for you and read only what you can. Removing one keeps its chats; a Todo it holds stays as it is."
   if (list.isPending) return <p className={NOTE}>Loading…</p>
   if (isUnsettled(list.error)) return <NotYet />
   if (list.isError) return <p role="alert" className={ERROR}>{accountsErrorText(list.error, "Couldn't load your employees.")}</p>

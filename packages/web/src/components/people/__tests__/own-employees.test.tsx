@@ -36,7 +36,7 @@ describe("your employees", () => {
   it("says there are none, and says what removing one does", async () => {
     show()
     expect(await screen.findByText("You have none yet.")).toBeTruthy()
-    expect(screen.getByText(/Removing one keeps its chats and takes it off its Todos/)).toBeTruthy()
+    expect(screen.getByText(/Removing one keeps its chats; a Todo it holds stays as it is/)).toBeTruthy()
   })
 
   it("adds one from a name, what it does and an engine and model", async () => {
@@ -69,13 +69,13 @@ describe("your employees", () => {
     await waitFor(() => expect(api.changeOwnEmployee).toHaveBeenCalledWith("ada", { displayName: "Ada L" }))
   })
 
-  it("removes one only once asked again, and says its chats stay", async () => {
+  it("removes one only once asked again, and says its chats stay and a Todo it holds does too", async () => {
     api.listOwnEmployees.mockResolvedValue({ employees: [own("ada")], lent: [] })
     api.removeOwnEmployee.mockResolvedValue({ deleted: "ada" })
     show()
     fireEvent.click(await screen.findByRole("button", { name: "Remove Ada" }))
     expect(api.removeOwnEmployee).not.toHaveBeenCalled()
-    expect(screen.getByText("Remove Ada? Its chats stay, and it comes off its Todos.")).toBeTruthy()
+    expect(screen.getByText("Remove Ada? Its chats stay, and a Todo it holds stays as it is.")).toBeTruthy()
     api.listOwnEmployees.mockResolvedValue({ employees: [], lent: [] })
     fireEvent.click(within(screen.getByRole("group", { name: /Remove Ada\?/ })).getByRole("button", { name: "Remove" }))
     await waitFor(() => expect(api.removeOwnEmployee).toHaveBeenCalledWith("ada"))
