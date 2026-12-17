@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire, WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
 import { openTaskTab } from "./fixtures/task-wire"
@@ -256,5 +256,60 @@ describe("the paperclip picker", () => {
     const callouts = await screen.findAllByTestId("task-callout")
     expect(callouts).toHaveLength(1)
     expect(callouts[0].textContent).toBe("Couldn't attach b.pdf")
+  })
+})
+
+describe("a file over the native app's upload cap on the Todo detail view", () => {
+  const MiB = 1024 * 1024
+  function bigPdf(name: string, size: number): File {
+    const file = pdf(name)
+    Object.defineProperty(file, "size", { value: size })
+    return file
+  }
+  afterEach(() => { delete window.__HUNDREDFOLD_NATIVE__ })
+
+  it("is refused on drop with the limit named, and the rest of the drop still uploads", async () => {
+    window.__HUNDREDFOLD_NATIVE__ = {} as never
+    const surface = await mountedTask()
+
+    fireDrag(surface, "drop", fileTransfer([bigPdf("big.pdf", 10 * MiB), pdf("small.pdf")]))
+
+    await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledTimes(1))
+    expect((uploadWorkItemAttachment.mock.calls[0][1] as File).name).toBe("small.pdf")
+    const callouts = await screen.findAllByTestId("task-callout")
+    expect(callouts.map((callout) => callout.textContent)).toEqual([
+      "big.pdf (10 MB) is too large to attach in the app, which sends files up to 8 MB.",
+    ])
+  })
+
+  it("is refused from the paperclip picker too", async () => {
+    window.__HUNDREDFOLD_NATIVE__ = {} as never
+    await mountedTask()
+
+    fireEvent.change(screen.getByTestId("attachment-file-input"), { target: { files: [bigPdf("big.pdf", 12 * MiB)] } })
+
+    expect((await screen.findByTestId("task-callout")).textContent).toContain("big.pdf (12 MB) is too large to attach in the app")
+    expect(uploadWorkItemAttachment).not.toHaveBeenCalled()
+  })
+
+  it("is refused from the comment composer's attach button, and never staged", async () => {
+    window.__HUNDREDFOLD_NATIVE__ = {} as never
+    renderTask()
+    await openTaskTab("Comments")
+
+    fireEvent.change(await screen.findByTestId("composer-file-input"), { target: { files: [bigPdf("big.pdf", 9 * MiB)] } })
+
+    expect((await screen.findByTestId("task-callout")).textContent).toBe(
+      "big.pdf (9 MB) is too large to attach in the app, which sends files up to 8 MB.",
+    )
+    expect(screen.queryByTestId("composer-pending")).toBeNull()
+  })
+
+  it("is not refused in a browser", async () => {
+    const surface = await mountedTask()
+
+    fireDrag(surface, "drop", fileTransfer([bigPdf("big.pdf", 10 * MiB)]))
+
+    await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledTimes(1))
   })
 })
