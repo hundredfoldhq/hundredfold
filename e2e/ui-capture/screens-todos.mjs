@@ -64,6 +64,9 @@ export const TODOS_SCREENS = [
     url: (f) => `/todos/${f.todos[2]}`,
     ready: 'Tidy the settings layout',
     prepare: async (page) => {
+      // A narrow page folds the properties behind a toggle.
+      const toggle = page.getByTestId('task-properties-toggle').locator('visible=true').first()
+      if (await toggle.count() && (await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
       await page.getByTestId('rail-dispatchLater').locator('visible=true').first().click()
       // The picker is the same in the "before" build, minus the overnight rows.
       await page.getByTestId('dispatch-picker').waitFor({ timeout: 10_000 })
