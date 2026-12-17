@@ -157,6 +157,32 @@ describe("a scheduler run on a board member's calendar", () => {
     expect(h.told[0]).toMatch(/until \w{3} 1 \w{3}/);
   });
 
+  it("lets another cap win: a member at their limit who is also over the runs a day is skipped for the day's, which says so", async () => {
+    await allow(0);
+    const before = settings.calendar;
+    settings.calendar = { ...settings.calendar, maxRunsPerUserPerDay: 0 };
+    try {
+      expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "daily_cap" });
+    } finally {
+      settings.calendar = before;
+    }
+  });
+
+  it("leaves a calendar that is not a member's to the scheduler's own limits, whatever allowance a row of theirs holds: a member made an owner keeps the row", async () => {
+    // An allowance row under the operator's slot stands for the row a member keeps when an owner makes them an owner.
+    const { allowMember } = await import("../../sessions/held/member-allowance.js");
+    allowMember(h.db, OPERATOR_ASSIGNEE, { limitUsd: 0, engines: ["claude"], models: ["claude-sonnet-4-5"], account: null }, OPERATOR_ASSIGNEE);
+    const { updateOwnerSettings } = await import("../store.js");
+    updateOwnerSettings(h.db, OPERATOR_ASSIGNEE, { enabled: true }, h.context.getConfig());
+    const id = await planned("Operator work", { estimateMin: 60 }, { department: "platform" });
+    const { version } = (await expectStatus(call("GET", `/api/work-items/${id}`), 200)).workItem;
+    await expectStatus(call("PATCH", `/api/work-items/${id}`, { humanAssignee: OPERATOR_ASSIGNEE, expectedVersion: version }), 200);
+    await settle();
+    const fired = await h.runs.fire(OPERATOR_ASSIGNEE, "manual");
+    expect(fired).not.toMatchObject({ skipped: "monthly_cost_cap" });
+    expect(fired).not.toMatchObject({ skipped: "unchanged" });
+  });
+
   it("leaves the operator's own calendar to the operator's limits: a member's limit is theirs alone", async () => {
     await allow(0);
     expect(await h.runs.fire(OPERATOR_ASSIGNEE, "manual")).not.toEqual({ skipped: "monthly_cost_cap" });

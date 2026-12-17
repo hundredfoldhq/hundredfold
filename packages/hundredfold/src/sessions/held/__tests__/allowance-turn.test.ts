@@ -3,7 +3,7 @@ import { createUser } from "../../../accounts/users.js";
 import { initDb } from "../../../shared/db.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig } from "../../../shared/types.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
-import { chatTurnsWithoutCost } from "../../../calendar/runs/spend.js";
+import { chatTurnsWithoutCost, spendOfPerson } from "../../../calendar/runs/spend.js";
 import { createSession, deleteSession, recordTurnAccounting } from "../../registry.js";
 import { accountingOf } from "../../turn/accounting.js";
 import { timedEngine } from "../../run-timed.js";
@@ -128,6 +128,25 @@ describe("the check before every turn of a member's employee", () => {
     const session = chat(person);
     expect(await timedEngine(engine).run({ ...opts(session), model: "claude-opus-4-1" })).toMatchObject({ error: expect.stringMatching(/model/) });
     expect(engine.run).not.toHaveBeenCalled();
+  });
+
+  it("is not held by the receipt-only row a turn leaves when another record had already counted its requests", async () => {
+    const person = allowed({ limitUsd: 1000 });
+    initDb().prepare("DELETE FROM turn_usage").run();
+    const session = chat(person);
+    initDb().prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'e', 'd', ?, ?)").run(session, person, new Date().toISOString());
+    const counted = { cost: 0.5, numTurns: 1, costMark: { conversation: "c1", mark: { from: 1, counted: {} }, after: 0 }, usage: [{ model: "sonnet", inputTokens: 10, outputTokens: 10, cost: 0.5 }] };
+    // Counted by one record (between turns, or before a cut-off), then settled by the turn's own receipt, which finds it counted.
+    recordTurnAccounting(session, counted as never);
+    recordTurnAccounting(session, counted as never, { receipt: true });
+    const rows = initDb().prepare("SELECT turns, cost FROM turn_usage WHERE session_id = ? ORDER BY rowid").all(session);
+    expect(rows).toEqual([{ turns: 0, cost: 0.5 }, { turns: 1, cost: null }]);
+    expect(chatTurnsWithoutCost(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+    expect(spendOfPerson(initDb(), person, "2000-01-01T00:00:00.000Z").costUsd).toBe(0.5);
+    expect(await timedEngine(answers()).run(opts(session))).toMatchObject({ result: "ok" });
+    // A turn that reached a model, and has no figure and no earlier record, is the one that is unknown.
+    recordTurnAccounting(session, { numTurns: 1, usage: [{ model: "a-model-without-a-price", inputTokens: 5, outputTokens: 5 }] }, { receipt: true });
+    expect(chatTurnsWithoutCost(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(1);
   });
 
   it("judges the model a turn really runs on: the turn's, else the session's, else the engine's configured one, and none is refused", async () => {

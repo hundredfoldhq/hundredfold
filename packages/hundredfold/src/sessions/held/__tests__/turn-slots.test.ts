@@ -8,6 +8,7 @@ import { markSessionStopped } from "../../stopped-marker.js";
 import { timedEngine } from "../../run-timed.js";
 import { removeHeldFolders } from "../folder.js";
 import { allowMember } from "../member-allowance.js";
+import { HOLD_CHECK_PERSON } from "../held-sessions.js";
 import { takeTurnSlot, turnsOf, TURNS_AT_ONCE } from "../turn-slots.js";
 import { writeGate } from "../version-gate.js";
 
@@ -165,6 +166,18 @@ describe("two turns at once for a member", () => {
     slow.end(1);
     slow.end(2);
     await Promise.all(turns);
+  });
+
+  it("does not queue the engine check's own chats, which belong to nobody: three run at once", async () => {
+    // The check's chats run exactly while their version is being checked.
+    writeGate("claude", "2.1.348", "checking");
+    const slow = slowEngine();
+    const turns = [0, 1, 2].map(() => timedEngine(slow.engine).run(opts(chat(HOLD_CHECK_PERSON))));
+    await tick();
+    expect(slow.run).toHaveBeenCalledTimes(3);
+    for (let i = 0; i < 3; i += 1) slow.end(i);
+    await Promise.all(turns);
+    expect(turnsOf(HOLD_CHECK_PERSON)).toEqual({ running: 0, waiting: 0 });
   });
 
   it("gives the slot back when a turn throws", async () => {
