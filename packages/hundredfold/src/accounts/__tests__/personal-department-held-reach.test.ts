@@ -260,6 +260,26 @@ describe("others try to reach a held session, by every way there is", () => {
   it.todo("a repeating Todo that names a member's employee starts it for its person alone, judged each time it fires (with repeating work)");
 });
 
+describe("a chat made while its person was an owner", () => {
+  it("takes no delivery and no message once its person is a member, and is let through while they are an owner", async () => {
+    const { chatStandingRefusal } = await import("../../gateway/own-delivery.js");
+    const owner = await world.makeOwner(h, "olga@example.test");
+    const board = (await world.asOwner(h, owner, "GET", "/api/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, board, owner.slot, "olgas-planner");
+    await w.reloadOrg(h);
+    const chat = plainChat("olgas-planner", [owner.slot]);
+    expect(chatStandingRefusal({ id: chat, employee: "olgas-planner" })).toBeUndefined();
+    h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(owner.id);
+    expect(chatStandingRefusal({ id: chat, employee: "olgas-planner" })).toMatch(/not made held/);
+    const before = leftBehind({ chat, employee: "olgas-planner" });
+    for (const send of [(body: unknown) => op("POST", `/api/sessions/${chat}/message`, body), (body: unknown) => tool(plainChat(COMPANY), "POST", `/api/sessions/${chat}/message`, body)]) {
+      expect((await send({ message: "Hello" })).status).toBeGreaterThanOrEqual(400);
+    }
+    await flush();
+    expect(leftBehind({ chat, employee: "olgas-planner" })).toEqual(before);
+  });
+});
+
 describe("what it is told", () => {
   it("says its member's employee works with them and their other own employees alone, and not that it may pass things to colleagues", async () => {
     const { personalEmployeeBrief } = await import("../../calendar/privacy/notice.js");
