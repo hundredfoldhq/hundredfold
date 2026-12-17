@@ -22,7 +22,7 @@ import type { ApiContext } from "./api.js";
  *   GET    /api/boards/personal/employees          the person's employees
  *   POST   /api/boards/personal/employees          {displayName, persona, engine?, model?}: a new one, under a name no session has used
  *   PATCH  /api/boards/personal/employees/:name    the same fields; 404 for one that is not theirs
- *   DELETE /api/boards/personal/employees/:name    404 for one that is not theirs
+ *   DELETE /api/boards/personal/employees/:name    404 for one that is not theirs; a calendar file that named it names none, and the reply says so
  *
  * Only the person, and only where `@operator` is one account: where several owners share it, whose employee it would be is not
  * settled (`409 operator_account_unset`). A board member is refused: theirs come later, with limits this does not build. It is

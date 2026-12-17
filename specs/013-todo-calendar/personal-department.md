@@ -393,6 +393,17 @@ it for them (section 6).
 keeps exactly what it has (it reads, it is never started, today's write limits hold), shows as "Added before", and can be
 removed. No new one is lent. Lending stays as it is on private boards that are not personal.
 
+**As built.** The planner is made by the one write that makes any employee of a person's (`personal-employee-make.ts`), so it has its row,
+a fresh name (`planner`, then `planner-2`, never a name a chat has used or the company holds) and its file written with `wx`. It is
+named in the calendar file by an edit that changes that line and nothing else, and where the file cannot take the name (it has
+problems, or would not come back the same) none is made. Where none may be made (the operator's account is not confirmed among
+several owners, or the person is a board member) the calendar is turned on as it was, with `employee: null`, and the reply says which.
+A failure at any step takes back what the steps before it made. A run is started by the gateway for the calendar's person alone
+(`starter: run`), judged as it starts: `nobody` still starts no personal employee. A person's own employee is held to the operator's
+engine and model lists, and an instance with no engine a run can be confined on that is allowed makes no planner, since it could never
+run. The month's figure is one function per person (`spendOfPerson`); the chats it adds are the turns this month of every session
+that began as one of the person's own employees', a run's own session excluded, and the monthly limit stays on what runs cost.
+
 ## 5. Cron and repeating Todos (C89, C90)
 
 They stay two engines, because they fail differently. A cron job that is missed is missed. A repeating Todo that is missed

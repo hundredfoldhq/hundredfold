@@ -431,6 +431,19 @@ Two things plan your calendar:
 - **A scheduler run** is a short AI session. It guesses missing estimates, puts urgent work first and applies
   [your rules](#your-rules).
 
+**The planner.** Turning a calendar on makes one employee for you, the planner, in your personal department, and names it in your
+config file as the employee that runs the scheduler. You can open a chat with it and ask why a block moved: it answers from the
+calendar, each block's reason and what the runs recorded, and it cannot open a run's own session (which is yours alone; see
+[who can open a run](#privacy)). It is made as any employee of your own is, so it is listed under your own employees and
+can be changed or removed there; removing it sets the file's `employee` to `null` in the same action, and the reply says so. The run
+itself stays what it was: the calendar's two tools, the shipped skill and your rules. A calendar that was on before the planner existed
+is **not** changed by an upgrade: its settings offer one, and only you ask for it (`POST /api/calendar/planner`). None is made where
+several owner accounts still share the operator (say which account is the operator first), or for a board member, and turning the
+calendar on works as it did, with `employee: null`. Turning it off and on again makes no second one while the first is named in the
+file. Its engine and model still have to be ones the operator allows (`calendar.runs.allowed`); the employee itself needs no place in
+`calendar.runs.allowed.employees`. A file that names another person's employee, or a file in a personal department that none of
+their rows backs, is refused when it is saved and when a run starts.
+
 A run cannot break the fixed rules. It only touches auto-scheduled Todos. It never moves pinned blocks, fixed times,
 blocks with work marked done, blocks that have started, or blocks starting within the next hour (unless something now
 overlaps them). It never changes an estimate you confirmed. The gateway checks each change, refuses those that break a
@@ -633,7 +646,7 @@ and cover only their own calendar.
 | **Planning** | Default estimate, shortest piece, buffers, breaks, how far ahead to plan, when to warn |
 | **Notifications** | [Notices](#notifications) before work starts and for the day's plan |
 | **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names |
-| **Run limits** | What you have used this month and today, and what each person's runs have cost this month (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
+| **Run limits** | What you have used this month and today, and what each person has cost this month: their runs plus the chats of their own employees, a run counted once (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
 | **Config file** | The whole file, and the place for [your rules](#your-rules) |
 
 Google has its own sections on the same page; see [Google Calendar](#google-calendar).
@@ -835,10 +848,12 @@ that engine's default model, and no employee.
   Placement carries on.
 - **Failed runs count** towards the daily limit. Skipped ones do not.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
+- **A monthly limit stops runs only**, on what runs cost. The chats of a person's own employees are shown in their month's figure and never count towards the limit.
 - **Claude runs are counted at API prices**, even when you pay by subscription.
 - **A run stopped early counts** what it had spent by then, and so does one that a usage limit paused.
 - **With no monthly limit, spend is shown and not capped.** **Run limits** says what this month has cost so far, and what each
-  person's runs have cost (the operator sees everyone's, a member their own), with "N runs, cost not known" beside it when
+  person has cost: their runs plus their own employees' chats (a run's own session counts once, and a chat counts what its turns
+  this month cost, whenever it began; the operator sees everyone's, a member their own), with "N runs, cost not known" beside it when
   there are runs whose cost cannot be told. **The limit on runs a day (30 for each person unless the operator changes it) is
   then the only brake** on a fault that keeps starting runs, unless the scheduler works as an employee with a budget of its
   own (below), so **Run limits** shows today's count beside the spend.

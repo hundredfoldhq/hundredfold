@@ -21,10 +21,14 @@ line that is `---` alone; dashes anywhere else in it, as in a comment, close not
 `employee`, `engine` and `model` must be in the operator's `calendar.runs.allowed` list; a
 value outside it is a config problem and holds runs (plan §3, call C15).
 
-*(Proposed, call C86.)* `employee` may also name one of the calendar owner's own personal employees,
-which needs no place in that list. Turning a calendar on makes the planner and writes its name here. An
-upgrade writes nothing: for a calendar already on, the settings page offers it. Removing that employee in
-the app sets `null`.
+*(Built, call C86.)* `employee` may also name one of the calendar owner's own personal employees,
+which needs no place in that list (its engine and model still do: a run on an engine or model the operator
+has not allowed is a config problem). A name that is another person's personal employee, or a file in a
+personal department with no row behind it, is a problem whatever the list says, when the file is saved and
+when a run starts. Turning a calendar on makes the planner and writes its name here, where its person may
+have one and the file names none; turning it off and on again makes no second. An upgrade writes nothing:
+for a calendar already on, the settings page offers it, by `POST /api/calendar/planner`. Removing that
+employee in the app sets `null`, in the same action.
 
 | key | type | default | meaning |
 |---|---|---|---|
