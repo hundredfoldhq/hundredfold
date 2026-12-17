@@ -675,9 +675,11 @@ describe("the gateway's own sends into a chat", () => {
   it("gives the real reason when the compaction turn is refused, and calls a stop a stop", async () => {
     await pointDeliveriesAtTheWorld();
     const { enqueueViaMessageRoute, CompactionTurnRefused, CompactionTurnRefusedAsStopped } = await import("../../gateway/self-compaction-api.js");
+    // The chat is made while its person has an account: nothing is started for one who has none (sessions/held).
+    const compacting = await chat(s.sams, "other");
     h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
     try {
-      const refusal = await enqueueViaMessageRoute(await chat(s.sams, "other"), "compact now", "Compacting").catch((error) => error);
+      const refusal = await enqueueViaMessageRoute(compacting, "compact now", "Compacting").catch((error) => error);
       expect(refusal).toBeInstanceOf(CompactionTurnRefused);
       expect(refusal).not.toBeInstanceOf(CompactionTurnRefusedAsStopped);
       expect(refusal.message).toContain("not an active owner account");

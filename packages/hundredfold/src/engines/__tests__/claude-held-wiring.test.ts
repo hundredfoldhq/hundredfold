@@ -240,6 +240,19 @@ describe("what is refused a held session's engine", () => {
     expect(spawns).toHaveLength(1);
   });
 
+  it("is an idle process for a terminal view, when there is no process at all to be kept: an ordinary session is given one", async () => {
+    const held = chat(true);
+    const ordinary = chat(false);
+    expect(lifecycle.getWarm(held)).toBeUndefined();
+    engine.ensureIdleSpawn(held, { cwd: "/tmp" } as never);
+    await flush();
+    expect(spawns).toHaveLength(0);
+    expect(lifecycle.getWarm(held)).toBeUndefined();
+    engine.ensureIdleSpawn(ordinary, { cwd: "/tmp" } as never);
+    await flush();
+    expect(spawns).toHaveLength(1);
+  });
+
   it("is a message sent into a turn while it runs", async () => {
     const id = chat(true);
     void engine.run(heldOpts(id)).catch(() => {});

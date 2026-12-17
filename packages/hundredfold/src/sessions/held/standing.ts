@@ -41,8 +41,9 @@ export function holdDecision(db: DatabaseType, person: string, toolset: HeldTool
 }
 
 /**
- * A held session runs only while its person is what they were when it was made: a member. An owner made a member
- * has chats that stop, and a member made an owner has held chats that stop too; neither is ever let go.
+ * A held session runs only while its person is what they were when it was made: a member. A member made an owner has held
+ * chats that stop, and a held chat is never let go. A chat an owner opened as an owner was never held, so what becomes of a
+ * turn already waiting in one when its person is made a member is not decided here: a later change covers it.
  */
 export function holdStillApplies(db: DatabaseType, hold: Pick<HeldRecord, "person" | "closedAt">): { ok: true } | { ok: false; reason: string } {
   if (hold.closedAt) return { ok: false, reason: "this chat was stopped" };

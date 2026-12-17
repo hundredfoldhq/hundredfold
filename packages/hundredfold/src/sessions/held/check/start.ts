@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { logger } from "../../../shared/logger.js";
 import { findSessionTranscript } from "../../../engines/claude-transcript-path.js";
+import { NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
 import { createSession, deleteSession, getEngineSessionRef, getMessages, getSession } from "../../registry.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "../../callback-connection.js";
 import { notifyOperatorChannel } from "../../operator-notification.js";
@@ -110,6 +111,8 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
         sourceRef: `held-check:${engine}:${version}:${count}:${label}`,
         title: `Hold check: ${label}`,
         held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: heldToolNames("held-chat") },
+        // The gateway starts these by itself: nobody is behind them.
+        people: NOBODY_BEHIND,
       }).id;
       made.push(id);
       return id;
