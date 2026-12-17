@@ -61,6 +61,7 @@ Tabs) have no key.
 
 What the tab and pane commands do:
 
+- **Close Tab** (Mod+W) closes the tab in front of the focused pane. A pinned tab does not close from it: the key moves to the next tab of the pane (the previous one when the pinned tab is last), and pressing it again there closes that tab, or moves on again if it is pinned too. A pinned tab alone in its pane stays.
 - **Close All Tabs** closes every unpinned tab in every pane; in a wide window it lands in the empty workspace, as closing the last tab by hand does. **Reopen Closed Tab** then brings back the tab that was in front.
 - **Close Other Tabs** closes every unpinned tab except the one in front, in every pane (not only the focused pane, as VS Code's Close Other Editors does): it is Close All with the tab in front kept. Pinned tabs always stay, and a pane left with none closes.
 - **Split Right** splits the focused pane. With two tabs or more it does what the layout menu's Split right does (the shown tab moves to the new pane); with one, the new pane gets a new chat's composer. It does nothing where the window has no room for another pane.
