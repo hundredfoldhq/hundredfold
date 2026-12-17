@@ -35,7 +35,8 @@ function writeConfig() {
     // One each, which the seed uses up: no run starts by itself while the screens are being looked at.
     maxRunsPerUserPerDay: 1,
     google: { clientId: 'sandbox-client', clientSecret: 'sandbox-secret' },
-    runs: { concurrency: 10, deadlineMin: 600, allowed: { engines: ['claude'], models: ['opus', UNPRICED], employees: [] } },
+    // With no monthly limit nothing is held for want of a price, so the held screens need one; none is near it.
+    runs: { concurrency: 10, deadlineMin: 600, monthlyUsdPerUser: 1000, allowed: { engines: ['claude'], models: ['opus', UNPRICED], employees: [] } },
   }
   // What an employee does to a Todo's scheduling starts a session, whose own edit may not start another.
   config.hooks = [

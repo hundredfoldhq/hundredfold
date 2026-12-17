@@ -95,7 +95,9 @@ const sidebar = async (page) => {
 }
 
 const VIEWS = [
-  scene('tab-week', 'Week', {}),
+  // A phone's day opens a third of the way down from the time it is, so what the picture holds moves with the clock. This one is looked at
+  // at half past five in the evening, when the hours on screen hold blocks of an hour or more, which the 44px rule is about.
+  scene('tab-week', 'Week', { time: '17:30' }),
   scene('tab-month', 'Month', { at: ['desktop'], open: async (page) => { await calendar(page); await pickView(page, 'Month'); await page.getByTestId('month-grid').waitFor(); await settle(page) } }),
   scene('tab-day', 'Day', { at: ['desktop'], open: async (page) => { await calendar(page); await pickView(page, 'Day'); await settle(page) } }),
   scene('tab-next-week', 'The week after', { at: ['desktop'], open: async (page) => { await calendar(page); await step(page, 'Next week'); await page.waitForTimeout(800); await settle(page) } }),
@@ -340,9 +342,9 @@ const hooks = (name, title, query, rest) => ({
 const STATES = [
   hooks('hooks-runs', 'The hook history', ''),
   hooks('hooks-suppressed', 'The hook history: a run held back from a loop', '?outcome=suppressed', { shows: 'suppressed' }),
-  hooks('hooks-calendar', 'A hook that only hears calendar events, and has fired', '?hook=watch-busy-time', {
+  hooks('hooks-calendar', 'A hook that only hears calendar events, and has fired: its runs say whose calendar', '?hook=watch-busy-time', {
     root: ':has(> [data-testid=run-log])',
-    open: async (page) => { await page.getByTestId('hook-row-watch-busy-time').getByText(/^fired /).waitFor(); await page.getByTestId('run-log-empty').waitFor(); await settle(page) },
+    open: async (page) => { await page.getByTestId('hook-row-watch-busy-time').getByText(/^fired /).waitFor(); await page.getByTestId('run-log').getByText(/calendar of /).first().waitFor(); await settle(page) },
   }),
   scene('notice-block-member', 'The same for a member', { who: 'mia', root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('block_start') }),
   scene('notice-plan-member', 'The day\'s plan for a member', { who: 'mia', root: '[data-notices]', touch: NOTICE_TOUCH, setup: listening, open: notice('daily_plan') }),
