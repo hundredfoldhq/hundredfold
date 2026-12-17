@@ -101,6 +101,24 @@ describe("cron and connectors", () => {
       await op("DELETE", "/api/cron/j-ordinary");
     });
 
+  it("refuses to change a saved job to name a person's own employee, and leaves the stored job as it was", async () => {
+    const saved = await op("POST", "/api/cron", { id: "j-changed", name: "Ask alice", schedule: "0 9 * * *", employee: "alice", prompt: "Hello" });
+    expect(saved.status, saved.text).toBeLessThan(300);
+    const { loadJobs } = await import("../../cron/jobs.js");
+    try {
+      for (const employee of ["planner", "sams-planner", "mels-planner", "found-in-the-folder"]) {
+        for (const who of [op, sam]) {
+          const refused = await who("PUT", "/api/cron/j-changed", { employee });
+          expect([employee, refused.status]).toEqual([employee, 409]);
+          expect(JSON.parse(refused.text)).toMatchObject({ code: "personal_employee", error: expect.stringContaining("repeating Todo on the personal board") });
+        }
+      }
+      expect(loadJobs().find((job) => job.id === "j-changed")?.employee).toBe("alice");
+    } finally {
+      await op("DELETE", "/api/cron/j-changed");
+    }
+  });
+
   it.each(["planner", "sams-planner", "mels-planner", "found-in-the-folder"])(
     "refuses at run time a job written by hand that names %s: no Todo, no session, no turn, nothing sent", async (employee) => {
       const { runCronJob } = await import("../../cron/runner.js");
