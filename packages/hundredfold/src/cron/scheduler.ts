@@ -13,6 +13,7 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import { loadJobs, saveJobs } from "./jobs.js";
 import { cronEngineError, validateCronSchedule } from "./validation.js";
 import { cronActionError } from "./actions.js";
+import { cronTodoProblem } from "./job-todo.js";
 
 type SchedulerDeps = {
   sessionManager: SessionManager;
@@ -93,6 +94,9 @@ function createTask(job: CronJob): cron.ScheduledTask {
   if (actionError) throw new Error(actionError);
   const engineError = cronEngineError(job.engine);
   if (engineError) throw new Error(engineError);
+  // A hand-edited `todo` that is neither true nor false skips this one job, with the reason in the log, as the checks above do.
+  const todoProblem = cronTodoProblem(job);
+  if (todoProblem) throw new Error(todoProblem);
   return cron.schedule(job.schedule, scheduledFire(job), { timezone: job.timezone, scheduled: false, recoverMissedExecutions: true });
 }
 

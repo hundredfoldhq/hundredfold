@@ -142,6 +142,7 @@ const PROBES: Readonly<Record<string, (id: string) => string[]>> = {
   "/api/board-walk/ticks": () => ["/api/board-walk/ticks"],
   "/api/callback-deliveries/dead-letter": () => ["/api/callback-deliveries/dead-letter"],
   "/api/cron/:id/runs": () => ["/api/cron/calendar/runs"],
+  "/api/cron/series": () => ["/api/cron/series"],
   "/api/hooks/runs": () => ["/api/hooks/runs"],
   "/api/hooks/runs/": () => ["/api/hooks/runs"],
   "/api/hooks/runs/:id": () => ["/api/hooks/runs/x"],

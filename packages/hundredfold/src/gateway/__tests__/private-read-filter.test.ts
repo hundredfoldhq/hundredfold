@@ -84,3 +84,21 @@ describe("the logs across every board", () => {
     expect(await bodyOf("/api/hooks/runs")).toContain(todoId);
   });
 });
+
+describe("the Cron list of repeating Todos", () => {
+  it("holds private content, so it has its own row and is pruned, not covered by the Cron glob that holds none", async () => {
+    const { READ_RULES } = await import("../private-read-rules.js");
+    const { isPrunedRoute } = await import("../private-read-filter.js");
+    expect(READ_RULES["/api/cron/series"]).toBe("pruned");
+    expect(READ_RULES["/api/cron*"]).toBe("no-content");
+    expect(isPrunedRoute("/api/cron/series")).toBe(true);
+    expect(isPrunedRoute("/api/cron")).toBe(false);
+  });
+
+  it("is answered by its own route, ahead of a job's, with an empty list for a caller with no calendar", async () => {
+    const reply = await call("GET", "/api/cron/series");
+    expect(reply.status).toBe(200);
+    expect(Object.keys(reply.body)).toEqual(["series"]);
+    expect(Array.isArray(reply.body.series)).toBe(true);
+  });
+});

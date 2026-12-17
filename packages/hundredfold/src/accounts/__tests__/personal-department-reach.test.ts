@@ -90,7 +90,9 @@ describe("cron and connectors", () => {
     "refuses to save a job naming %s, and saves one naming an ordinary employee", async (_label, employee) => {
       for (const who of [op, sam]) {
         const refused = await who("POST", "/api/cron", { id: `j-${employee}`, name: `Ask ${employee}`, schedule: "0 9 * * *", employee, prompt: "What is on your board?" });
-        expect(refused.status, refused.text).toBe(400);
+        // 409 personal_employee, and it says where to go instead (T111).
+        expect(refused.status, refused.text).toBe(409);
+        expect(JSON.parse(refused.text)).toMatchObject({ code: "personal_employee", error: expect.stringContaining("repeating Todo on the personal board") });
       }
       const { loadJobs } = await import("../../cron/jobs.js");
       expect(loadJobs().some((job) => job.employee === employee)).toBe(false);
@@ -98,6 +100,24 @@ describe("cron and connectors", () => {
       expect(saved.status, saved.text).toBeLessThan(300);
       await op("DELETE", "/api/cron/j-ordinary");
     });
+
+  it("refuses to change a saved job to name a person's own employee, and leaves the stored job as it was", async () => {
+    const saved = await op("POST", "/api/cron", { id: "j-changed", name: "Ask alice", schedule: "0 9 * * *", employee: "alice", prompt: "Hello" });
+    expect(saved.status, saved.text).toBeLessThan(300);
+    const { loadJobs } = await import("../../cron/jobs.js");
+    try {
+      for (const employee of ["planner", "sams-planner", "mels-planner", "found-in-the-folder"]) {
+        for (const who of [op, sam]) {
+          const refused = await who("PUT", "/api/cron/j-changed", { employee });
+          expect([employee, refused.status]).toEqual([employee, 409]);
+          expect(JSON.parse(refused.text)).toMatchObject({ code: "personal_employee", error: expect.stringContaining("repeating Todo on the personal board") });
+        }
+      }
+      expect(loadJobs().find((job) => job.id === "j-changed")?.employee).toBe("alice");
+    } finally {
+      await op("DELETE", "/api/cron/j-changed");
+    }
+  });
 
   it.each(["planner", "sams-planner", "mels-planner", "found-in-the-folder"])(
     "refuses at run time a job written by hand that names %s: no Todo, no session, no turn, nothing sent", async (employee) => {

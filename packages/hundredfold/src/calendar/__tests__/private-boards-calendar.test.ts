@@ -103,6 +103,22 @@ describe("GET /api/calendar", () => {
     expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: open, title: "release", private: false }));
   });
 
+  it("leaves a private Todo out of the starts a repeat has armed, and keeps the line of an open one", async () => {
+    const secret = await hidden("starts", { autoSchedule: false });
+    const open = await planned("standup", { autoSchedule: false }, { department: "platform" });
+    const { writeWorkItemStartAt } = await import("../../work-items/start-date.js");
+    const { armDispatchSchedule } = await import("../../work-items/dispatch-schedule.js");
+    for (const id of [secret, open]) {
+      writeWorkItemStartAt(db, id, at("2027-01-06", "09:00"));
+      armDispatchSchedule(db, id, "series:ser_example", null);
+    }
+    const full = await asOperatorCalendar(insider);
+    expect(full.starts.map((row: { todoId: string }) => row.todoId)).toContain(secret);
+    const reply = await asOperatorCalendar(outsider);
+    expect(reply.starts.map((row: { todoId: string }) => row.todoId)).toEqual([open]);
+    expect(leaks(reply, secret)).toBe(false);
+  });
+
   it("keeps a reader's conflict when the hidden block is the one that starts first", async () => {
     const pinned = await hidden("first", { autoSchedule: false });
     const second = await hidden("second", { autoSchedule: false });

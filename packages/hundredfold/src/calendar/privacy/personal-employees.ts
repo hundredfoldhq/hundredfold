@@ -227,9 +227,11 @@ export function personalEmployeeStartRefusal(db: DatabaseType, employee: string 
  * personal employee (or one in a personal department with no row) is started only by its person, so both are refused until
  * the route that makes one says who may talk to it.
  */
-export function personalEmployeeJobRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
+export function personalEmployeeJobRefusal(db: DatabaseType, employee: string | null | undefined, how: "connector" | "cron" = "connector"): string | undefined {
   if (employeeStanding(db, employee).kind === "ordinary") return undefined;
-  return `"${employee}" is one of a person's own employees (or sits in a personal department), which only that person starts; no cron job or connector may name it`;
+  const refusal = `"${employee}" is one of a person's own employees (or sits in a personal department), which only that person starts; no cron job or connector may name it`;
+  // Work that recurs for them is a repeating Todo on their personal board, which starts them as their person's own.
+  return how === "cron" ? `${refusal}. To repeat work for it, use a repeating Todo on the personal board` : refusal;
 }
 
 /** A hash of what the person last saved of an employee: its persona, engine and model. */

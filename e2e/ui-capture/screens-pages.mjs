@@ -48,6 +48,17 @@ export const PAGE_SCREENS = [
     ready: 'Daily digest',
   },
   {
+    // The calendar is on and three repeating Todos start an employee: a set time, a day's start, and a paused one.
+    name: 'cron-series',
+    title: 'Cron jobs, with the repeating Todos that start an employee',
+    calendar: true,
+    url: () => '/cron',
+    ready: 'Repeating Todos that start an employee',
+    prepare: async (page) => {
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     name: 'cron-detail',
     title: 'Cron job detail',
     url: () => '/cron/daily-digest',

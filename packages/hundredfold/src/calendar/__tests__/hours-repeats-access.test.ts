@@ -211,7 +211,7 @@ describe("the calendar tool, repeating Todos", () => {
     expect(await agent.calendar({ op: "repeat", args: { board: "elsewhere" } })).toBe("@operator has no repeating Todos.");
     const changed = await agent.calendar({ op: "repeat", args: { id, rule: { freq: "weekly", interval: 2, days: ["mon", "thu"] }, template: { title: "Fortnightly review" }, fixedTime: "10:00" } });
     expect(changed).toContain(`${id} "Fortnightly review" on platform, every 2 weeks on mon, thu at 10:00`);
-    expect(changed).toContain("A change applies to the Todos it makes from now on, not to ones already made.");
+    expect(changed).toContain("A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its employee also moves the ones not yet started to its new time, employee or switch. A change starts nobody at that moment.");
     // What the change left out stays.
     expect(changed).toContain("30 minutes each");
     expect(await agent.calendar({ op: "repeat", args: { id, paused: true } })).toMatch(new RegExp(`^Paused repeating Todo ${id} .*paused, `));
