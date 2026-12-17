@@ -41,11 +41,6 @@ function isEmployee(name: string): boolean {
 }
 
 /**
- * Who is reading: a member, and the people they may be shown. A `user:<id>` reads as itself only when that person is the
- * reader or is an active user who currently holds one of the reader's boards. Remembered per reader, so a page asks the
- * database once per person.
- */
-/**
  * A list filter with every person it names read the way the viewer reads people: the operator, none, or a user they share a
  * board with by name, anyone else as the generic `member`, which no Todo stores. Without this a person filter could tell the
  * viewer who holds which Todo. It covers the single `humanAssignee` param (a comma-separated list, each name judged on its own,
@@ -64,6 +59,11 @@ export function readPeopleAsViewer<T extends { humanAssignee?: string; match?: r
   return out;
 }
 
+/**
+ * Who is reading: a member, and the people they may be shown. A `user:<id>` reads as itself only when that person is the
+ * reader or is an active user who currently holds one of the reader's boards. Remembered per reader, so a page asks the
+ * database once per person.
+ */
 export class Viewer {
   private readonly known = new Map<string, boolean>();
   private readonly held = new Map<string, boolean>();
