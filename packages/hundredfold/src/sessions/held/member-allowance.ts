@@ -130,7 +130,7 @@ export function allowMember(db: DatabaseType, person: string, input: AllowanceIn
      ON CONFLICT (person) DO UPDATE SET limit_usd = @limit, engines = @engines, models = @models, account = @account,
        allowed_by = @by, allowed_at = @now, cost_cleared_at = @now, turned_off_by = NULL, turned_off_at = NULL`,
   ).run({ person, limit: input.limitUsd, engines: JSON.stringify(input.engines), models: JSON.stringify(input.models), account: input.account, by, now });
-  const kinds = before && before.limitUsd === input.limitUsd ? ["cost-unknown"] : ["cost-unknown", "limit"];
+  const kinds = before && before.limitUsd === input.limitUsd ? ["cost-unknown", "no-model"] : ["cost-unknown", "no-model", "limit"];
   db.prepare(`DELETE FROM member_allowance_notices WHERE person = ? AND kind IN (${kinds.map(() => "?").join(", ")})`).run(person, ...kinds);
   return readAllowance(db, person)!;
 }

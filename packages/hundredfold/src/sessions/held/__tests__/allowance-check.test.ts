@@ -150,6 +150,19 @@ describe("a member's employees", () => {
     expect(verdict(chat(person))).toEqual({ ok: true });
   });
 
+  it("are cleared of a scheduler run whose cost is not known when an owner saves the allowance, and held again by the next", () => {
+    const person = allowed({ limitUsd: 100 });
+    const run = (id: string, at: number) => initDb().prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, cost_usd, engine, model) VALUES (?, ?, 'manual', 'applied', 'f', ?, 0, 'claude', 'a-model-without-a-price')")
+      .run(id, person, new Date(at).toISOString());
+    run(`run_check_${n += 1}`, NOW - 3600_000);
+    expect(refusal(scheduler(person)).reason).toBe("cost-unknown");
+    allowMember(initDb(), person, { ...GOOD, limitUsd: 100 }, "@operator", new Date(NOW).toISOString());
+    expect(verdict(scheduler(person), NOW + 1000)).toEqual({ ok: true });
+    expect(verdict(chat(person), NOW + 1000)).toEqual({ ok: true });
+    run(`run_check_${n += 1}`, NOW + 2000);
+    expect(refusal(scheduler(person), NOW + 3000).reason).toBe("cost-unknown");
+  });
+
   it("stop for a finished scheduler run whose cost is not known", () => {
     const person = allowed({ limitUsd: 100 });
     initDb().prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, cost_usd, engine, model) VALUES (?, ?, 'manual', 'applied', 'f', ?, 0, 'claude', 'a-model-without-a-price')")

@@ -312,11 +312,13 @@ describe("the scheduler's history", () => {
   })
 
   it("says why a run failed and why one was skipped", async () => {
-    calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable" }), run({ id: "c", status: "skipped", skipReason: "unpriced_model" })] })
+    calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable", summary: null }), run({ id: "c", status: "skipped", skipReason: "unpriced_model", summary: null }), run({ id: "d", status: "skipped", skipReason: "monthly_cost_cap", summary: "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it." })] })
     await open()
     const rows = within(await screen.findByTestId("runs-list")).getAllByRole("listitem")
     expect(rows.map((row) => row.textContent)).toEqual([
       "11:02FailedIts session failed · The hourly check", "Skipped 11:02 · Its engine could not be used", "Skipped 11:02 · The model's price is not known",
+      // A run a board member's allowance stopped says its own reason, not the skip reason it is filed under.
+      "Skipped 11:02 · This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it.",
     ])
   })
 })

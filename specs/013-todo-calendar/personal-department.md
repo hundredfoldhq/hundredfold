@@ -634,8 +634,10 @@ in People.
 - **The month** is the scheduler's own: the 1st to the 1st in the time zone of the member's calendar (their own, else the
   instance's). A turn counts in the month it ran, so a chat begun last month has this month's turns only, and what was spent stays
   spent when a chat is deleted or archived or its employee is removed.
-- **A turn whose cost isn't known** (an engine reported none, or the model has no price) is not free. Nothing of the member's
-  starts for the rest of the month, the refusal says why, and the owners are told once.
+- **A turn whose cost isn't known** (it reached a model and reported tokens with no cost and the model has no price, or the
+  engine itself said it could not cost it) is not free; one that was refused, or failed before anything ran, is not such a turn.
+  Nothing of the member's starts until the month ends, the refusal says why, and the owners are told once. An owner saving the
+  member's allowance clears it.
 - **What the limit doesn't cover:** on a subscription the cost is an estimate, and the member's work uses up the same
   allowance as everybody else's on that account. If that matters, give it another account.
 - **The scheduler goes on without an employee,** as members have it today, for one who was never allowed and for one who was turned
