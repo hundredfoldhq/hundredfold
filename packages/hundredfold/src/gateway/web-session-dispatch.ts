@@ -175,8 +175,10 @@ function requestForTurn(
     resolveMessageAudiences(parked.prompt, parked.dispatch?.speechDerived === true).engine,
     parked.dispatch?.voiceEnvelope,
   );
-  if (!parked.dispatch) return { ...dispatched, prompt };
-  return { ...dispatched, prompt, attachments: parked.dispatch.attachments.length > 0 ? parked.dispatch.attachments : undefined };
+  // The operator's words are the row's text, without the notes put around it above.
+  const typedText = parked.dispatch?.typed ?? dispatched.typedText !== undefined ? parked.prompt : undefined;
+  if (!parked.dispatch) return { ...dispatched, prompt, typedText };
+  return { ...dispatched, prompt, typedText, attachments: parked.dispatch.attachments.length > 0 ? parked.dispatch.attachments : undefined };
 }
 
 /**
@@ -218,7 +220,9 @@ export function dispatchWebSessionRun(
       await context.sessionManager.getQueue().enqueue(sessionKey, async () => {
         if (await wasSteeredIn(session, opts?.queueItemId)) return;
         // Settled while the turn still holds its queue slot, so that nobody sees the slot free and the failure not yet written.
-        await runQueuedTurn(session, context, requestForTurn({ prompt, engine, attachments: opts?.attachments }, opts?.queueItemId), {
+        await runQueuedTurn(session, context, requestForTurn({
+          prompt, engine, attachments: opts?.attachments, ...(opts?.operatorTurn ? { typedText: prompt } : {}),
+        }, opts?.queueItemId), {
           sessionKey,
           queueItemId: opts?.queueItemId,
           operatorTurn: opts?.operatorTurn,
@@ -250,6 +254,8 @@ export function dispatchWebSessionRun(
 /** What one turn needs beyond the session and the gateway it runs in. */
 interface WebTurnRequest {
   prompt: string;
+  /** The words of `prompt` the operator typed (`TurnInput.typedText`). */
+  typedText?: string;
   engine: Engine;
   attemptToken: string;
   attachments?: string[];
@@ -314,6 +320,7 @@ async function runWebSession(
     session: currentSession,
     attemptToken: turnRequest.attemptToken,
     prompt: turnRequest.prompt,
+    typedText: turnRequest.typedText,
     queueItemId: turnRequest.queueItemId,
     attachments: turnRequest.attachments ?? [],
     employee,

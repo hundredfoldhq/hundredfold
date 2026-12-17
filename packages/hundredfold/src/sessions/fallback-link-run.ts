@@ -113,6 +113,7 @@ export async function runLink(args: RunLinkArgs): Promise<LinkResult> {
   try {
     return await timedEngine(engine).run({
       prompt,
+      typedText: opts.typedText,
       resumeSessionId: substitution.resumeSessionId,
       systemPrompt: opts.systemPrompt,
       cwd,

@@ -40,6 +40,7 @@ import { runEngineAttempt } from "../engine-run.js";
 import { runRateLimitTurn } from "../rate-limit-turn.js";
 import { BOARD_REMINDER_LABEL, DEFAULT_BOARD_REMINDER } from "../board-reminder.js";
 import { spawnPrompt } from "../../../engines/claude-interactive.js";
+import { withoutPlainMarks } from "../../../shared/plain-prompt.js";
 import { buildOpencodePrompt } from "../../../engines/opencode-protocol.js";
 import { transcriptEntryText } from "../../../gateway/external-turns.js";
 import { stampSessionPause, type PauseKind } from "../../pause-notice.js";
@@ -146,7 +147,7 @@ describe.each(KINDS)("the engine prompt after a %s pause", (kind, label) => {
 describe("the engine prompt shape", () => {
   it("claude and opencode both end with the notice then the reminder, once", async () => {
     const first = await pausedAndMoved("compaction");
-    const claude = spawnPrompt(await engineOpts(turnFor(first.session, "please look")));
+    const claude = withoutPlainMarks(spawnPrompt(await engineOpts(turnFor(first.session, "please look"))));
     expect(claude.endsWith(`please look\n\n${lineFor("compaction", first.todo)}\n\n${REMINDER}`)).toBe(true);
     expect(count(claude, NOTICE_LABEL)).toBe(1);
 

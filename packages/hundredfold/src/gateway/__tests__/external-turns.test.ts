@@ -145,6 +145,35 @@ describe("syncExternalTurn", () => {
     expect(events).toEqual([{ event: "session:external-turn", payload: { sessionId: id } }]);
   });
 
+  it("knows a stored message again in the transcript, though the engine was sent it as plain text", () => {
+    const id = makeSession();
+    const notice = "You were tagged on TSK-1: ask @ann about \\@bob";
+    reg.insertMessage(id, "user", notice);
+    reg.insertMessage(id, "assistant", "asked \\@bob");
+    const file = writeTranscript([
+      { type: "user", text: "You were tagged on TSK-1: ask \\@ann about \\\\@bob", ts: iso(10_000) },
+      { type: "assistant", text: "asked \\@bob", ts: iso(5_000) },
+    ]);
+    reg.updateSession(id, { transportMeta: { [ext.TRANSCRIPT_SYNC_META_KEY]: iso(20_000) } as never });
+
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", session_id: "eng-plain", transcript_path: file, last_assistant_message: "asked \\@bob" });
+
+    expect(reg.getMessages(id).map((m) => m.content)).toEqual([notice, "asked \\@bob"]);
+  });
+
+  it("knows a typed message again, however many backslashes it has", () => {
+    const id = makeSession();
+    const typed = "why does \\\\@host fail";
+    reg.insertMessage(id, "user", typed);
+    reg.insertMessage(id, "assistant", "because");
+    const file = writeTranscript([{ type: "user", text: typed, ts: iso(10_000) }, { type: "assistant", text: "because", ts: iso(5_000) }]);
+    reg.updateSession(id, { transportMeta: { [ext.TRANSCRIPT_SYNC_META_KEY]: iso(20_000) } as never });
+
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", session_id: "eng-typed", transcript_path: file, last_assistant_message: "because" });
+
+    expect(reg.getMessages(id).map((m) => m.content)).toEqual([typed, "because"]);
+  });
+
   it("writes down who sent each message it adds, once, and nothing for rows it only reconciles", async () => {
     const db = (await import("../../shared/db.js")).initDb();
     const kindsOf = (sessionId: string) => (db.prepare("SELECT kind FROM message_events WHERE session_id = ? ORDER BY id").all(sessionId) as Array<{ kind: string }>).map((row) => row.kind);

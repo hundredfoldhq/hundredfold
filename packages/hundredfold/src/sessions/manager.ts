@@ -267,6 +267,7 @@ export class SessionManager {
         session: startedAttempt,
         attemptToken: startedAttempt.attemptToken,
         prompt: msg.text,
+        typedText: msg.typedText,
         attachments,
         employee,
         config: this.config,

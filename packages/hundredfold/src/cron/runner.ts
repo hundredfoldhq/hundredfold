@@ -174,6 +174,7 @@ export async function runCronJob(
         user: "system",
         userId: "system",
         text: job.prompt ?? "",
+        typedText: job.prompt,
         attachments: [],
         raw: { jobId: job.id, trigger: "cron" },
         transportMeta: {
