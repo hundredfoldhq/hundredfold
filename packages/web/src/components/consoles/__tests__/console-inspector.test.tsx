@@ -53,12 +53,13 @@ beforeEach(() => {
 
 describe('the console context inspector', () => {
   it('holds every field the bar did, in a Console section, and its linked session opens that chat', async () => {
-    const onClose = vi.fn()
-    const open = renderWith(<ConsoleInspector sessionId="term-b" layout="column" onClose={onClose} />)
+    const open = renderWith(<ConsoleInspector sessionId="term-b" layout="column" />)
     const aside = screen.getByRole('complementary', { name: 'Context inspector' })
     expect(aside.getAttribute('data-chat-inspector')).toBe('column')
     const section = within(aside).getByRole('region', { name: 'Console' })
     await within(section).findByText('/srv/app')
+    expect(within(aside).getByRole('heading', { name: 'Context' })).toBeTruthy()
+    expect(within(aside).queryByRole('button', { name: 'Hide Context' })).toBeNull()
     act(() => reportConsoleLive('term-b', { state: 'running' }))
     expect(termValue(section, 'State').textContent).toContain('Running')
     expect(termValue(section, 'Starts in').textContent).toContain('/srv/app')
@@ -67,8 +68,6 @@ describe('the console context inspector', () => {
     expect(termValue(section, 'Started by').textContent).toMatch(/^You · /)
     fireEvent.click(within(termValue(section, 'Linked session')).getByRole('button', { name: 'Export triage' }))
     expect(open).toHaveBeenCalledWith('chat-9')
-    fireEvent.click(within(aside).getByRole('button', { name: 'Hide Context' }))
-    expect(onClose).toHaveBeenCalled()
   })
 
   it('on a phone is a context line naming the host and state, that opens the details as a bottom sheet', async () => {
