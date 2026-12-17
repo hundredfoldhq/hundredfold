@@ -257,6 +257,22 @@ describe("a repeat that has lost its parent for good", () => {
     expect(db.prepare("SELECT COUNT(*) FROM calendar_series_parents WHERE series_id = ?").pluck().get(made.id)).toBe(0);
   });
 
+  it("keeps its parent through any other change, and through a board named while the parent is still readable", async () => {
+    const parent = await parentOn("platform");
+    const { series: made } = await expectStatus(make({ parentId: parent }), 201);
+    const parentOf = () => db.prepare("SELECT parent_id FROM calendar_series_parents WHERE series_id = ?").pluck().get(made.id);
+    // A board that is not the parent's is refused while the owner can read the parent, and the repeat stays under it.
+    const refused = await call("PATCH", `/api/calendar/series/${made.id}`, { board: "ops" });
+    expect([refused.status, refused.body.code]).toEqual([400, "calendar_invalid"]);
+    expect(parentOf()).toBe(parent);
+    // Once the parent cannot be read, a pause, which names no board, leaves the repeat where it is, still paused for it.
+    db.prepare("UPDATE work_items SET department = 'home' WHERE id = ?").run(parent);
+    makePrivate(db, "home", { personalOwner: "user:somebody-else" });
+    await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { paused: true }), 200);
+    expect(parentOf()).toBe(parent);
+    expect(await view(made.id)).toMatchObject({ problem: { code: "parent_unreadable" } });
+  });
+
   it("pauses and says so when its parent is moved so deep that it takes no sub-Todos, before it has made any", async () => {
     const level = async (parentId?: string) =>
       (await expectStatus(call("POST", "/api/work-items", parentId ? { title: "Level", parentId } : { title: "Level", department: "platform" }), 201)).workItem.id as string;
