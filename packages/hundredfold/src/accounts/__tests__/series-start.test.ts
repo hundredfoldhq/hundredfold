@@ -223,6 +223,10 @@ describe("judged each time it fires", () => {
     await fireWithout(() => sql("UPDATE calendar_series SET template = json_set(template, '$.autoStart', json('false'))"), /no longer starts/);
   });
 
+  it("when its owner can no longer read the board it makes Todos on", async () => {
+    await fireWithout(() => sql("UPDATE calendar_series SET board = ?", s.opBoard), /can no longer read the board/, {}, sam);
+  });
+
   it("when the Todo no longer names an employee, or is not open", async () => {
     await fireWithout(() => sql("UPDATE work_items SET assignee = NULL WHERE source_ref LIKE 'calendar-series:%'"), /names no employee/);
     for (const table of ["calendar_series", "calendar_occurrences", "work_item_dispatch_schedules"]) sql(`DELETE FROM ${table}`);
@@ -286,6 +290,17 @@ describe("saving one", () => {
     const on = await member("PATCH", `/api/calendar/series/${made.body.series.id}`, { template: { assignee: "alice", autoStart: true } });
     expect(on.status).toBe(400);
     expect(on.body.error).toMatch(/operator's to set/);
+  });
+
+  it("is the operator's to switch on even where an employee is already named", async () => {
+    const made = await member("POST", "/api/calendar/series", {
+      board: s.memberBoard, template: { title: "Read" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
+    });
+    expect(made.status, made.text).toBe(201);
+    h.db.prepare("UPDATE calendar_series SET template = json_set(template, '$.assignee', 'alice') WHERE id = ?").run(made.body.series.id);
+    const on = await member("PATCH", `/api/calendar/series/${made.body.series.id}`, { template: { autoStart: true } });
+    expect(on.status, on.text).toBe(400);
+    expect(on.body.error).toMatch(/autoStart is the operator's to set/);
   });
 });
 
@@ -372,21 +387,103 @@ describe("changing the series", () => {
     expect(armOf(todo)).toBeUndefined();
   });
 
-  it("does not replace a dispatch somebody set by hand on one, nor bring back one they cancelled, nor move a start date they changed", async () => {
-    const created = await make(op, { fixedTime: "09:30" });
+  /** A repeat with three open Todos (a must-do keeps its past days open), each armed for 09:30, as the clock stands on the third day. */
+  async function threeOpen() {
+    w.writeEmployee("ops", "bob");
+    w.writeEmployee("ops", "carol");
+    await w.reloadOrg(h);
+    const created = await make(op, { fixedTime: "09:30", kind: "must_do", stackLimit: 20 });
     sweep(at("2027-01-05", "08:00"));
     sweep(at("2027-01-06", "08:00"));
-    const [handSet, cancelled, edited] = [MONDAY, "2027-01-05", "2027-01-06"].map((day) => todoOf(created.id, day));
-    schedule.armDispatchSchedule(h.db, handSet!, "operator", null);
+    const [first, second, third] = [MONDAY, "2027-01-05", "2027-01-06"].map((day) => todoOf(created.id, day)!);
+    for (const id of [first, second, third]) expect(armOf(id)?.armedBy).toBe(`series:${created.id}`);
+    return { created, first: first!, second: second!, third: third! };
+  }
+  const startOf = (id: string) => store.getWorkItem(id)?.startAt;
+
+  it("does not replace a dispatch somebody set by hand on one, and leaves its time and employee as they are", async () => {
+    const { created, first, second } = await threeOpen();
+    schedule.armDispatchSchedule(h.db, first, "operator", null);
+    expect((await patch(created.id, { fixedTime: "11:00", template: { assignee: "bob" } })).status).toBe(200);
+    expect(armOf(first)?.armedBy).toBe("operator");
+    expect(startOf(first)).toBe(at(MONDAY, "09:30"));
+    expect(store.getWorkItem(first)).toMatchObject({ assignee: "alice" });
+    expect(events(first, "dispatch_scheduled")).toHaveLength(1);
+    // The next one, which nobody touched, follows.
+    expect(armOf(second)).toMatchObject({ armedBy: `series:${created.id}`, at: at("2027-01-05", "11:00") });
+  });
+
+  it("does not bring back a start somebody cancelled, nor move its time", async () => {
+    const { created, first, second } = await threeOpen();
     const routes = await import("../../gateway/dispatch-schedule-routes.js");
-    routes.cancelScheduledDispatch(store.getWorkItem(cancelled!)!, "operator");
-    const { writeWorkItemStartAt } = await import("../../work-items/start-date.js");
-    writeWorkItemStartAt(h.db, edited!, at("2027-01-06", "16:00"));
+    routes.cancelScheduledDispatch(store.getWorkItem(first)!, "operator");
     expect((await patch(created.id, { fixedTime: "11:00" })).status).toBe(200);
-    expect(armOf(handSet!)?.armedBy).toBe("operator");
-    expect(armOf(handSet!)?.at).toBe(at(MONDAY, "09:30"));
-    expect(armOf(cancelled!)).toBeUndefined();
-    expect(armOf(edited!)).toMatchObject({ armedBy: `series:${created.id}`, at: at("2027-01-06", "16:00") });
+    expect(armOf(first)).toBeUndefined();
+    expect(startOf(first)).toBe(at(MONDAY, "09:30"));
+    expect(armOf(second)?.at).toBe(at("2027-01-05", "11:00"));
+  });
+
+  it("does not move a start date somebody changed, and keeps it armed for that date", async () => {
+    const { created, third } = await threeOpen();
+    const { writeWorkItemStartAt } = await import("../../work-items/start-date.js");
+    writeWorkItemStartAt(h.db, third, at("2027-01-06", "16:00"));
+    expect((await patch(created.id, { fixedTime: "11:00" })).status).toBe(200);
+    expect(startOf(third)).toBe(at("2027-01-06", "16:00"));
+    expect(armOf(third)).toMatchObject({ armedBy: `series:${created.id}`, at: at("2027-01-06", "16:00") });
+  });
+
+  it("does not hand a Todo to a new employee when somebody had already given it to another", async () => {
+    const { created, second, third } = await threeOpen();
+    store.updateWorkItem(third, { assignee: "bob" }, "operator");
+    expect((await patch(created.id, { template: { assignee: "carol" } })).status).toBe(200);
+    expect(store.getWorkItem(third)).toMatchObject({ assignee: "bob" });
+    expect(store.getWorkItem(second)).toMatchObject({ assignee: "carol" });
+  });
+
+  it("leaves a Todo that is no longer open as it is: no new time, no new arm", async () => {
+    const { created, second } = await threeOpen();
+    // Started by hand: pressing Dispatch took the arm, and the Todo is under way.
+    schedule.disarmDispatchSchedule(h.db, second);
+    h.db.prepare("UPDATE work_items SET status = 'executing' WHERE id = ?").run(second);
+    expect((await patch(created.id, { fixedTime: "11:00" })).status).toBe(200);
+    expect(armOf(second)).toBeUndefined();
+    expect(startOf(second)).toBe(at("2027-01-05", "09:30"));
+  });
+});
+
+describe("what today's series editor sends", () => {
+  const patch = (id: string, body: Record<string, unknown>) => op("PATCH", `/api/calendar/series/${id}`, body);
+  /** The body `seriesInput` (the web editor's form) makes: the template carries only its title and estimate, and nobody when it was taken off. */
+  const editorBody = (title: string, unassign = false): Record<string, unknown> => ({
+    board: "ops", template: { title, estimateMin: null, ...(unassign ? { assignee: null } : {}) }, rule: { freq: "daily", interval: 1 },
+    fixedTime: "09:30", kind: "skippable", startsOn: MONDAY, endsOn: null, paused: false,
+  });
+
+  it("keeps the switch, the employee and the armed starts when only its words change", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    const saved = await patch(created.id, editorBody("Daily standup, renamed"));
+    expect(saved.status, saved.text).toBe(200);
+    expect(saved.body.series.template).toMatchObject({ title: "Daily standup, renamed", assignee: "alice", autoStart: true });
+    expect(armOf(todo)).toMatchObject({ armedBy: `series:${created.id}`, at: at(MONDAY, "09:30") });
+    expect(pass(at(MONDAY, "09:30")).fired).toBe(1);
+    expect(startedIds()).toEqual([todo]);
+  });
+
+  it("answers clearly, and changes nothing, when it hands the Todos to nobody while they start an employee", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    const refused = await patch(created.id, editorBody("Daily standup", true));
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatch(/autoStart needs template\.assignee.*switch autoStart off/is);
+    const read = (await op("GET", "/api/calendar/series")).body.series.find((one: { id: string }) => one.id === created.id);
+    expect(read.template).toMatchObject({ assignee: "alice", autoStart: true });
+    expect(armOf(todo)?.armedBy).toBe(`series:${created.id}`);
+    // With the switch taken off in the same save, it goes through, and takes the starts back.
+    const both = await patch(created.id, { ...editorBody("Daily standup", true), template: { title: "Daily standup", estimateMin: null, assignee: null, autoStart: false } });
+    expect(both.status, both.text).toBe(200);
+    expect(armOf(todo)).toBeUndefined();
+    expect(both.body.series.template.assignee ?? null).toBeNull();
   });
 });
 

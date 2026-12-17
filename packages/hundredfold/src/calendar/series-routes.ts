@@ -256,7 +256,7 @@ function checkTemplateAssignee(write: Write, assignee: string, board: string): v
 function checkAutoStart(write: Write, was: Series, next: Series): void {
   const { template } = next;
   if (template.autoStart !== true) return;
-  if (!template.assignee) throw invalid("template.autoStart needs template.assignee: the employee to start on each one");
+  if (!template.assignee) throw invalid("template.autoStart needs template.assignee: the employee to start on each one. To hand the Todos to nobody, switch autoStart off in the same save");
   const changed = was.template.autoStart !== true || was.template.assignee !== template.assignee || was.board !== next.board;
   if (!changed || !isPersonalDepartment(write.db, next.board)) return;
   const standing = employeeStanding(write.db, template.assignee);

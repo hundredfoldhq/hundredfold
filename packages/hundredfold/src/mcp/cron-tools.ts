@@ -66,13 +66,21 @@ export function buildCronTools(): HundredfoldMcpTool[] {
       if (status >= 400) throw gatewayFailure("listing cron jobs", status, body);
       const cronJobs = Array.isArray(body) ? body.map((j) => shapeCronJob(j as Record<string, unknown>)) : [];
       // The repeating Todos that start an employee, which are not cron jobs but run the same errands. The gateway narrows them to what
-      // this caller may read; a caller it will not tell (a scoped session, a remote tool with no such route) is told of none.
-      const listed = await gatewayGet(ctx, "/api/cron/series");
-      const rows = listed.status < 400 && listed.body && typeof listed.body === "object" ? (listed.body as { series?: unknown }).series : undefined;
-      const series = Array.isArray(rows) ? rows.map((row) => shapeSeries(row as Record<string, unknown>)) : [];
+      // this caller may read. If they cannot be read the jobs are still listed, and the reply says so rather than showing none.
+      let series: Array<Record<string, unknown>> = [];
+      let seriesUnread = false;
+      try {
+        const listed = await gatewayGet(ctx, "/api/cron/series");
+        const rows = listed.status < 400 && listed.body && typeof listed.body === "object" ? (listed.body as { series?: unknown }).series : undefined;
+        if (Array.isArray(rows)) series = rows.map((row) => shapeSeries(row as Record<string, unknown>));
+        else seriesUnread = true;
+      } catch {
+        seriesUnread = true;
+      }
       return {
         cronJobs,
         ...(series.length > 0 ? { series } : {}),
+        ...(seriesUnread ? { seriesUnread: "The repeating Todos that start an employee could not be read, so none are shown here." } : {}),
         hint: cronJobs.length ? "Next: get_cron_run_history { id }." : "No cron jobs configured.",
       };
     },

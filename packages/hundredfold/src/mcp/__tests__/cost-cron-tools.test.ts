@@ -96,13 +96,21 @@ describe("list_cron_jobs — the repeating Todos that start an employee (T111)",
     expect(listed.series).toEqual([{ id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: row.rule, fixedTime: "09:30", paused: false, nextAt: row.nextAt }]);
   });
 
-  it("is told of none, and still lists the jobs, by a gateway that will not tell this caller", async () => {
-    for (const status of [403, 404]) {
+  it("still lists the jobs, and says the repeating Todos could not be read, when that read fails", async () => {
+    for (const status of [403, 404, 500]) {
       const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body: [] } : { status, body: { error: "no" } }));
       const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
       expect(listed.cronJobs).toEqual([]);
       expect(listed).not.toHaveProperty("series");
+      expect(listed.seriesUnread, `status ${status}`).toMatch(/could not be read/);
     }
+  });
+
+  it("says nothing of it when the read worked and there were none to list", async () => {
+    const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body: [] } : { status: 200, body: { series: [] } }));
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+    expect(listed).not.toHaveProperty("series");
+    expect(listed).not.toHaveProperty("seriesUnread");
   });
 });
 

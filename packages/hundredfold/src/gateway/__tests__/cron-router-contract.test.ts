@@ -207,6 +207,15 @@ describe("a cron job that runs a built-in action", () => {
 });
 
 describe("a job that keeps no Todo (T111)", () => {
+  it("gives no job the id of the list of repeating Todos, whatever its case or padding", async () => {
+    for (const id of ["series", "Series", "SERIES"]) {
+      const refused = await call("POST", "/api/cron", { id, name: "Series", schedule: "0 4 * * 1", prompt: "x" });
+      expect([id, refused.status]).toEqual([id, 400]);
+      expect(refused.body).toEqual({ error: expect.stringMatching(/not available as a cron job id/) });
+    }
+    expect((await call("GET", "/api/cron")).body).toEqual(expect.not.arrayContaining([expect.objectContaining({ id: "series" })]));
+  });
+
   it("is saved with todo false and read back with it, and a job that says nothing reads as it always did", async () => {
     const created = await call("POST", "/api/cron", { id: "chore", name: "Chore", schedule: "0 4 * * 1", prompt: "tidy", todo: false });
     expect(created.status).toBe(201);
