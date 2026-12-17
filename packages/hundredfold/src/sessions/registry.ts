@@ -2254,7 +2254,7 @@ export function recordTurnAccounting(
     accumulateSessionCost(sessionId, result.cost ?? 0, turns, unpricedTurns);
     const now = Date.now();
     recordEngineSpend(db, sessionId, result.cost ?? 0, now, result);
-    recordTurnUsage(db, sessionId, now, result, { turns: receipt ? 1 : 0, cost: result.cost, durationMs: result.durationMs, usage: result.usage });
+    recordTurnUsage(db, sessionId, now, result, { turns: receipt ? 1 : 0, cost: result.cost, unpricedTurns, durationMs: result.durationMs, usage: result.usage });
     recordCostMark(db, sessionId, result.costMark, turns);
     return true;
   })();

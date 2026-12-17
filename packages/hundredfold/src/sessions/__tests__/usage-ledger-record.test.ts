@@ -35,6 +35,26 @@ const RECEIPT = { receipt: true } as const;
 const OPUS: TurnTokenUsage = { model: "claude-opus-5-5", inputTokens: 100, outputTokens: 10, cacheReadTokens: 1_000, cacheWriteTokens: 50, cost: 0.4 };
 const HAIKU: TurnTokenUsage = { model: "claude-haiku-4-5", inputTokens: 30, outputTokens: 3, cacheReadTokens: 300, cost: 0.1 };
 
+describe("a turn's unpriced count", () => {
+  it("goes on the first row only, and is NULL where nothing said", () => {
+    const id = session();
+    registry.recordTurnAccounting(id, { cost: 0.5, numTurns: 4, unpricedTurns: 2, usage: [{ ...OPUS, cost: undefined }, { ...HAIKU, cost: undefined }] }, RECEIPT);
+    registry.recordTurnAccounting(id, { cost: 0.2, numTurns: 1, unpricedTurns: 0 }, RECEIPT);
+    const unpriced = db.prepare("SELECT unpriced_turns AS n FROM turn_usage ORDER BY id").all();
+    expect(unpriced).toEqual([{ n: 2 }, { n: null }, { n: 0 }]);
+    expect(db.prepare("SELECT unpriced_turns AS n FROM sessions WHERE id = ?").get(id)).toEqual({ n: 2 });
+  });
+
+  it("is a column an older ledger gains, with its rows kept", async () => {
+    const { migrateUsageLedger } = await import("../usage-ledger.js");
+    db.exec("DROP INDEX IF EXISTS idx_turn_usage_engine_account_model_at; ALTER TABLE turn_usage DROP COLUMN unpriced_turns");
+    db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, source, at_ms, turns, cost) VALUES ('old', 'gone', 'claude', 'web', 1000, 1, 0.5)").run();
+    migrateUsageLedger(db);
+    migrateUsageLedger(db);
+    expect(db.prepare("SELECT cost, unpriced_turns AS n FROM turn_usage WHERE turn_id = 'old'").get()).toEqual({ cost: 0.5, n: null });
+  });
+});
+
 describe("a turn's rows", () => {
   it("are one for each model that answered, with the turn's count and engine time on the first only", () => {
     const id = session();
