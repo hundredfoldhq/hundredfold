@@ -90,6 +90,15 @@ describe("a block on a phone", () => {
     expect((document.querySelector("[data-cal-column]") as HTMLElement).style.height).toBe(`${24 * 96}px`)
   })
 
+  it("lays two short blocks less than a quarter of an hour apart side by side, as they are drawn", async () => {
+    show([block("1", "09:00", "09:05"), block("2", "09:10", "09:15")], true)
+    const [one, two] = [await placed("1"), await placed("2")]
+    expect(one.style.left).toBe("2px")
+    expect(one.style.right).toBe("calc(49% + 1px)")
+    expect(two.style.left).toBe("calc(51% + 1px)")
+    expect(two.style.right).toBe("3px")
+  })
+
   it("keeps a desktop's own smaller least", async () => {
     show([block("1", "09:00", "09:05")], false)
     expect(parseFloat((await placed("1")).style.height)).toBeLessThan(24)

@@ -319,7 +319,7 @@ const choose = async (view: "Day" | "Week" | "Month") => {
 }
 
 describe("the phone's daily home", () => {
-  it("shows the day as the grid, at 88px an hour, and the week as lists", async () => {
+  it("shows the day as the grid, at 96px an hour, and the week as lists", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
     const hours = await screen.findByTestId("hours-scroll")
     expect(hours.querySelector<HTMLElement>("[data-cal-column]")!.style.height).toBe(`${24 * 96}px`)

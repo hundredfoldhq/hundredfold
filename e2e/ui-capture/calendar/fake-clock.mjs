@@ -12,5 +12,6 @@ if (!Number.isNaN(at)) {
     }
     static now() { return Real.now() + offset }
   }
-  globalThis.Date = Pinned
+  // Called as a function, as `Date()` is for a string, it still answers: a class would throw.
+  globalThis.Date = new Proxy(Pinned, { apply: () => new Pinned().toString() })
 }

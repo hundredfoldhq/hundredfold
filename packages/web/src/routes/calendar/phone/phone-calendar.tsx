@@ -20,8 +20,7 @@ import { PhoneMonth } from "./phone-month"
 import { PhoneTop } from "./phone-top"
 import { useSwipe } from "./use-swipe"
 
-/** An hour of the phone's day is this tall: a block of 15 minutes is 22px, and its touch area reaches up to 44px. */
-/** A quarter of an hour is 24px, the least a block is drawn (WCAG 2.5.8). */
+/** An hour of the phone's day is this tall: a quarter of an hour is 24px, the least a block is drawn (WCAG 2.5.8), and a short block's touch area reaches up to 44px. */
 const PX_PER_HOUR = 96
 
 interface HomeProps {

@@ -468,6 +468,25 @@ describe("a tap on a phone", () => {
   })
 })
 
+describe("the Add sheet of a phone", () => {
+  it("is closed by its Close button, by Escape and by a press outside, and makes nothing", async () => {
+    show({}, <PhoneCalendar />)
+    const closers: Array<() => unknown> = [
+      async () => userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" })),
+      () => userEvent.keyboard("{Escape}"),
+      () => userEvent.click(document.querySelector<HTMLElement>("[data-slot=dialog-overlay]") ?? document.body),
+    ]
+    for (const close of closers) {
+      await userEvent.click(await screen.findByRole("button", { name: "Add to the calendar" }))
+      await screen.findByRole("dialog")
+      await close()
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    }
+    expect(calls.createBusy).not.toHaveBeenCalled()
+    expect(calls.createBlock).not.toHaveBeenCalled()
+  })
+})
+
 describe("a slot nobody is choosing any more", () => {
   it("is dropped with its menu when its day is no longer shown", async () => {
     show()
