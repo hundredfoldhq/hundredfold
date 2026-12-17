@@ -1,13 +1,19 @@
 import type Database from "better-sqlite3";
 import { logger } from "../shared/logger.js";
 import {
+  MESSAGE_KINDS,
+  PROBLEM_KINDS,
   USAGE_MAX_SERIES,
   USAGE_NONE,
   type UsageAccountGroup,
   type UsageActivity,
   type UsageAnalytics,
+  type MessageKind,
+  type MessageKindCounts,
+  type ProblemKind,
   type UsageBucket,
   type UsageBucketSize,
+  type UsageComments,
   type UsageFilter,
   type UsageGroup,
   type UsageSpend,
@@ -316,16 +322,50 @@ interface MessageCounts {
 }
 
 /**
+ * Message kinds and problems in one slice, from the events the gateway wrote down as they happened (`message-events.ts`).
+ * The index holds every column read; each event probes the session set once, so an event of a session the filters leave
+ * out, or of a session that is gone, is not counted. The index is named and the `+` keeps the planner from driving off
+ * the session set when a filter makes it small, which would scan every event ever written once for each slice.
+ */
+function eventsStatement(): string {
+  return `SELECT e.kind AS kind, COUNT(*) AS n
+    FROM message_events e INDEXED BY idx_message_events_at
+    WHERE e.at_ms >= ? AND e.at_ms < ? AND +e.session_id IN (SELECT id FROM ${MATCHING})
+    GROUP BY e.kind`;
+}
+
+/** The employee and department filters of comments' own author. Comments have no engine, model, login or source to filter by. */
+const COMMENT_AUTHOR = "CASE WHEN c.author_kind = 'employee' THEN c.author END";
+const COMMENT_COLUMNS: FilterColumns = { engine: "NULL", model: "NULL", employee: COMMENT_AUTHOR, source: "NULL" };
+
+/** Todo comments in one slice, by `created_at` (an ISO-8601 string), by an operator or an employee. */
+function commentsStatement(query: UsageAnalyticsQuery): Statement {
+  const { employee, department } = query.filters;
+  const filter = filterSql({ filters: { ...(employee ? { employee } : {}), ...(department ? { department } : {}) }, departments: query.departments }, COMMENT_COLUMNS);
+  return {
+    sql: `SELECT COALESCE(SUM(c.author_kind = 'operator'), 0) AS byOperator, COALESCE(SUM(c.author_kind = 'employee'), 0) AS byAgents
+      FROM work_item_comments c
+      WHERE c.created_at >= ? AND c.created_at < ? AND c.deleted_at IS NULL AND c.author_kind IN ('operator', 'employee')${and(filter.where)}`,
+    params: filter.params,
+  };
+}
+
+/**
  * The statements a query runs, with parameters where a sample can stand for them: what the plan tests explain. The
  * ledger's takes slices, an engine, an account and a model, the sessions' slices, the messages' a slice's bounds.
  */
-export function usageAnalyticsStatements(query: UsageAnalyticsQuery): { ledger: Statement; sessions: Statement; messages: Statement; ranOnPage: Statement; ranOnRead: Statement } {
+export function usageAnalyticsStatements(query: UsageAnalyticsQuery): { ledger: Statement; sessions: Statement; messages: Statement; events: Statement; comments: Statement; ranOnPage: Statement; ranOnRead: Statement } {
   const first = query.buckets[0]!;
   const sessionFilter = sessionFilterOf(query);
   return {
     ledger: { sql: ledgerStatement(query), params: [0, CHUNK, "claude", null, null, ...filterSql(query, LEDGER_COLUMNS).params] },
     sessions: { sql: sessionsStatement(sessionFilter), params: [0, CHUNK, ...sessionFilter.params] },
     messages: { sql: messagesStatement(), params: [first.lo, first.hi] },
+    events: { sql: eventsStatement(), params: [first.lo, first.hi] },
+    comments: (() => {
+      const statement = commentsStatement(query);
+      return { sql: statement.sql, params: [new Date(first.lo).toISOString(), new Date(first.hi).toISOString(), ...statement.params] };
+    })(),
     ranOnPage: ranOnStatements(RAN_ENGINE, "engine", false).end,
     ranOnRead: ranOnStatements(RAN_ENGINE, "engine", false).insert,
   };
@@ -535,7 +575,14 @@ interface Spends {
   accounts: Map<string, AccountTally>;
   sessions: Map<number, number>;
   messages: MessageCounts[];
+  /** Per bucket: the kinds, the messages from before kinds were recorded, the problems and the comments. */
+  kinds: MessageKindCounts[];
+  problems: Array<Record<ProblemKind, number>>;
+  comments: UsageComments[];
 }
+
+const emptyKinds = (): MessageKindCounts => ({ operatorToAgent: 0, agentToOperator: 0, agentToAgent: 0, systemToAgent: 0, unrecorded: 0 });
+const emptyProblems = (): Record<ProblemKind, number> => ({ notDelivered: 0, turnError: 0, limitStop: 0 });
 
 const tallyOf = (tallies: Map<string, Tally>, key: string, buckets: number): Tally => tallies.get(key) ?? tallies.set(key, newTally(buckets)).get(key)!;
 
@@ -610,27 +657,73 @@ async function readSessionFigures(reading: Reading, filter: Sql, figures: Spends
   }
 }
 
-/** Messages per bucket, a slice at a time. */
-async function readMessageFigures(reading: Reading, figures: Spends): Promise<void> {
+/**
+ * Messages per bucket, a slice at a time. The ones sent before kinds were recorded (`since`, or all of them when
+ * the ledger is empty) are the `unrecorded` figure: the same rows as `messages`, cut at `since`, so the two always agree.
+ */
+async function readMessageFigures(reading: Reading, since: number | null, figures: Spends): Promise<void> {
   const count = reading.database.prepare(messagesStatement());
   for (const slice of reading.slices) {
     const counted = count.get(slice.lo, slice.hi) as MessageCounts;
     figures.messages[slice.bucket]!.toAgents += counted.toAgents;
     figures.messages[slice.bucket]!.fromAgents += counted.fromAgents;
+    const cut = since === null ? slice.hi : Math.min(slice.hi, since);
+    if (cut >= slice.hi) figures.kinds[slice.bucket]!.unrecorded += counted.toAgents + counted.fromAgents;
+    else if (cut > slice.lo) {
+      const before = count.get(slice.lo, cut) as MessageCounts;
+      figures.kinds[slice.bucket]!.unrecorded += before.toAgents + before.fromAgents;
+    }
+    await reading.pause();
+  }
+}
+
+const isMessageKind = (kind: string): kind is MessageKind => (MESSAGE_KINDS as readonly string[]).includes(kind);
+const isProblemKind = (kind: string): kind is ProblemKind => (PROBLEM_KINDS as readonly string[]).includes(kind);
+
+/** Message kinds and problems per bucket, a slice at a time. */
+async function readEventFigures(reading: Reading, figures: Spends): Promise<void> {
+  const count = reading.database.prepare(eventsStatement());
+  for (const slice of reading.slices) {
+    for (const row of count.all(slice.lo, slice.hi) as Array<{ kind: string; n: number }>) {
+      if (isMessageKind(row.kind)) figures.kinds[slice.bucket]![row.kind] += row.n;
+      else if (isProblemKind(row.kind)) figures.problems[slice.bucket]![row.kind] += row.n;
+    }
+    await reading.pause();
+  }
+}
+
+/** Todo comments per bucket, a slice at a time. */
+async function readCommentFigures(reading: Reading, figures: Spends): Promise<void> {
+  const statement = commentsStatement(reading.query);
+  const count = reading.database.prepare(statement.sql);
+  for (const slice of reading.slices) {
+    const counted = count.get(new Date(slice.lo).toISOString(), new Date(slice.hi).toISOString(), ...statement.params) as UsageComments;
+    figures.comments[slice.bucket]!.byOperator += counted.byOperator;
+    figures.comments[slice.bucket]!.byAgents += counted.byAgents;
     await reading.pause();
   }
 }
 
 /** The ledger, session and message figures: each statement reads a few slices, and the request gives way between them. */
-async function readFigures(reading: Reading, seen: Awaited<ReturnType<typeof ledgerSeen>>): Promise<Spends> {
+async function readFigures(reading: Reading, seen: Awaited<ReturnType<typeof ledgerSeen>>, since: number | null): Promise<Spends> {
+  const buckets = reading.query.buckets;
   const figures: Spends = {
-    perBucket: reading.query.buckets.map(() => emptySpend()), total: emptySpend(), engines: new Map(), models: new Map(), accounts: new Map(), sessions: new Map(),
-    messages: reading.query.buckets.map(() => ({ toAgents: 0, fromAgents: 0 })),
+    perBucket: buckets.map(() => emptySpend()), total: emptySpend(), engines: new Map(), models: new Map(), accounts: new Map(), sessions: new Map(),
+    messages: buckets.map(() => ({ toAgents: 0, fromAgents: 0 })),
+    kinds: buckets.map(emptyKinds), problems: buckets.map(emptyProblems), comments: buckets.map(() => ({ byOperator: 0, byAgents: 0 })),
   };
   await readLedgerFigures(reading, seen, figures);
   await readSessionFigures(reading, sessionFilterOf(reading.query), figures);
-  await readMessageFigures(reading, figures);
+  await readMessageFigures(reading, since, figures);
+  await readEventFigures(reading, figures);
+  await readCommentFigures(reading, figures);
   return figures;
+}
+
+/** When kinds and problems began to be written down, in epoch milliseconds, or null when the ledger is empty. */
+function readMessageKindsSince(database: Database.Database): number | null {
+  const row = database.prepare("SELECT MIN(at_ms) AS at FROM message_events").get() as { at: number | null };
+  return row.at;
 }
 
 /** Every account the ledger has in the range (`USAGE_NONE` aside), whatever the filters say: those answered and those only offered. */
@@ -643,7 +736,7 @@ function accountKeys(seen: Awaited<ReturnType<typeof ledgerSeen>>): Array<{ engi
 const sum = <T>(items: T[], pick: (item: T) => number): number => items.reduce((total, item) => total + pick(item), 0);
 
 function assemble(
-  query: UsageAnalyticsQuery, figures: Spends, tokensSince: string | null, options: Record<UsageFilter, string[]>, seen: Awaited<ReturnType<typeof ledgerSeen>>,
+  query: UsageAnalyticsQuery, figures: Spends, since: { tokens: string | null; kinds: number | null }, options: Record<UsageFilter, string[]>, seen: Awaited<ReturnType<typeof ledgerSeen>>,
 ): UsageAnalytics {
   const buckets: UsageBucket[] = query.buckets.map((bucket, index) => ({
     start: bucket.start,
@@ -652,15 +745,32 @@ function assemble(
     sessions: figures.sessions.get(index) ?? 0,
     activeMs: figures.perBucket[index]!.activeMs,
     messages: { toAgents: figures.messages[index]!.toAgents, fromAgents: figures.messages[index]!.fromAgents },
+    messageKinds: { ...figures.kinds[index]! },
+    problems: { ...figures.problems[index]! },
+    comments: { ...figures.comments[index]! },
   }));
   const activity: UsageActivity = {
     sessions: sum(buckets, (bucket) => bucket.sessions),
     activeMs: figures.total.activeMs,
     messages: { toAgents: sum(buckets, (bucket) => bucket.messages.toAgents), fromAgents: sum(buckets, (bucket) => bucket.messages.fromAgents) },
+    messageKinds: {
+      operatorToAgent: sum(buckets, (bucket) => bucket.messageKinds.operatorToAgent),
+      agentToOperator: sum(buckets, (bucket) => bucket.messageKinds.agentToOperator),
+      agentToAgent: sum(buckets, (bucket) => bucket.messageKinds.agentToAgent),
+      systemToAgent: sum(buckets, (bucket) => bucket.messageKinds.systemToAgent),
+      unrecorded: sum(buckets, (bucket) => bucket.messageKinds.unrecorded),
+    },
+    problems: {
+      notDelivered: sum(buckets, (bucket) => bucket.problems.notDelivered),
+      turnError: sum(buckets, (bucket) => bucket.problems.turnError),
+      limitStop: sum(buckets, (bucket) => bucket.problems.limitStop),
+    },
+    comments: { byOperator: sum(buckets, (bucket) => bucket.comments.byOperator), byAgents: sum(buckets, (bucket) => bucket.comments.byAgents) },
   };
   return {
     range: { from: query.from, to: query.to, timeZone: query.timeZone, bucket: query.bucket },
-    tokensSince,
+    tokensSince: since.tokens,
+    messageKindsSince: since.kinds === null ? null : new Date(since.kinds).toISOString(),
     totals: { ...spendOf(figures.total), ...activity },
     buckets,
     byEngine: grouped(figures.engines),
@@ -687,9 +797,10 @@ export function readUsageAnalytics(database: Database.Database, query: UsageAnal
     try {
       await fillScratch(database, query, slices, pause);
       const seen = await ledgerSeen(database, lo, hi, pause);
-      const figures = await readFigures({ database, query, slices, pause }, seen);
+      const kindsSince = readMessageKindsSince(database);
+      const figures = await readFigures({ database, query, slices, pause }, seen, kindsSince);
       const options = await readOptions(database, query, seen, slices.length, pause);
-      return assemble(query, figures, readTokensSince(database), options, seen);
+      return assemble(query, figures, { tokens: readTokensSince(database), kinds: kindsSince }, options, seen);
     } finally {
       clearScratch(database);
     }

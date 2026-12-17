@@ -116,6 +116,8 @@ describe("a spoken message reaches the session like a typed one", () => {
     expect(rows[0].id).toBe(result.messageId);
     expect(rows[0].content).toBe("what time is it");
     expect(rows[0].meta).toEqual(meta);
+    const { initDb } = await import("../../shared/db.js");
+    expect(initDb().prepare("SELECT kind FROM message_events WHERE session_id = ? ORDER BY id").get(session.id)).toEqual({ kind: "operatorToAgent" });
 
     expect(engine.runs).toHaveLength(1);
     expect(engine.runs[0].prompt.startsWith(`${VOICE_PROMPT_OPEN}\nBe brief.`)).toBe(true);

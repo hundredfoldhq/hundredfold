@@ -17,6 +17,7 @@ import { withBoardReminder } from "./board-reminder.js";
 import { rememberCompactionReminder } from "./compaction-reminder.js";
 import { withPauseNotice } from "../pause-notice.js";
 import { timedEngine } from "../run-timed.js";
+import { recordReply } from "../message-events.js";
 
 /** One engine invocation plus the context that was built for it. */
 export interface EngineAttempt {
@@ -238,6 +239,7 @@ async function recoverLateTurn(args: {
   if (!recovered) return;
 
   insertMessage(sessionId, "assistant", args.lateText);
+  recordReply(sessionId);
   await surface.reply(labelled);
   logger.info(`Session ${sessionId} recovered by late Stop after a failed turn`);
 }

@@ -133,8 +133,10 @@ export function foldParkedLateralSends(sessionKey: string, intoId: string): stri
       rows[0].position,
       intoId,
     );
-    const cancel = db.prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ? AND status = 'pending'");
-    for (const row of folded) cancel.run(row.id);
+    // Folded, not lost: the surviving row's turn answers them, so they are stamped as handed over and never counted as not delivered.
+    const cancel = db.prepare("UPDATE queue_items SET status = 'cancelled', completed_at = ? WHERE id = ? AND status = 'pending'");
+    const handedOver = new Date().toISOString();
+    for (const row of folded) cancel.run(handedOver, row.id);
     return folded.map((row) => row.id);
   }).immediate();
 }

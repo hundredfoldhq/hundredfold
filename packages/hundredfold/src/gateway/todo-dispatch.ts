@@ -2,6 +2,7 @@ import { dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
 import { createSession, getSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
 import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from "../sessions/account-pin.js";
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
@@ -296,6 +297,7 @@ export function startTodoDispatcher(
 
   const session = createDispatcherSession(item, plan, context, opts.transportMeta, opts.userId);
   insertMessage(session.id, "user", plan.prompt);
+  recordMessageEvent(session.id, incomingKindOf("user", undefined, "system"));
   try {
     linkSession(item.id, session.id, opts.actor, "execute", { via: "dispatch" });
     plan.claim.bind(session.id);

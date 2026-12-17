@@ -144,6 +144,30 @@ describe("completion batch acceptance", () => {
       .toHaveLength(2);
   });
 
+  it("does not count a completion coalesced into another row as not delivered", () => {
+    const parent = createSession("parent-coalesced");
+    const accept = (label: string) => {
+      const delivery = registry.claimSessionDelivery(callbackInput({
+        targetSessionId: parent.id,
+        sourceId: `coalesced-child-${label}`,
+        sourceAttempt: `coalesced-attempt-${label}`,
+        payload: { message: `completion ${label}`, displayMessage: `Completion ${label}` },
+      })).delivery;
+      return registry.acceptSessionDelivery(delivery.id, parent.id, parent.sessionKey).delivery;
+    };
+    const db = dbModule.initDb();
+    const first = accept("one");
+    const fence = registry.enqueueQueueItem(parent.id, parent.sessionKey, "operator follow-up");
+    const second = accept("two");
+    db.prepare("DELETE FROM queue_items WHERE id = ?").run(fence); // two rows side by side, the shape the repair exists for
+    const notDelivered = () => db.prepare("SELECT COUNT(*) AS n FROM message_events WHERE kind = 'notDelivered' AND session_id = ?").get(parent.id);
+
+    expect(registry.coalescePendingParentCompletionQueueItems()).toBe(1);
+    expect(registry.listAllPendingQueueItems().map(({ id }) => id)).toEqual([first.queueItemId]);
+    expect(db.prepare("SELECT status FROM queue_items WHERE id = ?").get(second.queueItemId)).toEqual({ status: "cancelled" });
+    expect(notDelivered()).toEqual({ n: 0 });
+  });
+
   describe("a Todo-tree wake folds like a completion", () => {
     const acceptKind = (parent: ReturnType<typeof createSession>, deliveryKind: string, label: string) => {
       const delivery = registry.claimSessionDelivery(callbackInput({
